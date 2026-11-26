@@ -8291,9 +8291,34 @@
       "paths": "src/harness.ts,test/internal-wake.test.ts,docs/changelog.html",
       "branch": "wt/planner-interrupt-no-stalled-wait",
       "worktree": "worktree/wt-planner-interrupt-no-stalled-wait",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-26T16:53:26Z",
-      "submittedAt": "2026-11-26T16:57:38Z"
+      "submittedAt": "2026-11-26T16:57:38Z",
+      "mergedAt": "2026-11-26T17:20:48Z",
+      "mergedInto": "dev"
+    },
+    "glob-verify-live": {
+      "agent": "build",
+      "paths": "test/coordinator-*.test.ts",
+      "branch": "wt/glob-verify-live",
+      "worktree": "worktree/wt-glob-verify-live",
+      "status": "submitted",
+      "createdAt": "2026-11-26T17:08:09Z",
+      "submittedAt": "2026-11-26T17:08:09Z"
+    },
+    "dossier-fence-run-shared": {
+      "agent": "build",
+      "paths": "src/core/dossier.ts,src/core/dossier-outline.ts,src/core/dossier-view.ts,test/dossier-outline.test.ts,test/dossier-view.test.ts,SPEC.md",
+      "branch": "wt/dossier-fence-run-shared",
+      "worktree": "worktree/wt-dossier-fence-run-shared",
+      "status": "submitted",
+      "createdAt": "2026-11-26T17:11:19Z",
+      "submittedAt": "2026-11-26T17:15:46Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-26T17:15:46Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ]
     }
   },
   "mergeLock": null,
