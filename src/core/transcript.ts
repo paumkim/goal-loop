@@ -264,6 +264,13 @@ export function renderParentSummary(
   const since = options.since ?? 0
   const picked: string[] = []
   let used = 0
+  // The parent's final answer is the only place it says what the tool evidence means (e.g. which lease a
+  // merge landed). Keep it even when the turn also ran tools; drop narration from earlier assistant messages
+  // so a prior condition cannot be re-imported as this turn's answer.
+  let lastAssistant = -1
+  for (let i = messages.length - 1; i >= since; i--) {
+    if ((messages[i] as Unknown | undefined)?.type === "assistant") { lastAssistant = i; break }
+  }
   for (let i = messages.length - 1; i >= since; i--) {
     const message = messages[i]
     if (!message || typeof message !== "object") continue
@@ -297,8 +304,12 @@ export function renderParentSummary(
       }
     }
     // A pure reply (text only, no tool work left after filtering self-spawns) is the work product for a
-    // communication goal; narration alongside real tool work stays dropped because the tool output is the proof.
-    const blocks = toolBlocks.length ? toolBlocks : textBlocks
+    // communication goal. With real tool work the output is still the proof, but the parent's final report rides
+    // beside it as the interpretation — without it a judge can read ambiguous tool output (a merge-next against
+    // a different lease) as proof the condition failed. Earlier narration stays dropped.
+    const blocks = toolBlocks.length
+      ? i === lastAssistant ? [...toolBlocks, ...textBlocks.map((text) => `[parent report] ${text}`)] : toolBlocks
+      : textBlocks
     if (!blocks.length) continue
     const block = blocks.join("\n\n")
     if (used + block.length + 2 > resolved.maxChars) {

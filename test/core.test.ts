@@ -1094,15 +1094,23 @@ describe("renderParentSummary: native evaluator gets fresh tool evidence, not st
       type: "assistant",
       content: [
         { type: "text", text: "I am narrating an old condition: coordinator rules exist in the tree" },
+        { type: "tool", name: "bash", state: { status: "completed", input: { command: "bun status" }, content: [{ type: "text", text: "dirty" }] } },
+      ],
+    },
+    {
+      type: "assistant",
+      content: [
+        { type: "text", text: "The work is done and verified; see the test run below." },
         { type: "tool", name: "bash", state: { status: "completed", input: { command: "bun test" }, content: [{ type: "text", text: "12 pass 0 fail" }] } },
       ],
     },
   ]
 
-  test("keeps only the worker's tool evidence, drops stale conditions and prior verdicts", () => {
+  test("keeps tool evidence and the final report, drops stale conditions and prior verdicts", () => {
     const text = renderParentSummary(messages, { maxChars: 4_000 })
     expect(text).toContain("command: bun test")
     expect(text).toContain("12 pass 0 fail")
+    expect(text).toContain("[parent report] The work is done and verified")
     expect(text).not.toContain("fix the failing tests")
     expect(text).not.toContain("goal-loop was created")
     expect(text).not.toContain("coordinator rules")
@@ -1143,7 +1151,7 @@ describe("renderParentSummary: native evaluator gets fresh tool evidence, not st
     expect(renderParentSummary(messages, { maxChars: 4_000 })).toContain("hi")
   })
 
-  test("still drops narration that is interleaved with real tool work", () => {
+  test("keeps the parent's final report beside tool work, but drops earlier narration", () => {
     const messages = [
       {
         type: "assistant",
@@ -1152,9 +1160,17 @@ describe("renderParentSummary: native evaluator gets fresh tool evidence, not st
           { type: "tool", name: "bash", state: { status: "completed", input: { command: "bun test" }, content: [{ type: "text", text: "12 pass 0 fail" }] } },
         ],
       },
+      {
+        type: "assistant",
+        content: [
+          { type: "text", text: "The target lease is already landed; these tools confirm unrelated work." },
+          { type: "tool", name: "bash", state: { status: "completed", input: { command: "git status" }, content: [{ type: "text", text: "clean" }] } },
+        ],
+      },
     ]
     const text = renderParentSummary(messages, { maxChars: 4_000 })
     expect(text).toContain("12 pass 0 fail")
+    expect(text).toContain("[parent report] The target lease is already landed")
     expect(text).not.toContain("dogfood merge")
   })
 })
