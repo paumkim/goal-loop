@@ -1,8 +1,9 @@
 /**
- * Harness-owned evaluator and planner children plus the report helpers shared with the prompt/context hooks.
- * Both are harness-owned children of the goal-owning worker. They carry no parent link: the host therefore never
- * folds their completions into the owner's inbox, so a verdict/summary/plan generation cannot wake the owner mid-loop.
- * The harness reads their text from each child's own event stream. Lifecycle lives in ./host-child.ts.
+ * The harness-owned subagent child plus the report helpers shared with the prompt/context hooks.
+ * One harness child per working session serves the verdict, loop steps and the arm-time planner: planning must not
+ * create its own session. It carries no parent link, so the host never folds a completion into the owner's inbox
+ * and no generation wakes the owner mid-loop. The harness reads text from the child's own event stream.
+ * Lifecycle lives in ./host-child.ts.
  */
 import type { Plugin } from "@opencode/plugin"
 import type { GoalConfig } from "./core/config.ts"
@@ -12,7 +13,7 @@ import type { ModelRef } from "./core/types.ts"
 import type { PlannedGoal } from "./core/planner.ts"
 import { ABSTENTION_REASON, evaluationAbstention } from "./core/evaluation-gate.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_AGENT_TITLE, isEvaluatorReport, verdictFromNativeReport } from "./core/evaluator-agent.ts"
-import { PLANNER_AGENT_ID, PLANNER_AGENT_TITLE, parsePlan, planGoalRequest } from "./core/planner.ts"
+import { PLANNER_AGENT_ID, parsePlan, planGoalRequest } from "./core/planner.ts"
 import { backgroundResultIDs, nativeEvaluationRequest, stripGoalEvaluations } from "./core/prompts.ts"
 import { currentTurnStart, hasParentReport, renderParentSummary } from "./core/transcript.ts"
 import { spawnHostChild, type ChildEvent } from "./host-child.ts"
@@ -37,11 +38,8 @@ export interface HarnessDeps {
   readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>
 }
 
-/** One evaluator child per working session, parented to the worker and reused across generations. It IS the judge. */
+/** One harness subagent child per working session, reused by the judge, loop steps and arm-time planner. */
 export const evaluatorChildBySession = new Map<string, string>()
-
-/** One arm-time planner child per working session, parented to the worker. Cleared on dispose. */
-export const plannerChildBySession = new Map<string, string>()
 
 export function createHarness(deps: HarnessDeps) {
   const { ctx, config, log, lifetime, probe, nestedHeadless, controller, background, emit, noteInternal, asEvaluatorError, settle, planScopeFor, EVALUATION_SUMMARY_CHARS, EVALUATION_SETTLE_MS, sleep } = deps
@@ -274,21 +272,21 @@ export function createHarness(deps: HarnessDeps) {
         return undefined
       }
       emit().notice({ sessionID, kind: "set", level: "info", title: "goal-loop", message: "Distilling goal into a concise condition…" })
-      // The planner is an ordinary child of the worker: the host delivers its completion to the parent as a normal
-      // subagent summary. Register it by id so busy() never counts it as delegated work and its completion cannot
-      // self-defer the first evaluation. Its report rides in the parent transcript beside the user's raw kickoff.
+      // Planning runs on the same reused subagent child as the verdict and loop steps — no separate planner session.
+      // The plan request carries its own role/contract (planGoalRequest), so the child's evaluator identity does not
+      // change what this generation produces. Registering the id keeps busy() from counting it as delegated work.
       let childActive = false
       try {
         const { text } = await spawnHostChild({
           host: ctx,
-          cache: plannerChildBySession,
+          cache: evaluatorChildBySession,
           active: plannerChildren,
           noteInternal: (child, agent) => noteInternal(child, agent),
           sessionID,
-          // Same as the evaluator child: no parent link, so the plan's completion is not delivered into the
-          // owner's inbox as a wake. planGoal awaits the child's own terminal event before the raw kickoff.
-          agentID: PLANNER_AGENT_ID,
-          title: PLANNER_AGENT_TITLE,
+          // No parent link: the plan's completion is not delivered into the owner's inbox as a wake. planGoal awaits
+          // the child's own terminal event before the raw kickoff, just like the verdict generations.
+          agentID: EVALUATOR_AGENT_ID,
+          title: EVALUATOR_AGENT_TITLE,
           model,
           text: planGoalRequest(raw),
           signal: budget,

@@ -11,7 +11,7 @@
 import { join } from "node:path"
 import { estimateContextTokens } from "./core/context-size.ts"
 import { Plugin, type Agent } from "@opencode/plugin"
-import { createHarness, evaluatorChildBySession, plannerChildBySession } from "./harness.ts"
+import { createHarness, evaluatorChildBySession } from "./harness.ts"
 import { registerHooks } from "./hooks.ts"
 import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin } from "./core/bootstrap.ts"
 import { isNestedHeadless, resolveConfig } from "./core/config.ts"
@@ -819,7 +819,6 @@ export default Plugin.define({
       lifetime.abort()
       clearInterval(standbyWatcher)
       evaluatorChildBySession.clear()
-      plannerChildBySession.clear()
       for (const timer of updateTimers) clearTimeout(timer)
       updateTimers.clear()
       await restoring
