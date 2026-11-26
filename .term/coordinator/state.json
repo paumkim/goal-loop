@@ -7935,6 +7935,17 @@
       "submittedAt": "2026-11-26T10:17:37Z",
       "mergedAt": "2026-11-26T10:20:06Z",
       "mergedInto": "dev"
+    },
+    "continuation-wake-not-swallowed": {
+      "agent": "orchestrator",
+      "paths": "src/runtime/events.ts,test/internal-wake.test.ts,SPEC.md",
+      "branch": "wt/continuation-wake-not-swallowed",
+      "worktree": "worktree/wt-continuation-wake-not-swallowed",
+      "status": "done",
+      "createdAt": "2026-11-26T10:23:42Z",
+      "submittedAt": "2026-11-26T10:27:02Z",
+      "mergedAt": "2026-11-26T10:29:28Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
