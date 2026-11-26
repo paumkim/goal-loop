@@ -23,6 +23,8 @@ import {
   readCoordinatorState,
   STANDBY_PREFIX,
   standbyKey,
+  standbySessionFromKey,
+  standbySlugFromKey,
   standbySlugFromSubmitOutput,
   withStandbyActivity,
   type StandbyRecord,
@@ -401,12 +403,20 @@ export default Plugin.define({
     // Sessions parked on a submitted lease. They have no running turn or delegated child, but they are NOT stale:
     // the goal is live and the agent is waiting for its merge turn. The controller's activity check sees one
     // virtual worker per parked session, so the evaluator abstains instead of judging the wait.
-    const standbySessions = new Set<string>()
+    const standbySessions = new Map<string, number>()
+    const releaseStandby = (sessionID: string): void => {
+      const count = standbySessions.get(sessionID) ?? 0
+      if (count <= 1) standbySessions.delete(sessionID)
+      else standbySessions.set(sessionID, count - 1)
+    }
     void ctx.storage
       .scan({ prefix: STANDBY_PREFIX })
       .then(({ entries }) => {
         for (const entry of entries) {
-          if (isStandbyRecord(entry.value)) standbySessions.add(entry.key.slice(STANDBY_PREFIX.length))
+          if (!isStandbyRecord(entry.value)) continue
+          const sessionID = standbySessionFromKey(entry.key)
+          if (!sessionID) continue
+          standbySessions.set(sessionID, (standbySessions.get(sessionID) ?? 0) + 1)
         }
       })
       .catch((error) => log.warn("goal standby restore failed", { error: String(error) }))
@@ -478,9 +488,11 @@ export default Plugin.define({
       if (probe || !coordinatorStatePath) return "unavailable"
       const state = await readCoordinatorState(coordinatorStatePath)
       if (!needsStandby(state, slug)) return "ready"
+      const key = standbyKey(sessionID, slug)
       const record: StandbyRecord = { slug, address, at: systemClock.now() }
-      await ctx.storage.set(standbyKey(sessionID), record as unknown as Parameters<typeof ctx.storage.set>[1])
-      standbySessions.add(sessionID)
+      const refreshing = (await ctx.storage.get(key)) !== undefined
+      await ctx.storage.set(key, record as unknown as Parameters<typeof ctx.storage.set>[1])
+      if (!refreshing) standbySessions.set(sessionID, (standbySessions.get(sessionID) ?? 0) + 1)
       return "parked"
     }
     await ctx.tool.transform((editor) => {
@@ -835,24 +847,26 @@ export default Plugin.define({
         if (!state) return
         for (const entry of entries) {
           if (!isStandbyRecord(entry.value)) continue
-          const sessionID = entry.key.slice(STANDBY_PREFIX.length)
+          const sessionID = standbySessionFromKey(entry.key)
           if (!sessionID) continue
-          const lease = state.leases?.[entry.value.slug]
+          // The key is authoritative for the target lease: a stale record body must not wake the wrong slug.
+          const slug = standbySlugFromKey(entry.key) ?? entry.value.slug
+          const lease = state.leases?.[slug]
           // Another agent can land or release the lease while we wait. Retire the standby so the session is not
           // marked active forever on a lease that can never reach its turn.
           if (!lease || lease.status === "done") {
             await ctx.storage.remove(entry.key)
-            standbySessions.delete(sessionID)
+            releaseStandby(sessionID)
             continue
           }
-          if (!isMergeTurn(state, entry.value.slug)) continue
+          if (!isMergeTurn(state, slug)) continue
           // A still-executing turn does not need a steer; keep the record for the next tick instead of
           // interrupting work with a queue-plumbing message.
           if (controller.isExecuting(sessionID)) continue
-          const text = mergeTurnWakeText(entry.value.slug, coordinatorBin ?? "coordinator")
+          const text = mergeTurnWakeText(slug, coordinatorBin ?? "coordinator")
           await messaging.send("goal-loop-coordinator", entry.value.address, text)
           await ctx.storage.remove(entry.key)
-          standbySessions.delete(sessionID)
+          releaseStandby(sessionID)
           await ctx.session
             .prompt({ sessionID, text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
             .catch((error) => log.warn("goal standby wake failed", { sessionID, error: String(error) }))

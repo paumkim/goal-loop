@@ -2054,6 +2054,12 @@ Repo tidy-up, no behavior change. `src/core/abort-sleep.ts` is now the single ab
 
 ### Follow-up (controller-canpublish-guard) — behavior-preserving cleanup (2026-11-26). The three publish paths (commit, emit, notify) repeated the same `this.disposed && !this.draining` guard; one `canPublish()` predicate now owns that rule, so a future change to the drain exception is applied once. `test/controller.test.ts` pins one definition, three call sites and no leftover inline guards.
 <!-- workstream:controller-canpublish-guard:end -->
+<!-- workstream:coordinator-heartbeat-merge-nudge:start -->
+
+### Follow-up (coordinator-heartbeat-merge-nudge) — the merge-turn heartbeat wakes the front of the queue per slug (2026-11-26)
+
+The standby watcher keeps its one cheap 2s unref'd tick and single message/prompt wake, but a standby record is now keyed `goal/standby/v1/<sessionID>/<slug>` instead of by session alone, so one agent with several submitted leases no longer overwrites its earlier records. Restore and wake decode both parts from the key; legacy slash-less keys still yield the session id and fall back to the record's slug. A per-session reference count replaces the standby `Set`, so retiring one record leaves the session active on its other leases and only the last removal clears it. The watcher takes its `isMergeTurn` check and wake text from the key's slug, so a stale record body cannot target the wrong lease. `test/coordinator-wait.test.ts` pins key round-trip and legacy parsing; `test/plugin.test.ts` pins one session parking two leases, only the head being woken, and the session staying active until the second record retires.
+<!-- workstream:coordinator-heartbeat-merge-nudge:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped.
 ## Historical workstreams

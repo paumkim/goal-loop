@@ -26,7 +26,25 @@ export interface StandbyRecord {
   readonly at: number
 }
 
-export const standbyKey = (sessionID: string): string => `${STANDBY_PREFIX}${sessionID}`
+/**
+ * One record per (session, submitted lease): a session can park several leases at once, and retiring one
+ * record must not clear the others. The slug lives in the key, not only in the record body, so a stale body
+ * cannot retarget a wake.
+ */
+export const standbyKey = (sessionID: string, slug: string): string => `${STANDBY_PREFIX}${sessionID}/${slug}`
+
+/** Decode a standby key. Legacy keys carry only a session id, with the slug supplied by the record body. */
+export function standbySessionFromKey(key: string): string | undefined {
+  const rest = key.startsWith(STANDBY_PREFIX) ? key.slice(STANDBY_PREFIX.length) : ""
+  const slash = rest.indexOf("/")
+  return (slash === -1 ? rest : rest.slice(0, slash)) || undefined
+}
+
+export function standbySlugFromKey(key: string): string | undefined {
+  const rest = key.startsWith(STANDBY_PREFIX) ? key.slice(STANDBY_PREFIX.length) : ""
+  const slash = rest.indexOf("/")
+  return slash === -1 ? undefined : rest.slice(slash + 1) || undefined
+}
 
 export function isStandbyRecord(value: unknown): value is StandbyRecord {
   if (typeof value !== "object" || value === null) return false

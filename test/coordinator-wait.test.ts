@@ -10,6 +10,8 @@ import {
   readCoordinatorState,
   STANDBY_PREFIX,
   standbyKey,
+  standbySessionFromKey,
+  standbySlugFromKey,
   standbySlugFromSubmitOutput,
   withStandbyActivity,
   type CoordinatorState,
@@ -27,12 +29,28 @@ const state = (overrides: Partial<CoordinatorState> = {}): CoordinatorState => (
 })
 
 describe("coordinator standby", () => {
-  test("standby records are keyed by session and validated on read", () => {
-    expect(standbyKey("ses_parent")).toBe(`${STANDBY_PREFIX}ses_parent`)
+  test("standby records are keyed by session and slug and validated on read", () => {
+    expect(standbyKey("ses_parent", "my-slug")).toBe(`${STANDBY_PREFIX}ses_parent/my-slug`)
     expect(isStandbyRecord({ slug: "my-slug", address: "ses_parent", at: 1 })).toBe(true)
     expect(isStandbyRecord({ slug: "", address: "ses_parent", at: 1 })).toBe(false)
     expect(isStandbyRecord({ slug: "my-slug", address: "ses_parent" })).toBe(false)
     expect(isStandbyRecord(null)).toBe(false)
+  })
+
+  test("a standby key round-trips the session and a hyphenated slug", () => {
+    const key = standbyKey("ses_parent", "coordinator-heartbeat-merge-nudge")
+    expect(key).toBe(`${STANDBY_PREFIX}ses_parent/coordinator-heartbeat-merge-nudge`)
+    expect(standbySessionFromKey(key)).toBe("ses_parent")
+    expect(standbySlugFromKey(key)).toBe("coordinator-heartbeat-merge-nudge")
+    expect(standbySessionFromKey(standbyKey("ses_parent", "second-lease"))).toBe("ses_parent")
+  })
+
+  test("a legacy standby key yields the whole session id and no slug", () => {
+    const key = `${STANDBY_PREFIX}ses_parent`
+    expect(standbySessionFromKey(key)).toBe("ses_parent")
+    expect(standbySlugFromKey(key)).toBeUndefined()
+    expect(standbySessionFromKey(`${STANDBY_PREFIX}`)).toBeUndefined()
+    expect(standbySessionFromKey("unrelated/key")).toBeUndefined()
   })
 
   test("the FIFO head is the oldest submitted lease, not the oldest claim", () => {

@@ -4,7 +4,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../index.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../src/core/evaluator-agent.ts"
-import { MESSAGE_WAKE_TEXT, PEER_PARENTS_HINT } from "../src/core/prompts.ts"
+import { standbyKey } from "../src/core/coordinator-wait.ts"
+import { mergeTurnWakeText, MESSAGE_WAKE_TEXT, PEER_PARENTS_HINT } from "../src/core/prompts.ts"
 import { PLANNER_AGENT_ID } from "../src/core/planner.ts"
 
 /** A throwaway git repository with a `dev` branch. */
@@ -479,13 +480,13 @@ describe("plugin setup", () => {
       expect(typeof hook).toBe("function")
       hook({ tool: "shell", sessionID: "ses_1", status: "completed", result: { output: "submitted wt/my-slug\n" } })
       await settle()
-      expect(storage.get("goal/standby/v1/ses_1")).toMatchObject({ slug: "my-slug", address: "ses_1" })
+      expect(storage.get(standbyKey("ses_1", "my-slug"))).toMatchObject({ slug: "my-slug", address: "ses_1" })
       // A failed submit and a shell result that merely mentions submit must not park anyone.
-      storage.delete("goal/standby/v1/ses_1")
+      storage.delete(standbyKey("ses_1", "my-slug"))
       hook({ tool: "shell", sessionID: "ses_1", status: "error", error: "boom" })
       hook({ tool: "shell", sessionID: "ses_1", status: "completed", result: { output: "how to submit wt/other" } })
       await settle()
-      expect(storage.has("goal/standby/v1/ses_1")).toBe(false)
+      expect(storage.has(standbyKey("ses_1", "my-slug"))).toBe(false)
     } finally {
       await dispose?.()
     }
@@ -515,7 +516,7 @@ describe("plugin setup", () => {
       const ready = await standby.execute({ slug: "mine" }, toolContext("ses_1"))
       expect(ready.content).toContain("already the merge head")
       expect(ready.content).toContain("merge-next --wait --target mine")
-      expect(storage.has("goal/standby/v1/ses_1")).toBe(false)
+      expect(storage.has(standbyKey("ses_1", "mine"))).toBe(false)
 
       // A lease queued behind another one still parks and waits for the merge-turn wake.
       writeFileSync(
@@ -530,7 +531,7 @@ describe("plugin setup", () => {
       )
       const queued = await standby.execute({ slug: "mine" }, toolContext("ses_1"))
       expect(queued.content).toContain("Standby registered")
-      expect(storage.get("goal/standby/v1/ses_1")).toMatchObject({ slug: "mine", address: "ses_1" })
+      expect(storage.get(standbyKey("ses_1", "mine"))).toMatchObject({ slug: "mine", address: "ses_1" })
     } finally {
       await dispose?.()
     }
@@ -575,6 +576,91 @@ describe("plugin setup", () => {
     } finally {
       if (previous === undefined) delete process.env.OPENCODE_GOAL_PROBE
       else process.env.OPENCODE_GOAL_PROBE = previous
+    }
+  })
+
+  test("the heartbeat wakes only the head lease and keeps a session parked on its other lease", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, calls, storage } = context(directory)
+    const statePath = join(directory, ".term/coordinator/state.json")
+    // The watcher is a 2s interval; capture its callback so the test drives one tick deterministically.
+    const realSetInterval = globalThis.setInterval
+    let tick: (() => void) | undefined
+    ;(globalThis as any).setInterval = (fn: () => void) => {
+      tick = fn
+      return { unref() {} }
+    }
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      ;(ctx.storage as any).scan = async ({ prefix }: { prefix: string }) => ({
+        entries: [...storage.entries()]
+          .filter(([key]) => key.startsWith(prefix))
+          .map(([key, value]) => ({ key, value })),
+      })
+      dispose = await (plugin as any).setup(ctx)
+      globalThis.setInterval = realSetInterval
+      expect(typeof tick).toBe("function")
+
+      const leases = {
+        "lease-a": { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" },
+        "lease-b": { status: "submitted", submittedAt: "2026-11-26T01:00:00Z" },
+      }
+      // A held lock makes both leases need standby, including the head.
+      writeFileSync(statePath, JSON.stringify({ leases, mergeLock: { holder: "other" } }))
+      const toolContext = (sessionID: string) => ({
+        sessionID,
+        agent: "goal-loop",
+        messageID: "msg_standby",
+        id: "call_standby",
+        signal: new AbortController().signal,
+        progress: async () => {},
+      })
+      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
+      expect(standby).toBeDefined()
+      expect((await standby.execute({ slug: "lease-a" }, toolContext("ses_1"))).content).toContain("Standby registered")
+      expect((await standby.execute({ slug: "lease-b" }, toolContext("ses_1"))).content).toContain("Standby registered")
+      expect(storage.has(standbyKey("ses_1", "lease-a"))).toBe(true)
+      expect(storage.has(standbyKey("ses_1", "lease-b"))).toBe(true)
+
+      const settle = async () => {
+        for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0))
+      }
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      // A parked session counts as busy work, so a message wake is queued instead of steered; once no
+      // standby record remains, the same message steers an idle session.
+      const wakeDelivery = async (): Promise<string | undefined> => {
+        await read.execute({}, toolContext("ses_1"))
+        const before = calls.prompts.length
+        await send.execute({ to: "ses_1", text: "probe" }, toolContext("ses_other"))
+        return calls.prompts.slice(before).find((p: any) => p.text === MESSAGE_WAKE_TEXT)?.delivery
+      }
+      expect(await wakeDelivery()).toBe("queue")
+
+      // With the lock clear, only the head lease has its merge turn.
+      writeFileSync(statePath, JSON.stringify({ leases, mergeLock: null }))
+      const before = calls.prompts.length
+      tick!()
+      await settle()
+      const wakes = calls.prompts.slice(before)
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0].sessionID).toBe("ses_1")
+      expect(wakes[0].delivery).toBe("steer")
+      const bin = /Run `(.+?) merge-next --wait --target lease-a`/.exec(wakes[0].text)?.[1]
+      expect(wakes[0].text).toBe(mergeTurnWakeText("lease-a", bin))
+      expect(storage.has(standbyKey("ses_1", "lease-a"))).toBe(false)
+      expect(storage.has(standbyKey("ses_1", "lease-b"))).toBe(true)
+      expect(await wakeDelivery()).toBe("queue")
+
+      // Retire the remaining record: the session stops counting as standby work only on the last removal.
+      writeFileSync(statePath, JSON.stringify({ leases: { ...leases, "lease-b": { status: "done" } }, mergeLock: null }))
+      tick!()
+      await settle()
+      expect(storage.has(standbyKey("ses_1", "lease-b"))).toBe(false)
+      expect(await wakeDelivery()).toBe("steer")
+    } finally {
+      globalThis.setInterval = realSetInterval
+      await dispose?.()
     }
   })
 
