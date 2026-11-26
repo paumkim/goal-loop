@@ -46,6 +46,7 @@ import { createRouter, type ServerEvent } from "./runtime/events.ts"
 import { systemClock, type EmitterPort, type Logger, type SessionPort } from "./runtime/ports.ts"
 import { GoalStore } from "./runtime/store.ts"
 import { AgentMessaging } from "./runtime/messaging.ts"
+import { extractSessionReportText, loadSessionReports, renderSessionReports, saveSessionReport } from "./session-reports.ts"
 import { withFileSink } from "./core/file-log.ts"
 // Shared plain-language error formatter (the filename is historical: it was born in the TUI).
 import { userFacingError } from "./tui-error.ts"
@@ -544,9 +545,28 @@ export default Plugin.define({
         async execute(_input, toolContext) {
           const agent = await agentIdFor(toolContext.sessionID)
           const messages = await messaging.drain(agent)
-          if (messages.length === 0) return { content: `No messages for ${agent}.` }
-          const body = messages.map((m) => `[${m.from}]${m.ack ? " (ack)" : ""} ${m.text}`).join("\n")
-          return { content: `${messages.length} message(s) for ${agent}:\n${body}` }
+          const content = messages.length === 0
+            ? `No messages for ${agent}.`
+            : `${messages.length} message(s) for ${agent}:\n${messages.map((m) => `[${m.from}]${m.ack ? " (ack)" : ""} ${m.text}`).join("\n")}`
+          const digest = renderSessionReports(await loadSessionReports(ctx.storage).catch(() => []), 6, 200)
+          return { content: digest ? `${content}\n\n[session reports]\n${digest}` : content }
+        },
+      })
+      editor.add({
+        name: "goal_session_reports",
+        description: "Read the newest text report captured automatically from each session when its turn ends.",
+        input: {
+          type: "object",
+          properties: {
+            limit: { type: "number", description: "Maximum number of reports to show" },
+          },
+          required: [],
+        } as const,
+        async execute(input) {
+          const value = (input as { limit?: unknown }).limit
+          const limit = typeof value === "number" && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 8
+          const digest = renderSessionReports(await loadSessionReports(ctx.storage).catch(() => []), limit)
+          return { content: digest || "No session reports yet." }
         },
       })
       editor.add({
@@ -843,6 +863,24 @@ export default Plugin.define({
 
     // ---- event pump with reconnect
     const route = createRouter({ controller, background, log, compactor })
+    const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
+    const lastSessionReport = new Map<string, number>()
+    const captureSessionReport = (event: ServerEvent) => {
+      if (probe || !terminalTypes.has(event.type)) return
+      const data = event.data as { sessionID?: unknown } | undefined
+      const sessionID = typeof data?.sessionID === "string" ? data.sessionID : ""
+      if (!sessionID) return
+      const now = systemClock.now()
+      // Duplicate terminal events for the same turn must not rewrite the same report.
+      if (now - (lastSessionReport.get(sessionID) ?? -Infinity) < 5_000) return
+      lastSessionReport.set(sessionID, now)
+      void (async () => {
+        const messages = await ctx.session.context({ sessionID } as Parameters<typeof ctx.session.context>[0])
+        const text = extractSessionReportText(messages as readonly unknown[])
+        if (!text) return
+        await saveSessionReport(ctx.storage, { sessionID, at: systemClock.now(), text })
+      })().catch((error) => log.warn("session report capture failed", { sessionID, error: String(error) }))
+    }
     void (async () => {
       let backoff = 500
       while (!lifetime.signal.aborted) {
@@ -850,6 +888,7 @@ export default Plugin.define({
           for await (const event of ctx.event.subscribe({ signal: lifetime.signal })) {
             backoff = 500
             route(event as ServerEvent)
+            captureSessionReport(event as ServerEvent)
           }
         } catch (error) {
           if (lifetime.signal.aborted) break

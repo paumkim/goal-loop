@@ -1,0 +1,84 @@
+/**
+ * Automatic session-report feed.
+ *
+ * The event pump captures each session's newest text-bearing assistant reply at a terminal event and stores it
+ * in plugin storage, so a parent orchestrating parallel workers can read their reports without asking each
+ * worker to send a message. One report per session: a newer capture replaces the previous one.
+ */
+import type { StoragePort } from "./runtime/ports.ts"
+
+export const SESSION_REPORT_PREFIX = "goal/session-report/v1/"
+
+export interface SessionReport {
+  readonly sessionID: string
+  readonly at: number
+  readonly text: string
+}
+
+/** Keep the head and the tail of a long report; the cut marker is inside the budget so the result stays bounded. */
+function headTail(text: string, max: number): string {
+  const cap = Math.max(1, Math.floor(max))
+  if (text.length <= cap) return text
+  const marker = `… [${text.length - cap} chars cut] …`
+  const room = cap - marker.length - 2
+  if (room <= 0) return marker.slice(0, cap)
+  const front = Math.ceil(room / 2)
+  const back = room - front
+  return `${text.slice(0, front)}\n${marker}\n${back > 0 ? text.slice(text.length - back) : ""}`
+}
+
+const textOf = (part: unknown) =>
+  part && typeof part === "object" && (part as { type?: unknown }).type === "text" && typeof (part as { text?: unknown }).text === "string"
+    ? (part as { text: string }).text
+    : ""
+
+/** The newest assistant message with actual text wins; a later tool-only message is not a report. */
+export function extractSessionReportText(messages: readonly unknown[], maxChars = 1200): string | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (!message || typeof message !== "object" || (message as { type?: unknown }).type !== "assistant") continue
+    const content = (message as { content?: unknown }).content
+    if (!Array.isArray(content)) continue
+    const parts = content.map(textOf).filter((part) => part.trim() !== "")
+    if (parts.length === 0) continue
+    return headTail(parts.join("\n").trim(), maxChars)
+  }
+  return undefined
+}
+
+function isSessionReport(value: unknown): value is SessionReport {
+  if (!value || typeof value !== "object") return false
+  const report = value as Partial<SessionReport>
+  return (
+    typeof report.sessionID === "string" && report.sessionID !== "" &&
+    typeof report.at === "number" && Number.isFinite(report.at) &&
+    typeof report.text === "string"
+  )
+}
+
+const byNewest = (a: SessionReport, b: SessionReport) => b.at - a.at || a.sessionID.localeCompare(b.sessionID)
+
+/** Write one session's report and prune the oldest entries past `maxReports`. */
+export async function saveSessionReport(storage: StoragePort, report: SessionReport, maxReports = 60): Promise<void> {
+  await storage.set(`${SESSION_REPORT_PREFIX}${report.sessionID}`, report)
+  const { entries } = await storage.scan({ prefix: SESSION_REPORT_PREFIX })
+  const stored = entries.filter((entry) => entry.key.startsWith(SESSION_REPORT_PREFIX) && isSessionReport(entry.value))
+  stored.sort((a, b) => byNewest(a.value as SessionReport, b.value as SessionReport))
+  for (const entry of stored.slice(Math.max(0, Math.floor(maxReports)))) await storage.remove(entry.key)
+}
+
+/** All valid stored reports, newest first. */
+export async function loadSessionReports(storage: StoragePort): Promise<readonly SessionReport[]> {
+  const { entries } = await storage.scan({ prefix: SESSION_REPORT_PREFIX })
+  return entries
+    .filter((entry) => entry.key.startsWith(SESSION_REPORT_PREFIX) && isSessionReport(entry.value))
+    .map((entry) => entry.value as SessionReport)
+    .sort(byNewest)
+}
+
+/** One bounded line per report, for injection into a parent's tool result. */
+export function renderSessionReports(reports: readonly SessionReport[], max = 8, perReport = 240): string {
+  return reports.slice(0, Math.max(0, Math.floor(max)))
+    .map((report) => `- ${report.sessionID}: ${headTail(report.text.replace(/\s+/g, " ").trim(), perReport)}`)
+    .join("\n")
+}
