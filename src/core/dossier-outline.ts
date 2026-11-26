@@ -11,6 +11,7 @@
  * sections partition the document from the first `## ` heading to EOF.
  */
 
+import { fenceRun } from "./dossier.ts"
 import { truncate } from "./format.ts"
 
 export interface DossierOutlineEntry {
@@ -29,12 +30,6 @@ export interface DossierOutlineEntry {
 }
 
 export const DOSSIER_OUTLINE_LABEL_MAX = 12
-
-/** A standalone fence opener/closer: a line whose only content is a run of backticks (the builder emits exactly these). Returns the run length. */
-const fenceRun = (line: string): number | undefined => {
-  const match = /^\s*(`{3,})\s*$/.exec(line)
-  return match ? match[1]!.length : undefined
-}
 
 /** Heading text → stable slug: lowercase, runs of non-alnum collapse to one dash, edge dashes trimmed. */
 const slugOf = (text: string): string => {

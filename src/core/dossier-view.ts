@@ -11,17 +11,13 @@
  * (`# `/`## `/`### ` and `> `) are lifted into styling.
  */
 
+import { fenceRun } from "./dossier.ts"
+
 export type DossierLineKind = "title" | "section" | "quote" | "fence" | "table" | "bullet" | "blank" | "body"
 
 interface DossierLine {
   readonly kind: DossierLineKind
   readonly text: string
-}
-
-/** A standalone fence opener/closer: a line whose only content is a run of backticks (the builder emits exactly these). Returns the run length. */
-const fenceRun = (line: string): number | undefined => {
-  const match = /^\s*(`{3,})\s*$/.exec(line)
-  return match ? match[1]!.length : undefined
 }
 
 export const dossierLines = (markdown: string): readonly DossierLine[] => {

@@ -703,6 +703,10 @@ var inlineCode = (text) => {
   const fence = "`".repeat(longest + 1);
   return `${fence} ${text} ${fence}`;
 };
+var fenceRun = (line) => {
+  const match = /^\s*(`{3,})\s*$/.exec(line);
+  return match ? match[1].length : undefined;
+};
 var fenceBlock = (text) => {
   const fence = "`".repeat(longestBacktickRun(text, 2) + 1);
   const body = text.replace(/\r\n?/g, `
@@ -1457,10 +1461,6 @@ var evaluatorHint = (goal) => {
 };
 
 // src/core/dossier-view.ts
-var fenceRun = (line) => {
-  const match = /^\s*(`{3,})\s*$/.exec(line);
-  return match ? match[1].length : undefined;
-};
 var dossierLines = (markdown) => {
   const lines = markdown.replace(/\r\n?/g, `
 `).split(`
@@ -1526,10 +1526,6 @@ var dossierLines = (markdown) => {
 
 // src/core/dossier-outline.ts
 var DOSSIER_OUTLINE_LABEL_MAX = 12;
-var fenceRun2 = (line) => {
-  const match = /^\s*(`{3,})\s*$/.exec(line);
-  return match ? match[1].length : undefined;
-};
 var slugOf = (text) => {
   const slug = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   return slug.length > 0 ? slug : "section";
@@ -1561,7 +1557,7 @@ var dossierOutline = (markdown) => {
   const headings = [];
   for (let i = 0;i < lines.length; i += 1) {
     const raw = lines[i];
-    const run = fenceRun2(raw);
+    const run = fenceRun(raw);
     if (run !== undefined) {
       if (fenceLength === undefined) {
         fenceLength = run;

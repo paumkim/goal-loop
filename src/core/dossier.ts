@@ -107,6 +107,12 @@ export const inlineCode = (text: string): string => {
   return `${fence} ${text} ${fence}`
 }
 
+/** Standalone fence opener/closer: a line whose only content is a run of ≥3 backticks. Returns the run length. */
+export const fenceRun = (line: string): number | undefined => {
+  const match = /^\s*(`{3,})\s*$/.exec(line)
+  return match ? match[1]!.length : undefined
+}
+
 /** Fenced code block whose fence outgrows any ``` run inside the payload. Returns the block's lines. */
 export const fenceBlock = (text: string): string[] => {
   const fence = "`".repeat(longestBacktickRun(text, 2) + 1)
