@@ -7990,6 +7990,17 @@
       "submittedAt": "2026-11-26T11:17:03Z",
       "mergedAt": "2026-11-26T11:19:43Z",
       "mergedInto": "dev"
+    },
+    "lost-continuation-start-recovery": {
+      "agent": "build-primary",
+      "paths": "src/runtime/controller.ts,test/controller.test.ts,SPEC.md,SPEC-workstreams.md,docs/changelog.html",
+      "branch": "wt/lost-continuation-start-recovery",
+      "worktree": "worktree/wt-lost-continuation-start-recovery",
+      "status": "done",
+      "createdAt": "2026-11-26T11:22:06Z",
+      "submittedAt": "2026-11-26T11:25:41Z",
+      "mergedAt": "2026-11-26T11:28:22Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
