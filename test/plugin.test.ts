@@ -1785,7 +1785,7 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code.match(/parentID: sessionID/g) ?? []).toHaveLength(0)
     expect(code).not.toContain("evaluatorSessionID")
     expect(code).not.toContain("judgeChildBySession")
-    expect(code.slice(code.indexOf("const planGoal =")).includes("agentID: PLANNER_AGENT_ID")).toBe(true)
+    expect(code.slice(code.indexOf("const planGoal =")).includes("cache: evaluatorChildBySession")).toBe(true)
     // Both children are dropped from model-bound context by id, not only by agent metadata.
     expect(code).toContain("background().internalAgentOf(id) !== undefined")
     expect(code).toContain("return (live || !hadGoal) && fresh")
@@ -1795,11 +1795,9 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code).toContain("cache.get(sessionID)")
     expect(code).toContain("evaluatorChildBySession.clear()")
     expect(code).not.toContain("judgeChildBySession.clear()")
-    expect(code).toContain("plannerChildBySession.clear()")
     // Both children register their own id + agent identity with the background tracker, so a verdict or arm
     // cannot self-defer behind the plugin's own machinery. Real delegated workers stay counted.
     expect(code).toContain("agentID: EVALUATOR_AGENT_ID")
-    expect(code).toContain("agentID: PLANNER_AGENT_ID")
     expect(code).toContain("noteInternal(id, agentID)")
     expect(code).not.toContain("ownerSessionID")
     expect(code).toContain("evaluatorContext(sessionID, signal)")
@@ -2136,43 +2134,67 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
       const created: any[] = []
       ;(ctx.session as any).create = async (input: any) => {
         created.push(input)
-        return { id: input.agent === PLANNER_AGENT_ID ? "ses_planner" : input.agent === EVALUATOR_AGENT_ID ? "ses_evaluator" : "ses_judge" }
+        return { id: input.agent === EVALUATOR_AGENT_ID || input.agent === PLANNER_AGENT_ID ? "ses_child" : "ses_judge" }
       }
       const childCalls: any[] = []
       ;(ctx.session as any).prompt = async (input: any) => {
-        if (input.sessionID === "ses_planner" || input.sessionID === "ses_evaluator") childCalls.push(input)
+        if (input.sessionID === "ses_child" || input.sessionID === "ses_child") childCalls.push(input)
         else void calls.prompts.push(input)
       }
       // Hold the planner's terminal event: while planning is in flight — even well past a minute — neither the
       // host nor the plugin may deliver the user's kickoff into the working session.
       let releasePlan!: () => void
       const planGate = new Promise<void>((resolve) => { releasePlan = resolve })
+      let subscriptions = 0
+      const tick = () => new Promise((r) => setImmediate(r))
+      // One child session serves the arm plan and the verdict. Subscriptions: event pump, plan, verdict.
       ;(ctx as any).event = {
-        subscribe: async function* () {
-          for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_planner"); i++) await new Promise((r) => setImmediate(r))
-          await planGate
-          yield { type: "session.text.delta", data: { sessionID: "ses_planner", delta: JSON.stringify({ condition: "the parser is correct", scope: "code" }) } }
-          yield { type: "session.execution.succeeded", data: { sessionID: "ses_planner" } }
-          for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await new Promise((r) => setImmediate(r))
-          yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
-          await new Promise((r) => setImmediate(r))
-          yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
-          yield { type: "session.text.delta", data: { sessionID: "ses_evaluator", delta: judgeVerdict({ verdict: "not_met" }) } }
-          yield { type: "session.execution.succeeded", data: { sessionID: "ses_evaluator" } }
+        subscribe: () => {
+          const mine = ++subscriptions
+          if (mine === 1) return (async function* () {
+            // The event pump routes the whole stream to the controller: the worker turn is judged from here.
+            for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_child"); i++) await tick()
+            await planGate
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: JSON.stringify({ condition: "the parser is correct", scope: "code" }) } }
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
+            for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
+            yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
+            await tick()
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: judgeVerdict({ verdict: "not_met" }) } }
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
+            await new Promise(() => {})
+          })()
+          if (mine === 2) return (async function* () {
+            for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_child"); i++) await tick()
+            await planGate
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: JSON.stringify({ condition: "the parser is correct", scope: "code" }) } }
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
+            for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
+            yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
+            await tick()
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+            await new Promise(() => {})
+          })()
+          return (async function* () {
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: judgeVerdict({ verdict: "not_met" }) } }
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
+            await new Promise(() => {})
+          })()
         },
       }
       const dispose = await (plugin as any).setup(ctx)
       try {
         const goal = calls.commands.find((command: any) => command.name === "goal")
         const executing = goal.execute({ sessionID: "ses_1", prompt: { text: "raw goal body pasted by a user" }, delivery: "steer" })
-        await waitFor(() => childCalls.some((c) => c.sessionID === "ses_planner"))
+        await waitFor(() => childCalls.length >= 1)
         // The planner is still running: no user message, directive or completion may reach the parent yet.
         expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")).toHaveLength(0)
         releasePlan()
         await executing
         // not_met keeps the goal live, so a planner completion report is admitted to the working transcript.
         await waitFor(() => (storage.get("goal/v1/ses_1") as any)?.status === "active")
-        const plannerCall = childCalls.find((c) => c.sessionID === "ses_planner")
+        const plannerCall = childCalls.find((c) => c.sessionID === "ses_child")
         expect(plannerCall).toBeDefined()
         expect(typeof plannerCall.text).toBe("string")
         expect(plannerCall.text).toContain("<raw>")
@@ -2181,11 +2203,11 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
         expect(plannerCall.resume).toBeUndefined()
         // The planner is a harness child with no parent link: the host does not wake the owner with its completion,
         // and the harness consumes the plan from this child's own event stream to arm the goal.
-        await waitFor(() => childCalls.some((c) => c.sessionID === "ses_evaluator"))
-        const plannerCreate = created.find((input: any) => input.agent === PLANNER_AGENT_ID)
-        expect(plannerCreate).toBeDefined()
-        expect(plannerCreate.parentID).toBeUndefined()
-        expect(created.every((input: any) => input.parentID === undefined)).toBe(true)
+        await waitFor(() => childCalls.length >= 2)
+        // One child session for the whole goal: the arm plan and the verdict share it, no planner-only session.
+        expect(created).toHaveLength(1)
+        expect(created[0].agent).toBe(EVALUATOR_AGENT_ID)
+        expect(created[0].parentID).toBeUndefined()
         // No queued synthetic is admitted to the working session (a synthetic is durable parent-inbox input).
         expect(calls.prompts.some((p: any) => p.metadata?.agent === PLANNER_AGENT_ID)).toBe(false)
         expect(calls.prompts.some((p: any) => p.type === "synthetic" || p.metadata?.source === "subagent")).toBe(false)
@@ -2198,7 +2220,7 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
         // though the planner is a harness child registered by id. Both children are single-level (no depth-2).
         const line = (text: string) => ({ role: "user", content: [{ type: "text", text }] })
         const raw = line("raw goal body pasted by a user")
-        const report = line('<background-result kind="subagent" sessionID="ses_planner" state="completed" description="Goal planner">Condition: the parser is correct</background-result>')
+        const report = line('<background-result kind="subagent" sessionID="ses_child" state="completed" description="Evaluator">Condition: the parser is correct</background-result>')
         const contextEvent: any = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [raw, report], tools: {}, options: {} }
         await hooks.context!(contextEvent)
         expect(contextEvent.messages).toEqual([raw, report])
@@ -2223,25 +2245,31 @@ describe("the raw goal is delivered only after the planner is really done", () =
     ;(AbortSignal as any).timeout = (ms: number) => originalTimeout.call(AbortSignal, ms === 30_000 ? 10 : ms)
     try {
       ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
-      ;(ctx.session as any).create = async (input: any) => ({ id: input.agent === PLANNER_AGENT_ID ? "ses_planner" : "ses_judge" })
+      ;(ctx.session as any).create = async () => ({ id: "ses_child" })
       const childCalls: any[] = []
       ;(ctx.session as any).prompt = async (input: any) => {
-        if (input.sessionID === "ses_planner") childCalls.push(input)
+        if (input.sessionID === "ses_child") childCalls.push(input)
         else void calls.prompts.push(input)
       }
       let releasePlan!: () => void
       const planGate = new Promise<void>((resolve) => { releasePlan = resolve })
       const tick = () => new Promise((r) => setImmediate(r))
+      let subscriptions = 0
       ;(ctx as any).event = {
-        subscribe: async function* () {
-          for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_planner"); i++) await tick()
-          await planGate
-          yield { type: "session.text.delta", data: { sessionID: "ses_planner", delta: JSON.stringify({ condition: "the refined condition", scope: "code" }) } }
-          yield { type: "session.execution.succeeded", data: { sessionID: "ses_planner" } }
-          for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
-          yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
-          yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
-          for (let i = 0; i < 1000; i++) await tick()
+        subscribe: () => {
+          const mine = ++subscriptions
+          if (mine === 1) return (async function* () { await new Promise(() => {}) })()
+          if (mine === 2) return (async function* () {
+            for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_child"); i++) await tick()
+            await planGate
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: JSON.stringify({ condition: "the refined condition", scope: "code" }) } }
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
+            for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
+            yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+            await new Promise(() => {})
+          })()
+          return (async function* () { await new Promise(() => {}) })()
         },
       }
       const dispose = await (plugin as any).setup(ctx)
@@ -2276,10 +2304,10 @@ describe("the raw goal is delivered only after the planner is really done", () =
     process.env.NODE_ENV = "production"
     try {
       ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
-      ;(ctx.session as any).create = async (input: any) => ({ id: input.agent === PLANNER_AGENT_ID ? "ses_planner" : "ses_judge" })
+      ;(ctx.session as any).create = async () => ({ id: "ses_child" })
       const childCalls: any[] = []
       ;(ctx.session as any).prompt = async (input: any) => {
-        if (input.sessionID === "ses_planner") childCalls.push(input)
+        if (input.sessionID === "ses_child") childCalls.push(input)
         else void calls.prompts.push(input)
       }
       let subscribers = 0
@@ -2289,15 +2317,15 @@ describe("the raw goal is delivered only after the planner is really done", () =
       ;(ctx as any).event = {
         subscribe: async function* () {
           const mine = ++subscribers
-          for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_planner"); i++) await tick()
+          for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_child"); i++) await tick()
           if (mine === 1) {
             // Stream drops mid-plan, before any terminal event. The old code treated this as completion.
-            yield { type: "session.text.delta", data: { sessionID: "ses_planner", delta: "{" } }
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: "{" } }
             return
           }
           await planGate
-          yield { type: "session.text.delta", data: { sessionID: "ses_planner", delta: JSON.stringify({ condition: "the later condition", scope: "code" }) } }
-          yield { type: "session.execution.succeeded", data: { sessionID: "ses_planner" } }
+          yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: JSON.stringify({ condition: "the later condition", scope: "code" }) } }
+          yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
           for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
           yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
           yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }

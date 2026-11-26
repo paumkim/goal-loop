@@ -27,9 +27,13 @@ Rules:
 - Keep the condition under 400 characters unless the request genuinely needs more.
 - No markdown, no prose outside the JSON object.`
 
-/** The full child prompt: prefix + raw body + the output contract (kept short for small free-tier models). */
+/**
+ * The full child prompt: role and output contract + raw body. The arm-time plan runs on the same reused subagent
+ * child as the verdict and loop steps, whose agent identity is the evaluator, so the generation must carry the
+ * planner's own contract instead of relying on a separate planner agent's system prompt.
+ */
 export function planGoalRequest(raw: string): string {
-  return `Turn the raw goal below into the condition JSON described in your instructions.\n\n<raw>\n${raw}\n</raw>`
+  return `${PLANNER_SYSTEM_PROMPT}\n\nTurn the raw goal below into that condition JSON.\n\n<raw>\n${raw}\n</raw>`
 }
 
 export interface PlannedGoal {

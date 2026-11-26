@@ -1700,12 +1700,15 @@ describe("native evaluator verdict", () => {
 describe("arm-time planner", () => {
   const coord: CommitPolicy = { required: true, branch: "dev", mode: "coordinator", reason: "test", coordinatorBin: "packages/coordinator/bin/coordinator", worktreeDir: "worktree" }
 
-  test("the request carries only the raw body and the output contract", () => {
+  test("the request carries its own role contract plus the raw body", () => {
     const raw = "simple reply back."
     const text = planGoalRequest(raw)
     expect(text).toContain(raw)
     expect(text).toContain("<raw>")
-    expect(text.length).toBeLessThan(500)
+    // The arm-time plan runs on the shared evaluator child, so the generation itself must carry the planner role.
+    expect(text).toContain("You convert a raw goal request into one concise, self-contained condition")
+    expect(text).toContain('{"condition":')
+    expect(text.length).toBeLessThan(2_000)
   })
 
   test("parsePlan reads a plain object and defaults an absent scope to trivial", () => {
