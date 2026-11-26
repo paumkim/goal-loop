@@ -8227,9 +8227,11 @@
       "paths": "test/coordinator-wait.test.ts",
       "branch": "wt/standby-fifo-tie-coverage",
       "worktree": "worktree/wt-standby-fifo-tie-coverage",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-26T15:38:28Z",
-      "submittedAt": "2026-11-26T15:41:02Z"
+      "submittedAt": "2026-11-26T15:41:02Z",
+      "mergedAt": "2026-11-26T16:26:05Z",
+      "mergedInto": "dev"
     },
     "coordinator-readme-dirty-guard": {
       "agent": "build",
