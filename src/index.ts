@@ -570,6 +570,11 @@ export default Plugin.define({
               content: `Lease ${slug} is already the merge head — no other lease is ahead. Land it in this turn: run \`coordinator merge-next --wait --target ${slug}\` from the main repo, then confirm it is done with \`coordinator status --json\`. No standby or wake message is needed.`,
             }
           }
+          if (parked === "unavailable") {
+            return {
+              content: `Standby unavailable for ${slug}: no wake will be scheduled, so do not end your turn waiting for one. Check \`coordinator queue/status --json\` and land the lease from the main repo with \`coordinator merge-next --wait --target ${slug}\` when it is ready.`,
+            }
+          }
           return {
             content: `Standby registered for ${slug}. End your turn — the system will message you when your merge turn arrives, then run coordinator merge-next --wait --target ${slug} from the main repo.`,
           }
