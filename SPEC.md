@@ -1478,9 +1478,9 @@ finding names the workstream that resolves it. Line numbers refer to the tree at
 - **A-27 (low) — `src/core/config.ts` — `maxRetries` is dead surface.** Retained "for compatibility", gates nothing, advertised in config
   docs. Proposed fix: keep the key parsing (backward compat) but flag in docs as inert, or remove with a SPEC/docs note; never silently drop.
   Resolution: Workstream AR — parsing retained, docs flag inert on all surfaces; superseded mentions noted as design history.
-  [SUPERSEDED 2026-11-23: `maxRetries` gates again — `src/runtime/controller.ts:2531,2554` settle the goal as
+  [SUPERSEDED 2026-11-23: `maxRetries` gates again — `src/runtime/controller.ts:2535,2558` settle the goal as
   `failed` when the cap is reached, `config.ts` and `docs/config.html` describe it as active, and
-  `test/controller.test.ts:559,656` pin that behavior. `docs/runtime.html` now matches.]
+  `test/controller.test.ts:591,688` pin that behavior. `docs/runtime.html` now matches.]
 - **A-28 (low) — `src/tui.tsx:goalsEqual` — JSON.stringify comparison of the whole snapshot on every `put`.** O(record size); fine at 20
   verdicts, quadratic in loop lifetime as history grows. Waive (folds into A-12 if history is ever capped; both caps landed — XXXV
   `loopHistory` 50, XXXVI verdict trail 20 — so the record size, and this comparison, is bounded).
@@ -2015,6 +2015,8 @@ The verdict gate's active-session signal only counted delegated subagents and sh
 `src/core/evaluation-gate.ts` gains one more abstention, `parent-active-no-summary`, with the operator-facing reason "evaluator backoff: parent session is still active and has not reported a summary". The gate now takes `parentActive` and `summaryReported`; after the existing condition/evidence/worker checks it defers only when the owner is still in its window and has not written a report. `GoalController.ownerActive()` exposes the owner's own execution state (`running.has` or a pending continuation steer), and `hasParentReport()` in `core/transcript.ts` distinguishes an assistant text reply from tool output or an injected note. `nativeVerdict` passes both signals at the earliest point, so the judge child is never spawned on an incomplete request; the controller's abstain path settles no goal state and arms no deferral, leaving the real turn end to produce the verdict.
 
 `/goal` and genuine report-bearing turns keep the exact prompt, reason and state transitions. Verification: `test/evaluation-gate.test.ts` pins the new predicate and reason, `test/core.test.ts` pins `hasParentReport`, `test/controller.test.ts` pins `ownerActive` and zero goal-state mutation on the new abstention; full `bun run check` green.
+
+Follow-up (`bug-regression-audit`, 2026-11-26): the abstention above was dead code. `onExecutionSucceeded` clears `running` before evaluation and `awaitingExecution` is only set when dispatching a continuation steer after a verdict, so `ownerActive()` was false at every gate read. The owner-in-flight signal is now an explicit `EvaluationRequest.ownerInFlight`, supplied by `GoalController.evaluate` (false at a genuine turn end; true on busy-check fallback, deferred retry, background drain and restore), forwarded by `Evaluator.evaluate` into `nativeVerdict`, and used as the gate's `parentActive`. The gate no longer re-reads controller state the turn end already cleared. Verification: `test/controller.test.ts` pins the trigger values, `test/evaluator.test.ts` pins the hand-off into `nativeVerdict`; full `bun run check` green.
 <!-- workstream:evaluator-backoff-active-parent:end -->
 <!-- per-slug-workstreams:end -->
 

@@ -28,7 +28,7 @@ export interface EvaluationGateInput {
   readonly hasFreshEvidence?: boolean
   /** True while subagent/shell sessions are still running for this goal. */
   readonly activeSessions: boolean
-  /** True while the goal-owning session itself still has a turn executing or a continuation steer pending. */
+  /** True when the evaluation trigger knows the goal owner is still in its turn window (threaded in, not re-read here). */
   readonly parentActive?: boolean
   /** True when the finished turn carries the parent's own written report, not just tool output or an injected note. */
   readonly summaryReported?: boolean

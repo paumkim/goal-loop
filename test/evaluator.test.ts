@@ -30,7 +30,7 @@ const nativeMet = (reason = "native says met") => async () => ({ verdict: "met" 
 const nativeNotMet = (reason = "native says not_met") => async () => ({ verdict: "not_met" as const, reason })
 
 interface FakeDeps {
-  nativeVerdict?: (sessionID: string, signal: AbortSignal, turn: number) => Promise<EvaluationResult | undefined>
+  nativeVerdict?: (sessionID: string, signal: AbortSignal, turn: number, ownerInFlight: boolean) => Promise<EvaluationResult | undefined>
   sessionGenerate: (sessionID: string, prompt: string, signal: AbortSignal) => Promise<string>
   modelGenerate: (model: unknown, prompt: string, signal: AbortSignal) => Promise<string>
   context: (sessionID: string, signal: AbortSignal) => Promise<readonly unknown[]>
@@ -66,6 +66,7 @@ const request = (overrides: Partial<EvaluationRequest> = {}): EvaluationRequest 
   condition: "all tests pass",
   turn: 3,
   elapsedMs: 12_000,
+  ownerInFlight: false,
   signal: new AbortController().signal,
   ...overrides,
 })
@@ -323,6 +324,22 @@ describe("Evaluator.evaluate — abstention is a defer, not a verdict", () => {
     const { fake } = deps({ nativeVerdict: nativeMet("fresh evidence in the child report") })
     const evaluator = new Evaluator(fake, sessionConfig(), COMMIT, silentLog)
     expect(await evaluator.evaluate(request())).toEqual({ verdict: "met", reason: "fresh evidence in the child report" })
+  })
+
+  test("the trigger's owner-in-flight signal reaches the gate at nativeVerdict", async () => {
+    // The gate used to re-read controller.ownerActive() here, after the turn end had cleared `running`.
+    // It now sees the trigger's explicit signal, so a mid-turn evaluation can actually back off.
+    const seen: boolean[] = []
+    const { fake } = deps({
+      nativeVerdict: async (_sessionID, _signal, _turn, ownerInFlight) => {
+        seen.push(ownerInFlight)
+        return { verdict: "not_met", reason: "still working" }
+      },
+    })
+    const evaluator = new Evaluator(fake, sessionConfig(), COMMIT, silentLog)
+    await evaluator.evaluate(request({ ownerInFlight: true }))
+    await evaluator.evaluate(request())
+    expect(seen).toEqual([true, false])
   })
 })
 

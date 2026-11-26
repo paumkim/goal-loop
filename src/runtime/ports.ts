@@ -40,6 +40,12 @@ export interface EvaluationRequest {
   readonly spend?: UsageSnapshot
   /** The session's current commit rule; a session that moved directories may no longer match the setup rule. */
   readonly commit?: import("../core/types.ts").CommitPolicy
+  /**
+   * Whether the evaluation trigger knows the goal owner is still in its turn window. Supplied at trigger time:
+   * `onExecutionSucceeded` clears the controller's `running` marker before evaluation, so re-reading owner state
+   * at gate time always reports idle. Genuine turn ends pass false; mid-turn/deferred/retry/drain/restore passes true.
+   */
+  readonly ownerInFlight: boolean
   readonly signal: AbortSignal
 }
 
