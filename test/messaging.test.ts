@@ -31,6 +31,30 @@ describe("agent-to-agent messaging", () => {
     expect(await m.drain("ses_parent_B")).toHaveLength(0)
   })
 
+  test("ack messages carry a durable marker and ordinary messages do not", async () => {
+    const { port } = storage()
+    const m = new AgentMessaging(port, clock)
+    await m.send("ses_A", "ses_B", "Confirmed — thread closed", true)
+    await m.send("ses_A", "ses_B", "a real question")
+    const inbox = await m.drain("ses_B")
+    expect(inbox).toHaveLength(2)
+    expect(inbox[0]!.ack).toBe(true)
+    expect(inbox[0]!.text).toBe("Confirmed — thread closed")
+    expect(inbox[1]!.ack).toBeUndefined()
+  })
+
+  test("a corrupt ack marker is ignored with the rest of the malformed message", async () => {
+    const { port, map } = storage()
+    const m = new AgentMessaging(port, clock)
+    map.set(m.keyFor("ses_target"), [
+      { from: "ses_A", to: "ses_target", text: "bad", at: 1, id: "bad", ack: "false" },
+      { from: "ses_A", to: "ses_target", text: "good", at: 1, id: "good", ack: true },
+    ])
+    const inbox = await m.drain("ses_target")
+    expect(inbox).toHaveLength(1)
+    expect(inbox[0]!.ack).toBe(true)
+  })
+
   test("two-way exchange: each parent is both sender and receiver", async () => {
     const { port } = storage()
     const m = new AgentMessaging(port, clock)

@@ -27,6 +27,11 @@ export interface AgentMessage {
   readonly text: string
   readonly at: number
   readonly id: string
+  /**
+   * Acknowledgement-only reply: stored and readable, but it never wakes the recipient. Ack-only
+   * traffic would otherwise ping-pong forever — each ack wakes the other session, which acks back.
+   */
+  readonly ack?: true
 }
 
 function isMessage(value: unknown): value is AgentMessage {
@@ -37,7 +42,8 @@ function isMessage(value: unknown): value is AgentMessage {
     typeof m.from === "string" &&
     typeof m.to === "string" &&
     typeof m.text === "string" &&
-    typeof m.at === "number"
+    typeof m.at === "number" &&
+    (m.ack === undefined || m.ack === true)
   )
 }
 
@@ -63,13 +69,13 @@ export class AgentMessaging {
   }
 
   /** Append a message to `to`'s inbox, tagged with `from`. Returns the stored message. */
-  send(from: string, to: string, text: string): Promise<AgentMessage> {
+  send(from: string, to: string, text: string, ack = false): Promise<AgentMessage> {
     if (this.options.readOnly) {
-      return Promise.resolve(this.compose(from, to, text))
+      return Promise.resolve(this.compose(from, to, text, ack))
     }
     return this.enqueue(to, async () => {
       const inbox = await this.load(to)
-      const message = this.compose(from, to, text)
+      const message = this.compose(from, to, text, ack)
       const next = [...inbox, message].slice(-MAX_MESSAGES_PER_INBOX)
       await this.storage.set(this.keyFor(to), next)
       return message
@@ -92,9 +98,9 @@ export class AgentMessaging {
     })
   }
 
-  private compose(from: string, to: string, text: string): AgentMessage {
+  private compose(from: string, to: string, text: string, ack: boolean): AgentMessage {
     const at = this.clock.now()
-    return { id: `${at.toString(36)}-${(this.sequence++).toString(36)}`, from, to, text, at }
+    return { id: `${at.toString(36)}-${(this.sequence++).toString(36)}`, from, to, text, at, ...(ack ? { ack: true as const } : {}) }
   }
 
   private async load(agentID: string): Promise<AgentMessage[]> {
