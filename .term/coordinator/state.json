@@ -7839,6 +7839,17 @@
       "submittedAt": "2026-11-26T02:09:26Z",
       "mergedAt": "2026-11-26T02:11:57Z",
       "mergedInto": "dev"
+    },
+    "evaluator-backoff-active-parent": {
+      "agent": "build-primary",
+      "paths": "src/core/evaluation-gate.ts,src/core/transcript.ts,src/harness.ts,src/runtime/controller.ts,src/runtime/events.ts,src/index.ts,test/*,SPEC.md,docs/changelog.html",
+      "branch": "wt/evaluator-backoff-active-parent",
+      "worktree": "worktree/wt-evaluator-backoff-active-parent",
+      "status": "done",
+      "createdAt": "2026-11-26T02:15:35Z",
+      "submittedAt": "2026-11-26T02:26:11Z",
+      "mergedAt": "2026-11-26T02:29:03Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
