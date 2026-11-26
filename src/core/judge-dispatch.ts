@@ -6,6 +6,7 @@
  * unreadable is one explicit outcome. Keeping this decision pure makes the two outcomes impossible to mix up
  * at the call sites and cheap to pin in tests.
  */
+import { errorMessage } from "./errors.ts"
 import { verdictFromNativeReport } from "./evaluator-agent.ts"
 import type { Verdict } from "./types.ts"
 
@@ -46,6 +47,6 @@ export function classifyJudgeText(request: JudgeRequest, text: string): JudgeDis
     const parsed = verdictFromNativeReport({ key: "judge", body, state: "completed" }, request.condition)
     return { kind: "verdict", verdict: parsed.verdict, reason: parsed.reason }
   } catch (error) {
-    return { kind: "unreadable", reason: error instanceof Error ? error.message : String(error) }
+    return { kind: "unreadable", reason: errorMessage(error) }
   }
 }

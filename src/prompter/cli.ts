@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { formatValue } from "../core/errors.ts"
+import { errorMessage, formatValue } from "../core/errors.ts"
 import path from "node:path"
 import { markBacklog, recordOutcome } from "./apply.ts"
 import { parseBacklog, selectNextTask, summarizeBacklog, writeLineStatus } from "./backlog.ts"
@@ -328,4 +328,4 @@ const main = async (): Promise<void> => {
   }
 }
 
-main().catch((error: unknown) => die(error instanceof Error ? error.message : String(error)))
+main().catch((error: unknown) => die(errorMessage(error)))

@@ -5662,25 +5662,28 @@ var makeGoalRefresh = (deps) => async (sessionID) => {
   return true;
 };
 
-// src/core/rpc-pump.ts
-var RPC_RESUBSCRIBE_DELAY_MS = 1000;
-var defaultSleep = (ms, signal) => new Promise((resolve) => {
-  if (signal.aborted)
-    return resolve();
-  const timer = setTimeout(() => {
-    signal.removeEventListener("abort", onAbort);
+// src/core/abort-sleep.ts
+var abortableSleep = (ms, signal) => new Promise((resolve) => {
+  if (signal.aborted) {
     resolve();
-  }, ms);
+    return;
+  }
   const onAbort = () => {
     clearTimeout(timer);
     resolve();
   };
+  const timer = setTimeout(() => {
+    signal.removeEventListener("abort", onAbort);
+    resolve();
+  }, ms);
   signal.addEventListener("abort", onAbort, { once: true });
 });
-var errorMessage2 = (error) => error instanceof Error ? error.message : String(error);
+
+// src/core/rpc-pump.ts
+var RPC_RESUBSCRIBE_DELAY_MS = 1000;
 var pumpRpcEvent = async (options) => {
   const { name, signal, subscribe, handle, catchUp, log } = options;
-  const sleep = options.sleep ?? defaultSleep;
+  const sleep = options.sleep ?? abortableSleep;
   while (!signal.aborted) {
     try {
       for await (const event of subscribe()) {
@@ -5689,19 +5692,19 @@ var pumpRpcEvent = async (options) => {
         try {
           handle(event);
         } catch (error) {
-          log?.("rpc event handler failed", { name, error: errorMessage2(error) });
+          log?.("rpc event handler failed", { name, error: errorMessage(error) });
         }
       }
       log?.("rpc event stream ended", { name });
     } catch (error) {
-      log?.("rpc event stream dropped", { name, error: errorMessage2(error) });
+      log?.("rpc event stream dropped", { name, error: errorMessage(error) });
     }
     if (signal.aborted)
       return;
     try {
       catchUp?.();
     } catch (error) {
-      log?.("rpc catch-up failed", { name, error: errorMessage2(error) });
+      log?.("rpc catch-up failed", { name, error: errorMessage(error) });
     }
     await sleep(RPC_RESUBSCRIBE_DELAY_MS, signal);
   }

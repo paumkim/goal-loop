@@ -2,6 +2,7 @@ import { OpenCode } from "@opencode/client"
 import { spawn } from "node:child_process"
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import { errorMessage } from "../core/errors.ts"
 import { logPath, money, parseModel, short, sleep } from "./util.ts"
 import { SUCCESS_STATUS, TERMINAL_STATUSES } from "./defaults.ts"
 import { GoalRpc } from "./goal-rpc.ts"
@@ -200,7 +201,7 @@ export const runTask = async (input: RunTaskInput): Promise<TaskResult> => {
     }
     abortEvents.abort()
   } catch (error) {
-    reason = error instanceof Error ? error.message : String(error)
+    reason = errorMessage(error)
     logBoth(`error: ${reason}`)
   } finally {
     process.removeListener("SIGTERM", stopSignal)
