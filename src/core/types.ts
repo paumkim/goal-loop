@@ -1,3 +1,20 @@
+import type { TodoCandidate } from "./todo-candidates.ts"
+
+/** One de-duplicated backlog item offered to the next-iteration planner. */
+export interface BacklogSuggestion {
+  readonly id: string
+  readonly title: string
+  readonly category: string
+  readonly priority: number
+  readonly impact: "low" | "medium" | "high"
+  readonly risk: "low" | "medium" | "high"
+  readonly finding: string
+  readonly improvement: string
+  readonly evidence: ReadonlyArray<string>
+  /** Opt-in, de-duplicated marker candidates from the read-only TODO feed. Absent when disabled. */
+  readonly candidates?: ReadonlyArray<TodoCandidate>
+}
+
 /** Lifecycle of a goal. `active` and `paused` are live; the rest are terminal. */
 export type GoalStatus = "active" | "paused" | "achieved" | "impossible" | "cleared" | "failed"
 

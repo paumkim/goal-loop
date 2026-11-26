@@ -1,8 +1,8 @@
 import { elideAtWordBoundary, formatDuration, formatSpend, truncate } from "./format.ts"
 import { stripReasoningControl } from "./sanitize.ts"
 import { isOpencodeCliCondition, opencodeCliGuide } from "./opencode-cli.ts"
-import type { CommitPolicy, LoopEntry, UsageSnapshot } from "./types.ts"
-import type { TodoCandidate } from "./todo-candidates.ts"
+import type { BacklogSuggestion, CommitPolicy, LoopEntry, UsageSnapshot } from "./types.ts"
+export type { BacklogSuggestion } from "./types.ts"
 
 /** Marks every message this plugin writes, so hooks and digests can recognize them. */
 export const MARKER = "goal"
@@ -865,20 +865,6 @@ interface LoopSummaryInput {
   readonly history: ReadonlyArray<LoopEntry>
   /** Hard output budget; callers also truncate to `maxSummaryTokens * 4` characters. */
   readonly maxSummaryTokens: number
-}
-
-export interface BacklogSuggestion {
-  readonly id: string
-  readonly title: string
-  readonly category: string
-  readonly priority: number
-  readonly impact: "low" | "medium" | "high"
-  readonly risk: "low" | "medium" | "high"
-  readonly finding: string
-  readonly improvement: string
-  readonly evidence: ReadonlyArray<string>
-  /** Opt-in, de-duplicated marker candidates from the read-only TODO feed. Absent when disabled. */
-  readonly candidates?: ReadonlyArray<TodoCandidate>
 }
 
 interface NextGoalInput {

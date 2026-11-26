@@ -2,8 +2,8 @@
  * Narrow interfaces the controller depends on. The plugin entry adapts OpenCode's context to them;
  * tests substitute fakes. Nothing in here imports OpenCode, so the core stays host-agnostic.
  */
-import type { GoalSnapshot, LoopEntry, Notice, UsageSnapshot, Verdict } from "../core/types.ts"
-import type { TodoCandidate } from "../core/todo-candidates.ts"
+import type { BacklogSuggestion, GoalSnapshot, LoopEntry, Notice, UsageSnapshot, Verdict } from "../core/types.ts"
+export type { BacklogSuggestion } from "../core/types.ts"
 
 export type Delivery = "steer" | "queue"
 
@@ -72,20 +72,6 @@ export interface LoopSummaryRequest {
   readonly history: ReadonlyArray<LoopEntry>
   readonly maxSummaryTokens: number
   readonly signal: AbortSignal
-}
-
-export interface BacklogSuggestion {
-  readonly id: string
-  readonly title: string
-  readonly category: string
-  readonly priority: number
-  readonly impact: "low" | "medium" | "high"
-  readonly risk: "low" | "medium" | "high"
-  readonly finding: string
-  readonly improvement: string
-  readonly evidence: ReadonlyArray<string>
-  /** Opt-in, de-duplicated marker candidates from the read-only TODO feed. Absent when disabled. */
-  readonly candidates?: ReadonlyArray<TodoCandidate>
 }
 
 export interface NextGoalRequest {
