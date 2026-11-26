@@ -11,7 +11,7 @@
 import { join } from "node:path"
 import { estimateContextTokens } from "./core/context-size.ts"
 import { Plugin, type Agent } from "@opencode/plugin"
-import { createHarness, evaluatorChildBySession, judgeChildBySession, plannerChildBySession } from "./harness.ts"
+import { createHarness, evaluatorChildBySession, plannerChildBySession } from "./harness.ts"
 import { registerHooks } from "./hooks.ts"
 import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin } from "./core/bootstrap.ts"
 import { isNestedHeadless, resolveConfig } from "./core/config.ts"
@@ -364,7 +364,7 @@ export default Plugin.define({
       EVALUATION_SETTLE_MS,
       sleep,
     })
-    const { evaluatorChildren, plannerChildren, seenBackgroundResults, isPluginReport, isInternalChildReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, planGoal, armedPlanScopes } = harness
+    const { evaluatorChildren, plannerChildren, seenBackgroundResults, isPluginReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, planGoal, armedPlanScopes } = harness
 
     const evaluator = new Evaluator(
       {
@@ -686,7 +686,11 @@ export default Plugin.define({
             else armedPlanScopes.delete(sessionID)
             await controller.command({
               sessionID,
-              text: planned?.condition ?? raw,
+              // Classify the user's own words; arm the planner's condition; keep the raw body as the kickoff so the
+              // parent sees the original instruction next to the planner's normal subagent report.
+              text: raw,
+              ...(planned ? { condition: planned.condition } : {}),
+              kickoffText: raw,
               delivery,
               loop,
               planned: true,
@@ -743,7 +747,6 @@ export default Plugin.define({
       evaluatorChildren,
       seenBackgroundResults,
       isPluginReport,
-      isInternalChildReport,
       coldReplay: COLD_REPLAY,
     })
 
@@ -817,7 +820,6 @@ export default Plugin.define({
       lifetime.abort()
       clearInterval(standbyWatcher)
       evaluatorChildBySession.clear()
-      judgeChildBySession.clear()
       plannerChildBySession.clear()
       for (const timer of updateTimers) clearTimeout(timer)
       updateTimers.clear()

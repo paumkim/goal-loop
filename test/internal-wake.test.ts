@@ -1,8 +1,8 @@
 /**
- * A parent-linked harness child (judge / arm-time planner) completes with a host `<subagent>` report that
- * wakes its owner. That wake is plumbing: judging it spawned a second evaluator and a continuation steer
- * after the verdict had already landed. Only that one wake turn is dropped; worker reports still wake and
- * are judged, and the child's own completion still routes normally.
+ * The evaluator child completes with a host `<subagent>` report that wakes its owner. That wake is plumbing:
+ * judging it spawned a second evaluator and a continuation steer after the verdict had already landed. Only that
+ * one wake turn is dropped. The arm-time planner also completes into the worker, but before the raw kickoff, so
+ * its completion must NOT swallow the first work turn. Worker reports still wake and are judged.
  */
 import { describe, expect, test } from "bun:test"
 import { createRouter } from "../src/runtime/events.ts"
@@ -54,6 +54,16 @@ describe("the event router drops only harness-child wake turns", () => {
     route(event("session.execution.started", "ses_owner"))
     route(event("session.execution.succeeded", "ses_owner"))
     expect(calls.succeeded).toEqual(["ses_judge"])
+  })
+
+  test("an arm-time planner's completion does not swallow the kickoff turn", () => {
+    const { route, calls, internal, event } = harness()
+    route(event("session.created", "ses_planner", { parentID: "ses_owner" }))
+    internal.set("ses_planner", "planner")
+    route(event("session.execution.succeeded", "ses_planner"))
+    route(event("session.execution.started", "ses_owner"))
+    route(event("session.execution.succeeded", "ses_owner"))
+    expect(calls.succeeded).toEqual(["ses_planner", "ses_owner"])
   })
 
   test("a real worker's completion wake still reaches evaluation", () => {

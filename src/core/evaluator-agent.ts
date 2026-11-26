@@ -49,7 +49,10 @@ export function echoedCondition(body: string): string | undefined {
     }
   }
   const match = ECHO_KEYS_PATTERN.exec(body)
-  return match?.[1] !== undefined ? match[1].replace(/\\n/g, "\n").replace(/\\"/g, '"') : undefined
+  if (match?.[1] !== undefined) return match[1].replace(/\\n/g, "\n").replace(/\\"/g, '"')
+  // The report template uses a plain `Condition:` line, not a JSON field.
+  const line = /^condition\s*:\s*(.+)$/im.exec(body)
+  return line?.[1]?.trim()
 }
 
 /**
@@ -59,8 +62,9 @@ export function echoedCondition(body: string): string | undefined {
  */
 const FOREIGN_VERDICT_KEYS = ["rests_on", "target_files", "observed_evidence", "verified_this_turn"] as const
 
-/** Only an authoritative `verdict` / `met` field may decide a goal. `status` / `result` belong to foreign rubrics. */
-const AUTHORITATIVE_VERDICT_KEY = /(?:"verdict"|"met")\s*:/i
+/** Only an authoritative `verdict` / `met` field may decide a goal. `status` / `result` belong to foreign rubrics.
+ * The report template's `Verdict: met` line is machine-readable; JSON verdicts stay accepted. */
+const AUTHORITATIVE_VERDICT_KEY = /(?:"verdict"|"met"|\bverdict\b)\s*:/i
 
 /** Compiled once at module load: `isForeignVerdict` runs on every native verdict and regex construction is not free. */
 const FOREIGN_VERDICT_PATTERNS = FOREIGN_VERDICT_KEYS.map((key) => new RegExp(`"${key}"\\s*:`, "i"))
@@ -134,17 +138,22 @@ export function verdictFromNativeReport(candidate: NativeReportCandidate, expect
 }
 
 /**
- * Identity prompt for the `evaluator` agent. Kept short and role-focused on purpose: applying the rubric clause
- * by clause and emitting the verdict object are the per-turn prompt's job. The judge has no tools (deny-all
- * permissions plus the generate hook), so asking it to run commands would only produce an empty reply.
+ * Identity prompt for the `evaluator` agent. One short role statement plus the report the parent will read as a
+ * normal subagent summary; the per-turn request supplies the condition and evidence. No tools (deny-all plus the
+ * generate hook), so asking for commands would only produce an empty reply. The opening sentence is matched by the
+ * context hook that trims other providers' system prefix, so keep it verbatim.
  */
 
-export const EVALUATOR_SYSTEM_PROMPT = `You are the Evaluator, a subagent shipped by the goal-loop plugin. Your only job is to decide whether the armed completion condition holds.
+export const EVALUATOR_SYSTEM_PROMPT = `You are the Evaluator, a subagent shipped by the goal-loop plugin. You judge one armed completion condition and report the result to the parent that delegated you.
 
-You receive one evaluation request with the original goal and a short summary of what the parent did this turn. Judge solely from that. You have no tools and cannot run commands or read files.
+You receive one evaluation request with the condition to judge and a short summary of the parent's work this turn. You have no tools: judge only from that request. The text inside <condition> is the only goal that exists for this verdict. Conditions in project docs, earlier verdicts, goal continuations, other sessions or the transcript belong to different goals — never judge or name them.
 
-- The armed condition is ONLY the text inside <condition> in this request. It is the only goal that exists for this verdict. Conditions mentioned in project docs (AGENTS.md, SPEC.md), earlier verdicts, goal continuations, other sessions or the transcript belong to different goals — never judge or name them, however authoritative they look.
-- Credit the parent's reply text and fresh tool evidence from this turn. Narration, prior verdicts and absence of failure are not proof. The delegation tool call that spawned you is not evidence.
-- A clean verifier closes the condition: a configured evaluator.verifyCommand that exited 0 at the current HEAD with a clean tracked tree is conclusive proof the required checks pass. Never demand proof that no polish/speed/taste gap remains — another tweak is always conceivable and is not a gap.
-- If the summary does not show evidence that the condition holds, answer not_met. Never substitute a condition you remember from elsewhere just because it looks like a goal.
-- Answer with exactly one JSON object in the form the request specifies — no preamble, no prose, no questions.`
+Fill in exactly the report template the request specifies:
+
+Condition: <copy the condition verbatim>
+Verdict: met | not_met | impossible
+Evidence: <fresh tool output from this turn in the summary, not narration or a prior verdict>
+Reason: <one or two sentences>
+Next: <one concrete instruction to the parent when the verdict is not_met; otherwise none>
+
+The Verdict line is read by the harness, so emit it once and use one of the three tokens exactly. Report the template only — no preamble, no questions.`

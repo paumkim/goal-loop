@@ -2018,6 +2018,18 @@ The verdict gate's active-session signal only counted delegated subagents and sh
 
 Follow-up (`bug-regression-audit`, 2026-11-26): the abstention above was dead code. `onExecutionSucceeded` clears `running` before evaluation and `awaitingExecution` is only set when dispatching a continuation steer after a verdict, so `ownerActive()` was false at every gate read. The owner-in-flight signal is now an explicit `EvaluationRequest.ownerInFlight`, supplied by `GoalController.evaluate` (false at a genuine turn end; true on busy-check fallback, deferred retry, background drain and restore), forwarded by `Evaluator.evaluate` into `nativeVerdict`, and used as the gate's `parentActive`. The gate no longer re-reads controller state the turn end already cleared. Verification: `test/controller.test.ts` pins the trigger values, `test/evaluator.test.ts` pins the hand-off into `nativeVerdict`; full `bun run check` green.
 <!-- workstream:evaluator-backoff-active-parent:end -->
+<!-- workstream:goal-loop-flow-fix:start -->
+
+### goal-loop-flow-fix — single-level evaluator and planner children (2026-11-26)
+
+The `isolate-evaluator-child-context` design nested the judge and the arm-time planner inside one evaluator session parented to the worker. That container made the evaluator a wrapper rather than a judge: the planner's distilled condition landed in the evaluator session, the parent received only a synthesized directive in place of the user's own message, and the nesting required `experimental.subagent_depth >= 2`. This workstream supersedes that nesting; the container is gone.
+
+Both harness children are now ordinary subagents of the goal-owning worker. The arm-time planner is spawned with `parentID` = the worker, so the host delivers its completion to the parent as a normal `<background-result kind="subagent">` summary. The evaluator child is likewise a direct child of the worker and **is** the judge — one generation, no second-level judge spawn — so `judgeChildBySession` and the depth-2 host setting are removed (`opencode.json.example` no longer carries `experimental`). The harness still reads verdict and plan text from each child's own event stream; the context hook still excludes those reports from the judge's evidence digest, but keeps them in the worker's model-bound transcript like any other delegated work.
+
+The kickoff preserves the requester's own words: the command path arms the planner's condition while sending the raw body as `kickoffText`, and the prompt-hook path sends the raw objective instead of the synthesized directive. Planner failure falls back to the raw text. The evaluator's identity prompt and per-turn contract now describe one short fill-in-the-blank report (`Condition`, `Verdict`, `Evidence`, `Reason`, `Next`); the harness reads the machine-readable `Verdict:` line, with JSON verdicts still accepted, and the parent sees that report as a normal subagent summary.
+
+Verification: `test/plugin.test.ts` pins the single-level parent links, the raw-body kickoff, the planner report surviving in the parent transcript, and the absence of a depth-2 setting; full `bun run check` green.
+<!-- workstream:goal-loop-flow-fix:end -->
 <!-- per-slug-workstreams:end -->
 
 ## Historical workstreams
