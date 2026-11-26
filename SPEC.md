@@ -2042,6 +2042,10 @@ The ledger gains optional `todoFeed.enabled`, off when absent or false. When ena
 
 Verification: `test/todo-candidates.test.ts` pins classification, rejection reasons, ids, dedupe and binary/path collection; `test/loop.test.ts` pins enabled, disabled and already-done planner paths; `test/improvement-backlog.test.ts` pins the config. Full `bun run check` green.
 <!-- workstream:todo-marker-backlog-feeder:end -->
+<!-- workstream:evaluator-report-dedup-fix:start -->
+### Follow-up (evaluator-report-dedup-fix) — reused harness children deliver every generation's summary (2026-11-26)
+Report dedup keyed only on the reused child `sessionID`, so after the first generation every later evaluator summary — including the "Iteration complete…" report the parent needs — was stripped as stale, leaving a met verdict with no delivered summary and a loop stuck `active`. `src/core/prompts.ts` adds `backgroundReportKeys` (child id + body digest); `src/hooks.ts` dedupes on it, admitting each distinct report once while exact replays stay stale. A second cause is fixed too: the injected wake after that report bumped the epoch and `invalidate()` erased the loop-advance retry timer, so `src/runtime/controller.ts` now carries `loopRecovery` across wakes. Verdict/plan generation is unchanged. `test/plugin.test.ts` and `test/loop.test.ts` pin fresh reports, stale replays and wake-safe recovery.
+<!-- workstream:evaluator-report-dedup-fix:end -->
 <!-- per-slug-workstreams:end -->
 
 ## Historical workstreams

@@ -386,6 +386,31 @@ describe("/goal-loop", () => {
   })
 
 
+  test("an injected wake during next-goal generation does not erase the loop-advance recovery", async () => {
+    await h.setLoop("objective")
+    h.verdicts.push(met("v1 done"))
+    h.summaries.push("s1", "s1")
+    h.nextGoals.push("v2 condition", "v2 condition")
+    let release!: () => void
+    h.gate.nextGoal = new Promise<void>((resolve) => (release = resolve))
+    const turnPromise = h.turn(1)
+    await flush() // evaluation finished; the loop is now awaiting the gated next-goal generation
+    // The evaluator child's completion wakes the owner mid-plan. It bumps the epoch like a user keystroke,
+    // but it is only plumbing: erasing the retry timer here stranded the met verdict on `active`.
+    h.controller.onExecutionStarted(SID)
+    release()
+    await turnPromise
+    await flush()
+    await h.clock.advance(15_000)
+    await flush()
+    const record = h.controller.get(SID)!
+    expect(record.status).toBe("active")
+    expect(record.condition).toBe("v2 condition")
+    expect(record.loopIteration).toBe(2)
+    expect(record.loopHistory).toHaveLength(1)
+    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v2"))).toHaveLength(1)
+  })
+
   test("loop-advance summary stale-drop recovery re-arms without losing iteration progress", async () => {
     await h.setLoop("objective")
     h.verdicts.push(met("v1 done"))

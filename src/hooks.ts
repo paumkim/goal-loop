@@ -11,7 +11,7 @@ import type { AgentMessaging } from "./runtime/messaging.ts"
 import { CLEAR_ALIASES, parseGoalLoopDirective } from "./core/parse.ts"
 import { EVALUATOR_AGENT_ID } from "./core/evaluator-agent.ts"
 import { PLANNER_AGENT_ID } from "./core/planner.ts"
-import { backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, PEER_PARENTS_HINT, systemReminder, TERMINAL_REMINDER } from "./core/prompts.ts"
+import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, PEER_PARENTS_HINT, systemReminder, TERMINAL_REMINDER } from "./core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "./core/prompts.ts"
 
 export interface HookDeps {
@@ -218,13 +218,14 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         const seenReports = seenBackgroundResults.get(event.sessionID) ?? new Set<string>()
         seenBackgroundResults.set(event.sessionID, seenReports)
         kept = kept.filter((message) => {
-          const ids = backgroundResultIDs(message)
-          if (ids.length === 0) return true
+          const keys = backgroundReportKeys(message)
+          if (keys.length === 0) return true
           // Mark every key we see, even when we strip it: a report that rode a terminal session is stale forever,
           // so re-arming a goal in the same session must not admit it as fresh (SPEC terminal-injection-dedupe).
-          const key = ids.join(",")
-          const fresh = !seenReports.has(key)
-          seenReports.add(key)
+          // The key carries a body digest: a reused harness child emits a distinct report each generation, so a
+          // new summary is admitted once while an exact replay of an old one stays stripped.
+          const fresh = keys.some((key) => !seenReports.has(key))
+          for (const key of keys) seenReports.add(key)
           // Harness children are ordinary subagents of the worker: their completion reports ride in the parent
           // transcript like any other delegated work. Only the freshness dedupe applies to them.
           return (live || !hadGoal) && fresh
