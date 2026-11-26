@@ -74,12 +74,16 @@ export const compactMarker = (compact: LoopCompactState | undefined, ascii: bool
 }
 
 /**
- * The pill should wear the delegation icon when the parent is waiting on a delegated subagent. A shell-only
- * wait (or a restored record without the additive count) keeps the plain hollow ring: nothing to attribute
- * the wait to, so no borrowed icon. One source for the TUI's glyph swap and the tests that pin it.
+ * The pill should wear the delegation icon whenever the parent has delegated workers pending. The persisted
+ * additive count is the signal: `defer()` writes it and `clearDeferred()` drops it, so it survives the
+ * heartbeat-driven `waiting` flag flipping back to `active` while the parent is still working. Gating on
+ * `waiting === true` made the badge flicker to the generic active breath mid-wait — the last tool result's
+ * `done` notice then supplied the icon. Evaluating and non-active records own a different state word; a
+ * shell-only wait (or a restored record without the count) keeps the plain hollow ring: nothing to attribute
+ * the wait to, so no borrowed icon. One source for the TUI's glyph/word swap and the tests that pin it.
  */
 export const waitingOnSubagents = (goal: GoalSnapshot): boolean =>
-  goal.status === "active" && goal.waiting === true && (goal.waitingSubagents ?? 0) > 0
+  goal.status === "active" && goal.evaluating !== true && (goal.waitingSubagents ?? 0) > 0
 
 const stateWord = (goal: GoalSnapshot): string => {
   if (goal.status === "paused") return "paused"

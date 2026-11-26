@@ -266,6 +266,16 @@ export const intentForActivity = (activity: ToolActivity | undefined): AgentInte
 }
 
 /**
+ * The pill's one activity-intent derivation, shared by the glyph, the word, the accent and the cell
+ * budget so they can never disagree. A parent with delegated workers pending wears `delegating` even
+ * while its heartbeats keep the goal's state word `active`, and even when a just-returned subagent tool
+ * left a transient `done` notice: the outstanding wait is the story, not the last result. A plain active
+ * goal falls straight through to the tool-derived intent, unchanged.
+ */
+export const pillActivityIntent = (live: AgentIntent | undefined, snapshot: GoalSnapshot | undefined): AgentIntent | undefined =>
+  snapshot !== undefined && waitingOnSubagents(snapshot) ? "delegating" : live
+
+/**
  * How long a transient outcome notice (thinking / done / error / approval) rides the pill before it fades.
  * An in-flight tool is NOT on this timer: its icon lives on the host's tool-result lifecycle instead —
  * armed by `tool-input` and retired by `tool-success` / `tool-failed`. A delegated `task` can stay pending
@@ -1144,10 +1154,13 @@ export default Plugin.define({
         // Declared above pill(): the pill's budget subtracts the landing acknowledgment suffix measured
         // in CELLS (cellWidth), never in code units, and pillText() rides the same suffix. Single source.
         const landingNow = () => props.sessionID !== undefined && landing().has(props.sessionID)
+        // One derivation behind the glyph, the word, the accent and the budget: the same activity intent
+        // paints all four, so a delegated wait cannot show a delegating icon with a stale `done` word.
+        const pillIntent = (): AgentIntent | undefined => pillActivityIntent(activeIntent(), goal())
         // A live activity word is a separate text node on the same pill row; its cells must come out
         // of the pinned condition's budget too, or a pin + badge paints past the mount.
         const badgeCells = () => {
-          const intent = activeIntent()
+          const intent = pillIntent()
           return intent ? activityBadgeCells(intent) : 0
         }
         const pill = () => {
@@ -1200,12 +1213,11 @@ export default Plugin.define({
         }
         // Split the single leading cell from the rest of the line so the icon can carry its own accent color.
         // withIntentGlyph owns the swap contract; without a live intent the HUD's own glyph stays untouched.
-        // A parent waiting on a delegated subagent borrows the delegation icon: the hollow ring only says
-        // "nothing is happening", while the pill's state word now names the child it is waiting for.
+        // A parent with workers pending keeps the delegation icon through every heartbeat of the wait,
+        // instead of falling back to the hollow ring/active breath when `waiting` flips with the last result.
         const pillCells = (): { readonly glyph: string; readonly rest: string } => {
           const text = pillText()
-          const g = goal()
-          const override: AgentIntent | undefined = activeIntent() ?? (g !== undefined && waitingOnSubagents(g) ? "delegating" : undefined)
+          const override = pillIntent()
           if (!override) return { glyph: text.slice(0, 1), rest: text.slice(1) }
           return withIntentGlyph(text, override, motionDisabled(process.env))
         }
@@ -1213,11 +1225,11 @@ export default Plugin.define({
         // NO_COLOR), so the same colored cell spells the activity out in words. The word is budgeted above;
         // the state text keeps its own neutral color and documented degradation ladder.
         const activityWordText = (): string => {
-          const intent = activeIntent()
+          const intent = pillIntent()
           return intent ? ` ${activityWord(intent)} ` : ""
         }
         const glyphColor = (): ColorInput => {
-          const intent = activeIntent()
+          const intent = pillIntent()
           if (!intent || motionDisabled(process.env)) return color()
           switch (intentAccent(intent)) {
             case "info": return context.theme.text.feedback.info.base
