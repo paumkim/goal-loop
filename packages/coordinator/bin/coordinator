@@ -693,6 +693,7 @@ do_submit() {
     case "$1" in
       --help|-h)
         printf 'usage: coordinator submit [--force]\n'
+        printf '  submit refuses uncommitted worktree files; commit first or pass --force to leave them behind (saved to a ref, never merged)\n'
         return 0 ;;
       --force)
         force=1; shift ;;
@@ -784,11 +785,18 @@ do_submit() {
     printf 'warning: submit --force: scope override logged to the lease record for %s\n' "$slug" >&2
   fi
 
-  # Uncommitted files never travel in the merge; say so loudly (not fatal).
+  # Uncommitted files never travel in the merge: merge-next preserves them in refs/coordinator/saved/<slug>-<ts>
+  # but never merges them. A clean "submitted" would hide work the agent believes landed. Fail loudly and tell
+  # the agent to commit; --force is the explicit acknowledgement the loose work is intentionally left behind.
   local uncommitted
   uncommitted=$(git status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null | wc -l | tr -d ' ')
   if [ "${uncommitted:-0}" != "0" ]; then
-    printf 'warning: worktree has %s uncommitted file(s); they will NOT be merged. merge-next preserves them in refs/coordinator/saved/%s-<ts>\n' "$uncommitted" "$slug" >&2
+    if [ "$force" -ne 1 ]; then
+      printf 'error: worktree has %s uncommitted file(s); they will NOT be merged\n' "$uncommitted" >&2
+      printf '  commit them before submit, or re-run with submit --force to leave them behind deliberately (merge-next preserves them in refs/coordinator/saved/%s-<ts>, never merged)\n' "$slug" >&2
+      exit 1
+    fi
+    printf 'warning: submit --force: %s uncommitted file(s) will NOT be merged; merge-next preserves them in refs/coordinator/saved/%s-<ts>\n' "$uncommitted" "$slug" >&2
   fi
 
   # Keep the worktree path the lease actually lives at. When the default dir moved to
@@ -2105,7 +2113,7 @@ show_help() {
   printf 'usage: coordinator <claim|heartbeat|submit|release|merge-next|merge-done|merge-abort|merge-status|await-merge|migrate-worktree-dir|status|queue|doctor> [--help]\n'
   printf '  claim <task> --agent <you> --paths <scope> [--force]   claim a wt/<slug> lease (existing lease and overlapping live paths need --force)\n'
   printf '  heartbeat                                           liveness check\n'
-  printf '  submit [--force]                                    submit the current wt/<slug> claimed lease; commits are checked against the claimed paths (--force overrides, logged to the lease)\n'
+  printf '  submit [--force]                                    submit the current wt/<slug> claimed lease; commits are checked against the claimed paths and uncommitted files are refused (--force overrides both, logged to the lease)\n'
   printf '  release <slug> [--force]                            release a claimed lease that will never be submitted (idle or abandoned): done, worktree removed, dirty bytes saved to a ref, a branch with commits kept\n'
   printf '  merge-next [<slug>|--target <slug>] [--review] [--wait] [--wait-for-turn] [--force]\n'
   printf '                                                      --target names a lease from the main repo; merge FIFO via a dedicated worktree; --wait drains the lock then auto-rebases a stale target onto dev and re-runs the gate; --wait-for-turn waits for the queue head; --force overrides FIFO\n'

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs"
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -242,18 +242,43 @@ describe("lease-scoped paths, enforced at submit (requirement 3)", () => {
     expect(submit.status).toBe(0)
   })
 
-  test("submit warns about uncommitted files (they never travel)", () => {
+  test("submit refuses uncommitted files with guidance to commit first", () => {
     setup("true")
-    const claim = run(dir, ["claim", "warn-uncommitted", "--agent", "t", "--paths", "."])
+    const claim = run(dir, ["claim", "dirty-guard", "--agent", "t", "--paths", "."])
     expect(claim.status).toBe(0)
-    const wt = join(dir, "worktree", "wt-warn-uncommitted")
+    const wt = join(dir, "worktree", "wt-dirty-guard")
     writeFileSync(join(wt, "committed.txt"), "in\n")
     git(wt, ["add", "-A"])
     git(wt, ["commit", "-q", "-m", "c"], "2026-11-02T10:00:00+00:00")
     writeFileSync(join(wt, "loose.txt"), "loose\n")
     const submit = run(wt, ["submit"])
+    expect(submit.status).toBe(1)
+    expect(submit.stderr).toContain("uncommitted file(s); they will NOT be merged")
+    expect(submit.stderr).toContain("commit them before submit")
+    expect(submit.stderr).toContain("submit --force")
+    expect(lease("dirty-guard").status).toBe("claimed")
+  })
+
+  test("submit --force leaves uncommitted files behind and lands only committed work", () => {
+    setup("true")
+    const claim = run(dir, ["claim", "dirty-forced", "--agent", "t", "--paths", "."])
+    expect(claim.status).toBe(0)
+    const wt = join(dir, "worktree", "wt-dirty-forced")
+    writeFileSync(join(wt, "committed.txt"), "in\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "c"], "2026-11-02T10:00:00+00:00")
+    writeFileSync(join(wt, "loose.txt"), "precious\n")
+    const submit = run(wt, ["submit", "--force"])
     expect(submit.status).toBe(0)
-    expect(submit.stderr).toContain("uncommitted")
+    expect(submit.stderr).toContain("submit --force")
+    expect(submit.stderr).toContain("refs/coordinator/saved/")
+    expect(lease("dirty-forced").status).toBe("submitted")
+
+    // Only the committed file travels; the loose bytes are preserved, not merged.
+    expect(run(wt, ["merge-next"]).status).toBe(0)
+    expect(readFileSync(join(dir, "committed.txt"), "utf8")).toBe("in\n")
+    expect(existsSync(join(dir, "loose.txt"))).toBe(false)
+    expect(savedRefs().some((ref) => ref.includes("dirty-forced"))).toBe(true)
   })
 
   test("done leases do not block a fresh claim's path overlap check", () => {
@@ -543,8 +568,9 @@ describe("two agents, overlapping scopes, conflicting edits (requirement 8)", ()
     expect(mergeA.status).toBe(0)
     expect(git(dir, ["show", "dev:src/shared.txt"])).toContain("alpha")
 
-    // B submits; dev moved under it so merge-next aborts as stale with a rebase hint; dev untouched; B's bytes intact
-    expect(run(wtB, ["submit"]).status).toBe(0)
+    // B submits with --force: its in-flight uncommitted work is deliberately left behind (submit now refuses it
+    // without --force). dev moved under it so merge-next aborts as stale with a rebase hint; dev untouched; B's bytes intact
+    expect(run(wtB, ["submit", "--force"]).status).toBe(0)
     const devBefore = git(dir, ["rev-parse", "dev"]).trim()
     const mergeB = run(wtB, ["merge-next"])
     expect(mergeB.status).toBe(1)
