@@ -1,8 +1,9 @@
 /**
  * The harness-owned subagent child plus the report helpers shared with the prompt/context hooks.
  * One harness child per working session serves the verdict, loop steps and the arm-time planner: planning must not
- * create its own session. It carries no parent link, so the host never folds a completion into the owner's inbox
- * and no generation wakes the owner mid-loop. The harness reads text from the child's own event stream.
+ * create its own session. The child is nested under its worker (parentID = worker session) — a single flow shared
+ * by all generations. The host folds completions into the owner's inbox, but the event router drops those plumbing
+ * wake turns, so no generation wakes the owner mid-loop. The harness reads text from the child's own event stream.
  * Lifecycle lives in ./host-child.ts.
  */
 import type { Plugin } from "@opencode/plugin"
@@ -115,9 +116,11 @@ export function createHarness(deps: HarnessDeps) {
         active: evaluatorChildren,
         noteInternal: (child, agent) => noteInternal(child, agent),
         sessionID,
-        // No parentID: the host must not fold each generation's completion into the goal owner's inbox. A
-        // verdict / summary / next-goal generation is harness plumbing; only the armed next iteration should
-        // wake the owner. The text is read from this child's own event stream, so delivery is not needed.
+        // One flow: the evaluator child is nested under its worker (parentID is that worker). The host folds
+        // each completion into the owner's inbox, but the event router drops those plumbing wake turns, so
+        // only the armed next iteration reaches evaluation. The verdict text is read from this child's own
+        // event stream. No top-level evaluator sessions are created.
+        parentID: sessionID,
         agentID: EVALUATOR_AGENT_ID,
         title: EVALUATOR_AGENT_TITLE,
         model,
@@ -283,8 +286,10 @@ export function createHarness(deps: HarnessDeps) {
           active: plannerChildren,
           noteInternal: (child, agent) => noteInternal(child, agent),
           sessionID,
-          // No parent link: the plan's completion is not delivered into the owner's inbox as a wake. planGoal awaits
-          // the child's own terminal event before the raw kickoff, just like the verdict generations.
+          // Same single flow as the verdict child: nested under the worker, and the event router drops the
+          // completion wake so the arm-time plan does not become an extra owner turn. planGoal awaits the
+          // child's own terminal event before the raw kickoff.
+          parentID: sessionID,
           agentID: EVALUATOR_AGENT_ID,
           title: EVALUATOR_AGENT_TITLE,
           model,
