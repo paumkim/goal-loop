@@ -120,6 +120,8 @@ interface Runtime {
   evaluating: boolean
   /** Set when a synthetic steer was dispatched (continuation, retry, check-in, loop arm): the next execution's succeeded event evaluates; any succeeded delivered before the next started is a straggler and is ignored. */
   awaitingExecution: boolean
+  /** Tool-call count at the last continuation dispatch. New tools after it prove the continuation's own turn ran even if its execution.started was lost. */
+  continuationTools?: number
   /** Ignore a duplicated succeeded event from the execution that just ended until a new execution starts. */
   dropStragglerSucceeded: boolean
   /** Set when this iteration deferred an evaluation because background work was running: background work is real work for the zero-tool not-progress guard. */
@@ -1027,6 +1029,7 @@ export class GoalController {
     this.invalidate(runtime)
     runtime.toolCalls = 0
     runtime.awaitingExecution = false
+    runtime.continuationTools = undefined
     runtime.dropStragglerSucceeded = false
     if (wasQueued) {
       // The execution is in flight; the kickoff is no longer in the host's inbox. Emit so the pill
@@ -1107,17 +1110,23 @@ export class GoalController {
     // before the drop guard: a missed execution-start would otherwise strand the pill on `active` forever.
     runtime.heartbeating = false
     this.syncWaitingPaint(sessionID)
-    if (runtime.awaitingExecution || runtime.dropStragglerSucceeded) {
+    const mark = runtime.continuationTools
+    // A continuation's execution.started can be lost (restart/reconnect). If tool work was recorded after the
+    // steer was dispatched, this succeeded belongs to the continuation's own turn, not to a straggler from the
+    // previous one: judging it is what lets the armed next iteration progress instead of stalling on `active`.
+    const continuationWorked = runtime.awaitingExecution && mark !== undefined && runtime.toolCalls > mark
+    if ((runtime.awaitingExecution && !continuationWorked) || runtime.dropStragglerSucceeded) {
       // Straggler duplicate of the previous turn or of a turn whose retry steer has not started yet.
       this.deps.log.info("goal evaluation straggler dropped", { sessionID, awaitingExecution: runtime.awaitingExecution, dropStragglerSucceeded: runtime.dropStragglerSucceeded })
       return
     }
+    runtime.continuationTools = undefined
     // This success is consumed. A second `succeeded` for the same execution (distinct event id, so
     // the router's dedupe cannot catch it) must not bump the epoch again and supersede this turn.
     // The marker is cleared by the next execution.started, exactly like the failure/interrupt paths.
     runtime.dropStragglerSucceeded = true
     const epoch = ++runtime.epoch
-    const tools = runtime.toolCalls
+    const tools = continuationWorked && mark !== undefined ? runtime.toolCalls - mark : runtime.toolCalls
     runtime.toolCalls = 0
     await this.resolveBackgroundAndEvaluate(record, runtime, epoch, tools)
   }
@@ -2916,6 +2925,7 @@ export class GoalController {
     // before its started is a straggler from the previous turn. Marked before the dispatch (not after) so a user
     // turn started during the dispatch wins the flag via onExecutionStarted and its succeeded is evaluated.
     runtime.awaitingExecution = true
+    runtime.continuationTools = runtime.toolCalls
     runtime.dropStragglerSucceeded = false
     if (this.goals.get(record.sessionID) === record) this.emit(record)
     try {
@@ -2941,6 +2951,7 @@ export class GoalController {
       // onUserPrompt/clear/isDisposed all call invalidate(runtime), which clears runtime.timer, so a user prompt
       // cancels the pending retry.
       runtime.awaitingExecution = false
+      runtime.continuationTools = undefined
       if (this.goals.get(record.sessionID) === record) this.emit(record)
       if (this.goals.get(record.sessionID) === record && record.status === "active") {
         this.notify(record.sessionID, "retry", "warning", "Goal still active", `Could not continue (${truncate(errorMessage(error), 160)}); retrying in ${formatDuration(CONTINUE_RETRY_MS)}.`)
