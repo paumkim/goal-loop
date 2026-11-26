@@ -7802,8 +7802,16 @@
       "paths": "src/index.ts,test/plugin.test.ts,test/coordinator-wait.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/skip-merge-wake-when-head",
       "worktree": "worktree/wt-skip-merge-wake-when-head",
-      "status": "claimed",
-      "createdAt": "2026-11-26T01:03:58Z"
+      "status": "done",
+      "createdAt": "2026-11-26T01:03:58Z",
+      "submittedAt": "2026-11-26T01:12:50Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-26T01:12:50Z",
+      "forcedScopeFiles": [
+        "src/core/coordinator-wait.ts"
+      ],
+      "mergedAt": "2026-11-26T01:19:17Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
