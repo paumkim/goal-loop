@@ -217,3 +217,59 @@ describe("a reused evaluator child's completion is not dispatched twice", () => 
     expect(result).toEqual({ verdict: "met", reason: "the worker replied DONE" })
   })
 })
+
+describe("a planner interrupt without a started event does not stall the kickoff", () => {
+  test("the interrupt ends the wait instead of riding to the hard ceiling", async () => {
+    const previous = process.env.NODE_ENV
+    process.env.NODE_ENV = "production" // planGoal deliberately skips under bun test
+    evaluatorChildBySession.clear()
+    const child = "ses_planner"
+    const lifetime = new AbortController()
+    const ctx = {
+      location: { directory: "/tmp" },
+      session: {
+        get: async () => ({ model: { providerID: "p", id: "m" } }),
+        create: async () => ({ id: child }),
+        prompt: async () => {},
+        context: async () => [],
+      },
+      event: {
+        subscribe: () => (async function* () {
+          // The soft budget expired and the host cancelled the reused child before any started/delta
+          // arrived in this generation. The interrupt is a real outcome, not a stale replay.
+          yield { type: "session.execution.interrupted", data: { sessionID: child, reason: "budget" } }
+        })(),
+      },
+    }
+    const controller = { showPlanning: () => {}, endPlanning: () => {} }
+    const harness = createHarness({
+      ctx: ctx as any,
+      config: {} as any,
+      log: { info: () => {}, warn: () => {}, error: () => {} } as any,
+      lifetime,
+      probe: false,
+      nestedHeadless: false,
+      controller: () => controller as any,
+      background: () => ({ noteInternal: () => {}, internalAgentOf: () => undefined }) as any,
+      emit: () => ({ notice: () => {} }) as any,
+      noteInternal: () => {},
+      asEvaluatorError: (v: unknown) => (v instanceof Error ? v : new Error(String(v))),
+      settle: async () => {},
+      planScopeFor: () => undefined,
+      EVALUATION_SUMMARY_CHARS: 4000,
+      EVALUATION_SETTLE_MS: 0,
+      sleep: async () => { await Bun.sleep(5) },
+    })
+    try {
+      const outcome = await Promise.race([
+        harness.planGoal("ses_owner", "fix the parser").then(() => "settled" as const),
+        new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 400)),
+      ])
+      expect(outcome).toBe("settled")
+    } finally {
+      lifetime.abort()
+      if (previous === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = previous
+    }
+  })
+})
