@@ -1,4 +1,7 @@
 {
+  "experimental": {
+    "subagent_depth": 2
+  },
   "plugins": [
     {
       "package": "/path/to/goal-loop",

@@ -1996,6 +1996,16 @@ Verification: `test/intent-icons.test.ts` pins the count-based predicate, the ba
 
 A submitted lease that is already the FIFO merge head, with no other lease ahead and no merge lock, has nothing to wait for. `goal_standby` and the automatic submit hook now consult `needsStandby(state, slug)` before writing a standby record; when the lease is already next they write nothing. The live submitter gets a direct reply to land the lease in its current turn, instead of ending its turn and burning a later turn plus context on the generic "it is your merge turn ... merge-next --wait --target ... status --json" notification. Leases that really have to wait (another lease ahead or a merge lock held) still park and still receive the watcher's wake exactly when `merge-next` would accept them. An unreadable coordinator state fails closed to parking, so a transient read error never leaves a submitted lease unattended. `test/coordinator-wait.test.ts` pins the pure predicate and `test/plugin.test.ts` pins both the no-wake head case and the parked queued case.
 <!-- workstream:skip-merge-wake-when-head:end -->
+<!-- workstream:isolate-evaluator-child-context:start -->
+
+### isolate-evaluator-child-context — judging and planning stay inside the evaluator session (2026-11-26)
+
+OpenCode delivers a finished child session's entire final answer into its parent and wakes a turn there. The harness had been prompting the evaluator child directly with the full rubric, so every verdict landed in the working session: the parent spent context and a turn re-reading the judge's clause-by-clause answer. The arm-time planner had the same shape for the raw plan.
+
+The harness now creates one evaluator session parented to the goal owner — it must stay in the Build primary agent's quota identity, because a detached root session burns the free allowance on its own. Its judge and planner children are spawned *inside* that evaluator session (host `experimental.subagent_depth` must be at least 2; `opencode.json.example` sets it). Verdicts, loop summaries and next-condition generations all run on the judge child, and the arm-time planner is a child of the evaluator session, so the complete judging and planning content is delivered only into the evaluator's live TUI. The harness still reads verdict and plan text from each child's event stream, never from a completion report, and the evaluator itself never generates — so no rubric answer is injected into the working session, which receives only the loop-continuation steer with the next concrete step.
+
+Verification: `test/plugin.test.ts` pins the Build-parented evaluator container, the nested judge/planner parent links and the absence of owner-directed completion prompts; full `bun run check` green.
+<!-- workstream:isolate-evaluator-child-context:end -->
 <!-- per-slug-workstreams:end -->
 
 ## Historical workstreams
