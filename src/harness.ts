@@ -306,6 +306,9 @@ export function createHarness(deps: HarnessDeps) {
           text: planGoalRequest(raw),
           signal: budget,
           observe: (run) => {
+            // The child is shared with the evaluator and the router suppresses a judge completion as plumbing wake.
+            // A planner completion precedes the raw kickoff, so that suppression would drop the first turn's verdict.
+            noteInternal(run.id, PLANNER_AGENT_ID)
             // The soft budget asks the host to cancel the child prompt, but it is NOT a child outcome: releasing the
             // caller on timeout used to deliver the raw goal while the planner was still working. Wait for the child's
             // own terminal event instead. A dropped event stream re-subscribes; only the hard ceiling ends the wait.

@@ -2685,6 +2685,15 @@ describe("arming-side no-new-gap gate (XLV)", () => {
     expect(h.controller.get(SID)!.reason).toContain("no new gap")
   })
 
+  test("shared goal boilerplate alone does not make different artifacts a duplicate", async () => {
+    await completeLoop(h, "Create notes/plan.md with exactly three numbered steps for brewing tea, and notes/done.txt containing only the text DONE. Print both files with cat to verify them.")
+    await h.setLoop("Create notes/loop.txt containing only the text LOOP, then print it with cat to verify.")
+    const record = h.controller.get(SID)!
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(1)
+    expect(record.reason).toBeUndefined()
+  })
+
   test("a genuinely new objective arms normally after a completed loop", async () => {
     await completeLoop(h, "improve the parser")
     const promptsBefore = h.calls.prompts.length
