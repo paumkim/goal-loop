@@ -492,6 +492,51 @@ describe("plugin setup", () => {
     }
   })
 
+  test("goal_standby sends no merge wake for a lease that is already the merge head", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, calls, storage } = context(directory)
+    const dispose = await (plugin as any).setup(ctx)
+    const toolContext = (sessionID: string) => ({
+      sessionID,
+      agent: "goal-loop",
+      messageID: "msg_standby",
+      id: "call_standby",
+      signal: new AbortController().signal,
+      progress: async () => {},
+    })
+    const statePath = join(directory, ".term/coordinator/state.json")
+    try {
+      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
+      expect(standby).toBeDefined()
+      // The lease is the FIFO head with no merge lock: no other lease is ahead, so no standby and no wake.
+      writeFileSync(
+        statePath,
+        JSON.stringify({ leases: { mine: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" } }, mergeLock: null }),
+      )
+      const ready = await standby.execute({ slug: "mine" }, toolContext("ses_1"))
+      expect(ready.content).toContain("already the merge head")
+      expect(ready.content).toContain("merge-next --wait --target mine")
+      expect(storage.has("goal/standby/v1/ses_1")).toBe(false)
+
+      // A lease queued behind another one still parks and waits for the merge-turn wake.
+      writeFileSync(
+        statePath,
+        JSON.stringify({
+          leases: {
+            ahead: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" },
+            mine: { status: "submitted", submittedAt: "2026-11-26T01:00:00Z" },
+          },
+          mergeLock: null,
+        }),
+      )
+      const queued = await standby.execute({ slug: "mine" }, toolContext("ses_1"))
+      expect(queued.content).toContain("Standby registered")
+      expect(storage.get("goal/standby/v1/ses_1")).toMatchObject({ slug: "mine", address: "ses_1" })
+    } finally {
+      await dispose?.()
+    }
+  })
+
   test("a plain git repository receives the startup scaffold and coordinator flow is ready", async () => {
     const directory = repository()
     const { ctx, calls } = context(directory)

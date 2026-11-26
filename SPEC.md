@@ -1989,6 +1989,13 @@ The parent's `waiting` pill flag follows its heartbeats: any tool call flips it 
 
 Verification: `test/intent-icons.test.ts` pins the count-based predicate, the badge-out-ranks-a-stale-`done` contract, the shared intent derivation and the width-neutral single-cell swap; full `bun run check` green.
 <!-- workstream:fix-delegating-pill-icon:end -->
+<!-- workstream:skip-merge-wake-when-head:start -->
+
+
+### skip-merge-wake-when-head — no generic merge-turn wake for a lease that is already next (2026-11-26)
+
+A submitted lease that is already the FIFO merge head, with no other lease ahead and no merge lock, has nothing to wait for. `goal_standby` and the automatic submit hook now consult `needsStandby(state, slug)` before writing a standby record; when the lease is already next they write nothing. The live submitter gets a direct reply to land the lease in its current turn, instead of ending its turn and burning a later turn plus context on the generic "it is your merge turn ... merge-next --wait --target ... status --json" notification. Leases that really have to wait (another lease ahead or a merge lock held) still park and still receive the watcher's wake exactly when `merge-next` would accept them. An unreadable coordinator state fails closed to parking, so a transient read error never leaves a submitted lease unattended. `test/coordinator-wait.test.ts` pins the pure predicate and `test/plugin.test.ts` pins both the no-wake head case and the parked queued case.
+<!-- workstream:skip-merge-wake-when-head:end -->
 <!-- per-slug-workstreams:end -->
 
 ## Historical workstreams
