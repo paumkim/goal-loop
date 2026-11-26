@@ -536,6 +536,48 @@ describe("plugin setup", () => {
     }
   })
 
+  test("goal_standby never reports a park when standby is unavailable", async () => {
+    const previous = process.env.OPENCODE_GOAL_PROBE
+    process.env.OPENCODE_GOAL_PROBE = "1"
+    try {
+      const directory = coordinatorRepository()
+      const { ctx, calls, storage } = context(directory)
+      const dispose = await (plugin as any).setup(ctx)
+      const toolContext = {
+        sessionID: "ses_1",
+        agent: "goal-loop",
+        messageID: "msg_standby",
+        id: "call_standby",
+        signal: new AbortController().signal,
+        progress: async () => {},
+      }
+      try {
+        writeFileSync(
+          join(directory, ".term/coordinator/state.json"),
+          JSON.stringify({
+            leases: {
+              ahead: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" },
+              mine: { status: "submitted", submittedAt: "2026-11-26T01:00:00Z" },
+            },
+            mergeLock: null,
+          }),
+        )
+        const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
+        // Probe mode cannot persist a standby record, so no wake will ever be sent. Telling the agent to
+        // end its turn here would strand a submitted lease with nobody watching the merge queue.
+        const result = await standby.execute({ slug: "mine" }, toolContext)
+        expect(result.content).toContain("unavailable")
+        expect(result.content).not.toContain("Standby registered")
+        expect(storage.has("goal/standby/v1/ses_1")).toBe(false)
+      } finally {
+        await dispose?.()
+      }
+    } finally {
+      if (previous === undefined) delete process.env.OPENCODE_GOAL_PROBE
+      else process.env.OPENCODE_GOAL_PROBE = previous
+    }
+  })
+
   test("a plain git repository receives the startup scaffold and coordinator flow is ready", async () => {
     const directory = repository()
     const { ctx, calls } = context(directory)
