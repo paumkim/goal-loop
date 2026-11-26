@@ -8034,6 +8034,24 @@
       "submittedAt": "2026-11-26T12:17:51Z",
       "mergedAt": "2026-11-26T12:20:25Z",
       "mergedInto": "dev"
+    },
+    "fix-goal-msg-delivery-session-owner": {
+      "agent": "build",
+      "paths": "src",
+      "branch": "wt/fix-goal-msg-delivery-session-owner",
+      "worktree": "worktree/wt-fix-goal-msg-delivery-session-owner",
+      "status": "done",
+      "createdAt": "2026-11-26T12:21:45Z",
+      "submittedAt": "2026-11-26T12:30:44Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-26T12:30:44Z",
+      "forcedScopeFiles": [
+        "SPEC-workstreams.md",
+        "SPEC.md",
+        "test/plugin.test.ts"
+      ],
+      "mergedAt": "2026-11-26T12:33:20Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
