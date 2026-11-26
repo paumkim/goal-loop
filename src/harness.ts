@@ -192,7 +192,7 @@ export function createHarness(deps: HarnessDeps) {
     // judge child inside the evaluator session, then pass that child's text through the same contract guard a native
     // `<subagent>` report used to pass. Foreign / echo-mismatch / unreadable text throws, so `Evaluator.evaluate`
     // classifies it as an `EvaluatorVerdictError` instead of trusting a stale verdict.
-    const nativeVerdict = async (sessionID: string, signal: AbortSignal, _turn: number) => {
+    const nativeVerdict = async (sessionID: string, signal: AbortSignal, _turn: number, ownerInFlight: boolean) => {
       // A nested headless instance shares the owner's working directory and plugin storage, so it can adopt
       // the owner's live record on restore. It still must not judge it: the live terminal's evaluator is
       // the single verdict authority. Defer before any judge child is spawned or goal state is touched.
@@ -234,7 +234,9 @@ export function createHarness(deps: HarnessDeps) {
         condition,
         hasFreshEvidence: Boolean(summary.trim()),
         activeSessions: await controller().isActive(sessionID),
-        parentActive: controller().ownerActive(sessionID),
+        // Supplied by the evaluate trigger: at gate time `onExecutionSucceeded` has already cleared
+        // `running`, so re-reading ownerActive() here always reported idle and made this backoff dead code.
+        parentActive: ownerInFlight,
         summaryReported: hasParentReport(ctx, since),
       })
       if (abstention) return { verdict: "not_met" as const, reason: ABSTENTION_REASON[abstention], abstain: abstention }

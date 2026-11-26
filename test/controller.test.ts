@@ -251,6 +251,38 @@ describe("GoalController", () => {
     expect(h.calls.synthetic).toHaveLength(0)
   })
 
+  test("evaluate pins owner-in-flight false at a genuine turn end", async () => {
+    await h.set()
+    h.verdicts.push(met())
+    await h.turn()
+    // The gate used to re-read ownerActive() inside nativeVerdict, after onExecutionSucceeded had already
+    // cleared `running`; the trigger must now supply the signal explicitly so a real turn end stays judgeable.
+    const seen = h.requests[0] as EvaluationRequest & { ownerInFlight?: boolean }
+    expect(h.requests).toHaveLength(1)
+    expect(seen.ownerInFlight).toBe(false)
+  })
+
+  test("evaluate pins owner-in-flight true on a deferred drain re-evaluation", async () => {
+    await h.set()
+    let checks = 0
+    h.setBusyFn(async () => (++checks === 3 ? { subagents: 2, shells: 0 } : { subagents: 0, shells: 0 }))
+    h.verdicts.push({
+      verdict: "not_met",
+      reason: "evaluation deferred: sessions are still active",
+      abstain: "active-sessions",
+    })
+    await h.turn()
+    h.setBusyFn(undefined)
+    h.verdicts.push(met("judged after drain"))
+    await h.controller.onBackgroundDrained()
+    await flush()
+    // A drain re-check lands outside a finished-turn boundary; the gate needs to know the owner may still
+    // be in its window even though `running` was cleared at the earlier turn end.
+    const seen = h.requests[1] as EvaluationRequest & { ownerInFlight?: boolean }
+    expect(h.requests).toHaveLength(2)
+    expect(seen.ownerInFlight).toBe(true)
+  })
+
   test("ownerActive tracks the goal owner's own turn, not just delegated workers", async () => {
     await h.set()
     expect(h.controller.ownerActive(SID)).toBe(false)

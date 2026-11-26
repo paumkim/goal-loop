@@ -543,7 +543,8 @@ export class GoalController {
   /**
    * True while the goal-owning session itself still owns the window: a turn is executing, or a continuation steer
    * has been dispatched but its execution has not started yet. `isActive` covers delegated workers; this covers
-   * the parent, so the verdict gate can back off until the worker has actually written the turn's report.
+   * the parent. The verdict gate does not call this at judgment time: the trigger passes its owner-in-flight
+   * signal explicitly, because a turn end clears `running` before evaluation runs. Kept as a state query.
    */
   ownerActive(sessionID: string): boolean {
     const runtime = this.runtimes.get(sessionID)
@@ -1118,7 +1119,8 @@ export class GoalController {
     const carried = runtime.carriedToolCalls
     runtime.carriedToolCalls = 0
     this.clearDeferred(runtime, record)
-    await this.evaluate(record, runtime, epoch, tools + carried)
+    // Reached only from onExecutionSucceeded: a genuine turn end, so the owner is not in flight.
+    await this.evaluate(record, runtime, epoch, tools + carried, false)
   }
 
   /** Ensure deferred/waiting state is persisted and emitted when a turn must wait. */
@@ -1146,7 +1148,7 @@ export class GoalController {
       const carried = runtime.carriedToolCalls
       runtime.carriedToolCalls = 0
       this.clearDeferred(runtime, record)
-      void this.evaluate(record, runtime, ++runtime.epoch, carried).catch((e) => this.deps.log.error("fallback evaluation failed", { error: errorMessage(e) }))
+      void this.evaluate(record, runtime, ++runtime.epoch, carried, true).catch((e) => this.deps.log.error("fallback evaluation failed", { error: errorMessage(e) }))
       return
     }
     const delay = backoffMs(RETRY_BASE_MS, 4, attempt)
@@ -1191,7 +1193,7 @@ export class GoalController {
     const carried = runtime.carriedToolCalls
     runtime.carriedToolCalls = 0
     this.clearDeferred(runtime, record)
-    await this.evaluate(record, runtime, epoch, carried)
+    await this.evaluate(record, runtime, epoch, carried, true)
   }
 
   /** Preserve turn tool work when an async evaluation step becomes stale, so the turn is not silently lost. */
@@ -1434,7 +1436,7 @@ export class GoalController {
         }).catch((error) => this.deps.log.error("resumed continuation failed", { sessionID, error: errorMessage(error) }))
       } else {
         const epoch = ++runtime.epoch
-        void this.evaluate(record, runtime, epoch, pending.tools).catch((error) => this.deps.log.error("resumed evaluation failed", { sessionID, error: errorMessage(error) }))
+        void this.evaluate(record, runtime, epoch, pending.tools, true).catch((error) => this.deps.log.error("resumed evaluation failed", { sessionID, error: errorMessage(error) }))
       }
     }
   }
@@ -1450,7 +1452,7 @@ export class GoalController {
 
   // ---------------------------------------------------------------- turn evaluation
 
-  private async evaluate(record: GoalRecord, runtime: Runtime, epoch: number, tools: number): Promise<void> {
+  private async evaluate(record: GoalRecord, runtime: Runtime, epoch: number, tools: number, ownerInFlight: boolean): Promise<void> {
     const { clock, session } = this.deps
     // A check-in armed while the turn was deferred on background work must not survive into evaluation: when it
     // fires mid-judge it sends a "still waiting" steer that wakes the parent before the verdict lands (and before
@@ -1523,6 +1525,7 @@ export class GoalController {
         elapsedMs: clock.now() - record.startedAt,
         ...(spendSinceBaseline !== undefined ? { spend: spendSinceBaseline } : {}),
         commit: this.commitForSession(sessionID),
+        ownerInFlight,
         signal: abort.signal,
       })
     } catch (error) {
@@ -1572,7 +1575,8 @@ export class GoalController {
           this.defer(record, runtime, work, tools)
         } else {
           // They drained between the gate and this check: judge the same turn now instead of waiting.
-          await this.evaluate(record, runtime, ++runtime.epoch, tools)
+          // Same trigger as the call above — propagate its owner-in-flight signal rather than forcing one.
+          await this.evaluate(record, runtime, ++runtime.epoch, tools, ownerInFlight)
         }
       }
       return
@@ -2719,7 +2723,7 @@ export class GoalController {
     this.notify(record.sessionID, "retry", "warning", "Goal still active", `Evaluator failed (${truncate(errorMessage(error), 120)}); retrying in ${formatDuration(delay)}.`)
     this.schedule(runtime, delay, () => {
       if (this.goals.get(record.sessionID) !== record || record.status !== "active" || this.running.has(record.sessionID)) return
-      void this.evaluate(record, runtime, ++runtime.epoch, tools).catch((e) => log.error("re-evaluation failed", { error: errorMessage(e) }))
+      void this.evaluate(record, runtime, ++runtime.epoch, tools, true).catch((e) => log.error("re-evaluation failed", { error: errorMessage(e) }))
     })
   }
 
@@ -2868,7 +2872,7 @@ export class GoalController {
       runtime.carriedToolCalls = 0
       this.clearDeferred(runtime, record)
       try {
-        await this.evaluate(record, runtime, epoch, carried)
+        await this.evaluate(record, runtime, epoch, carried, true)
       } catch (error) {
         this.deps.log.error("background drain evaluation failed", { error: errorMessage(error) })
       }
