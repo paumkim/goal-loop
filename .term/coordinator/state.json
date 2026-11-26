@@ -7924,6 +7924,17 @@
       "submittedAt": "2026-11-26T10:06:24Z",
       "mergedAt": "2026-11-26T10:09:10Z",
       "mergedInto": "dev"
+    },
+    "parent-summary-reaches-judge": {
+      "agent": "orchestrator",
+      "paths": "src/core/transcript.ts,test/core.test.ts,SPEC.md",
+      "branch": "wt/parent-summary-reaches-judge",
+      "worktree": "worktree/wt-parent-summary-reaches-judge",
+      "status": "done",
+      "createdAt": "2026-11-26T10:13:02Z",
+      "submittedAt": "2026-11-26T10:17:37Z",
+      "mergedAt": "2026-11-26T10:20:06Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
