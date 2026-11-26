@@ -8091,6 +8091,26 @@
       "submittedAt": "2026-11-26T13:53:27Z",
       "mergedAt": "2026-11-26T13:56:09Z",
       "mergedInto": "dev"
+    },
+    "goal-flow-e2e-reliability": {
+      "agent": "build",
+      "paths": "test/controller.test.ts",
+      "branch": "wt/goal-flow-e2e-reliability",
+      "worktree": "worktree/wt-goal-flow-e2e-reliability",
+      "status": "done",
+      "createdAt": "2026-11-26T14:16:24Z",
+      "submittedAt": "2026-11-26T14:28:17Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-26T14:28:17Z",
+      "forcedScopeFiles": [
+        "SPEC.md",
+        "src/harness.ts",
+        "src/runtime/controller.ts",
+        "test/loop.test.ts",
+        "test/spec-role-split.test.ts"
+      ],
+      "mergedAt": "2026-11-26T14:31:11Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
