@@ -7979,6 +7979,17 @@
       "submittedAt": "2026-11-26T11:05:12Z",
       "mergedAt": "2026-11-26T11:07:49Z",
       "mergedInto": "dev"
+    },
+    "wake-running-stale-arm-turn": {
+      "agent": "build-primary",
+      "paths": "src/runtime/events.ts,test/internal-wake.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/wake-running-stale-arm-turn",
+      "worktree": "worktree/wt-wake-running-stale-arm-turn",
+      "status": "done",
+      "createdAt": "2026-11-26T11:14:34Z",
+      "submittedAt": "2026-11-26T11:17:03Z",
+      "mergedAt": "2026-11-26T11:19:43Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
