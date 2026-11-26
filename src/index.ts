@@ -155,9 +155,6 @@ const sleep = (ms: number, signal: AbortSignal) =>
     signal.addEventListener("abort", onAbort, { once: true })
   })
 
-/** Env flag: `1/true/yes/on` (case-insensitive) enables; anything else is off. Probe mode makes plugin storage read-only. */
-const probeFlag = (value: string | undefined) => parseBool(value) === true
-
 /** Runs a verification command via the user's shell, capturing combined output (tail kept). Never touches plugin storage. */
 export function createVerifier() {
   return {
@@ -259,7 +256,9 @@ export default Plugin.define({
     const config = resolveConfig(ctx.options, process.env)
     const log = withFileSink(createLogger(), process.env.OPENCODE_GOAL_LOG_FILE)
     const lifetime = new AbortController()
-    const probe = probeFlag(process.env.OPENCODE_GOAL_PROBE)
+    // Env flag: `1/true/yes/on` (case-insensitive) enables; anything else is off.
+    // Probe mode makes plugin storage read-only.
+    const probe = parseBool(process.env.OPENCODE_GOAL_PROBE) === true
     // Nested headless children are workers of a live goal owner. They share its directory and plugin
     // storage, so arming a goal there would start a second evaluator on the same work with a different
     // judge prefix and digest. The owner's live TUI judge stays the only verdict authority.
