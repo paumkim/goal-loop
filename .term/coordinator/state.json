@@ -8063,6 +8063,23 @@
       "submittedAt": "2026-11-26T12:48:57Z",
       "mergedAt": "2026-11-26T12:51:39Z",
       "mergedInto": "dev"
+    },
+    "one-clean-judge-flow": {
+      "agent": "build-primary",
+      "paths": "SPEC.md,docs/judge-flow.md,docs/changelog.html,src/core/prompts.ts,src/harness.ts,src/host-child.ts,src/index.ts,src/hooks.ts,src/runtime/events.ts,src/runtime/messaging.ts,test/plugin.test.ts,test/internal-wake.test.ts,test/e2e.test.ts,scripts/e2e.ts,scripts/e2e-lib.ts",
+      "branch": "wt/one-clean-judge-flow",
+      "worktree": "worktree/wt-one-clean-judge-flow",
+      "status": "done",
+      "createdAt": "2026-11-26T13:03:12Z",
+      "submittedAt": "2026-11-26T13:23:16Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-26T13:23:16Z",
+      "forcedScopeFiles": [
+        "src/core/judge-dispatch.ts",
+        "test/judge-dispatch.test.ts"
+      ],
+      "mergedAt": "2026-11-26T13:26:12Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
