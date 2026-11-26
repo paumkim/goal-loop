@@ -98,6 +98,19 @@ describe("the event router drops only harness-child wake turns", () => {
     expect(calls.succeeded).toEqual(["ses_owner"])
   })
 
+  test("a lost wake succeeded cannot swallow the armed next iteration's turn", () => {
+    const { route, calls, internal, event } = harness()
+    route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
+    internal.set("ses_judge", "evaluator")
+    route(event("session.execution.succeeded", "ses_judge"))
+    route(event("session.execution.started", "ses_owner")) // the wake turn; its succeeded is lost
+    // The loop arm starts the next iteration. No wake is pending, so this is a fresh work turn: even though the
+    // earlier wake's succeeded never arrived, its flag must not swallow this turn's evaluation.
+    route(event("session.execution.started", "ses_owner"))
+    route(event("session.execution.succeeded", "ses_owner"))
+    expect(calls.succeeded).toEqual(["ses_judge", "ses_owner"])
+  })
+
   test("an interrupted wake cannot swallow the next genuine turn", () => {
     const { route, calls, internal, event } = harness()
     route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
