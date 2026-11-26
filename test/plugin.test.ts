@@ -2620,6 +2620,67 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     })
   })
 
+  test("an ack-only message is stored and readable but never wakes the recipient", async () => {
+    const { ctx, calls, storage, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      const result = await send.execute({ to: "ses_parent_B", text: "Confirmed — thread closed", ack: true }, toolContext("ses_worker_A"))
+      expect(String(result.content)).toContain("ack (no wake)")
+      // Durable and visible to the reader, but no wake prompt: acks can no longer ping-pong.
+      expect(storage.has("goal/msg/v1/ses_parent_B")).toBe(true)
+      expect(calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(0)
+      const forB = await read.execute({}, toolContext("ses_worker_B"))
+      expect(forB.content).toContain("(ack)")
+      expect(forB.content).toContain("Confirmed — thread closed")
+
+      // A real message after the ack was drained still wakes normally.
+      await send.execute({ to: "ses_parent_B", text: "new work" }, toolContext("ses_worker_A"))
+      const wakes = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0].text).toBe(MESSAGE_WAKE_TEXT)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("an ack leaves a pending wake retry intact for the next real message", async () => {
+    const { ctx, calls, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    const original = ctx.session.prompt
+    const attempts: any[] = []
+    let failOnce = true
+    ;(ctx as any).session.prompt = async (input: any) => {
+      attempts.push(input)
+      if (input.sessionID === "ses_worker_B") throw new Error("worker session ended")
+      if (input.sessionID === "ses_parent_B" && failOnce) {
+        failOnce = false
+        throw new Error("host temporarily unavailable")
+      }
+      return original(input)
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      const first = await send.execute({ to: "ses_worker_B", text: "first" }, toolContext("ses_worker_A"))
+      expect(first.content).toContain("wake failed")
+      const ownerAttempts = () => attempts.filter((p: any) => p.sessionID === "ses_parent_B")
+      expect(ownerAttempts()).toHaveLength(1)
+      // The ack neither retries the failed wake nor consumes the pending retry.
+      await send.execute({ to: "ses_parent_B", text: "acknowledged", ack: true }, toolContext("ses_worker_A"))
+      expect(ownerAttempts()).toHaveLength(1)
+      await read.execute({}, toolContext("ses_worker_B"))
+      const second = await send.execute({ to: "ses_worker_B", text: "second" }, toolContext("ses_worker_A"))
+      expect(second.content).not.toContain("wake failed")
+      expect(ownerAttempts()).toHaveLength(2)
+    } finally {
+      await dispose()
+    }
+  })
+
   test("a message to the judge child goes through a wrapped request, not a tool-calling wake", async () => {
     const { ctx, calls, sessionParents } = context(repository())
     sessionParents.set("ses_judge", "ses_owner")

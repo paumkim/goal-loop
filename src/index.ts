@@ -485,18 +485,20 @@ export default Plugin.define({
     await ctx.tool.transform((editor) => {
       editor.add({
         name: "goal_msg_send",
-        description: "Send a message to another session (two-way parallel-work messaging). `to` is the recipient's session id (a `ses_...` id, worker or parent); it resolves to the address its owner reads. `text` is the body. Your message is tagged with your own parent session id so the recipient can reply with goal_msg_send.",
+        description: "Send a message to another session (two-way parallel-work messaging). `to` is the recipient's session id (a `ses_...` id, worker or parent); it resolves to the address its owner reads. `text` is the body. Your message is tagged with your own parent session id so the recipient can reply with goal_msg_send. Set `ack: true` for a bare acknowledgment: it is still stored and readable, but it does not wake the recipient, so acknowledgments cannot ping-pong.",
         input: {
           type: "object",
           properties: {
             to: { type: "string", description: "Recipient session id (worker or parent)" },
             text: { type: "string", description: "Message body" },
+            ack: { type: "boolean", description: "Ack-only reply: deliver without waking the recipient" },
           },
           required: ["to", "text"],
         } as const,
         async execute(input, toolContext) {
           const to = typeof (input as { to?: unknown }).to === "string" ? (input as { to: string }).to.trim() : ""
           const text = typeof (input as { text?: unknown }).text === "string" ? (input as { text: string }).text : ""
+          const ack = (input as { ack?: unknown }).ack === true
           if (!to || !text.trim()) return { content: "goal_msg_send needs a non-empty `to` session id and `text`." }
           const from = await agentIdFor(toolContext.sessionID)
           // One address function on both sides: goal_msg_read and the unread hint drain `agentIdFor(sessionID)`.
@@ -516,9 +518,11 @@ export default Plugin.define({
           // messages to a parked owner produces one nudge, not one turn per message. Probe writes nothing.
           const retry = pendingMessageWakes.get(address)
           const hadUnread = await messaging.count(address).catch(() => 0)
-          const message = await messaging.send(from, address, text)
-          let wake = ""
-          if (!probe && (hadUnread === 0 || retry !== undefined)) {
+          const message = await messaging.send(from, address, text, ack)
+          let wake = ack ? "; ack (no wake)" : ""
+          // An ack is durable but inert: no wake, and no consumption of a pending wake retry. Without
+          // this guard two sessions exchanging acknowledgments wake each other forever.
+          if (!probe && !ack && (hadUnread === 0 || retry !== undefined)) {
             const target = retry?.sessionID ?? to
             let delivered = await deliverMessageWake(target, address)
             // The addressed session can be gone (a worker that already finished). Fall back to the owner's own
@@ -541,7 +545,7 @@ export default Plugin.define({
           const agent = await agentIdFor(toolContext.sessionID)
           const messages = await messaging.drain(agent)
           if (messages.length === 0) return { content: `No messages for ${agent}.` }
-          const body = messages.map((m) => `[${m.from}] ${m.text}`).join("\n")
+          const body = messages.map((m) => `[${m.from}]${m.ack ? " (ack)" : ""} ${m.text}`).join("\n")
           return { content: `${messages.length} message(s) for ${agent}:\n${body}` }
         },
       })
