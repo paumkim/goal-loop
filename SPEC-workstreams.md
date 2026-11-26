@@ -380,6 +380,7 @@ there.
 | evaluator-planner-subagent-child-reuse | `evaluator-planner-subagent-child-reuse` | evaluator and planner are reused parent-linked subagent children |
 | CCVII | `unicode-safe-text-helpers` | one sanitizer for malformed UTF-16 in both text helpers |
 | CCVI | `restore-turn-counter-fix` | stop the turn-1 zero-tool downgrade recurring on restore |
+| CCVIII | `live-judge-completion` | a clean passing verifier closes the live judge |
 
 ## Workstream AC — compaction misses are counted once (A-1)
 
@@ -10686,3 +10687,11 @@ Verification: `test/git.test.ts` pins that both slash variants of a Windows fixt
 instead of this checkout's root; `test/controller.test.ts` pins that a three-turn repeated-failure streak in the
 default fixture session still rotates strategy but cites no diagnostic artifact. Full `bun run check` green.
 <!-- workstream:diagnostics-artifact-fixture-leak:end -->
+
+## Workstream CCVIII — a clean passing verifier closes the live judge (live-judge-completion) (2026-11-23)
+
+The bounded completion condition from CXCVII reached the session/independent judge prompts (`OUTPUT`, `NEXT_GOAL_ASK`) but never the live path: every per-turn verdict comes from the native judge, whose `nativeEvaluationRequest` carried only the condition, the parent summary and a short output contract, and whose `EVALUATOR_SYSTEM_PROMPT` says "judge solely from that". A goal armed with "complete only when a clean-checkout `bun run check` passes and no meaningful polish/speed/taste gap remains" was judged directly from its condition: the judge credited the green check, then rejected the second clause as unprovable, returning `not_met` for 20+ turns. `evaluator.verifyCommand` only runs after a candidate `met`, so the deterministic exit-0 proof never entered the judge prompt — a chicken-and-egg the live path could not break.
+
+One shared line, `VERIFIER_CLOSES_COMPLETION` in `src/core/prompts.ts`, now states that a configured verifier (or required check) exiting 0 at the current HEAD with a clean tracked tree conclusively proves the check clause, and that speculative polish/speed/taste is not a gap. It is embedded in `EVALUATOR_SYSTEM_PROMPT` (the single instruction source for every live verdict), in `nativeEvaluationRequest`, and in `COMPLETION_CONDITION` (so the planner and the opt-in independent judge agree); the rubric's adversarial self-check is bounded to gaps the completion condition counts. The `met` verdict still flows through the unchanged `verifyMet` matrix gate, which fails closed for failing, missing, unscoped or timed-out checks and for the broad generic-only coverage case. No gate, test or generated artifact was weakened; `dist/` is untouched because no TUI source changed.
+
+Verification: `test/core.test.ts` pins the line in both judge prompts and in the native request (including the `<2,000`-char loop-request budget); `test/loop.test.ts` pins it in the planner prompt. Focused `core`/`loop` suite 359 pass / 0 fail, 178198 expect() calls, after rebasing this work onto the merged HUD-counter fix. Full `bun run check` green including dist freshness, TUI load, docs freshness, invariant-sweep and spec-check (marker re-counted to 2,316 tests). Workstream CXCIII rotated into the archive to keep the live recent window at 15.

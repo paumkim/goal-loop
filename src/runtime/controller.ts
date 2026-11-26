@@ -1141,6 +1141,9 @@ export class GoalController {
     // The marker is cleared by the next execution.started, exactly like the failure/interrupt paths.
     runtime.dropStragglerSucceeded = true
     const epoch = ++runtime.epoch
+    // This direct bump bypasses invalidate(), so a pending loop-advance retry marker would fall one epoch
+    // behind and the next wake's invalidate() would erase it, stranding a met verdict on `active`.
+    if (runtime.loopRecovery?.epoch === epoch - 1) runtime.loopRecovery.epoch = epoch
     const tools = continuationWorked && mark !== undefined ? runtime.toolCalls - mark : runtime.toolCalls
     runtime.toolCalls = 0
     await this.resolveBackgroundAndEvaluate(record, runtime, epoch, tools)
