@@ -50,6 +50,22 @@ describe("coordinator standby", () => {
     ).toBe("fallback")
   })
 
+  test("equal submit stamps keep JSON order so the wake picks the CLI's head", () => {
+    // merge-next's FIFO guard uses jq's stable sort_by(submittedAt); the standby wake must pick the
+    // same lease when two submissions share a stamp, or it wakes an agent that cannot land yet.
+    const tied = {
+      leases: {
+        first: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" },
+        second: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" },
+      },
+      mergeLock: null,
+    }
+    expect(fifoHead(tied)).toBe("first")
+    expect(isMergeTurn(tied, "first")).toBe(true)
+    expect(isMergeTurn(tied, "second")).toBe(false)
+    expect(needsStandby(tied, "second")).toBe(true)
+  })
+
   test("only the head lease is its own merge turn", () => {
     expect(isMergeTurn(state(), "earlier")).toBe(true)
     expect(isMergeTurn(state(), "later")).toBe(false)
