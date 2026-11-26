@@ -8275,14 +8275,16 @@
       "paths": "packages/coordinator/bin/coordinator,test/coordinator-*.test.ts",
       "branch": "wt/coordinator-scope-glob",
       "worktree": "worktree/wt-coordinator-scope-glob",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-26T16:46:16Z",
       "submittedAt": "2026-11-26T16:46:37Z",
       "forcedScope": true,
       "forcedScopeAt": "2026-11-26T16:46:37Z",
       "forcedScopeFiles": [
         "test/coordinator-merge-safety.test.ts"
-      ]
+      ],
+      "mergedAt": "2026-11-26T17:05:44Z",
+      "mergedInto": "dev"
     },
     "planner-interrupt-no-stalled-wait": {
       "agent": "orchestrator",
