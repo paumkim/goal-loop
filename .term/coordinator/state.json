@@ -7867,8 +7867,19 @@
       "paths": "src",
       "branch": "wt/goal-loop-flow-fix-test-opencode-json-example-spec-md-docs-changelog-html-docs-evaluator-subagent-trigger-plan-md",
       "worktree": "worktree/wt-goal-loop-flow-fix-test-opencode-json-example-spec-md-docs-changelog-html-docs-evaluator-subagent-trigger-plan-md",
-      "status": "claimed",
-      "createdAt": "2026-11-26T06:26:39Z"
+      "status": "done",
+      "createdAt": "2026-11-26T06:26:39Z",
+      "submittedAt": "2026-11-26T07:20:24Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-26T07:20:24Z",
+      "forcedScopeFiles": [
+        "SPEC.md",
+        "opencode.json.example",
+        "test/internal-wake.test.ts",
+        "test/plugin.test.ts"
+      ],
+      "mergedAt": "2026-11-26T07:27:34Z",
+      "mergedInto": "dev"
     },
     "add-recap-handoff-prompt-template": {
       "agent": "build",
