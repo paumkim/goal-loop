@@ -8122,6 +8122,43 @@
       "submittedAt": "2026-11-26T14:52:59Z",
       "mergedAt": "2026-11-26T14:55:38Z",
       "mergedInto": "dev"
+    },
+    "ack-no-wake": {
+      "agent": "build",
+      "paths": "src/runtime/messaging.ts,src/index.ts,test/messaging.test.ts,test/plugin.test.ts,test/spec-role-split.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/ack-no-wake",
+      "worktree": "worktree/wt-ack-no-wake",
+      "status": "done",
+      "createdAt": "2026-11-26T15:07:25Z",
+      "submittedAt": "2026-11-26T15:12:02Z",
+      "mergedAt": "2026-11-26T15:14:42Z",
+      "mergedInto": "dev"
+    },
+    "loop-recovery-survives-succeeded-epoch": {
+      "agent": "build",
+      "paths": "src/runtime/controller.ts,test/loop.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/loop-recovery-survives-succeeded-epoch",
+      "worktree": "worktree/wt-loop-recovery-survives-succeeded-epoch",
+      "status": "claimed",
+      "createdAt": "2026-11-26T15:09:06Z"
+    },
+    "close-stale-echo-guard-backlog": {
+      "agent": "orchestrator",
+      "paths": "docs/improvement-backlog.json",
+      "branch": "wt/close-stale-echo-guard-backlog",
+      "worktree": "worktree/wt-close-stale-echo-guard-backlog",
+      "status": "done",
+      "createdAt": "2026-11-26T15:12:56Z",
+      "releasedAt": "2026-11-26T15:13:23Z",
+      "releaseReason": "released"
+    },
+    "coordinator-submit-dirty-guard": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator-*.test.ts,docs/changelog.html",
+      "branch": "wt/coordinator-submit-dirty-guard",
+      "worktree": "worktree/wt-coordinator-submit-dirty-guard",
+      "status": "claimed",
+      "createdAt": "2026-11-26T15:13:23Z"
     }
   },
   "mergeLock": null,
