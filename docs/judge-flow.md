@@ -9,7 +9,7 @@ The judge is **one native OpenCode subagent child session per working session**.
 - Created with `parentID = workerSessionID`, so it lives in the worker's session tree.
 - Registered on the `evaluator` agent, which is `mode: subagent` with deny-all permissions. It has **no tools**.
 - Cached in `evaluatorChildBySession` keyed by the worker session id.
-- Its text is read from the child's own event stream (one read path), not from a queued completion report.
+- Its text is read from the child's own event stream, not from a queued completion report. Each `spawnHostChild` caller supplies an `observe` callback that subscribes to that stream; the verdict/message path does so in `spawnEvaluator` and the arm-time plan in `planGoal`. Both share the same child cache but track different `active` sets (`evaluatorChildren`, `plannerChildren`).
 
 ## One request, two shapes
 
@@ -22,38 +22,40 @@ There is no `MESSAGE_WAKE_TEXT` tool-calling hint. The judge is never told to ca
 
 ## One dispatch point
 
-All judge text passes through one classifier, `classifyJudgeText(request, text)`, which returns exactly one of:
+All primary judge text — verdict requests and message replies — passes through one classifier, `classifyJudgeText(request, text)`, which returns exactly one of:
 
 | Request | Text | Result |
 | --- | --- | --- |
 | verdict | has an authoritative verdict field | `verdict` — parse with `verdictFromNativeReport`, then evaluate |
-| message | any non-empty text | `reply` — deliver to the sender with `messaging.send` |
-| either | empty / unreadable | `unreadable` — fail closed, post one notice, change no goal state |
+| message | any non-empty text, no verdict field | `reply` — deliver to the sender with `messaging.send` |
+| either | empty / unreadable / wrong shape | `unreadable` — fail closed; the caller throws `EvaluatorVerdictError` |
 
 The classifier never judges a message reply as a verdict and never sends a verdict as a message. A verdict is authoritative only if it carries a real `verdict`/`met` field; a `status`/`result` field from a foreign rubric is rejected.
 
+"Fail closed" here is a deliberate state change, not a no-op: `nativeVerdict` throws `EvaluatorVerdictError`, `Evaluator.evaluate` prefixes it once, and `GoalController` pauses the goal with the diagnostic. That pause is one notice and stops the wake→judge→garbage loop. The opt-in `consensus: 2` second vote is the one generation that still parses with `parseVerdict` directly; it is a confirmation vote, not a primary dispatch, and never advances goal state on its own.
+
 ## Wake handling
 
-A parented child's completion is folded by the host into the owner's inbox, which would otherwise wake the owner and become a second, spurious judged turn. The router keeps **one** in-flight map, `judgeOwnerByChild` (child session id → owner session id), populated when the child is spawned:
+A parented child's completion is folded by the host into the owner's inbox, which would otherwise wake the owner and become a second, spurious judged turn. The router (`src/runtime/events.ts`) suppresses it with three small structures:
 
-- On the child's `session.execution.succeeded`: stamp the owner in a bounded pending map.
-- On the owner's `session.execution.started`: if a stamp exists inside the short window, mark that turn as the wake; otherwise clear any stale mark.
-- On the owner's `session.execution.succeeded`: if marked, drop it without judging. A continuation steer (loop arm / goal-continuation) is real work and is never dropped.
+- `childParents` (child id → worker id), populated from `session.created`.
+- `wakePending` (owner id → stamp), set on an evaluator child's `session.execution.succeeded`.
+- `wakeRunning` (owner ids), set on the owner's next `session.execution.started` when a stamp is inside the short window and no continuation steer is active; that turn's `succeeded` is then dropped without judging. A continuation steer (loop arm / goal-continuation) is real work and is never dropped. A fresh execution with no pending stamp clears any stale `wakeRunning` mark.
 
-This replaces the former `childParents` + `wakePending` + `wakeRunning` + window combination with one ownership map and one pending map. No synthetic wake is injected for a message reply: the message is delivered by prompting the judge child directly.
+No synthetic wake is injected for a message reply: the message is delivered by prompting the judge child directly with `judgeMessageRequest`.
 
-## What is gone
+## What changed, and what is deliberately kept
 
-- `MESSAGE_WAKE_TEXT` and its "call goal_msg_read / goal_msg_send" instruction.
-- The generate-hook tool stripping for judge children (deny-all on the agent is the single enforcement point).
-- `childParents`, `wakePending`, `wakeRunning` as separate structures.
-- The echo/foreign-verdict special-case: unreadable judge text is one `unreadable` outcome, not a bespoke recovery path.
-- A second/harness-specific event-stream read for the judge; there is one read path in `spawnHostChild`.
+- Gone: top-level judge sessions, second-level judges, container sessions, the worker-delegation prompt, and the native-report routing helpers. The primary verdict has no direct `parseVerdict` fallback.
+- Kept: `MESSAGE_WAKE_TEXT` and its "call goal_msg_read / goal_msg_send" instruction — this is the **worker-to-worker** messaging wake, not a judge path. The judge child is never given it and cannot act on it.
+- Kept: generate-hook tool stripping for judge/planner children as belt-and-braces alongside the deny-all `evaluator` agent. A small model that answers the rubric with a tool call yields no text; removing tools prevents the stall without relying on prose.
+- Kept: `childParents` + `wakePending` + `wakeRunning` and the short window — these are judge-specific wake suppression, and a single ownership map would be a refactor with no behavior change.
+- Kept: the `observe`-based event-stream read in each `spawnHostChild` caller, rather than a read inside `spawnHostChild` itself.
 
 ## Invariants
 
 1. Exactly one `session.create` for a judge child in the whole codebase, in `spawnHostChild`, with `parentID`.
-2. The judge child has no tools at any point.
+2. The judge child has no tools at any point (deny-all agent plus generate-hook stripping).
 3. A message request can never produce a goal verdict; a verdict request can never be delivered as a chat reply.
 4. A parented child's completion wake is dropped; the owner's genuine turns and continuation steers are judged.
-5. Unreadable judge text changes no goal state and produces exactly one notice.
+5. Unreadable judge text never yields a verdict, produces one diagnostic notice, and pauses the goal so the worker is not re-armed against a judge it cannot repair.

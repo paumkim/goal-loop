@@ -9,6 +9,7 @@
  * background-work check-ins, restore on restart).
  */
 import { join } from "node:path"
+import { abortableSleep } from "./core/abort-sleep.ts"
 import { estimateContextTokens } from "./core/context-size.ts"
 import { Plugin, type Agent } from "@opencode/plugin"
 import { createHarness, evaluatorChildBySession } from "./harness.ts"
@@ -138,23 +139,6 @@ function toUsage(info: { cost?: number; tokens?: Partial<{ input: number; output
     cacheWrite: tokens.cache?.write ?? 0,
   }
 }
-
-const sleep = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    if (signal.aborted) {
-      resolve()
-      return
-    }
-    const onAbort = () => {
-      clearTimeout(timer)
-      resolve()
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort)
-      resolve()
-    }, ms)
-    signal.addEventListener("abort", onAbort, { once: true })
-  })
 
 /** Runs a verification command via the user's shell, capturing combined output (tail kept). Never touches plugin storage. */
 export function createVerifier() {
@@ -362,7 +346,7 @@ export default Plugin.define({
       planScopeFor,
       EVALUATION_SUMMARY_CHARS,
       EVALUATION_SETTLE_MS,
-      sleep,
+      sleep: abortableSleep,
     })
     const { evaluatorChildren, plannerChildren, seenBackgroundResults, isPluginReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, planGoal, armedPlanScopes } = harness
 
@@ -862,7 +846,7 @@ export default Plugin.define({
           if (lifetime.signal.aborted) break
           log.warn("event stream dropped; reconnecting", { error: String(error) })
         }
-        await sleep(backoff, lifetime.signal)
+        await abortableSleep(backoff, lifetime.signal)
         backoff = Math.min(backoff * 2, 15_000)
       }
     })()

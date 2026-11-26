@@ -14,23 +14,10 @@
  * reconnect so events missed during the gap are re-read from the server's truth. Pure wiring; the I/O lives
  * at the call site.
  */
+import { abortableSleep } from "./abort-sleep.ts"
+import { errorMessage } from "./errors.ts"
+
 export const RPC_RESUBSCRIBE_DELAY_MS = 1_000
-
-const defaultSleep = (ms: number, signal: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    if (signal.aborted) return resolve()
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort)
-      resolve()
-    }, ms)
-    const onAbort = () => {
-      clearTimeout(timer)
-      resolve()
-    }
-    signal.addEventListener("abort", onAbort, { once: true })
-  })
-
-const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 interface RpcPumpOptions {
   /** Event stream name, for diagnostics only. */
@@ -56,7 +43,7 @@ interface RpcPumpOptions {
  */
 export const pumpRpcEvent = async (options: RpcPumpOptions): Promise<void> => {
   const { name, signal, subscribe, handle, catchUp, log } = options
-  const sleep = options.sleep ?? defaultSleep
+  const sleep = options.sleep ?? abortableSleep
   while (!signal.aborted) {
     try {
       for await (const event of subscribe()) {

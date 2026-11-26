@@ -101,10 +101,11 @@ export function createHarness(deps: HarnessDeps) {
     }
 
     /**
-     * One generation on the working session's evaluator child. The child has no parent link, so the host never
-     * delivers its completion into the goal owner's inbox — a verdict, summary or next-goal generation is plumbing
-     * and must not wake the owner. The harness reads the verdict from the child's own event stream. It is reused
-     * across generations and registered by id so `busy()` never counts it as delegated work.
+     * One generation on the working session's evaluator child. The child IS parented to this worker, so the host
+     * folds its completion into the owner's inbox — that wake is plumbing, dropped by the event router's
+     * `wakePending`/`wakeRunning` guard. The harness still reads the verdict from the child's own event stream via
+     * the `observe` callback. The child is reused across generations and registered by id so `busy()` never counts
+     * it as delegated work.
      */
     const spawnEvaluator = async (
       sessionID: string,

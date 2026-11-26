@@ -9,6 +9,7 @@
  * Pure data helpers only: no I/O, no side effects.
  */
 
+import { errorMessage } from "./errors.ts"
 import { isRecord } from "./wire.ts"
 
 type ImprovementImpact = "low" | "medium" | "high"
@@ -164,7 +165,7 @@ export function parseImprovementBacklog(text: string): ImprovementBacklog {
   try {
     value = JSON.parse(text)
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = errorMessage(error)
     throw new Error(`improvement backlog is not valid JSON: ${message}`)
   }
   const result = validateImprovementBacklog(value)

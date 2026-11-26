@@ -1,4 +1,4 @@
-import { formatValue } from "./errors.ts"
+import { errorMessage, formatValue } from "./errors.ts"
 import { VERIFY_CHECK_TYPES, VERIFY_EVIDENCE_MODES } from "./types.ts"
 import { headSha, findRepository } from "./git.ts"
 import { isBroadGoalCondition } from "./prompts.ts"
@@ -70,7 +70,7 @@ export function parseGoalDeclaredChecks(condition: string): GoalDeclaredParseRes
       const parsed = parseDirectiveBody(body, index)
       checks.push(parsed)
     } catch (error) {
-      malformed.push({ malformed: true, raw: trimmed, reason: error instanceof Error ? error.message : String(error), index })
+      malformed.push({ malformed: true, raw: trimmed, reason: errorMessage(error), index })
     }
   }
   // Parsing is strictly line-oriented: one `verify:` directive per line, with an optional leading backtick.
