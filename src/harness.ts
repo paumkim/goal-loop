@@ -13,11 +13,13 @@ import type { GoalController } from "./runtime/controller.ts"
 import type { ModelRef } from "./core/types.ts"
 import type { PlannedGoal } from "./core/planner.ts"
 import { ABSTENTION_REASON, evaluationAbstention } from "./core/evaluation-gate.ts"
-import { EVALUATOR_AGENT_ID, EVALUATOR_AGENT_TITLE, isEvaluatorReport, verdictFromNativeReport } from "./core/evaluator-agent.ts"
+import { EVALUATOR_AGENT_ID, EVALUATOR_AGENT_TITLE, isEvaluatorReport } from "./core/evaluator-agent.ts"
 import { PLANNER_AGENT_ID, parsePlan, planGoalRequest } from "./core/planner.ts"
 import { backgroundResultIDs, nativeEvaluationRequest, stripGoalEvaluations } from "./core/prompts.ts"
 import { currentTurnStart, hasParentReport, renderParentSummary } from "./core/transcript.ts"
 import { spawnHostChild, type ChildEvent } from "./host-child.ts"
+import { classifyJudgeText } from "./core/judge-dispatch.ts"
+import { EvaluatorVerdictError } from "./runtime/evaluator.ts"
 
 export interface HarnessDeps {
   readonly ctx: Plugin.Context
@@ -241,7 +243,14 @@ export function createHarness(deps: HarnessDeps) {
           : {}),
       })
       const { text } = await spawnEvaluator(sessionID, model, prompt, signal)
-      return verdictFromNativeReport({ key: sessionID, body: text, state: "completed" }, condition)
+      // One dispatch point for all judge text (docs/judge-flow.md). A verdict request can only yield a verdict;
+      // a message reply or unreadable text here is a fail-closed EvaluatorVerdictError, never a silent not_met.
+      const dispatched = classifyJudgeText({ kind: "verdict", condition }, text)
+      if (dispatched.kind === "verdict") return { verdict: dispatched.verdict, reason: dispatched.reason }
+      // A verdict request can never yield a reply (the classifier guarantees this); narrow defensively.
+      const reason = dispatched.kind === "unreadable" ? dispatched.reason : "judge answered a verdict request with a message"
+      // Evaluator.evaluate prefixes this once with "no usable evaluator subagent verdict:".
+      throw new EvaluatorVerdictError(reason)
     }
 
     // Resolve per generation so a /model switch mid-goal is followed on the next verdict.

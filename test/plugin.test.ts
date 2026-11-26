@@ -2620,6 +2620,39 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     })
   })
 
+  test("a message to the judge child goes through a wrapped request, not a tool-calling wake", async () => {
+    const { ctx, calls, sessionParents } = context(repository())
+    sessionParents.set("ses_judge", "ses_owner")
+    // Seed the reused judge child for worker ses_owner; the reply path finds it by child id.
+    const { evaluatorChildBySession } = await import("../src/harness.ts")
+    evaluatorChildBySession.set("ses_owner", "ses_judge")
+    ;(ctx.session as any).create = async () => ({ id: "ses_judge" })
+    ;(ctx.session as any).get = async () => ({ id: "ses_judge", model: { providerID: "provider", id: "model" }, tokens: {} })
+    let delivered = false
+    ;(ctx as any).event = {
+      subscribe: async function* () {
+        yield { type: "session.text.delta", data: { sessionID: "ses_judge", delta: "the answer is 42" } }
+        yield { type: "session.execution.succeeded", data: { sessionID: "ses_judge" } }
+        delivered = true
+      },
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const result = await send.execute({ to: "ses_judge", text: "what is the answer?" }, toolContext("ses_owner"))
+      expect(String(result.content)).toContain("Judge replied")
+      // No tool-calling wake was injected, and the judge prompt carried the wrapped body.
+      expect(calls.prompts.some((p: any) => p.text === MESSAGE_WAKE_TEXT)).toBe(false)
+      const judgePrompt = calls.prompts.find((p: any) => p.sessionID === "ses_judge")
+      expect(judgePrompt?.text).toContain("<goal-message")
+      expect(judgePrompt?.text).toContain("what is the answer?")
+      expect(delivered).toBe(true)
+    } finally {
+      evaluatorChildBySession.delete("ses_owner")
+      await dispose?.()
+    }
+  })
+
   test("a message wakes an idle parent once, but not a busy one", async () => {
     const { ctx, calls, sessionParents } = context(repository())
     sessionParents.set("ses_worker_A", "ses_parent_A")

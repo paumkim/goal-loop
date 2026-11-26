@@ -1141,11 +1141,20 @@ export const PEER_PARENTS_HINT =
   "goal-loop: another parent session is active. Use goal_msg_send to share findings and goal_msg_read to pick up replies."
 
 /**
- * Wake line for a parent that has gone idle when another agent addresses it. Deliberately carries no message
- * body: the real text is drained by goal_msg_read, so a retried turn cannot consume it twice.
+ * Wake line for a worker that has gone idle when another worker addresses it. Workers keep their tools and do
+ * drain messages with goal_msg_read; the judge child does NOT receive this line — it gets judgeMessageRequest.
  */
 export const MESSAGE_WAKE_TEXT =
   "goal-loop: a new agent message arrived for you. Call goal_msg_read to retrieve it and goal_msg_send to reply."
+
+/**
+ * One request shape for an agent message delivered to the judge child. The whole body rides in the prompt, so
+ * there is no tool-calling wake, no goal_msg_read drain and no second delivery path. The judge answers in plain
+ * text; its reply is dispatched back to the sender by classifyJudgeText (docs/judge-flow.md).
+ */
+export const judgeMessageRequest = (from: string, body: string): string =>
+  `<goal-message from="${from.replace(/[^\w-]/g, "").slice(0, 64)}">\n${body}\n</goal-message>\n\n` +
+  "Reply to this message in plain text. Call no tools. Do not emit a Verdict or met line."
 
 /**
  * Wake line for a submitted agent whose lease has reached the coordinator's merge turn. Carries the slug so the
