@@ -23,6 +23,7 @@
 <p>The <code>Last updated</code> stamp in the footer of every docs page is regenerated from <code>git log</code> by <code>bun scripts/docs-watch.ts once</code>. Run it after committing, or keep <code>bun scripts/docs-watch.ts watch</code> running; it is event-driven (inotify via <code>fs.watch</code>), debounced, and idle when nothing changes.</p>
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- changes:start -->
+<tr><td><code>2026-11-26 06:28 UTC</code></td><td>fix(runtime): deliver messages to the owner of the addressed session</td><td>commit</td></tr>
 <tr><td><code>2026-11-26 05:59 UTC</code></td><td>fix(runtime): stop a disposed plugin writing into a reloaded goal</td><td>commit</td></tr>
 <tr><td><code>2026-11-26 05:47 UTC</code></td><td>fix(runtime): run arm-time planning on the reused subagent child</td><td>commit</td></tr>
 <tr><td><code>2026-11-26 05:25 UTC</code></td><td>fix(runtime): judge a continuation turn whose start event was lost</td><td>commit</td></tr>
@@ -52,7 +53,6 @@
 <tr><td><code>2026-11-25 11:59 UTC</code></td><td>fix(runtime): drop harness-child wake turns from evaluation</td><td>commit</td></tr>
 <tr><td><code>2026-11-25 11:48 UTC</code></td><td>docs: record universal improvement pass in SPEC and changelog</td><td>commit</td></tr>
 <tr><td><code>2026-11-25 11:43 UTC</code></td><td>refactor(core): unify import style and fast-path stripControls on clean text</td><td>commit</td></tr>
-<tr><td><code>2026-11-25 11:24 UTC</code></td><td>feat(runtime): surface parent messaging and wake idle recipients</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
