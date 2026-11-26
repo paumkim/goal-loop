@@ -1173,6 +1173,34 @@ describe("renderParentSummary: native evaluator gets fresh tool evidence, not st
     expect(text).toContain("[parent report] The target lease is already landed")
     expect(text).not.toContain("dogfood merge")
   })
+
+  test("keeps the last text-bearing report when the turn ends on a tool-only assistant message", () => {
+    const messages = [
+      {
+        type: "assistant",
+        content: [
+          { type: "text", text: "I am narrating an old condition: dogfood merge to main" },
+          { type: "tool", name: "bash", state: { status: "completed", input: { command: "bun status" }, content: [{ type: "text", text: "dirty" }] } },
+        ],
+      },
+      {
+        type: "assistant",
+        content: [
+          { type: "text", text: "The target lease is already landed; these tools confirm unrelated work." },
+          { type: "tool", name: "bash", state: { status: "completed", input: { command: "git status" }, content: [{ type: "text", text: "clean" }] } },
+        ],
+      },
+      {
+        // The turn ends on a tool-only assistant message: the closing report is in the previous one.
+        type: "assistant",
+        content: [{ type: "tool", name: "bash", state: { status: "completed", input: { command: "bun test" }, content: [{ type: "text", text: "12 pass 0 fail" }] } }],
+      },
+    ]
+    const text = renderParentSummary(messages, { maxChars: 4_000 })
+    expect(text).toContain("12 pass 0 fail")
+    expect(text).toContain("[parent report] The target lease is already landed")
+    expect(text).not.toContain("dogfood merge")
+  })
 })
 
 describe("the judge's digest starts at the current turn", () => {

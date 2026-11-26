@@ -266,10 +266,18 @@ export function renderParentSummary(
   let used = 0
   // The parent's final answer is the only place it says what the tool evidence means (e.g. which lease a
   // merge landed). Keep it even when the turn also ran tools; drop narration from earlier assistant messages
-  // so a prior condition cannot be re-imported as this turn's answer.
-  let lastAssistant = -1
+  // so a prior condition cannot be re-imported as this turn's answer. A turn can end on an assistant message
+  // that only calls a tool (a final check), with the closing text in the previous assistant message — locate the
+  // newest text-bearing assistant, not merely the last one, or that report never reaches the judge.
+  let lastReport = -1
   for (let i = messages.length - 1; i >= since; i--) {
-    if ((messages[i] as Unknown | undefined)?.type === "assistant") { lastAssistant = i; break }
+    const m = messages[i] as Unknown | undefined
+    if (m?.type !== "assistant") continue
+    const content = Array.isArray(m.content) ? (m.content as Unknown[]) : []
+    if (content.some((part) => part && typeof part === "object" && part.type === "text" && str(part.text).trim())) {
+      lastReport = i
+      break
+    }
   }
   for (let i = messages.length - 1; i >= since; i--) {
     const message = messages[i]
@@ -308,7 +316,7 @@ export function renderParentSummary(
     // beside it as the interpretation — without it a judge can read ambiguous tool output (a merge-next against
     // a different lease) as proof the condition failed. Earlier narration stays dropped.
     const blocks = toolBlocks.length
-      ? i === lastAssistant ? [...toolBlocks, ...textBlocks.map((text) => `[parent report] ${text}`)] : toolBlocks
+      ? i === lastReport ? [...toolBlocks, ...textBlocks.map((text) => `[parent report] ${text}`)] : toolBlocks
       : textBlocks
     if (!blocks.length) continue
     const block = blocks.join("\n\n")
