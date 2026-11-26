@@ -8198,9 +8198,11 @@
       "paths": "src/index.ts,test/plugin.test.ts",
       "branch": "wt/standby-unavailable-no-false-park",
       "worktree": "worktree/wt-standby-unavailable-no-false-park",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-26T15:26:59Z",
-      "submittedAt": "2026-11-26T15:31:30Z"
+      "submittedAt": "2026-11-26T15:31:30Z",
+      "mergedAt": "2026-11-26T16:18:50Z",
+      "mergedInto": "dev"
     },
     "orchestrator-session-report-feed": {
       "agent": "build",
@@ -8246,6 +8248,15 @@
       "status": "submitted",
       "createdAt": "2026-11-26T15:47:35Z",
       "submittedAt": "2026-11-26T15:53:58Z"
+    },
+    "coordinator-heartbeat-merge-nudge": {
+      "agent": "build",
+      "paths": "src/index.ts,src/core/coordinator-wait.ts,test/coordinator-wait.test.ts,test/plugin.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/coordinator-heartbeat-merge-nudge",
+      "worktree": "worktree/wt-coordinator-heartbeat-merge-nudge",
+      "status": "submitted",
+      "createdAt": "2026-11-26T15:59:10Z",
+      "submittedAt": "2026-11-26T16:09:55Z"
     }
   },
   "mergeLock": null,
