@@ -1,7 +1,10 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-25T16:30:00Z",
-  "description": "Persistent prioritized improvement backlog for goal-loop autonomous improvement loops. Items are de-duplicated by id and dedupeKeys; planners should select the highest-priority unblocked open item not already satisfied by completed conditions/history.",
+  "updatedAt": "2026-11-26T09:00:00Z",
+  "description": "Persistent prioritized improvement backlog for goal-loop autonomous improvement loops. Items are de-duplicated by id and dedupeKeys; planners should select the highest-priority unblocked open item not already satisfied by completed conditions/history. Optional `todoFeed.enabled` opts a read-only, de-duplicated TODO/FIXME/HACK/XXX candidate feed into the planner hint; it defaults to off.",
+  "todoFeed": {
+    "enabled": false
+  },
   "items": [
     {
       "id": "verification-matrix-beyond-check",
@@ -304,12 +307,12 @@
       "impact": "low",
       "risk": "low",
       "status": "done",
-      "finding": "src/core/verdict.ts \u00b7 lenientFields constructs one verdict-field and one reason RegExp per call on the strict-JSON-failure repair path. Precompiling all patterns at module load was benchmarked and reverted: 2000 lenient parseVerdict calls, best of 20 rounds, 2.50 ms baseline vs 2.51 ms precompiled \u2014 no measurable win. The allocation is negligible next to the segment/replace work in the repair path.",
-      "improvement": "No code change. Keep the per-call RegExp construction; do not repeat this experiment without a hotter benchmark. Harness: /tmp/opencode/bench-lenient.ts (2000 calls, best of 20). A broken early variant that used ([sS]*?) instead of ([\\s\\S]*?) measured 2.34 ms \u2014 that was a correctness bug, not a speedup, and must not be cited as evidence.",
+      "finding": "src/core/verdict.ts · lenientFields constructs one verdict-field and one reason RegExp per call on the strict-JSON-failure repair path. Precompiling all patterns at module load was benchmarked and reverted: 2000 lenient parseVerdict calls, best of 20 rounds, 2.50 ms baseline vs 2.51 ms precompiled — no measurable win. The allocation is negligible next to the segment/replace work in the repair path.",
+      "improvement": "No code change. Keep the per-call RegExp construction; do not repeat this experiment without a hotter benchmark. Harness: /tmp/opencode/bench-lenient.ts (2000 calls, best of 20). A broken early variant that used ([sS]*?) instead of ([\\s\\S]*?) measured 2.34 ms — that was a correctness bug, not a speedup, and must not be cited as evidence.",
       "evidence": [
         "2026-11-23 benchmark: baseline 2.50 ms / 2000 calls; precompiled 2.51 ms / 2000 calls (best of 20); reverted, no commit shipped.",
         "Focused suites verdict-intake + evaluator-agent-foreign: 7 pass / 0 fail after the change; tsc --noEmit clean.",
-        "Repo precedent: Workstream CLVII precompiled foreign-verdict patterns with a real 1.9x isolated win \u2014 that case was kept; this one was not."
+        "Repo precedent: Workstream CLVII precompiled foreign-verdict patterns with a real 1.9x isolated win — that case was kept; this one was not."
       ],
       "dedupeKeys": [
         "lenient-verdict-regex-precompile",
@@ -507,14 +510,15 @@
       "priority": 3,
       "impact": "low",
       "risk": "low",
-      "status": "open",
+      "status": "done",
       "finding": "The TODO/FIXME/HACK/XXX triage at dev 2eed46c found zero actionable marker comments in tracked source, config, or docs (167 broad token matches were all Roman-numeral workstream labels, mktemp .XXXXXX templates, base64 integrity hashes, binary asset bytes, or historical/definitional references). The done item persistent-prioritized-backlog-dedup claims the ledger is fed from audits, failing checks, TODO/FIXME, and telemetry, but SPEC-workstreams.md honest limits state that automatic feeding was out of scope and remains unimplemented, and that backlog state is not auto-updated when work lands. The planner therefore still relies on hand-seeded items.",
-      "improvement": "Add a read-only classifier (start with scripts/todo-triage-audit.ts) that scans tracked source/config/docs for marker-shaped tokens, excludes Roman-numeral workstream labels, mktemp templates, lockfile hashes, binary assets, and append-only SPEC/definition files, and prints before/after counts plus candidate items. Then wire opt-in candidate emission into the planner's backlogSuggestion path, de-duplicating against existing ids/dedupeKeys and completed conditions/history with src/core/improvement-backlog.ts. Keep the feeder off by default so a single marker cannot force-arm a goal; add tests for classification and dedupe. No change to verification or commit gates.",
+      "improvement": "Shipped a read-only marker classifier (src/core/todo-candidates.ts) that counts raw TODO/FIXME/HACK/XXX matches before filtering and emits only actionable marker comments after excluding Roman-numeral workstream labels, mktemp templates, base64 hashes, lockfiles, binary assets and task-definition files. scripts/todo-triage-audit.ts prints before/after counts plus candidate JSON without writing. docs/improvement-backlog.json gains an opt-in todoFeed.enabled flag (off by default); when enabled, the controller feeds de-duplicated candidates into the planner hint using normalizeDedupeKey against ledger ids/dedupe keys and completed conditions/history, bounded to eight hints. No verification or commit gate changed, and the shipped ledger keeps the feed off.",
       "evidence": [
         "TODO/FIXME/HACK/XXX triage 2026-11-25 (lease todo-comment-triage): docs/todo-comment-triage.md records 167 broad / 19 word-boundary matches and 0 actionable marker comments; this is the one larger follow-up promoted from that triage.",
         "SPEC-workstreams.md:6440,6452 honest limits: no automatic feeding from audits, failing checks, TODO/FIXME, or telemetry yet; backlog state is not auto-updated when work lands.",
         "docs/improvement-backlog.json item persistent-prioritized-backlog-dedup (done) lists 'Feed from audits, failing checks, TODO/FIXME, and telemetry' in its improvement text but shipped only src/core/improvement-backlog.ts, this ledger, and controller selectBacklogSuggestion().",
-        "src/core/improvement-backlog.ts already provides validateImprovementBacklog, findBacklogDedupeMatches, and selectNextBacklogItem; reuse them instead of reimplementing dedupe or selection."
+        "src/core/improvement-backlog.ts already provides validateImprovementBacklog, findBacklogDedupeMatches, and selectNextBacklogItem; reuse them instead of reimplementing dedupe or selection.",
+        "Lease todo-marker-backlog-feeder (2026-11-26): src/core/todo-candidates.ts + scripts/todo-triage-audit.ts + opt-in planner hint; test/todo-candidates.test.ts pins classification/dedupe/collection and test/loop.test.ts pins enabled/disabled/already-done cases; bun run check exit 0."
       ],
       "dedupeKeys": [
         "todo-feeding",
