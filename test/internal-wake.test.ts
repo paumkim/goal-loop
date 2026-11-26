@@ -10,8 +10,11 @@ import { createRouter } from "../src/runtime/events.ts"
 function harness() {
   const calls = { succeeded: [] as string[], started: [] as string[], drained: 0 }
   const internal = new Map<string, string>()
+  /** Sessions with a controller-dispatched continuation steer pending (continueWith sets awaitingExecution). */
+  const awaiting = new Set<string>()
   const controller = {
     noteSessionDirectory: () => {},
+    ownerActive: (id: string) => awaiting.has(id),
     onExecutionStarted: (id: string) => void calls.started.push(id),
     onExecutionSucceeded: (id: string) => void calls.succeeded.push(id),
     onExecutionFailed: () => {},
@@ -42,7 +45,7 @@ function harness() {
     type,
     data: { sessionID, ...extra },
   })
-  return { route, calls, internal, event }
+  return { route, calls, internal, awaiting, event }
 }
 
 describe("the event router drops only harness-child wake turns", () => {
@@ -54,6 +57,19 @@ describe("the event router drops only harness-child wake turns", () => {
     route(event("session.execution.started", "ses_owner"))
     route(event("session.execution.succeeded", "ses_owner"))
     expect(calls.succeeded).toEqual(["ses_judge"])
+  })
+
+  test("a continuation carrying the evaluator wake is judged, not swallowed", () => {
+    const { route, calls, internal, awaiting, event } = harness()
+    route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
+    internal.set("ses_judge", "evaluator")
+    route(event("session.execution.succeeded", "ses_judge"))
+    // continueWith marks the goal-continuation steer before the host starts its execution; the child report and
+    // the steer therefore arrive in the same wake turn. That turn is real work and must reach evaluation.
+    awaiting.add("ses_owner")
+    route(event("session.execution.started", "ses_owner"))
+    route(event("session.execution.succeeded", "ses_owner"))
+    expect(calls.succeeded).toEqual(["ses_judge", "ses_owner"])
   })
 
   test("an arm-time planner's completion does not swallow the kickoff turn", () => {

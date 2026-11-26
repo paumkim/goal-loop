@@ -99,7 +99,11 @@ export function createRouter(input: { controller: GoalController; background: Ba
           const at = wakePending.get(sessionID)
           if (at !== undefined) {
             wakePending.delete(sessionID)
-            if (Date.now() - at <= INTERNAL_WAKE_WINDOW_MS) wakeRunning.add(sessionID)
+            // A continuation steer (goal-continuation / loop arm) owns this execution: continueWith marked it
+            // awaitingExecution before dispatch, and the injected child report rides in the same turn. That is
+            // real work, so swallowing its succeeded would leave the turn unjudged and the goal stuck active.
+            const continuation = controller.ownerActive(sessionID)
+            if (Date.now() - at <= INTERNAL_WAKE_WINDOW_MS && !continuation) wakeRunning.add(sessionID)
           }
           background.executionStarted(sessionID)
           controller.onExecutionStarted(sessionID)
