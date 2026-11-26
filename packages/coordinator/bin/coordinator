@@ -359,12 +359,15 @@ trim() {
   printf '%s' "$1" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//'
 }
 
-# path_in_scopes <file> <comma-separated-scopes> — segment-boundary prefix match.
-#   "packages/coordinator/**" matches packages/coordinator and everything below it
-#   "src/core/types.ts"       matches exactly that file
-#   "test"                    matches test and everything below it
-#   "."                       matches everything
-# A scope's trailing "/**" or "/*" is stripped before comparing.
+# path_in_scopes <file> <comma-separated-scopes> — segment-boundary prefix match plus shell globs.
+#   "packages/coordinator/**"   matches packages/coordinator and everything below it
+#   "src/core/types.ts"        matches exactly that file
+#   "test"                     matches test and everything below it
+#   "test/coordinator-*.test.ts" matches every coordinator test at that level
+#   "."                        matches everything
+# A scope's trailing "/**" or "/*" is stripped before comparing. Mid-path globs are matched as
+# shell patterns, so a claim scoped to `test/coordinator-*.test.ts` actually covers its files
+# instead of being treated as a literal path and forcing a submit --force override.
 path_in_scopes() {
   local f="$1" raw s
   local IFS=$', \t\n'
@@ -379,6 +382,9 @@ path_in_scopes() {
     [ -z "$s" ] && continue
     if [ "$s" = "." ]; then return 0; fi
     if [ "$f" = "$s" ]; then return 0; fi
+    # Unquoted RHS: let [[ ]] expand shell globs such as coordinator-*.test.ts.
+    # The quoted case below keeps the segment-boundary prefix rule for plain paths.
+    if [[ $f == $s ]]; then return 0; fi
     case "$f" in
       "$s"/*) return 0 ;;
     esac

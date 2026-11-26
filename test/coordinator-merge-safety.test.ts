@@ -242,6 +242,26 @@ describe("lease-scoped paths, enforced at submit (requirement 3)", () => {
     expect(submit.status).toBe(0)
   })
 
+  test("a mid-filename glob scope covers matching files and refuses non-matches without --force", () => {
+    setup("true")
+    const claim = run(dir, ["claim", "mid-glob", "--agent", "t", "--paths", "test/coordinator-*.test.ts"])
+    expect(claim.status).toBe(0)
+    const wt = join(dir, "worktree", "wt-mid-glob")
+    mkdirSync(join(wt, "test"), { recursive: true })
+    writeFileSync(join(wt, "test", "coordinator-merge-safety.test.ts"), "covered\n")
+    writeFileSync(join(wt, "test", "unrelated.test.ts"), "escaped\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "tests"], "2026-11-02T10:00:00+00:00")
+    const submit = run(wt, ["submit"])
+    expect(submit.status).toBe(1)
+    expect(submit.stderr).toContain("unrelated.test.ts")
+    expect(submit.stderr).not.toContain("coordinator-merge-safety.test.ts")
+
+    // Only the matching file escapes the claim; the forced override still lands the lease.
+    expect(run(wt, ["submit", "--force"]).status).toBe(0)
+    expect(lease("mid-glob").forcedScopeFiles).toEqual(["test/unrelated.test.ts"])
+  })
+
   test("submit refuses uncommitted files with guidance to commit first", () => {
     setup("true")
     const claim = run(dir, ["claim", "dirty-guard", "--agent", "t", "--paths", "."])
