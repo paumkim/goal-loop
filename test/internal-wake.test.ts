@@ -126,7 +126,7 @@ describe("the event router drops only harness-child wake turns", () => {
 })
 
 /** A judge host that fails the first `failCount` prompts with `failure` before delivering a verdict. */
-function judgeHarness(failure: "transient" | "quota", failCount = 1) {
+function judgeHarness(failure: "transient" | "quota", failCount = 1, staleCompletion = false) {
   evaluatorChildBySession.clear()
   const child = "ses_judge"
   const notices: string[] = []
@@ -154,13 +154,15 @@ function judgeHarness(failure: "transient" | "quota", failCount = 1) {
     },
     event: {
       subscribe: (opts: { signal?: AbortSignal }) => (async function* () {
-        if (++subscribes === 1) {
+        if (++subscribes === 1 && failCount > 0) {
           // The first generation fails at the prompt. Hold the stream open until its abort instead of
           // ending early, which would resolve the wait without recording the spawn failure.
           await new Promise<void>((resolve) => opts.signal?.addEventListener("abort", () => resolve(), { once: true }))
           return
         }
         await secondPrompt
+        if (staleCompletion) yield { type: "session.execution.succeeded", data: { sessionID: child } }
+        yield { type: "session.execution.started", data: { sessionID: child } }
         yield { type: "session.text.delta", data: { sessionID: child, delta: '{"verdict":"met","reason":"the worker replied DONE"}' } }
         yield { type: "session.execution.succeeded", data: { sessionID: child } }
       })(),
@@ -205,5 +207,13 @@ describe("a transient judge-child failure is retried", () => {
     const { harness, prompts } = judgeHarness("quota", 3)
     await expect(harness.nativeVerdict("ses_owner", new AbortController().signal, 1, true)).rejects.toThrow()
     expect(prompts()).toBe(1)
+  })
+})
+
+describe("a reused evaluator child's completion is not dispatched twice", () => {
+  test("a stale succeeded before this generation's started is ignored", async () => {
+    const { harness } = judgeHarness("transient", 0, true)
+    const result = await harness.nativeVerdict("ses_owner", new AbortController().signal, 1, true)
+    expect(result).toEqual({ verdict: "met", reason: "the worker replied DONE" })
   })
 })
