@@ -430,6 +430,29 @@ export default Plugin.define({
       return typeof parent === "string" && parent !== "" && parent !== sessionID ? parent : sessionID
     }
     /**
+     * Wake delivery. A wake a host refused (the addressed session already ended) is retried on the next message
+     * to the same owner, keyed by the address `goal_msg_read` drains. The attempt cap stops a vanished session
+     * being retried forever. A busy recipient gets `queue`, not silence: skipping it left the message sitting
+     * unread until an unrelated future request happened to surface the hint.
+     */
+    const MAX_MESSAGE_WAKE_ATTEMPTS = 3
+    const pendingMessageWakes = new Map<string, { sessionID: string; attempts: number }>()
+    const deliverMessageWake = async (sessionID: string, address: string): Promise<"steer" | "queue" | undefined> => {
+      const active = controller.isExecuting(sessionID) || await controller.isActive(sessionID).catch(() => true)
+      const delivery = active ? "queue" : "steer"
+      try {
+        await ctx.session.prompt({ sessionID, text: MESSAGE_WAKE_TEXT, delivery } as Parameters<typeof ctx.session.prompt>[0])
+        pendingMessageWakes.delete(address)
+        return delivery
+      } catch (error) {
+        const attempts = (pendingMessageWakes.get(address)?.attempts ?? 0) + 1
+        if (attempts < MAX_MESSAGE_WAKE_ATTEMPTS) pendingMessageWakes.set(address, { sessionID, attempts })
+        else pendingMessageWakes.delete(address)
+        log.warn("goal message wake failed", { sessionID, address, delivery, attempts, error: String(error) })
+        return undefined
+      }
+    }
+    /**
      * One parking path for the explicit tool and the submit hook: idempotent re-parks just refresh the record.
      * "ready" means the lease is already the merge head, so the live submitter lands it in this turn and no
      * standby record (and therefore no generic wake message) is created. "unavailable" means standby is off.
@@ -450,11 +473,11 @@ export default Plugin.define({
     await ctx.tool.transform((editor) => {
       editor.add({
         name: "goal_msg_send",
-        description: "Send a message to another session's parent agent (two-way parallel-work messaging). `to` is the recipient's parent session id (a `ses_...` id); `text` is the body. Your message is tagged with your own parent session id so the recipient can reply with goal_msg_send.",
+        description: "Send a message to another session (two-way parallel-work messaging). `to` is the recipient's session id (a `ses_...` id, worker or parent); it resolves to the address its owner reads. `text` is the body. Your message is tagged with your own parent session id so the recipient can reply with goal_msg_send.",
         input: {
           type: "object",
           properties: {
-            to: { type: "string", description: "Recipient parent session id" },
+            to: { type: "string", description: "Recipient session id (worker or parent)" },
             text: { type: "string", description: "Message body" },
           },
           required: ["to", "text"],
@@ -464,25 +487,25 @@ export default Plugin.define({
           const text = typeof (input as { text?: unknown }).text === "string" ? (input as { text: string }).text : ""
           if (!to || !text.trim()) return { content: "goal_msg_send needs a non-empty `to` session id and `text`." }
           const from = await agentIdFor(toolContext.sessionID)
-          // Wake only on the empty -> non-empty transition: a burst of messages addressed to a parked parent
-          // produces one nudge, not one turn per message. Probe mode writes nothing, so it wakes nothing.
-          const hadUnread = await messaging.count(to).catch(() => 0)
-          const message = await messaging.send(from, to, text)
-          if (!probe && hadUnread === 0) {
-            // "Idle" = no turn executing and no background work delegated. A failed activity check counts as
-            // active (fail closed) so a storage/host hiccup cannot park a session behind an unread message.
-            const active = controller.isExecuting(to) || await controller.isActive(to).catch(() => true)
-            if (!active) {
-              await ctx.session.prompt({
-                sessionID: to,
-                text: MESSAGE_WAKE_TEXT,
-                delivery: "steer",
-              } as Parameters<typeof ctx.session.prompt>[0]).catch((error) => {
-                log.warn("goal message wake failed", { sessionID: to, error: String(error) })
-              })
-            }
+          // One address function on both sides: goal_msg_read and the unread hint drain `agentIdFor(sessionID)`.
+          // Addressing a worker by its own id must land in the inbox that worker actually reads, not a stray
+          // inbox keyed by the id it never drains.
+          const address = await agentIdFor(to)
+          // Wake only on the empty -> non-empty transition (or to retry a wake the host refused): a burst of
+          // messages to a parked owner produces one nudge, not one turn per message. Probe writes nothing.
+          const retry = pendingMessageWakes.get(address)
+          const hadUnread = await messaging.count(address).catch(() => 0)
+          const message = await messaging.send(from, address, text)
+          let wake = ""
+          if (!probe && (hadUnread === 0 || retry !== undefined)) {
+            const target = retry?.sessionID ?? to
+            let delivered = await deliverMessageWake(target, address)
+            // The addressed session can be gone (a worker that already finished). Fall back to the owner's own
+            // session so a live parent still wakes and can drain the message addressed to it.
+            if (delivered === undefined && target !== address) delivered = await deliverMessageWake(address, address)
+            wake = delivered === undefined ? "; wake failed" : ""
           }
-          return { content: `Sent to ${to} from ${from} (id ${message.id}).` }
+          return { content: `Sent to ${address} from ${from} (id ${message.id})${wake}.` }
         },
       })
       editor.add({

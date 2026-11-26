@@ -10651,3 +10651,38 @@ Verification: fuzz harness went from 6 violations to 0 on the same seeded shapes
 `test/core.test.ts` pin the sanitizer, the width cap, and marker-safe output. Focused suite 189 pass /
 0 fail, 177373 expect() calls. Full `bun run check` green after artifact regeneration; marker
 re-counted, no shipped file added or removed.
+
+<!-- workstream:evaluator-require-landing-evidence:start -->
+
+### evaluator-require-landing-evidence
+
+A submitted coordinator lease is merge-ready, not done. The evaluator's coordinator rubric now requires landing
+evidence — `merge-next` output showing the merge into dev, or `coordinator status --json` showing the lease `done`
+with `worktree/wt-<slug>` removed — before judging a code task met; the commit/landing evidence rule and the bounded
+completion condition agree. Agent-facing prompts now instruct the submitting agent to drain the merge queue itself
+(`merge-status`, `merge-next --wait --target <slug>`, rebase/retry if dev moved) and to report completion only on
+`done` status with the worktree gone.
+<!-- workstream:evaluator-require-landing-evidence:end -->
+
+<!-- workstream:diagnostics-artifact-fixture-leak:start -->
+
+### diagnostics-artifact-fixture-leak — a fake Windows path no longer anchors diagnostics in this checkout
+
+`resolveProjectRoot()` walked up from its argument with `resolve()`, so a POSIX host treated the test fixture
+directory `C:/work/project` as a relative path under cwd and found this repository's `.git`. Every repo-scoped
+writer that anchors at the resolved root then wrote here: most visibly, repeated-failure escalation persisted
+`.term/goal-loop/diagnostics/*-repeated-failure.json` into the live checkout on every red test turn. The two
+historical naming schemes left 477 such artifacts behind (441 timestamped "same missing test evidence" files
+plus 29 per-turn "turn N still failing" files). The earlier `isWindowsDrivePathOnPosix` guard checked the
+*resolved* directory in `persistFailureDiagnosticArtifact`, so it never saw the fake path again after
+`resolveProjectRoot()` had mapped it onto this repo.
+
+The guard now lives in `resolveProjectRoot()` itself: a Windows drive path on a non-Windows host is returned
+unchanged instead of being resolved and walked up. Downstream writers keep their existing fixture guards and
+reject it, so no `.term` artifact is created and the escalation steer carries no diagnostic path for fixture
+sessions. Real subfolder anchoring, real-repo diagnostics and the learning journal are unchanged.
+
+Verification: `test/git.test.ts` pins that both slash variants of a Windows fixture path are returned verbatim
+instead of this checkout's root; `test/controller.test.ts` pins that a three-turn repeated-failure streak in the
+default fixture session still rotates strategy but cites no diagnostic artifact. Full `bun run check` green.
+<!-- workstream:diagnostics-artifact-fixture-leak:end -->

@@ -2642,7 +2642,7 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     }
   })
 
-  test("a message does not wake a parent that is already executing", async () => {
+  test("a message queues a wake for a parent that is already executing instead of dropping it", async () => {
     const { ctx, calls, sessionParents } = context(repository())
     sessionParents.set("ses_worker_A", "ses_parent_A")
     let live = true
@@ -2661,9 +2661,63 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r))
       const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
       await send.execute({ to: "ses_parent_B", text: "busy" }, toolContext("ses_worker_A"))
-      expect(calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(0)
+      const wakes = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0].text).toBe(MESSAGE_WAKE_TEXT)
+      expect(wakes[0].delivery).toBe("queue")
     } finally {
       live = false
+      await dispose()
+    }
+  })
+
+  test("a message addressed to a worker session id lands in the inbox its owner drains", async () => {
+    const { ctx, calls, storage, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      await send.execute({ to: "ses_worker_B", text: "for the worker's owner" }, toolContext("ses_worker_A"))
+      // The owner's inbox, not a stray inbox keyed by an id no one drains.
+      expect(storage.has("goal/msg/v1/ses_parent_B")).toBe(true)
+      expect(storage.has("goal/msg/v1/ses_worker_B")).toBe(false)
+      expect(calls.prompts.filter((p: any) => p.sessionID === "ses_worker_B")).toHaveLength(1)
+
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      const forB = await read.execute({}, toolContext("ses_worker_B"))
+      expect(forB.content).toContain("for the worker's owner")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("a refused wake falls back to the owner session and the next message retries", async () => {
+    const { ctx, calls, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    const original = ctx.session.prompt
+    const attempts: any[] = []
+    let failOwnerOnce = true
+    ;(ctx as any).session.prompt = async (input: any) => {
+      attempts.push(input)
+      if (input.sessionID === "ses_worker_B") throw new Error("worker session ended")
+      if (input.sessionID === "ses_parent_B" && failOwnerOnce) {
+        failOwnerOnce = false
+        throw new Error("host temporarily unavailable")
+      }
+      return original(input)
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const first = await send.execute({ to: "ses_worker_B", text: "first" }, toolContext("ses_worker_A"))
+      expect(first.content).toContain("wake failed")
+      expect(attempts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(1)
+
+      const second = await send.execute({ to: "ses_worker_B", text: "second" }, toolContext("ses_worker_A"))
+      expect(second.content).not.toContain("wake failed")
+      expect(attempts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(2)
+      expect(calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(1)
+    } finally {
       await dispose()
     }
   })

@@ -1825,7 +1825,11 @@ Registered inside plugin `setup()`, so `goal_msg_send` / `goal_msg_read` and the
 goal-plugin is enabled. An agent's address is its parent session id: a worker resolves `parentID`, a top-level session uses its own id, so each parent is both sender and receiver. Messages live under
 `goal/msg/v1/<parentSessionID>`, carry `from`/`to`/`text`/`at`, cap at 100, are serialized per inbox and drained
 on read; the context hook shows a one-line unread nudge without copying bodies into model context; probe mode drops writes.
-`test/messaging.test.ts` plus three plugin tests cover routing, two-way flow, concurrency, cap and the hint.
+`test/messaging.test.ts` plus plugin tests cover routing, two-way flow, concurrency, cap and the hint. Sending resolves
+`to` through the same `agentIdFor` the reader and the unread hint use, so an id addressed as a worker lands in the
+inbox its owner drains; a busy recipient gets a `queue` wake instead of none, a refused wake falls back to the owner
+session and is retried on the next message to that address (capped at three attempts), and the tool reports `wake failed`
+when no session accepted it.
 
 ## Per-slug workstream notes (append-only)
 
@@ -1836,39 +1840,6 @@ auto-rebase mean parallel SPEC.md commits land without a hand-resolved conflict.
 `scripts/spec-check.ts` derives them at gate time.
 
 <!-- per-slug-workstreams:start -->
-<!-- workstream:evaluator-require-landing-evidence:start -->
-
-### evaluator-require-landing-evidence
-
-A submitted coordinator lease is merge-ready, not done. The evaluator's coordinator rubric now requires landing
-evidence — `merge-next` output showing the merge into dev, or `coordinator status --json` showing the lease `done`
-with `worktree/wt-<slug>` removed — before judging a code task met; the commit/landing evidence rule and the bounded
-completion condition agree. Agent-facing prompts now instruct the submitting agent to drain the merge queue itself
-(`merge-status`, `merge-next --wait --target <slug>`, rebase/retry if dev moved) and to report completion only on
-`done` status with the worktree gone.
-<!-- workstream:evaluator-require-landing-evidence:end -->
-<!-- workstream:diagnostics-artifact-fixture-leak:start -->
-
-### diagnostics-artifact-fixture-leak — a fake Windows path no longer anchors diagnostics in this checkout
-
-`resolveProjectRoot()` walked up from its argument with `resolve()`, so a POSIX host treated the test fixture
-directory `C:/work/project` as a relative path under cwd and found this repository's `.git`. Every repo-scoped
-writer that anchors at the resolved root then wrote here: most visibly, repeated-failure escalation persisted
-`.term/goal-loop/diagnostics/*-repeated-failure.json` into the live checkout on every red test turn. The two
-historical naming schemes left 477 such artifacts behind (441 timestamped "same missing test evidence" files
-plus 29 per-turn "turn N still failing" files). The earlier `isWindowsDrivePathOnPosix` guard checked the
-*resolved* directory in `persistFailureDiagnosticArtifact`, so it never saw the fake path again after
-`resolveProjectRoot()` had mapped it onto this repo.
-
-The guard now lives in `resolveProjectRoot()` itself: a Windows drive path on a non-Windows host is returned
-unchanged instead of being resolved and walked up. Downstream writers keep their existing fixture guards and
-reject it, so no `.term` artifact is created and the escalation steer carries no diagnostic path for fixture
-sessions. Real subfolder anchoring, real-repo diagnostics and the learning journal are unchanged.
-
-Verification: `test/git.test.ts` pins that both slash variants of a Windows fixture path are returned verbatim
-instead of this checkout's root; `test/controller.test.ts` pins that a three-turn repeated-failure streak in the
-default fixture session still rotates strategy but cites no diagnostic artifact. Full `bun run check` green.
-<!-- workstream:diagnostics-artifact-fixture-leak:end -->
 <!-- workstream:diagnostics-summary-tool:start -->
 
 ### diagnostics-summary-tool — a read-only report over the repeated-failure trail
@@ -2047,6 +2018,18 @@ The arm-time planner created its own `plannerChildBySession` child session, sepa
 ### Follow-up (hot-reload-no-stale-writes) — a disposed plugin instance cannot overwrite a restored goal (2026-11-26)
 A hot reload leaves in-flight events and async completions aimed at the old instance after the new one has restored the same durable goal. `commit`, `emit` and `notify` had no `disposed` guard, so those late events could persist stale in-memory state and repaint the pill, breaking the new instance silently. Writes and notices now stop at dispose; only the pending spend/prune writes the dispose itself awaits may land before its storage flush. `test/controller.test.ts` pins that late prompts and interrupts on a disposed controller leave storage and notices unchanged.
 <!-- workstream:hot-reload-no-stale-writes:end -->
+<!-- workstream:fix-goal-msg-delivery-session-owner:start -->
+
+### Follow-up (fix-goal-msg-delivery-session-owner) — a message to a session id reaches the agent that owns that id (2026-11-26)
+
+`goal_msg_send` stored a message under the literal `to` id, but `goal_msg_read` and the unread hint drain
+`agentIdFor(sessionID)` — the recipient's parent address. A message addressed to a worker session id therefore sat
+in an inbox no one read, and a failed or deferred wake left it unread indefinitely. Send now resolves `to` through
+the same address function, wakes a busy recipient with `queue` delivery instead of skipping it, falls back to the
+owner session when the addressed session refuses the wake, retries a refused wake on the next message to that
+address with a three-attempt cap, and reports `wake failed` when no session accepted it. `test/plugin.test.ts` pins
+worker-id routing, queued wakes, the owner fallback and the retry.
+<!-- workstream:fix-goal-msg-delivery-session-owner:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped.
 ### Follow-up (internal-child-no-parent-wake) — harness children no longer wake the owner between iterations (2026-11-26). Every verdict, summary and next-goal generation reused one evaluator child parented to the goal owner, so the host folded each completion into the owner's inbox and woke it with plumbing — often several times after a `met`, while the loop was still planning. `src/harness.ts` now spawns evaluator and planner children with no `parentID` (the host-child helper's documented no-delivery path); their text is still read from each child's own event stream, and only an armed next iteration's steer wakes the owner. `test/plugin.test.ts` pins the absent parent link for both children.
