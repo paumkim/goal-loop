@@ -6,6 +6,7 @@ import {
   fifoHead,
   isMergeTurn,
   isStandbyRecord,
+  needsStandby,
   readCoordinatorState,
   STANDBY_PREFIX,
   standbyKey,
@@ -54,6 +55,17 @@ describe("coordinator standby", () => {
     expect(isMergeTurn(state(), "later")).toBe(false)
     expect(isMergeTurn(state(), "working")).toBe(false)
     expect(isMergeTurn(state(), "missing")).toBe(false)
+  })
+
+  test("a lease already at the merge head needs no standby wake", () => {
+    // Nothing is ahead of the head, so the live submitter lands it in its current turn and no
+    // generic merge-turn message is generated. A lease that must wait still parks.
+    expect(needsStandby(state(), "earlier")).toBe(false)
+    expect(needsStandby(state(), "later")).toBe(true)
+    expect(needsStandby(state({ mergeLock: { holder: "other" } }), "earlier")).toBe(true)
+    expect(needsStandby(state({ leases: { earlier: { status: "done" } } }), "earlier")).toBe(true)
+    // An unreadable state fails closed: never leave a submitted lease unattended.
+    expect(needsStandby(undefined, "earlier")).toBe(true)
   })
 
   test("a lease that is no longer submitted or has no state is not a turn", () => {

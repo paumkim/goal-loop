@@ -18,6 +18,7 @@ import { isNestedHeadless, resolveConfig } from "./core/config.ts"
 import {
   isMergeTurn,
   isStandbyRecord,
+  needsStandby,
   readCoordinatorState,
   STANDBY_PREFIX,
   standbyKey,
@@ -429,12 +430,23 @@ export default Plugin.define({
       const parent = info?.parentID
       return typeof parent === "string" && parent !== "" && parent !== sessionID ? parent : sessionID
     }
-    /** One parking path for the explicit tool and the submit hook: idempotent re-parks just refresh the record. */
-    const parkStandby = async (sessionID: string, slug: string, address: string): Promise<void> => {
-      if (probe || !coordinatorStatePath) return
+    /**
+     * One parking path for the explicit tool and the submit hook: idempotent re-parks just refresh the record.
+     * "ready" means the lease is already the merge head, so the live submitter lands it in this turn and no
+     * standby record (and therefore no generic wake message) is created. "unavailable" means standby is off.
+     */
+    const parkStandby = async (
+      sessionID: string,
+      slug: string,
+      address: string,
+    ): Promise<"parked" | "ready" | "unavailable"> => {
+      if (probe || !coordinatorStatePath) return "unavailable"
+      const state = await readCoordinatorState(coordinatorStatePath)
+      if (!needsStandby(state, slug)) return "ready"
       const record: StandbyRecord = { slug, address, at: systemClock.now() }
       await ctx.storage.set(standbyKey(sessionID), record as unknown as Parameters<typeof ctx.storage.set>[1])
       standbySessions.add(sessionID)
+      return "parked"
     }
     await ctx.tool.transform((editor) => {
       editor.add({
@@ -493,7 +505,7 @@ export default Plugin.define({
       editor.add({
         name: "goal_standby",
         description:
-          "Park a submitted coordinator lease and end your turn: the system sends you a message and resumes you when your lease reaches the front of the merge queue. Call after `coordinator submit` with the claimed slug.",
+          "Park a submitted coordinator lease and end your turn: the system sends you a message and resumes you when your lease reaches the front of the merge queue. If the lease is already the merge head, nothing is parked and the reply directs you to land it in this turn. Call after `coordinator submit` with the claimed slug.",
         input: {
           type: "object",
           properties: {
@@ -505,7 +517,12 @@ export default Plugin.define({
           const slug = typeof (input as { slug?: unknown }).slug === "string" ? (input as { slug: string }).slug.trim() : ""
           if (!slug) return { content: "goal_standby needs a non-empty `slug` (the lease you submitted)." }
           if (!coordinatorStatePath) return { content: "goal_standby: no coordinator repository detected; nothing to wait for." }
-          await parkStandby(toolContext.sessionID, slug, await agentIdFor(toolContext.sessionID))
+          const parked = await parkStandby(toolContext.sessionID, slug, await agentIdFor(toolContext.sessionID))
+          if (parked === "ready") {
+            return {
+              content: `Lease ${slug} is already the merge head — no other lease is ahead. Land it in this turn: run \`coordinator merge-next --wait --target ${slug}\` from the main repo, then confirm it is done with \`coordinator status --json\`. No standby or wake message is needed.`,
+            }
+          }
           return {
             content: `Standby registered for ${slug}. End your turn — the system will message you when your merge turn arrives, then run coordinator merge-next --wait --target ${slug} from the main repo.`,
           }
@@ -513,7 +530,8 @@ export default Plugin.define({
       })
     })
     // Delegation-flow integration: a worker that submits through the coordinator is parked automatically, even
-    // if it never calls goal_standby. The submit output is the same durable signal the CLI prints on success;
+    // if it never calls goal_standby — unless its lease is already the merge head, in which case the live worker
+    // lands it in the current turn. The submit output is the same durable signal the CLI prints on success;
     // a failed call or a mere transcript mention cannot park a session.
     await ctx.tool.hook("execute.after", (event) => {
       if (event.status !== "completed" || !/\b(shell|bash)\b/.test(event.tool)) return
