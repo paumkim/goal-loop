@@ -7891,6 +7891,17 @@
       "submittedAt": "2026-11-26T06:49:23Z",
       "mergedAt": "2026-11-26T06:52:07Z",
       "mergedInto": "dev"
+    },
+    "todo-marker-backlog-feeder": {
+      "agent": "pauk",
+      "paths": "src/core,src/runtime,scripts,test,docs,SPEC.md,dist",
+      "branch": "wt/todo-marker-backlog-feeder",
+      "worktree": "worktree/wt-todo-marker-backlog-feeder",
+      "status": "done",
+      "createdAt": "2026-11-26T08:44:47Z",
+      "submittedAt": "2026-11-26T08:53:42Z",
+      "mergedAt": "2026-11-26T08:56:19Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
