@@ -1,6 +1,6 @@
 # Over-Engineering / Messy Code Checklist
 
-Scan date: 2026-11-25 (UTC). Latest iteration: 1 (2026-11-26), appended at the end of this file.
+Scan date: 2026-11-25 (UTC). Latest iteration: 2 (2026-11-26), appended at the end of this file.
 Base: `dev` @ `9d878dfb48d2b2760fa3b36eb6b8350951e8878e` (`chore(coordinator): record over-eng-checklist lease done after merge`)
 Work branch: `wt/over-engineering-audit` (leased via `coordinator claim over-engineering-audit --agent build --paths checklist/`)
 Method: read-only audit produced the findings; each was then fixed one at a time and removed from this list. Original `file:line` references are against the base commit.
@@ -199,3 +199,80 @@ wiring-audit: 38/38 checks passed
 - This iteration changed only `checklist/over-engineering-checklist.md`. Findings are recorded, not fixed. No test or safety check was weakened.
 - Consolidated findings were messaged to `ses_e02d58ef0ffeT9sbOms2i9BF5M` for independent verification and follow-up.
 - Residual risk: severity is a review judgment, not a measured defect rate. Line spans for long methods are boundary counts and drift with later edits. Suspicion entries were not verified to the same standard as confirmed entries.
+
+## Iteration 2 - 2026-11-26 (UTC)
+
+Fresh goal-loop iteration 1; second read-only audit of this repo. Base: `dev` @ `e3a719b604161b4514275b82633128dcfd167cdc` (`chore(coordinator): record isolate-evaluator-child-context lease done after merge`). 18 commits landed since the iteration-1 base `ba16918`; three touched source (`1c6f440`, `2df074e`, `3223cf5`).
+Work branch: `wt/over-engineering-audit-r2i1`, claimed with `coordinator claim over-engineering-audit-r2i1 --agent build --paths checklist/`.
+Method: re-validate every iteration-1 confirmed finding against current HEAD; resolve all 7 suspicions with file:line evidence; scan the code commits landed since the audit for new issues. The orchestrator independently re-grepped every stream claim whose line numbers did not match the file. Two stream reports were corrected (keymap lines) or dropped (porcelain count, clear-caches allowlist, commit attribution). No production file changed; all `file:line` values are against this base.
+
+### Findings by severity (iteration 2)
+
+| Severity | New confirmed | New suspicion | Refuted |
+| --- | --- | --- | --- |
+| High | 0 | 0 | 0 |
+| Medium | 0 | 0 | 0 |
+| Low | 7 | 0 | 3 |
+
+One iteration-1 confirmed finding was partially resolved (`broadGoal` now has consumers). No new Medium or High issue was found.
+
+### New confirmed findings (iteration 2)
+
+Low:
+
+- `src/core/improvement-backlog.ts:239-247`, `src/runtime/controller.ts:226-230` - redundant validation. `inspectImprovementBacklog` calls `parseImprovementBacklog` (which validates and throws at :154-159), then calls `validateImprovementBacklog` again on the same unmodified value. Its only caller's `if (!inspected.validation.ok ...)` guard at controller.ts:230 is dead. Minimal fix: drop the second call and the `validation` field; keep `parseImprovementBacklog` as the gate. Status: open.
+- `src/tui-keymap.ts:56,90` - duplicated predicate. `goal.clear` and `goal.pin.toggle` both use the exact `enabled: () => Boolean(live(currentSession()))`. Minimal fix: share one predicate constant in the keymap table. Status: open.
+- `packages/coordinator/bin/coordinator:229,286,1355` - magic value. The 3600-second merge-lock window is a literal in three live comparisons; :287 is only its message string and :215 a comment. Minimal fix: one `MERGE_LOCK_WINDOW_SECONDS` constant. Status: open.
+- `src/index.ts:443,520-528` - misleading tool output. `parkStandby` returns `"unavailable"` when `probe` is set, but the `goal_standby` `execute` branch handles only `"ready"` explicitly; every other value falls through to "Standby registered for ...". In probe mode the tool claims a standby it did not create. Minimal fix: handle `"unavailable"` with a distinct message. Status: open.
+- `src/core/coordinator-wait.ts:87-89`, `src/index.ts:445` - single-use alias. `needsStandby` just inverts `isMergeTurn`; its only caller is the `parkStandby` check. Minimal fix: call `isMergeTurn(state, slug)` directly with the negation. Status: open.
+- `src/runtime/controller.ts:1816`, `src/core/config.ts:82,266` - hidden floor. `renderTranscript` is called with `Math.max(20_000, config.evaluator.maxTranscriptChars)`, duplicating `DEFAULTS.maxTranscriptChars` (20_000) while the config clamp allows values down to 4_000. A configured lower value is silently ignored. Minimal fix: clamp the config once at load and use it directly. Status: open.
+- `src/core/prompts.ts:995`, `src/core/transcript.ts:29` - duplicated grammar. `INSTRUCTION_TAGS` and the transcript's `/<(goal|goal-continuation|goal-retry|goal-checkin)\b/` encode the same tag set independently. The regex still matches `<goal-loop` because `\b` fires between "goal" and "-", so there is no functional miss today; adding or removing a tag needs two edits. Minimal fix: export one tag list/regex from `src/core/prompts.ts` and reuse it. Status: open.
+
+### Suspicions resolved (iteration 2)
+
+| # | Concern | Verdict | Evidence |
+| --- | --- | --- | --- |
+| 1 | improvement-backlog double validation | CONFIRMED -> new finding above | `parseImprovementBacklog` validates at :154-159; `inspectImprovementBacklog` calls it then re-validates at :244; single caller is controller.ts:226-230. |
+| 2 | controller `evaluate`/`loopAdvance` repeated compact/retry predicates | REFUTED | No identical block found between the two method boundaries at current HEAD. |
+| 3 | tui-keymap repeated `enabled` predicate | CONFIRMED -> new finding above | Exact duplicate at :56 and :90. The stream's :44/:92/:136/:181/:214 were wrong; corrected by `grep`. |
+| 4 | coordinator dirty-worktree `git status --porcelain` calls | REFUTED | Only one call exists, at :789. The stream's six cited lines did not contain such calls. |
+| 5 | coordinator 3600-second merge-lock literals | CONFIRMED -> new finding above | Live comparisons at :229, :286, :1355; :287 is a message and :215 a comment. |
+| 6 | tui.tsx stale palette comment near :399 | REFUTED | :390-410 holds a status-dialog close comment; no removed palette options. |
+| 7 | clear-caches CI cache dependency | REFUTED as stated | No allowlist was added: `scripts/clear-caches.ts:28-66` still deletes Go and OpenCode caches unconditionally, so the iteration-1 Medium finding stands. CI dependency remains unconfirmed. |
+
+### Re-validation of iteration-1 confirmed findings
+
+All 25 findings (7 Medium, 18 Low) still match their described patterns at HEAD except:
+
+- `src/core/verify-matrix.ts:39-40,233` - partially resolved. `broadGoal` is now consumed at `src/runtime/controller.ts:1806,1824-1825,1831` and in `src/core/dossier.ts`; `requiredTypes` is still computed at `verify-matrix.ts:229` and returned at :233 with no consumer outside the module. Keep only the unused `requiredTypes` field as the finding.
+- `scripts/clear-caches.ts:29-31,48-62` - unchanged: no allowlist, dry run, or confirmation exists. Keep Medium.
+
+Presence was checked by reading code (`grep`/`sed`), not by executing the affected paths. No file was fixed in this iteration.
+
+### Watch list additions (iteration 2)
+
+- Grep a stream's literal before recording its line number: two of seven suspicion verdicts had wrong references and one was simply false.
+- `goal_standby` has a third return path (`"unavailable"`) that is not mirrored in its tool message.
+- The transcript max-chars floor is a second source of truth for a config default.
+
+### Verification (iteration 2)
+
+Ran `bun run check` in `worktree/wt-over-engineering-audit-r2i1` after writing this section. Exit code 0. Quoted output:
+
+```text
+ 2514 pass
+ 0 fail
+Ran 2514 tests across 117 files. [45.68s]
+ok: dist/tui.js matches a fresh build
+built dist/tui.js (368052 bytes)
+docs freshness check passed
+invariant-sweep: ok (no src/core|src/runtime behavior changes without SPEC.md and docs/changelog.html updates)
+spec-check: ok (157 files, 2514 tests — computed at gate time)
+wiring-audit: 38/38 checks passed
+```
+
+### Handoff (iteration 2)
+
+- This iteration changed only `checklist/over-engineering-checklist.md`. No production file, test, or safety check was touched. No fix was attempted because none qualifies as a single verified unit under this objective.
+- All 7 suspicions were resolved with independently checked evidence: 4 became new confirmed findings, 3 were refuted.
+- Residual risk: severity remains a review judgment. Stream reports were not trusted at face value; orchestrator `grep`/`sed` checks override them where they disagreed.
