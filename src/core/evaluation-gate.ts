@@ -13,7 +13,7 @@
  * empty-condition/active-session defer moves no goal state at all.
  */
 
-export type EvaluationAbstention = "empty-condition" | "no-fresh-evidence" | "active-sessions" | "nested-headless"
+export type EvaluationAbstention = "empty-condition" | "no-fresh-evidence" | "active-sessions" | "parent-active-no-summary" | "nested-headless"
 
 export interface EvaluationGateInput {
   /**
@@ -28,6 +28,10 @@ export interface EvaluationGateInput {
   readonly hasFreshEvidence?: boolean
   /** True while subagent/shell sessions are still running for this goal. */
   readonly activeSessions: boolean
+  /** True while the goal-owning session itself still has a turn executing or a continuation steer pending. */
+  readonly parentActive?: boolean
+  /** True when the finished turn carries the parent's own written report, not just tool output or an injected note. */
+  readonly summaryReported?: boolean
 }
 
 /** One operator-facing reason per abstention. Single home so the gate and the controller log cannot drift. */
@@ -35,16 +39,20 @@ export const ABSTENTION_REASON: Readonly<Record<EvaluationAbstention, string>> =
   "empty-condition": "evaluation deferred: request has no <condition> text",
   "no-fresh-evidence": "evaluation deferred: no fresh evidence from a finished turn",
   "active-sessions": "evaluation deferred: sessions are still active",
+  "parent-active-no-summary": "evaluator backoff: parent session is still active and has not reported a summary",
   "nested-headless": "evaluation deferred: nested headless worker leaves the verdict to the goal owner",
 }
 
 /**
  * The exact guard predicate. Order is deliberate: an empty condition is reported first even when the request is
- * also empty of evidence or active, because it is the root cause of a harness-injected bare request.
+ * also empty of evidence or active, because it is the root cause of a harness-injected bare request. The parent
+ * backoff sits after the existing signals, so a genuine report-bearing turn is judged exactly as before — it only
+ * withholds the judge while the worker is still running and has not written the turn's report.
  */
 export function evaluationAbstention(input: EvaluationGateInput): EvaluationAbstention | undefined {
   if (!input.condition?.trim()) return "empty-condition"
   if (input.hasFreshEvidence === false) return "no-fresh-evidence"
   if (input.activeSessions) return "active-sessions"
+  if (input.parentActive && input.summaryReported === false) return "parent-active-no-summary"
   return undefined
 }

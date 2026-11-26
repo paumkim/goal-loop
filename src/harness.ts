@@ -12,7 +12,7 @@ import { ABSTENTION_REASON, evaluationAbstention } from "./core/evaluation-gate.
 import { EVALUATOR_AGENT_ID, EVALUATOR_AGENT_TITLE, isEvaluatorReport, verdictFromNativeReport } from "./core/evaluator-agent.ts"
 import { PLANNER_AGENT_ID, PLANNER_AGENT_TITLE, parsePlan, planGoalRequest } from "./core/planner.ts"
 import { backgroundResultIDs, nativeEvaluationRequest, stripGoalEvaluations } from "./core/prompts.ts"
-import { currentTurnStart, renderParentSummary } from "./core/transcript.ts"
+import { currentTurnStart, hasParentReport, renderParentSummary } from "./core/transcript.ts"
 import { spawnHostChild, type ChildEvent } from "./host-child.ts"
 
 export interface HarnessDeps {
@@ -214,20 +214,28 @@ export function createHarness(deps: HarnessDeps) {
       if (!model) throw new Error("judge child model unavailable: session has no active model")
       const digest = (ctx: readonly unknown[]) =>
         renderParentSummary(ctx, { maxChars: EVALUATION_SUMMARY_CHARS, since: currentTurnStart(ctx) })
-      let summary = digest(await evaluatorContext(sessionID, signal))
+      let ctx = await evaluatorContext(sessionID, signal)
+      let since = currentTurnStart(ctx)
+      let summary = digest(ctx)
       if (!summary.trim()) {
         // The worker's reply can still be landing at turn end. Give it a bounded window and re-read so the judge
         // scores the turn's real output instead of an empty summary.
         await settle(EVALUATION_SETTLE_MS, signal)
-        summary = digest(await evaluatorContext(sessionID, signal))
+        ctx = await evaluatorContext(sessionID, signal)
+        since = currentTurnStart(ctx)
+        summary = digest(ctx)
       }
       // The earliest point where the whole request is visible: condition, fresh evidence (the finished turn's
-      // digest) and active-session state. Abstain before spawning the judge child, so an incomplete request
-      // emits no verdict at all. Genuine requests keep the exact prompt and reason they always had.
+      // digest), active-session state, and whether the goal owner is still running and has written its report.
+      // Abstain before spawning the judge child, so an incomplete request emits no verdict at all. While the
+      // parent is still active without a summary the judge backs off; a genuine report-bearing turn keeps the
+      // exact prompt and reason it always had.
       const abstention = evaluationAbstention({
         condition,
         hasFreshEvidence: Boolean(summary.trim()),
         activeSessions: await controller().isActive(sessionID),
+        parentActive: controller().ownerActive(sessionID),
+        summaryReported: hasParentReport(ctx, since),
       })
       if (abstention) return { verdict: "not_met" as const, reason: ABSTENTION_REASON[abstention], abstain: abstention }
       const parent = controller().live(sessionID)

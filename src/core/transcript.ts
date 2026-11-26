@@ -31,6 +31,24 @@ export function currentTurnStart(messages: readonly unknown[]): number {
   return 0
 }
 
+/**
+ * True when the worker has written its own report in the current turn — an assistant text part after the newest
+ * goal steer. Tool output alone is not a report: a turn that only ran tools may still be mid-work, and judging it
+ * before the worker summarises is what fires the evaluator while the parent is still active. Feeds the
+ * `summaryReported` signal of the evaluation gate.
+ */
+export function hasParentReport(messages: readonly unknown[], since = 0): boolean {
+  for (let i = messages.length - 1; i >= since; i--) {
+    const m = messages[i] as Unknown | undefined
+    if (!m || typeof m !== "object" || m.type !== "assistant") continue
+    const content = Array.isArray(m.content) ? (m.content as Unknown[]) : []
+    for (const part of content) {
+      if (part && typeof part === "object" && part.type === "text" && str(part.text).trim()) return true
+    }
+  }
+  return false
+}
+
 const str = (value: unknown) => (typeof value === "string" ? value : "")
 
 const isHigh = (code: number) => code >= 0xd800 && code <= 0xdbff

@@ -35,6 +35,17 @@ describe("evaluationAbstention", () => {
     expect(evaluationAbstention({ ...complete, activeSessions: true })).toBe("active-sessions")
   })
 
+  test("an active parent with no written summary backs the evaluator off", () => {
+    expect(evaluationAbstention({ ...complete, parentActive: true, summaryReported: false })).toBe("parent-active-no-summary")
+  })
+
+  test("an active parent that has reported is judged; an idle parent with no report is unchanged", () => {
+    expect(evaluationAbstention({ ...complete, parentActive: true, summaryReported: true })).toBeUndefined()
+    expect(evaluationAbstention({ ...complete, parentActive: false, summaryReported: false })).toBeUndefined()
+    // Omitted signals (controller early guard) must never introduce a new abstention.
+    expect(evaluationAbstention(complete)).toBeUndefined()
+  })
+
   test("precedence: empty condition wins over missing evidence and active sessions", () => {
     expect(evaluationAbstention({ condition: "", hasFreshEvidence: false, activeSessions: true })).toBe("empty-condition")
     expect(evaluationAbstention({ ...complete, hasFreshEvidence: false, activeSessions: true })).toBe("no-fresh-evidence")
@@ -46,8 +57,8 @@ describe("evaluationAbstention", () => {
   })
 
   test("every abstention has one operator-facing reason", () => {
-    for (const reason of ["empty-condition", "no-fresh-evidence", "active-sessions"] as const) {
-      expect(ABSTENTION_REASON[reason]).toContain("evaluation deferred")
+    for (const reason of ["empty-condition", "no-fresh-evidence", "active-sessions", "parent-active-no-summary"] as const) {
+      expect(ABSTENTION_REASON[reason]).toMatch(/evaluation deferred|evaluator backoff/)
     }
   })
 })
