@@ -7780,8 +7780,11 @@
       "paths": "checklist/",
       "branch": "wt/over-engineering-audit-iter1",
       "worktree": "worktree/wt-over-engineering-audit-iter1",
-      "status": "claimed",
-      "createdAt": "2026-11-26T00:36:10Z"
+      "status": "done",
+      "createdAt": "2026-11-26T00:36:10Z",
+      "submittedAt": "2026-11-26T01:08:13Z",
+      "mergedAt": "2026-11-26T01:12:34Z",
+      "mergedInto": "dev"
     },
     "fix-delegating-pill-icon": {
       "agent": "orchestrator",
@@ -7793,6 +7796,14 @@
       "submittedAt": "2026-11-26T00:53:20Z",
       "mergedAt": "2026-11-26T00:56:04Z",
       "mergedInto": "dev"
+    },
+    "skip-merge-wake-when-head": {
+      "agent": "build",
+      "paths": "src/index.ts,test/plugin.test.ts,test/coordinator-wait.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/skip-merge-wake-when-head",
+      "worktree": "worktree/wt-skip-merge-wake-when-head",
+      "status": "claimed",
+      "createdAt": "2026-11-26T01:03:58Z"
     }
   },
   "mergeLock": null,
