@@ -411,6 +411,38 @@ describe("/goal-loop", () => {
     expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v2"))).toHaveLength(1)
   })
 
+  test("a second injected wake with an intervening succeeded still lands the loop advance", async () => {
+    await h.setLoop("objective")
+    h.verdicts.push(met("v1 done"), notMet("wake turn has no new work"))
+    h.summaries.push("s1", "s1")
+    h.nextGoals.push("v2 condition", "v2 condition")
+    let release!: () => void
+    h.gate.nextGoal = new Promise<void>((resolve) => (release = resolve))
+    const turnPromise = h.turn(1)
+    await flush() // evaluation finished; the loop is now awaiting the gated next-goal generation
+    // First wake during the plan invalidates and arms the recovery timer.
+    h.controller.onExecutionStarted(SID)
+    release()
+    await turnPromise
+    await flush()
+    // A real wake turn then ends between the two wakes. onExecutionSucceeded bumps the epoch directly,
+    // so the recovery marker falls one epoch behind without invalidate()'s carry-over.
+    h.controller.onExecutionStarted(SID)
+    h.controller.onToolCalled(SID)
+    await h.controller.onExecutionSucceeded(SID)
+    await flush()
+    // The second wake must not erase the recovery timer just because the marker is behind by one.
+    h.controller.onExecutionStarted(SID)
+    await h.clock.advance(15_000)
+    await flush()
+    const record = h.controller.get(SID)!
+    expect(record.status).toBe("active")
+    expect(record.condition).toBe("v2 condition")
+    expect(record.loopIteration).toBe(2)
+    expect(record.loopHistory).toHaveLength(1)
+    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v2"))).toHaveLength(1)
+  })
+
   test("loop-advance summary stale-drop recovery re-arms without losing iteration progress", async () => {
     await h.setLoop("objective")
     h.verdicts.push(met("v1 done"))
