@@ -38,6 +38,13 @@ export interface ImprovementBacklog {
   readonly updatedAt?: string
   readonly description?: string
   readonly items: readonly ImprovementBacklogItem[]
+  /**
+   * Opt-in feed of TODO/FIXME/HACK/XXX candidates into the planner hint. Off when absent or
+   * false, so a single marker in a repo can never force-arm a goal. See core/todo-candidates.ts.
+   */
+  readonly todoFeed?: {
+    readonly enabled: boolean
+  }
 }
 
 interface BacklogValidationIssue {
@@ -101,6 +108,13 @@ export function validateImprovementBacklog(value: unknown): BacklogValidationRes
   }
   if (value.description !== undefined && typeof value.description !== "string") {
     push(issues, "$.description", "description must be a string when present")
+  }
+  if (value.todoFeed !== undefined) {
+    if (!isRecord(value.todoFeed)) {
+      push(issues, "$.todoFeed", "todoFeed must be an object when present")
+    } else if (value.todoFeed.enabled !== undefined && typeof value.todoFeed.enabled !== "boolean") {
+      push(issues, "$.todoFeed.enabled", "todoFeed.enabled must be a boolean when present")
+    }
   }
   if (!Array.isArray(value.items)) {
     push(issues, "$.items", "items must be an array")

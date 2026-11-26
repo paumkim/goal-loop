@@ -46,6 +46,7 @@ import {
   normalizeDedupeKey,
   selectNextBacklogItem,
 } from "../core/improvement-backlog.ts"
+import { dedupeCandidates, triageTrackedFiles } from "../core/todo-candidates.ts"
 
 /**
  * Minimum gap between two re-anchors armed for the same session. A compaction can land for several
@@ -269,6 +270,23 @@ const selectBacklogSuggestion = (
   })
   if (!selected) return undefined
 
+  // Opt-in marker feed: no field (or false) keeps the old hint byte-for-byte. When enabled,
+  // candidates are de-duplicated against the ledger's ids/dedupe keys and completed text, then
+  // bounded so one noisy scan cannot flood the planner prompt. They remain hints, never a gate.
+  let candidates: ReturnType<typeof dedupeCandidates> = []
+  if (inspected.backlog.todoFeed?.enabled === true) {
+    try {
+      candidates = dedupeCandidates(
+        triageTrackedFiles(directory).candidates,
+        inspected.backlog.items.flatMap((entry) => [entry.id, ...entry.dedupeKeys]),
+        completedNormalized,
+      ).slice(0, 8)
+    } catch {
+      // A non-git directory or an unreadable working tree must never break loop planning.
+      candidates = []
+    }
+  }
+
   return {
     id: selected.id,
     title: selected.title,
@@ -279,6 +297,7 @@ const selectBacklogSuggestion = (
     finding: selected.finding,
     improvement: selected.improvement,
     evidence: [...selected.evidence],
+    ...(candidates.length ? { candidates } : {}),
   }
 }
 

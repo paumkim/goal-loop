@@ -142,6 +142,22 @@ describe("selectNextBacklogItem", () => {
   })
 })
 
+describe("todoFeed opt-in config", () => {
+  test("accepts a boolean opt-in and rejects malformed shapes", () => {
+    const enabled = validateImprovementBacklog(backlog([item()], { todoFeed: { enabled: true } }))
+    expect(enabled.ok).toBe(true)
+    const absent = validateImprovementBacklog(backlog([item()]))
+    expect(absent.ok).toBe(true)
+    const malformed = validateImprovementBacklog(backlog([item()], { todoFeed: { enabled: "yes" } as never }))
+    expect(malformed.issues.map((issue) => issue.path)).toContain("$.todoFeed.enabled")
+  })
+
+  test("parse preserves the flag for the planner feed", () => {
+    const parsed = parseImprovementBacklog(JSON.stringify(backlog([item()], { todoFeed: { enabled: true } })))
+    expect(parsed.todoFeed?.enabled).toBe(true)
+  })
+})
+
 describe("repo improvement backlog artifact", () => {
   test("docs/improvement-backlog.json is valid, seeded, and de-duplicated", () => {
     const text = readFileSync(join(ROOT, "docs", "improvement-backlog.json"), "utf8")

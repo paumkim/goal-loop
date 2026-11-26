@@ -2030,6 +2030,18 @@ The kickoff preserves the requester's own words: the command path arms the plann
 
 Verification: `test/plugin.test.ts` pins the single-level parent links, the raw-body kickoff, the planner report surviving in the parent transcript, and the absence of a depth-2 setting; full `bun run check` green.
 <!-- workstream:goal-loop-flow-fix:end -->
+<!-- workstream:todo-marker-backlog-feeder:start -->
+
+### todo-marker-backlog-feeder — opt-in marker candidates feed the planner hint (2026-11-26)
+
+The backlog claimed TODO/FIXME feeding but the honest limits recorded it was out of scope. This ships the smallest end-to-end slice: a read-only classifier plus an opt-in planner hint; verification, commit gates and arming are unchanged.
+
+`src/core/todo-candidates.ts` splits pure `classifyTodoCandidates` from the only I/O boundary (`collectTrackedTextFiles`, git `ls-files` plus tracked text reads). It reports raw word-boundary marker matches (before) and actionable marker comments (after), rejecting Roman-numeral workstream labels, `mktemp` `.XXXXXX`, base64 hashes, lockfiles, binaries and task-definition paths (SPEC/changelog/backlog/triage/prompts/checklist). `scripts/todo-triage-audit.ts` prints counts, rejection reasons and candidate JSON without writing.
+
+The ledger gains optional `todoFeed.enabled`, off when absent or false. When enabled, `selectBacklogSuggestion` de-duplicates candidates against ledger ids/dedupe keys and completed conditions/history via `normalizeDedupeKey`, caps the hint at eight, and attaches it to the planner's `BacklogSuggestion`; `backlogBlock` renders hints only. A non-git directory fails closed to no candidates, so planning never breaks.
+
+Verification: `test/todo-candidates.test.ts` pins classification, rejection reasons, ids, dedupe and binary/path collection; `test/loop.test.ts` pins enabled, disabled and already-done planner paths; `test/improvement-backlog.test.ts` pins the config. Full `bun run check` green.
+<!-- workstream:todo-marker-backlog-feeder:end -->
 <!-- per-slug-workstreams:end -->
 
 ## Historical workstreams

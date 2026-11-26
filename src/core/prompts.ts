@@ -2,6 +2,7 @@ import { elideAtWordBoundary, formatDuration, formatSpend, truncate } from "./fo
 import { stripReasoningControl } from "./sanitize.ts"
 import { isOpencodeCliCondition, opencodeCliGuide } from "./opencode-cli.ts"
 import type { CommitPolicy, LoopEntry, UsageSnapshot } from "./types.ts"
+import type { TodoCandidate } from "./todo-candidates.ts"
 
 /** Marks every message this plugin writes, so hooks and digests can recognize them. */
 export const MARKER = "goal"
@@ -830,6 +831,8 @@ export interface BacklogSuggestion {
   readonly finding: string
   readonly improvement: string
   readonly evidence: ReadonlyArray<string>
+  /** Opt-in, de-duplicated marker candidates from the read-only TODO feed. Absent when disabled. */
+  readonly candidates?: ReadonlyArray<TodoCandidate>
 }
 
 interface NextGoalInput {
@@ -922,7 +925,7 @@ const backlogBlock = (suggestion: BacklogSuggestion | undefined): string[] => {
   const evidence = suggestion.evidence.length
     ? suggestion.evidence.map((line) => `  - ${escape(stripReasoningControl(line))}`).join("\n")
     : "  - (none)"
-  return [
+  const lines = [
     ``,
     `Suggested backlog item (highest-priority unblocked, de-duplicated against completed work):`,
     `- id: ${escape(suggestion.id)}`,
@@ -934,6 +937,16 @@ const backlogBlock = (suggestion: BacklogSuggestion | undefined): string[] => {
     evidence,
     `Prefer a concrete, verifiable next condition that advances this item when its required work is ABSENT at HEAD; otherwise choose the highest-value ABSENT-at-HEAD improvement per the audit above.`,
   ]
+  if (suggestion.candidates?.length) {
+    lines.push(
+      ``,
+      `Additional backlog candidates (opt-in marker feed, de-duplicated against the ledger and completed history; hints only, not arming instructions):`,
+      ...suggestion.candidates.map((candidate) =>
+        `  - ${escape(candidate.id)}: ${escape(stripReasoningControl(candidate.payload))} (${escape(candidate.path)}:${candidate.line})`,
+      ),
+    )
+  }
+  return lines
 }
 
 const nextGoalFacts = (input: NextGoalInput) => {

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -2971,6 +2972,86 @@ describe("/goal-loop backlog planner integration", () => {
     expect(second!.id).not.toBe("persistent-prioritized-backlog-dedup")
     // Iteration 2 condition/summary de-dupe both priority-1 items in this scenario, so the next unblocked item is selected.
     expect(second!.id).toBe("failure-signature-strategy-escalation")
+  })
+
+  function seedMarkerRepo(todoFeed?: { enabled: boolean }) {
+    const dir = mkdtempSync(join(tmpdir(), "goal-loop-todo-feed-"))
+    execFileSync("git", ["init", "-q"], { cwd: dir })
+    mkdirSync(join(dir, "src"), { recursive: true })
+    mkdirSync(join(dir, "docs"), { recursive: true })
+    writeFileSync(join(dir, "src", "worker.ts"), "// TODO: add retry logging for transient failures\n")
+    writeFileSync(join(dir, "SPEC.md"), "// TODO: historical XXXV workstream label\n")
+    execFileSync("git", ["add", "."], { cwd: dir })
+    writeBacklog(dir, { ...seedBacklog(), ...(todoFeed ? { todoFeed } : {}) })
+    return dir
+  }
+
+  test("emits de-duplicated marker candidates when the backlog opts in", async () => {
+    const dir = seedMarkerRepo({ enabled: true })
+    const h = harness({ directory: dir })
+    await h.setLoop("keep improving the repo")
+    h.verdicts.push(met("baseline done"))
+    h.summaries.push("baseline iteration complete")
+    h.nextGoals.push("implement the highest-priority backlog improvement")
+    await h.turn()
+
+    expect(h.nextGoalRequests).toHaveLength(1)
+    const candidates = h.nextGoalRequests[0]!.backlogSuggestion?.candidates
+    expect(candidates).toHaveLength(1)
+    expect(candidates![0]).toMatchObject({
+      path: "src/worker.ts",
+      line: 1,
+      marker: "TODO",
+      payload: "add retry logging for transient failures",
+    })
+  })
+
+  test("does not emit marker candidates when the feed is absent or a marker is already done", async () => {
+    const offDir = seedMarkerRepo()
+    const off = harness({ directory: offDir })
+    await off.setLoop("keep improving the repo")
+    off.verdicts.push(met("baseline done"))
+    off.summaries.push("baseline iteration complete")
+    off.nextGoals.push("next step")
+    await off.turn()
+    expect(off.nextGoalRequests[0]!.backlogSuggestion?.candidates).toBeUndefined()
+
+    const dir = seedMarkerRepo({ enabled: true })
+    const h = harness({ directory: dir })
+    await h.setLoop("keep improving the repo")
+    h.verdicts.push(met("baseline done"))
+    h.summaries.push("implemented add retry logging for transient failures")
+    h.nextGoals.push("next step")
+    await h.turn()
+    expect(h.nextGoalRequests[0]!.backlogSuggestion?.candidates).toBeUndefined()
+  })
+
+  test("renders marker candidates as planner hints only when present", () => {
+    const suggestion = {
+      id: "sample",
+      title: "Sample",
+      category: "planning",
+      priority: 1,
+      impact: "low" as const,
+      risk: "low" as const,
+      finding: "Finding",
+      improvement: "Improvement",
+      evidence: ["evidence"],
+    }
+    const candidate = {
+      id: "todo-src-worker-ts-1",
+      marker: "TODO" as const,
+      path: "src/worker.ts",
+      line: 1,
+      payload: "add retry logging for transient failures",
+    }
+    const base = { objective: "o", history: [], latestSummary: "s" }
+    const withCandidates = Prompt.nextGoalInSession({ ...base, backlogSuggestion: { ...suggestion, candidates: [candidate] } })
+    expect(withCandidates).toContain("Additional backlog candidates")
+    expect(withCandidates).toContain("todo-src-worker-ts-1: add retry logging for transient failures (src/worker.ts:1)")
+    expect(withCandidates).toContain("hints only, not arming instructions")
+    const without = Prompt.nextGoalInSession({ ...base, backlogSuggestion: suggestion })
+    expect(without).not.toContain("Additional backlog candidates")
   })
 
   test("falls back when the backlog ledger is missing", async () => {

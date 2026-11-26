@@ -3,6 +3,7 @@
  * tests substitute fakes. Nothing in here imports OpenCode, so the core stays host-agnostic.
  */
 import type { GoalSnapshot, LoopEntry, Notice, UsageSnapshot, Verdict } from "../core/types.ts"
+import type { TodoCandidate } from "../core/todo-candidates.ts"
 
 export type Delivery = "steer" | "queue"
 
@@ -83,6 +84,8 @@ export interface BacklogSuggestion {
   readonly finding: string
   readonly improvement: string
   readonly evidence: ReadonlyArray<string>
+  /** Opt-in, de-duplicated marker candidates from the read-only TODO feed. Absent when disabled. */
+  readonly candidates?: ReadonlyArray<TodoCandidate>
 }
 
 export interface NextGoalRequest {
