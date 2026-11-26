@@ -9,6 +9,10 @@ import type { Config, TaskResult } from "./types.ts"
 
 export const isTerminal = (status: string | undefined): boolean => !!status && TERMINAL_STATUSES.has(status)
 
+/** Ephemeral test-server port range: base + [0, span). Named so the range is adjustable in one place. */
+const TEST_SERVER_PORT_BASE = 4700
+const TEST_SERVER_PORT_SPAN = 200
+
 /**
  * Best-effort write to the append-only log. A SIGTERM can close the stream while the spawned server still has
  * buffered stdout/stderr to flush; writing after `end()` throws ERR_STREAM_WRITE_AFTER_END and would crash the
@@ -90,7 +94,7 @@ export const runTask = async (input: RunTaskInput): Promise<TaskResult> => {
     }
   }
 
-  const port = 4700 + Math.floor(Math.random() * 200)
+  const port = TEST_SERVER_PORT_BASE + Math.floor(Math.random() * TEST_SERVER_PORT_SPAN)
   const baseUrl = `http://127.0.0.1:${port}`
   const password = crypto.randomUUID()
   const headers = { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}` }

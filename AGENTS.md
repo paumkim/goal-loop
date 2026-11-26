@@ -17,7 +17,7 @@ Claude Code-style `/goal` loop for OpenCode v2: an evaluator judges a completion
 
 ```sh
 bun install
-bun run check   # tsc --noEmit → (cd test && bun test) → check:dist → compile → check:tui → docs:check → check:invariant → check:spec (tsc first)
+bun run check   # tsc --noEmit → (cd test && bun test) → check:dist → compile → check:tui → docs:check → check:invariant → check:spec (tsc first) → check:wiring
 bun test test/git.test.ts   # or bun test <file-or-pattern>; worktree/ has suite forks
 bun run compile             # rebuild dist/tui.js from src/tui.tsx; required after TUI/JSX change
 bun run e2e <empty-dir> [provider/model]  # real server + live model ~10min; E2E_MODEL overrides
