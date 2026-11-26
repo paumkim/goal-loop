@@ -8012,6 +8012,17 @@
       "submittedAt": "2026-11-26T11:47:13Z",
       "mergedAt": "2026-11-26T11:50:05Z",
       "mergedInto": "dev"
+    },
+    "hot-reload-no-stale-writes": {
+      "agent": "build-primary",
+      "paths": "src/runtime/controller.ts,test/controller.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/hot-reload-no-stale-writes",
+      "worktree": "worktree/wt-hot-reload-no-stale-writes",
+      "status": "done",
+      "createdAt": "2026-11-26T11:54:37Z",
+      "submittedAt": "2026-11-26T11:59:51Z",
+      "mergedAt": "2026-11-26T12:03:28Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
