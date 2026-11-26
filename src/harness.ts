@@ -1,8 +1,8 @@
 /**
  * Harness-owned evaluator and planner children plus the report helpers shared with the prompt/context hooks.
- * Both are ordinary subagents of the goal-owning worker: their completions are delivered to the parent by the host,
- * and the harness reads their text from the child's own event stream. The lifecycle itself lives in ./host-child.ts;
- * this module owns the generation decisions.
+ * Both are harness-owned children of the goal-owning worker. They carry no parent link: the host therefore never
+ * folds their completions into the owner's inbox, so a verdict/summary/plan generation cannot wake the owner mid-loop.
+ * The harness reads their text from each child's own event stream. Lifecycle lives in ./host-child.ts.
  */
 import type { Plugin } from "@opencode/plugin"
 import type { GoalConfig } from "./core/config.ts"
@@ -46,8 +46,9 @@ export const plannerChildBySession = new Map<string, string>()
 export function createHarness(deps: HarnessDeps) {
   const { ctx, config, log, lifetime, probe, nestedHeadless, controller, background, emit, noteInternal, asEvaluatorError, settle, planScopeFor, EVALUATION_SUMMARY_CHARS, EVALUATION_SETTLE_MS, sleep } = deps
     // The harness owns one evaluator child and one arm-time planner child per working session, both parented to the
-    // goal owner like ordinary subagents. Their completions are delivered to the parent by the host; the harness reads
-    // the verdict / plan from each child's own event stream. `Evaluator.evaluate` decides: `met` ends the goal (or
+    // goal owner but without a parent link, so the host never delivers their completions into the owner's inbox:
+    // only an armed next iteration wakes it. The harness reads the verdict / plan from each child's own event stream.
+    // `Evaluator.evaluate` decides: `met` ends the goal (or
     // arms the next loop iteration), `not_met` is the only path that dispatches a continuation steer. Tracked so the
     // generate/context hooks can shape the children's generations without touching worker sessions.
     const evaluatorChildren = new Set<string>()
@@ -99,10 +100,10 @@ export function createHarness(deps: HarnessDeps) {
     }
 
     /**
-     * One generation on the working session's evaluator child. The child is a normal subagent of the goal owner:
-     * the host delivers its report to the parent, while the harness reads the verdict from the child's own event
-     * stream. It is reused across generations and registered by id so `busy()` never counts it as delegated work.
-     * No second-level child is spawned, so no `experimental.subagent_depth` setting is required.
+     * One generation on the working session's evaluator child. The child has no parent link, so the host never
+     * delivers its completion into the goal owner's inbox — a verdict, summary or next-goal generation is plumbing
+     * and must not wake the owner. The harness reads the verdict from the child's own event stream. It is reused
+     * across generations and registered by id so `busy()` never counts it as delegated work.
      */
     const spawnEvaluator = async (
       sessionID: string,
@@ -116,7 +117,9 @@ export function createHarness(deps: HarnessDeps) {
         active: evaluatorChildren,
         noteInternal: (child, agent) => noteInternal(child, agent),
         sessionID,
-        parentID: sessionID,
+        // No parentID: the host must not fold each generation's completion into the goal owner's inbox. A
+        // verdict / summary / next-goal generation is harness plumbing; only the armed next iteration should
+        // wake the owner. The text is read from this child's own event stream, so delivery is not needed.
         agentID: EVALUATOR_AGENT_ID,
         title: EVALUATOR_AGENT_TITLE,
         model,
@@ -282,7 +285,8 @@ export function createHarness(deps: HarnessDeps) {
           active: plannerChildren,
           noteInternal: (child, agent) => noteInternal(child, agent),
           sessionID,
-          parentID: sessionID,
+          // Same as the evaluator child: no parent link, so the plan's completion is not delivered into the
+          // owner's inbox as a wake. planGoal awaits the child's own terminal event before the raw kickoff.
           agentID: PLANNER_AGENT_ID,
           title: PLANNER_AGENT_TITLE,
           model,
@@ -339,9 +343,9 @@ export function createHarness(deps: HarnessDeps) {
             if (!childActive) run.fail("planner prompt refused")
           },
         })
-        // The planner's completion is delivered to the parent by the host as a normal subagent summary. The plan is
-        // consumed here from this child's own event stream; the planning notice, goal bar and durable record carry
-        // the outcome too. The reused child stays navigable after it finishes. Both the command and prompt-hook
+        // The planner has no parent link, so its completion is not delivered into the owner's inbox as a wake. The
+        // plan is consumed here from this child's own event stream; the planning notice, goal bar and durable record
+        // carry the outcome too. The reused child stays navigable after it finishes. Both the command and prompt-hook
         // callers await this function before delivering the user's raw kickoff, so delivery happens only here —
         // after the planner succeeded, failed, was interrupted or hit the hard ceiling, never mid-plan.
         return parsePlan(text)

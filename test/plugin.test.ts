@@ -1726,7 +1726,9 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
 
       // One evaluator child of the worker: it IS the judge. No second-level child, so no depth-2 host config.
       expect(created).toHaveLength(1)
-      expect(created[0]).toMatchObject({ agent: EVALUATOR_AGENT_ID, parentID: "ses_1", model: { providerID: "provider", id: "model" } })
+      expect(created[0]).toMatchObject({ agent: EVALUATOR_AGENT_ID, model: { providerID: "provider", id: "model" } })
+      // No parentID: the host must not fold the verdict into the owner's inbox and wake it mid-loop.
+      expect(created[0].parentID).toBeUndefined()
       expect(judgePrompt).toContain("<goal-evaluation>")
       expect(judgePrompt).toContain("<condition>the parser is correct</condition>")
       expect(judgePrompt).toContain("<parent-summary>")
@@ -1749,10 +1751,11 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     const hooks = read("src/hooks.ts")
     const stripComments = (src: string) => src.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n")
     const code = stripComments(harness) + stripComments(hooks) + stripComments(child) + stripComments(host)
-    // One session.create in the shared helper; both harness children are parented to the goal owner. The evaluator
-    // itself is the judge — no nested judge and no container session, so no depth-2 host config is needed.
+    // One session.create in the shared helper; both harness children are spawned without a parent link so the
+    // host never folds verdict/summary/plan completions into the owner's inbox as wakes. The evaluator itself is
+    // the judge — no nested judge and no container session, so no depth-2 host config is needed.
     expect(code.match(/session\.create\(/g) ?? []).toHaveLength(1)
-    expect(code.match(/parentID: sessionID/g) ?? []).toHaveLength(2)
+    expect(code.match(/parentID: sessionID/g) ?? []).toHaveLength(0)
     expect(code).not.toContain("evaluatorSessionID")
     expect(code).not.toContain("judgeChildBySession")
     expect(code.slice(code.indexOf("const planGoal =")).includes("agentID: PLANNER_AGENT_ID")).toBe(true)
@@ -1834,7 +1837,8 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
       await waitFor(() => judgePrompts >= 3, 3_000)
       // One evaluator child of the worker serves the verdict, summary and next generation — no nested judge.
       expect(created).toHaveLength(1)
-      expect(created[0]).toMatchObject({ agent: EVALUATOR_AGENT_ID, parentID: "ses_1" })
+      expect(created[0]).toMatchObject({ agent: EVALUATOR_AGENT_ID })
+      expect(created[0].parentID).toBeUndefined()
       // No completion report is admitted to the working session; loop advances carry the next iteration's steer.
       const completionReports = calls.prompts.filter((p: any) => p.metadata?.source === "subagent")
       expect(completionReports).toHaveLength(0)
@@ -2105,7 +2109,7 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
       const created: any[] = []
       ;(ctx.session as any).create = async (input: any) => {
         created.push(input)
-        return { id: input.agent === PLANNER_AGENT_ID ? "ses_planner" : input.parentID === "ses_1" ? "ses_evaluator" : "ses_judge" }
+        return { id: input.agent === PLANNER_AGENT_ID ? "ses_planner" : input.agent === EVALUATOR_AGENT_ID ? "ses_evaluator" : "ses_judge" }
       }
       const childCalls: any[] = []
       ;(ctx.session as any).prompt = async (input: any) => {
@@ -2148,13 +2152,13 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
         // Same P0 pin as the judge: no resume opt-out may suppress the planner child's execution.
         expect("resume" in plannerCall).toBe(false)
         expect(plannerCall.resume).toBeUndefined()
-        // The planner is a normal child of the worker: the host delivers its completion to the parent transcript,
+        // The planner is a harness child with no parent link: the host does not wake the owner with its completion,
         // and the harness consumes the plan from this child's own event stream to arm the goal.
         await waitFor(() => childCalls.some((c) => c.sessionID === "ses_evaluator"))
         const plannerCreate = created.find((input: any) => input.agent === PLANNER_AGENT_ID)
         expect(plannerCreate).toBeDefined()
-        expect(plannerCreate.parentID).toBe("ses_1")
-        expect(created.filter((input: any) => input.parentID === "ses_1")).toHaveLength(2)
+        expect(plannerCreate.parentID).toBeUndefined()
+        expect(created.every((input: any) => input.parentID === undefined)).toBe(true)
         // No queued synthetic is admitted to the working session (a synthetic is durable parent-inbox input).
         expect(calls.prompts.some((p: any) => p.metadata?.agent === PLANNER_AGENT_ID)).toBe(false)
         expect(calls.prompts.some((p: any) => p.type === "synthetic" || p.metadata?.source === "subagent")).toBe(false)
