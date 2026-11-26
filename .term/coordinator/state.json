@@ -7850,6 +7850,17 @@
       "submittedAt": "2026-11-26T02:26:11Z",
       "mergedAt": "2026-11-26T02:29:03Z",
       "mergedInto": "dev"
+    },
+    "bug-regression-audit": {
+      "agent": "primary",
+      "paths": "src,test,SPEC.md,docs",
+      "branch": "wt/bug-regression-audit",
+      "worktree": "worktree/wt-bug-regression-audit",
+      "status": "done",
+      "createdAt": "2026-11-26T02:43:55Z",
+      "submittedAt": "2026-11-26T05:00:16Z",
+      "mergedAt": "2026-11-26T05:02:49Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
