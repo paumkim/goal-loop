@@ -8209,9 +8209,11 @@
       "paths": "src/index.ts,src/session-reports.ts,test/session-reports.test.ts",
       "branch": "wt/orchestrator-session-report-feed",
       "worktree": "worktree/wt-orchestrator-session-report-feed",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-26T15:36:45Z",
-      "submittedAt": "2026-11-26T15:48:18Z"
+      "submittedAt": "2026-11-26T15:48:18Z",
+      "mergedAt": "2026-11-26T16:46:57Z",
+      "mergedInto": "dev"
     },
     "controller-canpublish-guard": {
       "agent": "build",
@@ -8263,6 +8265,20 @@
       "status": "submitted",
       "createdAt": "2026-11-26T15:59:10Z",
       "submittedAt": "2026-11-26T16:09:55Z"
+    },
+    "coordinator-scope-glob": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator-*.test.ts",
+      "branch": "wt/coordinator-scope-glob",
+      "worktree": "worktree/wt-coordinator-scope-glob",
+      "status": "submitted",
+      "createdAt": "2026-11-26T16:46:16Z",
+      "submittedAt": "2026-11-26T16:46:37Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-26T16:46:37Z",
+      "forcedScopeFiles": [
+        "test/coordinator-merge-safety.test.ts"
+      ]
     }
   },
   "mergeLock": null,
