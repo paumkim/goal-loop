@@ -8139,8 +8139,11 @@
       "paths": "src/runtime/controller.ts,test/loop.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/loop-recovery-survives-succeeded-epoch",
       "worktree": "worktree/wt-loop-recovery-survives-succeeded-epoch",
-      "status": "claimed",
-      "createdAt": "2026-11-26T15:09:06Z"
+      "status": "done",
+      "createdAt": "2026-11-26T15:09:06Z",
+      "submittedAt": "2026-11-26T15:15:01Z",
+      "mergedAt": "2026-11-26T15:23:45Z",
+      "mergedInto": "dev"
     },
     "close-stale-echo-guard-backlog": {
       "agent": "orchestrator",
@@ -8157,8 +8160,32 @@
       "paths": "packages/coordinator/bin/coordinator,test/coordinator-*.test.ts,docs/changelog.html",
       "branch": "wt/coordinator-submit-dirty-guard",
       "worktree": "worktree/wt-coordinator-submit-dirty-guard",
-      "status": "claimed",
-      "createdAt": "2026-11-26T15:13:23Z"
+      "status": "submitted",
+      "createdAt": "2026-11-26T15:13:23Z",
+      "submittedAt": "2026-11-26T15:20:22Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-26T15:20:22Z",
+      "forcedScopeFiles": [
+        "test/coordinator-merge-safety.test.ts"
+      ]
+    },
+    "harness-judge-spawn-retry": {
+      "agent": "orchestrator",
+      "paths": "src/harness.ts,src/host-child.ts,test/internal-wake.test.ts",
+      "branch": "wt/harness-judge-spawn-retry",
+      "worktree": "worktree/wt-harness-judge-spawn-retry",
+      "status": "submitted",
+      "createdAt": "2026-11-26T15:14:54Z",
+      "submittedAt": "2026-11-26T15:19:18Z"
+    },
+    "unread-hint-fail-closed": {
+      "agent": "build",
+      "paths": "src/hooks.ts,test/hooks-unread-fail-closed.test.ts",
+      "branch": "wt/unread-hint-fail-closed",
+      "worktree": "worktree/wt-unread-hint-fail-closed",
+      "status": "submitted",
+      "createdAt": "2026-11-26T15:22:05Z",
+      "submittedAt": "2026-11-26T15:22:11Z"
     }
   },
   "mergeLock": null,
