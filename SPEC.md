@@ -1538,26 +1538,6 @@ where its contract is defined in the current tree:
 
 ## Recent workstreams
 
-## Workstream CCVI — stop the turn-1 zero-tool downgrade from recurring on restore (restore-turn-counter-fix) (2026-11-23)
-
-Root cause of the repeated canned "no evidence of work toward the condition, only state inspection (zero
-tool calls this turn)" not_met: `restore()` reset `turns` to 0 for every active goal whose `pendingEvaluation`
-had already been cleared by a dispatched continuation. Each reload therefore evaluated the same live goal
-as turn 1 again, which re-tripped the turn-1-only zero-tool downgrade and overwrote the judge's verdict with
-the same reason forever — a self-fulfilling stuck loop that no amount of strategy escalation could clear.
-The live learnings log confirmed 49 verdicts recorded as `turn: 1, toolCalls: 0` for one goal id.
-
-`restore()` now preserves the counter for any active goal with verdict history; only a genuinely fresh goal
-(no verdicts yet) keeps the Claude-Code-parity reset. The downgrade also checks that history is still empty
-(it runs before the current verdict is pushed), so any other path that renumbers a live goal cannot re-trip
-it. The judge's own reason now stands once a goal has been evaluated before.
-
-Verification: the restore regression now pins `turns: 1` after restore and a subsequent zero-tool `met`
-verdict surviving undowngraded; the existing fresh-goal downgrade pins in `test/loop.test.ts` still pass.
-Focused suite: 275 pass / 0 fail across controller and loop. Full `bun run check` green after artifact
-regeneration; marker unchanged at 2310 tests, no shipped file added or removed. Workstream CXCI rotated
-into the archive to keep the live recent window at 15.
-
 ## Workstream CCVII — one sanitizer for malformed UTF-16 in both text helpers (unicode-safe-text-helpers) (2026-11-23)
 
 `truncate` and `elideAtWordBoundary` both promise never to emit a lone surrogate; `truncate` additionally
@@ -2047,6 +2027,12 @@ Verification: `test/todo-candidates.test.ts` pins classification, rejection reas
 Report dedup keyed only on the reused child `sessionID`, so after the first generation every later evaluator summary — including the "Iteration complete…" report the parent needs — was stripped as stale, leaving a met verdict with no delivered summary and a loop stuck `active`. `src/core/prompts.ts` adds `backgroundReportKeys` (child id + body digest); `src/hooks.ts` dedupes on it, admitting each distinct report once while exact replays stay stale. A second cause is fixed too: the injected wake after that report bumped the epoch and `invalidate()` erased the loop-advance retry timer, so `src/runtime/controller.ts` now carries `loopRecovery` across wakes. Verdict/plan generation is unchanged. `test/plugin.test.ts` and `test/loop.test.ts` pin fresh reports, stale replays and wake-safe recovery.
 <!-- workstream:evaluator-report-dedup-fix:end -->
 ### Follow-up (parent-summary-reaches-judge) — the parent's final report now rides beside tool evidence into the judge (2026-11-26). `renderParentSummary` kept tool output but dropped every text block whenever the turn ran tools, so the parent's final answer — the only place it says which lease a merge landed — never reached the judge; ambiguous tool output was read as a failed condition. The final assistant report is now kept beside tool evidence as `[parent report]`, while narration from earlier assistant messages stays dropped so prior conditions cannot be re-imported. `test/core.test.ts` pins both the new delivery and the retained stale-narration guard.
+<!-- workstream:report-body-digest-dedup:start -->
+
+### Follow-up (report-body-digest-dedup) — a stale report stays stale when the host re-frames it (2026-11-26)
+
+`backgroundReportKeys` keyed each injected `<background-result kind="subagent">` on the child id plus a digest of the *whole message text*. The host re-frames an injected report between requests — other context, a user line, or a fold with sibling child reports — so the same stale report body got a new digest on every frame and was admitted again as fresh, re-arming the no-op wake cycle the dedupe was meant to stop. The key now digests each report's own tag and body, so a re-framed or folded replay of that report stays stale while a genuinely new generation from the reused evaluator/planner child still lands once. `test/notes.test.ts` pins the per-report key semantics (reframe, fold, distinct generation) and `test/plugin.test.ts` pins the context hook stripping a re-framed stale report.
+<!-- workstream:report-body-digest-dedup:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped.
 ### Follow-up (internal-child-no-parent-wake) — harness children no longer wake the owner between iterations (2026-11-26). Every verdict, summary and next-goal generation reused one evaluator child parented to the goal owner, so the host folded each completion into the owner's inbox and woke it with plumbing — often several times after a `met`, while the loop was still planning. `src/harness.ts` now spawns evaluator and planner children with no `parentID` (the host-child helper's documented no-delivery path); their text is still read from each child's own event stream, and only an armed next iteration's steer wakes the owner. `test/plugin.test.ts` pins the absent parent link for both children.

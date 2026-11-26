@@ -1244,6 +1244,33 @@ describe("host subagent reports cannot retrigger a finished goal", () => {
     }
   })
 
+  test("a reused child's report stays stale when the host re-frames the same body", async () => {
+    const directory = repository()
+    const { ctx, calls, hooks } = context(directory)
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const goal = calls.commands.find((command: any) => command.name === "goal")
+      await goal.execute({ sessionID: "ses_1", prompt: { text: "the parser is correct" }, delivery: "steer" })
+      const own = line("the user's own line")
+      const body = "Iteration complete. Landed the lease. Evaluator verdict: met."
+      const tag = `<background-result kind="subagent" sessionID="ses_evaluator" state="completed" description="evaluator">\n${body}\n</background-result>`
+      const first = line(tag)
+      await hooks.context!(contextEvent([own, first])) // admitted once
+      // Same report body, different host framing: a whole-text digest made this look fresh again and retriggered
+      // the wake cycle. Its identity must follow the report itself, not the surrounding message.
+      const reframed = line(`New messages for this request\n${tag}\nTrailing context`)
+      const replay = contextEvent([own, reframed])
+      await hooks.context!(replay)
+      expect(replay.messages).toEqual([own])
+      const fresh = report("ses_evaluator", "Iteration complete. Fixed the stale loop. Evaluator verdict: met.")
+      const next = contextEvent([own, fresh])
+      await hooks.context!(next)
+      expect(next.messages).toEqual([own, fresh])
+    } finally {
+      await dispose?.()
+    }
+  })
+
   test("a report seen while terminal stays stale after the session re-arms", async () => {
     const directory = repository()
     const { ctx, calls, hooks } = context(directory)

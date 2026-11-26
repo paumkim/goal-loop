@@ -378,6 +378,7 @@ there.
 | planner-reuse-builtin-session | `planner-reuse-builtin-session` | arm-time planner reuses the built-in subagent session family |
 | timer-suppress-during-planning | `timer-suppress-during-planning` | a leftover check-in cannot wake the parent during the arm-time planner |
 | evaluator-planner-subagent-child-reuse | `evaluator-planner-subagent-child-reuse` | evaluator and planner are reused parent-linked subagent children |
+| CCVI | `restore-turn-counter-fix` | stop the turn-1 zero-tool downgrade recurring on restore |
 
 ## Workstream AC — compaction misses are counted once (A-1)
 
@@ -10614,3 +10615,23 @@ hidden in a folded block still cannot leak into the worker.
 Verification: `test/plugin.test.ts` pins a plain worker keeping its child's report, a folded block admitted on a
 new child and dropped when unchanged, and a folded block still stripped after a terminal goal;
 `test/notes.test.ts` pins multi-id extraction. Focused suites 104 pass / 0 fail, full `bun run check` green.
+
+## Workstream CCVI — stop the turn-1 zero-tool downgrade from recurring on restore (restore-turn-counter-fix) (2026-11-23)
+
+Root cause of the repeated canned "no evidence of work toward the condition, only state inspection (zero
+tool calls this turn)" not_met: `restore()` reset `turns` to 0 for every active goal whose `pendingEvaluation`
+had already been cleared by a dispatched continuation. Each reload therefore evaluated the same live goal
+as turn 1 again, which re-tripped the turn-1-only zero-tool downgrade and overwrote the judge's verdict with
+the same reason forever — a self-fulfilling stuck loop that no amount of strategy escalation could clear.
+The live learnings log confirmed 49 verdicts recorded as `turn: 1, toolCalls: 0` for one goal id.
+
+`restore()` now preserves the counter for any active goal with verdict history; only a genuinely fresh goal
+(no verdicts yet) keeps the Claude-Code-parity reset. The downgrade also checks that history is still empty
+(it runs before the current verdict is pushed), so any other path that renumbers a live goal cannot re-trip
+it. The judge's own reason now stands once a goal has been evaluated before.
+
+Verification: the restore regression now pins `turns: 1` after restore and a subsequent zero-tool `met`
+verdict surviving undowngraded; the existing fresh-goal downgrade pins in `test/loop.test.ts` still pass.
+Focused suite: 275 pass / 0 fail across controller and loop. Full `bun run check` green after artifact
+regeneration; marker unchanged at 2310 tests, no shipped file added or removed. Workstream CXCI rotated
+into the archive to keep the live recent window at 15.
