@@ -177,20 +177,33 @@ const PAUSE_RETRY_MS = 15 * 60_000
 const CONTINUE_RETRY_MS = 60_000
 /** Token sets of a normalized string, deduplicated; input must already be normalized (lowercase, one space per separator run). */
 const tokensOf = (normalized: string): Set<string> => new Set(normalized.split(" ").filter(Boolean))
+/** Instruction scaffolding common to nearly every coded goal. Overlap on these alone is not a duplicate. */
+const GOAL_SCAFFOLDING = new Set("a an and are both cat containing create do files for from in is it of only or print text that the them then this to verify with".split(" "))
+const distinctive = (tokens: ReadonlySet<string>): Set<string> => {
+  const kept = new Set([...tokens].filter((token) => !GOAL_SCAFFOLDING.has(token)))
+  return kept.size > 0 ? kept : new Set(tokens)
+}
 /**
  * Near-duplicate test between two normalized token sets: containment (|A ∩ B| / min(|A|, |B|)) >= 0.7
- * or Jaccard >= 0.6. Empty token sets never match. Shared by the loop planner gate (scan bounded by
- * MAX_VERDICT_HISTORY_ENTRIES <= 20 / MAX_LOOP_HISTORY_ENTRIES) and the arming-side no-new-gap gate (XLV),
- * where the scanned ledger is bounded by MAX_COMPLETED_CONDITION_ENTRIES (100).
+ * or Jaccard >= 0.6, AND the same test on tokens with generic instruction scaffolding removed. Without the
+ * second test, two different tasks written in the same template ("create notes/X ... print with cat to verify")
+ * share enough boilerplate to look like the same goal. Empty token sets never match. Shared by the loop planner
+ * gate (scan bounded by MAX_VERDICT_HISTORY_ENTRIES <= 20 / MAX_LOOP_HISTORY_ENTRIES) and the arming-side
+ * no-new-gap gate (XLV), where the scanned ledger is bounded by MAX_COMPLETED_CONDITION_ENTRIES (100).
  */
 const isNearDuplicate = (a: Set<string>, b: Set<string>): boolean => {
   if (a.size === 0 || b.size === 0) return false
-  let intersection = 0
-  for (const token of a) if (b.has(token)) intersection += 1
-  const containment = intersection / Math.min(a.size, b.size)
-  const union = a.size + b.size - intersection
-  const jaccard = union === 0 ? 0 : intersection / union
-  return containment >= 0.7 || jaccard >= 0.6
+  const overlap = (left: ReadonlySet<string>, right: ReadonlySet<string>) => {
+    let intersection = 0
+    for (const token of left) if (right.has(token)) intersection += 1
+    const containment = intersection / Math.min(left.size, right.size)
+    const union = left.size + right.size - intersection
+    return containment >= 0.7 || (union > 0 && intersection / union >= 0.6)
+  }
+  if (!overlap(a, b)) return false
+  const da = distinctive(a)
+  const db = distinctive(b)
+  return da.size > 0 && db.size > 0 && overlap(da, db)
 }
 
 /**
