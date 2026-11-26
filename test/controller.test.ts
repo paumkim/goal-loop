@@ -2346,6 +2346,31 @@ describe("terminal record pruning after finish (opportunistic)", () => {
       expect(h.changes.length).toBe(before + 1)
     })
 
+    test("a continuation's own work turn is judged when its execution-started is lost", async () => {
+      const h = harness()
+      await h.set()
+      h.controller.onExecutionStarted(SID)
+      h.controller.onToolCalled(SID)
+      h.controller.onExecutionFailed(SID, { message: "socket hang up" })
+      await flush()
+      await h.clock.advance(15_000) // retry steer dispatched; a mark records the tool count at dispatch
+
+      // A straggler from the failed turn still arrives before the retry starts: drop it.
+      h.verdicts.push(notMet("spurious"))
+      await h.controller.onExecutionSucceeded(SID)
+      await flush()
+      expect(h.requests).toHaveLength(0)
+
+      // The retry's work runs, but its execution.started is lost. New tools after the dispatch prove this is the
+      // continuation's own succeeded, so it must be evaluated instead of dropped as a straggler.
+      h.controller.onToolCalled(SID)
+      h.verdicts[0] = notMet("real")
+      await h.controller.onExecutionSucceeded(SID)
+      await flush()
+      expect(h.requests).toHaveLength(1)
+      expect(h.controller.get(SID)?.turns).toBe(1)
+    })
+
     test("evaluator timeout/failure retries with bounded backoff and keeps snapshots non-stuck", async () => {
       const h = harness()
       await h.set("the sky is blue")

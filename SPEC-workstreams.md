@@ -378,6 +378,7 @@ there.
 | planner-reuse-builtin-session | `planner-reuse-builtin-session` | arm-time planner reuses the built-in subagent session family |
 | timer-suppress-during-planning | `timer-suppress-during-planning` | a leftover check-in cannot wake the parent during the arm-time planner |
 | evaluator-planner-subagent-child-reuse | `evaluator-planner-subagent-child-reuse` | evaluator and planner are reused parent-linked subagent children |
+| CCVII | `unicode-safe-text-helpers` | one sanitizer for malformed UTF-16 in both text helpers |
 | CCVI | `restore-turn-counter-fix` | stop the turn-1 zero-tool downgrade recurring on restore |
 
 ## Workstream AC — compaction misses are counted once (A-1)
@@ -10635,3 +10636,18 @@ verdict surviving undowngraded; the existing fresh-goal downgrade pins in `test/
 Focused suite: 275 pass / 0 fail across controller and loop. Full `bun run check` green after artifact
 regeneration; marker unchanged at 2310 tests, no shipped file added or removed. Workstream CXCI rotated
 into the archive to keep the live recent window at 15.
+
+## Workstream CCVII — one sanitizer for malformed UTF-16 in both text helpers (unicode-safe-text-helpers) (2026-11-23)
+
+`truncate` and `elideAtWordBoundary` both promise never to emit a lone surrogate; `truncate` additionally
+promises never to render wider than its cap. A 20k-case fuzz with malformed astral halves found both
+contracts broken: a lone high surrogate beside combining marks made the concatenated width exceed the
+per-grapheme sum used to fill the budget (14 cells for a cap of 13), and the half surrogate leaked into
+the output that rides the next planner prompt. A single shared `stripLoneSurrogates` now removes unpaired
+halves at the source in both helpers, so every width/segment calculation sees well-formed text; clean
+input is returned unchanged and byte-identical.
+
+Verification: fuzz harness went from 6 violations to 0 on the same seeded shapes; new regressions in
+`test/core.test.ts` pin the sanitizer, the width cap, and marker-safe output. Focused suite 189 pass /
+0 fail, 177373 expect() calls. Full `bun run check` green after artifact regeneration; marker
+re-counted, no shipped file added or removed.

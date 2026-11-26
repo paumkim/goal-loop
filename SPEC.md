@@ -1368,7 +1368,7 @@ finding names the workstream that resolves it. Line numbers refer to the tree at
   pending request whose ended-event path already counted it (mark the pending with the count time/flag), or drop the ended-event increment
   and let arms count alone. Decide in the fix workstream and pin with a test: one no-op ended event + one arm = misses exactly 1.
   Resolution: Workstream AC — single-source accounting via the `missesCountedAtEvent` one-shot flag; pin test added (fails pre-fix, passes post-fix).
-- **A-2 (medium) — `src/runtime/controller.ts:1984` — planner-armed conditions bypass the configured length limit.**
+- **A-2 (medium) — `src/runtime/controller.ts:2540` — planner-armed conditions bypass the configured length limit.**
   `Prompt.parseNextCondition(reply)` is called with the library default (2000 chars) while user-set conditions respect
   `config.maxConditionChars`. A `maxConditionChars: 100` configuration still arms 2000-char planner conditions.
   Proposed fix: pass `config.maxConditionChars` (clamped to the parser's accepted range) as `maxChars`.
@@ -1537,21 +1537,6 @@ where its contract is defined in the current tree:
   configured/legacy checks win over goal-declared repeats.
 
 ## Recent workstreams
-
-## Workstream CCVII — one sanitizer for malformed UTF-16 in both text helpers (unicode-safe-text-helpers) (2026-11-23)
-
-`truncate` and `elideAtWordBoundary` both promise never to emit a lone surrogate; `truncate` additionally
-promises never to render wider than its cap. A 20k-case fuzz with malformed astral halves found both
-contracts broken: a lone high surrogate beside combining marks made the concatenated width exceed the
-per-grapheme sum used to fill the budget (14 cells for a cap of 13), and the half surrogate leaked into
-the output that rides the next planner prompt. A single shared `stripLoneSurrogates` now removes unpaired
-halves at the source in both helpers, so every width/segment calculation sees well-formed text; clean
-input is returned unchanged and byte-identical.
-
-Verification: fuzz harness went from 6 violations to 0 on the same seeded shapes; new regressions in
-`test/core.test.ts` pin the sanitizer, the width cap, and marker-safe output. Focused suite 189 pass /
-0 fail, 177373 expect() calls. Full `bun run check` green after artifact regeneration; marker
-re-counted, no shipped file added or removed.
 
 ## Workstream CCVIII — a clean passing verifier closes the live judge (live-judge-completion) (2026-11-23)
 
@@ -2045,6 +2030,12 @@ Report dedup keyed only on the reused child `sessionID`, so after the first gene
 
 The event router marked `wakeRunning` when an evaluator child's completion woke the owner. If that wake turn's `succeeded` was lost (reconnect), the flag lingered: the next `execution.started` — the kickoff the loop planner just armed for the next version — had no pending wake, so the flag was never cleared and its `succeeded` was swallowed as if it were still the wake turn. The just-armed goal then stayed `active` with no evaluation. A new execution without a pending wake now clears any stale `wakeRunning` flag, so the armed iteration's work is judged and the loop keeps advancing. `test/internal-wake.test.ts` pins the lost-wake-then-armed-turn sequence alongside the existing wake and continuation cases.
 <!-- workstream:wake-running-stale-arm-turn:end -->
+<!-- workstream:lost-continuation-start-recovery:start -->
+
+### Follow-up (lost-continuation-start-recovery) — a continuation's own turn is judged when its start event is lost (2026-11-26)
+
+`awaitingExecution` marks a dispatched steer so a late `succeeded` from the previous turn is dropped as a straggler, and `execution.started` clears it. When that started event is lost (restart/reconnect), the mark stayed set and every later `succeeded` was dropped — the armed next goal never got judged and stayed `active`. The controller now records the tool-call count at dispatch; new tool work after it proves the `succeeded` belongs to the continuation's own turn, so that turn is evaluated with only its own tools while genuine pre-start stragglers are still dropped. `test/controller.test.ts` pins both sides.
+<!-- workstream:lost-continuation-start-recovery:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped.
 ### Follow-up (internal-child-no-parent-wake) — harness children no longer wake the owner between iterations (2026-11-26). Every verdict, summary and next-goal generation reused one evaluator child parented to the goal owner, so the host folded each completion into the owner's inbox and woke it with plumbing — often several times after a `met`, while the loop was still planning. `src/harness.ts` now spawns evaluator and planner children with no `parentID` (the host-child helper's documented no-delivery path); their text is still read from each child's own event stream, and only an armed next iteration's steer wakes the owner. `test/plugin.test.ts` pins the absent parent link for both children.
