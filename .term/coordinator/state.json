@@ -8111,6 +8111,17 @@
       ],
       "mergedAt": "2026-11-26T14:31:11Z",
       "mergedInto": "dev"
+    },
+    "dedupe-backlog-suggestion-type": {
+      "agent": "build",
+      "paths": "src/core/types.ts,src/runtime/ports.ts,src/core/prompts.ts,src/runtime/controller.ts,SPEC.md,docs/changelog.html,test/spec-role-split.test.ts",
+      "branch": "wt/dedupe-backlog-suggestion-type",
+      "worktree": "worktree/wt-dedupe-backlog-suggestion-type",
+      "status": "done",
+      "createdAt": "2026-11-26T14:48:06Z",
+      "submittedAt": "2026-11-26T14:52:59Z",
+      "mergedAt": "2026-11-26T14:55:38Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
