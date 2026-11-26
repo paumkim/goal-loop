@@ -265,8 +265,23 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // neither (no tools, no mailbox).
       if (agentID !== EVALUATOR_AGENT_ID && agentID !== PLANNER_AGENT_ID) {
         const address = await agentIdFor(event.sessionID)
-        const unread = await messaging.count(address).catch(() => 0)
-        if (unread > 0) {
+        // Fail closed on a transient storage read error: one bounded retry, then a conservative nudge instead
+        // of silently reporting an empty inbox. A real empty inbox stays silent, so the hint remains a signal.
+        let unread: number | undefined
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            unread = await messaging.count(address)
+            break
+          } catch {
+            // Retry once; a second failure is surfaced as a hint rather than swallowed.
+          }
+        }
+        if (unread === undefined) {
+          event.system.push({
+            type: "text",
+            text: "goal-loop: unread-message check failed. Call goal_msg_read to check your inbox.",
+          })
+        } else if (unread > 0) {
           event.system.push({
             type: "text",
             text: `goal-loop: ${unread} unread agent message(s). Call goal_msg_read to retrieve and clear them.`,
