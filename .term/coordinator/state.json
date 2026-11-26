@@ -7812,6 +7812,22 @@
       ],
       "mergedAt": "2026-11-26T01:19:17Z",
       "mergedInto": "dev"
+    },
+    "isolate-evaluator-child-context": {
+      "agent": "Build",
+      "paths": "src/harness.ts,src/host-child.ts,src/core/evaluator-agent.ts,src/core/planner.ts,src/core/prompts.ts,src/runtime/evaluator.ts,src/index.ts,src/hooks.ts,src/runtime/events.ts,test/*,SPEC.md,docs/changelog.html",
+      "branch": "wt/isolate-evaluator-child-context",
+      "worktree": "worktree/wt-isolate-evaluator-child-context",
+      "status": "done",
+      "createdAt": "2026-11-26T01:25:37Z",
+      "submittedAt": "2026-11-26T01:53:43Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-26T01:53:43Z",
+      "forcedScopeFiles": [
+        "opencode.json.example"
+      ],
+      "mergedAt": "2026-11-26T01:56:23Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
