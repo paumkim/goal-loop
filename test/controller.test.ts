@@ -1529,6 +1529,13 @@ describe("restore of under-validated records regression", () => {
 })
 
 describe("hot reload hands the goal to the new instance without stale writes", () => {
+  test("commit, emit and notify share one disposal predicate", async () => {
+    const source = await readFile(join(import.meta.dir, "..", "src", "runtime", "controller.ts"), "utf8")
+    expect(source.match(/private canPublish\(\)/g) ?? []).toHaveLength(1)
+    expect(source.match(/if \(!this\.canPublish\(\)\)/g) ?? []).toHaveLength(3)
+    expect(source).not.toContain("this.disposed && !this.draining")
+  })
+
   test("a disposed controller ignores late events instead of overwriting a restored goal", async () => {
     const storage = new MemoryStorage()
     const h = harness({}, storage)

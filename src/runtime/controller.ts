@@ -3311,6 +3311,11 @@ export class GoalController {
     return this.disposed || runtime.epoch !== epoch || this.goals.get(record.sessionID) !== record || record.status !== "active"
   }
 
+  /** One disposal rule for every publish path: a disposed instance is silent unless it is draining its own final writes. */
+  private canPublish() {
+    return !this.disposed || this.draining
+  }
+
   /**
    * Resolves once the write has been attempted; a rejecting durable write is normalized to "did not land"
    * (and logged), so the promise never rejects and fire-and-forget call sites are safe by construction.
@@ -3318,7 +3323,7 @@ export class GoalController {
    * A failed write drops the record from the no-op cache so the next identical commit retries the durable write instead of assuming it landed.
    */
   private commit(record: GoalRecord): Promise<void> {
-    if (this.disposed && !this.draining) return Promise.resolve()
+    if (!this.canPublish()) return Promise.resolve()
     let serialized: string
     try {
       serialized = JSON.stringify(record)
@@ -3362,7 +3367,7 @@ export class GoalController {
   }
 
   private emit(record: GoalRecord) {
-    if (this.disposed && !this.draining) return
+    if (!this.canPublish()) return
     if (this.goals.get(record.sessionID) !== record) return
     const runtime = this.runtimes.get(record.sessionID)
     const figures = runtime?.figures
@@ -3373,7 +3378,7 @@ export class GoalController {
 
   private notify(sessionID: string, kind: NoticeKind, level: NoticeLevel, title: string, body: string) {
     this.deps.log.info(`${title}: ${truncate(body, 200)}`, { sessionID, kind })
-    if (this.disposed && !this.draining) return
+    if (!this.canPublish()) return
     const notice: Notice = { sessionID, kind, level, title, message: body }
     this.deps.emitter.notice(notice)
   }
