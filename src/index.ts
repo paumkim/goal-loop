@@ -29,7 +29,8 @@ import {
 import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "./core/evaluator-agent.ts"
 import { findRepository, resolveCommitPolicy, resolveProjectRoot } from "./core/git.ts"
 import { parseBool, parseGoalCommand } from "./core/parse.ts"
-import { mergeTurnWakeText, MESSAGE_WAKE_TEXT } from "./core/prompts.ts"
+import { judgeMessageRequest, mergeTurnWakeText, MESSAGE_WAKE_TEXT } from "./core/prompts.ts"
+import { classifyJudgeText } from "./core/judge-dispatch.ts"
 import { PLANNER_AGENT_ID, PLANNER_AGENT_TITLE, PLANNER_SYSTEM_PROMPT } from "./core/planner.ts"
 import { renderTranscript } from "./core/transcript.ts"
 import type { UsageSnapshot } from "./core/types.ts"
@@ -453,6 +454,33 @@ export default Plugin.define({
       }
     }
     /**
+     * Judge message reply — the second half of the one judge flow (docs/judge-flow.md). A message addressed to
+     * the judge child is delivered by prompting that child directly with a wrapped plain-text request; the
+     * child's text is classified by the single dispatch point and a `reply` is delivered back to the sender.
+     * No tool-calling wake is injected and the judge never uses goal_msg_read/goal_msg_send.
+     */
+    const replyViaJudge = async (workerSessionID: string, sender: string, body: string): Promise<boolean> => {
+      if (probe) return false
+      const model = await sessionModel(workerSessionID, lifetime.signal)
+      if (!model) {
+        log.warn("judge message reply: no model", { workerSessionID })
+        return false
+      }
+      try {
+        const { text } = await spawnEvaluator(workerSessionID, model, judgeMessageRequest(sender, body), lifetime.signal)
+        const dispatched = classifyJudgeText({ kind: "message", to: sender }, text)
+        if (dispatched.kind !== "reply") {
+          emit.notice({ sessionID: workerSessionID, kind: "error", level: "warning", title: "Judge reply failed", message: dispatched.reason })
+          return false
+        }
+        await messaging.send(workerSessionID, dispatched.to, dispatched.text)
+        return true
+      } catch (error) {
+        log.warn("judge message reply failed", { workerSessionID, error: String(error) })
+        return false
+      }
+    }
+    /**
      * One parking path for the explicit tool and the submit hook: idempotent re-parks just refresh the record.
      * "ready" means the lease is already the merge head, so the live submitter lands it in this turn and no
      * standby record (and therefore no generic wake message) is created. "unavailable" means standby is off.
@@ -491,6 +519,15 @@ export default Plugin.define({
           // Addressing a worker by its own id must land in the inbox that worker actually reads, not a stray
           // inbox keyed by the id it never drains.
           const address = await agentIdFor(to)
+          // Judge child: deliver the message through the one judge flow — wrapped plain text in, classified
+          // reply out. No tool-calling wake, no goal_msg_read drain. `evaluatorChildBySession` maps worker -> child.
+          const judgeOwner = [...evaluatorChildBySession.entries()].find(([, child]) => child === to)?.[0]
+          if (judgeOwner) {
+            const replied = await replyViaJudge(judgeOwner, from, text)
+            return { content: replied
+              ? `Judge replied to ${from} (id ${(await messaging.count(from)) > 0 ? "delivered" : "sent"}).`
+              : "Judge could not produce a reply; the sender was notified." }
+          }
           // Wake only on the empty -> non-empty transition (or to retry a wake the host refused): a burst of
           // messages to a parked owner produces one nudge, not one turn per message. Probe writes nothing.
           const retry = pendingMessageWakes.get(address)
