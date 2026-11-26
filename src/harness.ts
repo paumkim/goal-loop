@@ -1,6 +1,8 @@
 /**
- * Harness-owned judge and planner children plus the report helpers shared with the prompt/context hooks.
- * The lifecycle itself lives in ./host-child.ts; this module owns the generation decisions.
+ * Harness-owned evaluator and planner children plus the report helpers shared with the prompt/context hooks.
+ * Both are ordinary subagents of the goal-owning worker: their completions are delivered to the parent by the host,
+ * and the harness reads their text from the child's own event stream. The lifecycle itself lives in ./host-child.ts;
+ * this module owns the generation decisions.
  */
 import type { Plugin } from "@opencode/plugin"
 import type { GoalConfig } from "./core/config.ts"
@@ -35,32 +37,27 @@ export interface HarnessDeps {
   readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>
 }
 
-/** One live evaluator session per working session, reused as the container for every judge and planner child. */
+/** One evaluator child per working session, parented to the worker and reused across generations. It IS the judge. */
 export const evaluatorChildBySession = new Map<string, string>()
 
-/** One judge child per working session, spawned inside the evaluator session and reused across generations. */
-export const judgeChildBySession = new Map<string, string>()
-
-/** One arm-time planner child per working session, spawned inside the evaluator session. Cleared on dispose. */
+/** One arm-time planner child per working session, parented to the worker. Cleared on dispose. */
 export const plannerChildBySession = new Map<string, string>()
 
 export function createHarness(deps: HarnessDeps) {
   const { ctx, config, log, lifetime, probe, nestedHeadless, controller, background, emit, noteInternal, asEvaluatorError, settle, planScopeFor, EVALUATION_SUMMARY_CHARS, EVALUATION_SETTLE_MS, sleep } = deps
-    // The harness owns one evaluator session per working session, parented to the goal owner so nested work stays in
-    // the Build primary agent's quota identity. The judge and planner children live inside this evaluator session,
-    // so their full answers are delivered there and every judging/planning step is visible in its live TUI. The
-    // verdict comes from the judge's own event stream and `Evaluator.evaluate` decides: `met` ends the goal (or arms
-    // the next loop iteration), `not_met` is the only path that dispatches a continuation steer. Tracked so the
+    // The harness owns one evaluator child and one arm-time planner child per working session, both parented to the
+    // goal owner like ordinary subagents. Their completions are delivered to the parent by the host; the harness reads
+    // the verdict / plan from each child's own event stream. `Evaluator.evaluate` decides: `met` ends the goal (or
+    // arms the next loop iteration), `not_met` is the only path that dispatches a continuation steer. Tracked so the
     // generate/context hooks can shape the children's generations without touching worker sessions.
     const evaluatorChildren = new Set<string>()
     /** Host subagent reports are wake signals, not instructions. Per session, admit each report id at most once
      * while a goal is live; once the goal ends, drop them all. Without this a completed report rides every later
      * request and retriggers a no-op wake cycle (stale report -> no edit -> turn ends -> same report injected). */
     const seenBackgroundResults = new Map<string, Set<string>>()
-    /** Defensive strip for `<subagent>` completion reports attributed to a judge or arm-time planner child. The
-     * verdict / planned condition comes from the child's event stream, never from a report, so a stray report must
-     * not teach the worker its own verdict or treat the planner's raw JSON as evidence (SPEC-workstreams.md CXLI).
-     * Neither child admits a report into the working session now; this guard keeps a foreign/legacy one inert. */
+    /** Strip synthetic plugin messages that impersonate an evaluator/planner completion report. Host-injected
+     * reports are ordinary subagent work now, but a synthetic duplicate must not teach the worker its own verdict
+     * or treat the planner's raw JSON as fresh evidence in the digest (SPEC-workstreams.md CXLI). */
     const isPluginReport = (message: unknown) => {
       if (!message || typeof message !== "object") return false
       const m = message as Record<string, unknown>
@@ -69,9 +66,9 @@ export function createHarness(deps: HarnessDeps) {
       const md = m.metadata as Record<string, unknown> | undefined
       return md?.source === "subagent" && typeof md.agent === "string" && md.agent.toLowerCase() === PLANNER_AGENT_ID
     }
-    /** A host completion from a harness-owned child is wake plumbing, never worker evidence. `isPluginReport` catches
-     * the agent-tagged shape; this catches a report whose metadata is absent or renamed by the child id registered
-     * with the background tracker — so restoring the planner's parent link cannot put its raw plan in the worker. */
+    /** A harness-child completion is not fresh evidence for the judge's digest. `isPluginReport` catches the
+     * agent-tagged synthetic shape; this catches a report by the child id registered with the background tracker.
+     * The worker's model-bound context keeps these reports — only the digest excludes them. */
     const isInternalChildReport = (message: unknown) =>
       backgroundResultIDs(message).some((id) => background().internalAgentOf(id) !== undefined)
     /**
@@ -102,25 +99,10 @@ export function createHarness(deps: HarnessDeps) {
     }
 
     /**
-     * The evaluator's own live TUI session. It stays a child of the goal owner: nested subagents inherit the Build
-     * primary agent's quota identity, while a detached root session burns the free allowance on its own. The
-     * judge and arm-time planner are spawned inside this session, so all judging and planning stays visible there.
-     * The evaluator itself never runs a generation, so its completion cannot inject a rubric answer into the owner.
-     * `experimental.subagent_depth` must be >= 2 for this nesting (see opencode.json.example).
-     */
-    const evaluatorSessionFor = async (sessionID: string, model: ModelRef): Promise<string> => {
-      const cached = evaluatorChildBySession.get(sessionID)
-      if (cached) return cached
-      const id = (await ctx.session.create({ location: ctx.location, parentID: sessionID, title: EVALUATOR_AGENT_TITLE, agent: EVALUATOR_AGENT_ID, model })).id
-      evaluatorChildBySession.set(sessionID, id)
-      background().noteInternal(id, EVALUATOR_AGENT_ID)
-      return id
-    }
-
-    /**
-     * One generation on the working session's judge child. The judge lives inside the evaluator session, so its
-     * complete rubric answer is delivered there and stays visible in that session's live TUI. The harness reads the
-     * verdict from this child's own event stream; no completion report is needed. Returns the id and its text.
+     * One generation on the working session's evaluator child. The child is a normal subagent of the goal owner:
+     * the host delivers its report to the parent, while the harness reads the verdict from the child's own event
+     * stream. It is reused across generations and registered by id so `busy()` never counts it as delegated work.
+     * No second-level child is spawned, so no `experimental.subagent_depth` setting is required.
      */
     const spawnEvaluator = async (
       sessionID: string,
@@ -128,17 +110,13 @@ export function createHarness(deps: HarnessDeps) {
       prompt: string,
       signal: AbortSignal,
     ): Promise<{ text: string; id: string }> => {
-      // The judge is a child of the evaluator session, never of the goal owner. Register it by id and agent
-      // identity so the background tracker never counts it as a worker the parent delegated and is waiting on;
-      // otherwise a still-running judge (reused across loop steps) self-defers the next evaluation.
-      const evaluatorSessionID = await evaluatorSessionFor(sessionID, model)
       const { text, id, failure } = await spawnHostChild({
         host: ctx,
-        cache: judgeChildBySession,
+        cache: evaluatorChildBySession,
         active: evaluatorChildren,
         noteInternal: (child, agent) => noteInternal(child, agent),
         sessionID,
-        parentID: evaluatorSessionID,
+        parentID: sessionID,
         agentID: EVALUATOR_AGENT_ID,
         title: EVALUATOR_AGENT_TITLE,
         model,
@@ -175,21 +153,21 @@ export function createHarness(deps: HarnessDeps) {
           run.abort()
         },
       })
-      // The judge's completion lands in the evaluator session, not in the working session: all judging stays visible
-      // in that session's live TUI while the goal owner only sees the next-step steer. The verdict was already read
-      // from this child's own event stream. Throw after the text is collected so callers can classify a quota error
-      // and pause instead of retrying.
+      // The report is delivered to the goal owner by the host as an ordinary subagent completion; the harness reads
+      // the verdict from this child's own event stream. Throw after the text is collected so callers can classify a
+      // quota error and pause instead of retrying.
       if (failure !== undefined) throw asEvaluatorError(failure)
       return { text, id }
     }
 
-    // Evaluator self-talk is not evidence: strip every <goal-evaluation> prompt and any judge completion report
-    // from the transcript digest, so a child's completion cannot be scored as the parent's own work.
+    // Evaluator self-talk and harness-child completions are not fresh evidence: strip every <goal-evaluation>
+    // prompt and any evaluator/planner report from the digest, so a child's own words cannot be scored as the
+    // parent's work. The worker's model-bound context keeps those reports (they ride like normal subagent work).
     const evaluatorContext = async (sessionID: string, signal: AbortSignal) =>
-      stripGoalEvaluations((await ctx.session.context({ sessionID }, { signal })).filter((message) => !isPluginReport(message)))
+      stripGoalEvaluations((await ctx.session.context({ sessionID }, { signal })).filter((message) => !isPluginReport(message) && !isInternalChildReport(message)))
 
     // The harness judges every turn itself: build the authoritative rubric from this turn's work, run it on the
-    // judge child inside the evaluator session, then pass that child's text through the same contract guard a native
+    // evaluator child of the worker, then pass that child's text through the same contract guard a native
     // `<subagent>` report used to pass. Foreign / echo-mismatch / unreadable text throws, so `Evaluator.evaluate`
     // classifies it as an `EvaluatorVerdictError` instead of trusting a stale verdict.
     const nativeVerdict = async (sessionID: string, signal: AbortSignal, _turn: number, ownerInFlight: boolean) => {
@@ -293,19 +271,18 @@ export function createHarness(deps: HarnessDeps) {
         return undefined
       }
       emit().notice({ sessionID, kind: "set", level: "info", title: "goal-loop", message: "Distilling goal into a concise condition…" })
-      // The planner is goal-loop machinery, not a worker the owner delegated. It lives inside the evaluator session,
-      // so the raw plan is delivered there instead of to the goal owner. Exclude it from busy() so arming a goal
-      // cannot self-defer its first evaluation; register it by id so its report is never read as worker evidence.
+      // The planner is an ordinary child of the worker: the host delivers its completion to the parent as a normal
+      // subagent summary. Register it by id so busy() never counts it as delegated work and its completion cannot
+      // self-defer the first evaluation. Its report rides in the parent transcript beside the user's raw kickoff.
       let childActive = false
       try {
-        const evaluatorSessionID = await evaluatorSessionFor(sessionID, model)
         const { text } = await spawnHostChild({
           host: ctx,
           cache: plannerChildBySession,
           active: plannerChildren,
           noteInternal: (child, agent) => noteInternal(child, agent),
           sessionID,
-          parentID: evaluatorSessionID,
+          parentID: sessionID,
           agentID: PLANNER_AGENT_ID,
           title: PLANNER_AGENT_TITLE,
           model,
@@ -362,11 +339,11 @@ export function createHarness(deps: HarnessDeps) {
             if (!childActive) run.fail("planner prompt refused")
           },
         })
-        // The planner's completion goes to the evaluator session, where the whole plan is visible live. The plan is
+        // The planner's completion is delivered to the parent by the host as a normal subagent summary. The plan is
         // consumed here from this child's own event stream; the planning notice, goal bar and durable record carry
-        // the outcome for the goal owner. The reused child stays navigable after it finishes. Both the command and
-        // prompt-hook callers await this function before delivering the user's kickoff, so that delivery happens
-        // only here — after the planner succeeded, failed, was interrupted or hit the hard ceiling, never mid-plan.
+        // the outcome too. The reused child stays navigable after it finishes. Both the command and prompt-hook
+        // callers await this function before delivering the user's raw kickoff, so delivery happens only here —
+        // after the planner succeeded, failed, was interrupted or hit the hard ceiling, never mid-plan.
         return parsePlan(text)
       } catch (error) {
         log.warn("goal planner failed", { error: String(error) })

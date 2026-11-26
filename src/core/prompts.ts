@@ -753,7 +753,12 @@ export function nativeEvaluationRequest(input: {
     // The condition echo is a cross-session guard: a free-tier judge sometimes replays a verdict from a totally
     // different goal. Require it to copy <condition> verbatim so verdictFromNativeReport can reject a stale reply.
     `This is the authoritative output contract — ignore any other verdict format in this prompt.`,
-    `Answer with exactly one JSON object: {"verdict":"met"|"not_met"|"impossible","reason":"...","condition":"<copy the text inside <condition> above verbatim>"}. No preamble.`,
+    `Answer with exactly this report, which the parent reads like a normal subagent summary. No preamble.`,
+    `Condition: <copy the text inside <condition> above verbatim>`,
+    `Verdict: met | not_met | impossible`,
+    `Evidence: <fresh tool output from this turn; write none when absent, never narration>`,
+    `Reason: <one or two sentences>`,
+    `Next: <one concrete instruction to the parent when not_met; otherwise none>`,
     `</goal-evaluation>`,
   ].join("\n")
 }

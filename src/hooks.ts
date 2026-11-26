@@ -11,7 +11,7 @@ import type { AgentMessaging } from "./runtime/messaging.ts"
 import { CLEAR_ALIASES, parseGoalLoopDirective } from "./core/parse.ts"
 import { EVALUATOR_AGENT_ID } from "./core/evaluator-agent.ts"
 import { PLANNER_AGENT_ID } from "./core/planner.ts"
-import { backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, directive as directivePrompt, PEER_PARENTS_HINT, systemReminder, TERMINAL_REMINDER } from "./core/prompts.ts"
+import { backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, PEER_PARENTS_HINT, systemReminder, TERMINAL_REMINDER } from "./core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "./core/prompts.ts"
 
 export interface HookDeps {
@@ -34,12 +34,11 @@ export interface HookDeps {
   readonly evaluatorChildren: Set<string>
   readonly seenBackgroundResults: Map<string, Set<string>>
   readonly isPluginReport: (message: unknown) => boolean
-  readonly isInternalChildReport: (message: unknown) => boolean
   readonly coldReplay: { summary: string; metadata: { recent: string } }
 }
 
 export async function registerHooks(deps: HookDeps): Promise<void> {
-  const { ctx, config, controller, evaluator, nestedHeadless, messaging, background, agentIdFor, handleBareLoop, planGoal, armedPlanScopes, resetPending, isInjectedPrompt, plannerChildren, evaluatorChildren, seenBackgroundResults, isPluginReport, isInternalChildReport, coldReplay } = deps
+  const { ctx, config, controller, evaluator, nestedHeadless, messaging, background, agentIdFor, handleBareLoop, planGoal, armedPlanScopes, resetPending, isInjectedPrompt, plannerChildren, evaluatorChildren, seenBackgroundResults, isPluginReport, coldReplay } = deps
     // ---- hooks
     // OpenCode's own compaction prompt always summarizes the conversation, so an instruction from the user to carry
     // nothing over cannot change its output. /reset-context marks the session; setting `result` here makes the host
@@ -118,7 +117,9 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         const condition = planned?.condition ?? objective
         if (planned) armedPlanScopes.set(event.sessionID, { condition, scope: planned.scope })
         else armedPlanScopes.delete(event.sessionID)
-        event.prompt.text = directivePrompt(condition, controller.commitForSession(event.sessionID), { iteration: 1, maxLoops, objective: condition, history: [] }, true)
+        // Kick off with the user's own words, not the synthesized directive. The controller arms the planned
+        // condition (or the raw objective as fallback); the planner's normal subagent report rides in the transcript.
+        event.prompt.text = objective
         const armed = await controller.armFromPrompt({
           sessionID: event.sessionID,
           condition,
@@ -205,9 +206,8 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         // On a working turn drop every <goal-evaluation> prompt; while an evaluation is in flight keep
         // only the most recent one — the live rubric the model must answer — and drop older echoes.
         kept = stripGoalEvaluations(kept, { keepLast: evaluator.isEvaluating(event.sessionID) || evaluatorChildren.has(event.sessionID) })
-        // Verdicts are read from the judge child's own event stream; no completion report is admitted into the
-        // working session. Keep the strip so a stray judge report (or the planner's queued completion) cannot teach
-        // the worker the verdict it was supposed to earn on its own (SPEC-workstreams.md CXLI position inversion).
+        // Synthetic plugin messages are not host completions; strip them so a stray one cannot teach the worker
+        // its own verdict. Host-injected child reports ride in like normal subagent work (deduped just below).
         kept = kept.filter((message) => !isPluginReport(message))
         // Host subagent completions are wake signals, not instructions. A session whose goal ended drops every
         // one; a live session admits each report on first sight. A plain subagent session has no goal record at
@@ -225,7 +225,9 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
           const key = ids.join(",")
           const fresh = !seenReports.has(key)
           seenReports.add(key)
-          return (live || !hadGoal) && fresh && !isInternalChildReport(message)
+          // Harness children are ordinary subagents of the worker: their completion reports ride in the parent
+          // transcript like any other delegated work. Only the freshness dedupe applies to them.
+          return (live || !hadGoal) && fresh
         })
         if (kept.length !== original.length) {
           // Never dispatch a request that does not end on a user turn: strict providers reject it ("The

@@ -1,3 +1,4 @@
+import { EVALUATOR_AGENT_ID } from "../core/evaluator-agent.ts"
 import type { FailureInfo } from "../core/types.ts"
 import type { BackgroundTracker } from "./background.ts"
 import type { GoalController } from "./controller.ts"
@@ -108,9 +109,10 @@ export function createRouter(input: { controller: GoalController; background: Ba
         return
       case "session.execution.succeeded":
         if (!sessionID) return
-        // A parent-linked evaluator/planner child finished. Its completion report will wake the owner;
-        // remember the owner now, from the cached parent link, before that wake's started event arrives.
-        if (background.internalAgentOf(sessionID) !== undefined) {
+        // Only the evaluator's completion is a plumbing wake: its report carries the verdict the harness already
+        // read, so the owner's wake turn is not work to judge. The arm-time planner finishes BEFORE the raw kickoff
+        // is delivered, so its completion rides into that real turn — suppressing it would skip the first verdict.
+        if (background.internalAgentOf(sessionID) === EVALUATOR_AGENT_ID) {
           const owner = childParents.get(sessionID)
           if (owner) wakePending.set(owner, Date.now())
         }
