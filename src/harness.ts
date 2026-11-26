@@ -371,10 +371,11 @@ export function createHarness(deps: HarnessDeps) {
                     if (data.sessionID !== run.id) continue
                     if (evt.type === "session.execution.started") childActive = true
                     if (evt.type === "session.text.delta") { childActive = true; run.append(String(data.delta ?? "")) }
-                    // Only a terminal event from THIS generation ends the wait. Stale events from a reused child are
-                    // ignored because no started/delta was seen after dispatch. `interrupted` is a real cancellation
-                    // outcome: after the soft budget the host may stop the child that way instead of failing it.
-                    if (!childActive) continue
+                    // Only a succeeded from THIS generation ends the wait: a reused child can replay the previous
+                    // one. A failure or interrupt is always a real outcome even when no started/delta preceded it
+                    // (the host may stop the child that way after the soft budget) — skipping it used to park the
+                    // raw /goal kickoff until the five-minute hard ceiling.
+                    if (evt.type === "session.execution.succeeded" && !childActive) continue
                     if (evt.type === "session.execution.succeeded") { run.finish(); return }
                     if (evt.type === "session.execution.failed" || evt.type === "session.execution.interrupted") { run.fail("planner execution failed"); return }
                   }
