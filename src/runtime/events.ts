@@ -104,6 +104,11 @@ export function createRouter(input: { controller: GoalController; background: Ba
             // real work, so swallowing its succeeded would leave the turn unjudged and the goal stuck active.
             const continuation = controller.ownerActive(sessionID)
             if (Date.now() - at <= INTERNAL_WAKE_WINDOW_MS && !continuation) wakeRunning.add(sessionID)
+          } else {
+            // A new execution with no wake pending is a fresh turn — typically the armed next iteration's kickoff.
+            // If the previous wake turn's succeeded was lost (reconnect), its wakeRunning flag would otherwise
+            // linger here and swallow this turn's succeeded, leaving the just-armed goal unjudged and stuck.
+            wakeRunning.delete(sessionID)
           }
           background.executionStarted(sessionID)
           controller.onExecutionStarted(sessionID)
