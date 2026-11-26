@@ -7946,6 +7946,17 @@
       "submittedAt": "2026-11-26T10:27:02Z",
       "mergedAt": "2026-11-26T10:29:28Z",
       "mergedInto": "dev"
+    },
+    "internal-child-no-parent-wake": {
+      "agent": "orchestrator",
+      "paths": "src/harness.ts,test/plugin.test.ts,SPEC.md",
+      "branch": "wt/internal-child-no-parent-wake",
+      "worktree": "worktree/wt-internal-child-no-parent-wake",
+      "status": "done",
+      "createdAt": "2026-11-26T10:34:18Z",
+      "submittedAt": "2026-11-26T10:38:39Z",
+      "mergedAt": "2026-11-26T10:41:09Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
