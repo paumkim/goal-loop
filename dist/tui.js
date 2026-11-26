@@ -1192,7 +1192,7 @@ var compactMarker = (compact, ascii = false) => {
     return { text: "unmeasurable", tone: "unknown" };
   return { text: "pending", tone: "pending" };
 };
-var waitingOnSubagents = (goal) => goal.status === "active" && goal.waiting === true && (goal.waitingSubagents ?? 0) > 0;
+var waitingOnSubagents = (goal) => goal.status === "active" && goal.evaluating !== true && (goal.waitingSubagents ?? 0) > 0;
 var stateWord = (goal) => {
   if (goal.status === "paused")
     return "paused";
@@ -7155,6 +7155,7 @@ var intentForActivity = (activity) => {
   const newest = ids[ids.length - 1];
   return newest === undefined ? undefined : activity.calls[newest];
 };
+var pillActivityIntent = (live, snapshot) => snapshot !== undefined && waitingOnSubagents(snapshot) ? "delegating" : live;
 var INTENT_TTL_MS = 4000;
 var fadeNotice = (map, sessionID) => {
   const current = map[sessionID];
@@ -8053,8 +8054,9 @@ var tui_default = Plugin.define({
           }
         };
         const landingNow = () => props.sessionID !== undefined && landing().has(props.sessionID);
+        const pillIntent = () => pillActivityIntent(activeIntent(), goal());
         const badgeCells = () => {
-          const intent = activeIntent();
+          const intent = pillIntent();
           return intent ? activityBadgeCells(intent) : 0;
         };
         const pill = () => {
@@ -8094,8 +8096,7 @@ var tui_default = Plugin.define({
         };
         const pillCells = () => {
           const text = pillText();
-          const g = goal();
-          const override = activeIntent() ?? (g !== undefined && waitingOnSubagents(g) ? "delegating" : undefined);
+          const override = pillIntent();
           if (!override)
             return {
               glyph: text.slice(0, 1),
@@ -8104,11 +8105,11 @@ var tui_default = Plugin.define({
           return withIntentGlyph(text, override, motionDisabled(process.env));
         };
         const activityWordText = () => {
-          const intent = activeIntent();
+          const intent = pillIntent();
           return intent ? ` ${activityWord(intent)} ` : "";
         };
         const glyphColor = () => {
-          const intent = activeIntent();
+          const intent = pillIntent();
           if (!intent || motionDisabled(process.env))
             return color();
           switch (intentAccent(intent)) {
@@ -8523,6 +8524,7 @@ export {
   intentAccent,
   intentForActivity,
   intentGlyph,
+  pillActivityIntent,
   resolveToolIntent,
   withIntentGlyph
 };

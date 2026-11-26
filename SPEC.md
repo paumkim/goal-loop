@@ -1981,6 +1981,14 @@ A submitted agent no longer drains the coordinator queue inside its own turn. `g
 
 The explicit `goal_standby` tool is easy to forget, so the delegation flow now parks the submitting worker itself. A `ctx.tool.hook("execute.after")` reads the completed shell result and recognizes the coordinator's own `submitted wt/<slug>` line; a failed call or a transcript mention cannot park a session. It shares the same idempotent parking path as the tool, so both routes write one durable standby record and mark the session active for the evaluator's deferral check. `standbySlugFromSubmitOutput` keeps the parsing pure and tested for both `output` strings and `content` text parts.
 <!-- workstream:coordinator-standby-autopark:end -->
+<!-- workstream:fix-delegating-pill-icon:start -->
+
+### fix-delegating-pill-icon — the pill keeps the delegation badge through a heartbeating wait (2026-11-26)
+
+The parent's `waiting` pill flag follows its heartbeats: any tool call flips it to `active` while delegated workers are still pending. `waitingOnSubagents` gated on that flag, so the pill fell back to the generic active breath mid-wait and a just-returned subagent tool's transient `done` notice supplied the badge — exactly the frame where four workers were outstanding but the pill read `done · active`. The predicate now keys off the persisted `waitingSubagents` count, which `defer()` writes and `clearDeferred()` drops, so it stays true for the whole wait regardless of heartbeats (and yields to a checking, paused or terminal state). The TUI derives one pill intent from it and uses that single value for the glyph, the activity word, the accent and the cell budget, the same path a plain active goal uses for a live tool. The goal's state word stays live `active` while the parent works; shell-only and count-less legacy waits keep the hollow ring. Verdict, check-in and loop advance are unchanged.
+
+Verification: `test/intent-icons.test.ts` pins the count-based predicate, the badge-out-ranks-a-stale-`done` contract, the shared intent derivation and the width-neutral single-cell swap; full `bun run check` green.
+<!-- workstream:fix-delegating-pill-icon:end -->
 <!-- per-slug-workstreams:end -->
 
 ## Historical workstreams
