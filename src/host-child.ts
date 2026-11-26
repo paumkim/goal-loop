@@ -52,8 +52,9 @@ export async function spawnHostChild({
   agentID,
   title,
   model,
-  /** Parent for the created session. Omit it for a plugin-owned session: the host then never delivers its
-   * completion into a goal-owning parent's inbox, so no worker turn is spent reading the child's own work. */
+  /** Parent for the created session. Harness children pass their worker session so they live in that session's
+   * tree; the event router drops the resulting completion wake. The caller still reads text from the child's own
+   * event stream rather than from a queued report. */
   parentID,
   text: promptText,
   signal,
