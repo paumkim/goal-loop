@@ -235,6 +235,35 @@ describe("GoalController", () => {
     expect(h.notices.some((n) => n.kind === "achieved" || n.kind === "failed")).toBe(false)
   })
 
+  test("the parent-active abstention settles no state and arms no deferral", async () => {
+    await h.set()
+    h.verdicts.push({
+      verdict: "not_met",
+      reason: "evaluator backoff: parent session is still active and has not reported a summary",
+      abstain: "parent-active-no-summary",
+    })
+    await h.turn()
+    const after = h.controller.get(SID)!
+    expect(after.turns).toBe(0)
+    expect(after.history).toHaveLength(0)
+    expect(after.pendingEvaluation).toBeUndefined()
+    expect(after.waitingSince).toBeUndefined()
+    expect(h.calls.synthetic).toHaveLength(0)
+  })
+
+  test("ownerActive tracks the goal owner's own turn, not just delegated workers", async () => {
+    await h.set()
+    expect(h.controller.ownerActive(SID)).toBe(false)
+    h.controller.onExecutionStarted(SID)
+    h.controller.onToolCalled(SID)
+    expect(h.controller.ownerActive(SID)).toBe(true)
+    // A met verdict ends the goal, so no continuation steer stays pending.
+    h.verdicts.push(met())
+    await h.controller.onExecutionSucceeded(SID)
+    await flush()
+    expect(h.controller.ownerActive(SID)).toBe(false)
+  })
+
   test("an active-sessions abstention defers and resumes on drain instead of dropping the turn", async () => {
     await h.set()
     // Turn-end and acceptance-boundary checks are clean; workers show up at the judge gate, which abstains.

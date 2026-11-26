@@ -19,7 +19,7 @@ import {
   strategyEscalation,
   systemReminder,
 } from "../src/core/prompts.ts"
-import { currentTurnStart, renderParentSummary, renderTranscript } from "../src/core/transcript.ts"
+import { currentTurnStart, hasParentReport, renderParentSummary, renderTranscript } from "../src/core/transcript.ts"
 import { isEvaluatorReport, verdictFromNativeReport, echoedCondition, echoMatches } from "../src/core/evaluator-agent.ts"
 import { DELEGATE_VERDICT, MESSAGE_WAKE_TEXT, PEER_PARENTS_HINT } from "../src/core/prompts.ts"
 import { EMPTY_USAGE, type CommitPolicy, type GoalRecord } from "../src/core/types.ts"
@@ -1183,6 +1183,33 @@ describe("the judge's digest starts at the current turn", () => {
 
   test("falls back to the whole transcript when no marker exists", () => {
     expect(currentTurnStart([reply("one"), reply("two")])).toBe(0)
+  })
+})
+
+describe("hasParentReport: only the worker's own written text counts", () => {
+  const toolOnly = { type: "assistant", content: [{ type: "tool", name: "bash", state: { status: "completed", input: { command: "bun test" }, content: [] } }] }
+  const report = (text: string) => ({ type: "assistant", content: [{ type: "text", text }] })
+
+  test("tool output alone is not a report — the evaluator must back off mid-work", () => {
+    expect(hasParentReport([toolOnly])).toBe(false)
+  })
+
+  test("an assistant text reply is a report", () => {
+    expect(hasParentReport([report("all tests pass")])).toBe(true)
+  })
+
+  test("only text inside the current turn counts", () => {
+    const messages = [report("old turn"), { type: "user", text: "<goal>fix it</goal>" }, toolOnly]
+    const since = currentTurnStart(messages)
+    expect(since).toBe(2)
+    expect(hasParentReport(messages, since)).toBe(false)
+    expect(hasParentReport([...messages, report("done")], since)).toBe(true)
+  })
+
+  test("reasoning, injected user notes and empty text are not a report", () => {
+    expect(hasParentReport([{ type: "assistant", content: [{ type: "reasoning", text: "thinking" }] }])).toBe(false)
+    expect(hasParentReport([{ type: "user", text: "a report from a child" }])).toBe(false)
+    expect(hasParentReport([report("  \n")])).toBe(false)
   })
 })
 

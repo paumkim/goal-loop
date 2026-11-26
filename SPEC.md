@@ -2006,6 +2006,16 @@ The harness now creates one evaluator session parented to the goal owner — it 
 
 Verification: `test/plugin.test.ts` pins the Build-parented evaluator container, the nested judge/planner parent links and the absence of owner-directed completion prompts; full `bun run check` green.
 <!-- workstream:isolate-evaluator-child-context:end -->
+<!-- workstream:evaluator-backoff-active-parent:start -->
+
+### evaluator-backoff-active-parent — the judge backs off while the owner is mid-turn without a report (2026-11-26)
+
+The verdict gate's active-session signal only counted delegated subagents and shells; it never looked at the goal-owning session itself. A mid-turn evaluation — a busy-check retry fallback, a drain re-check, or a restored pending step landing while the worker was executing again — therefore saw a condition plus tool output and no active workers, spawned the judge, and settled a verdict while the parent was still working through the current goal. In `/goal-loop` this surfaced as an "Evaluator finished" notice while the pill still showed `active` on the current iteration, before the worker had written the turn's report.
+
+`src/core/evaluation-gate.ts` gains one more abstention, `parent-active-no-summary`, with the operator-facing reason "evaluator backoff: parent session is still active and has not reported a summary". The gate now takes `parentActive` and `summaryReported`; after the existing condition/evidence/worker checks it defers only when the owner is still in its window and has not written a report. `GoalController.ownerActive()` exposes the owner's own execution state (`running.has` or a pending continuation steer), and `hasParentReport()` in `core/transcript.ts` distinguishes an assistant text reply from tool output or an injected note. `nativeVerdict` passes both signals at the earliest point, so the judge child is never spawned on an incomplete request; the controller's abstain path settles no goal state and arms no deferral, leaving the real turn end to produce the verdict.
+
+`/goal` and genuine report-bearing turns keep the exact prompt, reason and state transitions. Verification: `test/evaluation-gate.test.ts` pins the new predicate and reason, `test/core.test.ts` pins `hasParentReport`, `test/controller.test.ts` pins `ownerActive` and zero goal-state mutation on the new abstention; full `bun run check` green.
+<!-- workstream:evaluator-backoff-active-parent:end -->
 <!-- per-slug-workstreams:end -->
 
 ## Historical workstreams

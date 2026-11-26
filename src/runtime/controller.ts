@@ -541,6 +541,16 @@ export class GoalController {
   }
 
   /**
+   * True while the goal-owning session itself still owns the window: a turn is executing, or a continuation steer
+   * has been dispatched but its execution has not started yet. `isActive` covers delegated workers; this covers
+   * the parent, so the verdict gate can back off until the worker has actually written the turn's report.
+   */
+  ownerActive(sessionID: string): boolean {
+    const runtime = this.runtimes.get(sessionID)
+    return this.running.has(sessionID) || (runtime?.awaitingExecution ?? false)
+  }
+
+  /**
    * Shared drop heuristic: true when the estimated context has dropped at least 10% from what it was when the
    * boundary request was made (or below an absolute floor when no estimate was recorded). An unknown/unestimable
    * size is not a drop. Used by the arm-time settle; the ended event is authoritative and needs no estimate.
