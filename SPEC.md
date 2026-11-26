@@ -2048,7 +2048,7 @@ Report dedup keyed only on the reused child `sessionID`, so after the first gene
 <!-- workstream:evaluator-report-dedup-fix:end -->
 ### Follow-up (parent-summary-reaches-judge) — the parent's final report now rides beside tool evidence into the judge (2026-11-26). `renderParentSummary` kept tool output but dropped every text block whenever the turn ran tools, so the parent's final answer — the only place it says which lease a merge landed — never reached the judge; ambiguous tool output was read as a failed condition. The final assistant report is now kept beside tool evidence as `[parent report]`, while narration from earlier assistant messages stays dropped so prior conditions cannot be re-imported. `test/core.test.ts` pins both the new delivery and the retained stale-narration guard.
 <!-- per-slug-workstreams:end -->
-
+### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped.
 ## Historical workstreams
 
 Workstreams older than the "Recent workstreams" section above are archived verbatim in
