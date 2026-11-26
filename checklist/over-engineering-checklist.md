@@ -1,6 +1,6 @@
 # Over-Engineering / Messy Code Checklist
 
-Scan date: 2026-11-25 (UTC)
+Scan date: 2026-11-25 (UTC). Latest iteration: 1 (2026-11-26), appended at the end of this file.
 Base: `dev` @ `9d878dfb48d2b2760fa3b36eb6b8350951e8878e` (`chore(coordinator): record over-eng-checklist lease done after merge`)
 Work branch: `wt/over-engineering-audit` (leased via `coordinator claim over-engineering-audit --agent build --paths checklist/`)
 Method: read-only audit produced the findings; each was then fixed one at a time and removed from this list. Original `file:line` references are against the base commit.
@@ -101,3 +101,101 @@ wiring-audit: 38/38 checks passed
 - The audit's original `wt/over-engineering-audit` lease was the read-only finding pass; the fix lease above is the one that changed production files. `submit --force` recorded the broader scope because `claim` retained only the last `--paths` value.
 - Final `bun run check` output is quoted under **Final verification** below.
 - Residual risk: severity is a review judgment, not a measured defect rate; "high" is intentionally unused because no finding blocks correctness today. Hot-spot line spans are brace/method counted and drift with later edits; current sizes are recorded in **Recurring patterns / watch list**.
+
+## Iteration 1 - 2026-11-26 (UTC)
+
+Base: `dev` @ `ba169185b1861800f2cf4d54b884306ce8a7c791` (`merge dev into main: synchronize branches 2026-11-26`). 111 commits landed since the first scan's base `9d878df`.
+Work branch: `wt/over-engineering-audit-iter1`, claimed with `coordinator claim over-engineering-audit-iter1 --agent build --paths checklist/`.
+Method: four parallel read-only streams. Scope: `src/core/**`, `src/runtime/**`, the UI and entry layer, `bin/**`, `scripts/**`, `packages/coordinator/**`, docs, generated files, and history since `9d878df`.
+The orchestrator re-checked every confirmed item against file contents or command output. No production file changed. All `file:line` values are against this base.
+
+### Findings by severity (iteration 1)
+
+| Severity | Confirmed | Suspicion |
+| --- | --- | --- |
+| High | 0 | 0 |
+| Medium | 7 | 2 |
+| Low | 18 | 5 |
+
+### Confirmed findings (iteration 1)
+
+Medium:
+
+- `src/runtime/controller.ts:1779` - complexity hot spot. `verifyMet` runs 493 lines to `loopAdvance` at :2272 inside a 3k-line controller. Turn verification, coverage checks, and verdict emission share one method. Minimal fix: split coverage evaluation and evidence assembly into helpers on the controller, with a test per branch. Status: open.
+- `packages/coordinator/bin/coordinator:1136` - complexity hot spot. `do_merge_next` runs 483 lines to `finish_merged_lease` at :1619. Lock handling, trial merge, gate, bookkeeping union, and worktree removal share the safety-critical path. Minimal fix: factor lock acquisition, trial merge, and bookkeeping into functions with explicit inputs. Status: open.
+- `src/index.ts:85-90`, `src/index.ts:140-155`, `src/tui.tsx:861-873`, `src/core/rpc-pump.ts:20-35` - duplicated logic. Four copies of the same abortable `sleep(ms, signal)` helper. A change to abort handling must be applied four times. Minimal fix: export one helper from `src/core/rpc-pump.ts` and import it at the other three sites. Status: open.
+- `scripts/clear-caches.ts:29-31,48-62` - unsafe scope. The script deletes the Go build cache, Go module cache, and `~/.cache/opencode/npm`, then every `worktree/*/dist` and the repo `dist/`. It has no allowlist, dry run, or confirmation. Minimal fix: require an explicit flag for global cache paths and print a dry-run plan first. Status: open.
+- `src/tui.tsx:362-366`, `src/tui.tsx:1539-1542` - swallowed errors. `refreshOthers` ends in `.catch(() => {})` and `requestStatus` discards `rpc.status` rejection, so the dialog can show stale goals with no diagnostic. Minimal fix: log once through the existing logger and surface a transient notice. Status: open.
+- `packages/coordinator/bin/coordinator:221,1041,1088` - hidden coupling. `merge_holder_stale()` reads `$lock_dir` from the caller's Bash dynamic scope; its only caller is inside `acquire_merge_lock` at :1041. Renaming or localizing the variable in `do_merge_next` breaks stale-lock reclamation. Minimal fix: pass the directory as an explicit argument. Status: open.
+- `src/runtime/ports.ts:70-77`, `src/core/prompts.ts:818-825` - duplicated type. Two `BacklogSuggestion` interfaces with the same fields, including the `maxSummaryTokens * 4` comment. Minimal fix: define the interface once in `src/core/types.ts` and import it at both sites. Status: open.
+
+Low:
+
+- `src/core/failure-signature.ts:33-39` - stale comment. It describes a bounded memo in this module, but `normalize` is only an alias for `normalizeConditionText`. Minimal fix: replace the paragraph with one line pointing at the shared memo. Status: open.
+- `src/core/outcome-telemetry.ts:91-92` - single-use alias. `normalizeCondition` just calls `normalizeReason`. Minimal fix: use `normalizeReason` at the two call sites at :148 and :154. Status: open.
+- `src/core/hud.ts:47,597` and `src/runtime/controller.ts:64` - magic value. Two literal `2` retry thresholds duplicate `COMPACT_MISS_RETRY`. Minimal fix: import the constant into `src/core/hud.ts`. Status: open.
+- `src/core/errors.ts:63,69` - copy-paste drift. `QUOTA_CODE` and `FREE_USAGE_ERROR` repeat free-usage patterns; both were touched in the same recent commit. Minimal fix: build one pattern and compose the second from it. Status: open.
+- `src/runtime/controller.ts:2071,2215` - duplicated clamp. `verifyConcurrency` is clamped with the same `Math.max(1, Math.min(8, Math.floor(x || 2)))` expression in two places. Minimal fix: clamp once at config load. Status: open.
+- `src/prompter/config.ts:12,107` - dead config field. `configFile` is merged into `Config` but `loadConfig` builds the path from `DEFAULT_CONFIG.configFile`. Minimal fix: read the merged field at :107. Status: open.
+- `src/core/verify-matrix.ts:39-40,233` - unused exported fields. `broadGoal` and `requiredTypes` are returned in the policy object but no consumer outside the module reads them; the controller recomputes its own filter at :1824. Minimal fix: drop the two fields from the returned type. Status: open.
+- `src/runtime/store.ts:118` - tests-only method. `loadLive` has six test references and no production caller. Keep it and its tests intact; confirm it is not a planned API before deleting. Status: open.
+- `src/tui.tsx:974-988` - over-defensive guard. `contextRowsFor` names its wiring terms through `wires(fn: unknown)`, and the comment says the mount wires every action unconditionally. Minimal fix: pass booleans from the mount and delete the guard. Status: open.
+- `src/prompter/driver.ts:93` - magic value. The test server port is `4700 + Math.floor(Math.random() * 200)` with no named constant. Minimal fix: name the base and range at the top of the file. Status: open.
+- `scripts/e2e.ts:165` - swallowed error. The event subscription ends in `(() => {}).catch(() => {})`. Minimal fix: log the rejection before continuing. Status: open.
+- `src/index.ts:158,261` - single-use helper. `probeFlag` has one caller. Minimal fix: inline the `parseBool` call. Status: open.
+- `src/tui-history.tsx:121,155,436,505`, `src/tui.tsx:1043` - magic value. Five copies of the 1600 ms copy-acknowledgment timeout. Minimal fix: export one `COPY_ACK_MS` constant. Status: open.
+- `src/core/learning-log.ts:266`, `src/core/mirror.ts:53` - swallowed errors with explicit `// swallow` comments. The posture is deliberate (logging must not break the caller), but it leaves no trace. Minimal fix: count drops in a debug metric or emit one throttled warning. Status: open.
+- `docs/changelog.html:50-51` - duplicate markup. Two `<footer class="foot">` blocks render, with "Last updated" stamps of 2026-11-25 18:54 and 11:24 UTC. `docs:check` passes both. Minimal fix: delete the older footer and keep the script tag. Status: open.
+- `AGENTS.md:20` - stale comment. The `bun run check` chain shown there ends at `check:spec (tsc first)`; `package.json:57` also runs `check:wiring`. Minimal fix: append `check:wiring` to the comment. Status: open.
+- `docs/wiring-audit.md:12,29` - stale report. The reproduction text says 2430 tests; the verified gate now reports 2509. Row `commit.enabled` names a field that does not exist; `src/core/config.ts:78` declares `commit: CommitRequest`. Minimal fix: regenerate the counts and rename the row. Status: open.
+- `docs/improvement-backlog.json:150`, `packages/coordinator/README.md:7,9` - stale wording. They reference a "SPEC marker" re-count and health check. `scripts/spec-check.ts:19-20,121` computes counts at gate time and keeps no stored marker. Minimal fix: replace "SPEC marker" with "spec-check gate" in those lines. Status: open.
+
+### Suspicions (iteration 1)
+
+- `[Medium] src/core/improvement-backlog.ts:242` - `validateImprovementBacklog` runs after `parseImprovementBacklog`, which already throws on invalid JSON at :154,159. The validator still checks semantic rules such as a positive integer version at :96, so the two calls may both be needed. Check whether any input reaches the validator with an issue that parse would not reject. Status: needs confirmation.
+- `[Medium] src/runtime/controller.ts:1443,2272` - `evaluate` and `loopAdvance` appear to repeat compact/retry predicates. The audit stream reported the duplication; the two method boundaries were verified, but the bodies were not diffed here. Status: needs confirmation.
+- `[Low] src/tui-keymap.ts:44-214` - several commands repeat `enabled: () => Boolean(live(currentSession()))`. Inspection showed the predicates are not identical, so this may be acceptable table configuration. Status: needs confirmation.
+- `[Low] packages/coordinator/bin/coordinator:1041` - the stream reported four different dirty-worktree counts. Only one `git status --porcelain` call was found at :789, so the claim is not confirmed. Status: needs confirmation.
+- `[Low] packages/coordinator/bin/coordinator:229,286,1355` - the 3600-second merge-lock window is written as a literal in at least three places. It is used by live code and by the liveness check added in `939db24`. Check whether a shared constant would reduce drift without changing behavior. Status: needs confirmation.
+- `[Low] src/tui.tsx` - the stream reported a stale comment block describing removed palette options near :399. Re-checking that range showed different text, so line numbers shifted. Status: needs confirmation.
+- `[Low] scripts/clear-caches.ts` - the cache paths are resolved from `go env` and `$HOME`. Confirm that no CI job depends on these caches before adding the proposed confirmation gate. Status: needs confirmation.
+
+### Non-findings checked (iteration 1)
+
+- Generated-file drift: `bun scripts/build.ts --check` printed `ok: dist/tui.js matches a fresh build`. No hand-edit evidence in `dist/`.
+- Task markers: 14 matches for `TODO|FIXME|HACK|XXX` in `src`, `scripts`, and the coordinator binary are Roman-numeral workstream references or `mktemp` templates. No stale task markers.
+- `CONFIG_TEMPLATE` is read at `src/prompter/cli.ts:240`; not dead.
+- `spec-check --write` is a documented no-op compatibility shim at `scripts/spec-check.ts:19-20,121`; not a hidden flag.
+- `preflight_merge_risks` at `packages/coordinator/bin/coordinator:1088` uses `$scratch` and `$slug`; the reported unused-argument claim was false.
+- `do_heartbeat` is a registered CLI command at :2127-2128; not dead code.
+- The queue ETA is computed from merge history at :1831-1880; no hardcoded ETA constants were found.
+- The docs-watch check only covers `docs/**`, so edits to `checklist/**` do not require a changelog fold.
+
+### Watch list additions (iteration 1)
+
+- Any new abortable wait should use one shared helper. Four copies already exist.
+- "SPEC marker" wording is stale in coordinator and backlog docs. New prose should say "spec-check gate".
+- `docs/wiring-audit.md` carries a manual test count. It drifts with every test addition.
+- `docs:check` does not catch duplicate footers in `docs/changelog.html`.
+- Global cache deletion in `scripts/clear-caches.ts` has no dry run. Treat it as a destructive command.
+
+### Verification (iteration 1)
+
+Ran `bun run check` in `worktree/wt-over-engineering-audit-iter1` after writing this section. Exit code 0. Quoted output:
+
+```text
+ 2509 pass
+ 0 fail
+Ran 2509 tests across 117 files. [46.17s]
+ok: dist/tui.js matches a fresh build
+docs freshness check passed
+invariant-sweep: ok (no src/core|src/runtime behavior changes without SPEC.md and docs/changelog.html updates)
+spec-check: ok (157 files, 2509 tests — computed at gate time)
+wiring-audit: 38/38 checks passed
+```
+
+### Handoff (iteration 1)
+
+- This iteration changed only `checklist/over-engineering-checklist.md`. Findings are recorded, not fixed. No test or safety check was weakened.
+- Consolidated findings were messaged to `ses_e02d58ef0ffeT9sbOms2i9BF5M` for independent verification and follow-up.
+- Residual risk: severity is a review judgment, not a measured defect rate. Line spans for long methods are boundary counts and drift with later edits. Suspicion entries were not verified to the same standard as confirmed entries.
