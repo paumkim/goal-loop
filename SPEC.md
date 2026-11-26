@@ -1832,23 +1832,6 @@ auto-rebase mean parallel SPEC.md commits land without a hand-resolved conflict.
 `scripts/spec-check.ts` derives them at gate time.
 
 <!-- per-slug-workstreams:start -->
-<!-- workstream:diagnostics-summary-tool:start -->
-
-### diagnostics-summary-tool — a read-only report over the repeated-failure trail
-
-The `.term/goal-loop/diagnostics/` directory is the durable evidence trail written on every
-repeated-failure escalation, but reading a pile of per-signature JSON files by hand hides the recurring
-patterns. `bun run diag` (`scripts/diagnostics-summary.ts [dir]`) loads those artifacts without writing or
-deleting anything and reports: artifact count, breakdown by kind, the top signatures with their file
-counts, the dominant conditions and verdict reasons, and the latest escalation timestamp. A missing or
-empty directory reports `artifacts: 0 — no repeated-failure diagnostics recorded`. Unparseable files are
-skipped so one truncated artifact cannot hide the rest; rows are sorted by frequency and capped at ten.
-
-Verification: `test/diagnostics-summary.test.ts` covers missing directories, non-JSON and broken files,
-same-signature collapse with counts, empty summaries, dominant-pattern ordering, row cap and the final
-timestamp formatting. Full `bun run check` green (2457 pass / 0 fail; spec-check counts computed at gate
-time; docs, invariant and wiring gates ok).
-<!-- workstream:diagnostics-summary-tool:end -->
 <!-- workstream:waiting-for-subagent-indicator:start -->
 
 ### Follow-up (waiting-for-subagent-indicator) — the waiting pill names its subagents (2026-11-25)
@@ -2054,6 +2037,12 @@ Repo tidy-up, no behavior change. `src/core/abort-sleep.ts` is now the single ab
 
 ### Follow-up (controller-canpublish-guard) — behavior-preserving cleanup (2026-11-26). The three publish paths (commit, emit, notify) repeated the same `this.disposed && !this.draining` guard; one `canPublish()` predicate now owns that rule, so a future change to the drain exception is applied once. `test/controller.test.ts` pins one definition, three call sites and no leftover inline guards.
 <!-- workstream:controller-canpublish-guard:end -->
+<!-- workstream:coordinator-heartbeat-merge-nudge:start -->
+
+### Follow-up (coordinator-heartbeat-merge-nudge) — the merge-turn heartbeat wakes the front of the queue per slug (2026-11-26)
+
+The standby watcher keeps its one cheap 2s unref'd tick and single message/prompt wake, but a standby record is now keyed `goal/standby/v1/<sessionID>/<slug>` instead of by session alone, so one agent with several submitted leases no longer overwrites its earlier records. Restore and wake decode both parts from the key; legacy slash-less keys still yield the session id and fall back to the record's slug. A per-session reference count replaces the standby `Set`, so retiring one record leaves the session active on its other leases and only the last removal clears it. The watcher takes its `isMergeTurn` check and wake text from the key's slug, so a stale record body cannot target the wrong lease. `test/coordinator-wait.test.ts` pins key round-trip and legacy parsing; `test/plugin.test.ts` pins one session parking two leases, only the head being woken, and the session staying active until the second record retires.
+<!-- workstream:coordinator-heartbeat-merge-nudge:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped.
 ## Historical workstreams

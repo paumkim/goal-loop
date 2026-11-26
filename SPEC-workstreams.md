@@ -10695,3 +10695,21 @@ The bounded completion condition from CXCVII reached the session/independent jud
 One shared line, `VERIFIER_CLOSES_COMPLETION` in `src/core/prompts.ts`, now states that a configured verifier (or required check) exiting 0 at the current HEAD with a clean tracked tree conclusively proves the check clause, and that speculative polish/speed/taste is not a gap. It is embedded in `EVALUATOR_SYSTEM_PROMPT` (the single instruction source for every live verdict), in `nativeEvaluationRequest`, and in `COMPLETION_CONDITION` (so the planner and the opt-in independent judge agree); the rubric's adversarial self-check is bounded to gaps the completion condition counts. The `met` verdict still flows through the unchanged `verifyMet` matrix gate, which fails closed for failing, missing, unscoped or timed-out checks and for the broad generic-only coverage case. No gate, test or generated artifact was weakened; `dist/` is untouched because no TUI source changed.
 
 Verification: `test/core.test.ts` pins the line in both judge prompts and in the native request (including the `<2,000`-char loop-request budget); `test/loop.test.ts` pins it in the planner prompt. Focused `core`/`loop` suite 359 pass / 0 fail, 178198 expect() calls, after rebasing this work onto the merged HUD-counter fix. Full `bun run check` green including dist freshness, TUI load, docs freshness, invariant-sweep and spec-check (marker re-counted to 2,316 tests). Workstream CXCIII rotated into the archive to keep the live recent window at 15.
+
+<!-- workstream:diagnostics-summary-tool:start -->
+
+### diagnostics-summary-tool — a read-only report over the repeated-failure trail
+
+The `.term/goal-loop/diagnostics/` directory is the durable evidence trail written on every
+repeated-failure escalation, but reading a pile of per-signature JSON files by hand hides the recurring
+patterns. `bun run diag` (`scripts/diagnostics-summary.ts [dir]`) loads those artifacts without writing or
+deleting anything and reports: artifact count, breakdown by kind, the top signatures with their file
+counts, the dominant conditions and verdict reasons, and the latest escalation timestamp. A missing or
+empty directory reports `artifacts: 0 — no repeated-failure diagnostics recorded`. Unparseable files are
+skipped so one truncated artifact cannot hide the rest; rows are sorted by frequency and capped at ten.
+
+Verification: `test/diagnostics-summary.test.ts` covers missing directories, non-JSON and broken files,
+same-signature collapse with counts, empty summaries, dominant-pattern ordering, row cap and the final
+timestamp formatting. Full `bun run check` green (2457 pass / 0 fail; spec-check counts computed at gate
+time; docs, invariant and wiring gates ok).
+<!-- workstream:diagnostics-summary-tool:end -->
