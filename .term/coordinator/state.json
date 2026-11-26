@@ -7774,6 +7774,25 @@
       "submittedAt": "2026-11-26T00:26:49Z",
       "mergedAt": "2026-11-26T00:29:18Z",
       "mergedInto": "dev"
+    },
+    "over-engineering-audit-iter1": {
+      "agent": "build",
+      "paths": "checklist/",
+      "branch": "wt/over-engineering-audit-iter1",
+      "worktree": "worktree/wt-over-engineering-audit-iter1",
+      "status": "claimed",
+      "createdAt": "2026-11-26T00:36:10Z"
+    },
+    "fix-delegating-pill-icon": {
+      "agent": "orchestrator",
+      "paths": "src/core/hud.ts,src/tui.tsx,test/intent-icons.test.ts,SPEC.md,docs/changelog.html,docs/index.html,docs/*.html,dist/tui.js",
+      "branch": "wt/fix-delegating-pill-icon",
+      "worktree": "worktree/wt-fix-delegating-pill-icon",
+      "status": "done",
+      "createdAt": "2026-11-26T00:44:08Z",
+      "submittedAt": "2026-11-26T00:53:20Z",
+      "mergedAt": "2026-11-26T00:56:04Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
