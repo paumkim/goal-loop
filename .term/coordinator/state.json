@@ -7913,6 +7913,17 @@
       "submittedAt": "2026-11-26T09:32:45Z",
       "mergedAt": "2026-11-26T09:36:23Z",
       "mergedInto": "dev"
+    },
+    "evaluator-report-dedup-fix": {
+      "agent": "orchestrator",
+      "paths": "src/core/prompts.ts,src/hooks.ts,src/runtime/controller.ts,test/plugin.test.ts,test/loop.test.ts,SPEC.md",
+      "branch": "wt/evaluator-report-dedup-fix",
+      "worktree": "worktree/wt-evaluator-report-dedup-fix",
+      "status": "done",
+      "createdAt": "2026-11-26T10:03:57Z",
+      "submittedAt": "2026-11-26T10:06:24Z",
+      "mergedAt": "2026-11-26T10:09:10Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
