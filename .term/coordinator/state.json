@@ -8218,9 +8218,11 @@
       "paths": "src/runtime/controller.ts,test/controller.test.ts,SPEC.md",
       "branch": "wt/controller-canpublish-guard",
       "worktree": "worktree/wt-controller-canpublish-guard",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-26T15:37:31Z",
-      "submittedAt": "2026-11-26T15:41:58Z"
+      "submittedAt": "2026-11-26T15:41:58Z",
+      "mergedAt": "2026-11-26T16:32:31Z",
+      "mergedInto": "dev"
     },
     "standby-fifo-tie-coverage": {
       "agent": "build",
