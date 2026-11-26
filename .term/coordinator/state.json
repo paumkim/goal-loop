@@ -8302,9 +8302,11 @@
       "paths": "test/coordinator-*.test.ts",
       "branch": "wt/glob-verify-live",
       "worktree": "worktree/wt-glob-verify-live",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-26T17:08:09Z",
-      "submittedAt": "2026-11-26T17:08:09Z"
+      "submittedAt": "2026-11-26T17:08:09Z",
+      "mergedAt": "2026-11-26T17:25:12Z",
+      "mergedInto": "dev"
     },
     "dossier-fence-run-shared": {
       "agent": "build",
