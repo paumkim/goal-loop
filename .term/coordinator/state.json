@@ -8187,9 +8187,11 @@
       "paths": "src/hooks.ts,test/hooks-unread-fail-closed.test.ts,docs/changelog.html",
       "branch": "wt/unread-hint-fail-closed",
       "worktree": "worktree/wt-unread-hint-fail-closed",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-26T15:26:11Z",
-      "submittedAt": "2026-11-26T15:27:56Z"
+      "submittedAt": "2026-11-26T15:27:56Z",
+      "mergedAt": "2026-11-26T15:55:05Z",
+      "mergedInto": "dev"
     },
     "standby-unavailable-no-false-park": {
       "agent": "build",
@@ -8241,8 +8243,9 @@
       "paths": "src/harness.ts,test/internal-wake.test.ts,docs/changelog.html",
       "branch": "wt/evaluator-child-double-dispatch-guard",
       "worktree": "worktree/wt-evaluator-child-double-dispatch-guard",
-      "status": "claimed",
-      "createdAt": "2026-11-26T15:47:35Z"
+      "status": "submitted",
+      "createdAt": "2026-11-26T15:47:35Z",
+      "submittedAt": "2026-11-26T15:53:58Z"
     }
   },
   "mergeLock": null,
