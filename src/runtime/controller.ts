@@ -128,6 +128,11 @@ interface Runtime {
   planning?: boolean
   abort?: AbortController
   timer?: unknown
+  /**
+   * Retry timer for a superseded loop-advance step. Unlike the turn timer, an injected child-completion wake
+   * must not erase it: losing it strands a met verdict with `verdict` still on the record and the loop `active`.
+   */
+  loopRecovery?: { timer: unknown; epoch: number }
   deferredSince?: number
   /** True while the main session is heartbeating (an execution started or a tool was called): the pill paints
    *  `active`, not `waiting`, while the agent is actually working — even when a background deferral is pending. */
@@ -1259,7 +1264,7 @@ export class GoalController {
     if (!stillActive) return
     // Iteration already advanced/finished by another path: nothing to recover for this step.
     if ((record.loopIteration ?? 1) !== iteration) return
-    this.schedule(runtime, RETRY_BASE_MS, () => {
+    this.scheduleLoopRecovery(runtime, RETRY_BASE_MS, () => {
       if (this.disposed) return
       if (this.goals.get(sessionID) !== record || record.status !== "active") return
       if ((record.loopIteration ?? 1) !== iteration) return
@@ -2501,7 +2506,7 @@ export class GoalController {
         "Loop still active",
         `Could not plan the next iteration (${truncate(errorMessage(error), 160)}); retrying in ${formatDuration(delay)}.`,
       )
-      this.schedule(runtime, delay, () => {
+      this.scheduleLoopRecovery(runtime, delay, () => {
         if (this.goals.get(record.sessionID) !== record || record.status !== "active") return
         void this.loopAdvance(record, runtime, ++runtime.epoch, result, turn).catch((e) => log.error("loop retry failed", { error: errorMessage(e) }))
       })
@@ -3230,6 +3235,16 @@ export class GoalController {
         void this.commit(record)
       }
     }
+    // An injected wake bumps the epoch and clears the turn timer, but a pending loop-advance retry must survive:
+    // the evaluator child's completion lands after the summary/plan step superseded the advance, and erasing its
+    // timer is what stranded a met verdict with `verdict` still on the record and the loop stuck `active`.
+    if (runtime.loopRecovery !== undefined) {
+      if (runtime.loopRecovery.epoch === runtime.epoch - 1) runtime.loopRecovery.epoch = runtime.epoch
+      else {
+        this.deps.clock.clearTimeout(runtime.loopRecovery.timer)
+        runtime.loopRecovery = undefined
+      }
+    }
     if (runtime.timer !== undefined) this.deps.clock.clearTimeout(runtime.timer)
     runtime.timer = undefined
     if (wasEvaluating) {
@@ -3246,6 +3261,18 @@ export class GoalController {
       runtime.timer = undefined
       if (!this.disposed) callback()
     }, ms)
+  }
+
+  /** Loop-advance retry timer, carried across injected wakes instead of being cancelled with the turn timer. */
+  private scheduleLoopRecovery(runtime: Runtime, ms: number, callback: () => void) {
+    if (runtime.loopRecovery !== undefined) this.deps.clock.clearTimeout(runtime.loopRecovery.timer)
+    runtime.loopRecovery = {
+      timer: this.deps.clock.setTimeout(() => {
+        runtime.loopRecovery = undefined
+        if (!this.disposed) callback()
+      }, ms),
+      epoch: runtime.epoch,
+    }
   }
 
   private stale(record: GoalRecord, runtime: Runtime, epoch: number) {

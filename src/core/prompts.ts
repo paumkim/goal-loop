@@ -468,9 +468,9 @@ export const stripGoalNotes = <T>(messages: ReadonlyArray<T>): T[] => messages.f
  * host uses for injected messages, like the other host-shape matchers; `kind` scopes this to delegated subagents,
  * since shell results are not wake signals.
  *
- * The stable id is the delegated child's `sessionID` on the opening tag when present, else the whole text. Reports
- * from the reused judge/planner children share an id; only the first is admitted, which is safe because their
- * verdicts and plans come from the child's event stream, never from a report.
+ * The stable id is the delegated child's `sessionID` on the opening tag when present, else the whole text.
+ * `backgroundReportKeys` adds a body digest: harness children are reused across generations, so an id-only key
+ * admitted their first report and stripped every later summary from the parent transcript.
  */
 const backgroundResultIDsFromText = (text: string): string[] => {
   const ids: string[] = []
@@ -502,6 +502,46 @@ export const backgroundResultIDs = (message: unknown): readonly string[] => {
 }
 
 export const backgroundResultID = (message: unknown): string | undefined => backgroundResultIDs(message)[0]
+
+/** Cheap stable digest of a report body; no crypto import on the context-hook hot path. */
+const reportDigest = (text: string): string => {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(36)
+}
+
+/**
+ * Per-report dedupe identity: child id plus a digest of the injected body. The evaluator and planner children are
+ * reused across generations, so their `sessionID` repeats; an id-only key admitted the first report and stripped
+ * every later one — including the iteration summary the parent must see before it can act on the result. The digest
+ * makes each distinct report fresh once while an exact replay of the same report stays stale. Host shapes match
+ * `backgroundResultIDs`; a block folding several reports yields one key per child in it.
+ */
+export const backgroundReportKeys = (message: unknown): readonly string[] => {
+  if (typeof message !== "object" || message === null) return []
+  const m = message as NoteMessageLike & { text?: unknown }
+  const texts: string[] = []
+  if (typeof m.text === "string") texts.push(m.text)
+  const content = m.content
+  if (Array.isArray(content)) {
+    for (const part of content) {
+      if (typeof part !== "object" || part === null) continue
+      const { type, text } = part as { type?: unknown; text?: unknown }
+      if (type === "text" && typeof text === "string") texts.push(text)
+    }
+  }
+  const keys: string[] = []
+  for (const text of texts) {
+    for (const tag of text.match(/<background-result\b[^>]*\bkind\s*=\s*["']subagent["'][^>]*>/gi) ?? []) {
+      const id = /\bsessionid\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1] ?? text
+      keys.push(`${id}:${reportDigest(text)}`)
+    }
+  }
+  return keys
+}
 
 /**
  * The evaluator's own voice echoed back into the transcript. Every judge child carries the `<goal-evaluation>`

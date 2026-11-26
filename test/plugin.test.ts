@@ -1217,6 +1217,33 @@ describe("host subagent reports cannot retrigger a finished goal", () => {
     }
   })
 
+  test("a reused harness child admits each generation's distinct report once", async () => {
+    const directory = repository()
+    const { ctx, calls, hooks } = context(directory)
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const goal = calls.commands.find((command: any) => command.name === "goal")
+      await goal.execute({ sessionID: "ses_1", prompt: { text: "the parser is correct" }, delivery: "steer" })
+      const own = line("the user's own line")
+      // The evaluator child is reused across loop generations, so its session id repeats. Its summary is the
+      // report the parent must read; an id-only dedupe stripped every report after the first.
+      const first = report("ses_evaluator", "Iteration complete. Landed the lease. Evaluator verdict: met.")
+      await hooks.context!(contextEvent([own, first]))
+      const replay = contextEvent([own, first])
+      await hooks.context!(replay)
+      expect(replay.messages).toEqual([own]) // an exact replay of that generation stays stale
+      const second = report("ses_evaluator", "Iteration complete. Fixed the stale loop. Evaluator verdict: met.")
+      const next = contextEvent([own, second])
+      await hooks.context!(next)
+      expect(next.messages).toEqual([own, second]) // the next generation's distinct summary is admitted
+      const replay2 = contextEvent([own, second])
+      await hooks.context!(replay2)
+      expect(replay2.messages).toEqual([own])
+    } finally {
+      await dispose?.()
+    }
+  })
+
   test("a report seen while terminal stays stale after the session re-arms", async () => {
     const directory = repository()
     const { ctx, calls, hooks } = context(directory)
