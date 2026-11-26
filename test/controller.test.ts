@@ -1528,6 +1528,29 @@ describe("restore of under-validated records regression", () => {
   })
 })
 
+describe("hot reload hands the goal to the new instance without stale writes", () => {
+  test("a disposed controller ignores late events instead of overwriting a restored goal", async () => {
+    const storage = new MemoryStorage()
+    const h = harness({}, storage)
+    await h.set("restore the check")
+    const key = `goal/v1/${SID}`
+    const seeded = storage.data.get(key) as GoalRecord
+    seeded.checkins = 3
+    seeded.waitingSince = 1_000_000
+    storage.data.set(key, seeded)
+    await h.controller.dispose()
+
+    const noticesBefore = h.notices.length
+    const storedBefore = JSON.stringify(storage.data.get(key))
+    // These events can still be routed to the old instance while the reloaded one restores the same record.
+    h.controller.onUserPrompt(SID)
+    h.controller.onExecutionInterrupted(SID, "user")
+    await flush()
+    expect(JSON.stringify(storage.data.get(key))).toBe(storedBefore)
+    expect(h.notices.length).toBe(noticesBefore)
+  })
+})
+
 describe("event router status-less shell.updated regression", () => {
   test("a shell.updated with no status anywhere keeps tracking the shell; shell.exited ends it", async () => {
     const h = harness()

@@ -361,6 +361,8 @@ export class GoalController {
   private readonly lastCommit = new Map<string, string>()
   private readonly lastReanchorAt = new Map<string, number>()
   private disposed = false
+  /** True only while dispose() drains its own awaited writes; a hot-reloaded instance may finish those, but nothing else. */
+  private draining = false
 
   constructor(private readonly deps: ControllerDeps) {
     this.newId = deps.newId ?? (() => crypto.randomUUID())
@@ -1480,9 +1482,12 @@ export class GoalController {
     this.disposed = true
     // Keep each pending marker: it is the only breadcrumb a restart has for an interrupted evaluation.
     for (const runtime of this.runtimes.values()) this.invalidate(runtime, true)
-    // Let final-usage snapshots land first; their commits enqueue store writes that flush() must see.
+    // Only the writes this dispose awaits may still land. Once it returns, a hot-reloaded instance owns the goal:
+    // stale in-flight completions from this one must not silently overwrite the record or repaint the pill.
+    this.draining = true
     await Promise.allSettled([...this.pendingUsage, ...this.pendingPrunes])
     await this.deps.store.flush()
+    this.draining = false
   }
 
   // ---------------------------------------------------------------- turn evaluation
@@ -3297,6 +3302,7 @@ export class GoalController {
    * A failed write drops the record from the no-op cache so the next identical commit retries the durable write instead of assuming it landed.
    */
   private commit(record: GoalRecord): Promise<void> {
+    if (this.disposed && !this.draining) return Promise.resolve()
     let serialized: string
     try {
       serialized = JSON.stringify(record)
@@ -3340,6 +3346,7 @@ export class GoalController {
   }
 
   private emit(record: GoalRecord) {
+    if (this.disposed && !this.draining) return
     if (this.goals.get(record.sessionID) !== record) return
     const runtime = this.runtimes.get(record.sessionID)
     const figures = runtime?.figures
@@ -3349,8 +3356,9 @@ export class GoalController {
   }
 
   private notify(sessionID: string, kind: NoticeKind, level: NoticeLevel, title: string, body: string) {
-    const notice: Notice = { sessionID, kind, level, title, message: body }
     this.deps.log.info(`${title}: ${truncate(body, 200)}`, { sessionID, kind })
+    if (this.disposed && !this.draining) return
+    const notice: Notice = { sessionID, kind, level, title, message: body }
     this.deps.emitter.notice(notice)
   }
 }
