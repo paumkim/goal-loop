@@ -7968,6 +7968,17 @@
       "submittedAt": "2026-11-26T10:58:28Z",
       "mergedAt": "2026-11-26T11:01:13Z",
       "mergedInto": "dev"
+    },
+    "tool-only-final-report": {
+      "agent": "build-primary",
+      "paths": "src/core/transcript.ts,test/core.test.ts,SPEC.md,SPEC-workstreams.md,docs/changelog.html",
+      "branch": "wt/tool-only-final-report",
+      "worktree": "worktree/wt-tool-only-final-report",
+      "status": "done",
+      "createdAt": "2026-11-26T11:02:21Z",
+      "submittedAt": "2026-11-26T11:05:12Z",
+      "mergedAt": "2026-11-26T11:07:49Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
