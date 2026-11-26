@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { createRouter } from "../src/runtime/events.ts"
+import { createHarness, evaluatorChildBySession } from "../src/harness.ts"
 
 function harness() {
   const calls = { succeeded: [] as string[], started: [] as string[], drained: 0 }
@@ -121,5 +122,88 @@ describe("the event router drops only harness-child wake turns", () => {
     route(event("session.execution.started", "ses_owner"))
     route(event("session.execution.succeeded", "ses_owner"))
     expect(calls.succeeded).toEqual(["ses_judge", "ses_owner"])
+  })
+})
+
+/** A judge host that fails the first `failCount` prompts with `failure` before delivering a verdict. */
+function judgeHarness(failure: "transient" | "quota", failCount = 1) {
+  evaluatorChildBySession.clear()
+  const child = "ses_judge"
+  const notices: string[] = []
+  let prompts = 0
+  let subscribes = 0
+  let releaseSecond: () => void = () => {}
+  const secondPrompt = new Promise<void>((resolve) => { releaseSecond = resolve })
+  const error = failure === "quota"
+    ? Object.assign(new Error("provider quota reached"), { status: 429 })
+    : Object.assign(new Error("ECONNRESET: transient host failure"), { status: 500 })
+  const ctx = {
+    location: { directory: "/tmp" },
+    session: {
+      get: async () => ({ model: { providerID: "p", id: "m" } }),
+      create: async () => ({ id: child }),
+      prompt: async () => {
+        prompts++
+        if (prompts <= failCount) throw error
+        releaseSecond()
+      },
+      context: async () => [
+        { type: "user", text: "<goal>Reply with DONE</goal>" },
+        { type: "assistant", content: [{ type: "text", text: "DONE" }] },
+      ],
+    },
+    event: {
+      subscribe: (opts: { signal?: AbortSignal }) => (async function* () {
+        if (++subscribes === 1) {
+          // The first generation fails at the prompt. Hold the stream open until its abort instead of
+          // ending early, which would resolve the wait without recording the spawn failure.
+          await new Promise<void>((resolve) => opts.signal?.addEventListener("abort", () => resolve(), { once: true }))
+          return
+        }
+        await secondPrompt
+        yield { type: "session.text.delta", data: { sessionID: child, delta: '{"verdict":"met","reason":"the worker replied DONE"}' } }
+        yield { type: "session.execution.succeeded", data: { sessionID: child } }
+      })(),
+    },
+  }
+  const controller = {
+    activeCondition: () => "Reply with DONE",
+    isActive: async () => false,
+    live: () => undefined,
+  }
+  const harness = createHarness({
+    ctx: ctx as any,
+    config: {} as any,
+    log: { info: () => {}, warn: () => {}, error: () => {} } as any,
+    lifetime: new AbortController(),
+    probe: false,
+    nestedHeadless: false,
+    controller: () => controller as any,
+    background: () => ({ noteInternal: () => {}, internalAgentOf: () => undefined }) as any,
+    emit: () => ({ notice: (n: { message: string }) => void notices.push(n.message) }) as any,
+    noteInternal: () => {},
+    asEvaluatorError: (v: unknown) => (v instanceof Error ? v : new Error(String(v))),
+    settle: async () => {},
+    planScopeFor: () => undefined,
+    EVALUATION_SUMMARY_CHARS: 4000,
+    EVALUATION_SETTLE_MS: 0,
+    sleep: async () => {},
+  })
+  return { harness, notices, prompts: () => prompts }
+}
+
+describe("a transient judge-child failure is retried", () => {
+  test("the goal still gets a verdict after one failed spawn", async () => {
+    const { harness, notices, prompts } = judgeHarness("transient", 1)
+    const result = await harness.nativeVerdict("ses_owner", new AbortController().signal, 1, true)
+    expect(result).toEqual({ verdict: "met", reason: "the worker replied DONE" })
+    expect(prompts()).toBe(2)
+    expect(notices.some((n) => n.includes("retrying"))).toBe(true)
+  })
+
+  test("a quota error fails closed without retrying", async () => {
+    const { harness, prompts } = judgeHarness("quota", 3)
+    await expect(harness.nativeVerdict("ses_owner", new AbortController().signal, 1, true)).rejects.toThrow()
+    expect(prompts()).toBe(1)
   })
 })

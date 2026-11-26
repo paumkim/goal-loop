@@ -13,6 +13,7 @@ import type { GoalController } from "./runtime/controller.ts"
 import type { ModelRef } from "./core/types.ts"
 import type { PlannedGoal } from "./core/planner.ts"
 import { ABSTENTION_REASON, evaluationAbstention } from "./core/evaluation-gate.ts"
+import { errorMessage, isUsageLimitError } from "./core/errors.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_AGENT_TITLE, isEvaluatorReport } from "./core/evaluator-agent.ts"
 import { PLANNER_AGENT_ID, parsePlan, planGoalRequest } from "./core/planner.ts"
 import { backgroundResultIDs, nativeEvaluationRequest, stripGoalEvaluations } from "./core/prompts.ts"
@@ -43,6 +44,10 @@ export interface HarnessDeps {
 
 /** One harness subagent child per working session, reused by the judge, loop steps and arm-time planner. */
 export const evaluatorChildBySession = new Map<string, string>()
+
+/** A transient host blip must not park an unattended goal: retry a few times with a short backoff, then fail closed. */
+const JUDGE_SPAWN_ATTEMPTS = 3
+const JUDGE_SPAWN_DELAY_MS = 400
 
 export function createHarness(deps: HarnessDeps) {
   const { ctx, config, log, lifetime, probe, nestedHeadless, controller, background, emit, noteInternal, asEvaluatorError, settle, planScopeFor, EVALUATION_SUMMARY_CHARS, EVALUATION_SETTLE_MS, sleep } = deps
@@ -173,6 +178,32 @@ export function createHarness(deps: HarnessDeps) {
     const evaluatorContext = async (sessionID: string, signal: AbortSignal) =>
       stripGoalEvaluations((await ctx.session.context({ sessionID }, { signal })).filter((message) => !isPluginReport(message) && !isInternalChildReport(message)))
 
+    /**
+     * Resolve the model and spawn the judge child with a bounded retry. A transient host error (model lookup,
+     * session create or prompt rejection) used to throw on the first attempt; the controller then paused the
+     * goal, so an unattended loop needed a user message to resume. Retry short, surfacing each attempt, and
+     * leave quota errors and verdict-content errors alone — those already fail closed through their own paths.
+     */
+    const spawnJudge = async (sessionID: string, prompt: string, signal: AbortSignal) => {
+      let last: unknown
+      for (let attempt = 1; attempt <= JUDGE_SPAWN_ATTEMPTS; attempt++) {
+        if (signal.aborted) throw new Error("evaluation aborted before the judge child was ready")
+        try {
+          const model = await sessionModel(sessionID, signal)
+          if (!model) throw new Error("judge child model unavailable: session has no active model")
+          return await spawnEvaluator(sessionID, model, prompt, signal)
+        } catch (error) {
+          if (signal.aborted || isUsageLimitError(error)) throw error
+          last = error
+          if (attempt === JUDGE_SPAWN_ATTEMPTS) break
+          emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: `Judge child unavailable (${attempt}/${JUDGE_SPAWN_ATTEMPTS}); retrying…` })
+          log.warn("judge child spawn failed; retrying", { sessionID, attempt, error: errorMessage(error) })
+          await sleep(JUDGE_SPAWN_DELAY_MS, signal).catch(() => undefined)
+        }
+      }
+      throw last
+    }
+
     // The harness judges every turn itself: build the authoritative rubric from this turn's work, run it on the
     // evaluator child of the worker, then pass that child's text through the same contract guard a native
     // `<subagent>` report used to pass. Foreign / echo-mismatch / unreadable text throws, so `Evaluator.evaluate`
@@ -195,8 +226,6 @@ export function createHarness(deps: HarnessDeps) {
         // advanced the turn on a request with nothing to judge.
         return { verdict: "not_met" as const, reason: ABSTENTION_REASON["empty-condition"], abstain: "empty-condition" as const }
       }
-      const model = await sessionModel(sessionID, signal)
-      if (!model) throw new Error("judge child model unavailable: session has no active model")
       const digest = (ctx: readonly unknown[]) =>
         renderParentSummary(ctx, { maxChars: EVALUATION_SUMMARY_CHARS, since: currentTurnStart(ctx) })
       let ctx = await evaluatorContext(sessionID, signal)
@@ -243,7 +272,7 @@ export function createHarness(deps: HarnessDeps) {
             }
           : {}),
       })
-      const { text } = await spawnEvaluator(sessionID, model, prompt, signal)
+      const { text } = await spawnJudge(sessionID, prompt, signal)
       // One dispatch point for all judge text (docs/judge-flow.md). A verdict request can only yield a verdict;
       // a message reply or unreadable text here is a fail-closed EvaluatorVerdictError, never a silent not_met.
       const dispatched = classifyJudgeText({ kind: "verdict", condition }, text)
@@ -282,6 +311,7 @@ export function createHarness(deps: HarnessDeps) {
       const model = await sessionModel(sessionID, budget).catch(() => undefined)
       if (!model) {
         controller().endPlanning(sessionID)
+        emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: "Goal planner unavailable (no active model); using the original goal text." })
         return undefined
       }
       emit().notice({ sessionID, kind: "set", level: "info", title: "goal-loop", message: "Distilling goal into a concise condition…" })
@@ -367,6 +397,7 @@ export function createHarness(deps: HarnessDeps) {
         return parsePlan(text)
       } catch (error) {
         log.warn("goal planner failed", { error: String(error) })
+        emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: `Goal planner failed (${errorMessage(error).slice(0, 120)}); using the original goal text.` })
         return undefined
       } finally {
         // Lift the check-in suppression whether the planner landed, failed or timed out. A successful arm
