@@ -139,12 +139,19 @@ export function createHarness(deps: HarnessDeps) {
           // An external abort is the evaluator's own timeout/interrupt, not a provider failure.
           if (signal.aborted) onAbort()
           else signal.addEventListener("abort", onAbort, { once: true })
+          let childActive = false
           void (async () => {
             try {
               for await (const evt of ctx.event.subscribe({ signal: run.signal })) {
                 const data = (evt as ChildEvent).data ?? {}
                 if (data.sessionID !== run.id) continue
-                if (evt.type === "session.text.delta") run.append(String(data.delta ?? ""))
+                if (evt.type === "session.execution.started") childActive = true
+                if (evt.type === "session.text.delta") { childActive = true; run.append(String(data.delta ?? "")) }
+                // The child is reused for every verdict and loop step. A succeeded with no started/delta from
+                // THIS generation is the previous verdict replaying; consuming it would finish this wait with
+                // stale (or empty) text and dispatch the same completion a second time. A failure is always this
+                // prompt's outcome, even when the host reports it before any started/delta event.
+                if (evt.type === "session.execution.succeeded" && !childActive) continue
                 if (evt.type === "session.execution.succeeded") { run.abort(); run.finish(run.text()); return }
                 if (evt.type === "session.execution.failed") {
                   if (!signal.aborted) { run.fail(data.error ?? data.reason ?? data.message ?? "judge execution failed"); run.abort() }
