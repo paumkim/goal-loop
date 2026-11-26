@@ -8264,9 +8264,11 @@
       "paths": "src/index.ts,src/core/coordinator-wait.ts,test/coordinator-wait.test.ts,test/plugin.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/coordinator-heartbeat-merge-nudge",
       "worktree": "worktree/wt-coordinator-heartbeat-merge-nudge",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-26T15:59:10Z",
-      "submittedAt": "2026-11-26T16:09:55Z"
+      "submittedAt": "2026-11-26T16:09:55Z",
+      "mergedAt": "2026-11-26T17:01:13Z",
+      "mergedInto": "dev"
     },
     "coordinator-scope-glob": {
       "agent": "build",
@@ -8281,6 +8283,15 @@
       "forcedScopeFiles": [
         "test/coordinator-merge-safety.test.ts"
       ]
+    },
+    "planner-interrupt-no-stalled-wait": {
+      "agent": "orchestrator",
+      "paths": "src/harness.ts,test/internal-wake.test.ts,docs/changelog.html",
+      "branch": "wt/planner-interrupt-no-stalled-wait",
+      "worktree": "worktree/wt-planner-interrupt-no-stalled-wait",
+      "status": "submitted",
+      "createdAt": "2026-11-26T16:53:26Z",
+      "submittedAt": "2026-11-26T16:57:38Z"
     }
   },
   "mergeLock": null,
