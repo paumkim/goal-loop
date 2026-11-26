@@ -63,6 +63,12 @@ Daily work: implement, debug, review, and upgrade.
 - [Package agent docs](docs/package-agent-docs.md): write maintainer docs from the actual codebase.
 - [Write a README](docs/write-or-update-readme.md): make the README match verified commands and behavior.
 
+## Handoff
+
+Produce a compact status handoff so a fresh session can pick up the work.
+
+- [Recap](handoff/recap.md): on the word recap, reply with ONLY a compact handoff block and no other prose.
+
 ## Local models
 
 - [Fix local model chat routing](local-models/local-model-chat-routing-fix.md): make chat requests reach the intended local backend.
