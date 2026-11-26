@@ -52,6 +52,9 @@ export async function spawnHostChild({
   agentID,
   title,
   model,
+  /** Parent for the created session. Omit it for a plugin-owned session: the host then never delivers its
+   * completion into a goal-owning parent's inbox, so no worker turn is spent reading the child's own work. */
+  parentID,
   text: promptText,
   signal,
   observe,
@@ -65,6 +68,7 @@ export async function spawnHostChild({
   agentID: string
   title: string
   model: ModelRef
+  parentID?: string
   text: string
   signal: AbortSignal
   observe: (run: ChildRun) => (() => void) | void
@@ -72,7 +76,7 @@ export async function spawnHostChild({
 }): Promise<{ text: string; id: string; failure: unknown; aborted: boolean }> {
   let id = cache.get(sessionID)
   if (!id) {
-    id = (await host.session.create({ location: host.location, parentID: sessionID, title, agent: agentID, model })).id
+    id = (await host.session.create({ location: host.location, ...(parentID ? { parentID } : {}), title, agent: agentID, model })).id
     cache.set(sessionID, id)
   }
   noteInternal(id, agentID)
