@@ -7957,6 +7957,17 @@
       "submittedAt": "2026-11-26T10:38:39Z",
       "mergedAt": "2026-11-26T10:41:09Z",
       "mergedInto": "dev"
+    },
+    "report-body-digest-dedup": {
+      "agent": "build-primary",
+      "paths": "src/core/prompts.ts,test/notes.test.ts,test/plugin.test.ts,SPEC.md,SPEC-workstreams.md,docs/changelog.html",
+      "branch": "wt/report-body-digest-dedup",
+      "worktree": "worktree/wt-report-body-digest-dedup",
+      "status": "done",
+      "createdAt": "2026-11-26T10:53:53Z",
+      "submittedAt": "2026-11-26T10:58:28Z",
+      "mergedAt": "2026-11-26T11:01:13Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
