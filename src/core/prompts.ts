@@ -514,11 +514,11 @@ const reportDigest = (text: string): string => {
 }
 
 /**
- * Per-report dedupe identity: child id plus a digest of the injected body. The evaluator and planner children are
- * reused across generations, so their `sessionID` repeats; an id-only key admitted the first report and stripped
- * every later one — including the iteration summary the parent must see before it can act on the result. The digest
- * makes each distinct report fresh once while an exact replay of the same report stays stale. Host shapes match
- * `backgroundResultIDs`; a block folding several reports yields one key per child in it.
+ * Per-report dedupe identity: child id plus a digest of that report's own tag and body. The evaluator and planner
+ * children are reused across generations, so their `sessionID` repeats; an id-only key admitted the first report
+ * and stripped every later one — including the iteration summary the parent must see before it can act on the
+ * result. The digest makes each distinct report fresh once while an exact replay of the same report stays stale.
+ * Host shapes match `backgroundResultIDs`; a block folding several reports yields one key per report in it.
  */
 export const backgroundReportKeys = (message: unknown): readonly string[] => {
   if (typeof message !== "object" || message === null) return []
@@ -535,9 +535,15 @@ export const backgroundReportKeys = (message: unknown): readonly string[] => {
   }
   const keys: string[] = []
   for (const text of texts) {
-    for (const tag of text.match(/<background-result\b[^>]*\bkind\s*=\s*["']subagent["'][^>]*>/gi) ?? []) {
+    for (const match of text.matchAll(/<background-result\b[^>]*\bkind\s*=\s*["']subagent["'][^>]*>/gi)) {
+      const tag = match[0]
       const id = /\bsessionid\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1] ?? text
-      keys.push(`${id}:${reportDigest(text)}`)
+      // Digest only this report's block, not the whole message. The host re-frames injected reports between
+      // requests (other context, user text, sibling reports in one fold); a whole-text digest gave the same stale
+      // report a new key on every reframe, so it was admitted again and retriggered the no-op wake loop.
+      const close = text.indexOf("</background-result>", match.index + tag.length)
+      const block = close === -1 ? tag : text.slice(match.index, close + "</background-result>".length)
+      keys.push(`${id}:${reportDigest(block)}`)
     }
   }
   return keys

@@ -4,7 +4,7 @@
  * These tests pin the grammar and the context-hook predicate.
  */
 import { describe, expect, test } from "bun:test"
-import { backgroundResultID, backgroundResultIDs, isGoalNoteMessage, stripGoalNotes, isGoalInstructionMessage, stripGoalContext, carriesGoalGrammar, TERMINAL_REMINDER, isGoalEvaluationMessage, stripGoalEvaluations } from "../src/core/prompts.ts"
+import { backgroundReportKeys, backgroundResultID, backgroundResultIDs, isGoalNoteMessage, stripGoalNotes, isGoalInstructionMessage, stripGoalContext, carriesGoalGrammar, TERMINAL_REMINDER, isGoalEvaluationMessage, stripGoalEvaluations } from "../src/core/prompts.ts"
 
 const textMessage = (text: string) => ({ role: "user", content: [{ type: "text", text }] })
 /** Grammar fixtures: the matchers must accept the exact bytes the host paints, tag and all. */
@@ -201,6 +201,28 @@ describe("isGoalInstructionMessage / stripGoalContext", () => {
     expect(backgroundResultIDs(folded)).toEqual(["ses_a", "ses_b"])
     expect(backgroundResultID(folded)).toBe("ses_a")
     expect(backgroundResultIDs(textMessage("ordinary text"))).toEqual([])
+  })
+
+  test("backgroundReportKeys keys a report by its own body, not the surrounding message framing", () => {
+    const report = (body: string) => `<background-result kind="subagent" sessionID="ses_eval" state="completed">${body}</background-result>`
+    const body = "Iteration complete. Landed the lease."
+    const alone = backgroundReportKeys(textMessage(report(body)))
+    // The host re-frames the same report between requests; its dedupe key must not change with the framing.
+    const reframed = backgroundReportKeys(textMessage(`A header that changes each request\n${report(body)}\nA footer`))
+    expect(reframed).toEqual(alone)
+    // A genuinely new generation from the reused child still gets a fresh key.
+    const changed = backgroundReportKeys(textMessage(report("Iteration complete. Fixed the stale loop.")))
+    expect(changed).not.toEqual(alone)
+  })
+
+  test("backgroundReportKeys gives each report in a folded block its own body key", () => {
+    const a = '<background-result kind="subagent" sessionID="ses_eval">first summary</background-result>'
+    const b = '<background-result kind="subagent" sessionID="ses_plan">condition: the parser is correct</background-result>'
+    const folded = backgroundReportKeys(textMessage(`<subagents count="2">${a}${b}</subagents>`))
+    expect(folded).toHaveLength(2)
+    // Re-injecting either report alone produces the same key as when it was folded, so the stale one stays stale.
+    expect(folded).toContain(backgroundReportKeys(textMessage(a))[0]!)
+    expect(folded).toContain(backgroundReportKeys(textMessage(b))[0]!)
   })
 
   test("a compaction checkpoint is history, not an instruction, and survives the terminal strip", () => {
