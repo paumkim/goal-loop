@@ -7861,6 +7861,25 @@
       "submittedAt": "2026-11-26T05:00:16Z",
       "mergedAt": "2026-11-26T05:02:49Z",
       "mergedInto": "dev"
+    },
+    "goal-loop-flow-fix-test-opencode-json-example-spec-md-docs-changelog-html-docs-evaluator-subagent-trigger-plan-md": {
+      "agent": "build",
+      "paths": "src",
+      "branch": "wt/goal-loop-flow-fix-test-opencode-json-example-spec-md-docs-changelog-html-docs-evaluator-subagent-trigger-plan-md",
+      "worktree": "worktree/wt-goal-loop-flow-fix-test-opencode-json-example-spec-md-docs-changelog-html-docs-evaluator-subagent-trigger-plan-md",
+      "status": "claimed",
+      "createdAt": "2026-11-26T06:26:39Z"
+    },
+    "add-recap-handoff-prompt-template": {
+      "agent": "build",
+      "paths": "prompts",
+      "branch": "wt/add-recap-handoff-prompt-template",
+      "worktree": "worktree/wt-add-recap-handoff-prompt-template",
+      "status": "done",
+      "createdAt": "2026-11-26T06:46:18Z",
+      "submittedAt": "2026-11-26T06:49:23Z",
+      "mergedAt": "2026-11-26T06:52:07Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
