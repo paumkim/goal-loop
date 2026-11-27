@@ -25,6 +25,7 @@ async function contextHook(messaging: unknown) {
       live: () => undefined,
       activeCondition: () => undefined,
       consumeAnchor: () => undefined,
+      consumeFinalReport: () => undefined,
       hasRecord: async () => false,
     } as any,
     evaluator: { isEvaluating: () => false } as any,

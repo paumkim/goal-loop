@@ -384,6 +384,7 @@ there.
 | CCVI | `restore-turn-counter-fix` | stop the turn-1 zero-tool downgrade recurring on restore |
 | CCVIII | `live-judge-completion` | a clean passing verifier closes the live judge |
 
+| CCXII | `fenced-verify-directive-fix` | fenced goal-declared verify directives parse cleanly |
 ## Workstream AC — compaction misses are counted once (A-1)
 
 Fix for the double-count found in the Phase 1 audit: a no-op compaction reported via
@@ -10746,3 +10747,17 @@ removed and no gate changed.
 
 Verification: typecheck clean; focused dossier/spend-ledger suites green (107 pass / 0 fail); full
 `bun run check` green after artifact regeneration; marker unchanged, no shipped file added or removed.
+
+## Workstream CCXII — fenced goal-declared verify directives parse cleanly (fenced-verify-directive-fix) (2026-11-23)
+
+`parseGoalDeclaredChecks` advertised inline/fenced one-line `verify:` directives, but its greedy body capture
+swallowed the closing backtick of a fenced line. The stray tick either corrupted the last token's value
+(`id=tc` became `"tc`"`), or made `tokenize` reject a trailing quoted value (`unexpected token near "\`"`), which
+marked the declaration malformed and silently dropped the required check. The parser now strips one leading and
+one trailing backtick before matching, so a fenced one-liner yields the same check as its bare form while the
+malformed report still carries the original raw line. No other parsing rule, check type or gate changed.
+
+Verification: a regression in `test/verify-matrix-goal-declared.test.ts` pins a fenced `id=tc` directive parsing
+to id `"tc"` and a fenced `evidence=either artifacts=...` directive parsing with its patterns intact; the
+pre-fix code fails it (one corrupted id, one malformed). Full `bun run check` green after regeneration; marker
+re-counted for one added test, no shipped file added or removed.

@@ -1537,19 +1537,7 @@ where its contract is defined in the current tree:
 
 ## Recent workstreams
 
-## Workstream CCXII — fenced goal-declared verify directives parse cleanly (fenced-verify-directive-fix) (2026-11-23)
 
-`parseGoalDeclaredChecks` advertised inline/fenced one-line `verify:` directives, but its greedy body capture
-swallowed the closing backtick of a fenced line. The stray tick either corrupted the last token's value
-(`id=tc` became `"tc`"`), or made `tokenize` reject a trailing quoted value (`unexpected token near "\`"`), which
-marked the declaration malformed and silently dropped the required check. The parser now strips one leading and
-one trailing backtick before matching, so a fenced one-liner yields the same check as its bare form while the
-malformed report still carries the original raw line. No other parsing rule, check type or gate changed.
-
-Verification: a regression in `test/verify-matrix-goal-declared.test.ts` pins a fenced `id=tc` directive parsing
-to id `"tc"` and a fenced `evidence=either artifacts=...` directive parsing with its patterns intact; the
-pre-fix code fails it (one corrupted id, one malformed). Full `bun run check` green after regeneration; marker
-re-counted for one added test, no shipped file added or removed.
 ## Workstream timer-wait-for-completion — a deferred check-in cannot wake the parent mid-judge (2026-11-24)
 
 A background-work deferral armed an idle check-in timer (30m, then ×2 up to ×4). When the work drained,
@@ -2058,6 +2046,11 @@ Balanced planner JSON extraction, full lenient-verdict scanning, wire validation
 ### Follow-up (enforce-exact-loop-activation-count) — a counted loop lands every activation (2026-11-27)
 `loopAdvance` used to close as achieved on the evaluator's `LOOP_COMPLETE`, an unusable or repeated next condition, or a missing planner, so a goal armed for five activations could close at v1 on an early `met`. Those decisions are now diagnostics: below the cap they arm a bounded deterministic delivery condition (`Deliver loop iteration k of N: …`) naming the objective, and only the N-iteration cap ends the loop cleanly. `test/loop.test.ts` pins 5/5 delivery with `LOOP_COMPLETE` on every version and the first-`met` no-close case.
 <!-- workstream:enforce-exact-loop-activation-count:end -->
+<!-- workstream:single-final-report-after-verdict:start -->
+
+### Follow-up (single-final-report-after-verdict) — one final report after the verdict (2026-11-27)
+A terminal verdict's judge-completion wake used to spend a turn on an acknowledgment, so the user saw a second thin report and the agent looped around. `settleTerminal` now arms a one-shot directive consumed by the `context` hook on the next working generation: it injects the final verdict into the SYSTEM part and instructs the agent to produce exactly ONE consolidated final report, then stop. A fresh `/goal` or a clear drops the pending directive, so no stale instruction rides a later user turn.
+<!-- workstream:single-final-report-after-verdict:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. Follow-up (wake-turn-double-eval-guard): the host injects a child's completion into the owner before the child's `execution.succeeded` reaches the router, so the wake turn can already be in flight when the suppression stamp is set; the router now tracks in-flight owner executions and marks an already-running wake as `wakeRunning` at the child's terminal event, so a late event can no longer let that turn's `succeeded` spawn a second judge for the same verdict. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped, including when the owner starts before the child's terminal event.
 ## Historical workstreams
