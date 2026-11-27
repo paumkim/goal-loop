@@ -1842,7 +1842,7 @@ The TUI swaps the leading glyph to the existing `delegating` icon through the sa
 <!-- workstream:waiting-for-subagent-indicator:end -->
 <!-- workstream:raw-kickoff-waits-for-planner:start -->
 
-The arm-time planner's soft 30s budget cancels the child prompt but no longer ends the wait: planGoal releases the caller only on the child's own terminal event (succeeded / failed / interrupted), re-subscribing if the event stream drops, with a 5-minute hard ceiling. Stale terminal events from a reused child are ignored until a started/delta event proves this generation is live. A /goal opening mid-check-in re-checks the planning window after the busy check, and no continuation steer is dispatched while planning is active, so the original raw goal is delivered only after the planner is really done (or failed).
+The arm-time planner has no countdown: planGoal releases the caller only on the evaluator child's own terminal event (succeeded / failed / interrupted), re-subscribing if the event stream drops; plugin teardown is the only abort. No 30s budget or 5-minute ceiling cancels the child prompt or warns mid-plan, so a slow generation yields its full summary report and the raw /goal kickoff cannot land before it. Stale terminal events from a reused child are ignored until a started/delta event proves this generation is live. A /goal opening mid-check-in re-checks the planning window after the busy check, and no continuation steer is dispatched while planning is active.
 <!-- workstream:raw-kickoff-waits-for-planner:end -->
 <!-- workstream:fix-over-engineering-findings:start -->
 

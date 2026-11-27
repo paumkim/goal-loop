@@ -304,18 +304,16 @@ export function createHarness(deps: HarnessDeps) {
     // planner leaves no new plan, so an old entry must never be applied to the next goal: the stored condition
     // has to match the condition actually being judged. See planScopeFor.
     const armedPlanScopes = new Map<string, { condition: string; scope: "trivial" | "code" }>()
-    const PLAN_TIMEOUT_MS = 30_000
-    // Hard ceiling on *waiting* for the child. The soft budget above only asks the host to cancel the child prompt;
-    // the caller must not receive the raw goal until the child's own stream reports a terminal event.
-    const PLAN_WAIT_CEILING_MS = 5 * 60_000
+    // No timer: the plan is the evaluator child's own summary report. Delivery is gated on that child's terminal
+    // event, so a slow generation is never cut off mid-plan and the raw kickoff cannot land before the report.
+    // `lifetime.signal` is the only abort — it fires on plugin teardown, not on elapsed planning time.
     const planGoal = async (sessionID: string, raw: string): Promise<PlannedGoal | undefined> => {
       // Unit tests mock the host but cannot deliver a planner child's completion; planning is a host-only step.
       if (nestedHeadless || probe || process.env.NODE_ENV === "test" || lifetime.signal.aborted || !raw.trim()) return undefined
       // Show the goal bar during the planning window: the record is armed only after planning completes, so
       // without this transient snapshot the first arm offered nothing but the background toast (screenshot 165841).
       controller().showPlanning(sessionID, raw.trim())
-      const budget = AbortSignal.any([lifetime.signal, AbortSignal.timeout(PLAN_TIMEOUT_MS)])
-      const model = await sessionModel(sessionID, budget).catch(() => undefined)
+      const model = await sessionModel(sessionID, lifetime.signal).catch(() => undefined)
       if (!model) {
         controller().endPlanning(sessionID)
         emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: "Goal planner unavailable (no active model); using the original goal text." })
@@ -341,28 +339,16 @@ export function createHarness(deps: HarnessDeps) {
           title: EVALUATOR_AGENT_TITLE,
           model,
           text: planGoalRequest(raw),
-          signal: budget,
+          signal: lifetime.signal,
           observe: (run) => {
             // The child is shared with the evaluator and the router suppresses a judge completion as plumbing wake.
             // A planner completion precedes the raw kickoff, so that suppression would drop the first turn's verdict.
             noteInternal(run.id, PLANNER_AGENT_ID)
-            // The soft budget asks the host to cancel the child prompt, but it is NOT a child outcome: releasing the
-            // caller on timeout used to deliver the raw goal while the planner was still working. Wait for the child's
-            // own terminal event instead. A dropped event stream re-subscribes; only the hard ceiling ends the wait.
-            let timedOut = false
-            const onBudgetAbort = () => {
-              if (lifetime.signal.aborted) { run.abort(); run.finish(); return }
-              if (timedOut) return
-              timedOut = true
-              log.warn("goal planner exceeded its soft budget; waiting for the child to finish before sending the goal", { sessionID, child: run.id })
-              emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: "Goal planner is taking longer than expected; waiting for it to finish before sending the goal." })
-            }
-            if (budget.aborted) onBudgetAbort()
-            else budget.addEventListener("abort", onBudgetAbort, { once: true })
-            const ceiling = AbortSignal.any([lifetime.signal, AbortSignal.timeout(PLAN_WAIT_CEILING_MS)])
-            const onCeiling = () => { run.abort(); run.finish() }
-            if (ceiling.aborted) onCeiling()
-            else ceiling.addEventListener("abort", onCeiling, { once: true })
+            // Plugin teardown, not a countdown, is the only reason to stop waiting. A dropped event stream
+            // re-subscribes until the child itself reports a terminal event; nothing else releases the caller.
+            const onAbort = () => { run.abort(); run.finish() }
+            if (lifetime.signal.aborted) onAbort()
+            else lifetime.signal.addEventListener("abort", onAbort, { once: true })
             void (async () => {
               while (!run.signal.aborted) {
                 try {
@@ -372,9 +358,8 @@ export function createHarness(deps: HarnessDeps) {
                     if (evt.type === "session.execution.started") childActive = true
                     if (evt.type === "session.text.delta") { childActive = true; run.append(String(data.delta ?? "")) }
                     // Only a succeeded from THIS generation ends the wait: a reused child can replay the previous
-                    // one. A failure or interrupt is always a real outcome even when no started/delta preceded it
-                    // (the host may stop the child that way after the soft budget) — skipping it used to park the
-                    // raw /goal kickoff until the five-minute hard ceiling.
+                    // one. A failure or interrupt is always a real outcome even when no started/delta preceded it.
+                    // Skipping a genuine terminal event used to strand the raw /goal kickoff until a hard ceiling.
                     if (evt.type === "session.execution.succeeded" && !childActive) continue
                     if (evt.type === "session.execution.succeeded") { run.finish(); return }
                     if (evt.type === "session.execution.failed" || evt.type === "session.execution.interrupted") { run.fail("planner execution failed"); return }
@@ -387,28 +372,25 @@ export function createHarness(deps: HarnessDeps) {
               }
               run.finish()
             })()
-            return () => {
-              budget.removeEventListener("abort", onBudgetAbort)
-              ceiling.removeEventListener("abort", onCeiling)
-            }
+            return () => lifetime.signal.removeEventListener("abort", onAbort)
           },
           promptRejected: (run) => {
             // The host refused to admit the child prompt at all: there is no execution to wait for.
             if (!childActive) run.fail("planner prompt refused")
           },
         })
-        // The planner has no parent link, so its completion is not delivered into the owner's inbox as a wake. The
-        // plan is consumed here from this child's own event stream; the planning notice, goal bar and durable record
-        // carry the outcome too. The reused child stays navigable after it finishes. Both the command and prompt-hook
-        // callers await this function before delivering the user's raw kickoff, so delivery happens only here —
-        // after the planner succeeded, failed, was interrupted or hit the hard ceiling, never mid-plan.
+        // The planner is a parent-linked child, so its completion rides into the owner as a normal subagent
+        // summary. The plan is also consumed here from this child's own event stream; the goal bar and durable
+        // record carry the outcome too. The reused child stays navigable after it finishes. Both the command and
+        // prompt-hook callers await this function before delivering the user's raw kickoff, so delivery happens
+        // only here — after the evaluator child has finished and produced its report, never mid-plan.
         return parsePlan(text)
       } catch (error) {
         log.warn("goal planner failed", { error: String(error) })
         emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: `Goal planner failed (${errorMessage(error).slice(0, 120)}); using the original goal text.` })
         return undefined
       } finally {
-        // Lift the check-in suppression whether the planner landed, failed or timed out. A successful arm
+        // Lift the check-in suppression whether the planner landed, failed or was interrupted. A successful arm
         // replaces the runtime anyway; a failed plan restores the still-live wait's schedule.
         controller().endPlanning(sessionID)
       }

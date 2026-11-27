@@ -2363,21 +2363,24 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
 })
 
 describe("the raw goal is delivered only after the planner is really done", () => {
-  test("a planner past its soft budget does not release the raw kickoff while its child still runs", async () => {
+  test("a long planner run is not cut off by a timer; its report lands only after the child finishes", async () => {
     const directory = repository()
     const { ctx, calls, storage } = context(directory, { model: "provider/model" })
     const previousEnv = process.env.NODE_ENV
     const originalTimeout = AbortSignal.timeout
     process.env.NODE_ENV = "production" // planGoal deliberately skips under bun test; this pin needs the real path.
-    // Shorten only the 30s planner budget; the 5m wait ceiling stays real.
+    // If any planner countdown remains, shortening it here makes the regression fail fast instead of after 30s.
     ;(AbortSignal as any).timeout = (ms: number) => originalTimeout.call(AbortSignal, ms === 30_000 ? 10 : ms)
     try {
       ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
       ;(ctx.session as any).create = async () => ({ id: "ses_child" })
       const childCalls: any[] = []
-      ;(ctx.session as any).prompt = async (input: any) => {
-        if (input.sessionID === "ses_child") childCalls.push(input)
-        else void calls.prompts.push(input)
+      let childSignal: AbortSignal | undefined
+      ;(ctx.session as any).prompt = async (input: any, options: any) => {
+        if (input.sessionID === "ses_child") {
+          childCalls.push(input)
+          childSignal = options?.signal
+        } else void calls.prompts.push(input)
       }
       let releasePlan!: () => void
       const planGate = new Promise<void>((resolve) => { releasePlan = resolve })
@@ -2404,11 +2407,15 @@ describe("the raw goal is delivered only after the planner is really done", () =
       try {
         const goal = calls.commands.find((command: any) => command.name === "goal")
         const executing = goal.execute({ sessionID: "ses_1", prompt: { text: "raw pasted goal body" }, delivery: "steer" })
-        // The soft budget fires while the plan is gated. It is a cancellation request, not a child outcome.
-        await waitFor(() => calls.notices.some((n: any) => typeof n.message === "string" && n.message.includes("taking longer than expected")))
+        for (let i = 0; i < 1000 && childSignal === undefined; i++) await tick()
+        // Well past the old soft budget: no countdown may cancel the child's generation, warn the user,
+        // or release the raw kickoff before the evaluator has produced its summary report.
         await new Promise((r) => setTimeout(r, 50))
+        expect(childSignal?.aborted).toBe(false)
+        expect(calls.notices.some((n: any) => typeof n.message === "string" && n.message.includes("taking longer than expected"))).toBe(false)
         expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")).toHaveLength(0)
         expect(storage.has("goal/v1/ses_1")).toBe(false)
+        // Delivery follows the child's own terminal event, not a timer.
         releasePlan()
         await executing
         expect((storage.get("goal/v1/ses_1") as any)?.condition).toBe("the refined condition")
