@@ -2027,11 +2027,11 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
       // The verdict is the judge child's text, parsed through the authoritative contract guard.
       expect(record.reason).toContain("harness judge verdict")
 
-      // One evaluator child of the worker: it IS the judge. No second-level child, so no depth-2 host config.
+      // One evaluator session per worker: it IS the judge. No second-level child, so no depth-2 host config.
       expect(created).toHaveLength(1)
       expect(created[0]).toMatchObject({ agent: EVALUATOR_AGENT_ID, model: { providerID: "provider", id: "model" } })
-      // One flow: the judge is nested under its worker; the event router drops its plumbing wake.
-      expect(created[0].parentID).toBe("ses_1")
+      // No parent link: the host must not fold a `met` verdict into the goal owner's transcript.
+      expect(created[0].parentID).toBeUndefined()
       expect(judgePrompt).toContain("<goal-evaluation>")
       expect(judgePrompt).toContain("<condition>the parser is correct</condition>")
       expect(judgePrompt).toContain("<parent-summary>")
@@ -2054,11 +2054,10 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     const hooks = read("src/hooks.ts")
     const stripComments = (src: string) => src.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n")
     const code = stripComments(harness) + stripComments(hooks) + stripComments(child) + stripComments(host)
-    // One session.create in the shared helper; the judge and arm-time planner are nested under their worker,
-    // and the met auto-plan planner is nested under the evaluator child in its own session. The event router
-    // drops verdict/summary/plan completion wakes.
+    // One session.create in the shared helper; the shared evaluator child is parentless so its verdict never
+    // reaches the working session, and the met auto-plan planner is nested under that evaluator session.
     expect(code.match(/session\.create\(/g) ?? []).toHaveLength(1)
-    expect(code.match(/parentID: sessionID/g) ?? []).toHaveLength(2)
+    expect(code.match(/parentID: sessionID/g) ?? []).toHaveLength(0)
     expect(code).toContain("parentID: evaluatorSessionID")
     expect(code).not.toContain("judgeChildBySession")
     expect(code.slice(code.indexOf("const planGoal =")).includes("cache: evaluatorChildBySession")).toBe(true)
@@ -2138,11 +2137,11 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
       const loop = calls.commands.find((command: any) => command.name === "goal-loop")
       await loop.execute({ sessionID: "ses_1", prompt: { text: "the parser is correct" }, delivery: "steer" })
       await waitFor(() => judgePrompts >= 3, 3_000)
-      // One evaluator child of the worker serves the verdict and summary; on `met` its auto-hook spawns a
-      // nested planner child with its own session, parented to the evaluator child.
+      // One parentless evaluator session serves the verdict and summary; on `met` its auto-hook spawns a
+      // nested planner child with its own session, parented to the evaluator session.
       expect(created).toHaveLength(2)
       expect(created[0]).toMatchObject({ agent: EVALUATOR_AGENT_ID })
-      expect(created[0].parentID).toBe("ses_1")
+      expect(created[0].parentID).toBeUndefined()
       expect(created[1]).toMatchObject({ agent: PLANNER_AGENT_ID })
       expect(created[1].parentID).toBe("ses_judge")
       // The event router drops the completion wake; loop advances carry the next iteration's steer.
@@ -2482,13 +2481,13 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
         // Same P0 pin as the judge: no resume opt-out may suppress the planner child's execution.
         expect("resume" in plannerCall).toBe(false)
         expect(plannerCall.resume).toBeUndefined()
-        // The planner is a harness child nested under its worker: the event router drops its completion wake,
-        // and the harness consumes the plan from this child's own event stream to arm the goal.
+        // The planner shares the parentless evaluator child: the harness consumes the plan from this child's own
+        // event stream to arm the goal, and neither the plan nor a later verdict is folded into the worker.
         await waitFor(() => childCalls.length >= 2)
         // One child session for the whole goal: the arm plan and the verdict share it, no planner-only session.
         expect(created).toHaveLength(1)
         expect(created[0].agent).toBe(EVALUATOR_AGENT_ID)
-        expect(created[0].parentID).toBe("ses_1")
+        expect(created[0].parentID).toBeUndefined()
         // No queued synthetic is admitted to the working session (a synthetic is durable parent-inbox input).
         expect(calls.prompts.some((p: any) => p.metadata?.agent === PLANNER_AGENT_ID)).toBe(false)
         expect(calls.prompts.some((p: any) => p.type === "synthetic" || p.metadata?.source === "subagent")).toBe(false)

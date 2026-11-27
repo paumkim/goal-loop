@@ -54,9 +54,11 @@ export async function spawnHostChild({
   agentID,
   title,
   model,
-  /** Parent for the created session. Harness children pass their worker session so they live in that session's
-   * tree; the event router drops the resulting completion wake. The caller still reads text from the child's own
-   * event stream rather than from a queued report. */
+  /** Parent for the created session, when the child must live inside another session's window. The shared
+   * evaluator child is deliberately created WITHOUT this: OpenCode folds a parented child's answer into its
+   * parent's transcript, and a verdict must stay in the evaluator session. The nested loop planner does pass its
+   * evaluator session here so its report lands there, not in the working session. The caller always reads text
+   * from the child's own event stream rather than from a queued report. */
   parentID,
   text: promptText,
   signal,
