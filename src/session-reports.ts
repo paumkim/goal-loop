@@ -61,19 +61,35 @@ const byNewest = (a: SessionReport, b: SessionReport) => b.at - a.at || a.sessio
 /** Write one session's report and prune the oldest entries past `maxReports`. */
 export async function saveSessionReport(storage: StoragePort, report: SessionReport, maxReports = 60): Promise<void> {
   await storage.set(`${SESSION_REPORT_PREFIX}${report.sessionID}`, report)
-  const { entries } = await storage.scan({ prefix: SESSION_REPORT_PREFIX })
-  const stored = entries.filter((entry) => entry.key.startsWith(SESSION_REPORT_PREFIX) && isSessionReport(entry.value))
-  stored.sort((a, b) => byNewest(a.value as SessionReport, b.value as SessionReport))
+  // The host paginates `scan`. Reading only the first page made the cap look satisfied while reports on
+  // later pages survived forever — a long-running parent accumulating parallel workers kept every report
+  // past page one. Follow the cursor so the cap applies to the whole family.
+  const stored: Array<{ readonly key: string; readonly value: SessionReport }> = []
+  let after: string | undefined
+  do {
+    const page = await storage.scan({ prefix: SESSION_REPORT_PREFIX, limit: 200, ...(after ? { after } : {}) })
+    for (const entry of page.entries)
+      if (entry.key.startsWith(SESSION_REPORT_PREFIX) && isSessionReport(entry.value))
+        stored.push({ key: entry.key, value: entry.value })
+    after = page.next
+  } while (after)
+  stored.sort((a, b) => byNewest(a.value, b.value))
   for (const entry of stored.slice(Math.max(0, Math.floor(maxReports)))) await storage.remove(entry.key)
 }
 
 /** All valid stored reports, newest first. */
 export async function loadSessionReports(storage: StoragePort): Promise<readonly SessionReport[]> {
-  const { entries } = await storage.scan({ prefix: SESSION_REPORT_PREFIX })
-  return entries
-    .filter((entry) => entry.key.startsWith(SESSION_REPORT_PREFIX) && isSessionReport(entry.value))
-    .map((entry) => entry.value as SessionReport)
-    .sort(byNewest)
+  // Same pagination as the writer: a single page would hide reports from a parent orchestrating many
+  // parallel workers, so the reader must follow the host cursor to the end before sorting.
+  const found: SessionReport[] = []
+  let after: string | undefined
+  do {
+    const page = await storage.scan({ prefix: SESSION_REPORT_PREFIX, limit: 200, ...(after ? { after } : {}) })
+    for (const entry of page.entries)
+      if (entry.key.startsWith(SESSION_REPORT_PREFIX) && isSessionReport(entry.value)) found.push(entry.value)
+    after = page.next
+  } while (after)
+  return found.sort(byNewest)
 }
 
 /** One bounded line per report, for injection into a parent's tool result. */

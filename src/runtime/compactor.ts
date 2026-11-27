@@ -94,8 +94,12 @@ export class AutoCompactor {
     // Another compaction path/event can mark the session in-flight during the awaits above.
     if (this.inFlight.has(sessionID)) return
 
-    this.requestedAt.set(sessionID, now)
-    this.inFlight.set(sessionID, now)
+    // Stamp the cooldown and in-flight window at the moment the request is actually made. The `now` sampled
+    // before the context read only gates whether to attempt; a slow read (or a slow busy re-check) must not
+    // backdate the cooldown, or the next event would fire a second compaction immediately after this one.
+    const stampedAt = clock.now()
+    this.requestedAt.set(sessionID, stampedAt)
+    this.inFlight.set(sessionID, stampedAt)
     try {
       await compact(sessionID)
     } catch (error) {
@@ -158,8 +162,11 @@ export class AutoCompactor {
     }
     // Another compaction path/event can mark the session in-flight during the awaits above.
     if (this.inFlight.has(sessionID)) return { requested: false, reason: "in-flight" }
-    this.requestedAt.set(sessionID, now)
-    this.inFlight.set(sessionID, now)
+    // Same post-read stamp as maybeCompact: the cooldown starts when the request lands, not when the gate
+    // was evaluated (which can be seconds before the context read returns).
+    const stampedAt = clock.now()
+    this.requestedAt.set(sessionID, stampedAt)
+    this.inFlight.set(sessionID, stampedAt)
     try {
       // `cold` is forwarded only when the caller is a goal-loop version boundary. The mark is set inside this call,
       // after every busy/in-flight/cooldown guard has passed, so a deferred or skipped request never leaves the

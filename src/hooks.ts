@@ -89,13 +89,14 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         }
         // The raw-prompt path bypasses parseGoalCommand, so enforce the configured condition limit here too.
         // Count code points, not UTF-16 units, matching parseGoalCommand: astral characters must not count double.
-        if (
-          objective !== "" &&
-          Number.isFinite(config.maxConditionChars) &&
-          config.maxConditionChars < Number.MAX_SAFE_INTEGER &&
-          [...objective].length > config.maxConditionChars
-        ) {
-          controller.noteConditionTooLong(event.sessionID, [...objective].length, config.maxConditionChars)
+        const finiteLimit =
+          Number.isFinite(config.maxConditionChars) && config.maxConditionChars < Number.MAX_SAFE_INTEGER
+        // Count once, and only when a finite limit exists: the unlimited default must not allocate a
+        // code-point array for a large pasted objective. Count code points so astral characters match
+        // parseGoalCommand's rule.
+        const objectiveChars = objective !== "" && finiteLimit ? [...objective].length : 0
+        if (objectiveChars > config.maxConditionChars) {
+          controller.noteConditionTooLong(event.sessionID, objectiveChars, config.maxConditionChars)
           controller.onUserPrompt(event.sessionID)
           return
         }

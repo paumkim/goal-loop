@@ -177,6 +177,32 @@ describe("AutoCompactor.maybeCompact", () => {
     expect(h.compactCalls).toEqual([SID, SID])
   })
 
+  test("cooldown is stamped after a slow context read, not before it", async () => {
+    const clock = new FakeClock()
+    let compacts = 0
+    const notices: Notice[] = []
+    const messages = [assistant({ input: 10_000, cache: { read: 255_000, write: 0 } })]
+    const compactor = new AutoCompactor({
+      config: resolveConfig({ compactAtTokens: 260_000 }),
+      compact: async () => { compacts++ },
+      // Simulate a 130s context read (longer than the 120s request cooldown).
+      context: async () => { clock.t += 130_000; return messages },
+      emitter: { changed: () => {}, notice: (n) => void notices.push(n) },
+      clock,
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+    })
+    await compactor.maybeCompact(SID)
+    expect(compacts).toBe(1)
+    compactor.noteCompactionEnded(SID, true)
+    // With the old pre-read stamp the cooldown had already expired here and a second compaction fired.
+    await compactor.maybeCompact(SID)
+    expect(compacts).toBe(1)
+    // Advancing a full cooldown from the *completion* of the first read still allows the next request.
+    clock.t += 121_000
+    await compactor.maybeCompact(SID)
+    expect(compacts).toBe(2)
+  })
+
   test("noteCompactionStarted blocks maybeCompact until noteCompactionEnded", async () => {
     const h = harness()
     h.compactor.noteCompactionStarted(SID)
