@@ -8680,8 +8680,11 @@
       "paths": "src/harness.ts,src/host-child.ts,src/index.ts,src/runtime/events.ts,test/plugin.test.ts,test/evaluator-session-plan.test.ts,test/internal-wake.test.ts,SPEC.md,docs/judge-flow.md,docs/changelog.html,docs/runtime.html",
       "branch": "wt/evaluator-report-only-in-evaluator-session",
       "worktree": "worktree/wt-evaluator-report-only-in-evaluator-session",
-      "status": "claimed",
-      "createdAt": "2026-11-27T19:27:19Z"
+      "status": "done",
+      "createdAt": "2026-11-27T19:27:19Z",
+      "submittedAt": "2026-11-27T19:45:31Z",
+      "mergedAt": "2026-11-27T19:48:54Z",
+      "mergedInto": "dev"
     },
     "recover-stale-loop-verdict": {
       "agent": "orchestrator",
@@ -8693,6 +8696,16 @@
       "submittedAt": "2026-11-27T19:36:54Z",
       "mergedAt": "2026-11-27T19:39:59Z",
       "mergedInto": "dev"
+    },
+    "room-presence-protocol": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/README.md,docs/parallel-work.md,test/coordinator-peers.test.ts",
+      "branch": "wt/room-presence-protocol",
+      "worktree": "worktree/wt-room-presence-protocol",
+      "status": "claimed",
+      "createdAt": "2026-11-27T19:40:21Z",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-27T19:44:08Z"
     }
   },
   "mergeLock": null,
