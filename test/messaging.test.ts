@@ -119,7 +119,7 @@ describe("agent-to-agent messaging", () => {
     expect(await m.drain("ses_B")).toEqual([])
   })
 
-  test("a storage read failure degrades to an empty inbox instead of throwing", async () => {
+  test("a storage read failure is surfaced, never reported as an empty inbox", async () => {
     const throwing: StoragePort = {
       get: async () => { throw new Error("storage down") },
       set: async () => {},
@@ -127,7 +127,22 @@ describe("agent-to-agent messaging", () => {
       scan: async () => ({ entries: [] }),
     }
     const m = new AgentMessaging(throwing, clock)
-    expect(await m.drain("ses_target")).toEqual([])
-    expect(await m.send("ses_A", "ses_B", "still works")).toMatchObject({ to: "ses_B" })
+    await expect(m.count("ses_B")).rejects.toThrow("storage down")
+    await expect(m.drain("ses_B")).rejects.toThrow("storage down")
+    await expect(m.send("ses_A", "ses_B", "still works")).rejects.toThrow("storage down")
+  })
+
+  test("a failed inbox read never overwrites the inbox with a single message", async () => {
+    let writes = 0
+    const failingRead: StoragePort = {
+      get: async () => { throw new Error("transient read failure") },
+      set: async () => { writes++ },
+      remove: async () => {},
+      scan: async () => ({ entries: [] }),
+    }
+    const m = new AgentMessaging(failingRead, clock)
+    await expect(m.send("ses_A", "ses_B", "second")).rejects.toThrow("transient read failure")
+    // The old load() swallowed the read error and wrote [second], silently dropping every prior message.
+    expect(writes).toBe(0)
   })
 })
