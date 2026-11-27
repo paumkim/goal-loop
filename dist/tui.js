@@ -3089,6 +3089,11 @@ var StatusDialogBody = (props) => {
   const [findQuery, setFindQuery] = createSignal2("");
   const [findRef, setFindRef] = createSignal2(undefined);
   const findQueryNow = () => findOpen() ? findQuery() : "";
+  createEffect(() => props.onFindOpenChange?.(findOpen()));
+  onCleanup2(() => {
+    if (findOpen())
+      props.onFindOpenChange?.(false);
+  });
   const findLineMatch = createMemo2(() => findMatches(dossierRows().map((line) => line.text), findQueryNow()));
   const findCount = createMemo2(() => countMatches(dossierRows().map((line) => line.text), findQueryNow()));
   createEffect(() => {
@@ -6312,6 +6317,7 @@ function selectNewestSealedDossier(entries) {
 // src/tui-actions.ts
 function createDossierActions(deps) {
   const { safeToast, toastError } = deps;
+  const directoryFor = (goal) => goal?.directory || deps.directory || process.cwd();
   const copyReport = (report) => {
     try {
       return deps.copyToClipboard(report);
@@ -6323,7 +6329,7 @@ function createDossierActions(deps) {
     if (!goal || !sessionID)
       return;
     try {
-      const result = exportLoopDossier(goal, Date.now(), process.cwd());
+      const result = exportLoopDossier(goal, Date.now(), directoryFor(goal));
       safeToast({ title: "dossier exported", message: result.path, variant: "success", duration: 5000, sessionID });
     } catch (error) {
       toastError("export failed", error, sessionID);
@@ -6333,7 +6339,7 @@ function createDossierActions(deps) {
     if (!goal || !sessionID)
       return;
     try {
-      const directory = process.cwd();
+      const directory = directoryFor(goal);
       const verification = verifyRecord(goal, gitCatFileProbe(directory));
       const report = verifyReportMarkdown(goal, verification, Date.now(), directory);
       const copied = copyReport(report);
@@ -6351,7 +6357,7 @@ function createDossierActions(deps) {
     if (!goal || !sessionID)
       return;
     try {
-      const directory = process.cwd();
+      const directory = directoryFor(goal);
       const reach = reachRecord(goal, gitAncestorProbe(directory));
       const report = reachReportMarkdown(goal, reach, Date.now(), directory);
       const copied = copyReport(report);
@@ -6369,7 +6375,7 @@ function createDossierActions(deps) {
     if (!goal || !sessionID)
       return;
     try {
-      const directory = process.cwd();
+      const directory = directoryFor(goal);
       const sign = signRecord(goal, gitSignProbe(directory));
       const report = signReportMarkdown(goal, sign, Date.now(), directory);
       const copied = copyReport(report);
@@ -6383,9 +6389,9 @@ function createDossierActions(deps) {
       return;
     }
   };
-  const attestSealedDossierAction = (sessionID) => {
+  const attestSealedDossierAction = (sessionID, goal) => {
     try {
-      const directory = process.cwd();
+      const directory = directoryFor(goal);
       let candidates;
       try {
         candidates = sealedDossierCandidates(readdirSync2(directory), (name) => {
@@ -6434,7 +6440,7 @@ function createDossierActions(deps) {
     if (!goal || !sessionID)
       return;
     try {
-      const result = exportReview(goal, Date.now(), process.cwd());
+      const result = exportReview(goal, Date.now(), directoryFor(goal));
       const summary = reviewSummaryLine(result);
       const title = result.unique === 0 ? "nothing to review" : result.gaps > 0 ? "review written with gaps" : result.unknown > 0 ? "review unverifiable" : "review written";
       const variant = result.gaps > 0 || result.unknown > 0 ? "warning" : "success";
@@ -6447,7 +6453,7 @@ function createDossierActions(deps) {
     if (!goal || !sessionID)
       return;
     try {
-      const result = exportSpendLedger(goal, Date.now(), process.cwd());
+      const result = exportSpendLedger(goal, Date.now(), directoryFor(goal));
       const summary = spendSummaryLine(result);
       const title = result.iterations === 0 ? "nothing to report" : result.measured < result.iterations ? "spend ledger written (partial)" : "spend ledger written";
       const variant = result.iterations === 0 || result.measured < result.iterations ? "warning" : "success";
@@ -6460,7 +6466,7 @@ function createDossierActions(deps) {
     if (!goal || !sessionID)
       return;
     try {
-      const result = exportSealedDossier(goal, Date.now(), process.cwd());
+      const result = exportSealedDossier(goal, Date.now(), directoryFor(goal));
       const summary = sealSummaryLine(result);
       const title = result.unique === 0 ? "nothing to seal" : result.clean === result.unique ? "record sealed" : "record sealed with gaps";
       const variant = result.clean === result.unique ? "success" : "warning";
@@ -6473,7 +6479,8 @@ function createDossierActions(deps) {
   };
   const dossierIndexAction = (sessionID) => {
     try {
-      const result = exportDossierIndex(Date.now(), process.cwd());
+      const directory = directoryFor();
+      const result = exportDossierIndex(Date.now(), directory);
       const summary = dossierIndexSummaryLine(result);
       const title = result.artifacts === 0 ? "no artifacts found" : result.skipped > 0 ? "index written with gaps" : "dossier index written";
       const variant = result.artifacts === 0 || result.skipped > 0 ? "warning" : "success";
@@ -6755,14 +6762,18 @@ var DIALOG_PAGE_CELLS = 15;
 var SCROLL_END = Number.MAX_SAFE_INTEGER;
 var dialogStatusCommands = (deps) => {
   const enabled = () => deps.open();
+  const typing = () => deps.findOpen?.() === true;
+  const chordEnabled = () => deps.open() && !typing();
   return [
     {
       id: "goal.status.pin",
       title: "Goal status: toggle pinned condition",
       group: "Goal",
       bind: "p",
-      enabled,
+      enabled: chordEnabled,
       run: () => {
+        if (typing())
+          return false;
         try {
           deps.togglePin(deps.session());
         } catch {}
@@ -6773,8 +6784,10 @@ var dialogStatusCommands = (deps) => {
       title: "Goal status: show or fold older iterations",
       group: "Goal",
       bind: "x",
-      enabled,
+      enabled: chordEnabled,
       run: () => {
+        if (typing())
+          return false;
         try {
           deps.toggleExpanded();
         } catch {}
@@ -6785,8 +6798,10 @@ var dialogStatusCommands = (deps) => {
       title: "Goal status: copy condition",
       group: "Goal",
       bind: "c",
-      enabled,
+      enabled: chordEnabled,
       run: () => {
+        if (typing())
+          return false;
         try {
           const text = deps.condition();
           if (!text)
@@ -6801,8 +6816,10 @@ var dialogStatusCommands = (deps) => {
       title: "Goal status: copy evaluator reason",
       group: "Goal",
       bind: "r",
-      enabled,
+      enabled: chordEnabled,
       run: () => {
+        if (typing())
+          return false;
         try {
           const text = deps.reason();
           if (!text)
@@ -6817,8 +6834,10 @@ var dialogStatusCommands = (deps) => {
       title: `Goal status: open transcript of other session ${row}`,
       group: "Goal",
       bind: String(row),
-      enabled: () => deps.open() && Boolean(deps.transcriptFor?.(row)),
+      enabled: () => deps.open() && !typing() && Boolean(deps.transcriptFor?.(row)),
       run: () => {
+        if (typing())
+          return false;
         try {
           const id = deps.transcriptFor?.(row);
           if (id)
@@ -6832,8 +6851,10 @@ var dialogStatusCommands = (deps) => {
         title: "Goal status: show or fold the other sessions list",
         group: "Goal",
         bind: "m",
-        enabled: () => deps.open() && deps.foreignMoreVisible?.() === true,
+        enabled: () => deps.open() && !typing() && deps.foreignMoreVisible?.() === true,
         run: () => {
+          if (typing())
+            return false;
           try {
             deps.toggleForeignMore?.();
           } catch {}
@@ -6846,8 +6867,10 @@ var dialogStatusCommands = (deps) => {
         title: "Goal status: cycle the views (overview, iteration ledger, dossier)",
         group: "Goal",
         bind: "t",
-        enabled,
+        enabled: chordEnabled,
         run: () => {
+          if (typing())
+            return false;
           try {
             deps.toggleView?.();
           } catch {}
@@ -6936,6 +6959,17 @@ var logUiError = (where, error) => {
   try {
     console.error(`goal-loop: ${where}`, error);
   } catch {}
+};
+var refreshThenStorage = async (refresh, refreshFromStorage) => {
+  try {
+    if (await refresh())
+      return true;
+  } catch {}
+  try {
+    return await refreshFromStorage();
+  } catch {
+    return false;
+  }
 };
 var elapsedOf = (g, receivedAt, nowMs) => g.status === "active" ? g.elapsedMs + Math.max(0, nowMs - (receivedAt ?? nowMs)) : g.elapsedMs;
 var ClampedColumn = (props) => {
@@ -7248,6 +7282,7 @@ var tui_default = Plugin.define({
     const [iterationsExpanded, setIterationsExpanded] = createSignal4(false);
     const [dialogView, setDialogView] = createSignal4("overview");
     const [dialogNoticeStale, setDialogNoticeStale] = createSignal4(false);
+    const [statusFindOpen, setStatusFindOpen] = createSignal4(false);
     const [scrollRef, setScrollRef] = createSignal4(undefined);
     const requested = new Set;
     const REQUESTED_CAP = 256;
@@ -7316,6 +7351,7 @@ var tui_default = Plugin.define({
         expandedOthers: () => foreignMoreExpanded(),
         onToggleExpandedOthers: () => setForeignMoreExpanded((v) => !v),
         noticeStale: () => dialogNoticeStale(),
+        onFindOpenChange: setStatusFindOpen,
         get others() {
           return others();
         },
@@ -7328,6 +7364,7 @@ var tui_default = Plugin.define({
       } catch {}
       setStatusDialogOpen(false);
       setStatusDialogSession(undefined);
+      setStatusFindOpen(false);
       setScrollRef(undefined);
     };
     const showStatusDialog = (sessionID, fallback) => {
@@ -7477,6 +7514,7 @@ var tui_default = Plugin.define({
       }), () => {
         setStatusDialogOpen(false);
         setStatusDialogSession(undefined);
+        setStatusFindOpen(false);
         setScrollRef(undefined);
       });
       context.ui.dialog.set({
@@ -7764,8 +7802,7 @@ var tui_default = Plugin.define({
     };
     const reconnectCatchUp = () => {
       for (const sessionID of staleUnprovenSessionIDs(entries(), Date.now(), 0)) {
-        refresh(sessionID).catch(() => {});
-        refreshFromStorage(sessionID).catch(() => {});
+        refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID));
       }
       if (statusDialogOpen())
         refreshOthers();
@@ -7809,12 +7846,10 @@ var tui_default = Plugin.define({
         setNow(Date.now());
       const staleNow = Date.now();
       for (const sessionID of staleUnprovenSessionIDs(entries(), staleNow)) {
-        refresh(sessionID).catch(() => {});
-        refreshFromStorage(sessionID).catch(() => {});
+        refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID));
       }
       for (const sessionID of staleRecentlyTerminalSessionIDs(entries(), staleNow)) {
-        refresh(sessionID).catch(() => {});
-        refreshFromStorage(sessionID).catch(() => {});
+        refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID));
       }
       setEntries((previous) => dropSessions(previous, expiredTerminalSessionIDs(previous, staleNow, statusDialogSession()), statusDialogSession()));
       if (statusDialogOpen())
@@ -7986,7 +8021,8 @@ var tui_default = Plugin.define({
         }
       },
       safeToast,
-      toastError
+      toastError,
+      directory: context.location?.directory
     });
     const requestClearGoal = (sessionID) => {
       if (!sessionID)
@@ -8418,6 +8454,7 @@ var tui_default = Plugin.define({
       enabled: () => statusDialogOpen(),
       commands: dialogStatusCommands({
         open: statusDialogOpen,
+        findOpen: statusFindOpen,
         session: statusDialogSession,
         togglePin,
         toggleExpanded: () => setIterationsExpanded((v) => !v),
@@ -8483,7 +8520,7 @@ var tui_default = Plugin.define({
       reachRecordAction,
       signRecordAction,
       sealRecordAction,
-      attestSealedDossierAction,
+      attestSealedDossierAction: (sessionID) => attestSealedDossierAction(sessionID, sessionID ? entries()[sessionID]?.goal : undefined),
       reviewRecordAction,
       spendLedgerAction,
       dossierIndexAction
@@ -8506,6 +8543,7 @@ var tui_default = Plugin.define({
       setLanding(new Set);
       setStatusDialogOpen(false);
       setStatusDialogSession(undefined);
+      setStatusFindOpen(false);
       setScrollRef(undefined);
     };
   }
@@ -8524,6 +8562,7 @@ export {
   intentForActivity,
   intentGlyph,
   pillActivityIntent,
+  refreshThenStorage,
   resolveToolIntent,
   withIntentGlyph
 };

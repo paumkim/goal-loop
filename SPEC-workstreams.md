@@ -198,6 +198,7 @@ there.
 | XIX | `the-live-layer-end-to-end-arm-work-evaluate` | the live layer, end to end: arm → work → evaluate → achieve, on the real binary |
 | XX | `live-crash-restore-sigkill-mid-turn-fresh-host` | live crash-restore: SIGKILL mid-turn, fresh host adopts the durable active record |
 | XXI | `the-accordion-pill-the-pill-and-the-card-are-one` | the accordion pill: the pill and the card are one surface |
+| CCIX | `parent-guidance-subagents` | no-judge delegation guidance no longer claims the verdict runs after the turn |
 | XXII | `the-live-layer-second-half-independent-and` | the live layer, second half: independent and consensus evaluator modes against a real gateway |
 | XXIII | `the-context-figure-updates-on-turn-boundaries` | the context figure updates on turn boundaries, not on a 30 s backstop |
 | XXIV | `the-evaluator-becomes-a-defensive-proactive` | the evaluator becomes a defensive, proactive auditor; the fuzzy objective is reworded into a concrete... |
@@ -10718,3 +10719,17 @@ time; docs, invariant and wiring gates ok).
 
 ### Follow-up (dedupe-backlog-suggestion-type) — one `BacklogSuggestion` type (2026-11-26). Repo tidy-up, no behavior change: the byte-identical declarations in `src/runtime/ports.ts` and `src/core/prompts.ts` are replaced by `src/core/types.ts:BacklogSuggestion` (with a type-only `TodoCandidate` import, so no runtime cycle); both former owners import and re-export it, so `Prompt.BacklogSuggestion` and the ports export resolve unchanged.
 <!-- workstream:dedupe-backlog-suggestion-type:end -->
+
+## Workstream CCIX — end the turn safely while background subagents run (parent-guidance-subagents) (2026-11-23)
+
+A parent under a goal-loop, told to "briefly tell the user what you launched and end your response", spent several turns second-guessing itself: the shared worker handoff said a separate evaluator judges the condition "after your turn", which read as "ending the turn now triggers a verdict while my subagents are still running". The runtime already handles this — `resolveBackgroundAndEvaluate` defers the verdict while `background.busy()` reports active sessions or shells, and `onBackgroundDrained` re-runs it once they finish — but the guidance contradicted the harness contract that injects subagent reports back to wake the parent.
+
+`DELEGATE_VERDICT` in `src/core/prompts.ts` now keeps the no-judge rule, drops the "after your turn" timing claim, and adds one sentence: background subagents are safe to leave running because goal-loop detects active sessions and defers its verdict (no "not met" nudge) and the harness injects their results back to wake the parent. As the single closing block of every worker-facing prompt, that reaches kickoffs, continuations, retries, check-ins, loop arms and the system reminder at once. No runtime, gate or generated file changed.
+
+Verification: `test/core.test.ts` replaces the old wording pin with a negative one and adds a regression asserting the subagent guidance and its presence across four worker-facing prompts; `test/opencode-cli.test.ts` pins the new closing block. Focused `core`/`opencode-cli` suite green. Full `bun run check` green including dist freshness, TUI load, docs freshness, invariant-sweep and spec-check (marker re-counted). Workstream CXCIV rotated into the archive to keep the live recent window at 15.
+
+### Follow-up (delegate-verdict-reword) — scope the no-delegation rule to the verdict (2026-11-23)
+
+The `DELEGATE_VERDICT` closing block in `src/core/prompts.ts` said "do not delegate, judge, or narrate the verdict"; read on its own, "do not delegate" looked like a blanket ban on subagents even though the verdict was the object. Reworded to "don't judge the verdict, delegate that judgment, or narrate it" so delegation is explicitly the verdict judgment, and workers stay free to delegate ordinary work to subagents. The doc comment and the pinning assertion in `test/core.test.ts` were updated to match. No runtime, gate or generated file changed.
+
+Verification: focused `core`/`opencode-cli`/`commit-rule` suites green; full suite 2,325 pass / 0 fail with dist, TUI, docs-freshness and spec-check green.

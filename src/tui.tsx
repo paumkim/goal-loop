@@ -50,6 +50,26 @@ const logUiError = (where: string, error: unknown): void => {
   }
 }
 
+/**
+ * One ordered re-pull: the RPC answer first, the mirror only when that answer failed. The mirror is a
+ * best-effort copy of an earlier emission; reading it alongside (or after) a slow RPC let a stale
+ * snapshot win the last-write race and roll the chrome back on reconnect and every stale tick. This is
+ * the same posture `ensure` already takes, lifted to the two fire-and-forget paths. Both steps are
+ * guarded, so the helper never rejects: callers can fire it without a `.catch`.
+ */
+export const refreshThenStorage = async (refresh: () => Promise<boolean>, refreshFromStorage: () => Promise<boolean>): Promise<boolean> => {
+  try {
+    if (await refresh()) return true
+  } catch {
+    // A failed pull is exactly the case the mirror backstops.
+  }
+  try {
+    return await refreshFromStorage()
+  } catch {
+    return false
+  }
+}
+
 /** Elapsed wall time for display: the record's elapsed plus the idle time since the snapshot arrived (live goals only). */
 const elapsedOf = (g: GoalSnapshot, receivedAt: number | undefined, nowMs: number) =>
   g.status === "active" ? g.elapsedMs + Math.max(0, nowMs - (receivedAt ?? nowMs)) : g.elapsedMs
@@ -372,6 +392,9 @@ export default Plugin.define({
     const [dialogView, setDialogView] = createSignal<"overview" | "ledger" | "dossier">("overview")
     /** Set when the dialog's live get-RPC rejects; the body renders a faint "snapshot unavailable" line so stale chrome can never pass as fresh. */
     const [dialogNoticeStale, setDialogNoticeStale] = createSignal(false)
+    // The dossier's find bar owns single-key chords while open. The dialog reports its local state here;
+    // the keymap factory reads this signal, and closing the dialog resets it so chords re-arm at once.
+    const [statusFindOpen, setStatusFindOpen] = createSignal(false)
     const [scrollRef, setScrollRef] = createSignal<ScrollBoxRenderable | undefined>(undefined)
     const requested = new Set<string>()
     // Bound the one-shot marker set: unlike the entries cache it has no cap, so a long-lived TUI over
@@ -386,7 +409,7 @@ export default Plugin.define({
         const g = goal()
         return g ? elapsedOf(g, entry()?.receivedAt, now()) : 0
       }
-      return <StatusDialogBody goal={goal()} fallback={fallback} theme={context.theme} elapsedMs={elapsed} nowMs={() => now()} onCopyCondition={(condition) => copyToClipboard(condition, sessionID)} onCopyReason={(reason) => copyToClipboard(reason, sessionID, "reason")} onCopySummary={(summary) => copyToClipboard(summary, sessionID, "summary")} onCopyAttestation={(line) => copyToClipboard(line, sessionID, "attestation")} onCopyTally={(line) => copyToClipboard(line, sessionID, "tally")} onCopyVerify={(tail) => copyToClipboard(tail, sessionID, "verify")} onCopyDossier={() => { const g = entries()[sessionID]?.goal; if (g) copyToClipboard(buildLoopDossier(g, Date.now()), sessionID, "dossier") }} onSaveDossier={() => { const g = entries()[sessionID]?.goal; exportDossier(sessionID, g) }} onVerifyDossier={() => { const g = entries()[sessionID]?.goal; return verifyRecordAction(sessionID, g) }} onReachDossier={() => { const g = entries()[sessionID]?.goal; return reachRecordAction(sessionID, g) }} onSignDossier={() => { const g = entries()[sessionID]?.goal; return signRecordAction(sessionID, g) }} onSealDossier={() => { const g = entries()[sessionID]?.goal; return sealRecordAction(sessionID, g) }} onCopyDossierSection={(_label, raw) => copyToClipboard(raw, sessionID, "section")} onViewTranscript={(target) => { try { context.ui.router.navigate({ type: "session", sessionID: target }) } catch { /* the host detached — the click is chrome, not a command */ } }} mono={reducedColor} expanded={() => iterationsExpanded()} onToggleExpanded={() => setIterationsExpanded((v) => !v)} view={() => dialogView()} onViewChange={(v) => setDialogView(v)} expandedOthers={() => foreignMoreExpanded()} onToggleExpandedOthers={() => setForeignMoreExpanded((v) => !v)} noticeStale={() => dialogNoticeStale()} others={others()} sessionLabel={sessionLabel} />
+      return <StatusDialogBody goal={goal()} fallback={fallback} theme={context.theme} elapsedMs={elapsed} nowMs={() => now()} onCopyCondition={(condition) => copyToClipboard(condition, sessionID)} onCopyReason={(reason) => copyToClipboard(reason, sessionID, "reason")} onCopySummary={(summary) => copyToClipboard(summary, sessionID, "summary")} onCopyAttestation={(line) => copyToClipboard(line, sessionID, "attestation")} onCopyTally={(line) => copyToClipboard(line, sessionID, "tally")} onCopyVerify={(tail) => copyToClipboard(tail, sessionID, "verify")} onCopyDossier={() => { const g = entries()[sessionID]?.goal; if (g) copyToClipboard(buildLoopDossier(g, Date.now()), sessionID, "dossier") }} onSaveDossier={() => { const g = entries()[sessionID]?.goal; exportDossier(sessionID, g) }} onVerifyDossier={() => { const g = entries()[sessionID]?.goal; return verifyRecordAction(sessionID, g) }} onReachDossier={() => { const g = entries()[sessionID]?.goal; return reachRecordAction(sessionID, g) }} onSignDossier={() => { const g = entries()[sessionID]?.goal; return signRecordAction(sessionID, g) }} onSealDossier={() => { const g = entries()[sessionID]?.goal; return sealRecordAction(sessionID, g) }} onCopyDossierSection={(_label, raw) => copyToClipboard(raw, sessionID, "section")} onViewTranscript={(target) => { try { context.ui.router.navigate({ type: "session", sessionID: target }) } catch { /* the host detached — the click is chrome, not a command */ } }} mono={reducedColor} expanded={() => iterationsExpanded()} onToggleExpanded={() => setIterationsExpanded((v) => !v)} view={() => dialogView()} onViewChange={(v) => setDialogView(v)} expandedOthers={() => foreignMoreExpanded()} onToggleExpandedOthers={() => setForeignMoreExpanded((v) => !v)} noticeStale={() => dialogNoticeStale()} onFindOpenChange={setStatusFindOpen} others={others()} sessionLabel={sessionLabel} />
     }
     /**
      * Closes the detail dialog the same way the Esc key does: `ui.dialog.clear()` tears down the
@@ -403,6 +426,7 @@ export default Plugin.define({
       }
       setStatusDialogOpen(false)
       setStatusDialogSession(undefined)
+      setStatusFindOpen(false)
       setScrollRef(undefined)
     }
     const showStatusDialog = (sessionID: string, fallback: string) => {
@@ -507,6 +531,7 @@ export default Plugin.define({
         () => {
           setStatusDialogOpen(false)
           setStatusDialogSession(undefined)
+          setStatusFindOpen(false)
           setScrollRef(undefined)
         },
       )
@@ -863,8 +888,7 @@ export default Plugin.define({
       // A reconnect may have swallowed events; re-read the server's truth for every cached live/null entry.
       // Bounded by the entries cache (ENTRY_CAP) and runs at most once per reconnect.
       for (const sessionID of staleUnprovenSessionIDs(entries(), Date.now(), 0)) {
-        void refresh(sessionID).catch(() => {})
-        void refreshFromStorage(sessionID).catch(() => {})
+        void refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID))
       }
       if (statusDialogOpen()) void refreshOthers()
     }
@@ -909,12 +933,10 @@ export default Plugin.define({
       // right after the goal went terminal re-arms the intake instead of painting phantom chrome forever.
       const staleNow = Date.now()
       for (const sessionID of staleUnprovenSessionIDs(entries(), staleNow)) {
-        void refresh(sessionID).catch(() => {})
-        void refreshFromStorage(sessionID).catch(() => {})
+        void refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID))
       }
       for (const sessionID of staleRecentlyTerminalSessionIDs(entries(), staleNow)) {
-        void refresh(sessionID).catch(() => {})
-        void refreshFromStorage(sessionID).catch(() => {})
+        void refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID))
       }
       // Expiry: a terminal record whose re-pull window has lapsed leaves the cache outright — palette
       // predicates, pill memos and every `entries()[sid]?.goal` consumer stop seeing the finished record
@@ -1077,6 +1099,7 @@ export default Plugin.define({
       },
       safeToast,
       toastError,
+      directory: context.location?.directory,
     })
     // The HUD's clear affordances are one stray hover-click away from erasing an armed loop and its
     // history (the dialog's [clear goal], the card footer button, the danger row in the context menu,
@@ -1503,6 +1526,7 @@ export default Plugin.define({
       enabled: () => statusDialogOpen(),
       commands: dialogStatusCommands({
         open: statusDialogOpen,
+        findOpen: statusFindOpen,
         session: statusDialogSession,
         togglePin,
         toggleExpanded: () => setIterationsExpanded((v) => !v),
@@ -1569,7 +1593,7 @@ export default Plugin.define({
       reachRecordAction,
       signRecordAction,
       sealRecordAction,
-      attestSealedDossierAction,
+      attestSealedDossierAction: (sessionID) => attestSealedDossierAction(sessionID, sessionID ? entries()[sessionID]?.goal : undefined),
       reviewRecordAction,
       spendLedgerAction,
       dossierIndexAction,
@@ -1589,6 +1613,7 @@ export default Plugin.define({
       setLanding(new Set<string>())
       setStatusDialogOpen(false)
       setStatusDialogSession(undefined)
+      setStatusFindOpen(false)
       setScrollRef(undefined)
     }
   },

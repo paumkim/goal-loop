@@ -15,6 +15,9 @@
  * ledger → dossier) joins after `m` when the host wires `toggleView` — the keyboard twin of the tab
  * strip. Absent wiring, no chord exists. None of the three is advertised in the footer (the three
  * plugin chords stay p/c/x); they ride the same grammar as `r`.
+ *
+ * When the host wires `findOpen`, the single-letter and digit chords disarm while the dossier's find
+ * input is open — those keystrokes belong to the query, never to a dialog command.
  */
 
 /** Cells one arrow key scrolls the dialog body. */
@@ -31,12 +34,15 @@ interface DialogStatusCommand {
   readonly group: string
   readonly bind: string
   readonly enabled: () => boolean
-  readonly run: (input?: string, event?: unknown) => void
+  /** Returning false tells the host's keymap to keep dispatching (an open find input still sees the key). */
+  readonly run: (input?: string, event?: unknown) => void | false
 }
 
 export interface DialogStatusDeps {
   /** True while the status dialog is open — the layer's own gate decides reachability; each command gates itself the same way. */
   readonly open: () => boolean
+  /** True while the dossier's find input is open. Single-letter and digit chords yield to typing then; absent, no find bar exists and the chords stay armed. */
+  readonly findOpen?: () => boolean
   /** The session the dialog is showing, if any. */
   readonly session: () => string | undefined
   /** Toggle the pinned condition for a session. */
@@ -74,14 +80,20 @@ export interface DialogStatusDeps {
  */
 export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogStatusCommand[] => {
   const enabled = () => deps.open()
+  // The find bar's inline input owns single-letter and digit keys while it is open. Those chords are
+  // unreachable then (so the host never consumes the keystroke), and a direct dispatch still yields
+  // to typing by returning false. Scroll keys keep the plain dialog-open gate.
+  const typing = () => deps.findOpen?.() === true
+  const chordEnabled = () => deps.open() && !typing()
   return [
     {
       id: "goal.status.pin",
       title: "Goal status: toggle pinned condition",
       group: "Goal",
       bind: "p",
-      enabled,
+      enabled: chordEnabled,
       run: () => {
+        if (typing()) return false
         try {
           deps.togglePin(deps.session())
         } catch {}
@@ -92,8 +104,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
       title: "Goal status: show or fold older iterations",
       group: "Goal",
       bind: "x",
-      enabled,
+      enabled: chordEnabled,
       run: () => {
+        if (typing()) return false
         try {
           deps.toggleExpanded()
         } catch {}
@@ -104,8 +117,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
       title: "Goal status: copy condition",
       group: "Goal",
       bind: "c",
-      enabled,
+      enabled: chordEnabled,
       run: () => {
+        if (typing()) return false
         try {
           const text = deps.condition()
           if (!text) return
@@ -120,8 +134,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
       title: "Goal status: copy evaluator reason",
       group: "Goal",
       bind: "r",
-      enabled,
+      enabled: chordEnabled,
       run: () => {
+        if (typing()) return false
         try {
           const text = deps.reason()
           if (!text) return
@@ -137,8 +152,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
             title: `Goal status: open transcript of other session ${row}`,
             group: "Goal",
             bind: String(row),
-            enabled: () => deps.open() && Boolean(deps.transcriptFor?.(row)),
+            enabled: () => deps.open() && !typing() && Boolean(deps.transcriptFor?.(row)),
             run: () => {
+              if (typing()) return false
               // Same swallow posture as every chord here — a detached host or a stale row must never throw out of a key event.
               try {
                 const id = deps.transcriptFor?.(row)
@@ -155,8 +171,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
             title: "Goal status: show or fold the other sessions list",
             group: "Goal",
             bind: "m",
-            enabled: () => deps.open() && deps.foreignMoreVisible?.() === true,
+            enabled: () => deps.open() && !typing() && deps.foreignMoreVisible?.() === true,
             run: () => {
+              if (typing()) return false
               // Same swallow posture as every chord here.
               try {
                 deps.toggleForeignMore?.()
@@ -172,8 +189,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
             title: "Goal status: cycle the views (overview, iteration ledger, dossier)",
             group: "Goal",
             bind: "t",
-            enabled,
+            enabled: chordEnabled,
             run: () => {
+              if (typing()) return false
               // Same swallow posture as every chord here.
               try {
                 deps.toggleView?.()

@@ -60,7 +60,9 @@ export const approve = (
   if (opts.runVerify && config.verifyCommand) {
     const check = spawnSync("bash", ["-c", config.verifyCommand], { cwd: repo, encoding: "utf8", maxBuffer: 8 * 1024 * 1024 })
     if (check.status !== 0) {
-      return { ok: false, message: `verification failed (${config.verifyCommand}):\n${(check.stderr || check.stdout).trim()}` }
+      // A failed spawn (or a signal-killed shell) can leave both streams empty or null.
+      const detail = String(check.stderr || check.stdout || check.error?.message || "unknown error").trim()
+      return { ok: false, message: `verification failed (${config.verifyCommand}):\n${detail}` }
     }
   }
 

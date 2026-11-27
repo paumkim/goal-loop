@@ -68,7 +68,7 @@ const readBacklogText = (repo: string, config: Config): string => {
 const recoverRunning = (states: Map<string, TaskState>, repo: string, stateFile: string, text: string): string => {
   let updated = text
   for (const state of byStatus(states, "running")) {
-    const line = parseBacklog(text).find((l) => l.id === state.id)
+    const line = parseBacklog(updated).find((l) => l.id === state.id)
     if (line) updated = writeMarker(updated, line, "interrupted", state.id)
     recordOutcome(stateFile, {
       id: state.id, objective: state.objective, status: "interrupted", repo,

@@ -474,24 +474,40 @@ export default Plugin.define({
      * child's text is classified by the single dispatch point and a `reply` is delivered back to the sender.
      * No tool-calling wake is injected and the judge never uses goal_msg_read/goal_msg_send.
      */
+    /**
+     * A failed judge reply belongs to the sender, not just the judge's owner: the caller that asked the question
+     * is the one that must stop waiting. Address the toast to the sender and queue the same words in its inbox,
+     * so the failure survives a turn boundary even if the toast is missed. No reply is claimed.
+     */
+    const notifyJudgeFailure = async (workerSessionID: string, sender: string, reason: string): Promise<void> => {
+      const message = `Judge could not produce a reply: ${reason}. No reply was delivered.`
+      emit.notice({ sessionID: sender, kind: "error", level: "warning", title: "Judge reply failed", message })
+      try {
+        await messaging.send(workerSessionID, sender, message)
+      } catch (error) {
+        log.warn("judge failure notice to sender failed", { sender, error: String(error) })
+      }
+    }
     const replyViaJudge = async (workerSessionID: string, sender: string, body: string): Promise<boolean> => {
       if (probe) return false
       const model = await sessionModel(workerSessionID, lifetime.signal)
       if (!model) {
         log.warn("judge message reply: no model", { workerSessionID })
+        await notifyJudgeFailure(workerSessionID, sender, "judge child model unavailable")
         return false
       }
       try {
         const { text } = await spawnEvaluator(workerSessionID, model, judgeMessageRequest(sender, body), lifetime.signal)
         const dispatched = classifyJudgeText({ kind: "message", to: sender }, text)
         if (dispatched.kind !== "reply") {
-          emit.notice({ sessionID: workerSessionID, kind: "error", level: "warning", title: "Judge reply failed", message: dispatched.reason })
+          await notifyJudgeFailure(workerSessionID, sender, dispatched.reason)
           return false
         }
         await messaging.send(workerSessionID, dispatched.to, dispatched.text)
         return true
       } catch (error) {
         log.warn("judge message reply failed", { workerSessionID, error: String(error) })
+        await notifyJudgeFailure(workerSessionID, sender, String(error))
         return false
       }
     }
@@ -547,7 +563,7 @@ export default Plugin.define({
             // inbox said nothing about delivery to the recipient and depended on unrelated mail.
             return { content: replied
               ? `Judge replied to ${from}.`
-              : "Judge could not produce a reply; the sender was notified." }
+              : `Judge could not produce a reply; no reply was delivered to ${from}.` }
           }
           // Wake on every real message. The old empty -> non-empty guard stranded a mailbox forever when one
           // wake was lost (host restart) or refused: later messages saw unread mail and skipped their wake.
@@ -859,13 +875,19 @@ export default Plugin.define({
     // Background tick only: an agent parked after `coordinator submit` never polls the queue inside its turn.
     // When its submitted lease reaches the FIFO head and no merge holds the lock, send one message through the
     // existing functional message/session path and steer the session back into its merge turn.
+    // One tick at a time. A slow storage or coordinator read must not let the next 2s tick scan the same
+    // entries and wake the same session twice. The flag is cleared in finally on every path, including returns.
+    let standbyTickRunning = false
     const standbyWatcher = setInterval(() => {
+      if (standbyTickRunning) return
+      standbyTickRunning = true
       void (async () => {
         if (probe || !coordinatorStatePath) return
         const { entries } = await ctx.storage.scan({ prefix: STANDBY_PREFIX })
         if (entries.length === 0) return
         const state = await readCoordinatorState(coordinatorStatePath)
         if (!state) return
+        const wakes: Array<{ key: string; record: StandbyRecord; address: string; sessionID: string; text: string }> = []
         for (const entry of entries) {
           if (!isStandbyRecord(entry.value)) continue
           const address = entry.value.address
@@ -886,24 +908,38 @@ export default Plugin.define({
           // interrupting work with a queue-plumbing message.
           if (controller.isExecuting(sessionID)) continue
           const text = mergeTurnWakeText(slug, coordinatorBin ?? "coordinator")
-          await messaging.send("goal-loop-coordinator", address, text)
+          // Clear every parked record before any awaited message or prompt: a slow delivery can then never
+          // leave an entry for a later tick to wake again.
           await ctx.storage.remove(entry.key)
           releaseStandby(sessionID)
+          wakes.push({ key: entry.key, record: entry.value, address, sessionID, text })
+        }
+        for (const wake of wakes) {
+          try {
+            await messaging.send("goal-loop-coordinator", wake.address, wake.text)
+          } catch (error) {
+            // Without the durable message the agent has no wake at all; restore the record so the next tick retries.
+            await ctx.storage.set(wake.key, wake.record as unknown as Parameters<typeof ctx.storage.set>[1])
+            standbySessions.set(wake.sessionID, (standbySessions.get(wake.sessionID) ?? 0) + 1)
+            log.warn("goal standby message failed", { sessionID: wake.sessionID, error: String(error) })
+            continue
+          }
           // A merge-turn wake must steer the parked turn immediately, even when another lease of the same
           // session is still parked (the generic wake helper would queue that as "active"). If the host
           // refuses to resume the parked session, fall back to its parent address — the owner of the inbox
           // this message was just written to — so the wake cannot be lost to a finished worker session.
           const steer = (id: string) => ctx.session
-            .prompt({ sessionID: id, text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
-          const delivered = await steer(sessionID)
+            .prompt({ sessionID: id, text: wake.text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
+          const delivered = await steer(wake.sessionID)
             .then(() => true)
-            .catch((error) => { log.warn("goal standby wake failed", { sessionID, error: String(error) }); return false })
-          if (!delivered && sessionID !== address) {
-            await steer(address).catch((error) =>
-              log.warn("goal standby owner wake failed", { sessionID: address, error: String(error) }))
+            .catch((error) => { log.warn("goal standby wake failed", { sessionID: wake.sessionID, error: String(error) }); return false })
+          if (!delivered && wake.sessionID !== wake.address) {
+            await steer(wake.address).catch((error) =>
+              log.warn("goal standby owner wake failed", { sessionID: wake.address, error: String(error) }))
           }
         }
       })().catch((error) => log.warn("goal standby watcher failed", { error: String(error) }))
+        .finally(() => { standbyTickRunning = false })
     }, 2_000)
     ;(standbyWatcher as { unref?: () => void }).unref?.()
 

@@ -11,10 +11,12 @@
  *
  * `--check` exists because `bun run check` used to rebuild the artifact without ever comparing it to the
  * committed copy: a stale dist/tui.js (committed TUI behind src/tui.tsx) passed every gate and shipped. The
- * check captures the artifact's bytes first, builds, compares, and puts the artifact back on a mismatch, so
- * a failed check leaves the tree exactly as it was and `bun run compile` stays the only repair.
+ * check builds into a temporary directory and compares that output to the committed artifact without ever
+ * writing to dist, so a failed check leaves the tree exactly as it was and `bun run compile` stays the only
+ * repair. This holds even when the artifact is missing.
  */
 import { createSolidTransformPlugin } from "@opentui/solid/bun-plugin"
+import { mkdtempSync, rmSync } from "node:fs"
 import path from "node:path"
 const root = path.resolve(import.meta.dir, "..")
 const args = process.argv.slice(2)
@@ -23,10 +25,17 @@ const targetArg = args.indexOf("--target")
 const artifact = path.join(root, "dist", "tui.js")
 // The comparison target: the artifact itself unless a test points somewhere else.
 const outFile = targetArg >= 0 ? path.resolve(args[targetArg + 1] ?? artifact) : artifact
-// Captured before the build: a comparison against what the build just wrote proves nothing, and the
-// artifact must be restorable so a failed check does not leave a half-updated tree behind.
-const before = check ? await Bun.file(artifact).text().catch(() => undefined) : undefined
-const compared = check ? (outFile === artifact ? before : await Bun.file(outFile).text().catch(() => undefined)) : undefined
+// Captured before the build: a comparison against what the build just wrote proves nothing.
+const compared = check ? await Bun.file(outFile).text().catch(() => undefined) : undefined
+// A check builds off to the side: dist is never a write target, so there is nothing to restore when the
+// artifact is absent or the comparison fails. The temp dir lives under dist so Bun's module-path comments
+// stay relative to the checkout and normalize identically to a normal compile.
+const checkDir = check ? mkdtempSync(path.join(root, "dist", ".check-")) : undefined
+const outdir = checkDir ?? path.join(root, "dist")
+const finish: (code: number) => never = (code) => {
+  if (checkDir) rmSync(checkDir, { recursive: true, force: true })
+  process.exit(code)
+}
 /** A path fit for a message: repo-relative inside the checkout, absolute outside it (tests point at temp files). */
 const label = (file: string): string => {
   const relative = path.relative(root, file)
@@ -34,7 +43,7 @@ const label = (file: string): string => {
 }
 const result = await Bun.build({
   entrypoints: [path.join(root, "src", "tui.tsx")],
-  outdir: path.join(root, "dist"),
+  outdir,
   target: "bun",
   format: "esm",
   external: ["@opencode/plugin", "@opencode/plugin/*", "@opentui/*", "solid-js", "solid-js/*"],
@@ -42,30 +51,27 @@ const result = await Bun.build({
 })
 if (!result.success) {
   for (const log of result.logs) console.error(log)
-  if (check && before !== undefined) await Bun.write(artifact, before)
-  process.exit(1)
+  finish(1)
 }
 // Bun writes module-path comments relative to the outdir, so a build from a worktree emits
 // `// ../../node_modules/...` while a build from the repo root emits `// node_modules/...`.
 // Normalize to outdir-independent paths so the artifact is byte-stable no matter where it is built.
-const built = await Bun.file(artifact).text()
+const built = await Bun.file(path.join(outdir, "tui.js")).text()
 const normalized = built.replace(/^\/\/ (?:[.\/]*\/)*node_modules\//gm, "// node_modules/")
 if (check) {
-  // Restore first: whether the bytes match or not, the check owns no writes to the artifact.
-  if (before !== undefined) await Bun.write(artifact, before)
   if (compared === undefined) {
     console.error(`FAIL: ${label(outFile)} is missing; run \`bun run compile\` and commit it`)
-    process.exit(1)
+    finish(1)
   }
   if (compared !== normalized) {
     console.error(
       `FAIL: ${label(outFile)} is stale — a fresh build of src/tui.tsx differs (on disk ${compared.length} bytes, fresh ${normalized.length} bytes)`,
     )
     console.error("fix: bun run compile, then commit dist/tui.js")
-    process.exit(1)
+    finish(1)
   }
   console.log(`ok: ${label(outFile)} matches a fresh build`)
-  process.exit(0)
+  finish(0)
 }
 await Bun.write(artifact, normalized)
 for (const output of result.outputs) console.log(`built ${path.relative(root, output.path)} (${output.size} bytes)`)

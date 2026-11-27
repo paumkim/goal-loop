@@ -62,6 +62,7 @@ export interface AddPluginResult {
 }
 
 export function addPluginText(text: string, spec?: string): AddPluginResult;
+export function listBackups(file: string): string[];
 export function resolveScope(args: string[], opts?: CliOptions): ScopeResolution;
 export function install(args: string[], opts?: CliOptions): CliResult;
 export function uninstall(args: string[], opts?: CliOptions): CliResult;

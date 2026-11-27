@@ -21,10 +21,16 @@ interface DossierActionDeps {
   readonly copyToClipboard: (report: string) => boolean
   readonly safeToast: (options: ToastOptions) => void
   readonly toastError: (title: string, error: unknown, sessionID?: string, detail?: string) => void
+  /** The host's goal session directory. Used only where no goal snapshot is in hand; the snapshot's own directory wins. */
+  readonly directory?: string | undefined
 }
 
 export function createDossierActions(deps: DossierActionDeps) {
   const { safeToast, toastError } = deps
+  // The TUI host may start in a directory other than the goal's. Every artifact and git probe uses
+  // the goal record's directory; the host's location backstops commands without a goal in hand, and
+  // process.cwd() is the last resort when neither is known.
+  const directoryFor = (goal?: GoalSnapshot | null): string => goal?.directory || deps.directory || process.cwd()
   const copyReport = (report: string): boolean => {
     try {
       return deps.copyToClipboard(report)
@@ -35,17 +41,17 @@ export function createDossierActions(deps: DossierActionDeps) {
     const exportDossier = (sessionID: string | undefined, goal: GoalSnapshot | null | undefined) => {
       if (!goal || !sessionID) return
       try {
-        const result = exportLoopDossier(goal, Date.now(), process.cwd())
+        const result = exportLoopDossier(goal, Date.now(), directoryFor(goal))
         safeToast({ title: "dossier exported", message: result.path, variant: "success", duration: 5_000, sessionID })
       } catch (error) {
         toastError("export failed", error, sessionID)
       }
     }
-    // The record, on trial: sweep every sha the ledger quotes against the repository at the host's cwd, copy the Markdown verification report, toast the outcome. The dialog row paints the same counts through its in-place ack. Unknown is never folded into missing; a sweep that cannot probe (no git, not a repository) comes back all-unknown and says so.
+    // The record, on trial: sweep every sha the ledger quotes against the repository in the goal's directory, copy the Markdown verification report, toast the outcome. The dialog row paints the same counts through its in-place ack. Unknown is never folded into missing; a sweep that cannot probe (no git, not a repository) comes back all-unknown and says so.
     const verifyRecordAction = (sessionID: string | undefined, goal: GoalSnapshot | null | undefined): VerifyOutcome | undefined => {
       if (!goal || !sessionID) return undefined
       try {
-        const directory = process.cwd()
+        const directory = directoryFor(goal)
         const verification = verifyRecord(goal, gitCatFileProbe(directory))
         const report = verifyReportMarkdown(goal, verification, Date.now(), directory)
         const copied = copyReport(report)
@@ -59,11 +65,11 @@ export function createDossierActions(deps: DossierActionDeps) {
         return undefined
       }
     }
-    // The record, in reach: ask whether every sha the ledger quotes is an ancestor of HEAD at the host's cwd, copy the Markdown ancestry report, toast the outcome. The dialog row paints the same counts through its in-place ack. Not on this line is not misconduct (another branch, a rewrite, a record that predates the merge); unknown is never folded into no; a sweep that cannot probe comes back all-unknown and says so.
+    // The record, in reach: ask whether every sha the ledger quotes is an ancestor of HEAD in the goal's directory, copy the Markdown ancestry report, toast the outcome. The dialog row paints the same counts through its in-place ack. Not on this line is not misconduct (another branch, a rewrite, a record that predates the merge); unknown is never folded into no; a sweep that cannot probe comes back all-unknown and says so.
     const reachRecordAction = (sessionID: string | undefined, goal: GoalSnapshot | null | undefined): ReachOutcome | undefined => {
       if (!goal || !sessionID) return undefined
       try {
-        const directory = process.cwd()
+        const directory = directoryFor(goal)
         const reach = reachRecord(goal, gitAncestorProbe(directory))
         const report = reachReportMarkdown(goal, reach, Date.now(), directory)
         const copied = copyReport(report)
@@ -77,11 +83,11 @@ export function createDossierActions(deps: DossierActionDeps) {
         return undefined
       }
     }
-    // The record, under seal: ask whether git verifies a signature on every sha the ledger quotes at the host's cwd, copy the Markdown signature report, toast the outcome. The dialog row paints the same counts through its in-place ack. Not signed is not misconduct (git decides by its own rules against the keys it trusts here; most commits are unsigned); unknown is never folded into not signed; a sweep that cannot probe comes back all-unknown and says so.
+    // The record, under seal: ask whether git verifies a signature on every sha the ledger quotes in the goal's directory, copy the Markdown signature report, toast the outcome. The dialog row paints the same counts through its in-place ack. Not signed is not misconduct (git decides by its own rules against the keys it trusts here; most commits are unsigned); unknown is never folded into not signed; a sweep that cannot probe comes back all-unknown and says so.
     const signRecordAction = (sessionID: string | undefined, goal: GoalSnapshot | null | undefined): SignOutcome | undefined => {
       if (!goal || !sessionID) return undefined
       try {
-        const directory = process.cwd()
+        const directory = directoryFor(goal)
         const sign = signRecord(goal, gitSignProbe(directory))
         const report = signReportMarkdown(goal, sign, Date.now(), directory)
         const copied = copyReport(report)
@@ -95,10 +101,10 @@ export function createDossierActions(deps: DossierActionDeps) {
         return undefined
       }
     }
-    // The sealed dossier, on trial again: re-probe every sha named in the newest `goal-dossier-sealed-*.md` in the host's cwd against the repository here, copy the Markdown drift report, toast the outcome. This answers what the counterparty holding the file asks later: is what the file attested still true. Drift means git flipped a yes to a no since sealing — an error is never the right variant for that (the repository moved, or the seal was made elsewhere; that is information, not misconduct). No file, an unsealed file, and an unparsable appendix are named as such; `unknown` is never folded into `regressed`.
-    const attestSealedDossierAction = (sessionID: string | undefined) => {
+    // The sealed dossier, on trial again: re-probe every sha named in the newest `goal-dossier-sealed-*.md` in the goal's directory against the repository here, copy the Markdown drift report, toast the outcome. This answers what the counterparty holding the file asks later: is what the file attested still true. Drift means git flipped a yes to a no since sealing — an error is never the right variant for that (the repository moved, or the seal was made elsewhere; that is information, not misconduct). No file, an unsealed file, and an unparsable appendix are named as such; `unknown` is never folded into `regressed`.
+    const attestSealedDossierAction = (sessionID: string | undefined, goal?: GoalSnapshot | null) => {
       try {
-        const directory = process.cwd()
+        const directory = directoryFor(goal)
         let candidates: { name: string; mtimeMs: number }[]
         try {
           candidates = sealedDossierCandidates(readdirSync(directory), (name) => {
@@ -143,11 +149,11 @@ export function createDossierActions(deps: DossierActionDeps) {
         toastError("attest failed", error, sessionID)
       }
     }
-    // The review, in one file: run all three sweeps (existence, ancestry, the seal) against the repository at the host's cwd and write one O_EXCL file — the record's own bytes, then a combined appendix whose rows carry every answer git gave, per sha, with one verdict column. This is the artifact a reviewer opens cold; the standalone verify/reach/sign reports remain available one question at a time. Gaps and unknowns toast a warning, never an error: the appendix says what git answered, and git's thresholds differ across machines and time — information is not accusation.
+    // The review, in one file: run all three sweeps (existence, ancestry, the seal) against the repository in the goal's directory and write one O_EXCL file — the record's own bytes, then a combined appendix whose rows carry every answer git gave, per sha, with one verdict column. This is the artifact a reviewer opens cold; the standalone verify/reach/sign reports remain available one question at a time. Gaps and unknowns toast a warning, never an error: the appendix says what git answered, and git's thresholds differ across machines and time — information is not accusation.
     const reviewRecordAction = (sessionID: string | undefined, goal: GoalSnapshot | null | undefined) => {
       if (!goal || !sessionID) return
       try {
-        const result = exportReview(goal, Date.now(), process.cwd())
+        const result = exportReview(goal, Date.now(), directoryFor(goal))
         const summary = reviewSummaryLine(result)
         const title = result.unique === 0 ? "nothing to review" : result.gaps > 0 ? "review written with gaps" : result.unknown > 0 ? "review unverifiable" : "review written"
         const variant = result.gaps > 0 || result.unknown > 0 ? "warning" : "success"
@@ -160,7 +166,7 @@ export function createDossierActions(deps: DossierActionDeps) {
     const spendLedgerAction = (sessionID: string | undefined, goal: GoalSnapshot | null | undefined) => {
       if (!goal || !sessionID) return
       try {
-        const result = exportSpendLedger(goal, Date.now(), process.cwd())
+        const result = exportSpendLedger(goal, Date.now(), directoryFor(goal))
         const summary = spendSummaryLine(result)
         const title = result.iterations === 0 ? "nothing to report" : result.measured < result.iterations ? "spend ledger written (partial)" : "spend ledger written"
         const variant = result.iterations === 0 || result.measured < result.iterations ? "warning" : "success"
@@ -169,11 +175,11 @@ export function createDossierActions(deps: DossierActionDeps) {
         toastError("spend report failed", error, sessionID)
       }
     }
-    // The record, sealed: run all three sweeps (existence, ancestry, the seal) against the repository at the host's cwd and write the sealed dossier — the record's own bytes plus a freshly probed attestation appendix — as one O_EXCL file. Never overwrites; a failed write says so instead of failing silently. Gaps and unknowns toast a warning, never an error: the appendix says what git answered, and git's thresholds differ across machines and time — information is not accusation.
+    // The record, sealed: run all three sweeps (existence, ancestry, the seal) against the repository in the goal's directory and write the sealed dossier — the record's own bytes plus a freshly probed attestation appendix — as one O_EXCL file. Never overwrites; a failed write says so instead of failing silently. Gaps and unknowns toast a warning, never an error: the appendix says what git answered, and git's thresholds differ across machines and time — information is not accusation.
     const sealRecordAction = (sessionID: string | undefined, goal: GoalSnapshot | null | undefined): SealOutcome | undefined => {
       if (!goal || !sessionID) return undefined
       try {
-        const result = exportSealedDossier(goal, Date.now(), process.cwd())
+        const result = exportSealedDossier(goal, Date.now(), directoryFor(goal))
         const summary = sealSummaryLine(result)
         const title = result.unique === 0 ? "nothing to seal" : result.clean === result.unique ? "record sealed" : "record sealed with gaps"
         const variant = result.clean === result.unique ? "success" : "warning"
@@ -184,10 +190,11 @@ export function createDossierActions(deps: DossierActionDeps) {
         return undefined
       }
     }
-    // The inventory, one file: scan the host's cwd for the dossier family's exported artifacts (goal-dossier-*.md, goal-dossier-review-*.md, goal-dossier-sealed-*.md, goal-spend-ledger-*.md, and previous goal-dossier-index-*.md files) and write ONE O_EXCL markdown index — file name, kind, bytes (UTF-8), sha256 — then totals, then an honesty footer. The index inventories; it does not verify. A previous index is listed as kind index; the index being written never lists itself. Enabled always: it reads files, not the record.
+    // The inventory, one file: scan the goal session directory for the dossier family's exported artifacts (goal-dossier-*.md, goal-dossier-review-*.md, goal-dossier-sealed-*.md, goal-spend-ledger-*.md, and previous goal-dossier-index-*.md files) and write ONE O_EXCL markdown index — file name, kind, bytes (UTF-8), sha256 — then totals, then an honesty footer. The index inventories; it does not verify. A previous index is listed as kind index; the index being written never lists itself. Enabled always: it reads files, not the record.
     const dossierIndexAction = (sessionID: string | undefined) => {
       try {
-        const result = exportDossierIndex(Date.now(), process.cwd())
+        const directory = directoryFor()
+        const result = exportDossierIndex(Date.now(), directory)
         const summary = dossierIndexSummaryLine(result)
         const title = result.artifacts === 0 ? "no artifacts found" : result.skipped > 0 ? "index written with gaps" : "dossier index written"
         const variant = result.artifacts === 0 || result.skipped > 0 ? "warning" : "success"

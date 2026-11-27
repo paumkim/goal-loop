@@ -11,7 +11,7 @@ b.addEventListener("click",()=>{const t=pre.querySelector("code");if(!t)return;c
  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).then(()=>{b.textContent="copied";setTimeout(()=>b.textContent="copy",1200)}).catch(()=>{fallback()})}else fallback();
  function fallback(){const r=document.createRange();r.selectNode(t);const w=window.getSelection();w.removeAllRanges();w.addRange(r);try{document.execCommand("copy");b.textContent="copied";setTimeout(()=>b.textContent="copy",1200)}catch(e){}w.removeAllRanges()}});
 pre.appendChild(b)});
-const inp=document.getElementById("search"),box=document.getElementById("results");
+const inp=document.getElementById("search-input"),box=document.getElementById("results");
 if(inp&&box&&typeof SEARCH_INDEX!=="undefined"){
 const render=q=>{const s=q.trim().toLowerCase();const hits=s?SEARCH_INDEX.filter(i=>(i.title+" "+i.keywords).toLowerCase().includes(s)):[];box.innerHTML="";
  if(!s)return; if(!hits.length){box.innerHTML="<p>No matches.</p>";return}

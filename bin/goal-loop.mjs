@@ -602,9 +602,9 @@ function compareBackupsChronologically(a, b) {
   return ta < tb ? -1 : ta > tb ? 1 : ia - ib;
 }
 
-function listBackups(file) {
-  const dir = resolve(file, "..");
-  const base = file.slice(dir.length + 1);
+export function listBackups(file) {
+  const dir = dirname(resolve(file));
+  const base = basename(file);
   if (!existsSync(dir)) return [];
   const re = new RegExp(`^${escapeRegExp(base)}\\.${BACKUP_NAME}`);
   return readdirSync(dir)
