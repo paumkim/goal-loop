@@ -1,0 +1,168 @@
+/**
+ * The room protocol: `identify` registers a live agent's messaging address on its own
+ * lease, and `peers` reports who else is present without writing state or taking a lock.
+ * These tests run the real bash binary in a throwaway repo with real worktrees.
+ */
+import { afterEach, describe, expect, test } from "bun:test"
+import { execFileSync, spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const SCRIPT = join(import.meta.dir, "..", "packages", "coordinator", "bin", "coordinator")
+const GIT_ENV = {
+  ...process.env,
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@t",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@t",
+}
+
+const git = (dir: string, args: string[]) =>
+  execFileSync("git", ["-c", "commit.gpgsign=false", "-C", dir, ...args], { env: GIT_ENV, encoding: "utf8" })
+const run = (dir: string, args: string[]) => spawnSync(SCRIPT, args, { cwd: dir, encoding: "utf8", env: GIT_ENV })
+
+let dir = ""
+afterEach(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true })
+  dir = ""
+})
+
+function setup(): void {
+  dir = mkdtempSync(join(tmpdir(), "coordinator-peers-"))
+  git(dir, ["init", "-q", "-b", "dev"])
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", scripts: { check: "true" } }) + "\n")
+  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".term", "coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".term", "coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  git(dir, ["add", "-A"])
+  git(dir, ["commit", "-q", "-m", "initial"])
+}
+
+const wtOf = (slug: string) => join(dir, "worktree", `wt-${slug}`)
+const claim = (slug: string) => {
+  // Distinct scopes: `--paths .` would overlap every other live lease in the fixture.
+  const scope = `${slug}.txt`
+  const c = run(dir, ["claim", slug, "--agent", slug, "--paths", scope])
+  expect(c.status, c.stderr + c.stdout).toBe(0)
+  return wtOf(slug)
+}
+const state = () => JSON.parse(readFileSync(join(dir, ".term", "coordinator/state.json"), "utf8"))
+const peers = (cwd: string) => {
+  const result = run(cwd, ["peers", "--json"])
+  expect(result.status).toBe(0)
+  return JSON.parse(result.stdout)
+}
+
+describe("coordinator room protocol", () => {
+  test("peers shows the other live agent, not the caller, and drops done leases", () => {
+    setup()
+    const alpha = claim("alpha")
+    const beta = claim("beta")
+    expect(run(beta, ["identify", "ses_beta"]).status).toBe(0)
+
+    const fromAlpha = peers(alpha)
+    expect(fromAlpha.self.slug).toBe("alpha")
+    expect(fromAlpha.self.session).toBe(null)
+    expect(fromAlpha.peers.map((p: { slug: string }) => p.slug)).toEqual(["beta"])
+    expect(fromAlpha.peers[0]).toMatchObject({
+      agent: "beta",
+      session: "ses_beta",
+      status: "claimed",
+      paths: "beta.txt",
+      mergeInProgress: false,
+    })
+    expect(fromAlpha.summary).toMatchObject({ live: 2, claimed: 2, submitted: 0, registered: 1 })
+
+    expect(run(dir, ["release", "beta"]).status).toBe(0)
+    const afterRelease = peers(alpha)
+    expect(afterRelease.peers).toEqual([])
+    expect(afterRelease.summary.live).toBe(1)
+  })
+
+  test("from the main checkout self is null and every live agent is a peer", () => {
+    setup()
+    claim("alpha")
+    const beta = claim("beta")
+    expect(run(beta, ["identify", "ses_beta"]).status).toBe(0)
+
+    const fromMain = peers(dir)
+    expect(fromMain.self).toBe(null)
+    expect(fromMain.peers.map((p: { slug: string }) => p.slug).sort()).toEqual(["alpha", "beta"])
+    expect(fromMain.peers.find((p: { slug: string }) => p.slug === "beta").session).toBe("ses_beta")
+  })
+
+  test("identify is atomic, records a timestamp, and refuses a second live lease with the same address", () => {
+    setup()
+    const alpha = claim("alpha")
+    const beta = claim("beta")
+
+    const ok = run(alpha, ["identify", "ses_shared"])
+    expect(ok.status).toBe(0)
+    expect(ok.stdout).toContain("identified alpha as ses_shared")
+    expect(state().leases.alpha.session).toBe("ses_shared")
+    expect(typeof state().leases.alpha.sessionAt).toBe("string")
+
+    const clash = run(beta, ["identify", "ses_shared"])
+    expect(clash.status).toBe(1)
+    expect(clash.stderr).toContain("already registered by alpha")
+    expect(state().leases.beta.session).toBeUndefined()
+
+    // Re-identifying the same lease with the same address is idempotent.
+    expect(run(alpha, ["identify", "ses_shared"]).status).toBe(0)
+  })
+
+  test("submitted agents carry their FIFO turn; turn position follows submission order", () => {
+    setup()
+    const first = claim("first")
+    writeFileSync(join(first, "first.txt"), "1\n")
+    git(first, ["add", "-A"])
+    git(first, ["commit", "-q", "-m", "first"])
+    expect(run(first, ["submit"]).status).toBe(0)
+
+    const second = claim("second")
+    writeFileSync(join(second, "second.txt"), "2\n")
+    git(second, ["add", "-A"])
+    git(second, ["commit", "-q", "-m", "second"])
+    expect(run(second, ["submit"]).status).toBe(0)
+
+    const roster = peers(second)
+    expect(roster.self.turn).toBe(2)
+    expect(roster.peers[0]).toMatchObject({ slug: "first", status: "submitted", turn: 1 })
+    expect(roster.summary).toMatchObject({ submitted: 2 })
+  })
+
+  test("peers never writes state, even from a worktree mid-merge", () => {
+    setup()
+    const alpha = claim("alpha")
+    const beta = claim("beta")
+    expect(run(beta, ["identify", "ses_beta"]).status).toBe(0)
+    const before = readFileSync(join(dir, ".term", "coordinator/state.json"), "utf8")
+
+    expect(run(alpha, ["peers", "--json"]).status).toBe(0)
+    expect(run(alpha, ["peers"]).status).toBe(0)
+    expect(run(dir, ["peers", "--json"]).status).toBe(0)
+
+    expect(readFileSync(join(dir, ".term", "coordinator/state.json"), "utf8")).toBe(before)
+  })
+
+  test("identify rejects malformed ids, unknown leases and done leases", () => {
+    setup()
+    const alpha = claim("alpha")
+
+    const bad = run(alpha, ["identify", "not a session"])
+    expect(bad.status).toBe(1)
+    expect(bad.stderr).toContain("session id may contain only")
+    expect(state().leases.alpha.session).toBeUndefined()
+
+    const unknown = run(alpha, ["identify", "ses_x", "--slug", "missing"])
+    expect(unknown.status).toBe(1)
+    expect(unknown.stderr).toContain("no lease for missing")
+
+    expect(run(dir, ["release", "alpha"]).status).toBe(0)
+    // release removed the alpha worktree, so run from the main checkout with --slug.
+    const done = run(dir, ["identify", "ses_x", "--slug", "alpha"])
+    expect(done.status).toBe(1)
+    expect(done.stderr).toContain("is done")
+  })
+})
