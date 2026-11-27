@@ -140,7 +140,7 @@ Low:
 - `src/runtime/controller.ts:2071,2215` - duplicated clamp. `verifyConcurrency` is clamped with the same `Math.max(1, Math.min(8, Math.floor(x || 2)))` expression in two places. Minimal fix: clamp once at config load. Status: fixed in iteration 5 (see disposition).
 - `src/prompter/config.ts:12,107` - dead config field. `configFile` is merged into `Config` but `loadConfig` builds the path from `DEFAULT_CONFIG.configFile`. Minimal fix: read the merged field at :107. Status: fixed in iteration 5 (see disposition).
 - `src/core/verify-matrix.ts:39-40,233` - unused exported fields. `broadGoal` and `requiredTypes` are returned in the policy object but no consumer outside the module reads them; the controller recomputes its own filter at :1824. Minimal fix: drop the two fields from the returned type. Status: fixed in iteration 5 (see disposition).
-- `src/runtime/store.ts:118` - tests-only method. `loadLive` has six test references and no production caller. Keep it and its tests intact; confirm it is not a planned API before deleting. Status: fixed in iteration 5 (see disposition).
+- `src/runtime/store.ts:118` - tests-only method. `loadLive` has six test references and no production caller. Keep it and its tests intact; confirm it is not a planned API before deleting. Status: intentionally retained by design (see iteration 5 disposition).
 - `src/tui.tsx:974-988` - over-defensive guard. `contextRowsFor` names its wiring terms through `wires(fn: unknown)`, and the comment says the mount wires every action unconditionally. Minimal fix: pass booleans from the mount and delete the guard. Status: fixed in iteration 5 (see disposition).
 - `src/prompter/driver.ts:93` - magic value. The test server port is `4700 + Math.floor(Math.random() * 200)` with no named constant. Minimal fix: name the base and range at the top of the file. Status: fixed in iteration 5 (see disposition).
 - `scripts/e2e.ts:165` - swallowed error. The event subscription ends in `(() => {}).catch(() => {})`. Minimal fix: log the rejection before continuing. Status: fixed in iteration 5 (see disposition).
@@ -617,7 +617,7 @@ Every `Status: open` line above is resolved by one of the commits below. Re-run 
 - Ten `catch {}` callbacks in the status dialog: **intentional last-resort guard.** Host toasts fire for copy/export (`src/tui.tsx:1160-1163`, `src/tui-actions.ts:46-48`) but do not render above the modal; no in-modal failure ack exists. Residual UX gap recorded, not silently "fixed".
 - Second `contextMenuRows(...)` derivation: **intentional embed fallback** for `scripts/render-card.tsx` and `scripts/render-slot.tsx`, which pass no `menuRows`; production passes the single keyboard-arm derivation at `src/tui.tsx:1516`.
 - Disposer serial awaits: **intentional.** `3fdf2ff` added them because a restore can commit through a controller that `dispose()` already invalidated; the replay also needs the restored state to choose queue vs steer.
-- `ancestorsOf` forwarding: **kept.** No production consumer in the coordinator binary, but `test/coordinator-wait.test.ts:131-137` pins the port contract; removing it would weaken a test, so it stays a documented test seam. Status: fixed in iteration 6 (see iteration 6 section).
+- `ancestorsOf` forwarding: **removed in iteration 6.** No production consumer in the coordinator binary; `test/coordinator-wait.test.ts` was rewritten to assert the `busy` contract the wrapper actually serves instead of pinning the dead port method. Status: fixed in iteration 6 (see iteration 6 section).
 - Test-only core helpers (`evaluateInSession`, `detectRepeatedFailureSignature`, `backgroundResultID`, `readRecentLearnings`): **intentional retired APIs** kept as test seams; production uses their replacements.
 - `store.loadLive`: **intentional** filter wrapper; production uses `loadLiveAll()` (`src/runtime/controller.ts:481`). Kept with its tests intact.
 - Driver/e2e flush race: **intentional independence** — separate processes and log streams, no shared dependency to extract.
@@ -676,3 +676,13 @@ Focused worker evidence: status-dialog batches 4/4 and 239/239 tests; background
 ### Handoff (iteration 6)
 
 Both residuals recorded in iteration 5 are closed with tests. The two large hot spots (`setup()`, `do_merge_next()`) remain factored but single-file; splitting them further would be a behavioural refactor beyond this checklist's evidence-led scope. No safety check or existing test coverage was removed.
+
+## Closure record
+
+Counts computed from finding lines (lines starting with `- ` that carry `Status:`), with prose mentions excluded:
+
+- findings_with_status: 96
+- unresolved: 0
+- allow-listed dispositions: 96 (78 fixed in iteration 5, 15 resolved in iteration 5, 2 fixed in iteration 6, 1 intentionally retained by design)
+
+Verifier: `test/over-engineering-checklist.test.ts` (`cd test && bun test over-engineering-checklist.test.ts`) prints the same counts and asserts the terminal-disposition allow-list, zero unresolved bullets, at least 90 findings, and the iteration 5 and 6 handoffs.
