@@ -143,7 +143,9 @@ function readWorktreeDir(mainRoot: string): string {
         if (typeof dir === "string" && dir.trim()) return dir.trim()
       }
     } catch {
-      // Fall through to the default; an unparseable config must not block a dry run.
+      // Fall through to the default; an unparseable config must not block a dry run,
+      // but --apply must not silently target a different worktree directory.
+      console.error(`warning: could not parse coordinator config ${configFile}; falling back to worktreeDir "worktree" — confirm before --apply`)
     }
   }
   return "worktree"

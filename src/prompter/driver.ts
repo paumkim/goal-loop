@@ -116,7 +116,6 @@ export const runTask = async (input: RunTaskInput): Promise<TaskResult> => {
     env,
   })
   let serverError: Error | undefined
-  const currentServerError = (): Error | undefined => serverError
   let serverExit: { readonly code: number | null; readonly signal: string | null } | undefined
   server.on("error", (error) => { serverError = error })
   server.on("exit", (code, signal) => { serverExit = { code, signal } })
@@ -187,7 +186,9 @@ export const runTask = async (input: RunTaskInput): Promise<TaskResult> => {
     const goal = client.rpc(GoalRpc)
     const started = Date.now()
     while (true) {
-      const serverFailure = currentServerError()
+      // The handler assignment is invisible to control-flow narrowing; cast so the read keeps
+      // the declared type (the wrapper function used to provide the same widening).
+      const serverFailure = serverError as Error | undefined
       if (serverFailure) { reason = `opencode server error: ${serverFailure.message}`; break }
       if (serverExit) {
         const how = serverExit.signal ? `signal ${serverExit.signal}` : `code ${serverExit.code ?? "unknown"}`
@@ -218,7 +219,7 @@ export const runTask = async (input: RunTaskInput): Promise<TaskResult> => {
     process.removeListener("SIGINT", stopSignal)
     killServer()
     if (fileLog.writable) fileLog.end()
-    await Promise.race([onceClose(fileLog), sleep(2_000)]).catch(() => {})
+    await Promise.race([new Promise<void>((resolve) => fileLog.once("finish", resolve)), sleep(2_000)]).catch(() => {})
   }
 
   const result = extractResult(last)
@@ -231,9 +232,6 @@ export const runTask = async (input: RunTaskInput): Promise<TaskResult> => {
   }
   return result
 }
-
-const onceClose = (stream: { once: (event: string, cb: () => void) => void }): Promise<void> =>
-  new Promise((resolve) => stream.once("finish", resolve))
 
 const readFileSafe = (file: string): string => {
   try { return readFileSync(file, "utf8") } catch { return "" }

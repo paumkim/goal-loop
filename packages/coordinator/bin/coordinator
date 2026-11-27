@@ -216,6 +216,7 @@ merge_holder_alive() {
 # One staleness predicate for every consumer: a holder is reclaimable when its pid is dead or its
 # recorded start is past the same STALE_SECONDS window merge-status and await-merge use.
 merge_holder_stale() {
+  local lock_dir="$1"
   local line pid started epoch age
   # Only the lock dir's holder is written by a merge under the flock. The lock-file record is a
   # legacy fallback for readers; treating it as proof of a crashed merge would reclaim a lock that
@@ -1053,13 +1054,12 @@ require_main_clean() {
   return 0
 }
 
-# Acquire the serial merge lock. Uses the caller's lock_dir/lock_file/epoch/started_iso
-# so the fd and holder stay owned by merge-next for the whole merge.
+# Acquire the serial merge lock. Every input is an explicit argument; the fd and holder stay
+# owned by merge-next for the whole merge. epoch/started_iso are recorded by the caller.
 acquire_merge_lock() {
+  local lock_dir="$1" lock_file="$2" slug="$3" branch="$4" epoch="$5" started_iso="$6"
   mkdir -p "$DATA_DIR"
   exec 9<>"$lock_file" || { printf 'error: cannot open merge lock file\n' >&2; exit 1; }
-  epoch=$(now_epoch)
-  started_iso=$(now_iso)
   # never overwrite the recorded holder before we own the lock; on contention we only read it
   if command -v flock >/dev/null 2>&1; then
     if ! flock -n 9; then
@@ -1074,7 +1074,7 @@ acquire_merge_lock() {
     # Stale lock handling: an old dir, a dead holder pid, or a holder past the shared reclaim window.
     # The last two match merge-status/await-merge, which otherwise advertise "safe to retry" while
     # merge-next refuses the lock for the remaining minutes.
-    if [ -d "$lock_dir" ] && { [ -n "$(find "$lock_dir" -maxdepth 0 -mmin +60 2>/dev/null)" ] || merge_holder_stale; }; then
+    if [ -d "$lock_dir" ] && { [ -n "$(find "$lock_dir" -maxdepth 0 -mmin +60 2>/dev/null)" ] || merge_holder_stale "$lock_dir"; }; then
       local holder reclaimed_age
       holder=$(cat "$lock_dir/holder" 2>/dev/null || cat "$lock_file" 2>/dev/null || printf 'slug=? (no holder was recorded)')
       reclaimed_age=$(( ( $(now_epoch) - $(stat -c %Y "$lock_dir" 2>/dev/null || printf '0') ) / 60 ))
@@ -1123,6 +1123,7 @@ acquire_merge_lock() {
 # Warn about lease path and module overlap before the gate runs. Read-only.
 preflight_merge_risks() {
   # Preflight: say, BEFORE the gate runs, what this merge touches and which in-flight leases it invalidates.
+  local scratch="$1" slug="$2"
   local touched others other ostatus overlap_found=0 semantic_found=0 touched_modules other_modules shared mod agency
   touched=$(git -C "$MAIN_ROOT" diff --name-only "$DEV_BRANCH"..."$scratch" 2>/dev/null || true)
   local touched_count
@@ -1167,6 +1168,26 @@ preflight_merge_risks() {
     fi
   done
   [ "$semantic_found" = "0" ] && printf 'preflight: no shared-module semantic risk with active leases\n'
+}
+
+# Phase 1 of a merge: scratch branch, dedicated worktree, then the trial merge of the submitted
+# branch into it. Explicit arguments only; the caller owns fail() and every recovery message.
+# Returns 1 = scratch branch failed, 2 = worktree add failed, 3 = merge conflict, 0 = success.
+trial_merge() {
+  local scratch="$1" merge_wt="$2" branch="$3" dev_branch="$4" main_root="$5" worktree_dir="$6"
+  if ! git -C "$main_root" branch "$scratch" "$dev_branch" >/dev/null 2>&1; then
+    return 1
+  fi
+  mkdir -p "$main_root/$worktree_dir"
+  if ! git -C "$main_root" worktree add "$merge_wt" "$scratch" >/dev/null 2>&1; then
+    return 2
+  fi
+  ensure_node_modules "$merge_wt"
+  if ! git -C "$merge_wt" merge --no-ff --no-edit -m "merge $branch into $dev_branch" "$branch" >/dev/null 2>&1; then
+    git -C "$merge_wt" merge --abort >/dev/null 2>&1 || true
+    return 3
+  fi
+  return 0
 }
 
 do_merge_next() {
@@ -1303,7 +1324,9 @@ do_merge_next() {
   local lock_dir="$DATA_DIR/.merge-lock"
   local lock_file="$DATA_DIR/.merge-lock-file"
   local epoch started_iso
-  acquire_merge_lock || exit 1
+  epoch=$(now_epoch)
+  started_iso=$(now_iso)
+  acquire_merge_lock "$lock_dir" "$lock_file" "$slug" "$branch" "$epoch" "$started_iso" || exit 1
 
   # A wt branch that records only .term/coordinator/state.json lease bookkeeping must merge cleanly
   # through the gate. The state file is exempt from the cleanliness check below (claim/submit leave it
@@ -1520,22 +1543,20 @@ do_merge_next() {
   # Two-phase merge. Phase 1 (here): merge onto a scratch branch inside a DEDICATED worktree
   # (never the main checkout), re-count the SPEC marker on the merged tree, run the gate on the
   # merged result, and only then phase 2: fast-forward dev. --review stops before phase 2.
-  if ! git -C "$MAIN_ROOT" branch "$scratch" "$DEV_BRANCH" >/dev/null 2>&1; then
-    fail "cannot create scratch branch $scratch"
-  fi
-  mkdir -p "$MAIN_ROOT/$WORKTREE_DIR"
-  if ! git -C "$MAIN_ROOT" worktree add "$merge_wt" "$scratch" >/dev/null 2>&1; then
-    fail "cannot create merge worktree $merge_wt" "git -C $MAIN_ROOT branch -D $scratch"
-  fi
-  ensure_node_modules "$merge_wt"
-
-  if ! git -C "$merge_wt" merge --no-ff --no-edit -m "merge $branch into $DEV_BRANCH" "$branch" >/dev/null 2>&1; then
-    git -C "$merge_wt" merge --abort >/dev/null 2>&1 || true
-    local wt_path wt_abs
-    wt_rel=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '%s' "$WORKTREE_DIR/wt-$slug")
-    wt_abs="$MAIN_ROOT/$wt_rel"
-    fail "merge conflict merging $branch into $DEV_BRANCH (dev untouched)" \
-      "resolve in the claimant's worktree: git -C $wt_abs rebase $DEV_BRANCH, git -C $wt_abs add <resolved>, git -C $wt_abs rebase --continue, re-run 'bun run check' there, then coordinator merge-next"
+  local trial_rc=0
+  trial_merge "$scratch" "$merge_wt" "$branch" "$DEV_BRANCH" "$MAIN_ROOT" "$WORKTREE_DIR" || trial_rc=$?
+  if [ "$trial_rc" -ne 0 ]; then
+    case "$trial_rc" in
+      1) fail "cannot create scratch branch $scratch" ;;
+      2) fail "cannot create merge worktree $merge_wt" "git -C $MAIN_ROOT branch -D $scratch" ;;
+      3)
+        local wt_path wt_abs
+        wt_rel=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '%s' "$WORKTREE_DIR/wt-$slug")
+        wt_abs="$MAIN_ROOT/$wt_rel"
+        fail "merge conflict merging $branch into $DEV_BRANCH (dev untouched)" \
+          "resolve in the claimant's worktree: git -C $wt_abs rebase $DEV_BRANCH, git -C $wt_abs add <resolved>, git -C $wt_abs rebase --continue, re-run 'bun run check' there, then coordinator merge-next"
+        ;;
+    esac
   fi
 
   # Counts are computed by scripts/spec-check.ts at gate time; nothing is stored in SPEC.md, so

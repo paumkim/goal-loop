@@ -101,19 +101,28 @@ export const normalize = (config: Config, repo: string): Config => {
 export const isRepoAllowed = (config: Config, repo: string): boolean =>
   config.allowedRepos.length === 0 || config.allowedRepos.includes(path.resolve(repo))
 
-/** Read <repo>/.prompter/config.json (if any), then apply env overrides. */
+/** Read one JSON config object; a missing file contributes no overrides. */
+const readConfigFile = (configPath: string): Raw => {
+  if (!existsSync(configPath)) return {}
+  const parsed: unknown = JSON.parse(readFileSync(configPath, "utf8"))
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`config: ${configPath} must contain a JSON object`)
+  }
+  return parsed as Raw
+}
+
+/** Read <repo>/<merged configFile> (if any), then apply env overrides. */
 export const loadConfig = (repo: string, env: NodeJS.ProcessEnv = process.env): Config => {
   const root = path.resolve(repo)
-  const configPath = path.join(root, DEFAULT_CONFIG.configFile)
-  let fromFile: Raw = {}
-  if (existsSync(configPath)) {
-    const text = readFileSync(configPath, "utf8")
-    const parsed: unknown = JSON.parse(text)
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error(`config: ${configPath} must contain a JSON object`)
-    }
-    fromFile = parsed as Raw
+  const overrides = envOverrides(env)
+  // Bootstrap at the default (or env-configured) path so a relocation set inside the config itself
+  // can be read back: the merged configFile, not the default, decides the real source.
+  const bootstrapPath = path.join(root, mergeConfig(DEFAULT_CONFIG, overrides).configFile)
+  let merged = mergeConfig(mergeConfig(DEFAULT_CONFIG, readConfigFile(bootstrapPath)), overrides)
+  const configuredFile = merged.configFile
+  const configPath = path.join(root, configuredFile)
+  if (configPath !== bootstrapPath) {
+    merged = { ...mergeConfig(mergeConfig(DEFAULT_CONFIG, readConfigFile(configPath)), overrides), configFile: configuredFile }
   }
-  const merged = mergeConfig(mergeConfig(DEFAULT_CONFIG, fromFile), envOverrides(env))
   return normalize(merged, root)
 }
