@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-27T14:06:39Z",
+  "updatedAt": "2026-11-27T14:45:55Z",
   "description": "Persistent prioritized improvement backlog for goal-loop autonomous improvement loops. Items are de-duplicated by id and dedupeKeys; planners should select the highest-priority unblocked open item not already satisfied by completed conditions/history. Optional `todoFeed.enabled` opts a read-only, de-duplicated TODO/FIXME/HACK/XXX candidate feed into the planner hint; it defaults to off.",
   "todoFeed": {
     "enabled": false
@@ -486,13 +486,12 @@
       "priority": 2,
       "impact": "medium",
       "risk": "medium",
-      "status": "open",
+      "status": "done",
       "finding": "The pre-verdict gate in src/core/evaluation-gate.ts abstains before the judge child is spawned, so a request assembled by this repo can never be judged empty. The host still owns the judge child session and can inject a bare <goal-evaluation> (empty <condition>, no evidence) as a direct prompt to that child; verdictFromNativeReport (src/core/evaluator-agent.ts) tolerates a missing condition echo, so such a reply can be accepted as this turn's verdict. Unverified: whether the harness can do this without any event reaching events.ts — no live injection run was performed.",
-      "improvement": "Decide with the harness owner whether an injected bare request is a supported path. If so, require a non-empty echoed condition that matches the expected condition in verdictFromNativeReport (only when expectedCondition is non-empty) and fail closed otherwise; measure how many genuine small-model verdicts omit the echo first, since rejecting all echo-less verdicts previously stalled the loop. Add a regression in test/evaluator-agent-foreign.test.ts.",
+      "improvement": "Implemented in 67cf014 (fix(evaluator): fail closed on an explicit empty condition echo). verdictFromNativeReport now compares a present echo with expectedCondition and rejects an explicitly empty echoed condition, so a harness-injected bare <goal-evaluation> cannot be accepted as this turn's verdict; verdicts that omit the echo remain accepted so genuine small-model replies do not stall the loop. A regression in test/core.test.ts pins the empty-echo rejection.",
       "evidence": [
-        "Session-history audit 2026-11-24 (lease evaluator-empty-request-abstain): empty-request trigger classified as harness-owned; repo cannot arm an empty condition (core/parse.ts, GoalController.command).",
-        "src/core/evaluator-agent.ts:103-105,121-127 — missing condition echo is tolerated by design.",
-        "src/index.ts nativeVerdict + src/runtime/controller.ts evaluate — in-repo gate lands before spawnEvaluator; no downstream echo guard was added to keep genuine met/not_met paths byte-for-byte unchanged."
+        "67cf014 (2026-11-24): src/core/evaluator-agent.ts verdictFromNativeReport rejects a present-but-empty echo and checks a non-empty echo against expectedCondition; test/core.test.ts regression.",
+        "Current HEAD src/core/evaluator-agent.ts:109-129 still enforces the empty-echo failure and the echo-equality guard."
       ],
       "dedupeKeys": [
         "injected-bare-judge-request",
@@ -501,7 +500,8 @@
       ],
       "related": [
         "evaluator-empty-request-abstain"
-      ]
+      ],
+      "updatedAt": "2026-11-27T14:45:55Z"
     },
     {
       "id": "todo-feeding-into-backlog",
@@ -1222,7 +1222,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "dossier-fence-run-duplicate",
       "title": "fenceRun is defined twice with the same body",
       "category": "refactor",
@@ -1230,20 +1230,21 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/core/dossier-outline.ts and src/core/dossier-view.ts each define their own fenceRun helper with the same body, so fence handling can drift between the outline and the view of the same markdown.",
-      "improvement": "Export fenceRun once from a shared core module and import it in both. No output change; the existing outline and view tests pin the result.",
+      "improvement": "Implemented in e5d0bd3 (refactor(dossier): share one fenceRun helper between outline and view). fenceRun is exported once from src/core/dossier.ts and imported by both dossier-outline.ts and dossier-view.ts; output is unchanged and test/dossier-view.test.ts pins the result.",
       "evidence": [
-        "src/core/dossier-outline.ts defines fenceRun.",
-        "src/core/dossier-view.ts defines an identical fenceRun."
+        "e5d0bd3 (2026-11-26): src/core/dossier.ts exports fenceRun; dossier-outline.ts and dossier-view.ts import it; test/dossier-view.test.ts updated.",
+        "Current HEAD: src/core/dossier.ts:111 exports fenceRun; both consumers import it at their :14."
       ],
       "dedupeKeys": [
         "fence-run-duplicate"
       ],
       "related": [
         "dossier-export-duplicated-retry-loop"
-      ]
+      ],
+      "updatedAt": "2026-11-27T14:45:55Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "backlog-suggestion-type-duplicated",
       "title": "BacklogSuggestion is declared twice",
       "category": "refactor",
@@ -1251,15 +1252,16 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/runtime/ports.ts and src/core/prompts.ts each declare a BacklogSuggestion interface with the same fields, including a duplicated comment about the summary token budget. A field added to one can be silently missing from the other, and the planner prompt path already passes values across both declarations.",
-      "improvement": "Declare the interface once in src/core/types.ts and import it at both sites, deleting the duplicate comments. Typecheck pins the rest.",
+      "improvement": "Implemented in 9186504 (chore: dedupe BacklogSuggestion into one core type). The interface now lives once in src/core/types.ts; src/runtime/ports.ts and src/core/prompts.ts import and re-export it, so both former export paths resolve unchanged. Typecheck and test/spec-role-split.test.ts pin the single declaration.",
       "evidence": [
-        "src/runtime/ports.ts declares BacklogSuggestion.",
-        "src/core/prompts.ts declares BacklogSuggestion again."
+        "9186504 (2026-11-26): src/core/types.ts declares BacklogSuggestion once; ports.ts and prompts.ts import and re-export it; test/spec-role-split.test.ts updated.",
+        "Current HEAD: src/core/types.ts:4 has the sole interface; src/runtime/ports.ts:5-6 and src/core/prompts.ts:4-5 re-export it."
       ],
       "dedupeKeys": [
         "backlog-suggestion-one-type"
       ],
-      "related": []
+      "related": [],
+      "updatedAt": "2026-11-27T14:45:55Z"
     },
     {
       "status": "open",
@@ -1546,7 +1548,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "dispose-guard-triplicated",
       "title": "The dispose guard is spelled out three times",
       "category": "refactor",
@@ -1554,9 +1556,10 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/runtime/controller.ts repeats the disposed-and-not-draining condition in commit, emit and notify. A change to the drain rule must be applied three times, and one missed copy would let a draining controller drop or duplicate an update.",
-      "improvement": "Add one canPublish() predicate on the controller and use it in all three methods. Behavior-preserving; the disposal tests already pin the three paths.",
+      "improvement": "Implemented in 6faed5b (refactor(controller): share one disposal predicate across publish paths). GoalController.canPublish() now owns the disposed-and-not-draining condition used by commit, emit and notify; test/controller.test.ts pins the shared predicate so a drain-rule change has one owner.",
       "evidence": [
-        "src/runtime/controller.ts: the same disposed and not-draining condition appears in commit, emit and notify."
+        "6faed5b (2026-11-26): src/runtime/controller.ts adds canPublish() and uses it in commit/emit/notify; test/controller.test.ts regression.",
+        "Current HEAD: src/runtime/controller.ts:3354 canPublish() with callers at :3365, :3409 and :3420."
       ],
       "dedupeKeys": [
         "dispose-guard-single-predicate"
@@ -1564,7 +1567,8 @@
       "related": [
         "verify-met-complexity",
         "merge-next-complexity"
-      ]
+      ],
+      "updatedAt": "2026-11-27T14:45:55Z"
     },
     {
       "status": "open",
