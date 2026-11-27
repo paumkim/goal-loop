@@ -39,7 +39,7 @@ import { renderTranscript } from "./core/transcript.ts"
 import type { UsageSnapshot } from "./core/types.ts"
 import { createRpcHandlers } from "./rpc-handlers.ts"
 import { GoalRpc } from "./rpc.ts"
-import { BackgroundTracker } from "./runtime/background.ts"
+import { BackgroundTracker, headlessToolSignal, type HeadlessToolEvent } from "./runtime/background.ts"
 import { AutoCompactor } from "./runtime/compactor.ts"
 import { GoalController } from "./runtime/controller.ts"
 import { Evaluator } from "./runtime/evaluator.ts"
@@ -658,6 +658,17 @@ export default Plugin.define({
     // lands it in the current turn. The submit output is the same durable signal the CLI prints on success;
     // a failed call or a mere transcript mention cannot park a session.
     await ctx.tool.hook("execute.after", (event) => {
+      // A headless child runs in another OpenCode process, so its sessions and shells never reach this host's
+      // event stream. The tool hook is the only in-process signal that the owner delegated work: a background
+      // dispatch returns `{ status: "running" }` immediately, and its name stays pending until the headless
+      // plugin injects the settled report. Counting it as a worker keeps the verdict gate from judging a turn
+      // whose agents are still running — the failure in screenshot 123706, where the evaluator nudged a parent
+      // that was still waiting on five dispatched agents.
+      const signal = headlessToolSignal(event as unknown as HeadlessToolEvent)
+      if (signal !== undefined) {
+        if (signal.started) background.noteHeadless(signal.sessionID, signal.name)
+        else background.settleHeadless(signal.sessionID, signal.name)
+      }
       if (event.status !== "completed" || !/\b(shell|bash)\b/.test(event.tool)) return
       const slug = standbySlugFromSubmitOutput(event.result)
       if (!slug) return

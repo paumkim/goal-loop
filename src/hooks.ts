@@ -8,6 +8,7 @@ import type { GoalController } from "./runtime/controller.ts"
 import type { Evaluator } from "./runtime/evaluator.ts"
 import type { PlannedGoal } from "./core/planner.ts"
 import type { AgentMessaging } from "./runtime/messaging.ts"
+import { headlessReportName, headlessReportNameFromText } from "./runtime/background.ts"
 import { CLEAR_ALIASES, parseGoalLoopDirective } from "./core/parse.ts"
 import { EVALUATOR_AGENT_ID } from "./core/evaluator-agent.ts"
 import { PLANNER_AGENT_ID } from "./core/planner.ts"
@@ -22,8 +23,12 @@ interface HookDeps {
   /** Nested headless children are workers: a `/goal-loop` directive becomes plain work text, never a new goal. */
   readonly nestedHeadless: boolean
   readonly messaging: AgentMessaging
-  /** Read-only view of the other parent agents known to be alive (no storage reads, no message bodies). */
-  readonly background: { readonly otherParentAddresses: (exclude: string) => readonly string[] }
+  /** Read-only view of the other parent agents known to be alive, plus headless children started in the background. */
+  readonly background: {
+    readonly otherParentAddresses: (exclude: string) => readonly string[]
+    readonly noteHeadless: (sessionID: string, name: string) => void
+    readonly settleHeadless: (sessionID: string, name: string) => void
+  }
   readonly agentIdFor: (sessionID: string) => Promise<string>
   readonly handleBareLoop: (sessionID: string) => Promise<"update" | "status">
   readonly planGoal: (sessionID: string, raw: string) => Promise<PlannedGoal | undefined>
@@ -58,6 +63,16 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
     // stripped, count applied to this run only) is what the model sees. Unknown-count tokens (not 1..1000) are not
     // guessed: a warning is shown and the default is used.
     await ctx.session.hook("prompt", async (event) => {
+      // The headless plugin stamps settled background reports with `metadata.headless`. Settle the matching
+      // dispatch before any other prompt handling, then re-run a deferred verdict now that the last child is
+      // done instead of leaving the goal waiting for an idle check-in. Both host shapes carry the metadata;
+      // the report's fixed opening line is the fallback when a host does not surface it on the prompt hook.
+      const promptFields = event.prompt && typeof event.prompt === "object" ? event.prompt as { metadata?: unknown; text?: unknown } : undefined
+      const settledName = headlessReportName(event.metadata) ?? headlessReportName(promptFields?.metadata) ?? headlessReportNameFromText(promptFields?.text)
+      if (settledName !== undefined) {
+        background.settleHeadless(event.sessionID, settledName)
+        void controller.onBackgroundDrained()
+      }
       // Harness-owned children are prompted by the plugin itself (judge/planner generations), not by the user.
       // Their prompts must never re-arm a goal or resume a paused one in that session.
       if (plannerChildren.has(event.sessionID) || evaluatorChildren.has(event.sessionID)) return
