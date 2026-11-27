@@ -58,21 +58,35 @@ function isSessionReport(value: unknown): value is SessionReport {
 
 const byNewest = (a: SessionReport, b: SessionReport) => b.at - a.at || a.sessionID.localeCompare(b.sessionID)
 
-/** Write one session's report and prune the oldest entries past `maxReports`. */
-export async function saveSessionReport(storage: StoragePort, report: SessionReport, maxReports = 60): Promise<void> {
-  await storage.set(`${SESSION_REPORT_PREFIX}${report.sessionID}`, report)
-  // The host paginates `scan`. Reading only the first page made the cap look satisfied while reports on
-  // later pages survived forever — a long-running parent accumulating parallel workers kept every report
-  // past page one. Follow the cursor so the cap applies to the whole family.
-  const stored: Array<{ readonly key: string; readonly value: SessionReport }> = []
+interface StoredReport {
+  readonly key: string
+  readonly value: SessionReport
+}
+
+/**
+ * The one paginated scan of the report family: the host paginates `scan`, so both the cap and the
+ * reader must follow the cursor to the end. Keeping the prefix, page size and order here means the
+ * two consumers can never disagree about which reports exist.
+ */
+async function* scanSessionReports(storage: StoragePort): AsyncGenerator<StoredReport> {
   let after: string | undefined
   do {
     const page = await storage.scan({ prefix: SESSION_REPORT_PREFIX, limit: 200, ...(after ? { after } : {}) })
     for (const entry of page.entries)
       if (entry.key.startsWith(SESSION_REPORT_PREFIX) && isSessionReport(entry.value))
-        stored.push({ key: entry.key, value: entry.value })
+        yield { key: entry.key, value: entry.value }
     after = page.next
   } while (after)
+}
+
+/** Write one session's report and prune the oldest entries past `maxReports`. */
+export async function saveSessionReport(storage: StoragePort, report: SessionReport, maxReports = 60): Promise<void> {
+  await storage.set(`${SESSION_REPORT_PREFIX}${report.sessionID}`, report)
+  // Reading only the first page made the cap look satisfied while reports on later pages survived
+  // forever — a long-running parent accumulating parallel workers kept every report past page one.
+  // The shared scan follows the cursor so the cap applies to the whole family.
+  const stored: StoredReport[] = []
+  for await (const entry of scanSessionReports(storage)) stored.push(entry)
   stored.sort((a, b) => byNewest(a.value, b.value))
   for (const entry of stored.slice(Math.max(0, Math.floor(maxReports)))) await storage.remove(entry.key)
 }
@@ -80,15 +94,9 @@ export async function saveSessionReport(storage: StoragePort, report: SessionRep
 /** All valid stored reports, newest first. */
 export async function loadSessionReports(storage: StoragePort): Promise<readonly SessionReport[]> {
   // Same pagination as the writer: a single page would hide reports from a parent orchestrating many
-  // parallel workers, so the reader must follow the host cursor to the end before sorting.
+  // parallel workers, so the reader follows the same shared scan to the end before sorting.
   const found: SessionReport[] = []
-  let after: string | undefined
-  do {
-    const page = await storage.scan({ prefix: SESSION_REPORT_PREFIX, limit: 200, ...(after ? { after } : {}) })
-    for (const entry of page.entries)
-      if (entry.key.startsWith(SESSION_REPORT_PREFIX) && isSessionReport(entry.value)) found.push(entry.value)
-    after = page.next
-  } while (after)
+  for await (const entry of scanSessionReports(storage)) found.push(entry.value)
   return found.sort(byNewest)
 }
 

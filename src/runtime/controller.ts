@@ -56,6 +56,10 @@ import { dedupeCandidates, triageTrackedFiles } from "../core/todo-candidates.ts
  */
 // Re-anchor coalescing shares the compaction cooldown window (same "don't hammer the host" budget).
 const REANCHOR_MIN_INTERVAL_MS = COMPACT_COOLDOWN_MS
+// Token→character budget factor for the loop-summary cap: one prompt token is ~4 characters of text.
+const SUMMARY_CHARS_PER_TOKEN = 4
+// Idle check-in backoff tops out at 4× the base interval so a stalled goal still gets periodic reminders.
+const MAX_CHECKIN_BACKOFF_FACTOR = 4
 // Conditions that name production of a thing: tests/files/merges/commits/artifacts. Used by the zero-tool
 // met-rejection in evaluate(); "all tests pass" included — met with zero tool use is never accepted for these.
 const PRODUCING_CONDITION = /\b(tests?|files?|merge|merged|commit|create|created|implement|write|fix|build|refactor)\b/i
@@ -66,7 +70,13 @@ const PRODUCING_CONDITION = /\b(tests?|files?|merge|merged|commit|create|created
  * trickle contract in plain words: the loop keeps running, and re-requests slow down after the forced retry.
  */
 export const COMPACT_MISS_NOTICE =
-  "The boundary compaction has not landed after 2 armed iterations; re-requests drop to a trickle every 3rd arm. The loop keeps running. Run /compact manually if you want it now."
+  `The boundary compaction has not landed after ${COMPACT_MISS_RETRY} armed iterations; re-requests drop to a trickle every 3rd arm. The loop keeps running. Run /compact manually if you want it now.`
+
+/**
+ * One clamp for verify concurrency, shared by the executor and every reported matrix so the reported
+ * value can never bypass the 1–8 bound the runner actually enforces.
+ */
+const clampedVerifyConcurrency = (value: number): number => Math.max(1, Math.min(8, Math.floor(value || 2)))
 
 type ResolvedVerifyCheckDef = ReturnType<typeof resolveVerifyChecks>["checks"][number]
 /** One resolved check plus its applicability decisions, shared by verifyMet and its helpers. */
@@ -187,6 +197,9 @@ const PAUSE_RETRY_MS = 15 * 60_000
 const CONTINUE_RETRY_MS = 60_000
 /** Token sets of a normalized string, deduplicated; input must already be normalized (lowercase, one space per separator run). */
 const tokensOf = (normalized: string): Set<string> => new Set(normalized.split(" ").filter(Boolean))
+/** Near-duplicate gates; named once so the code and the comments describing it cannot drift. */
+const NEAR_DUP_CONTAINMENT = 0.7
+const NEAR_DUP_JACCARD = 0.6
 /** Instruction scaffolding common to nearly every coded goal. Overlap on these alone is not a duplicate. */
 const GOAL_SCAFFOLDING = new Set("a an and are both cat containing create do files for from in is it of only or print text that the them then this to verify with".split(" "))
 const distinctive = (tokens: ReadonlySet<string>): Set<string> => {
@@ -194,8 +207,8 @@ const distinctive = (tokens: ReadonlySet<string>): Set<string> => {
   return kept.size > 0 ? kept : new Set(tokens)
 }
 /**
- * Near-duplicate test between two normalized token sets: containment (|A ∩ B| / min(|A|, |B|)) >= 0.7
- * or Jaccard >= 0.6, AND the same test on tokens with generic instruction scaffolding removed. Without the
+ * Near-duplicate test between two normalized token sets: containment (|A ∩ B| / min(|A|, |B|)) >= NEAR_DUP_CONTAINMENT
+ * or Jaccard >= NEAR_DUP_JACCARD, AND the same test on tokens with generic instruction scaffolding removed. Without the
  * second test, two different tasks written in the same template ("create notes/X ... print with cat to verify")
  * share enough boilerplate to look like the same goal. Empty token sets never match. Shared by the loop planner
  * gate (scan bounded by MAX_VERDICT_HISTORY_ENTRIES <= 20 / MAX_LOOP_HISTORY_ENTRIES) and the arming-side
@@ -208,7 +221,7 @@ const isNearDuplicate = (a: Set<string>, b: Set<string>): boolean => {
     for (const token of left) if (right.has(token)) intersection += 1
     const containment = intersection / Math.min(left.size, right.size)
     const union = left.size + right.size - intersection
-    return containment >= 0.7 || (union > 0 && intersection / union >= 0.6)
+    return containment >= NEAR_DUP_CONTAINMENT || (union > 0 && intersection / union >= NEAR_DUP_JACCARD)
   }
   if (!overlap(a, b)) return false
   const da = distinctive(a)
@@ -258,7 +271,8 @@ const selectBacklogSuggestion = (
   } catch {
     return undefined
   }
-  if (!inspected.validation.ok || inspected.backlog.items.length === 0) return undefined
+  // parse already rejects invalid backlog text; any successfully parsed backlog is validated.
+  if (inspected.backlog.items.length === 0) return undefined
 
   // Build completed text corpus for de-dup: ledger, history conditions/summaries/reasons, and current condition/objective.
   const completedTexts: string[] = []
@@ -335,7 +349,7 @@ const selectBacklogSuggestion = (
 /**
  * Workstream XLV — the arming-side no-new-gap gate, shared by the planner re-arm boundary (loopAdvance) and the
  * initial /goal-loop arm (arm()). Returns the matched ledger entry on a hit (exact normalized repeat, or token
- * containment >= 0.7 / Jaccard >= 0.6 against the normalized candidate), undefined otherwise. Never throws; the
+ * containment >= NEAR_DUP_CONTAINMENT / Jaccard >= NEAR_DUP_JACCARD against the normalized candidate), undefined otherwise. Never throws; the
  * empty candidate or an empty ledger can never match.
  */
 const completedLedgerHit = (candidate: string, ledger: ReadonlySet<string>): string | undefined => {
@@ -539,6 +553,17 @@ export class GoalController {
     }) as GoalSnapshot
   }
 
+  /**
+   * Best-effort dependency read: a failure is logged once at debug level and the caller's undefined
+   * fallback is kept, so optional telemetry never breaks the goal path that asked for it.
+   */
+  private async bestEffort<T>(read: Promise<T>, scope: string, extra: Record<string, unknown> = {}): Promise<T | undefined> {
+    return read.catch((error) => {
+      this.deps.log.debug?.(`best-effort ${scope} read failed`, { ...extra, error: errorMessage(error) })
+      return undefined
+    })
+  }
+
   snapshot(sessionID: string, spend?: UsageSnapshot, contextSize?: number): GoalSnapshot | null {
     const record = this.goals.get(sessionID)
     if (!record) return null
@@ -555,7 +580,7 @@ export class GoalController {
   async peekSnapshot(sessionID: string, spend?: UsageSnapshot, contextSize?: number): Promise<GoalSnapshot | null> {
     const inMemory = this.goals.get(sessionID)
     if (inMemory) return this.snapshotRecord(inMemory, this.runtimes.get(sessionID), spend, contextSize)
-    const stored = await this.deps.store.load(sessionID).catch(() => undefined)
+    const stored = await this.bestEffort(this.deps.store.load(sessionID), "goal load", { sessionID })
     if (!stored) return null
     if (!sameDirectory(stored.directory, this.directoryFor(sessionID))) return null
     return this.snapshotRecord(stored, undefined, spend, contextSize)
@@ -588,7 +613,7 @@ export class GoalController {
    * so an incomplete request can never be judged on a guess (fail closed, like the compactor's busy guard).
    */
   async isActive(sessionID: string): Promise<boolean> {
-    const work = await this.deps.background.busy(sessionID).catch(() => undefined)
+    const work = await this.bestEffort(this.deps.background.busy(sessionID), "busy check", { sessionID })
     return work === undefined || work.subagents + work.shells > 0
   }
 
@@ -745,10 +770,10 @@ export class GoalController {
   async spend(sessionID: string): Promise<UsageSnapshot | undefined> {
     // In-memory first; an unadopted session (a second window's goal on the same directory, or this instance
     // post-reload) falls back to the stored record so the ledger still answers — storage reads are cheap.
-    const record = this.goals.get(sessionID) ?? await this.deps.store.load(sessionID).catch(() => undefined)
+    const record = this.goals.get(sessionID) ?? await this.bestEffort(this.deps.store.load(sessionID), "goal load", { sessionID })
     if (!record) return undefined
     if (record.final) return diffUsage(record.final, record.baseline)
-    const usage = await this.deps.session.usage(sessionID).catch(() => undefined)
+    const usage = await this.bestEffort(this.deps.session.usage(sessionID), "usage", { sessionID })
     return usage && diffUsage(usage, record.baseline)
   }
 
@@ -759,7 +784,7 @@ export class GoalController {
   async contextSize(sessionID: string): Promise<number | undefined> {
     if (!this.goals.has(sessionID)) return undefined
     if (!this.deps.estimateContext) return undefined
-    const size = await this.deps.estimateContext(sessionID).catch(() => undefined)
+    const size = await this.bestEffort(this.deps.estimateContext(sessionID), "context estimate", { sessionID })
     return size !== undefined && Number.isFinite(size) && size >= 0 ? size : undefined
   }
 
@@ -797,7 +822,7 @@ export class GoalController {
     const previous = this.live(sessionID)
     if (previous) this.finish(previous, "cleared", "Replaced by a new goal.")
     const now = this.deps.clock.now()
-    const measured = await this.deps.session.usage(sessionID).catch(() => undefined)
+    const measured = await this.bestEffort(this.deps.session.usage(sessionID), "usage", { sessionID })
     const baseline = measured ?? EMPTY_USAGE
     const loop = input.loop
     // Per-run override only: this never touches config.maxLoops, so a later /goal-loop-<N> applies to that run alone.
@@ -808,7 +833,7 @@ export class GoalController {
       // the initial /goal-loop arm did not, so re-issuing an objective this session already completed could spend
       // iteration 1 on duplicate work. Collect the ledger from the record being replaced (in memory, the freshest
       // copy) and from durable storage (cross-restart; restore() only adopts live records, terminal ones stay here),
-      // run the same exact-repeat / containment >= 0.7 / Jaccard >= 0.6 test, and on a hit do NOT arm: persist a
+      // run the same exact-repeat / containment >= NEAR_DUP_CONTAINMENT / Jaccard >= NEAR_DUP_JACCARD test, and on a hit do NOT arm: persist a
       // terminal record carrying the ledger forward (nothing the prior runs recorded is lost), notify and log with
       // the explicit "no new gap" reason, and end as achieved without spending an iteration.
       const durable = await this.deps.store.load(sessionID).catch(() => {
@@ -986,14 +1011,15 @@ export class GoalController {
     this.armCheckin(record, runtime, { subagents: 0, shells: 0 })
   }
 
-  /** Fresh read of the planning window: async paths must re-check rather than trust a flag sampled before an await. */
-  private isPlanning(sessionID: string): boolean {
-    return this.runtimes.get(sessionID)?.planning === true
-  }
-
   /** User-visible notice for a present-but-invalid loop count suffix. Stated, never guessed; the default applies. */
   noteInvalidLoopCount(sessionID: string, invalidCount: string): void {
-    const shown = sanitizeCountEcho(invalidCount)
+    // Printable ASCII only, capped with an ellipsis, before echoing the suffix into a notice.
+    let shown = ""
+    for (const ch of invalidCount) {
+      const code = ch.charCodeAt(0)
+      if (shown.length >= 32) { shown += "…"; break }
+      shown += code >= 32 && code <= 126 ? ch : "?"
+    }
     const reason =
       shown === "" ? "nothing was provided after `/goal-loop-` or `/goal-loop=`" : `"${shown}" is not a valid loop count (an integer from 1 to 1000)`
     this.notify(sessionID, "set", "warning", "Loop count ignored", `${reason}; using the default limit of ${this.deps.config.maxLoops}.`)
@@ -1599,7 +1625,7 @@ export class GoalController {
     record.pendingEvaluation = { turn, tools, condition: record.condition, phase: "evaluate", at: clock.now() }
     void this.commit(record)
     const [usage, contextSize] = await Promise.all([
-      session.usage(sessionID).catch(() => undefined),
+      this.bestEffort(session.usage(sessionID), "usage", { sessionID }),
       this.contextSize(sessionID),
     ])
     // Per-turn spend: the delta against the previous reading (the arm-time reading seeds the first turn). Runtime-local — after a restore there is no previous reading, so the verdict carries no spend rather than a cumulative-since-set number.
@@ -1671,7 +1697,7 @@ export class GoalController {
       // their drain re-runs THIS turn's evaluation; otherwise the turn is dropped and the goal waits for a new
       // parent prompt that may never arrive. Other abstentions have no work to drain and keep the old behavior.
       if (result.abstain === "active-sessions") {
-        const work = await this.deps.background.busy(sessionID).catch(() => undefined)
+        const work = await this.bestEffort(this.deps.background.busy(sessionID), "busy check", { sessionID })
         if (this.stale(record, runtime, epoch)) return
         if (!work) {
           runtime.carriedToolCalls += tools
@@ -1971,7 +1997,7 @@ export class GoalController {
       condition: record.condition,
     })
     if (resolvedChecks.length === 0) {
-      // malformed goal-declared directives alone do not create a matrix, but record/report if present? no checks to gate.
+      // Malformed goal-declared directives alone create no matrix: there are no checks to gate.
       return { result }
     }
 
@@ -2066,7 +2092,7 @@ export class GoalController {
         checks: checksEvidence,
         missing: missingIds,
         coverageReasons: coverage.reasons,
-        timing: { totalMs: 0, concurrency: config.evaluator.verifyConcurrency, parallel: false, reused: 0, executed: 0, skipped: checksEvidence.length },
+        timing: { totalMs: 0, concurrency: clampedVerifyConcurrency(config.evaluator.verifyConcurrency), parallel: false, reused: 0, executed: 0, skipped: checksEvidence.length },
         ...(malformed.length ? { malformedGoalChecks: malformed.map((m) => ({ raw: m.raw, reason: m.reason })) } : {}),
       }
       const primary = checksEvidence.find((e) => e.required) ?? checksEvidence[0]
@@ -2101,7 +2127,7 @@ export class GoalController {
       }))
       const matrix: VerdictVerificationMatrix = {
         profile, broadGoal, pass: true, checks: checksEvidence, missing: [], coverageReasons: [],
-        timing: { totalMs: 0, concurrency: config.evaluator.verifyConcurrency, parallel: false, reused: 0, executed: 0, skipped: checksEvidence.length },
+        timing: { totalMs: 0, concurrency: clampedVerifyConcurrency(config.evaluator.verifyConcurrency), parallel: false, reused: 0, executed: 0, skipped: checksEvidence.length },
         ...(malformed.length ? { malformedGoalChecks: malformed.map((m) => ({ raw: m.raw, reason: m.reason })) } : {}),
       }
       return { result, matrix }
@@ -2135,9 +2161,6 @@ export class GoalController {
     const startedAt = this.deps.clock.now()
     const verifier = this.deps.verifier
     const evidenceByIndex = new Array<VerifyCheckEvidence | undefined>(applicable.length)
-    let reusedCount = 0
-    let executedCount = 0
-    let skippedCount = 0
 
     // One abort controller owns the whole matrix pass: invalidate() must kill every concurrent slot, not just
     // the last one that happened to write runtime.abort. Each slot derives its signal from this controller.
@@ -2176,7 +2199,6 @@ export class GoalController {
             durationMs: 0,
             reason: item.inScope ? "not required" : "not applicable",
           }
-          skippedCount++
           continue
         }
 
@@ -2200,7 +2222,6 @@ export class GoalController {
               tail: truncate(art.matched.join(" || "), 400),
               reason: "fresh scoped transcript/artifact evidence matched required patterns",
             }
-            executedCount++
             continue
           }
           if (item.def.evidence === "artifact") {
@@ -2218,7 +2239,6 @@ export class GoalController {
               reason: art.missing.length ? `missing required artifact patterns in fresh scoped transcript evidence: ${art.missing.join(", ")}` : "artifact evidence not satisfied",
               nextAction: `Provide fresh scoped transcript/artifact evidence containing required patterns (${item.def.artifactPatterns.join(" || ")}) for check ${item.def.id}.`,
             }
-            executedCount++
             continue
           }
           // evidence=either: fall through to command execution if verifier available
@@ -2246,7 +2266,6 @@ export class GoalController {
             parallel: false,
           }
           evidenceByIndex[idx] = reused
-          reusedCount++
           continue
         }
         if (pendingByKey.has(key)) {
@@ -2268,7 +2287,6 @@ export class GoalController {
             nextAction: `Run ${JSON.stringify(item.def.command)} and provide fresh scoped exit-0 evidence for check ${item.def.id} (verifier unavailable).`,
           }
           evidenceByIndex[idx] = noVerifier
-          skippedCount++
           continue
         }
 
@@ -2278,7 +2296,7 @@ export class GoalController {
       }
 
       // Execute command checks concurrently with a cap; coalesce identical keys within this run.
-      const cap = Math.max(1, Math.min(8, Math.floor(config.evaluator.verifyConcurrency || 2)))
+      const cap = clampedVerifyConcurrency(config.evaluator.verifyConcurrency)
       let cursor = 0
       const runOne = async (slot: number) => {
         while (cursor < commandTasks.length) {
@@ -2355,7 +2373,6 @@ export class GoalController {
           cache.set(key, ev)
           evidenceByIndex[task.idx] = ev
           resolvePending!(ev)
-          executedCount++
         }
       }
       if (commandTasks.length > 0) {
@@ -2383,7 +2400,6 @@ export class GoalController {
             parallel: false,
           }
           evidenceByIndex[waiter.idx] = reused
-          reusedCount++
         }
       }
     } finally {
@@ -2410,10 +2426,6 @@ export class GoalController {
       nextAction: `Re-run required verification for check ${applicable[i]!.def.id}.`,
     }))
 
-    // recompute counts from evidence for accuracy
-    reusedCount = evidence.filter((e) => e.reused).length
-    executedCount = evidence.filter((e) => e.runState === "executed" || e.runState === "artifact").length
-    skippedCount = evidence.filter((e) => e.runState === "skipped").length
     return { evidence, startedAt }
   }
 
@@ -2437,7 +2449,7 @@ export class GoalController {
     const totalMs = Math.max(0, this.deps.clock.now() - startedAt)
     const timing = {
       totalMs,
-      concurrency: Math.max(1, Math.min(8, Math.floor(config.evaluator.verifyConcurrency || 2))),
+      concurrency: clampedVerifyConcurrency(config.evaluator.verifyConcurrency),
       parallel: evidence.some((e) => e.parallel),
       reused: reusedCount,
       executed: executedCount,
@@ -2515,7 +2527,7 @@ export class GoalController {
     const sessionID = record.sessionID
     // Cumulative usage at the advance (met verdict). The delta against armUsage is this iteration's
     // spend; one extra usage() call per advance, same posture as the context estimate. Best-effort.
-    const advanceUsage = await this.deps.session.usage(sessionID).catch(() => undefined)
+    const advanceUsage = await this.bestEffort(this.deps.session.usage(sessionID), "usage", { sessionID })
     const iteration = record.loopIteration ?? 1
     const maxLoops = record.loopMaxLoops ?? config.maxLoops
     const objective = record.loopObjective ?? record.condition
@@ -2631,7 +2643,7 @@ export class GoalController {
         // (and split a surrogate pair) with no marker — the armed kickoff then carries a cut the
         // planner reads as the whole story. Cap at the same budget, elide at a word boundary, and
         // mark the cut with the same ellipsis the truncate helpers use.
-        summary = elideAtWordBoundary(summarized, Math.max(200, config.maxLoopSummaryTokens) * 4)
+        summary = elideAtWordBoundary(summarized, Math.max(200, config.maxLoopSummaryTokens) * SUMMARY_CHARS_PER_TOKEN)
         // Cache only a successful generation; a failed one must be retried, not replayed as an error string.
         runtime.loopSummaryCache = { iteration, summary }
       } catch (error) {
@@ -2763,7 +2775,7 @@ export class GoalController {
       forcedReason = "the next-goal generator returned nothing usable"
     }
     // A planner that re-offers an already-completed condition — an exact (case/punctuation-insensitive) repeat,
-    // or a near-duplicate (token containment >= 0.7 / Jaccard >= 0.6) — would spin the loop on the same work,
+    // or a near-duplicate (token containment >= NEAR_DUP_CONTAINMENT / Jaccard >= NEAR_DUP_JACCARD) — would spin the loop on the same work,
     // so it is refused here. The scan reuses completedLedgerHit, the one gate the initial /goal-loop arm runs (XLV).
     // Before the count is reached the refusal becomes a required-count continuation instead of a clean end.
     // The ledger is the record's current condition, its loop objective, the retained iteration window and the
@@ -2868,7 +2880,7 @@ export class GoalController {
       let staleness = pending?.stalenessUnknown === true
       let skipRequest: "landed" | "pending" | undefined
       if (pending) {
-        const size = this.deps.estimateContext ? await this.deps.estimateContext(sessionID).catch(() => undefined) : undefined
+        const size = this.deps.estimateContext ? await this.bestEffort(this.deps.estimateContext(sessionID), "context estimate", { sessionID }) : undefined
         if (staleAfterArmCommit()) return
         if (this.contextDropped(pending, size)) {
           this.landPending(record, pending, size)
@@ -3051,7 +3063,7 @@ export class GoalController {
   private armCheckin(record: GoalRecord, runtime: Runtime, previous: BackgroundWork) {
     const { config, clock } = this.deps
     if (config.checkinMinutes === 0 || record.checkins >= config.maxIdleCheckins) return
-    const interval = config.checkinMinutes * 60_000 * Math.min(2 ** record.checkins, 4)
+    const interval = config.checkinMinutes * 60_000 * Math.min(2 ** record.checkins, MAX_CHECKIN_BACKOFF_FACTOR)
     const due = (runtime.lastCheckinAt ?? runtime.deferredSince ?? clock.now()) + interval
     this.schedule(runtime, Math.max(0, due - clock.now()), () => void this.checkin(record, runtime, previous).catch((e) => this.deps.log.error("goal check-in failed", { error: errorMessage(e) })))
   }
@@ -3082,7 +3094,7 @@ export class GoalController {
     // A /goal planning window can open while the busy check is in flight. The top-of-function guard above saw
     // planning=false; re-check before dispatching so a check-in resolved after the window opened is pushed out
     // instead of steering the parent with the old (raw) goal while its replacement is being distilled.
-    if (this.isPlanning(record.sessionID)) {
+    if (this.runtimes.get(record.sessionID)?.planning === true) {
       runtime.lastCheckinAt = clock.now()
       this.armCheckin(record, runtime, previous)
       return
@@ -3636,15 +3648,4 @@ export class GoalController {
     const notice: Notice = { sessionID, kind, level, title, message: body }
     this.deps.emitter.notice(notice)
   }
-}
-
-/** Sanitize an invalid count suffix before it is echoed into a notice: printable ASCII only, capped. */
-function sanitizeCountEcho(value: string): string {
-  let out = ""
-  for (const ch of value) {
-    const code = ch.charCodeAt(0)
-    if (out.length >= 32) return `${out}…`
-    out += code >= 32 && code <= 126 ? ch : "?"
-  }
-  return out
 }

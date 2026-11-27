@@ -1,6 +1,7 @@
 import { isLive, selectTerminalRecordsToPrune, type GoalRecord } from "../core/types.ts"
 import { sameDirectory } from "../core/wire.ts"
 import type { StoragePort } from "./ports.ts"
+import { enqueueSerialized } from "../core/serial-queue.ts"
 
 // Re-exported from core/wire.ts (the boundary-validation module) so existing importers and tests keep working.
 export { sameDirectory }
@@ -147,8 +148,7 @@ export class GoalStore {
    * hook must not wedge the chain or surface as an unhandled rejection, so both are fenced off here.
    */
   private enqueue(sessionID: string, write: () => Promise<void>): Promise<boolean> {
-    const previous = this.chains.get(sessionID) ?? Promise.resolve()
-    const run = previous.then(async () => {
+    return enqueueSerialized(this.chains, sessionID, async () => {
       try {
         await write()
         return true
@@ -161,11 +161,5 @@ export class GoalStore {
         return false
       }
     })
-    const chain = run.then(() => {})
-    this.chains.set(sessionID, chain)
-    void chain.then(() => {
-      if (this.chains.get(sessionID) === chain) this.chains.delete(sessionID)
-    })
-    return run
   }
 }

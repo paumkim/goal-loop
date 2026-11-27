@@ -162,7 +162,10 @@ try {
           break
       }
     }
-  })().catch(() => {})
+  })().catch((error) => {
+    // Best-effort event stream: report the failure once, then keep polling the goal as usual.
+    console.error("event subscription failed (event output stops here):", error)
+  })
 
   const goal = client.rpc(GoalRpc)
   await client.session.command({ sessionID, name: "goal", text: condition })

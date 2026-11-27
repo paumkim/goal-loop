@@ -18,13 +18,16 @@ export interface ServerEvent {
 
 type Data = Record<string, unknown>
 
+/** Replay protection holds this many recent event IDs; the cap bounds memory across long sessions. */
+const RECENT_ID_CAPACITY = 1024
+
 /** Narrows a destructured payload field to a plain object for nested reads (shell info/metadata). */
 const asRecord = (value: unknown): Data => (typeof value === "object" && value !== null ? (value as Data) : {})
 
 /** Remembers recently seen event IDs so a stream reconnect that replays events cannot double-fire a turn. */
 class RecentIds {
   private readonly seen = new Set<string>()
-  constructor(private readonly capacity = 1024) {}
+  constructor(private readonly capacity = RECENT_ID_CAPACITY) {}
 
   /** Returns false if the ID was already seen. */
   add(id: string | undefined): boolean {

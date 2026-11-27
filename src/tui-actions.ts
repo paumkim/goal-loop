@@ -14,6 +14,7 @@ import { exportSpendLedger, spendSummaryLine } from "./core/spend-ledger.ts"
 import { exportDossierIndex, dossierIndexSummaryLine } from "./core/dossier-index.ts"
 import { sealedDossierCandidates, attestSealedDossier, attestationReportMarkdown, attestSummaryLine, selectNewestSealedDossier } from "./core/dossier-attest.ts"
 import type { GoalSnapshot } from "./core/types.ts"
+import { TOAST_ACTION_MS, TOAST_EXPORT_MS } from "./tui-constants.ts"
 
 type ToastOptions = { title: string; message: string; variant?: "info" | "success" | "warning" | "error"; sessionID?: string; duration?: number }
 
@@ -42,7 +43,7 @@ export function createDossierActions(deps: DossierActionDeps) {
       if (!goal || !sessionID) return
       try {
         const result = exportLoopDossier(goal, Date.now(), directoryFor(goal))
-        safeToast({ title: "dossier exported", message: result.path, variant: "success", duration: 5_000, sessionID })
+        safeToast({ title: "dossier exported", message: result.path, variant: "success", duration: TOAST_EXPORT_MS, sessionID })
       } catch (error) {
         toastError("export failed", error, sessionID)
       }
@@ -58,7 +59,7 @@ export function createDossierActions(deps: DossierActionDeps) {
         const summary = verifySummaryLine(verification)
         const title = verification.missing > 0 ? "record does not verify" : verification.unknown > 0 ? "record unverifiable" : verification.unique === 0 ? "nothing to verify" : "record verified"
         const variant = verification.missing > 0 ? "error" : verification.unknown > 0 ? "warning" : "success"
-        safeToast({ title, message: copied ? summary : `${summary} · clipboard unavailable`, variant, duration: 6_000, sessionID })
+        safeToast({ title, message: copied ? summary : `${summary} · clipboard unavailable`, variant, duration: TOAST_ACTION_MS, sessionID })
         return verification
       } catch (error) {
         toastError("verify failed", error, sessionID)
@@ -76,7 +77,7 @@ export function createDossierActions(deps: DossierActionDeps) {
         const summary = reachSummaryLine(reach)
         const title = reach.unreached > 0 ? "record does not reach HEAD" : reach.unknown > 0 ? "record unverifiable" : reach.unique === 0 ? "nothing to place" : "record reaches HEAD"
         const variant = reach.unreached > 0 || reach.unknown > 0 ? "warning" : "success"
-        safeToast({ title, message: copied ? summary : `${summary} · clipboard unavailable`, variant, duration: 6_000, sessionID })
+        safeToast({ title, message: copied ? summary : `${summary} · clipboard unavailable`, variant, duration: TOAST_ACTION_MS, sessionID })
         return reach
       } catch (error) {
         toastError("reach check failed", error, sessionID)
@@ -94,7 +95,7 @@ export function createDossierActions(deps: DossierActionDeps) {
         const summary = signSummaryLine(sign)
         const title = sign.unverified > 0 ? "record not under seal" : sign.unknown > 0 ? "record unverifiable" : sign.unique === 0 ? "nothing to attest" : "record under seal"
         const variant = sign.unverified > 0 || sign.unknown > 0 ? "warning" : "success"
-        safeToast({ title, message: copied ? summary : `${summary} · clipboard unavailable`, variant, duration: 6_000, sessionID })
+        safeToast({ title, message: copied ? summary : `${summary} · clipboard unavailable`, variant, duration: TOAST_ACTION_MS, sessionID })
         return sign
       } catch (error) {
         toastError("sign check failed", error, sessionID)
@@ -120,7 +121,7 @@ export function createDossierActions(deps: DossierActionDeps) {
         }
         const newest = selectNewestSealedDossier(candidates)
         if (!newest) {
-          safeToast({ title: "no sealed dossier", message: `no goal-dossier-sealed-*.md in ${directory} — seal one first with goal.dossier.seal`, variant: "warning", duration: 6_000, sessionID })
+          safeToast({ title: "no sealed dossier", message: `no goal-dossier-sealed-*.md in ${directory} — seal one first with goal.dossier.seal`, variant: "warning", duration: TOAST_ACTION_MS, sessionID })
           return
         }
         let markdown: string
@@ -132,11 +133,11 @@ export function createDossierActions(deps: DossierActionDeps) {
         }
         const result = attestSealedDossier(markdown, directory)
         if (result.kind === "unsealed") {
-          safeToast({ title: "not a sealed dossier", message: `${newest} carries no attestation appendix`, variant: "warning", duration: 6_000, sessionID })
+          safeToast({ title: "not a sealed dossier", message: `${newest} carries no attestation appendix`, variant: "warning", duration: TOAST_ACTION_MS, sessionID })
           return
         }
         if (result.kind === "unparsable") {
-          safeToast({ title: "attestation unreadable", message: `${newest}: the appendix heading is present but no row parses`, variant: "warning", duration: 6_000, sessionID })
+          safeToast({ title: "attestation unreadable", message: `${newest}: the appendix heading is present but no row parses`, variant: "warning", duration: TOAST_ACTION_MS, sessionID })
           return
         }
         const report = attestationReportMarkdown(result, Date.now(), directory, newest)
@@ -144,7 +145,7 @@ export function createDossierActions(deps: DossierActionDeps) {
         const summary = attestSummaryLine(result)
         const title = result.regressed > 0 ? "attestation drifted" : result.unknown > 0 ? "attestation unverifiable" : result.unique === 0 ? "nothing to attest" : "attestation holds"
         const variant = result.regressed > 0 || result.unknown > 0 ? "warning" : "success"
-        safeToast({ title, message: copied ? summary : `${summary} · clipboard unavailable`, variant, duration: 6_000, sessionID })
+        safeToast({ title, message: copied ? summary : `${summary} · clipboard unavailable`, variant, duration: TOAST_ACTION_MS, sessionID })
       } catch (error) {
         toastError("attest failed", error, sessionID)
       }
@@ -157,7 +158,7 @@ export function createDossierActions(deps: DossierActionDeps) {
         const summary = reviewSummaryLine(result)
         const title = result.unique === 0 ? "nothing to review" : result.gaps > 0 ? "review written with gaps" : result.unknown > 0 ? "review unverifiable" : "review written"
         const variant = result.gaps > 0 || result.unknown > 0 ? "warning" : "success"
-        safeToast({ title, message: `${result.path} · ${summary}`, variant, duration: 6_000, sessionID })
+        safeToast({ title, message: `${result.path} · ${summary}`, variant, duration: TOAST_ACTION_MS, sessionID })
       } catch (error) {
         toastError("review failed", error, sessionID)
       }
@@ -170,7 +171,7 @@ export function createDossierActions(deps: DossierActionDeps) {
         const summary = spendSummaryLine(result)
         const title = result.iterations === 0 ? "nothing to report" : result.measured < result.iterations ? "spend ledger written (partial)" : "spend ledger written"
         const variant = result.iterations === 0 || result.measured < result.iterations ? "warning" : "success"
-        safeToast({ title, message: `${result.path} · ${summary}`, variant, duration: 6_000, sessionID })
+        safeToast({ title, message: `${result.path} · ${summary}`, variant, duration: TOAST_ACTION_MS, sessionID })
       } catch (error) {
         toastError("spend report failed", error, sessionID)
       }
@@ -183,7 +184,7 @@ export function createDossierActions(deps: DossierActionDeps) {
         const summary = sealSummaryLine(result)
         const title = result.unique === 0 ? "nothing to seal" : result.clean === result.unique ? "record sealed" : "record sealed with gaps"
         const variant = result.clean === result.unique ? "success" : "warning"
-        safeToast({ title, message: `${result.path} · ${summary}`, variant, duration: 6_000, sessionID })
+        safeToast({ title, message: `${result.path} · ${summary}`, variant, duration: TOAST_ACTION_MS, sessionID })
         return result
       } catch (error) {
         toastError("seal failed", error, sessionID)
@@ -198,7 +199,7 @@ export function createDossierActions(deps: DossierActionDeps) {
         const summary = dossierIndexSummaryLine(result)
         const title = result.artifacts === 0 ? "no artifacts found" : result.skipped > 0 ? "index written with gaps" : "dossier index written"
         const variant = result.artifacts === 0 || result.skipped > 0 ? "warning" : "success"
-        safeToast({ title, message: `${result.path} · ${summary}`, variant, duration: 6_000, sessionID })
+        safeToast({ title, message: `${result.path} · ${summary}`, variant, duration: TOAST_ACTION_MS, sessionID })
       } catch (error) {
         toastError("index failed", error, sessionID)
       }

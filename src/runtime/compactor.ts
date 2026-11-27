@@ -31,8 +31,23 @@ type BoundaryCompactMiss = "disabled" | "in-flight" | "cooldown" | "too-small" |
 /** Outcome of a boundary-compaction request. `requested: false` carries why nothing was asked of the host. */
 export type BoundaryCompactResult = { readonly requested: true; readonly estimatedTokens?: number } | { readonly requested: false; readonly reason: BoundaryCompactMiss }
 
-/** Minimum gap between compact requests for the same session. */
-const REQUEST_COOLDOWN_MS = COMPACT_COOLDOWN_MS
+/** Per-entry-point tuning for the shared gate; the two callers differ only in these knobs. */
+interface CompactGateArgs {
+  /** Entry-point feature flag (threshold disabled vs loop-boundary flag disabled). */
+  readonly disabled: boolean
+  /** Boundary requests may force past the cooldown; maybeCompact never may. */
+  readonly force: boolean
+  /** Minimum estimated tokens below which the gate skips. */
+  readonly minTokens: number
+  /** maybeCompact skips unknown-size contexts; boundary compaction proceeds with unknown size. */
+  readonly skipUnknownSize: boolean
+  /** Log prefix so the shared messages match the calling entry point. */
+  readonly logPrefix: string
+  /** Only boundary compaction logs the small-context skip. */
+  readonly logTooSmall: boolean
+}
+type CompactGateResult = { readonly ok: true; readonly size: number | undefined } | { readonly ok: false; readonly reason: BoundaryCompactMiss }
+
 /** An in-flight entry older than this is considered lost and swept. */
 const INFLIGHT_STALE_MS = 10 * 60_000
 
@@ -59,47 +74,65 @@ export class AutoCompactor {
     for (const [id, at] of this.inFlight) if (now - at >= INFLIGHT_STALE_MS) this.inFlight.delete(id)
   }
 
-  /** Compact the session when the estimated context is at or above `config.compactAtTokens`. */
-  async maybeCompact(sessionID: string): Promise<void> {
-    const { config, compact, context, emitter, clock, log } = this.deps
-    if (config.compactAtTokens <= 0) return
+  /**
+   * The one gate shared by both compaction entry points: sweep, busy, in-flight, cooldown, context read,
+   * size check, then the post-read busy/in-flight re-check and stamp. Returns the reason for any skip, or the
+   * estimated size on success. The stamp is taken after every guard, so a slow context read cannot backdate it.
+   */
+  private async passGate(sessionID: string, args: CompactGateArgs): Promise<CompactGateResult> {
+    const { context, clock, log } = this.deps
+    if (args.disabled) return { ok: false, reason: "disabled" }
     const now = clock.now()
     this.sweepStale()
     if (await this.isBusy(sessionID)) {
-      log.info("auto-compact deferred: session has work in flight", { sessionID })
-      return
+      log.info(`${args.logPrefix} deferred: session has work in flight`, { sessionID })
+      return { ok: false, reason: "busy" }
     }
-    if (this.inFlight.has(sessionID)) return
-    if (now - (this.requestedAt.get(sessionID) ?? 0) < REQUEST_COOLDOWN_MS) return
+    if (this.inFlight.has(sessionID)) return { ok: false, reason: "in-flight" }
+    if (!args.force && now - (this.requestedAt.get(sessionID) ?? 0) < COMPACT_COOLDOWN_MS) return { ok: false, reason: "cooldown" }
 
     let messages: readonly unknown[]
     try {
       messages = await context(sessionID)
     } catch (error) {
-      log.warn("auto-compact: could not read the session context", { sessionID, error: String(error) })
-      return
+      log.warn(`${args.logPrefix}: could not read the session context`, { sessionID, error: String(error) })
+      return { ok: false, reason: "read-failed" }
     }
     const size = estimateContextTokens(messages)
-    if (size === undefined) {
-      log.info("auto-compact: no assistant token usage in context; skipping", { sessionID })
-      return
+    if (size === undefined && args.skipUnknownSize) {
+      log.info(`${args.logPrefix}: no assistant token usage in context; skipping`, { sessionID })
+      return { ok: false, reason: "too-small" }
     }
-    if (size < config.compactAtTokens) return
-    // The context read above can take seconds; a turn started during that window would be compacted
-    // mid-work. Re-check the busy gate before firing, the same invariant the first gate enforces.
+    if (size !== undefined && size < args.minTokens) {
+      if (args.logTooSmall) log.info(`${args.logPrefix} skipped: context is small`, { sessionID, size })
+      return { ok: false, reason: "too-small" }
+    }
+    // The context read can take seconds; re-check both gates before firing so work that started during
+    // the fetch is never compacted mid-work.
     if (await this.isBusy(sessionID)) {
-      log.info("auto-compact deferred: session has work in flight", { sessionID })
-      return
+      log.info(`${args.logPrefix} deferred: session has work in flight`, { sessionID })
+      return { ok: false, reason: "busy" }
     }
-    // Another compaction path/event can mark the session in-flight during the awaits above.
-    if (this.inFlight.has(sessionID)) return
-
-    // Stamp the cooldown and in-flight window at the moment the request is actually made. The `now` sampled
-    // before the context read only gates whether to attempt; a slow read (or a slow busy re-check) must not
-    // backdate the cooldown, or the next event would fire a second compaction immediately after this one.
+    if (this.inFlight.has(sessionID)) return { ok: false, reason: "in-flight" }
     const stampedAt = clock.now()
     this.requestedAt.set(sessionID, stampedAt)
     this.inFlight.set(sessionID, stampedAt)
+    return { ok: true, size }
+  }
+
+  /** Compact the session when the estimated context is at or above `config.compactAtTokens`. */
+  async maybeCompact(sessionID: string): Promise<void> {
+    const { compact, emitter, config, log } = this.deps
+    const gate = await this.passGate(sessionID, {
+      disabled: config.compactAtTokens <= 0,
+      force: false,
+      minTokens: config.compactAtTokens,
+      skipUnknownSize: true,
+      logPrefix: "auto-compact",
+      logTooSmall: false,
+    })
+    if (!gate.ok) return
+    const size = gate.size
     try {
       await compact(sessionID)
     } catch (error) {
@@ -133,40 +166,19 @@ export class AutoCompactor {
    * not a new goal version must leave it unset.
    */
   async compactAtBoundary(sessionID: string, opts?: { force?: boolean; cold?: boolean }): Promise<BoundaryCompactResult> {
-    const { config, compact, context, emitter, clock, log } = this.deps
+    const { compact, emitter, config, log } = this.deps
+    // Feature flag stays at this entry point: the loop gate asks a different question from the token threshold.
     if (!config.compactOnLoopIteration) return { requested: false, reason: "disabled" }
-    this.sweepStale()
-    if (await this.isBusy(sessionID)) {
-      log.info("boundary compact deferred: session has work in flight", { sessionID })
-      return { requested: false, reason: "busy" }
-    }
-    const now = clock.now()
-    if (this.inFlight.has(sessionID)) return { requested: false, reason: "in-flight" }
-    if (!opts?.force && now - (this.requestedAt.get(sessionID) ?? 0) < REQUEST_COOLDOWN_MS) return { requested: false, reason: "cooldown" }
-    let messages: readonly unknown[] | undefined
-    try {
-      messages = await context(sessionID)
-    } catch (error) {
-      log.warn("boundary compact: could not read the session context", { sessionID, error: String(error) })
-      return { requested: false, reason: "read-failed" }
-    }
-    const size = estimateContextTokens(messages)
-    if (size !== undefined && size < BOUNDARY_MIN_TOKENS) {
-      log.info("boundary compact skipped: context is small", { sessionID, size })
-      return { requested: false, reason: "too-small" }
-    }
-    // Same post-read re-check as maybeCompact: never fire over work that started during the context fetch.
-    if (await this.isBusy(sessionID)) {
-      log.info("boundary compact deferred: session has work in flight", { sessionID })
-      return { requested: false, reason: "busy" }
-    }
-    // Another compaction path/event can mark the session in-flight during the awaits above.
-    if (this.inFlight.has(sessionID)) return { requested: false, reason: "in-flight" }
-    // Same post-read stamp as maybeCompact: the cooldown starts when the request lands, not when the gate
-    // was evaluated (which can be seconds before the context read returns).
-    const stampedAt = clock.now()
-    this.requestedAt.set(sessionID, stampedAt)
-    this.inFlight.set(sessionID, stampedAt)
+    const gate = await this.passGate(sessionID, {
+      disabled: false,
+      force: opts?.force ?? false,
+      minTokens: BOUNDARY_MIN_TOKENS,
+      skipUnknownSize: false,
+      logPrefix: "boundary compact",
+      logTooSmall: true,
+    })
+    if (!gate.ok) return { requested: false, reason: gate.reason }
+    const size = gate.size
     try {
       // `cold` is forwarded only when the caller is a goal-loop version boundary. The mark is set inside this call,
       // after every busy/in-flight/cooldown guard has passed, so a deferred or skipped request never leaves the

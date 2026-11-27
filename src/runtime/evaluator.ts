@@ -7,9 +7,10 @@ import {
   STRICT_REPAIR,
   summarizeIndependently,
   summarizeInSession,
+  type EvaluationFacts,
 } from "../core/prompts.ts"
 import { renderTranscript } from "../core/transcript.ts"
-import type { CommitPolicy, ModelRef, UsageSnapshot } from "../core/types.ts"
+import type { CommitPolicy, ModelRef } from "../core/types.ts"
 import { parseVerdict } from "../core/verdict.ts"
 import { isUsageLimitError, errorMessage } from "../core/errors.ts"
 import type { EvaluationRequest, EvaluationResult, EvaluatorPort, Logger, LoopSummaryRequest, NextGoalRequest } from "./ports.ts"
@@ -37,17 +38,8 @@ interface EvaluatorDeps {
   sessionModel?(sessionID: string, signal: AbortSignal): Promise<ModelRef | undefined>
 }
 
-/** Harness-measured facts handed to the evaluator prompts; mirrors the (unexported) shape in core/prompts.ts. */
-interface EvaluationFacts {
-  readonly turn: number
-  readonly elapsedMs: number
-  readonly spend?: UsageSnapshot
-}
-
-/** A resolved evaluator model. Both pinned and inherited models generate the same way in the host (child session). */
-interface ModelChoice {
-  readonly model: ModelRef
-}
+/** Hard cap on a generated next-condition's length, in characters, in both the independent and session paths. */
+const MAX_GENERATED_CONDITION_CHARS = 4_000
 
 export class EvaluationError extends Error {
   override readonly name: string = "EvaluationError"
@@ -135,10 +127,10 @@ export class Evaluator implements EvaluatorPort {
     // Opt-in second vote only — the default verdict path never generates. A separate evaluator model is required;
     // with the inherit sentinel both votes share the parent model (see docs/config.html).
     try {
-      const choice = await this.resolveModel(request.sessionID, signal)
-      if (!choice) throw new EvaluationError("independent model not available for consensus; pin evaluator.model or use the inherit sentinel")
+      const model = await this.resolveModel(request.sessionID, signal)
+      if (!model) throw new EvaluationError("independent model not available for consensus; pin evaluator.model or use the inherit sentinel")
       const facts = { turn: request.turn, elapsedMs: request.elapsedMs, ...(request.spend ? { spend: request.spend } : {}) }
-      const second = await this.independentVerdict(request, facts, signal, choice)
+      const second = await this.independentVerdict(request, facts, signal, model)
       if (second.verdict === "met") return result
       return {
         verdict: "not_met",
@@ -157,9 +149,9 @@ export class Evaluator implements EvaluatorPort {
    * vote closed and routes loop steps to the session summarizer; the inherit path itself never hard-fails. The model
    * is resolved exactly once here — the host does not look it up again when it spawns the child.
    */
-  private async resolveModel(sessionID: string, signal: AbortSignal): Promise<ModelChoice | undefined> {
+  private async resolveModel(sessionID: string, signal: AbortSignal): Promise<ModelRef | undefined> {
     const pinned = this.config.model
-    if (pinned) return { model: pinned }
+    if (pinned) return pinned
     const port = this.deps.sessionModel
     if (!this.config.inheritModel || !port) return undefined
     try {
@@ -167,7 +159,7 @@ export class Evaluator implements EvaluatorPort {
       // must never hang the evaluation with no timeout and no diagnostic (the catch below degrades instead).
       const current = await this.underBudget((s) => port(sessionID, s), signal, "model resolution")
       if (!current) this.log.warn("inherited evaluator model: parent session has no active model; using session path")
-      return current ? { model: current } : undefined
+      return current
     } catch (error) {
       if (signal.aborted) throw error
       this.log.warn("inherited evaluator model unavailable; using session path", { error: String(error) })
@@ -175,20 +167,16 @@ export class Evaluator implements EvaluatorPort {
     }
   }
 
-  /**
-   * Generation closure for a resolved evaluator model. Both pinned and inherited models go through the single
-   * `modelGenerate` port; the host runs every call on the working session's reused evaluator subagent child and
-   * strips tools on that child. There is no stateless affinity-bearing generation path anymore.
-   */
-  private evaluatorGenerate(choice: ModelChoice, sessionID: string): (prompt: string, signal: AbortSignal) => Promise<string> {
-    return (prompt, signal) => this.deps.modelGenerate(sessionID, choice.model, prompt, signal)
+  /** Generation closure for a resolved evaluator model; the host runs it on the reused evaluator child. */
+  private evaluatorGenerate(model: ModelRef, sessionID: string): (prompt: string, signal: AbortSignal) => Promise<string> {
+    return (prompt, signal) => this.deps.modelGenerate(sessionID, model, prompt, signal)
   }
 
-  private async independentVerdict(request: EvaluationRequest, facts: EvaluationFacts, signal: AbortSignal, choice: ModelChoice): Promise<EvaluationResult> {
+  private async independentVerdict(request: EvaluationRequest, facts: EvaluationFacts, signal: AbortSignal, model: ModelRef): Promise<EvaluationResult> {
     const messages = await this.underBudget((s) => this.deps.context(request.sessionID, s), signal, "transcript read")
     const transcript = renderTranscript(messages, { maxChars: this.config.maxTranscriptChars })
     const prompt = evaluateIndependently(request.condition, facts, transcript, request.commit ?? this.commit)
-    return this.ask(this.evaluatorGenerate(choice, request.sessionID), prompt, signal)
+    return this.ask(this.evaluatorGenerate(model, request.sessionID), prompt, signal)
   }
 
   /** Track a session's in-flight generative work so maxTokens throttling can see contention. */
@@ -206,12 +194,12 @@ export class Evaluator implements EvaluatorPort {
   /** Loop step: compact one achieved iteration into a machine-consumable block. */
   async summarize(request: LoopSummaryRequest): Promise<string> {
     const signal = request.signal
-    const choice = this.config.mode === "independent" ? await this.resolveModel(request.sessionID, signal) : undefined
-    if (choice) {
+    const model = this.config.mode === "independent" ? await this.resolveModel(request.sessionID, signal) : undefined
+    if (model) {
       try {
         const messages = await this.underBudget((s) => this.deps.context(request.sessionID, s), signal, "transcript read")
         const transcript = renderTranscript(messages, { maxChars: this.config.maxTranscriptChars })
-        const generate = this.evaluatorGenerate(choice, request.sessionID)
+        const generate = this.evaluatorGenerate(model, request.sessionID)
         const text = await this.underBudget((s) => generate(summarizeIndependently(request, transcript), s), signal, "summary")
         return this.cap(stripReasoningControl(text), request.maxSummaryTokens)
       } catch (error) {
@@ -228,12 +216,12 @@ export class Evaluator implements EvaluatorPort {
   /** Loop step: generate the next condition (or LOOP_COMPLETE). Returns the raw reply, trimmed. */
   async nextGoal(request: NextGoalRequest): Promise<string> {
     const signal = request.signal
-    const choice = this.config.mode === "independent" ? await this.resolveModel(request.sessionID, signal) : undefined
-    if (choice) {
+    const model = this.config.mode === "independent" ? await this.resolveModel(request.sessionID, signal) : undefined
+    if (model) {
       try {
-        const generate = this.evaluatorGenerate(choice, request.sessionID)
+        const generate = this.evaluatorGenerate(model, request.sessionID)
         const text = await this.underBudget((s) => generate(nextGoalIndependently(request), s), signal, "next-condition")
-        return text.trim().slice(0, 4_000)
+        return text.trim().slice(0, MAX_GENERATED_CONDITION_CHARS)
       } catch (error) {
         if (signal.aborted) throw error
         this.log.warn("independent next-goal generator failed; falling back to session generator", { error: String(error) })
@@ -241,7 +229,7 @@ export class Evaluator implements EvaluatorPort {
     }
     return this.trackInflight(request.sessionID, async () => {
       const text = await this.underBudget((s) => this.deps.sessionGenerate(request.sessionID, nextGoalInSession(request), s), signal, "next-condition")
-      return text.trim().slice(0, 4_000)
+      return text.trim().slice(0, MAX_GENERATED_CONDITION_CHARS)
     })
   }
 

@@ -27,7 +27,9 @@ interface FindSegment {
  * times. `toLowerCase` is pure, so a bounded memo is output-identical; a miss recomputes, a hit is
  * a lookup. Bounded so a long session cannot grow the map without limit.
  */
-const fold = memoizeBounded((text: string): string => text.toLowerCase(), 8192)
+/** Bounded memo ceiling: one dossier's lines recur across frames; capping a pure fold keeps the cache finite. */
+const FOLD_MEMO_LIMIT = 8192
+const fold = memoizeBounded((text: string): string => text.toLowerCase(), FOLD_MEMO_LIMIT)
 
 const contains = (foldText: string, foldQuery: string): boolean => foldText.includes(foldQuery)
 

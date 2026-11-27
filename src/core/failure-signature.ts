@@ -30,12 +30,7 @@ interface RepeatedFailureSignature {
   readonly summary: string
 }
 
-/**
- * Failure signatures are computed over a history of past verdicts, where the same handful of reasons
- * and missing-check names recur entry after entry. `normalize` is pure but runs a Unicode fold plus two
- * regex passes on every call, so those repeats were re-normalized each time. A bounded memo keyed by the
- * raw text turns a repeat into one lookup; a miss recomputes. Memory stays capped.
- */
+/** `normalize` is just an alias for `normalizeConditionText`; its bounded memo lives in format.ts. */
 const normalize = normalizeConditionText
 
 function clamp(text: string, max: number): string {

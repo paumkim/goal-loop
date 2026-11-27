@@ -2,7 +2,14 @@
  * Renders session context into a compact, evidence-first digest for an independent evaluator.
  * Works on loosely typed messages so it tolerates schema additions across OpenCode releases.
  */
-import { backgroundResultIDs } from "./prompts.ts"
+import { backgroundResultIDs, INSTRUCTION_TAGS } from "./prompts.ts"
+
+/**
+ * Start-of-turn marker, derived from the one instruction-tag list in prompts.ts. The trailing `>` is
+ * dropped from `<goal>` so the word boundary sits after the tag *name* — the same `\b` behavior as the
+ * former inline regex, including `<goal>...` with text following the closing bracket.
+ */
+const GOAL_INSTRUCTION_START = new RegExp(`(?:${INSTRUCTION_TAGS.map((tag) => tag.replace(/>$/, "")).join("|")})\\b`)
 
 /**
  * A host-injected subagent report is a wake signal, not the goal owner's work. Blank the report-bearing text
@@ -46,7 +53,7 @@ export function currentTurnStart(messages: readonly unknown[]): number {
     if (!m || typeof m !== "object") continue
     const md = m.metadata as Unknown | undefined
     if (m.type === "synthetic" && md?.source === "goal") return i + 1
-    if (m.type === "user" && typeof m.text === "string" && /<(goal|goal-continuation|goal-retry|goal-checkin)\b/.test(m.text)) return i + 1
+    if (m.type === "user" && typeof m.text === "string" && GOAL_INSTRUCTION_START.test(m.text)) return i + 1
   }
   return 0
 }

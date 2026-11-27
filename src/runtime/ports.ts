@@ -163,6 +163,8 @@ export interface Logger {
   info(message: string, extra?: Record<string, unknown>): void
   warn(message: string, extra?: Record<string, unknown>): void
   error(message: string, extra?: Record<string, unknown>): void
+  /** Optional low-verbosity level for best-effort reads that fall back on failure. */
+  debug?(message: string, extra?: Record<string, unknown>): void
 }
 
 

@@ -42,7 +42,7 @@ interface PillModel {
   readonly tone: HudTone
 }
 
-/** A pending boundary compaction that keeps missing is "hot" once misses reach half the cap (2 of 4). */
+/** A pending boundary compaction that keeps missing is "hot" once misses reach COMPACT_MISS_RETRY (half of COMPACT_MISS_CAP). */
 export const isCompactHot = (goal: GoalSnapshot): boolean => {
   const pending = goal.loopCompact
   return Boolean(pending && pending.landedAt === undefined && pending.misses >= COMPACT_MISS_RETRY)
@@ -60,7 +60,7 @@ interface CompactMarker {
  * compaction-landed indicator the HUD owes the user. Absent when no compact was requested at any
  * boundary (plain goals never reach the boundary-compaction path, and `compactAtTokens <= 0` disables
  * it). `landed` — the host compacted (landedAt is authoritative; kept until the next boundary arm
- * overwrites it). `missed ×N` — N measurable observations saw the pending request not land (at N >= 2
+ * overwrites it). `missed ×N` — N measurable observations saw the pending request not land (at N >= COMPACT_MISS_RETRY
  * the failure-first remediation fires; this tag stays informational). `pending` — requested, no
  * observation yet. `unknown` — the landing can be ruled in or out neither: stalenessUnknown (repeated
  * unmeasurable arms) or `unmeasurableTicks > 0`. In the ascii arm every glyph demotes to a word.
@@ -99,12 +99,6 @@ const stateWord = (goal: GoalSnapshot): string => {
   return isRetryStuck(goal) ? "stuck" : "active"
 }
 
-/**
- * May the HUD card arm right now? A goal must be eligible to paint (live record on disk or in cache),
- * AND the status dialog — the deeper zoom level — must not own the screen. The palette `goal.hud.toggle`,
- * the pill's left click and the HUD Esc layer all consult this one predicate rather than re-deriving a
- * local copy, so there is exactly one place the "dialog owns the screen" rule lives.
- */
 /** Boundary-compaction marker accent — the shared mapping behind the card's and the dialog's compaction-landed indicator. Mono drops the hue (the summary owns the words); color mode uses success/info for landed, warning for missed, faint for unresolvable. Structural theme so the card and the dialog share one mapping. */
 export const compactMarkerFg = <C>(theme: NeutralTheme<C>, tone: CompactMarkerTone, mono: boolean): C => {
   if (mono) return theme.text.muted
@@ -114,6 +108,12 @@ export const compactMarkerFg = <C>(theme: NeutralTheme<C>, tone: CompactMarkerTo
   return theme.text.faint
 }
 
+/**
+ * May the HUD card arm right now? A goal must be eligible to paint (live record on disk or in cache),
+ * AND the status dialog — the deeper zoom level — must not own the screen. The palette `goal.hud.toggle`,
+ * the pill's left click and the HUD Esc layer all consult this one predicate rather than re-deriving a
+ * local copy, so there is exactly one place the "dialog owns the screen" rule lives.
+ */
 export const hudArmEnabled = (hasGoal: boolean, statusDialogOpen: boolean): boolean => hasGoal && !statusDialogOpen
 
 /**

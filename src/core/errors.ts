@@ -60,13 +60,15 @@ function is429(value: unknown): boolean {
  * parked goals on ordinary evaluator failures. Prose is judged by QUOTA_HIT/hasUsageLimitText instead,
  * which requires an assertion that a limit was actually hit.
  */
-const QUOTA_CODE = /\b(?:(?:rate|tpm|usage|free|request)[_-]*)+(?:limit|quota)(?:[_-]*(?:error|exceeded|reached|hit|exhausted))*\b|\bfreeusage(?:limit|error)(?:error)?\b|\btoo[_-]*many[_-]*requests\b|\bquota[_-]*(?:exceeded|reached|exhausted)\b|\binsufficient[_-]*quota\b/i
+/** Compact free-usage code shared by the structured-code and prose-error patterns. */
+const FREE_USAGE_CODE = String.raw`freeusage(?:limit|error)(?:error)?`
+const QUOTA_CODE = new RegExp(String.raw`\b(?:(?:rate|tpm|usage|free|request)[_-]*)+(?:limit|quota)(?:[_-]*(?:error|exceeded|reached|hit|exhausted))*\b|\b${FREE_USAGE_CODE}\b|\btoo[_-]*many[_-]*requests\b|\bquota[_-]*(?:exceeded|reached|exhausted)\b|\binsufficient[_-]*quota\b`, "i")
 
 /** Free text asserting a limit was actually hit — not mentioned, negated, or merely configured. */
 const QUOTA_HIT = /(?<!\bno\s)(?<!\bnot\s)(?<!\bnever\s)(?<!\bwithout\s)\b(?:free[\s_-]*)?(?:rate|usage|request|tpm|quota)[\s_-]*limit\b(?:\s+(?:was|is|has|have|were|been|of|for|by|at|to|the|a)){0,6}\s+(?:reached|exceeded|hit|exhausted|exceeds?)\b/i
 const HTTP_429_TEXT = /\bHTTP[\s:/-]*429\b|\(\s*429\s*\)/i
 const TOO_MANY_REQUESTS = /\btoo[\s_-]*many[\s_-]*requests\b/i
-const FREE_USAGE_ERROR = /\bfreeusage(?:limit|error)(?:error)?\b|\bfree[\s_-]*usage[\s_-]*limit[\s_-]*error\b/i
+const FREE_USAGE_ERROR = new RegExp(String.raw`\b${FREE_USAGE_CODE}\b|\bfree[\s_-]*usage[\s_-]*limit[\s_-]*error\b`, "i")
 
 function hasUsageLimitText(text: string): boolean {
   return HTTP_429_TEXT.test(text) || TOO_MANY_REQUESTS.test(text) || FREE_USAGE_ERROR.test(text) || QUOTA_HIT.test(text)

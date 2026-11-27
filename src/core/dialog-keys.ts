@@ -27,6 +27,17 @@ export const DIALOG_PAGE_CELLS = 15
 /** scrollTo target for the `end` chord: beyond any real scroll height. */
 export const SCROLL_END = Number.MAX_SAFE_INTEGER
 
+/**
+ * One error boundary for every keyboard handler: a dead snapshot or a detached scrollbox must never throw
+ * out of a key event. Both key tables route their state updates through here, so the swallow posture has a
+ * single definition instead of 21 copy-pasted `try`/`catch` blocks.
+ */
+export const safeRun = (fn: () => void): void => {
+  try {
+    fn()
+  } catch {}
+}
+
 /** Structural twin of the host's KeymapCommand (run signature included). */
 interface DialogStatusCommand {
   readonly id: string
@@ -94,9 +105,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
       enabled: chordEnabled,
       run: () => {
         if (typing()) return false
-        try {
+        safeRun(() => {
           deps.togglePin(deps.session())
-        } catch {}
+        })
       },
     },
     {
@@ -107,9 +118,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
       enabled: chordEnabled,
       run: () => {
         if (typing()) return false
-        try {
+        safeRun(() => {
           deps.toggleExpanded()
-        } catch {}
+        })
       },
     },
     {
@@ -120,12 +131,12 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
       enabled: chordEnabled,
       run: () => {
         if (typing()) return false
-        try {
+        safeRun(() => {
           const text = deps.condition()
           if (!text) return
           deps.copy(text, deps.session())
           deps.flashCopied()
-        } catch {}
+        })
       },
     },
     {
@@ -137,12 +148,12 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
       enabled: chordEnabled,
       run: () => {
         if (typing()) return false
-        try {
+        safeRun(() => {
           const text = deps.reason()
           if (!text) return
           deps.copy(text, deps.session(), "reason")
           deps.flashCopied()
-        } catch {}
+        })
       },
     },
     ...(deps.transcriptFor && deps.openTranscript
@@ -156,10 +167,10 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
             run: () => {
               if (typing()) return false
               // Same swallow posture as every chord here — a detached host or a stale row must never throw out of a key event.
-              try {
+              safeRun(() => {
                 const id = deps.transcriptFor?.(row)
                 if (id) deps.openTranscript?.(id)
-              } catch {}
+              })
             },
           }),
         )
@@ -175,9 +186,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
             run: () => {
               if (typing()) return false
               // Same swallow posture as every chord here.
-              try {
+              safeRun(() => {
                 deps.toggleForeignMore?.()
-              } catch {}
+              })
             },
           } satisfies DialogStatusCommand,
         ]
@@ -193,9 +204,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
             run: () => {
               if (typing()) return false
               // Same swallow posture as every chord here.
-              try {
+              safeRun(() => {
                 deps.toggleView?.()
-              } catch {}
+              })
             },
           } satisfies DialogStatusCommand,
         ]
@@ -207,9 +218,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
       bind: "up",
       enabled,
       run: () => {
-        try {
+        safeRun(() => {
           deps.scrollBy(-DIALOG_LINE_CELLS)
-        } catch {}
+        })
       },
     },
     {
@@ -219,9 +230,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
       bind: "down",
       enabled,
       run: () => {
-        try {
+        safeRun(() => {
           deps.scrollBy(DIALOG_LINE_CELLS)
-        } catch {}
+        })
       },
     },
     {
@@ -231,9 +242,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
       bind: "pageup",
       enabled,
       run: () => {
-        try {
+        safeRun(() => {
           deps.scrollBy(-DIALOG_PAGE_CELLS)
-        } catch {}
+        })
       },
     },
     {
@@ -243,9 +254,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
       bind: "pagedown",
       enabled,
       run: () => {
-        try {
+        safeRun(() => {
           deps.scrollBy(DIALOG_PAGE_CELLS)
-        } catch {}
+        })
       },
     },
     {
@@ -255,9 +266,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
       bind: "home",
       enabled,
       run: () => {
-        try {
+        safeRun(() => {
           deps.scrollTo(0)
-        } catch {}
+        })
       },
     },
     {
@@ -267,9 +278,9 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
       bind: "end",
       enabled,
       run: () => {
-        try {
+        safeRun(() => {
           deps.scrollTo(SCROLL_END)
-        } catch {}
+        })
       },
     },
   ]

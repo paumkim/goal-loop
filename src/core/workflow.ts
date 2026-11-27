@@ -174,7 +174,7 @@ export function ensureGoalRuntimeLayout(projectRoot: string, learningPath?: stri
 }
 
 /** Ensure coordinator/workplace layout in a git repo (create-if-missing, never overwrite). */
-export function ensureCoordinatorWorkplaceLayout(projectRoot: string): { created: string[]; existing: string[] } {
+function ensureCoordinatorWorkplaceLayout(projectRoot: string): { created: string[]; existing: string[] } {
   const created: string[] = []
   const existing: string[] = []
   const coordDir = join(projectRoot, ".term", "coordinator")

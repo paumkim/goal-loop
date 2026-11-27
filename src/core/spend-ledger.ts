@@ -26,9 +26,8 @@
  *     own message and the host toasts it. No directory is created, moved, or removed — the
  *     target is always the existing directory the caller names (the host's cwd).
  */
-import { writeFileSync } from "node:fs"
-import { join, resolve } from "node:path"
-import { artifactName, GAP, isoOf, quote, shortSha } from "./dossier.ts"
+import { resolve } from "node:path"
+import { artifactName, GAP, isoOf, quote, shortSha, uniquePath } from "./dossier.ts"
 import { formatCost } from "./format.ts"
 import { MAX_EXPORT_ATTEMPTS } from "./dossier-export.ts"
 import { MAX_LOOP_HISTORY_ENTRIES, type GoalSnapshot, type LoopEntry, type UsageSnapshot } from "./types.ts"
@@ -206,25 +205,15 @@ export function exportSpendLedger(goal: GoalSnapshot, nowMs: number, dir: string
   const targetDir = resolve(dir)
   const ledger = buildSpendLedger(goal, nowMs)
   const bytes = Buffer.byteLength(ledger.markdown, "utf8")
-  for (let attempt = 0; attempt < MAX_EXPORT_ATTEMPTS; attempt++) {
-    const path = join(targetDir, spendLedgerName(nowMs, attempt))
-    try {
-      writeFileSync(path, ledger.markdown, { encoding: "utf8", flag: "wx" })
-      return {
-        path,
-        bytes,
-        attempts: attempt + 1,
-        iterations: ledger.iterations,
-        measured: ledger.measured,
-        ...(ledger.spendTotal !== undefined ? { spendTotal: ledger.spendTotal } : {}),
-      }
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException | undefined)?.code
-      if (code === "EEXIST") continue // the stem collided — try the next suffix, never clobber
-      throw error
-    }
+  const { path, attempts } = uniquePath(targetDir, (attempt) => spendLedgerName(nowMs, attempt), ledger.markdown, "spend ledger", MAX_EXPORT_ATTEMPTS)
+  return {
+    path,
+    bytes,
+    attempts,
+    iterations: ledger.iterations,
+    measured: ledger.measured,
+    ...(ledger.spendTotal !== undefined ? { spendTotal: ledger.spendTotal } : {}),
   }
-  throw new Error(`no free spend ledger filename after ${MAX_EXPORT_ATTEMPTS} attempts in ${targetDir}`)
 }
 
 /** The one-line outcome for the toast and the tests. No glyphs, no color — callers paint their own chrome. */

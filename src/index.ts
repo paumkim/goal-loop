@@ -12,7 +12,7 @@ import { join } from "node:path"
 import { abortableSleep } from "./core/abort-sleep.ts"
 import { estimateContextTokens } from "./core/context-size.ts"
 import { Plugin, type Agent } from "@opencode/plugin"
-import { createHarness, evaluatorChildBySession } from "./harness.ts"
+import { createHarness, evaluatorChildBySession, plannerChildByEvaluator } from "./harness.ts"
 import { registerHooks } from "./hooks.ts"
 import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin } from "./core/bootstrap.ts"
 import { isNestedHeadless, resolveConfig } from "./core/config.ts"
@@ -127,6 +127,7 @@ function createLogger(): Logger {
     info: (message, value) => console.info(tag, message, ...extra(value)),
     warn: (message, value) => console.warn(tag, message, ...extra(value)),
     error: (message, value) => console.error(tag, message, ...extra(value)),
+    debug: (message, value) => console.debug(tag, message, ...extra(value)),
   }
 }
 
@@ -294,7 +295,7 @@ export default Plugin.define({
       // .term in that subfolder. resolveProjectRoot returns the repo root for a subfolder and the
       // directory itself outside a repo, so the runtime-only path still applies there.
       const projectRoot = resolveProjectRoot(ctx.location.directory)
-      const startup = ensureStartupScaffold({ projectRoot, pluginRoot, learningPath: config.learning.path })
+      const startup = ensureStartupScaffold({ projectRoot, learningPath: config.learning.path })
       if (startup.created.length > 0 || startup.notes.length > 0) {
         log.info("startup scaffold", { created: startup.created, existing: startup.existing, notes: startup.notes })
       } else {
@@ -477,12 +478,6 @@ export default Plugin.define({
       }
     }
     /**
-     * Judge message reply — the second half of the one judge flow (docs/judge-flow.md). A message addressed to
-     * the judge child is delivered by prompting that child directly with a wrapped plain-text request; the
-     * child's text is classified by the single dispatch point and a `reply` is delivered back to the sender.
-     * No tool-calling wake is injected and the judge never uses goal_msg_read/goal_msg_send.
-     */
-    /**
      * A failed judge reply belongs to the sender, not just the judge's owner: the caller that asked the question
      * is the one that must stop waiting. Address the toast to the sender and queue the same words in its inbox,
      * so the failure survives a turn boundary even if the toast is missed. No reply is claimed.
@@ -496,6 +491,12 @@ export default Plugin.define({
         log.warn("judge failure notice to sender failed", { sender, error: String(error) })
       }
     }
+    /**
+     * Judge message reply — the second half of the one judge flow (docs/judge-flow.md). A message addressed to
+     * the judge child is delivered by prompting that child directly with a wrapped plain-text request; the
+     * child's text is classified by the single dispatch point and a `reply` is delivered back to the sender.
+     * No tool-calling wake is injected and the judge never uses goal_msg_read/goal_msg_send.
+     */
     const replyViaJudge = async (workerSessionID: string, sender: string, body: string): Promise<boolean> => {
       if (probe) return false
       const model = await sessionModel(workerSessionID, lifetime.signal)
@@ -1027,6 +1028,7 @@ export default Plugin.define({
       lifetime.abort()
       clearInterval(standbyWatcher)
       evaluatorChildBySession.clear()
+      plannerChildByEvaluator.clear()
       for (const timer of updateTimers) clearTimeout(timer)
       updateTimers.clear()
       await restoring

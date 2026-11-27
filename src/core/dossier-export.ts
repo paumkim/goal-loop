@@ -13,9 +13,8 @@
  * filesystem's own message for the host's error toast; no directory is created, moved, or
  * removed — the target is always an existing directory chosen by the caller.
  */
-import { writeFileSync } from "node:fs"
-import { join, resolve } from "node:path"
-import { artifactName, buildLoopDossier } from "./dossier.ts"
+import { resolve } from "node:path"
+import { artifactName, buildLoopDossier, uniquePath } from "./dossier.ts"
 import type { GoalSnapshot } from "./types.ts"
 
 /** Retries granted to the `-n` filename suffix before the export gives up. The stem is 1 second wide; 100 collisions means the caller should look around. */
@@ -47,16 +46,6 @@ export function exportLoopDossier(goal: GoalSnapshot, nowMs: number, dir: string
   const content = buildLoopDossier(goal, nowMs)
   const targetDir = resolve(dir)
   const bytes = Buffer.byteLength(content, "utf8")
-  for (let attempt = 0; attempt < MAX_EXPORT_ATTEMPTS; attempt++) {
-    const path = join(targetDir, dossierExportName(nowMs, attempt))
-    try {
-      writeFileSync(path, content, { encoding: "utf8", flag: "wx" })
-      return { path, bytes, attempts: attempt + 1 }
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException | undefined)?.code
-      if (code === "EEXIST") continue // the stem collided — try the next suffix, never clobber
-      throw error
-    }
-  }
-  throw new Error(`no free dossier filename after ${MAX_EXPORT_ATTEMPTS} attempts in ${targetDir}`)
+  const { path, attempts } = uniquePath(targetDir, (attempt) => dossierExportName(nowMs, attempt), content, "dossier", MAX_EXPORT_ATTEMPTS)
+  return { path, bytes, attempts }
 }

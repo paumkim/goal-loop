@@ -69,7 +69,9 @@ function asString(value: unknown): string | undefined {
  * by the raw string turns a repeat into one lookup. The guard rejects blanks before the key, and the cache
  * is bounded so a long session cannot grow it without limit.
  */
-const normalizeReasonMemo = memoizeBounded(normalizeReasonUncached, 2048)
+/** Bounded memo ceiling: journal tails repeat the same reasons, and a pure fold can recompute any evicted entry. */
+const REASON_MEMO_LIMIT = 2048
+const normalizeReasonMemo = memoizeBounded(normalizeReasonUncached, REASON_MEMO_LIMIT)
 export function normalizeReason(reason: string | undefined): string {
   if (!asString(reason)) return ""
   return normalizeReasonMemo(reason)
@@ -86,10 +88,6 @@ function normalizeReasonUncached(reason: string | undefined): string {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 120)
-}
-
-function normalizeCondition(condition: string | undefined): string {
-  return normalizeReason(condition)
 }
 
 function pairKey(entry: LearningEntry): string | undefined {
@@ -151,7 +149,7 @@ export function summarizeOutcomeTelemetry(entries: readonly LearningEntry[]): Ou
     }
 
     if (entry.kind === "goal_armed" || entry.kind === "goal_terminal" || entry.kind === "session_outcome") {
-      const condition = normalizeCondition(asString(entry.condition))
+      const condition = normalizeReason(asString(entry.condition))
       if (condition) bump(conditionCounts, condition)
     }
 

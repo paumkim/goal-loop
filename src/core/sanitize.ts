@@ -39,7 +39,9 @@ const MAX_PASSES = 8
  * the same halves recur when the filter is applied to streamed/duplicated reasoning. `probe` is pure,
  * so a bounded memo keyed by the raw half turns a repeat into one lookup.
  */
-const probe = memoizeBounded((value: string): string => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""), 2048)
+/** Bounded memo ceiling: the fold is pure, so capping the cache trades a recompute for bounded memory. */
+const PROBE_MEMO_LIMIT = 2048
+const probe = memoizeBounded((value: string): string => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""), PROBE_MEMO_LIMIT)
 
 export function stripReasoningControl(text: string): string {
   // Every reasoning tag starts with '<'. Clean model output (the common case) cannot match any of the

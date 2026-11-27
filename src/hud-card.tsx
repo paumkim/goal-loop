@@ -27,7 +27,7 @@ import type { JSX } from "@opentui/solid"
 import { cellWidth, formatDurationCoarse, formatSpend, formatTokens, goalGlyph, truncate, wrapLines } from "./core/format.ts"
 import { LABEL, lastVerdict, renderPips, turnsSinceVerdict, verdictEntryGlyph, contextMeter, CONTEXT_BAR_CELLS } from "./core/history.ts"
 import { isCompactHot, isRetryStuck, remediationFor, PIN_PREFIX, borderAccentColor, fixAccentColor, stateAccentColor, verdictEntryAccentColor, evaluatorHint, motionDisabled, compactMarker, compactMarkerFg, contextMenuRows, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_SUMMARY, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type ContextMenuRow } from "./core/hud.ts"
-import { completedIterationCount, type GoalSnapshot, type Verdict } from "./core/types.ts"
+import { completedIterationCount, type GoalSnapshot } from "./core/types.ts"
 import { Affordance } from "./affordance.tsx"
 
 /** Structural subset of the host theme the card paints with; anything ColorInput-typed fits. Extra tokens degrade to sensible defaults. */
@@ -63,9 +63,6 @@ const stateWord = (goal: GoalSnapshot): string =>
               ? "stuck"
               : "active"
       : goal.status // terminal statuses render truthfully: achieved / impossible / cleared / failed
-const verdictColor = (theme: HudCardTheme, entry: { verdict: Verdict; toolCalls?: number }, mono: boolean): ColorInput =>
-  verdictEntryAccentColor(theme, entry, mono)
-
 /** Rows the context menu occupies (one per action row, fixed so the mount anchor never shifts mid-toggle). */
 const CONTEXT_MENU_ROWS = 6
 
@@ -558,7 +555,7 @@ export const HudCard = (props: {
             <text wrapMode="none" flexShrink={0} width={LABEL} fg={theme().text.faint}>
               last
             </text>
-            <text wrapMode="none" flexShrink={0} fg={verdictColor(theme(), entry(), mono())} attributes={TextAttributes.BOLD}>
+            <text wrapMode="none" flexShrink={0} fg={verdictEntryAccentColor(theme(), entry(), mono())} attributes={TextAttributes.BOLD}>
               {verdictEntryGlyph(entry(), ascii())}
             </text>
             <text wrapMode="none" fg={theme().text.muted}>

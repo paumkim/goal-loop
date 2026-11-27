@@ -48,6 +48,12 @@
 <p>The <code>Last updated</code> stamp in the footer of every docs page is regenerated from <code>git log</code> by <code>bun scripts/docs-watch.ts once</code>. Run it after committing, or keep <code>bun scripts/docs-watch.ts watch</code> running; it is event-driven (inotify via <code>fs.watch</code>), debounced, and idle when nothing changes.</p>
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- changes:start -->
+<tr><td><code>2026-11-27 16:25 UTC</code></td><td>docs(checklist): record iteration 5 fix pass and resolve all findings</td><td>commit</td></tr>
+<tr><td><code>2026-11-27 16:18 UTC</code></td><td>refactor(tools): clear coordinator and prompter duplication</td><td>commit</td></tr>
+<tr><td><code>2026-11-27 16:05 UTC</code></td><td>refactor(tui): clear dialog, keymap and toast duplication</td><td>commit</td></tr>
+<tr><td><code>2026-11-27 15:48 UTC</code></td><td>refactor(runtime): clear shared gate, dead counters and duplicated helpers</td><td>commit</td></tr>
+<tr><td><code>2026-11-27 15:21 UTC</code></td><td>refactor(core): clear remaining core cleanup findings</td><td>commit</td></tr>
+<tr><td><code>2026-11-27 15:13 UTC</code></td><td>refactor(cleanup): share dialog error boundary and drop duplicate helpers</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 13:55 UTC</code></td><td>docs: fold changelog pending for room-presence-protocol</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 13:52 UTC</code></td><td>feat(coordinator): add room roster and session identity for parallel agents</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 13:45 UTC</code></td><td>fix(evaluator): keep met verdicts in the evaluator session</td><td>commit</td></tr>
@@ -72,18 +78,12 @@
 <tr><td><code>2026-11-27 04:50 UTC</code></td><td>fix(runtime): drop the arm-time planner countdown</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 04:34 UTC</code></td><td>perf(coordinator): batch lease reads; add doctor --quick</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 04:29 UTC</code></td><td>fix(runtime): drop a late-routed evaluator wake turn instead of a second verdict</td><td>commit</td></tr>
-<tr><td><code>2026-11-27 03:49 UTC</code></td><td>fix(runtime): fail closed on goal_msg inbox read errors</td><td>commit</td></tr>
-<tr><td><code>2026-11-27 03:37 UTC</code></td><td>fix: harden mechanical logic under load, long sessions and parallel turns</td><td>commit</td></tr>
-<tr><td><code>2026-11-27 02:53 UTC</code></td><td>chore: drop unused exports with zero consumers outside their files</td><td>commit</td></tr>
-<tr><td><code>2026-11-27 02:15 UTC</code></td><td>docs: trim README prose while keeping the pinned option tables</td><td>commit</td></tr>
-<tr><td><code>2026-11-27 01:18 UTC</code></td><td>fix(messaging): make goal message wakes durable across restarts</td><td>commit</td></tr>
-<tr><td><code>2026-11-27 01:04 UTC</code></td><td>fix(core): keep bare changed-path lines intact and split renames outside quotes</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-27 13:55 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-27 16:25 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 <!-- behavior-change: room-presence-protocol — `coordinator identify <session-id>` registers a live lease's messaging address (one per live lease, duplicates refused) and `coordinator peers [--json]` reports a read-only roster of live agents with session, claimed paths, status and FIFO turn. The roster is derived from existing lease state and the merge lock, so it adds no second registry, no lock and no writes; worktree isolation and FIFO merge ordering stay unchanged. -->
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-25 11:24 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer><script src="app.js"></script></body></html>
+</div><script src="app.js"></script></body></html>
 
 <!-- behavior-change: XCIV loop indicator visible at every cap -->
 
@@ -205,3 +205,5 @@ timer-suppress-during-planning — an idle check-in left over from the goal bein
 <!-- behavior-change: fix-rubric-29-flaws — all 29 evaluator-flagged backlog flaws fixed across core, controller, TUI, prompter CLI/bin and the coordinator. Behavior-visible changes: singular turn/tool tally at 1, blank error messages fall through to type, verify cell uses required-check denominator, each terminal turn can capture a session report, standby counting is idempotent, refresh/mirror write failures are logged, hover/copy keys no longer collide on timestamps, --repo accepts the space form, CRLF backlogs parse, unterminated JSONC strings are rejected, launcher spawn errors surface, bench=0 is accepted with teardown, and doctor detects empty worktrees and orphan locks. -->
 
 <!-- behavior-change: recover-stale-loop-verdict — a met verdict returned while an injected wake bumps the epoch is re-landed under a fresh epoch instead of dropped, so an active goal loop arms its next iteration and delivers the continuation rather than freezing on its previous verdict. -->
+
+<!-- behavior-change: over-engineering-fixes-iter4 — remaining over-engineering findings cleared: shared dialog/keymap error boundary, shared compaction gate and serialiser, shared unique-path and session-report scan helpers, named timing/memo/threshold constants, a real debug level for best-effort failures, dead options/methods/helpers removed, status-dialog tabs and TUI timer bookkeeping factored, and stale comments/docs corrected. Safety checks and tests stay intact; the checklist records every disposition. -->
