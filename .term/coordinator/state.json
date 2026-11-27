@@ -8329,8 +8329,9 @@
       "paths": "src/core/changed-paths.ts,test/changed-paths.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/changed-paths-no-prefix-loss",
       "worktree": "worktree/wt-changed-paths-no-prefix-loss",
-      "status": "claimed",
-      "createdAt": "2026-11-27T03:07:07Z"
+      "status": "submitted",
+      "createdAt": "2026-11-27T03:07:07Z",
+      "submittedAt": "2026-11-27T03:19:45Z"
     },
     "verify-check-id-collision-guard": {
       "agent": "build",
@@ -8348,17 +8349,20 @@
       "paths": "src/index.ts,test/plugin.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/goal-message-wake-durable",
       "worktree": "worktree/wt-goal-message-wake-durable",
-      "status": "claimed",
-      "createdAt": "2026-11-27T03:08:31Z"
+      "status": "submitted",
+      "createdAt": "2026-11-27T03:08:31Z",
+      "submittedAt": "2026-11-27T03:24:13Z"
     },
     "evaluator-timeout-no-terminal-pause": {
       "agent": "orchestrator",
       "paths": "src/runtime/evaluator.ts,test/evaluator.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/evaluator-timeout-no-terminal-pause",
       "worktree": "worktree/wt-evaluator-timeout-no-terminal-pause",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-27T03:08:39Z",
-      "submittedAt": "2026-11-27T03:16:31Z"
+      "submittedAt": "2026-11-27T03:16:31Z",
+      "mergedAt": "2026-11-27T06:55:15Z",
+      "mergedInto": "dev"
     },
     "coordinator-claim-race-lock": {
       "agent": "build",
