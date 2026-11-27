@@ -8323,6 +8323,51 @@
       ],
       "mergedAt": "2026-11-27T01:45:40Z",
       "mergedInto": "dev"
+    },
+    "changed-paths-no-prefix-loss": {
+      "agent": "build",
+      "paths": "src/core/changed-paths.ts,test/changed-paths.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/changed-paths-no-prefix-loss",
+      "worktree": "worktree/wt-changed-paths-no-prefix-loss",
+      "status": "claimed",
+      "createdAt": "2026-11-27T03:07:07Z"
+    },
+    "verify-check-id-collision-guard": {
+      "agent": "build",
+      "paths": "src/core/config.ts,src/core/verify-matrix.ts,test/verify-matrix-goal-declared.test.ts,test/config-defaults.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/verify-check-id-collision-guard",
+      "worktree": "worktree/wt-verify-check-id-collision-guard",
+      "status": "done",
+      "createdAt": "2026-11-27T03:07:46Z",
+      "submittedAt": "2026-11-27T03:16:01Z",
+      "mergedAt": "2026-11-27T03:19:21Z",
+      "mergedInto": "dev"
+    },
+    "goal-message-wake-durable": {
+      "agent": "build",
+      "paths": "src/index.ts,test/plugin.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/goal-message-wake-durable",
+      "worktree": "worktree/wt-goal-message-wake-durable",
+      "status": "claimed",
+      "createdAt": "2026-11-27T03:08:31Z"
+    },
+    "evaluator-timeout-no-terminal-pause": {
+      "agent": "orchestrator",
+      "paths": "src/runtime/evaluator.ts,test/evaluator.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/evaluator-timeout-no-terminal-pause",
+      "worktree": "worktree/wt-evaluator-timeout-no-terminal-pause",
+      "status": "submitted",
+      "createdAt": "2026-11-27T03:08:39Z",
+      "submittedAt": "2026-11-27T03:16:31Z"
+    },
+    "coordinator-claim-race-lock": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator-merge-safety.test.ts",
+      "branch": "wt/coordinator-claim-race-lock",
+      "worktree": "worktree/wt-coordinator-claim-race-lock",
+      "status": "submitted",
+      "createdAt": "2026-11-27T03:18:54Z",
+      "submittedAt": "2026-11-27T03:19:03Z"
     }
   },
   "mergeLock": null,
