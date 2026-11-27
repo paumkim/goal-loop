@@ -2047,6 +2047,11 @@ The standby watcher keeps its one cheap 2s unref'd tick and single message/promp
 
 ### Follow-up (dossier-fence-run-shared) — behavior-preserving cleanup (2026-11-26). The identical `fenceRun(line)` helper in `src/core/dossier-outline.ts` and `src/core/dossier-view.ts` now lives once in `src/core/dossier.ts`; both modules import it. A regression test pins the run-length behavior and that neither consumer keeps a local copy.
 <!-- workstream:dossier-fence-run-shared:end -->
+<!-- workstream:verify-check-id-collision-guard:start -->
+
+### Follow-up (verify-check-id-collision-guard) — generated verify ids avoid explicit ids (2026-11-27)
+`parseVerifyChecks` in `src/core/config.ts` used `idRaw || \`${type}-${out.length + 1}\``, so an auto-generated id could collide with an explicit id supplied earlier. `resolveVerifyChecks` dedupes first-wins by id, silently dropping the later required check. Generated ids now advance their suffix until the id is unused (`usedIds` set, seeded by explicit ids and prior generated ids); a malformed check that is dropped does not consume an id. Regression test in `test/config-defaults.test.ts` parses a config with explicit `custom-2` followed by an id-less check, asserts ids `custom-2`/`custom-3`, and verifies both checks survive resolution.
+<!-- workstream:verify-check-id-collision-guard:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped.
 ## Historical workstreams

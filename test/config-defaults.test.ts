@@ -12,6 +12,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { DEFAULTS, isNestedHeadless, resolveConfig } from "../src/core/config.ts"
+import { resolveVerifyChecks } from "../src/core/verify-matrix.ts"
 
 const ROOT = join(import.meta.dir, "..")
 const readme = readFileSync(join(ROOT, "README.md"), "utf8")
@@ -259,5 +260,25 @@ describe("config defaults — documented vs code", () => {
     expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: " 3 " })).toBe(true)
     expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: "not-a-number" })).toBe(false)
     expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: "-1" })).toBe(false)
+  })
+
+  test("generated check ids skip explicit ids so both configured checks survive resolution", () => {
+    const cfg = resolveConfig({
+      evaluator: {
+        verifyChecks: [
+          { id: "custom-2", type: "custom", command: "echo first" },
+          { type: "custom", command: "echo second" },
+        ],
+      },
+    }, {})
+    // The second check's generated id used to be `custom-2` (from out.length + 1), colliding with the
+    // explicit id of the first. resolveVerifyChecks dedupes first-wins, so the second required check
+    // was silently dropped. Generated ids must advance past every id already in use.
+    expect(cfg.evaluator.verifyChecks.map((c) => c.id)).toEqual(["custom-2", "custom-3"])
+    const resolved = resolveVerifyChecks({ configured: cfg.evaluator.verifyChecks, condition: "" })
+    expect(resolved.checks.map((c) => [c.id, c.command])).toEqual([
+      ["custom-2", "echo first"],
+      ["custom-3", "echo second"],
+    ])
   })
 })

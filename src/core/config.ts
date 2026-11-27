@@ -180,6 +180,9 @@ const branch = (value: unknown, fallback: string) => {
 function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number): VerifyCheckConfig[] {
   if (!Array.isArray(value)) return []
   const out: VerifyCheckConfig[] = []
+  // Generated ids must not collide with an explicit id (or another generated id): resolveVerifyChecks
+  // dedupes first-wins by id, so a collision silently drops an otherwise-valid required check.
+  const usedIds = new Set<string>()
   for (const item of value) {
     if (typeof item !== "object" || item === null) continue
     const v = item as Record<string, unknown>
@@ -188,7 +191,12 @@ function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number): VerifyChe
     const typeRaw = typeof v.type === "string" ? v.type.trim().toLowerCase() : "custom"
     const type = (VERIFY_CHECK_TYPES.has(typeRaw) ? typeRaw : "custom") as VerifyCheckType
     const idRaw = typeof v.id === "string" ? v.id.trim() : ""
-    const id = idRaw || `${type}-${out.length + 1}`
+    let id = idRaw
+    if (!id) {
+      let suffix = out.length + 1
+      while (usedIds.has(`${type}-${suffix}`)) suffix++
+      id = `${type}-${suffix}`
+    }
     const when = v.when === "broad" ? "broad" : "always"
     const required = v.required === false ? false : true
     const timeoutMs = int(v.timeoutMs, fallbackTimeoutMs, 1_000)
@@ -201,6 +209,7 @@ function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number): VerifyChe
         : []
     // artifact/either checks require at least one pattern; malformed definitions are dropped deterministically.
     if ((evidence === "artifact" || evidence === "either") && artifactPatterns.length === 0) continue
+    usedIds.add(id)
     out.push({
       id, type, command, timeoutMs, required, when,
       ...(label ? { label } : {}),
