@@ -8674,6 +8674,25 @@
       "submittedAt": "2026-11-27T19:00:19Z",
       "mergedAt": "2026-11-27T19:03:17Z",
       "mergedInto": "dev"
+    },
+    "evaluator-report-only-in-evaluator-session": {
+      "agent": "orchestrator",
+      "paths": "src/harness.ts,src/host-child.ts,src/index.ts,src/runtime/events.ts,test/plugin.test.ts,test/evaluator-session-plan.test.ts,test/internal-wake.test.ts,SPEC.md,docs/judge-flow.md,docs/changelog.html,docs/runtime.html",
+      "branch": "wt/evaluator-report-only-in-evaluator-session",
+      "worktree": "worktree/wt-evaluator-report-only-in-evaluator-session",
+      "status": "claimed",
+      "createdAt": "2026-11-27T19:27:19Z"
+    },
+    "recover-stale-loop-verdict": {
+      "agent": "orchestrator",
+      "paths": "SPEC.md,docs/changelog.html,src/runtime/controller.ts,test/loop.test.ts",
+      "branch": "wt/recover-stale-loop-verdict",
+      "worktree": "worktree/wt-recover-stale-loop-verdict",
+      "status": "done",
+      "createdAt": "2026-11-27T19:36:54Z",
+      "submittedAt": "2026-11-27T19:36:54Z",
+      "mergedAt": "2026-11-27T19:39:59Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
