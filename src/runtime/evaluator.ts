@@ -119,7 +119,9 @@ export class Evaluator implements EvaluatorPort {
     try {
       result = await this.underBudget((s) => this.deps.nativeVerdict!(request.sessionID, s, request.turn, request.ownerInFlight), signal, "native verdict")
     } catch (error) {
-      if (signal.aborted || isUsageLimitError(error)) throw error
+      // A timeout is a slow/hung judge, not an unreadable report: keep its named type so the controller
+      // takes the bounded-retry path instead of pausing the goal as it does for EvaluatorVerdictError.
+      if (signal.aborted || isUsageLimitError(error) || error instanceof EvaluationTimeoutError) throw error
       throw new EvaluatorVerdictError(`no usable evaluator subagent verdict: ${truncate(errorMessage(error), 200)}`)
     }
     if (!result) {
