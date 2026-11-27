@@ -1492,7 +1492,10 @@ export class GoalController {
         }).catch((error) => this.deps.log.error("resumed continuation failed", { sessionID, error: errorMessage(error) }))
       } else {
         const epoch = ++runtime.epoch
-        void this.evaluate(record, runtime, epoch, pending.tools, true).catch((error) => this.deps.log.error("resumed evaluation failed", { sessionID, error: errorMessage(error) }))
+        // A restart-resumed evaluation is owed to an idle owner: the host replayed its context and no parent
+        // turn is in flight. Reporting ownerInFlight=true here made the gate back off on the replayed context
+        // (parent-active-no-summary) and drop the marker, so a crash during evaluation lost the verdict.
+        void this.evaluate(record, runtime, epoch, pending.tools, false).catch((error) => this.deps.log.error("resumed evaluation failed", { sessionID, error: errorMessage(error) }))
       }
     }
   }
