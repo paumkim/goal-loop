@@ -549,11 +549,10 @@ export default Plugin.define({
           const text = typeof (input as { text?: unknown }).text === "string" ? (input as { text: string }).text : ""
           const ack = (input as { ack?: unknown }).ack === true
           if (!to || !text.trim()) return { content: "goal_msg_send needs a non-empty `to` session id and `text`." }
-          const from = await agentIdFor(toolContext.sessionID)
           // One address function on both sides: goal_msg_read and the unread hint drain `agentIdFor(sessionID)`.
           // Addressing a worker by its own id must land in the inbox that worker actually reads, not a stray
-          // inbox keyed by the id it never drains.
-          const address = await agentIdFor(to)
+          // inbox keyed by the id it never drains. The two lookups are independent — one round-trip, not two.
+          const [from, address] = await Promise.all([agentIdFor(toolContext.sessionID), agentIdFor(to)])
           // Judge child: deliver the message through the one judge flow — wrapped plain text in, classified
           // reply out. No tool-calling wake, no goal_msg_read drain. `evaluatorChildBySession` maps worker -> child.
           const judgeOwner = [...evaluatorChildBySession.entries()].find(([, child]) => child === to)?.[0]
@@ -592,12 +591,14 @@ export default Plugin.define({
           required: [],
         } as const,
         async execute(_input, toolContext) {
-          const agent = await agentIdFor(toolContext.sessionID)
+          // The address lookup and the session-report load do not depend on each other; batch them so one
+          // goal_msg_read call costs one round-trip instead of two.
+          const [agent, reports] = await Promise.all([agentIdFor(toolContext.sessionID), loadSessionReports(ctx.storage).catch(() => [])])
           const messages = await messaging.drain(agent)
           const content = messages.length === 0
             ? `No messages for ${agent}.`
             : `${messages.length} message(s) for ${agent}:\n${messages.map((m) => `[${m.from}]${m.ack ? " (ack)" : ""} ${m.text}`).join("\n")}`
-          const digest = renderSessionReports(await loadSessionReports(ctx.storage).catch(() => []), 6, 200)
+          const digest = renderSessionReports(reports, 6, 200)
           return { content: digest ? `${content}\n\n[session reports]\n${digest}` : content }
         },
       })

@@ -553,15 +553,16 @@ describe("/goal-loop", () => {
     expect(record.loopIteration).toBe(1)
     expect(record.loopHistory).toHaveLength(0)
     expect(h.notices.some((n) => n.kind === "retry" && /could not plan/i.test(n.message))).toBe(true)
-    // Push a planner reply; the whole loop step retries after the backoff and arms v2.
+    // Push a planner reply; the whole loop step retries after the backoff and arms v2. The successful
+    // summary is replayed from the retry cache, so no second summarize generation is consumed.
     h.nextGoals.push("v2 condition")
-    h.summaries.push("s1 (retried)")
     await h.clock.advance(15_000)
     const after = h.controller.get(SID)!
     expect(after.loopIteration).toBe(2)
     expect(after.status).toBe("active")
     expect(after.loopHistory).toHaveLength(1)
-    expect(after.loopHistory![0]!.summary).toBe("s1 (retried)")
+    expect(after.loopHistory![0]!.summary).toBe("s1")
+    expect(h.summaryRequests).toHaveLength(1)
     const v2Arming = h.calls.synthetic.find((s) => String(s.description).includes("arming v2"))
     expect(v2Arming).toBeDefined()
   })
@@ -653,6 +654,22 @@ describe("/goal-loop", () => {
     expect(record.loopHistory).toHaveLength(1)
     expect(record.loopHistory![0]!.summary).toBe("the summary")
     expect(record.loopObjective).toBe("objective")
+  })
+
+  test("a loop retry reuses the successful summary instead of re-running the generator", async () => {
+    await h.setLoop("objective")
+    h.verdicts.push(met("v1 done"))
+    // Only one summary is queued. A retry that re-enters loopAdvance must replay the cached text; a second
+    // summarize call would throw "no summary queued" and record a failed-summary entry instead.
+    h.summaries.push("the summary")
+    await h.turn()
+    expect(h.logs.some((l) => l.level === "error" && l.message.includes("loop next-goal generation failed"))).toBe(true)
+    await h.clock.advance(15_000)
+    await flush()
+    expect(h.summaryRequests).toHaveLength(1)
+    // The retry reached the planner again with the same summary, not a failed-summary placeholder.
+    expect(h.nextGoalRequests).toHaveLength(2)
+    expect(h.nextGoalRequests[1]!.latestSummary).toContain("the summary")
   })
 
   test("a planner retry persists the met turn's verdict to storage before the arm lands", async () => {
