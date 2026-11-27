@@ -2359,6 +2359,16 @@ export class GoalController {
     const iteration = record.loopIteration ?? 1
     const maxLoops = record.loopMaxLoops ?? config.maxLoops
     const objective = record.loopObjective ?? record.condition
+    // A counted loop must land every iteration the user asked for. When the planner declines early —
+    // LOOP_COMPLETE, an unusable or repeated next condition, or no planner at all — arm this deterministic
+    // delivery step instead of ending as achieved. It restates the objective with an explicit iteration
+    // number so each required activation produces one delivery, and stays inside the condition limit.
+    // It intentionally restates the objective, so the no-new-gap gate is bypassed below.
+    const countedLoopFallback = (iteration: number): string =>
+      truncate(
+        `Deliver loop iteration ${iteration} of ${maxLoops}: ${objective}. Audit current HEAD and produce one concrete result with fresh evidence; if the objective is already satisfied, report that with evidence instead of stopping the loop.`,
+        Math.max(1, Math.floor(config.maxConditionChars)),
+      )
     // A resumed loop can re-enter advance for the same iteration; never record it twice.
     const history: LoopEntry[] = (record.loopHistory ?? []).filter((e) => e.version !== iteration)
     const now = clock.now()
@@ -2430,14 +2440,11 @@ export class GoalController {
       return void this.deps.log.info("loop complete", { sessionID, iterations: history.length, reason })
     }
 
+    let summary: string
     if (!this.deps.evaluator.summarize && !this.deps.evaluator.nextGoal) {
       log.error("loop step unavailable", { sessionID })
-      history.push(makeEntry("(loop advance unavailable: this evaluator cannot summarize or plan)"))
-      return endClean("Loop complete: this evaluator cannot summarize or plan the next iteration.")
-    }
-
-    let summary: string
-    if (this.deps.evaluator.summarize) {
+      summary = "(loop advance unavailable: this evaluator cannot summarize or plan)"
+    } else if (this.deps.evaluator.summarize) {
       const summarize = new AbortController()
       runtime.abort = summarize
       try {
@@ -2491,85 +2498,94 @@ export class GoalController {
       return endClean(`Loop complete: reached the ${maxLoops}-iteration cap after ${completedCount} achieved iteration${completedCount === 1 ? "" : "s"}.`)
     }
 
+    // Required-count rule: a met verdict must produce one delivery per activation until maxLoops.
+    // Every evaluator-driven early completion below is recorded here instead of ending the loop;
+    // after the decision the loop arms the next iteration with a deterministic fallback condition.
+    // Only the cap above (5/5 for a five-activation goal) closes a counted loop cleanly.
+    let condition: string | undefined
+    let forcedReason: string | undefined
     if (!this.deps.evaluator.nextGoal) {
       log.error("loop next-goal generation unavailable", { sessionID })
-      return endClean("Loop complete: this evaluator cannot plan the next iteration.")
+      forcedReason = "this evaluator cannot plan the next iteration"
     }
-    const generate = new AbortController()
-    runtime.abort = generate
-    const backlogSuggestion = selectBacklogSuggestion(this.directoryFor(sessionID), record, history)
-    if (backlogSuggestion) {
-      log.info("loop planner backlog suggestion", {
-        sessionID,
-        id: backlogSuggestion.id,
-        title: truncate(backlogSuggestion.title, 80),
-        priority: backlogSuggestion.priority,
-      })
-    }
-    let reply: string
-    // Read the learning journal once: the same string feeds the presence check and the payload, and the
-    // read is a synchronous file read (two reads was pure waste on the advance hot path).
-    const recentLearnings = this.recentLearningsForPrompt(record)
-    try {
-      reply = await this.deps.evaluator.nextGoal({
-        sessionID,
-        objective,
-        history,
-        latestSummary: entry.summary,
-        signal: generate.signal,
-        ...(backlogSuggestion ? { backlogSuggestion } : {}),
-        ...(recentLearnings ? { recentLearnings } : {}),
-      })
-    } catch (error) {
-      if (runtime.abort === generate) runtime.abort = undefined
+    let reply: string | undefined
+    if (!forcedReason) {
+      const generate = new AbortController()
+      runtime.abort = generate
+      const backlogSuggestion = selectBacklogSuggestion(this.directoryFor(sessionID), record, history)
+      if (backlogSuggestion) {
+        log.info("loop planner backlog suggestion", {
+          sessionID,
+          id: backlogSuggestion.id,
+          title: truncate(backlogSuggestion.title, 80),
+          priority: backlogSuggestion.priority,
+        })
+      }
+      // Read the learning journal once: the same string feeds the presence check and the payload, and the
+      // read is a synchronous file read (two reads was pure waste on the advance hot path).
+      const recentLearnings = this.recentLearningsForPrompt(record)
+      try {
+        reply = await this.deps.evaluator.nextGoal!({
+          sessionID,
+          objective,
+          history,
+          latestSummary: entry.summary,
+          signal: generate.signal,
+          ...(backlogSuggestion ? { backlogSuggestion } : {}),
+          ...(recentLearnings ? { recentLearnings } : {}),
+        })
+      } catch (error) {
+        if (runtime.abort === generate) runtime.abort = undefined
+        if (this.stale(record, runtime, epoch)) {
+          this.recoverLoopAdvanceIfActive(record, runtime, iteration, result, turn, "loop next-goal aborted/stale")
+          return
+        }
+        log.error("loop next-goal generation failed", { sessionID, error: errorMessage(error) })
+        // The summary and history stay local until the arm lands, so a retry recomputes them identically;
+        // record.loopNotProgress is untouched here on purpose. The turn verdict and its spend are NOT local:
+        // persist them now, or storage and other clients stay blind until the arm lands (forever, on a crash).
+        await this.commit(record)
+        const attempt = runtime.loopRetries ?? 0
+        const delay = backoffMs(RETRY_BASE_MS, 4, attempt)
+        runtime.loopRetries = attempt + 1
+        this.notify(
+          sessionID,
+          "retry",
+          "warning",
+          "Loop still active",
+          `Could not plan the next iteration (${truncate(errorMessage(error), 160)}); retrying in ${formatDuration(delay)}.`,
+        )
+        this.scheduleLoopRecovery(runtime, delay, () => {
+          if (this.goals.get(record.sessionID) !== record || record.status !== "active") return
+          void this.loopAdvance(record, runtime, ++runtime.epoch, result, turn).catch((e) => log.error("loop retry failed", { error: errorMessage(e) }))
+        })
+        return
+      } finally {
+        if (runtime.abort === generate) runtime.abort = undefined
+      }
       if (this.stale(record, runtime, epoch)) {
-        this.recoverLoopAdvanceIfActive(record, runtime, iteration, result, turn, "loop next-goal aborted/stale")
+        this.recoverLoopAdvanceIfActive(record, runtime, iteration, result, turn, "after next-goal generation")
         return
       }
-      log.error("loop next-goal generation failed", { sessionID, error: errorMessage(error) })
-      // The summary and history stay local until the arm lands, so a retry recomputes them identically;
-      // record.loopNotProgress is untouched here on purpose. The turn verdict and its spend are NOT local:
-      // persist them now, or storage and other clients stay blind until the arm lands (forever, on a crash).
-      await this.commit(record)
-      const attempt = runtime.loopRetries ?? 0
-      const delay = backoffMs(RETRY_BASE_MS, 4, attempt)
-      runtime.loopRetries = attempt + 1
-      this.notify(
-        sessionID,
-        "retry",
-        "warning",
-        "Loop still active",
-        `Could not plan the next iteration (${truncate(errorMessage(error), 160)}); retrying in ${formatDuration(delay)}.`,
-      )
-      this.scheduleLoopRecovery(runtime, delay, () => {
-        if (this.goals.get(record.sessionID) !== record || record.status !== "active") return
-        void this.loopAdvance(record, runtime, ++runtime.epoch, result, turn).catch((e) => log.error("loop retry failed", { error: errorMessage(e) }))
-      })
-      return
-    } finally {
-      if (runtime.abort === generate) runtime.abort = undefined
-    }
-    if (this.stale(record, runtime, epoch)) {
-      this.recoverLoopAdvanceIfActive(record, runtime, iteration, result, turn, "after next-goal generation")
-      return
-    }
-    // A met verdict advances the loop exactly once: if this iteration was already armed while we awaited
-    // (duplicate delivery), drop the step instead of re-arming the same objective.
-    if (record.loopIteration !== iteration) {
-      log.warn("loop arm dropped: iteration already advanced", { sessionID, iteration, armed: record.loopIteration })
-      return
-    }
+      // A met verdict advances the loop exactly once: if this iteration was already armed while we awaited
+      // (duplicate delivery), drop the step instead of re-arming the same objective.
+      if (record.loopIteration !== iteration) {
+        log.warn("loop arm dropped: iteration already advanced", { sessionID, iteration, armed: record.loopIteration })
+        return
+      }
 
-    if (Prompt.isLoopComplete(reply)) {
-      return endClean(`Loop complete after ${history.length} iteration${history.length === 1 ? "" : "s"}: the evaluator found nothing worth improving.`)
     }
-    const condition = Prompt.parseNextCondition(reply, Math.max(1, Math.floor(this.deps.config.maxConditionChars)))
-    if (!condition) {
-      return endClean("Loop complete: the next-goal generator returned nothing usable.")
+    if (!forcedReason && Prompt.isLoopComplete(reply ?? "")) {
+      forcedReason = `the evaluator found nothing worth improving after ${history.length} iteration${history.length === 1 ? "" : "s"}`
+    }
+    if (!forcedReason) condition = Prompt.parseNextCondition(reply ?? "", Math.max(1, Math.floor(this.deps.config.maxConditionChars)))
+    if (!forcedReason && !condition) {
+      forcedReason = "the next-goal generator returned nothing usable"
     }
     // A planner that re-offers an already-completed condition — an exact (case/punctuation-insensitive) repeat,
-    // or a near-duplicate (token containment >= 0.7 / Jaccard >= 0.6) — would spin the loop on the same work;
-    // end instead. The scan reuses completedLedgerHit, the one gate the initial /goal-loop arm runs (XLV).
+    // or a near-duplicate (token containment >= 0.7 / Jaccard >= 0.6) — would spin the loop on the same work,
+    // so it is refused here. The scan reuses completedLedgerHit, the one gate the initial /goal-loop arm runs (XLV).
+    // Before the count is reached the refusal becomes a required-count continuation instead of a clean end.
     // The ledger is the record's current condition, its loop objective, the retained iteration window and the
     // completed-condition ledger; the last outlives the window, so a condition dropped by the cap is gone by
     // design (counted on the record) and only what is still held is scanned here.
@@ -2579,21 +2595,31 @@ export class GoalController {
       ...history.map((entry) => entry.condition),
       ...(record.completedConditions ?? []),
     ])
-    const repeat = completedLedgerHit(condition, completedLedger)
-    if (repeat !== undefined) {
-      // Exact-repeat vs near-duplicate differ only in the refusal wording; both speak the grep-target
-      // vocabulary (/^no new gap/, "already-completed") the arming-side refusal documents.
-      const exact = normalizeCondition(repeat) === normalizeCondition(condition)
-      log.warn(exact ? "loop next-goal generator repeated a completed condition" : "loop next-goal generator offered a near-duplicate of an already-completed condition", { sessionID, iteration })
-      return endClean(exact
-        ? `no new gap: the planner keeps offering the already-completed condition "${truncate(condition, 80)}"; ending instead of arming.`
-        : `no new gap: the planner keeps offering a near-duplicate of an already-completed condition ("${truncate(condition, 80)}"); ending instead of arming.`)
+    if (!forcedReason) {
+      const repeat = completedLedgerHit(condition!, completedLedger)
+      if (repeat !== undefined) {
+        // Exact-repeat vs near-duplicate differ only in the diagnostic wording; both speak the grep-target
+        // vocabulary (/^no new gap/, "already-completed") the arming-side refusal documents.
+        const exact = normalizeCondition(repeat) === normalizeCondition(condition!)
+        log.warn(exact ? "loop next-goal generator repeated a completed condition" : "loop next-goal generator offered a near-duplicate of an already-completed condition", { sessionID, iteration })
+        forcedReason = exact
+          ? `no new gap: the planner keeps offering the already-completed condition "${truncate(condition!, 80)}"`
+          : `no new gap: the planner keeps offering a near-duplicate of an already-completed condition ("${truncate(condition!, 80)}")`
+      }
     }
+    if (forcedReason) {
+      // The count is not reached yet: do not close on an early verdict. Arm a deterministic delivery
+      // step for the next activation instead, with one warning and one notice naming the override.
+      log.warn("loop early completion deferred to the required count", { sessionID, iteration, completedCount, maxLoops, reason: forcedReason })
+      this.notify(sessionID, "loop", "info", `Loop continues to ${maxLoops}/${maxLoops}`, `${truncate(forcedReason, 160)}; arming iteration ${iteration + 1} with the required-count continuation.`)
+      condition = countedLoopFallback(iteration + 1)
+    }
+    const armedCondition = condition!
 
     const nextIteration = iteration + 1
     runtime.loopRetries = 0
     assignLoopState()
-    record.condition = condition
+    record.condition = armedCondition
     record.loopIteration = nextIteration
     record.turns = 0
     record.stall = 0
@@ -2623,7 +2649,7 @@ export class GoalController {
       }
       this.deps.log.info("recovering loop arm continuation after post-commit stale race", { sessionID, iteration: nextIteration })
       void this.continueWith(record, {
-        text: Prompt.loopContinuation({ iteration: nextIteration, maxLoops, condition, previousSummary: entry.summary, reason: result.reason, learnings: this.recentLearningsForPrompt(record) }, this.commitForSession(sessionID)),
+        text: Prompt.loopContinuation({ iteration: nextIteration, maxLoops, condition: armedCondition, previousSummary: entry.summary, reason: result.reason, learnings: this.recentLearningsForPrompt(record) }, this.commitForSession(sessionID)),
         description: `goal-loop · arming v${nextIteration}`,
         turn: 1,
       }).catch((error) => this.deps.log.error("loop arm continuation recovery failed", { sessionID, error: errorMessage(error) }))
@@ -2637,7 +2663,7 @@ export class GoalController {
       return true
     }
     if (staleAfterArmCommit("after loop arm commit")) return
-    this.notify(sessionID, "loop", "info", `Loop ${iteration} of ${maxLoops} achieved`, `→ v${nextIteration}: ${truncate(condition, 160)}`)
+    this.notify(sessionID, "loop", "info", `Loop ${iteration} of ${maxLoops} achieved`, `→ v${nextIteration}: ${truncate(armedCondition, 160)}`)
     // A stale step (the record was superseded by a clear/replace during the commit await) must not
     // reach the compaction request or the arming steer.
     if (staleAfterArmCommit("before loop compaction/steer")) return
@@ -2743,7 +2769,7 @@ export class GoalController {
       // and a busy deferral never forces an unsafe compact.
     }
     await this.continueWith(record, {
-      text: Prompt.loopContinuation({ iteration: nextIteration, maxLoops, condition, previousSummary: entry.summary, reason: result.reason, learnings: this.recentLearningsForPrompt(record) }, this.commitForSession(sessionID)),
+      text: Prompt.loopContinuation({ iteration: nextIteration, maxLoops, condition: armedCondition, previousSummary: entry.summary, reason: result.reason, learnings: this.recentLearningsForPrompt(record) }, this.commitForSession(sessionID)),
       description: `goal-loop · arming v${nextIteration}`,
       turn: 1,
     })

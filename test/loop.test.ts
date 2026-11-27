@@ -271,20 +271,22 @@ describe("/goal-loop", () => {
     expect(h.notices.some((n) => n.kind === "achieved" && /cap/.test(n.message))).toBe(true)
   })
 
-  test("LOOP_COMPLETE ends the loop cleanly as achieved", async () => {
+  test("LOOP_COMPLETE before 5/5 defers: v2 is armed instead of closing the goal", async () => {
     await h.setLoop("objective")
     h.verdicts.push(met("done"))
     h.summaries.push("summary")
     h.nextGoals.push("LOOP_COMPLETE")
     await h.turn()
     const record = h.controller.get(SID)!
-    expect(record.status).toBe("achieved")
-    expect(record.reason).toMatch(/nothing worth improving/i)
-    expect(record.loopIteration).toBe(1)
-    expect(h.notices.some((n) => n.kind === "achieved")).toBe(true)
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(2)
+    expect(record.condition).toContain("Deliver loop iteration 2 of 5")
+    expect(h.notices.some((n) => n.kind === "achieved")).toBe(false)
+    expect(h.notices.some((n) => n.kind === "loop" && /continues to 5\/5/.test(n.title ?? ""))).toBe(true)
+    expect(h.calls.synthetic.some((s) => String(s.description).includes("arming v2"))).toBe(true)
   })
 
-  test("planner-armed conditions respect maxConditionChars (a2)", async () => {
+  test("an unusable next-goal reply still arms a bounded delivery condition (a2)", async () => {
     const limited = harness({ maxConditionChars: 100 })
     await limited.setLoop("objective")
     limited.verdicts.push(met("done"))
@@ -293,11 +295,13 @@ describe("/goal-loop", () => {
     limited.nextGoals.push("x".repeat(150))
     await limited.turn()
     const record = limited.controller.get(SID)!
-    expect(record.status).toBe("achieved")
-    expect(record.reason).toMatch(/nothing usable/i)
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(2)
+    expect(record.condition!.length).toBeLessThanOrEqual(100)
+    expect(record.condition).toContain("Deliver loop iteration 2 of 5")
   })
 
-  test("unusable next-goal generation ends the loop cleanly", async () => {
+  test("unusable next-goal generation cannot close a counted loop", async () => {
     const capped = harness({ maxConditionChars: 2_000 })
     await capped.setLoop("objective")
     capped.verdicts.push(met("done"))
@@ -305,8 +309,9 @@ describe("/goal-loop", () => {
     capped.nextGoals.push("x".repeat(3_000))
     await capped.turn()
     const record = capped.controller.get(SID)!
-    expect(record.status).toBe("achieved")
-    expect(record.reason).toMatch(/nothing usable/i)
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(2)
+    expect(record.condition).toContain("Deliver loop iteration 2 of 5")
   })
 
   test("impossible verdict ends the loop without summarizing", async () => {
@@ -1159,7 +1164,7 @@ describe("completed-condition ledger", () => {
     h = harness({ maxLoops: 150 })
   })
 
-  test("a planner repeat of a condition that completed long before the retained window ends the loop", async () => {
+  test("a planner repeat of a pre-window condition is refused but the count keeps the loop alive", async () => {
     h = harness({ maxLoops: 100 })
     await h.setLoop("objective")
     for (let i = 1; i <= 55; i++) {
@@ -1169,8 +1174,11 @@ describe("completed-condition ledger", () => {
     }
     for (let i = 0; i < 55; i++) await h.turn()
     const record = h.controller.get(SID)!
-    expect(record.status).toBe("achieved")
-    expect(record.reason).toMatch(/already-completed/i)
+    // The repeat is refused, but 55/100 is not the cap: the loop arms the required-count delivery.
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(56)
+    expect(record.condition).toContain("Deliver loop iteration 56 of 100")
+    expect(h.notices.some((n) => n.kind === "loop" && /already-completed condition/.test(n.message ?? ""))).toBe(true)
     // v2's condition fell out of the retained 50-entry iteration window long before this proposal.
     expect(record.loopHistory).toHaveLength(50)
     expect(record.loopHistory!.some((e) => e.condition === "step 2")).toBe(false)
@@ -1180,7 +1188,7 @@ describe("completed-condition ledger", () => {
     expect(record.completedConditionsDropped).toBeUndefined()
   })
 
-  test("a near-duplicate proposal of a pre-window completed condition ends the loop", async () => {
+  test("a near-duplicate proposal of a pre-window condition defers to the count", async () => {
     h = harness({ maxLoops: 100 })
     await h.setLoop("objective")
     h.verdicts.push(met("v1 done"))
@@ -1194,8 +1202,10 @@ describe("completed-condition ledger", () => {
     }
     for (let i = 0; i < 54; i++) await h.turn()
     const record = h.controller.get(SID)!
-    expect(record.status).toBe("achieved")
-    expect(record.reason).toMatch(/already-completed/i)
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(56)
+    expect(record.condition).toContain("Deliver loop iteration 56 of 100")
+    expect(h.notices.some((n) => n.kind === "loop" && /near-duplicate/.test(n.message ?? ""))).toBe(true)
     expect(record.loopHistory!.some((e) => e.condition === "tighten the widget")).toBe(false)
     expect(record.completedConditions).toContain("tighten the widget")
   })
@@ -1713,12 +1723,11 @@ describe("/goal-loop durable arming", () => {
 })
 
 describe("/goal-loop completion invariants", () => {
-  test("LOOP_COMPLETE notifies achieved exactly once", async () => {
-    const h = harness()
+  test("loop completion notifies achieved exactly once", async () => {
+    const h = harness({ maxLoops: 1 })
     await h.setLoop("objective")
     h.verdicts.push(met("done"))
     h.summaries.push("summary")
-    h.nextGoals.push("LOOP_COMPLETE")
     await h.turn()
     expect(h.notices.filter((n) => n.kind === "achieved")).toHaveLength(1)
     // No further loop steps after completion: injecting another execution does not revive the loop.
@@ -1822,7 +1831,7 @@ describe("/goal-loop failure modes", () => {
     expect(h.notices.some((n) => n.kind === "retry")).toBe(false)
   })
 
-  test("a planner that repeats the current condition ends the loop cleanly instead of spinning", async () => {
+  test("a planner that repeats the current condition is refused and the next delivery is armed", async () => {
     const h = harness()
     await h.setLoop("objective")
     h.verdicts.push(met("done"))
@@ -1830,15 +1839,16 @@ describe("/goal-loop failure modes", () => {
     h.nextGoals.push("   OBJECTIVE  ") // normalized repeat of the v1 condition/objective
     await h.turn()
     const record = h.controller.get(SID)!
-    expect(record.status).toBe("achieved")
-    expect(record.reason).toMatch(/already-completed/i)
-    expect(record.loopIteration).toBe(1)
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(2)
+    expect(record.condition).toContain("Deliver loop iteration 2 of 5")
     expect(record.loopHistory).toHaveLength(1)
-    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming"))).toHaveLength(0)
-    expect(h.notices.some((n) => n.kind === "achieved" && n.title === "Loop complete")).toBe(true)
+    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v2"))).toHaveLength(1)
+    expect(h.notices.some((n) => n.kind === "achieved")).toBe(false)
+    expect(h.notices.some((n) => n.kind === "loop" && /already-completed condition/.test(n.message ?? ""))).toBe(true)
   })
 
-  test("a planner that re-proposes a near-duplicate of a completed condition ends the loop cleanly", async () => {
+  test("a planner that re-proposes a near-duplicate of a completed condition still arms the next delivery", async () => {
     const h = harness()
     await h.setLoop("objective")
     h.verdicts.push(met("v1 done"))
@@ -1850,10 +1860,12 @@ describe("/goal-loop failure modes", () => {
     h.nextGoals.push("tighten the widgets in the widget suite") // token containment 1.0 vs the completed v2 condition
     await h.turn()
     const record = h.controller.get(SID)!
-    expect(record.status).toBe("achieved")
-    expect(record.reason).toMatch(/already-completed/i)
-    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v3"))).toHaveLength(0)
-    expect(h.notices.some((n) => n.kind === "achieved" && n.title === "Loop complete")).toBe(true)
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(3)
+    expect(record.condition).toContain("Deliver loop iteration 3 of 5")
+    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v3"))).toHaveLength(1)
+    expect(h.notices.some((n) => n.kind === "achieved")).toBe(false)
+    expect(h.notices.some((n) => n.kind === "loop" && /near-duplicate/.test(n.message ?? ""))).toBe(true)
   })
 
   test("a planner's genuinely new proposal still arms v3", async () => {
@@ -1874,7 +1886,7 @@ describe("/goal-loop failure modes", () => {
     expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v3"))).toHaveLength(1)
   })
 
-  test("a planner's punctuation-drifted repeat of a completed condition ends the loop cleanly (a5)", async () => {
+  test("a planner's punctuation-drifted repeat of a completed condition defers (a5)", async () => {
     const h = harness()
     await h.setLoop("objective")
     h.verdicts.push(met("v1 done"))
@@ -1886,11 +1898,12 @@ describe("/goal-loop failure modes", () => {
     h.nextGoals.push("Fix the flaky test.") // punctuation drift of the completed v2 condition
     await h.turn()
     const record = h.controller.get(SID)!
-    expect(record.status).toBe("achieved")
-    expect(record.reason).toMatch(/already-completed/i)
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(3)
+    expect(record.condition).toContain("Deliver loop iteration 3 of 5")
   })
 
-  test("a planner that repeats an earlier iteration's condition ends the loop cleanly", async () => {
+  test("a planner that repeats an earlier iteration's condition defers to the count", async () => {
     const h = harness()
     await h.setLoop("objective")
     h.verdicts.push(met("v1 done"), met("v2 done"))
@@ -1900,16 +1913,16 @@ describe("/goal-loop failure modes", () => {
     expect(h.controller.get(SID)!.loopIteration).toBe(2)
     await h.turn() // v2 met; the planner repeats v1's condition verbatim
     const record = h.controller.get(SID)!
-    expect(record.status).toBe("achieved")
-    expect(record.reason).toMatch(/already-completed/i)
-    expect(record.loopIteration).toBe(2)
-    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v3"))).toHaveLength(0)
-    expect(h.notices.some((n) => n.kind === "achieved" && n.title === "Loop complete")).toBe(true)
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(3)
+    expect(record.condition).toContain("Deliver loop iteration 3 of 5")
+    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v3"))).toHaveLength(1)
+    expect(h.notices.some((n) => n.kind === "achieved")).toBe(false)
   })
 })
 
 describe("re-arm boundary no-new-gap refusal contract (LIV)", () => {
-  test("a near-duplicate re-arm refusal speaks the arming-side grep-target vocabulary and does not advance the iteration", async () => {
+  test("a near-duplicate refusal speaks the arming-side grep-target vocabulary while the count keeps the loop alive", async () => {
     const h = harness()
     await h.setLoop("objective")
     h.verdicts.push(met("v1 done"))
@@ -1921,18 +1934,20 @@ describe("re-arm boundary no-new-gap refusal contract (LIV)", () => {
     h.nextGoals.push("tighten the widgets in the widget suite") // token containment 1.0 vs the completed v2 condition
     await h.turn()
     const record = h.controller.get(SID)!
-    expect(record.status).toBe("achieved")
+    expect(record.status).toBe("active")
     // The arming-side refusal (XLV) documents its reason string as the grep target of a no-new-gap
     // refusal and leads with it; the re-arm boundary must speak the same words, or an operator
-    // greping /^no new gap/ over the durable store silently misses every planner-side refusal.
-    expect(record.reason).toMatch(/^no new gap/)
-    expect(record.reason).toMatch(/already-completed/i)
-    expect(record.loopIteration).toBe(2) // a refused re-arm does not advance the iteration (no marker churn)
+    // greping /^no new gap/ over the notices silently misses every planner-side refusal.
+    const refusal = h.notices.find((n) => n.kind === "loop" && /continues to 5\/5/.test(n.title ?? ""))
+    expect(refusal?.message).toMatch(/^no new gap/)
+    expect(refusal?.message).toMatch(/already-completed/i)
+    expect(record.loopIteration).toBe(3) // the refusal is diagnostic, not a terminal marker
+    expect(record.condition).toContain("Deliver loop iteration 3 of 5")
     expect(record.completedConditions).toContain("tighten the widget")
-    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v3"))).toHaveLength(0)
+    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v3"))).toHaveLength(1)
   })
 
-  test("an exact-repeat re-arm refusal speaks the same grep-target vocabulary", async () => {
+  test("an exact-repeat refusal speaks the same grep-target vocabulary", async () => {
     const h = harness()
     await h.setLoop("objective")
     h.verdicts.push(met("v1 done"))
@@ -1944,11 +1959,12 @@ describe("re-arm boundary no-new-gap refusal contract (LIV)", () => {
     h.nextGoals.push("Tighten the widget.") // case/punctuation drift of the completed v2 condition
     await h.turn()
     const record = h.controller.get(SID)!
-    expect(record.status).toBe("achieved")
-    expect(record.reason).toMatch(/^no new gap/)
-    expect(record.reason).toMatch(/already-completed/i)
-    expect(record.loopIteration).toBe(2)
-    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v3"))).toHaveLength(0)
+    expect(record.status).toBe("active")
+    const refusal = h.notices.find((n) => n.kind === "loop" && /continues to 5\/5/.test(n.title ?? ""))
+    expect(refusal?.message).toMatch(/^no new gap/)
+    expect(refusal?.message).toMatch(/already-completed/i)
+    expect(record.loopIteration).toBe(3)
+    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v3"))).toHaveLength(1)
   })
 
   // The arming scan reuses completedLedgerHit (Workstream XCIII); refusing an exact normalized repeat must
@@ -1964,7 +1980,7 @@ describe("re-arm boundary no-new-gap refusal contract (LIV)", () => {
     exact.summaries.push("s2")
     exact.nextGoals.push("Tighten the widget.") // normalized repeat of the completed v2 condition
     await exact.turn()
-    const exactReason = exact.controller.get(SID)!.reason!
+    const exactReason = exact.notices.find((n) => n.kind === "loop" && /continues to 5\/5/.test(n.title ?? ""))!.message!
     expect(exactReason).toContain("already-completed condition")
     expect(exactReason).not.toContain("near-duplicate")
 
@@ -1978,7 +1994,7 @@ describe("re-arm boundary no-new-gap refusal contract (LIV)", () => {
     near.summaries.push("s2")
     near.nextGoals.push("tighten the widgets in the widget suite") // token containment 1.0 vs the completed v2 condition
     await near.turn()
-    const nearReason = near.controller.get(SID)!.reason!
+    const nearReason = near.notices.find((n) => n.kind === "loop" && /continues to 5\/5/.test(n.title ?? ""))!.message!
     expect(nearReason).toContain("near-duplicate of an already-completed condition")
   })
 })
@@ -2668,15 +2684,14 @@ describe("compaction-landed write-after-delete regression", () => {
 describe("arming-side no-new-gap gate (XLV)", () => {
   let h: ReturnType<typeof harness>
   beforeEach(() => {
-    h = harness()
+    h = harness({ maxLoops: 1 })
   })
 
-  /** Run one loop to LOOP_COMPLETE and leave its terminal record with a persisted ledger behind. */
+  /** Run one counted loop to its cap and leave its terminal record with a persisted ledger behind. */
   const completeLoop = async (h: ReturnType<typeof harness>, objective: string) => {
     await h.setLoop(objective)
     h.verdicts.push(met("done"))
     h.summaries.push("work done")
-    h.nextGoals.push("LOOP_COMPLETE")
     await h.turn()
     expect(h.controller.get(SID)!.status).toBe("achieved")
   }
@@ -2754,13 +2769,12 @@ describe("arming-side no-new-gap gate (XLV)", () => {
 
   test("cross-restart: a fresh controller's arm reads the durable ledger and refuses", async () => {
     const storage = new MemoryStorage()
-    const h1 = harness({}, storage)
+    const h1 = harness({ maxLoops: 1 }, storage)
     await h1.setLoop("improve the parser")
     h1.verdicts.push(met("done"))
     h1.summaries.push("work done")
-    h1.nextGoals.push("LOOP_COMPLETE")
     await h1.turn()
-    const h2 = harness({}, storage)
+    const h2 = harness({ maxLoops: 1 }, storage)
     expect(await h2.controller.restore()).toBe(0) // a terminal record is not adopted as a goal
     const promptsBefore = h2.calls.prompts.length
     await h2.setLoop("improve the parser")
@@ -3147,5 +3161,57 @@ describe("/goal-loop backlog planner integration", () => {
 
     expect(h.nextGoalRequests).toHaveLength(1)
     expect(h.nextGoalRequests[0]!.backlogSuggestion).toBeUndefined()
+  })
+})
+
+
+describe("required activation count", () => {
+  test("a five-activation loop reaches 5/5 and delivers five times even when the planner says LOOP_COMPLETE every time", async () => {
+    const h = harness({ maxLoops: 5 })
+    await h.setLoop("deliver the report five times")
+    for (let i = 1; i <= 5; i++) {
+      h.verdicts.push(met(`delivery ${i}`))
+      h.summaries.push(`summary ${i}`)
+      h.nextGoals.push("LOOP_COMPLETE")
+      await h.turn()
+      const record = h.controller.get(SID)!
+      if (i < 5) {
+        // An early met verdict never closes the goal: it advances to the next required delivery.
+        expect(record.status).toBe("active")
+        expect(record.loopIteration).toBe(i + 1)
+        expect(record.condition).toContain(`Deliver loop iteration ${i + 1} of 5`)
+      }
+    }
+    const record = h.controller.get(SID)!
+    expect(record.status).toBe("achieved")
+    expect(record.loopIteration).toBe(5)
+    expect(record.loopHistory!.map((e) => e.version)).toEqual([1, 2, 3, 4, 5])
+    expect(record.reason).toMatch(/5-iteration cap/)
+    expect(h.notices.filter((n) => n.kind === "loop" && /Loop \d of 5 achieved/.test(n.title ?? ""))).toHaveLength(4)
+    const closed = h.notices.filter((n) => n.kind === "achieved")
+    expect(closed).toHaveLength(1)
+    expect(closed[0]!.message).toMatch(/5-iteration cap/)
+  })
+
+  test("the first met verdict cannot close a five-activation goal", async () => {
+    const h = harness({ maxLoops: 5 })
+    await h.setLoop("deliver the report five times")
+    h.verdicts.push(met("already done on the first version"))
+    h.summaries.push("one delivery")
+    h.nextGoals.push("LOOP_COMPLETE")
+    await h.turn()
+    expect(h.controller.get(SID)!.status).toBe("active")
+    expect(h.controller.get(SID)!.loopIteration).toBe(2)
+    expect(h.notices.some((n) => n.kind === "achieved" && n.title === "Loop complete")).toBe(false)
+  })
+
+  test("the required-count delivery condition stays inside the configured condition limit", async () => {
+    const h = harness({ maxLoops: 5, maxConditionChars: 80 })
+    await h.setLoop("deliver the report five times")
+    h.verdicts.push(met("done"))
+    h.summaries.push("summary")
+    h.nextGoals.push("LOOP_COMPLETE")
+    await h.turn()
+    expect(h.controller.get(SID)!.condition!.length).toBeLessThanOrEqual(80)
   })
 })
