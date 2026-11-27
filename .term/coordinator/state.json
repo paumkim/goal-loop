@@ -8422,6 +8422,17 @@
       "submittedAt": "2026-11-27T09:37:28Z",
       "mergedAt": "2026-11-27T09:40:13Z",
       "mergedInto": "dev"
+    },
+    "goal-msg-fail-closed": {
+      "agent": "orchestrator",
+      "paths": "src/runtime/messaging.ts,src/index.ts,test/messaging.test.ts,test/hooks-unread-fail-closed.test.ts,test/plugin.test.ts,docs/changelog.html,SPEC.md,AGENTS.md",
+      "branch": "wt/goal-msg-fail-closed",
+      "worktree": "worktree/wt-goal-msg-fail-closed",
+      "status": "done",
+      "createdAt": "2026-11-27T09:47:07Z",
+      "submittedAt": "2026-11-27T09:59:31Z",
+      "mergedAt": "2026-11-27T10:07:45Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
