@@ -8532,6 +8532,17 @@
       "submittedAt": "2026-11-27T14:20:44Z",
       "mergedAt": "2026-11-27T14:23:23Z",
       "mergedInto": "dev"
+    },
+    "audit-close-resolved-backlog-items": {
+      "agent": "orchestrator",
+      "paths": "docs/improvement-backlog.json",
+      "branch": "wt/audit-close-resolved-backlog-items",
+      "worktree": "worktree/wt-audit-close-resolved-backlog-items",
+      "status": "done",
+      "createdAt": "2026-11-27T14:45:46Z",
+      "submittedAt": "2026-11-27T14:55:08Z",
+      "mergedAt": "2026-11-27T15:06:12Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
