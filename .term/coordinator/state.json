@@ -8439,9 +8439,11 @@
       "paths": "packages/coordinator/bin/coordinator,test/coordinator.test.ts,docs/parallel-work.md,packages/coordinator/README.md,scripts/coordinator-bench.ts,docs/changelog.html",
       "branch": "wt/coordinator-worktree-workflow-improve",
       "worktree": "worktree/wt-coordinator-workflow-improve",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-27T10:32:32Z",
-      "submittedAt": "2026-11-27T10:32:39Z"
+      "submittedAt": "2026-11-27T10:32:39Z",
+      "mergedAt": "2026-11-27T10:39:05Z",
+      "mergedInto": "dev"
     },
     "wake-turn-double-eval-guard": {
       "agent": "orchestrator",
