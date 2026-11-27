@@ -8369,9 +8369,11 @@
       "paths": "packages/coordinator/bin/coordinator,test/coordinator-merge-safety.test.ts",
       "branch": "wt/coordinator-claim-race-lock",
       "worktree": "worktree/wt-coordinator-claim-race-lock",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-27T03:18:54Z",
-      "submittedAt": "2026-11-27T03:19:03Z"
+      "submittedAt": "2026-11-27T03:19:03Z",
+      "mergedAt": "2026-11-27T07:01:00Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
