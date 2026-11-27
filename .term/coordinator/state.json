@@ -8559,6 +8559,23 @@
       ],
       "mergedAt": "2026-11-27T15:28:52Z",
       "mergedInto": "dev"
+    },
+    "single-final-report-after-verdict": {
+      "agent": "orchestrator",
+      "paths": "src/runtime/controller.ts,src/hooks.ts,src/core/prompts.ts,test/controller.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/single-final-report-after-verdict",
+      "worktree": "worktree/wt-single-final-report-after-verdict",
+      "status": "done",
+      "createdAt": "2026-11-27T15:40:47Z",
+      "submittedAt": "2026-11-27T15:47:41Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-27T15:47:41Z",
+      "forcedScopeFiles": [
+        "SPEC-workstreams.md",
+        "test/hooks-unread-fail-closed.test.ts"
+      ],
+      "mergedAt": "2026-11-27T15:51:44Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
