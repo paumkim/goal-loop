@@ -673,6 +673,12 @@ export class GoalController {
 
   /** Re-anchor texts awaiting the next model request; one-shot, volatile (a restart drops a pending one — the next landing re-arms it). */
   private readonly pendingAnchors = new Map<string, string>()
+  /**
+   * One-shot final-report directive armed when a terminal verdict settles. The context hook injects it into
+   * the SYSTEM part on the wake that follows the verdict, so that turn produces one consolidated report
+   * instead of an acknowledgment that loops the agent around. Consumed on read; volatile by design.
+   */
+  private readonly pendingFinalReports = new Map<string, { status: string; reason: string; iterations?: number }>()
 
   /**
    * The re-anchor the host never sees as a message: after a landed compaction the ground truth is
@@ -680,6 +686,16 @@ export class GoalController {
    * plugin's wiring), so the transcript stays clean and the model still gets the full re-statement.
    * Consumed on read — the text fires exactly once. Volatile by design.
    */
+  /**
+   * Take the one-shot final-report directive for a session whose goal just ended. Returns undefined on a
+   * second read, so the instruction reaches exactly one model generation — never a later user turn.
+   */
+  consumeFinalReport(sessionID: string): { status: string; reason: string; iterations?: number } | undefined {
+    const value = this.pendingFinalReports.get(sessionID)
+    if (value) this.pendingFinalReports.delete(sessionID)
+    return value
+  }
+
   consumeAnchor(sessionID: string): string | undefined {
     const text = this.pendingAnchors.get(sessionID)
     if (text !== undefined) this.pendingAnchors.delete(sessionID)
@@ -765,6 +781,8 @@ export class GoalController {
    */
   private async arm(input: { sessionID: string; condition: string; loop: boolean; maxLoops?: number }): Promise<GoalRecord> {
     const { sessionID, condition } = input
+    // A new /goal or /goal-loop supersedes any final-report directive left by a previous terminal verdict.
+    this.pendingFinalReports.delete(sessionID)
     // Capture BEFORE finishing/replacing: this object may be the in-memory copy of the persisted completed-condition
     // ledger that finish() is about to write through — after goals.set() below it is gone.
     const inMemoryPrior = this.goals.get(sessionID)
@@ -995,6 +1013,7 @@ export class GoalController {
       return false
     }
     this.finish(record, "cleared")
+    this.pendingFinalReports.delete(sessionID)
     this.notify(sessionID, "cleared", "info", "Goal cleared", record.condition)
     return true
   }
@@ -3043,6 +3062,14 @@ export class GoalController {
     input: { kind: NoticeKind; level: NoticeLevel; title: string; reason?: string; iterations?: number },
   ): Promise<void> {
     const saved = this.finish(record, status, input.reason)
+    // Arm the single post-verdict final report. The host folds the judge child's completion into the owner's
+    // inbox and wakes it; without a directive that wake spends a turn acknowledging the verdict. The reason
+    // carries the verdict into the report even though the child's report is stripped from a terminal session.
+    this.pendingFinalReports.set(record.sessionID, {
+      status,
+      reason: input.reason || record.condition,
+      ...(input.iterations !== undefined ? { iterations: input.iterations } : {}),
+    })
     const story = outcomeStory({
       turns: record.turns,
       elapsedMs: (record.endedAt ?? this.deps.clock.now()) - record.startedAt,

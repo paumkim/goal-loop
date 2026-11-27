@@ -3,6 +3,7 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { resolveConfig } from "../src/core/config.ts"
+import { finalReportDirective } from "../src/core/prompts.ts"
 import { isUsageLimitError } from "../src/core/errors.ts"
 import type { CommitPolicy, GoalSnapshot, Notice, UsageSnapshot } from "../src/core/types.ts"
 import { BackgroundTracker } from "../src/runtime/background.ts"
@@ -1060,6 +1061,39 @@ describe("GoalController", () => {
     // A fresh live goal for the same session disarms the terminal signal.
     await second.set("yet another condition")
     expect(second.controller.hasTerminalRecord(SID)).toBe(false)
+  })
+
+  test("a terminal verdict arms exactly one final-report directive carrying the verdict", async () => {
+    const h = harness()
+    expect(h.controller.consumeFinalReport(SID)).toBeUndefined()
+    await h.set("all tests pass")
+    expect(h.controller.consumeFinalReport(SID)).toBeUndefined()
+    h.verdicts.push(met("all checks green at HEAD abc123"))
+    await h.turn()
+    const directive = h.controller.consumeFinalReport(SID)
+    expect(directive).toMatchObject({ status: "achieved" })
+    expect(directive!.reason).toContain("all checks green at HEAD abc123")
+    // One shot: the wake turn consumes it and a later user turn gets no stale instruction.
+    expect(h.controller.consumeFinalReport(SID)).toBeUndefined()
+    await h.set("a brand new condition")
+    expect(h.controller.consumeFinalReport(SID)).toBeUndefined()
+  })
+
+  test("a loop's terminal verdict carries the landed iteration count into the final report", async () => {
+    const h = harness({ maxLoops: 1 })
+    await h.controller.command({ sessionID: SID, text: "deliver once", delivery: "steer", loop: true })
+    h.verdicts.push(met("delivered"))
+    await h.turn()
+    expect(h.controller.get(SID)!.status).toBe("achieved")
+    expect(h.controller.consumeFinalReport(SID)).toMatchObject({ status: "achieved", iterations: 1 })
+  })
+
+  test("the final-report directive asks for one report and forbids a separate acknowledgment", () => {
+    const text = finalReportDirective("achieved", "all checks green", 5)
+    expect(text).toContain("after 5 iterations")
+    expect(text).toContain("all checks green")
+    expect(text).toMatch(/exactly ONE final report/)
+    expect(text).toMatch(/no separate verdict acknowledgment/)
   })
 
   test("an evaluated goal restores with its turn counter preserved; finished goals are not restored", async () => {

@@ -11,7 +11,7 @@ import type { AgentMessaging } from "./runtime/messaging.ts"
 import { CLEAR_ALIASES, parseGoalLoopDirective } from "./core/parse.ts"
 import { EVALUATOR_AGENT_ID } from "./core/evaluator-agent.ts"
 import { PLANNER_AGENT_ID } from "./core/planner.ts"
-import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, PEER_PARENTS_HINT, systemReminder, TERMINAL_REMINDER } from "./core/prompts.ts"
+import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, systemReminder, TERMINAL_REMINDER } from "./core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "./core/prompts.ts"
 
 interface HookDeps {
@@ -195,6 +195,12 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       }
       const anchor = controller.consumeAnchor(event.sessionID)
       if (anchor) event.system.push({ type: "text", text: anchor })
+      // A terminal verdict's child completion wakes the owner. Give that one turn a single purpose:
+      // one final report folding in the verdict, then stop. Consumed here, so no later user turn gets it.
+      if (agentID !== EVALUATOR_AGENT_ID && agentID !== PLANNER_AGENT_ID) {
+        const finalReport = controller.consumeFinalReport(event.sessionID)
+        if (finalReport) event.system.push({ type: "text", text: finalReportDirective(finalReport.status, finalReport.reason, finalReport.iterations) })
+      }
       // Goal messages are history, not instructions. While a goal is live the kickoff and the armed
       // continuations carry the state and must ride context; only notes are stripped. Once no live
       // goal exists for the session, every goal-grammar message is stripped — a finished goal's
