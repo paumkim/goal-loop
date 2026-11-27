@@ -8389,6 +8389,17 @@
       "submittedAt": "2026-11-27T07:55:00Z",
       "mergedAt": "2026-11-27T07:58:05Z",
       "mergedInto": "dev"
+    },
+    "readme-token-trim": {
+      "agent": "build",
+      "paths": "README.md",
+      "branch": "wt/readme-token-trim",
+      "worktree": "worktree/wt-readme-token-trim",
+      "status": "done",
+      "createdAt": "2026-11-27T08:06:11Z",
+      "submittedAt": "2026-11-27T08:15:57Z",
+      "mergedAt": "2026-11-27T08:18:40Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
