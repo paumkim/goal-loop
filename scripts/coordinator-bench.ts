@@ -1,0 +1,121 @@
+#!/usr/bin/env bun
+/**
+ * coordinator-bench: reproducible timing harness for read-only coordinator commands.
+ *
+ * Why this exists
+ *   The coordinator keeps one lease record per task. With hundreds of historic leases, a
+ *   shell loop that spawns `jq` (or `git`) once per lease turns a 30 ms status call into a
+ *   multi-second one. This harness builds a synthetic repo with a configurable number of
+ *   leases and reports the median wall-clock time of the read-only commands, so a change
+ *   to the binary can be judged by numbers rather than by inspection.
+ *
+ * Usage
+ *   bun scripts/coordinator-bench.ts [--coordinator <path>] [--leases N] [--runs N]
+ *
+ * Output is a single JSON object on stdout:
+ *   { coordinator, leases, runs, timings: { <command>: <median ms> }, ok }
+ *
+ * The fixture never touches the caller's repo or its coordinator state.
+ */
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const REPO = join(import.meta.dir, "..");
+const args = process.argv.slice(2);
+
+function flag(name: string, fallback: string): string {
+  const i = args.indexOf(name);
+  if (i < 0) return fallback;
+  const value = args[i + 1];
+  if (!value) throw new Error(`${name} needs a value`);
+  return value;
+}
+
+const coordinator = resolve(flag("--coordinator", join(REPO, "packages", "coordinator", "bin", "coordinator")));
+const leases = Number(flag("--leases", "700"));
+const runs = Number(flag("--runs", "3"));
+if (!Number.isInteger(leases) || leases < 1) throw new Error("--leases must be a positive integer");
+if (!Number.isInteger(runs) || runs < 1) throw new Error("--runs must be a positive integer");
+
+const env = {
+  ...process.env,
+  GIT_AUTHOR_NAME: "bench",
+  GIT_AUTHOR_EMAIL: "bench@example.com",
+  GIT_COMMITTER_NAME: "bench",
+  GIT_COMMITTER_EMAIL: "bench@example.com",
+};
+
+const git = (cwd: string, gitArgs: string[]) => {
+  const r = spawnSync("git", ["-c", "commit.gpgsign=false", "-C", cwd, ...gitArgs], { env, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${gitArgs.join(" ")} failed: ${r.stderr}`);
+};
+
+const dir = mkdtempSync(join(tmpdir(), "coordinator-bench-"));
+let ok = false;
+const timings: Record<string, number> = {};
+const statuses: Record<string, number> = {};
+
+try {
+  git(dir, ["init", "-q", "-b", "dev"]);
+  writeFileSync(join(dir, "README.md"), "fixture\n");
+  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true });
+  writeFileSync(join(dir, ".term", "coordinator", "config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n');
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", "fixture"]);
+
+  // One live lease with a real worktree (so dirty_count runs a real git status) and N-1
+  // historic done leases with no worktree (the common case in a long-lived repo).
+  git(dir, ["worktree", "add", "-q", "-b", "wt/bench-live", join(dir, "worktree", "wt-bench-live")]);
+  const record = (index: number, status: string, worktree: string, submitted?: string) => ({
+    agent: "bench",
+    paths: ".",
+    branch: `wt/bench-${index}`,
+    worktree,
+    status,
+    createdAt: "2026-11-01T00:00:00+00:00",
+    ...(submitted ? { submittedAt: submitted } : {}),
+  });
+  const state: Record<string, unknown> = {
+    version: 1,
+    leases: { "bench-live": record(0, "claimed", "worktree/wt-bench-live", "2026-11-01T01:00:00+00:00") },
+    mergeLock: null,
+  };
+  for (let i = 1; i < leases; i++) {
+    (state.leases as Record<string, unknown>)[`bench-done-${String(i).padStart(5, "0")}`] = record(
+      i,
+      "done",
+      `worktree/wt-bench-done-${String(i).padStart(5, "0")}`,
+      "2026-11-01T01:00:00+00:00",
+    );
+  }
+  writeFileSync(join(dir, ".term", "coordinator", "state.json"), `${JSON.stringify(state)}\n`);
+
+  const commands: Array<[string, string[]]> = [
+    ["status", ["status", "--json"]],
+    ["statusAll", ["status", "--json", "--all"]],
+    ["queue", ["queue"]],
+    ["doctor", ["doctor", "--json"]],
+    ["doctorQuick", ["doctor", "--json", "--quick"]],
+  ];
+  for (const [name, cmd] of commands) {
+    const times: number[] = [];
+    let lastStatus = -1;
+    for (let i = 0; i < runs; i++) {
+      const start = performance.now();
+      const r = spawnSync(coordinator, cmd, { cwd: dir, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+      times.push(performance.now() - start);
+      lastStatus = r.status ?? -1;
+    }
+    times.sort((a, b) => a - b);
+    const median = times[Math.floor(times.length / 2)] ?? times[0] ?? 0;
+    timings[name] = Math.round(median * 100) / 100;
+    statuses[name] = lastStatus;
+  }
+  ok = true;
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
+
+console.log(JSON.stringify({ coordinator, leases, runs, timings, statuses, ok }));

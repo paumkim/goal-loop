@@ -1796,19 +1796,10 @@ do_merge_abort() {
 
 # --- visibility -----------------------------------------------------------
 
-# status_json_lease <slug> — emit the per-lease object with dirty-state attached.
-status_json_lease() {
-  local slug="$1"
-  local worktree_rel wt_abs uncommitted merge_in progress
-  worktree_rel=$(jq -r --arg s "$slug" '.leases[$s].worktree // ""' "$STATE_FILE" 2>/dev/null)
-  wt_abs="$MAIN_ROOT/$worktree_rel"
-  uncommitted=$(dirty_count "$wt_abs")
-  local lock_slug
-  lock_slug=$(merge_lock_slug)
-  if [ "$lock_slug" = "$slug" ]; then merge_in=true; else merge_in=false; fi
-  jq -c --arg slug "$slug" --arg wt "$wt_abs" --arg un "$uncommitted" --argjson mp "$merge_in" \
-    '.leases[$slug] + { worktreePath: $wt, uncommitted: (if $un == "x" then null else ($un|tonumber) end), mergeInProgress: $mp }' "$STATE_FILE"
-}
+# status JSON is assembled in one jq pass (see do_status). Emitting one object per lease from
+# a shell loop used to spawn ~4 processes per lease: with 700 historic leases that made a
+# read-only status call take >10s. Only dirty counts need subprocesses, and only for leases
+# whose worktree actually exists.
 
 do_status() {
   need_jq
@@ -1825,25 +1816,46 @@ do_status() {
     shift
   done
   if [ "$json" -eq 1 ]; then
-    local first=1 slug out="" slugs
-    # Summary keeps the full-bus picture even when the default projection hides historic done leases.
-    out='{"summary":'
-    out="$out$(jq -c '{submitted: ([.leases[] | select(.status=="submitted")] | length), done: ([.leases[] | select(.status=="done")] | length), active: ([.leases[] | select(.status!="done")] | length), total: (.leases | length)}' "$STATE_FILE")"
-    out="$out,\"leases\":{"
+    # Batch assembly: one jq pass selects the leases, one shell pass gathers dirty counts,
+    # one jq pass builds the whole object. The old per-lease loop spawned ~4 processes per
+    # lease (jq read, dirty git, jq merge-lock, jq emit), which cost >10s at 700 leases.
+    local lock_slug selected overrides="" slug wtrel un
+    lock_slug=$(merge_lock_slug)
     if [ "$all" -eq 1 ]; then
-      slugs=$(jq -r '.leases | keys[]' "$STATE_FILE" 2>/dev/null || true)
+      selected=$(jq -r '.leases | to_entries[] | [.key, (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null || true)
     else
-      slugs=$(jq -r '.leases | to_entries[] | select(.value.status != "done") | .key' "$STATE_FILE" 2>/dev/null || true)
+      selected=$(jq -r '.leases | to_entries[] | select(.value.status != "done") | [.key, (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null || true)
     fi
-    for slug in $slugs; do
-      if [ "$first" -eq 0 ]; then out="$out,"; fi
-      first=0
-      local lease_json
-      lease_json=$(status_json_lease "$slug")
-      out="$out\"$slug\":$lease_json"
-    done
-    out="$out},\"mergeLock\":$(jq '.mergeLock // null' "$STATE_FILE")}"
-    printf '%s\n' "$out"
+    while IFS=$'\t' read -r slug wtrel; do
+      [ -z "$slug" ] && continue
+      un=$(dirty_count "$MAIN_ROOT/$wtrel")
+      overrides+="$slug"$'\t'"$un"$'\n'
+    done <<<"$selected"
+    jq -c --arg root "$MAIN_ROOT" --arg lock "$lock_slug" --arg all "$all" --arg overrides "$overrides" '
+      ($overrides | split("\n") | map(select(length > 0)) | map(split("\t"))
+        | map({key: .[0], value: .[1]}) | from_entries) as $dirty
+      | .leases as $L
+      | {
+          summary: {
+            submitted: ([$L[] | select(.status == "submitted")] | length),
+            done: ([$L[] | select(.status == "done")] | length),
+            active: ([$L[] | select(.status != "done")] | length),
+            total: ($L | length)
+          },
+          leases: (
+            [$L | keys[] | . as $lease_slug
+              | select($all == "1" or $L[$lease_slug].status != "done")
+              | { key: $lease_slug,
+                  value: ($L[$lease_slug] + {
+                    worktreePath: ($root + "/" + ($L[$lease_slug].worktree // "")),
+                    uncommitted: (($dirty[$lease_slug] // "x") as $u | if $u == "x" then null else ($u | tonumber) end),
+                    mergeInProgress: ($lock == $lease_slug)
+                  }) }
+            ] | from_entries
+          ),
+          mergeLock: (.mergeLock // null)
+        }
+    ' "$STATE_FILE"
     return 0
   fi
   local submitted done
@@ -1918,15 +1930,18 @@ do_doctor() {
   need_jq
   ensure_state
   read_config
-  local fails=0 as_json=0
+  local fails=0 as_json=0 quick=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --help|-h)
-        printf 'usage: coordinator doctor [--json]\n'
-        printf '\n  --json  emit one machine-readable object: {ok, failures, checks:[{name,level,message}]}\n'
+        printf 'usage: coordinator doctor [--json] [--quick]\n'
+        printf '\n  --json   emit one machine-readable object: {ok, failures, checks:[{name,level,message}]}\n'
+        printf '  --quick  skip the spec-check probe (the slow part of a full health check)\n'
         return 0 ;;
       --json)
         as_json=1; shift ;;
+      --quick)
+        quick=1; shift ;;
       -*)
         printf 'error: unknown flag %s\n' "$1" >&2; return 2 ;;
       *)
@@ -1935,11 +1950,12 @@ do_doctor() {
   done
   # One record per check. Human mode prints each line as it is produced; JSON mode
   # buffers the same records into a single object so stdout stays machine-readable.
-  local -a CHECKS=()
+  # One jq pass builds the final checks array instead of one jq process per check. Human
+  # output is still printed as each check completes.
+  local CHECKS=""
   emit_check() {
-    local name="$1" level="$2" message="$3" json
-    json=$(jq -nc --arg name "$name" --arg level "$level" --arg message "$message" '{name:$name,level:$level,message:$message}')
-    CHECKS+=("$json")
+    local name="$1" level="$2" message="$3"
+    CHECKS+="$name"$'\t'"$level"$'\t'"$message"$'\n'
     if [ "$as_json" -eq 0 ]; then
       case "$level" in
         ok)   printf 'ok   %s\n' "$message" ;;
@@ -1964,14 +1980,14 @@ do_doctor() {
     say_fail "main-clean" "main checkout has uncommitted changes outside .term/coordinator/state.json"
   fi
 
-  # 3. worktree inventory vs leases
-  local slugs
-  slugs=$(jq -r '.leases | keys[]' "$STATE_FILE" 2>/dev/null || true)
+  # 3. worktree inventory vs leases. One jq pass reads every lease as TSV; the old loop
+  # spawned two jq processes per lease (~10s for 700 done leases) just to read status/path.
+  local lease_rows
+  lease_rows=$(jq -r '.leases | to_entries[] | [.key, (.value.status // "claimed"), (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null || true)
   local done_dangling=0 live_missing=0
-  for slug in $slugs; do
-    local lstatus wtrel wtabs
-    lstatus=$(jq -r --arg s "$slug" '.leases[$s].status // "claimed"' "$STATE_FILE" 2>/dev/null)
-    wtrel=$(jq -r --arg s "$slug" '.leases[$s].worktree // ""' "$STATE_FILE" 2>/dev/null)
+  local slug lstatus wtrel wtabs
+  while IFS=$'\t' read -r slug lstatus wtrel; do
+    [ -z "$slug" ] && continue
     [ -z "$wtrel" ] && continue
     wtabs="$MAIN_ROOT/$wtrel"
     if [ "$lstatus" = "done" ]; then
@@ -1989,7 +2005,7 @@ do_doctor() {
         [ "$un" != "0" ] && [ "$un" != "x" ] && say_warn "live-lease-dirty" "live lease $slug has $un uncommitted file(s) in $wtrel"
       fi
     fi
-  done
+  done <<<"$lease_rows"
   [ "$done_dangling" -eq 0 ] && say_ok "done-lease-worktree-clean" "no done lease retains its worktree"
   [ "$live_missing" -eq 0 ] && say_ok "live-lease-worktree-present" "all live leases have their worktree"
 
@@ -2005,8 +2021,11 @@ do_doctor() {
   done < <(git -C "$MAIN_ROOT" worktree list --porcelain 2>/dev/null)
   [ "$dangling" -eq 0 ] && say_ok "node-modules-symlinks-clean" "no dangling node_modules symlinks"
 
-  # 5. SPEC marker vs reality
-  if [ -f "$MAIN_ROOT/scripts/spec-check.ts" ] && command -v bun >/dev/null 2>&1; then
+  # 5. SPEC marker vs reality. The probe runs the full bun test suite and npm pack dry-run
+  # (~50s on a large tree); --quick skips only this probe, every structural check still runs.
+  if [ "$quick" -eq 1 ]; then
+    say_warn "spec-counts-skipped" "quick mode: spec-check probe skipped (run without --quick for the full health check)"
+  elif [ -f "$MAIN_ROOT/scripts/spec-check.ts" ] && command -v bun >/dev/null 2>&1; then
     if (cd "$MAIN_ROOT" && bun scripts/spec-check.ts >/dev/null 2>&1); then
       say_ok "spec-counts" "spec-check counts compute green at gate time"
     else
@@ -2033,7 +2052,7 @@ do_doctor() {
 
   if [ "$as_json" -eq 1 ]; then
     local checks_json ok_json
-    checks_json=$(printf '%s\n' "${CHECKS[@]}" | jq -sc '.')
+    checks_json=$(printf '%s' "$CHECKS" | jq -R -s 'split("\n") | map(select(length > 0)) | map(split("\t")) | map({name:.[0],level:.[1],message:.[2]})')
     if [ "$fails" -eq 0 ]; then ok_json=true; else ok_json=false; fi
     jq -nc --argjson ok "$ok_json" --argjson failures "$fails" --argjson checks "$checks_json" \
       '{ok:$ok, failures:$failures, checks:$checks}'

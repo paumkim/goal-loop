@@ -412,6 +412,53 @@ describe("coordinator release", () => {
     expect(fails.some((c: { message: string }) => c.message.includes("has no worktree"))).toBe(true)
     expect(fails.some((c: { name: string }) => c.name === "live-lease-worktree")).toBe(true)
   })
+
+  test("doctor --quick skips the spec-check probe but keeps every structural check", () => {
+    setup("true")
+    mkdirSync(join(dir, "scripts"), { recursive: true })
+    writeFileSync(
+      join(dir, "scripts", "spec-check.ts"),
+      'import { writeFileSync } from "node:fs"\nwriteFileSync("spec-probe-ran", "yes\\n")\n',
+    )
+    const quick = run(dir, ["doctor", "--json", "--quick"])
+    expect(quick.status).toBe(0)
+    const parsed = JSON.parse(quick.stdout)
+    expect(parsed.ok).toBe(true)
+    expect(parsed.checks.some((c: { name: string; level: string }) => c.name === "spec-counts-skipped" && c.level === "warn")).toBe(true)
+    expect(parsed.checks.some((c: { name: string }) => c.name === "main-branch")).toBe(true)
+    expect(existsSync(join(dir, "spec-probe-ran"))).toBe(false)
+    // The default stays thorough: the same probe runs without --quick.
+    expect(run(dir, ["doctor", "--json"]).status).toBe(0)
+    expect(existsSync(join(dir, "spec-probe-ran"))).toBe(true)
+  })
+
+  test("status --json --all batches many done leases without dropping them", () => {
+    setup("true")
+    const statePath = join(dir, ".term", "coordinator", "state.json")
+    const state = JSON.parse(readFileSync(statePath, "utf8"))
+    for (let i = 0; i < 60; i++) {
+      state.leases[`bulk-${i}`] = {
+        agent: "t", paths: ".", branch: `wt/bulk-${i}`, worktree: `worktree/wt-bulk-${i}`,
+        status: "done", submittedAt: "2026-11-01T09:00:00+00:00", mergedAt: "2026-11-01T09:01:00+00:00",
+      }
+    }
+    state.leases["live"] = {
+      agent: "t", paths: ".", branch: "wt/live", worktree: "worktree/wt-live",
+      status: "claimed", createdAt: "2026-11-02T10:00:00+00:00",
+    }
+    writeFileSync(statePath, `${JSON.stringify(state)}\n`)
+
+    const active = JSON.parse(run(dir, ["status", "--json"]).stdout)
+    expect(Object.keys(active.leases)).toEqual(["live"])
+    expect(active.summary).toEqual({ submitted: 0, done: 60, active: 1, total: 61 })
+
+    const all = JSON.parse(run(dir, ["status", "--json", "--all"]).stdout)
+    expect(Object.keys(all.leases).length).toBe(61)
+    expect(all.leases["bulk-0"].status).toBe("done")
+    expect(all.leases["bulk-0"].uncommitted).toBe(null)
+    expect(all.leases["live"].worktreePath).toBe(join(dir, "worktree", "wt-live"))
+    expect(all.summary).toEqual({ submitted: 0, done: 60, active: 1, total: 61 })
+  })
 })
 
 describe("coordinator help discoverability", () => {
