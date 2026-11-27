@@ -2842,7 +2842,7 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     }
   })
 
-  test("a message wakes an idle parent once, but not a busy one", async () => {
+  test("a message wakes its parent even when earlier mail is still unread", async () => {
     const { ctx, calls, sessionParents } = context(repository())
     sessionParents.set("ses_worker_A", "ses_parent_A")
     const dispose = await (plugin as any).setup(ctx)
@@ -2856,9 +2856,9 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       expect(wakes[0].delivery).toBe("steer")
       expect(wakes[0].text).not.toContain("first")
 
-      // A second message while the first is unread does not add another wake.
+      // Unread mail must not suppress a later wake: a lost wake would otherwise strand the mailbox forever.
       await send.execute({ to: "ses_parent_B", text: "second" }, toolContext("ses_worker_A"))
-      expect(calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(1)
+      expect(calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(2)
     } finally {
       await dispose()
     }
@@ -2939,6 +2939,64 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       expect(second.content).not.toContain("wake failed")
       expect(attempts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(2)
       expect(calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(1)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("a later message wakes a recipient that already has unread mail", async () => {
+    const { ctx, calls, storage } = context(repository())
+    // The first wake was lost (host restart). Unread mail must not suppress the next wake.
+    storage.set("goal/msg/v1/ses_parent_B", [
+      { id: "old-1", from: "ses_parent_A", to: "ses_parent_B", text: "stored before restart", at: 1 },
+    ])
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      await send.execute({ to: "ses_parent_B", text: "new message" }, toolContext("ses_worker_A"))
+      const wakes = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0].text).toBe(MESSAGE_WAKE_TEXT)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("a restart re-wakes an address whose wake was never delivered", async () => {
+    const { ctx, calls, storage } = context(repository())
+    storage.set("goal/msg/v1/ses_parent_B", [
+      { id: "old-1", from: "ses_parent_A", to: "ses_parent_B", text: "stored before restart", at: 1 },
+    ])
+    ;(ctx.storage as any).scan = async ({ prefix }: { prefix: string }) => ({
+      entries: [...storage.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, value]) => ({ key, value })),
+    })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      // Setup's replay is async; let it settle before asserting the wake.
+      await new Promise((resolve) => setImmediate(resolve))
+      const wakes = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0].text).toBe(MESSAGE_WAKE_TEXT)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("ack-only mail is not re-woken after a restart", async () => {
+    const { ctx, calls, storage } = context(repository())
+    storage.set("goal/msg/v1/ses_parent_B", [
+      { id: "ack-1", from: "ses_parent_A", to: "ses_parent_B", text: "thanks", at: 1, ack: true },
+    ])
+    ;(ctx.storage as any).scan = async ({ prefix }: { prefix: string }) => ({
+      entries: [...storage.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, value]) => ({ key, value })),
+    })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      expect(calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(0)
     } finally {
       await dispose()
     }
