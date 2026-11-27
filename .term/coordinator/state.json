@@ -8543,6 +8543,22 @@
       "submittedAt": "2026-11-27T14:55:08Z",
       "mergedAt": "2026-11-27T15:06:12Z",
       "mergedInto": "dev"
+    },
+    "enforce-exact-loop-activation-count": {
+      "agent": "orchestrator",
+      "paths": "src/runtime/controller.ts,src/core/prompts.ts,test/loop.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/enforce-exact-loop-activation-count",
+      "worktree": "worktree/wt-enforce-exact-loop-activation-count",
+      "status": "done",
+      "createdAt": "2026-11-27T15:15:56Z",
+      "submittedAt": "2026-11-27T15:24:45Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-27T15:24:45Z",
+      "forcedScopeFiles": [
+        "test/learning-log.test.ts"
+      ],
+      "mergedAt": "2026-11-27T15:28:52Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
