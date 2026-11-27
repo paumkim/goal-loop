@@ -8351,9 +8351,11 @@
       "paths": "src/index.ts,test/plugin.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/goal-message-wake-durable",
       "worktree": "worktree/wt-goal-message-wake-durable",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-27T03:08:31Z",
-      "submittedAt": "2026-11-27T03:24:13Z"
+      "submittedAt": "2026-11-27T03:24:13Z",
+      "mergedAt": "2026-11-27T07:25:05Z",
+      "mergedInto": "dev"
     },
     "evaluator-timeout-no-terminal-pause": {
       "agent": "orchestrator",
