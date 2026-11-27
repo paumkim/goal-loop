@@ -8658,9 +8658,11 @@
       "paths": "SPEC.md,bin/goal-loop.mjs,bin/prompter.mjs,dist/tui.js,docs/changelog.html,docs/core.html,docs/improvement-backlog.json,docs/wiring-audit.md,packages/coordinator/bin/coordinator,scripts/render-dialog.tsx,src/core/attestation.ts,src/core/bootstrap.ts,src/core/constants.ts,src/core/coordinator-wait.ts,src/core/dossier-index.ts,src/core/dossier.ts,src/core/errors.ts,src/core/hud.ts,src/core/learning-log.ts,src/core/mirror.ts,src/core/todo-candidates.ts,src/core/verify-matrix.ts,src/index.ts,src/prompter/backlog.ts,src/prompter/cli.ts,src/runtime/controller.ts,src/status-dialog.tsx,src/tui-history.tsx,src/tui-keymap.ts,src/tui.tsx,test/bootstrap.test.ts,test/coordinator-wait.test.ts,test/todo-candidates.test.ts,src/tui-constants.ts,test/rubric-cli.test.ts,test/rubric-controller.test.ts,test/rubric-coordinator.test.ts,test/rubric-core.test.ts,test/rubric-tui.test.ts",
       "branch": "wt/fix-rubric-29-flaws",
       "worktree": "worktree/wt-fix-rubric-29-flaws",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-27T19:01:31Z",
-      "submittedAt": "2026-11-27T19:01:38Z"
+      "submittedAt": "2026-11-27T19:01:38Z",
+      "mergedAt": "2026-11-27T19:10:45Z",
+      "mergedInto": "dev"
     },
     "headless-background-recognition": {
       "agent": "orchestrator",
