@@ -1,6 +1,6 @@
 # Over-Engineering / Messy Code Checklist
 
-Scan date: 2026-11-25 (UTC). Latest iteration: 3 (2026-11-26), appended at the end of this file.
+Scan date: 2026-11-25 (UTC). Latest iteration: 4 (2026-11-27), appended at the end of this file.
 Base: `dev` @ `9d878dfb48d2b2760fa3b36eb6b8350951e8878e` (`chore(coordinator): record over-eng-checklist lease done after merge`)
 Work branch: `wt/over-engineering-audit` (leased via `coordinator claim over-engineering-audit --agent build --paths checklist/`)
 Method: read-only audit produced the findings; each was then fixed one at a time and removed from this list. Original `file:line` references are against the base commit.
@@ -17,11 +17,13 @@ Excluded from findings: `node_modules/`, `dist/` (generated), `SPEC.md` / `SPEC-
 
 ## Findings by severity
 
-| Severity | Open count after iteration 3 |
+| Severity | Recorded open count after iteration 3 |
 | --- | --- |
 | High | 1 |
 | Medium | 7 |
 | Low | 34 |
+
+The recorded counts are not a clean base for iteration 4: the iteration-3 handoff line and its addendum disagree, and several addendum items were never folded into the table. Iteration 4 revalidates the full item list and records its own counts; reconcile the table before extending it again.
 
 ## Confirmed findings
 
@@ -415,3 +417,163 @@ Ran `bun run check` in `worktree/wt-over-engineering-audit-iter3` after writing 
 - This iteration changed only `checklist/over-engineering-checklist.md`. No production file, test or safety check was touched. No fix was attempted: none of the new items is an isolated verified unit under this objective, and the safety checks stay intact.
 - Six new confirmed findings (all Low), three suspicions, 28 revalidated open items, three fixes and one inaccurate claim are recorded above.
 - Residual risk: severity is a review judgment. New findings were re-grepped by the orchestrator; stream-only claims without reproducible evidence were dropped. Suspicion entries were not verified to the same standard as confirmed entries.
+
+## Iteration 4 - 2026-11-27 (UTC)
+
+Fourth read-only audit. Base: `dev` @ `15358ff4ee2d3268acca731940ab8bd45be70aab` (`chore(coordinator): record room-presence-protocol lease done after merge`). 226 commits landed since the iteration-3 base `9eeee9ef`; 57 of them touched source.
+Work branch: `wt/over-engineering-audit-iter4`, claimed with `coordinator claim over-engineering-audit-iter4 --agent build --paths checklist/`.
+Method: four parallel read-only streams (core, runtime/entry, UI, tools/docs/history), then an orchestrator `grep`/`sed` pass that re-produced every new claim before recording it. Claims that could not be reproduced were dropped or moved to Suspicions. No production file changed; all `file:line` values are against this base.
+
+### Findings by severity (iteration 4)
+
+| Severity | New confirmed | New suspicion | Revalidated open | Revalidated fixed | Refuted / dropped |
+| --- | --- | --- | --- | --- | --- |
+| High | 0 | 1 | 0 | 0 | 1 |
+| Medium | 3 | 1 | 3 | 4 | 0 |
+| Low | 29 | 5 | 24 | 18 | 1 |
+
+51 prior items were revalidated: 22 fixed, 27 open, 2 refuted/dropped. Cumulative counts are not printed here because iteration 3's handoff line, severity table and addendum disagree; see finding L-29 below.
+
+### New confirmed findings (iteration 4)
+
+Medium:
+
+- `src/runtime/compactor.ts:63,135` - duplicated logic. `maybeCompact` and `compactAtBoundary` repeat the sweep / cooldown / busy / context / post-read re-check / stamp sequence; the file's own comments at `:158` (`// Same post-read re-check as maybeCompact`) and `:165` (`// Same post-read stamp as maybeCompact`) admit the copy. A fix to one gate misses the other. Evidence: `63 async maybeCompact(...)` with `67 this.sweepStale()` and `73 now - (this.requestedAt.get(sessionID) ?? 0) < REQUEST_COOLDOWN_MS`; `135 async compactAtBoundary(...)` with `138 this.sweepStale()` and `145 ... < REQUEST_COOLDOWN_MS`. Minimal fix: one shared gate helper that returns the skip reason. Status: open.
+- `src/harness.ts:52` with `src/index.ts:1032-1034` - stale cache. `plannerChildByEvaluator` is a module-level `Map` with no `.clear()` in `src/`; `evaluatorChildBySession` is cleared at teardown. The only clear is in `test/evaluator-session-plan.test.ts:103`. Evidence: `52 export const plannerChildByEvaluator = new Map<string, string>()`; repo-wide grep for `plannerChildByEvaluator.clear` → only the test. Impact depends on session reuse and was not measured. Minimal fix: clear the map alongside `evaluatorChildBySession` in the disposer. Status: open.
+- `src/status-dialog.tsx:57-831` - complexity hot spot. `StatusDialogBody` is a single 774-line component holding every view tab, the find bar and all copy/save/verify/reach/sign/seal handlers. Evidence: `57:export const StatusDialogBody = (props: {`, `115:}): JSX.Element => {`, `831:}`. Minimal fix: extract the tab renderers into the existing dialog helpers rather than adding more inline state. Status: open.
+
+Low:
+
+- L-1 `src/core/bootstrap.ts:70-71` - dead parameter. `ensureStartupScaffold` destructures `pluginRoot` then discards it with `void`, while `src/index.ts:297` still passes a real value. Evidence: `70 const { projectRoot, pluginRoot, learningPath } = options` / `71 void pluginRoot`; caller `297 const startup = ensureStartupScaffold({ projectRoot, pluginRoot, learningPath: config.learning.path })`. Minimal fix: drop the option and the caller's argument. Status: open.
+- L-2 `src/core/workflow.ts:177,220` - single-caller export. `ensureCoordinatorWorkplaceLayout` is exported but its only caller is `ensureGitRepoStartup` in the same file. Evidence: repo-wide grep returned only `:177 export function ...` and `:220 const coord = ensureCoordinatorWorkplaceLayout(projectRoot)`. Minimal fix: make it module-private. Status: open.
+- L-3 `src/core/hud.ts:45,63` - stale comment. Prose still hardcodes the retry/cap numbers now supplied by `COMPACT_MISS_RETRY`/`BOUNDARY_MIN_TOKENS`, so the comment drifts when the constants change. Evidence: `45 /** ... hot once misses reach half the cap (2 of 4). */`; `63 * ... (at N >= 2 ...)`; `src/core/constants.ts:7,16` holds the constants. Minimal fix: refer to the constants by name. Status: open.
+- L-4 `src/core/format.ts:40,51`, `outcome-telemetry.ts:72`, `sanitize.ts:42`, `evaluator-agent.ts:106`, `find.ts:30` - magic values. Six bounded-memo limits (4096/4096/2048/2048/2048/8192) are bare literals with no shared constant or rationale. Evidence: `grep -rn memoizeBounded` in those five files. Minimal fix: name the limits at one site if the caps are policy; otherwise document why each differs. Status: open.
+- L-5 `src/runtime/controller.ts:2138-2140,2179,2203,2221,2249,2271,2358,2386,2414-2417` - dead bookkeeping. `reusedCount`/`executedCount`/`skippedCount` are incremented at seven sites, overwritten by recomputation at `:2414-2416`, and never used; the return at `:2417` is `{ evidence, startedAt }`. A second, used set lives at `:2433-2444`. Evidence: `2138 let reusedCount = 0` … `2414 reusedCount = evidence.filter((e) => e.reused).length` … `2417 return { evidence, startedAt }`. Minimal fix: delete the first set and its increments. Status: open.
+- L-6 `src/runtime/controller.ts:558,591,748,751,762,800,1602,1674,2518,2871` - swallowed errors. Ten `.catch(() => undefined)` calls silently drop load/busy/usage/context failures. Evidence: `grep -c 'catch(() => undefined)'` → `10`. The posture is deliberate best-effort; severity depends on whether a silent fallback can mask a real outage. Minimal fix: log once through the existing logger at the debug level. Status: open.
+- L-7 `src/runtime/evaluator.ts:41-45` vs `src/core/prompts.ts:613-618` - duplicated type. `EvaluationFacts` is declared twice with the same fields; the runtime copy's doc at `:40` calls itself a mirror of the unexported core shape. Evidence: `src/runtime/evaluator.ts:40 /** ... mirrors the (unexported) shape in core/prompts.ts. */` / `41 interface EvaluationFacts {`; `src/core/prompts.ts:613 interface EvaluationFacts {`. Minimal fix: export one type from core and import it. Status: open.
+- L-8 `src/host-child.ts:42,104` - dead method. `ChildRun.failed()` is declared and implemented but has zero callers repo-wide. Evidence: `42 failed(): boolean` / `104 failed: () => failure !== undefined,`; `grep -rn '\.failed()' src bin scripts packages test` → no output. Minimal fix: remove it from the interface and the factory. Status: open.
+- L-9 `src/harness.ts:460,507-508` - stale, contradictory comments. One comment says the planner has no parent link; another calls it "a parent-linked child". The code passes no `parentID`. Evidence: `460 // Same child as the verdict: no parent link, so the plan is delivered only to the evaluator session.`; `507 // The planner is a parent-linked child, so its completion rides into the owner as a normal subagent`. Minimal fix: delete the "parent-linked" paragraph. Status: open.
+- L-10 `src/harness.ts:146,271,474` - copy-paste drift. Three abort observers repeat `run.abort(); run.finish(...)` with no shared helper. Evidence: `146 const onAbort = () => { run.abort(); run.finish(run.text()) }` / `271` identical / `474 const onAbort = () => { run.abort(); run.finish() }`. Minimal fix: one factory in the shared child helper. Status: open.
+- L-11 `src/runtime/controller.ts:2634,3054`, `src/runtime/evaluator.ts:236,244` - magic values. Token→character factor `* 4`, backoff cap `2 ** n` limited to `4`, and two `slice(0, 4_000)` caps are unexplained literals. Evidence: `2634 Math.max(200, config.maxLoopSummaryTokens) * 4`; `3054 config.checkinMinutes * 60_000 * Math.min(2 ** record.checkins, 4)`; evaluator `:236,:244 return text.trim().slice(0, 4_000)`. Minimal fix: name the factor/cap where the config is read. Status: open.
+- L-12 `src/runtime/controller.ts:990,3085` and `:996,3642` - single-caller helpers. `isPlanning` and `sanitizeCountEcho` each have exactly one repo-wide caller. Evidence: `990 private isPlanning(...)` + `3085 if (this.isPlanning(...))`; `996 const shown = sanitizeCountEcho(...)` + `3642 function sanitizeCountEcho(...)`. Minimal fix: inline both. Status: open.
+- L-13 `src/runtime/compactor.ts:35` - needless alias. `REQUEST_COOLDOWN_MS` is a pure rename of the imported `COMPACT_COOLDOWN_MS`. Evidence: `8 import { ..., COMPACT_COOLDOWN_MS } ...` / `35 const REQUEST_COOLDOWN_MS = COMPACT_COOLDOWN_MS`. Minimal fix: use the imported name. Status: open.
+- L-14 `src/runtime/evaluator.ts:48-50,183-185` - needless indirection. Single-field `ModelChoice` and one-line `evaluatorGenerate` only forward a `ModelRef` at three call sites (`:191,:214,:234`). Evidence: `48 interface ModelChoice { readonly model: ModelRef }`; `184 return (prompt, signal) => this.deps.modelGenerate(sessionID, choice.model, prompt, signal)`. Minimal fix: pass `ModelRef` directly. Status: open.
+- L-15 `src/runtime/messaging.ts:116-126` vs `src/runtime/store.ts:149-167` - duplicated logic. The same per-key promise-chain `enqueue` is hand-copied. Evidence: `messaging.ts:116 private enqueue<T>(agentID, write)` with `118 const previous = this.chains.get(key) ?? Promise.resolve()`; `store.ts:149 private enqueue(sessionID, write)` with `150 const previous = this.chains.get(sessionID) ?? Promise.resolve()`. Minimal fix: one shared serialiser. Status: open.
+- L-16 `src/harness.ts:414-415` - dead branch. The "answered a verdict request with a message" reason is unreachable because verdict classification returns only `verdict` or `unreadable`. Evidence: `415 const reason = verdict.kind === "unreadable" ? verdict.reason : "judge answered a verdict request with a message"`; `judge-dispatch.ts:45 return { kind: "verdict", ... }`, `:47 return { kind: "unreadable", ... }`. Minimal fix: delete the alternate reason. Status: open.
+- L-17 `src/runtime/controller.ts:1974` - stale comment. An unfinished review question is left in production source. Evidence: `1974 // malformed goal-declared directives alone do not create a matrix, but record/report if present? no checks to gate.` Minimal fix: convert to a statement or delete. Status: open.
+- L-18 `src/runtime/controller.ts:198,211,338,811,2766` - magic values in comments. The 0.7/0.6 near-duplicate thresholds are restated in four comments instead of referencing one helper. Evidence: `211 return containment >= 0.7 || (union > 0 && intersection / union >= 0.6)`; comments at `:338,:811,:2766`. Minimal fix: name the thresholds once. Status: open.
+- L-19 `src/index.ts:479-490` - misplaced docs. Two consecutive JSDoc blocks attach to `notifyJudgeFailure`, leaving `replyViaJudge` undocumented. Evidence: `479 /** Judge message reply ... */`, `485 /** A failed judge reply ... */`, `490 const notifyJudgeFailure = ...`, `499 const replyViaJudge = ...`. Minimal fix: move the first block to `:499`. Status: open.
+- L-20 `src/runtime/controller.ts:68-69` - magic value in user-facing text. `COMPACT_MISS_NOTICE` hardcodes `2` even though the code reads `COMPACT_MISS_RETRY`. Evidence: `69 "...has not landed after 2 armed iterations..."`; `:2900 misses >= COMPACT_MISS_RETRY`; `constants.ts:16 export const COMPACT_MISS_RETRY = 2`. Minimal fix: interpolate the constant. Status: open.
+- L-21 `src/tui-actions.ts:45,61,79,97,123,135,139,147,160,173,186,201` - magic values. Twelve toast-duration literals (eleven `6_000`, one `5_000`) while `src/tui-constants.ts` holds only `COPY_ACK_MS`. Evidence: `grep -n 'duration:' src/tui-actions.ts`; `cat src/tui-constants.ts` → only `COPY_ACK_MS = 1600`. Minimal fix: one named duration constant for the common case. Status: open.
+- L-22 `src/tui.tsx:423` - messy code. One `<StatusDialogBody .../>` invocation packs ~25 inline prop lambdas onto a 1886-character line. Evidence: `awk 'NR==423 {print length($0)}'` → `1886`. Minimal fix: build the props object above the JSX. Status: open.
+- L-23 `src/session-reports.ts:68-75,85-91` - duplicated logic. Writer and reader repeat the identical paginated `storage.scan` loop with `limit: 200`, prefix filter and cursor chase. Evidence: `70 const page = await storage.scan({ prefix: SESSION_REPORT_PREFIX, limit: 200, ...(after ? { after } : {}) })`; `87` identical. Minimal fix: one shared scan iterator. Status: open.
+- L-24 `packages/coordinator/bin/coordinator:742,826` - duplicated definition. `release_submit_lock()` is defined twice with the same body inside `do_submit`; the second silently overrides the first. Evidence: `742 release_submit_lock() { state_unlock; trap - EXIT; }`; `826` identical. Minimal fix: keep one definition. Status: open.
+- L-25 `packages/coordinator/bin/coordinator:1546` - undocumented hook. `COORDINATOR_SKIP_CHANGELOG_FOLD` is consumed in code but appears nowhere else in the repo. Evidence: repo-wide grep → only `:1546 if [ "${COORDINATOR_SKIP_CHANGELOG_FOLD:-0}" != "1" ] ...`. Minimal fix: document it in the coordinator README or remove it. Status: open.
+- L-26 `src/prompter/driver.ts:119,190,235` - single-use helpers. `currentServerError` wraps one variable and is called once; `onceClose` has one call at `:221`. Evidence: `119 const currentServerError = () => serverError` + `190 const serverFailure = currentServerError()`; `235 const onceClose = ...` + `221 await Promise.race([onceClose(fileLog), sleep(2_000)])`. Minimal fix: inline both. Status: open.
+- L-27 `scripts/clear-caches.ts:139-149` - swallowed error. A malformed coordinator config is silently replaced with the default `worktree` dir, so `--apply` can target `worktree/*/dist` under the wrong directory without warning. `isSafeGlobalPath` still validates each reported path, so this is a targeting risk, not an allowlist bypass. Evidence: `140 const value: unknown = JSON.parse(readFileSync(configFile, "utf8"))`; `145 } catch { // Fall through to the default ... }`; `149 return "worktree"`. Minimal fix: warn once before falling back. Status: open.
+- L-28 `scripts/clear-caches.ts:41-47,152-161` - single-implementation interface. The three-method `CacheFs` interface plus adapter exists only to stub tests; production has one implementation. Evidence: `42 export interface CacheFs {`; `152 const realFs: CacheFs = {`. Safety checks and their tests stay intact. Minimal fix: narrow the interface to the methods the tests actually stub. Status: open.
+- L-29 `checklist/over-engineering-checklist.md:416` and `af63308` - record-accuracy drift. The iteration-3 handoff says "Six new confirmed findings (all Low)", while its addendum says "1 High, 13 new Low"; the commit body says "14 new confirmed findings (1 High), 8 suspicions". The severity table records 0 new High and 6 new Low. Evidence: `git log -1 --format='%B' af63308` quotes the 14/8 claim; `:416` quotes the six-Low claim; `:285-295` holds the table. Minimal fix: reconcile the three counts in place and keep one source of truth. Status: open.
+
+### Suspicions (iteration 4)
+
+- `[Medium] src/runtime/compactor.ts:30-32` - the seven-variant `BoundaryCompactMiss` reason appears unread in production: callers rewrite the reason and only tests assert exact values. Evidence: `30 type BoundaryCompactMiss = "disabled" | "in-flight" | "cooldown" | "too-small" | "read-failed" | "busy" | "compact-failed"`; `controller.ts:2926 ? { requested: false, reason: skipRequest === "landed" ? "too-small" : "cooldown" }`; `test/compactor.test.ts:256 expect(result).toEqual({ requested: false, reason: "disabled" })`. Confirm whether the variants are an intentional test contract before collapsing them. Status: needs confirmation.
+- `[Low] src/runtime/controller.ts:2069,2104` - early-return matrices report raw `verifyConcurrency` while the normal path clamps to 1..8 at `:2440`. Evidence: `:2069 timing: { ... concurrency: config.evaluator.verifyConcurrency ... }`; `:2440 concurrency: Math.max(1, Math.min(8, Math.floor(config.evaluator.verifyConcurrency || 2)))`. Confirm whether the unclamped value can reach a reporter before changing it. Status: needs confirmation.
+- `[Low] src/runtime/evaluator.ts:94` - `isEvaluating` is documented as session-mode verdict tracking, but `trackInflight` is now reached only from summarize/nextGoal paths (`:222,:242`) while `src/hooks.ts:236` still reads it as a verdict guard. Confirm with an in-flight harness path before renaming. Status: needs confirmation.
+- `[Low] src/core/dossier-index.ts:99-114` - a 64 KiB synchronous chunked `hashFile` replaced a whole-file read with no benchmark attached. Commit `8118674` calls it "bounded hashing" (a memory-bound rubric fix), so it may be load-bearing; do not revert without measurement. Status: needs confirmation.
+- `[Low] src/status-dialog.tsx:300-403` - ten `catch { // Best-effort. }` callbacks hide copy/save/verify failures; a separate host toast may surface them, so the user impact is unverified. Evidence: `grep -n catch` → `300,309,318,327,337,347,361,375,389,403`. Status: needs confirmation.
+- `[Low] src/hud-card.tsx:619` vs `src/tui.tsx:1017-1022` - the card has a second `contextMenuRows(...)` derivation with different gating (`props.onCopyReason` vs the keyboard arm's `wires(copyToClipboard)`), despite the "one row source" comment. Likely an intentional embed fallback. Status: needs confirmation.
+
+### Re-validation of prior items (51 checked)
+
+| Prior finding | Verdict | Evidence at HEAD |
+| --- | --- | --- |
+| `verifyMet` ~493-line hot spot | FIXED `8118674` | Decomposed to 157 lines (`:1961-2117`); commit message "Decompose verifyMet into three helpers". Residual duplication and dead counters recorded above. |
+| `do_merge_next` ~483-line hot spot | OPEN | `1161` → `1691` = 531 lines; grew from 479 at base. Three nested helper definitions. |
+| Four `sleep(ms, signal)` copies | FIXED `6353ded` | One `abortableSleep` in `src/core/abort-sleep.ts`; `src/index.ts:12` and `src/core/rpc-pump.ts:17` import it. |
+| Unsafe `clear-caches.ts` deletion | FIXED `c27df38` | `--apply` opt-in at `:164`, dry-run message at `:185`, `isSafeGlobalPath` at `:60`. |
+| Swallowed refresh/status errors | PARTIAL OPEN | Refresh half fixed by `8118674`; `1576 if (sessionID) void rpc.status(..., at(sessionID)).catch(() => {})` still swallows. |
+| `merge_holder_stale` dynamic scope | OPEN | `:218` takes no argument and reads `$lock_dir` from the caller frame; only call at `:1066`, where the caller declares it. |
+| Duplicated `BacklogSuggestion` | FIXED `9186504` | Deduped into one core type. |
+| `failure-signature.ts` stale memo comment | OPEN | `:33-39` still describes a bounded memo; `:39 const normalize = normalizeConditionText`. |
+| `outcome-telemetry.ts` `normalizeCondition` | OPEN | `:91-92` still forwards to `normalizeReason`; one caller at `:154`. |
+| Hardcoded retry `2` | FIXED `8118674`; residual OPEN | Code reads `COMPACT_MISS_RETRY`; the notice string at `controller.ts:69` still hardcodes `2` (L-20). |
+| `errors.ts` duplicated quota patterns | OPEN | `:63` and `:69` repeat `freeusage(?:limit\|error)(?:error)?`. |
+| Duplicated clamp | OPEN | `controller.ts:2281,2440` both hold `Math.max(1, Math.min(8, Math.floor(... || 2)))`. |
+| Prompter `configFile` dead merge | OPEN | `config.ts:12` merges it; `:107` reads `DEFAULT_CONFIG.configFile`. |
+| `verify-matrix.ts` `requiredTypes` | FIXED `8118674` | No `requiredTypes` in the file; `test/rubric-core.test.ts:130` asserts its absence. |
+| Tests-only `loadLive` | OPEN (kept intact) | `store.ts:132`; production uses `loadLiveAll()` at `controller.ts:467`. |
+| Over-defensive `wires` guard | OPEN | `tui.tsx:1022 const wires = (fn: unknown): boolean => typeof fn === "function"`; comment at `:1020` says the wiring is constant. |
+| Driver test-port literal | FIXED `01d8fd7` | `TEST_SERVER_PORT_BASE`/`SPAN` at `driver.ts:13-14`. |
+| E2E swallowed subscription error | OPEN | `scripts/e2e.ts:165 })().catch(() => {})`. |
+| Single-use `probeFlag` | FIXED `01d8fd7` | No `probeFlag` in `src/`. |
+| Copy-ack `1600` literals | FIXED `8118674` | All six sites use `COPY_ACK_MS`; only `tui-constants.ts:7` holds the literal. |
+| Learning/mirror `// swallow` | FIXED `8118674` | No `swallow` in those files. |
+| Duplicate changelog footer | OPEN | `docs/changelog.html:84,86` — two footers with stamps 2026-11-27 and 2026-11-25. |
+| `AGENTS.md` stale check chain | FIXED `01d8fd7` | Now ends `check:spec (tsc first) → check:wiring`. |
+| `wiring-audit.md` stale report | FIXED `8118674` | `:12` now says "full test suite"; `:29` `commit.enabled` row now matches `src/core/config.ts:68`. |
+| "SPEC marker" wording | OPEN | `docs/improvement-backlog.json:153`, `packages/coordinator/README.md:7-8`; already logged at `improvement-backlog.json:3366-3374`. |
+| Double backlog validation | OPEN | `improvement-backlog.ts:257-258`; `controller.ts:261` reads the dead `validation.ok`. |
+| Keymap duplicate predicate | OPEN (grown) | Nine exact copies at `tui-keymap.ts:50,143,157,165,173,181,189,209,217` plus a separate `hasLiveSession` at `:41`. |
+| 3600-second literals | FIXED `8118674` | `coordinator:48 STALE_SECONDS=3600`; `:231,:288,:1380` compare against it. |
+| `parkStandby` "unavailable" fall-through | FIXED `0045fb0` | `coordinator:654-660` handles `"unavailable"` with a distinct message. |
+| Single-use `needsStandby` | FIXED `8118674` | Symbol removed from `coordinator-wait.ts`. |
+| Transcript floor duplication | FIXED `09e5da3` | No `Math.max(20_000` in repo; `controller.ts:1997` uses the config value directly. |
+| Duplicated instruction tags | OPEN | `prompts.ts:1061 INSTRUCTION_TAGS` vs `transcript.ts:49` regex. |
+| 21 swallowed `catch {}` blocks | OPEN | 13 in `core/dialog-keys.ts`, 8 in `tui-keymap.ts`. |
+| `verdictColor`/`colorFor` aliases | OPEN | `hud-card.tsx:66-67` (one caller at `:561`); `tui-history.tsx:55-56` (three callers). |
+| Single-use `awaitRunTask` | FIXED `8118674` | Inlined; no symbol at HEAD. |
+| 2400 ms ack timeout | OPEN | `status-dialog.tsx:359,373,387,401`. |
+| Toast duration literals | OPEN | `tui.tsx:449,811,819,841,1096`. |
+| `setup()` ~1270-line hot spot | OPEN | `tui.tsx:329` → `:1630` = 1301 of 1631 lines. |
+| Unreachable wake-suppression machinery | REFUTED | `events.ts:51,102,129,143` all have live readers; the same symbols exist at the iteration-3 base. The prior High was inaccurate. |
+| Disposal guard spelled out 3× | FIXED `6faed5b` | `controller.ts:3569 private canPublish()` used at `:3580,:3624,:3635`. |
+| Harness "two parented children" comment | FIXED `74491d0` | Current `harness.ts:45` reads "One harness subagent child per working session"; a new contradictory comment is L-9. |
+| `ensureCoordinatorLayout` dead parameter | FIXED `8118674` | Function deleted; new dead option in `ensureStartupScaffold` is L-1. |
+| Orphaned `hudArmEnabled` doc | OPEN | `hud.ts:102-107` doc, `:108-109` other doc+function, `:117` the export. |
+| Stale `change-risk.ts` comment | OPEN | `:128 // ... (was recomputed per call before)` immediately followed by `:129 const { lower: n, b } = p`. |
+| Duplicated `fenceRun` | FIXED `e5d0bd3` | Shared at `core/dossier.ts:111`, imported by outline and view. |
+| Five `EEXIST` retry loops | OPEN | `dossier-review.ts:218`, `spend-ledger.ts:223`, `dossier-index.ts:255`, `dossier-seal.ts:211`, `dossier-export.ts:57`. |
+| `isInternalChildReport` exported | OPEN | `harness.ts:85,208,524`; only other hit is a source-text assertion at `test/plugin.test.ts:2068`. |
+| Store `get()`/`list()` zero callers | DROPPED | Those methods do not exist at HEAD. |
+| `reconnectCatchUp` swallowed refresh | FIXED `c27df38` | `refreshThenStorage` returns false and lets `pumpRpcEvent` log failures. |
+| Disposer serial awaits | OPEN (suspicion) | `index.ts:1032-1034 await restoring / restoringMessages / controller.dispose()`. |
+| Driver/e2e duplicated flush pattern | OPEN (suspicion) | `driver.ts:221` and `e2e.ts:208` both hold `Promise.race([once(...), sleep(2_000)]).catch(() => {})`. |
+
+### Verified non-findings (iteration 4)
+
+- `dist/tui.js` is byte-identical to the committed blob and `bun run check` reports "matches a fresh build"; no hand-edited generated file.
+- `spec-check --write` remains a documented no-op compatibility shim (`scripts/spec-check.ts:19-20,121`), already recorded as a non-finding in iteration 1.
+- `docs/wiring-audit.md:29` `commit.enabled` now names a real field (`src/core/config.ts:68`); the iteration-3 "inaccurate" claim is stale.
+- No stream found stale `TODO`/`FIXME`/`HACK`/`XXX` markers or commented-out code in `src`, `bin`, `scripts` or `packages`.
+- Performance work in the RPC pump, bounded memos and storage pagination carries incident or rubric rationale in comments; no speculative tuning was confirmed.
+- `bun run check` wiring gate: 38/38 checks passed; 26/26 config fields and 20/20 env vars have consumers.
+
+### Watch list additions (iteration 4)
+
+- The checklist's own counts need a single source of truth; three different totals for iteration 3 are now in the file (L-29).
+- Route new abortable waits through `src/core/abort-sleep.ts`, new timing values through `src/tui-constants.ts`, and new dossier helpers through `src/core/dossier.ts` — each already exists as the shared home.
+- `do_merge_next` grew to 531 lines with three nested helpers; check new guards there for copy-paste drift.
+- A stream's claimed `file:line` must be re-grepped before it is recorded; two prior claims were refuted and three relocated this iteration.
+
+### Verification (iteration 4)
+
+Ran `bun run check` in `worktree/wt-over-engineering-audit-iter4` after writing this section. Exit code 0. Quoted output:
+
+```text
+ 2760 pass
+ 0 fail
+Ran 2760 tests across 156 files. [59.93s]
+ok: dist/tui.js matches a fresh build
+built dist/tui.js (371020 bytes)
+ok: loaded TUI plugin "goal-loop.tui"
+docs freshness check passed
+invariant-sweep: ok (no src/core|src/runtime behavior changes without SPEC.md and docs/changelog.html updates)
+spec-check: ok (163 files, 2760 tests — computed at gate time)
+wiring-audit: 38/38 checks passed
+```
+
+### Handoff (iteration 4)
+
+- This iteration changed only `checklist/over-engineering-checklist.md`. No production file, test or safety check was touched. No fix was attempted: none of the new items is an isolated verified unit under this objective, and the safety checks stay intact.
+- 29 new Low and 3 new Medium confirmed findings, 6 suspicions, and 51 revalidated prior items (22 fixed, 27 open, 2 refuted/dropped) are recorded above. The only prior High was refuted.
+- Residual risk: severity is a review judgment, not a measured defect rate. Every confirmed item was re-grepped at HEAD by the orchestrator; suspicion entries were not verified to the same standard. Line spans drift with later edits.
