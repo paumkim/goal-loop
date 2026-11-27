@@ -8411,6 +8411,17 @@
       "submittedAt": "2026-11-27T08:53:12Z",
       "mergedAt": "2026-11-27T08:55:53Z",
       "mergedInto": "dev"
+    },
+    "mechanical-stress-hardening": {
+      "agent": "build",
+      "paths": "src,test,SPEC.md,docs/changelog.html",
+      "branch": "wt/mechanical-stress-hardening",
+      "worktree": "worktree/wt-mechanical-stress-hardening",
+      "status": "done",
+      "createdAt": "2026-11-27T09:12:59Z",
+      "submittedAt": "2026-11-27T09:37:28Z",
+      "mergedAt": "2026-11-27T09:40:13Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
