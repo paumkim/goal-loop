@@ -1819,8 +1819,7 @@ on read; a failed inbox read propagates instead of reporting an empty inbox, so 
 `test/messaging.test.ts` plus plugin tests cover routing, two-way flow, concurrency, cap and the hint. Sending resolves
 `to` through the same `agentIdFor` the reader and the unread hint use, so an id addressed as a worker lands in the
 inbox its owner drains; a busy recipient gets a `queue` wake instead of none, a refused wake falls back to the owner
-session and is retried on the next message to that address (capped at three attempts), and the tool reports `wake failed`
-when no session accepted it.
+session and is retried on the next message to that address (capped at three attempts), and the tool reports `wake failed` when no session accepted it.
 
 ## Per-slug workstream notes (append-only)
 
