@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-26T09:00:00Z",
+  "updatedAt": "2026-11-27T12:42:55Z",
   "description": "Persistent prioritized improvement backlog for goal-loop autonomous improvement loops. Items are de-duplicated by id and dedupeKeys; planners should select the highest-priority unblocked open item not already satisfied by completed conditions/history. Optional `todoFeed.enabled` opts a read-only, de-duplicated TODO/FIXME/HACK/XXX candidate feed into the planner hint; it defaults to off.",
   "todoFeed": {
     "enabled": false
@@ -532,6 +532,2946 @@
         "standing-invariants-sweep"
       ],
       "createdAt": "2026-11-25T16:30:00Z"
+    },
+    {
+      "status": "open",
+      "id": "elide-marker-overflows-hard-cap",
+      "title": "elideAtWordBoundary reserves one unit for a three-character marker",
+      "category": "correctness",
+      "priority": 1,
+      "impact": "high",
+      "risk": "low",
+      "finding": "src/core/format.ts elideAtWordBoundary sets budget = maxChars - 1 with the comment that one code unit is reserved for the elision marker, then appends three ASCII dots. Every elided string can exceed the documented hard cap by two code units. The tiny-cap branch (budget <= 0) returns three dots, so maxChars 1 or 2 also overflows. The doc block claims the output is at most maxChars code units and that the marker is a single U+2026 character: the doc contradicts the code and itself.",
+      "improvement": "Reserve the real marker width: budget = maxChars - 3. For tiny caps return a repeated dot capped at maxChars so 1 and 2 stay in bounds. Rewrite the doc to name ASCII dots and state the guarantee once. Add a table-driven test at caps 1, 2, 3, 4 and 20 asserting output length <= maxChars.",
+      "evidence": [
+        "src/core/format.ts elideAtWordBoundary: budget = maxChars - 1, comment reserves one code unit for the marker.",
+        "src/core/format.ts doc: output is at most maxChars code units and ends with the elision marker U+2026.",
+        "The output feeds prompt budgets: MAX_STEER_REASON_CHARS in src/core/prompts.ts and the loop-summary budget in src/runtime/controller.ts."
+      ],
+      "dedupeKeys": [
+        "elide-hard-cap",
+        "elision-marker-budget"
+      ],
+      "related": [
+        "format-wrap-lines-newlines-nan"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "attestation-final-tally-no-singular",
+      "title": "finalTallyLine prints 1 turns and 1 tools",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/attestation.ts finalTallyLine hardcodes the plural words turns and tools while singularizing only iterations. The sibling iterationAttestation in the same module applies the one-versus-many ternary to both turns and tools, and the module doc says singular forms hold at one, so the final ledger line reads 1 turns and 1 tools for a single-turn loop.",
+      "improvement": "Apply the same === 1 ternary to turns and tools in finalTallyLine. Extend the existing attestation test to cover iterations 1, turns 1 and tools 1.",
+      "evidence": [
+        "src/core/attestation.ts finalTallyLine: iteration count singularized, turns and tools not.",
+        "src/core/attestation.ts iterationAttestation does singularize both.",
+        "The string is painted and copied by src/tui-history.tsx."
+      ],
+      "dedupeKeys": [
+        "final-tally-singular-forms"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "blank-env-overrides-verify-command",
+      "title": "An exported-but-empty env var silently disables the verify gate",
+      "category": "safety",
+      "priority": 1,
+      "impact": "high",
+      "risk": "low",
+      "finding": "src/core/config.ts resolveVerifyMatrix and the learning-path resolution use nullish coalescing between an env var and the configured option. When the variable is set but empty, which is what a bare export produces, the empty string wins over the configured value and the blank is then treated as unset, so a configured verifyCommand disappears and verification is disabled. The same shape drops a configured learning path.",
+      "improvement": "Treat a blank env value as absent: use the existing non-empty-first pattern already used for the model sources (find the first source whose trimmed value is non-empty) for verifyCommand, verifyTimeoutMs, verifyProfile, verifyConcurrency and learningPath. Add a config test that exports the variable as empty and asserts the configured values survive.",
+      "evidence": [
+        "src/core/config.ts resolveVerifyMatrix: env.OPENCODE_GOAL_VERIFY_COMMAND ?? evaluator.verifyCommand, then str(..., empty fallback).",
+        "src/core/config.ts: env.OPENCODE_GOAL_LEARNING_LOG_PATH ?? learning.path ?? options.learningLogPath.",
+        "src/core/config.ts model resolution already implements the correct pattern: find the first source whose trimmed value is non-empty."
+      ],
+      "dedupeKeys": [
+        "empty-env-defeats-config",
+        "blank-env-precedence"
+      ],
+      "related": [
+        "prompter-config-symlink-allowlist"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "coordinator-detection-in-worktree-root",
+      "title": "resolveCommitPolicy detects the coordinator at the worktree root, not the main checkout",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "src/core/git.ts resolveCommitPolicy calls detectCoordinator with repository.root. Inside a linked worktree that is the wt/<slug> directory, where .term/coordinator/config.json does not exist, so the detection either fails or loses devBranch and worktreeDir and silently falls back to defaults. The module already exports coordinatorRoot, which anchors on the main checkout, and src/index.ts uses it.",
+      "improvement": "Call detectCoordinator(coordinatorRoot(repository), coordinatorBin) so the config is read from the main checkout. Add a test that creates a linked worktree and asserts devBranch and worktreeDir come from the main checkout config.",
+      "evidence": [
+        "src/core/git.ts resolveCommitPolicy: const detected = detectCoordinator(repository.root, coordinatorBin).",
+        "src/core/git.ts coordinatorRoot documents that coordinator state lives at the main checkout.",
+        "src/index.ts resolves coordinator state through the main-root helper."
+      ],
+      "dedupeKeys": [
+        "detect-coordinator-wrong-root"
+      ],
+      "related": [
+        "coordinator-submit-status-scoped-to-cwd"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "branch-exists-matches-directory",
+      "title": "branchExists treats a ref directory as an existing branch",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/git.ts branchExists uses existsSync on refs/heads/<branch>. Git stores branch names with slashes as nested directories, so when only refs/heads/a/b exists, existsSync(refs/heads/a) is true and the function reports that branch a exists.",
+      "improvement": "Use statSync and require isFile() for the loose-ref probe, keeping the packed-refs scan unchanged. Add a test with a nested branch name.",
+      "evidence": [
+        "src/core/git.ts branchExists: if (existsSync(join(dir, refs, heads, branch))) return true."
+      ],
+      "dedupeKeys": [
+        "branch-exists-directory-false-positive"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "format-value-throws-on-nested-bigint",
+      "title": "formatValue can throw despite its never-throws contract",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/core/errors.ts formatValue special-cases only a top-level bigint before calling JSON.stringify. A nested bigint or a circular structure makes JSON.stringify throw, which turns a handled validation error into an uncaught crash inside error construction. The doc comment promises the helper never throws while building an error.",
+      "improvement": "Wrap the stringify in a try/catch and fall back to String(value), or pass a replacer that maps BigInt to string and tracks seen objects. Add tests for nested bigint and a circular object.",
+      "evidence": [
+        "src/core/errors.ts formatValue doc: so the helper never throws while building an error.",
+        "src/core/errors.ts formatValue body calls JSON.stringify without a guard."
+      ],
+      "dedupeKeys": [
+        "format-value-throws"
+      ],
+      "related": [
+        "classify-failure-empty-message"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "classify-failure-empty-message",
+      "title": "classifyFailure maps an empty message to unknown error instead of the type",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/errors.ts classifyFailure picks error.message before error.type using nullish coalescing. An empty-string message is not nullish, so a usable type is skipped and the label becomes unknown error.",
+      "improvement": "Use a blank-aware first-non-empty selection, matching the model-source pattern in config.ts. Add a case with message set to empty string and a valid type.",
+      "evidence": [
+        "src/core/errors.ts classifyFailure: error?.message ?? error?.type ?? unknown error."
+      ],
+      "dedupeKeys": [
+        "classify-failure-empty-message"
+      ],
+      "related": [
+        "format-value-throws-on-nested-bigint"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "planner-json-slice-unbalanced",
+      "title": "parsePlan slices from the first brace to the last, despite documenting a balanced object",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/core/planner.ts parsePlan documents that it takes the first balanced JSON object, but implements text.indexOf of the opening brace and text.lastIndexOf of the closing brace. When a model reply contains two JSON objects, or a brace in prose, the slice spans both and either fails to parse or parses the wrong object. The caller then silently falls back to the raw goal text instead of the planned condition.",
+      "improvement": "Reuse the balanced-object scanner already used by the verdict parser (a small generator/helper that walks braces and returns each balanced span), and accept the first span that validates. Add tests for prose with a brace, prose with two objects, and a fenced code block.",
+      "evidence": [
+        "src/core/planner.ts parsePlan doc: take the first balanced JSON object.",
+        "src/core/planner.ts parsePlan body: indexOf open brace, lastIndexOf close brace, JSON.parse(slice)."
+      ],
+      "dedupeKeys": [
+        "planner-brace-span"
+      ],
+      "related": [
+        "verdict-lenient-early-return"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "verdict-lenient-early-return",
+      "title": "Lenient verdict parser abandons the whole pass on one unrecognized value",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/core/verdict.ts lenientFields returns undefined from the whole function when a key sits at an object-key position but its value does not normalize. Because it returns instead of continuing, a reply such as a verdict key holding in_progress followed by a met key never reaches the later key. The repair path then reports no verdict even though one is present.",
+      "improvement": "Continue to the next field pattern and the next occurrence instead of returning, keeping the object-key guard. Add a regression with two keys where the first value is unrecognized and the second is met, plus one where neither is recognized.",
+      "evidence": [
+        "src/core/verdict.ts lenientFields: if (!verdict) return undefined inside the per-field loop.",
+        "src/core/verdict.ts comment above the loop says every occurrence must be scanned."
+      ],
+      "dedupeKeys": [
+        "lenient-verdict-early-return"
+      ],
+      "related": [
+        "planner-json-slice-unbalanced"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "wire-snapshot-skips-waiting-subagents",
+      "title": "isGoalSnapshot does not validate waitingSubagents or pendingEvaluation",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/core/wire.ts isGoalSnapshot validates nearly every optional field but skips waitingSubagents and pendingEvaluation. A malformed snapshot that carries a string in waitingSubagents, or a corrupt pendingEvaluation object, passes the structural check and reaches HUD arithmetic and the resume path, which can paint NaN subagent counts or resume an owed evaluation from wrong data.",
+      "improvement": "Add finite-number validation for waitingSubagents and a small isPendingEvaluation guard (turn, tools, condition, phase, at) mirroring the existing isLastVerification shape. Add wire tests with both fields malformed.",
+      "evidence": [
+        "src/core/wire.ts isGoalSnapshot validates loop, spend, context and verify fields but not waitingSubagents or pendingEvaluation.",
+        "src/core/hud.ts reads waitingSubagents for the pill waiting text.",
+        "src/core/types.ts declares pendingEvaluation with turn, tools, condition, phase and at."
+      ],
+      "dedupeKeys": [
+        "snapshot-validation-gaps"
+      ],
+      "related": [
+        "workflow-seeds-coordinator-everywhere"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "workflow-seeds-coordinator-everywhere",
+      "title": "ensureGitRepoStartup seeds coordinator state into every git repository",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "src/core/workflow.ts ensureGitRepoStartup calls ensureCoordinatorWorkplaceLayout unconditionally once it sees a .git directory. That call creates .term/coordinator/config.json and state.json plus the worktree directory, which is exactly what coordinator detection looks for, so starting the plugin in a plain repository converts it into a coordinator repository and changes the commit policy on later turns.",
+      "improvement": "Seed coordinator layout only when a coordinator marker already exists (config.json, state.json, or the coordinator binary under packages/coordinator/bin), or when an explicit option requests it. Add a test asserting a plain repo gets no .term/coordinator after startup.",
+      "evidence": [
+        "src/core/workflow.ts ensureGitRepoStartup: const coord = ensureCoordinatorWorkplaceLayout(projectRoot), unconditional after the .git check.",
+        "src/core/git.ts detectCoordinator keys on the files that function creates."
+      ],
+      "dedupeKeys": [
+        "coordinator-autoseed-plain-repo"
+      ],
+      "related": [
+        "coordinator-detection-in-worktree-root"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "improvement-backlog-double-validation",
+      "title": "inspectImprovementBacklog re-validates a value parse already rejected",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/improvement-backlog.ts inspectImprovementBacklog calls parseImprovementBacklog, which throws on any validation issue, and then calls validateImprovementBacklog again on the same unmodified value. The validation field it returns is therefore always ok, and the controller guard that reads it is dead.",
+      "improvement": "Drop the second call and the validation field, keeping parseImprovementBacklog as the gate. Update the controller caller and the test that reads inspection.validation.",
+      "evidence": [
+        "src/core/improvement-backlog.ts inspectImprovementBacklog calls parse then validate.",
+        "src/runtime/controller.ts guards on inspected.validation.ok after a parse that already threw."
+      ],
+      "dedupeKeys": [
+        "backlog-double-validation"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "improvement-backlog-locale-tiebreak",
+      "title": "Backlog selection breaks ties with a locale-sensitive comparison",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/improvement-backlog.ts selectNextBacklogItem uses localeCompare on ids as the final tiebreak. ICU collation varies by locale and platform, so two machines can select different items when priority, impact and risk are equal, which makes planner behaviour non-reproducible even though the doc promises a stable id order.",
+      "improvement": "Compare code units directly (a < b ? -1 : a > b ? 1 : 0) or pass an explicit locale. Same fix applies to the FIFO ordering in src/core/coordinator-wait.ts.",
+      "evidence": [
+        "src/core/improvement-backlog.ts selectNextBacklogItem: return a.id.localeCompare(b.id)."
+      ],
+      "dedupeKeys": [
+        "locale-dependent-tiebreak"
+      ],
+      "related": [
+        "coordinator-wait-fifo-locale-order"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "coordinator-wait-fifo-locale-order",
+      "title": "fifoHead promises jq byte ordering but uses localeCompare",
+      "category": "concurrency",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/core/coordinator-wait.ts fifoHead documents that it matches the coordinator jq sort_by order, which is byte order, but compares with localeCompare. Timestamps that differ in punctuation or case can order differently in ICU than in jq, so the TypeScript side can believe a different lease is the FIFO head than the bash side and wake the wrong session.",
+      "improvement": "Compare with plain < and > on the strings, matching byte order. Add a test with timestamps whose ICU and byte order differ.",
+      "evidence": [
+        "src/core/coordinator-wait.ts fifoHead: localeCompare with a doc claim of jq sort_by parity."
+      ],
+      "dedupeKeys": [
+        "fifo-locale-vs-byte-order"
+      ],
+      "related": [
+        "improvement-backlog-locale-tiebreak"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "verify-cell-denominator-misleading",
+      "title": "Dossier verify cell prints 0/N pass when no check is required",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/dossier.ts verifyCell counts passing required checks as the numerator but falls back to the total check count for the denominator. When every check is optional the numerator is always zero while the denominator is non-zero, so a run whose optional checks all passed still renders 0/N pass.",
+      "improvement": "When no check is required, count passing scoped optional checks in the numerator and label the cell as optional, or print a count of passed optional checks. Add a dossier test with an all-optional matrix.",
+      "evidence": [
+        "src/core/dossier.ts verifyCell: pass over required checks divided by required length or total length."
+      ],
+      "dedupeKeys": [
+        "verify-cell-denominator"
+      ],
+      "related": [
+        "verify-matrix-has-typed-scoped"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "dossier-attest-sha-dedupe-spelling",
+      "title": "Attestation dedupes on sha spelling, so one commit becomes two rows",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/dossier-attest.ts keys its seen set on the raw sha string. A short seven-character sha and the full forty-character sha of the same commit are different keys, so the same commit is listed twice and probed twice, inflating the unique and sealedClean counts.",
+      "improvement": "Normalize shas to lowercase full form before the seen check, or dedupe on the probe result identity. Add a test with short and full shas of one commit.",
+      "evidence": [
+        "src/core/dossier-attest.ts: seen.has(row.sha) on raw strings."
+      ],
+      "dedupeKeys": [
+        "attest-sha-normalization"
+      ],
+      "related": [
+        "dossier-short-sha-doc-drift"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "dossier-short-sha-doc-drift",
+      "title": "shortSha truncates non-hex strings although the doc says it prints them whole",
+      "category": "docs",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/dossier.ts shortSha documents that non-hex shas print whole, but the body slices any string longer than seven characters without testing for hex, so long non-hex identifiers are truncated mid-name.",
+      "improvement": "Gate the slice on a hex test (/^[0-9a-f]{8,}$/i) and return the input otherwise. Add a test with a long non-hex label.",
+      "evidence": [
+        "src/core/dossier.ts shortSha: flat.length > 7 ? flat.slice(0, 7) : flat, with a doc claiming a hex test."
+      ],
+      "dedupeKeys": [
+        "short-sha-doc-code-drift"
+      ],
+      "related": [
+        "dossier-attest-sha-dedupe-spelling"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "dossier-attest-crlf-not-normalized",
+      "title": "The attestation parser keeps carriage returns that sibling parsers strip",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/dossier-attest.ts splits markdown on a bare newline, while dossier-view and dossier-outline first normalize CRLF. On a CRLF file, heading prefixes and gap detection see a trailing carriage return, so a heading match or a gap check can fail even though the content is identical.",
+      "improvement": "Normalize CRLF before splitting, matching the sibling parsers. Add a CRLF fixture to the attestation test.",
+      "evidence": [
+        "src/core/dossier-attest.ts splits on the literal newline; dossier-view and dossier-outline normalize CRLF first."
+      ],
+      "dedupeKeys": [
+        "attest-crlf-normalization"
+      ],
+      "related": [
+        "prompter-backlog-crlf"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "dossier-index-reads-entire-artifact",
+      "title": "Artifact indexing reads each file fully just to hash it",
+      "category": "speed",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/dossier-index.ts reads each artifact into memory to compute its byte length and sha256. A directory holding large dossiers spikes memory and blocks the event loop, although only a stat and a streaming hash are needed.",
+      "improvement": "Use statSync for the byte length and hash the file as a stream. Keep the same output shape and add a test asserting the recorded size and digest for a multi-megabyte fixture.",
+      "evidence": [
+        "src/core/dossier-index.ts: readFileSync of each artifact before hashing."
+      ],
+      "dedupeKeys": [
+        "artifact-hash-memory"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "format-wrap-lines-ignores-newlines",
+      "title": "wrapLines treats a multi-line message as one line and accepts NaN widths",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/format.ts wrapLines splits only on spaces, so an input containing newlines is measured as a single row and the caller under-counts the painted height. A non-finite width passes Math.max and Math.floor unchanged, and every width comparison then yields the one-line fallback.",
+      "improvement": "Split on any whitespace run so embedded newlines start a new row, and guard with Number.isFinite(width) before flooring. Add tests with a newline, a tab and a NaN width.",
+      "evidence": [
+        "src/core/format.ts wrapLines splits on a space only.",
+        "src/core/format.ts wrapLines floors and clamps the width without a finite check."
+      ],
+      "dedupeKeys": [
+        "wrap-lines-newline-height"
+      ],
+      "related": [
+        "elide-marker-overflows-hard-cap"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "outcome-telemetry-memo-keys-raw-reason",
+      "title": "normalizeReason memoizes the raw reason, so padded duplicates miss the cache",
+      "category": "speed",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/outcome-telemetry.ts normalizeReason checks for blankness with a trimmed copy but then passes the original string to the bounded memo. Two reasons that differ only in surrounding whitespace occupy two entries and never share a normalized key, defeating the memo for exactly the repeated-reason case it was added for.",
+      "improvement": "Memoize on the trimmed string. Add a test asserting that two whitespace variants produce the same normalized key and one cache entry.",
+      "evidence": [
+        "src/core/outcome-telemetry.ts normalizeReason guards with asString(reason) then calls normalizeReasonMemo(reason).",
+        "The doc above the memo says it is keyed by the raw string and that blanks are rejected before the key."
+      ],
+      "dedupeKeys": [
+        "normalize-reason-memo-key"
+      ],
+      "related": [
+        "outcome-telemetry-lower-median"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "outcome-telemetry-lower-median",
+      "title": "Time-to-green median is a lower median for even-sized samples",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/outcome-telemetry.ts computes the median by flooring half the length and indexing. For an even number of durations that returns the lower of the two middle values, which is not the statistical median the telemetry block presents.",
+      "improvement": "Average the two middle values for even lengths, or document the field as a lower median and name it accordingly. Add a test with four durations.",
+      "evidence": [
+        "src/core/outcome-telemetry.ts median helper indexes with Math.floor(length / 2)."
+      ],
+      "dedupeKeys": [
+        "time-to-green-lower-median"
+      ],
+      "related": [
+        "outcome-telemetry-memo-keys-raw-reason"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "todo-candidates-before-count-skips-excluded",
+      "title": "The before count excludes the paths the classifier skips",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/todo-candidates.ts documents beforeCount as the raw marker matches before filtering, but the excluded-path check runs first and skips the file entirely. The audit therefore reports a smaller raw total than the repository actually contains and the before-to-after ratio is understated.",
+      "improvement": "Move the excluded-path check after the marker tally, or restate the field as markers outside excluded paths. Pin the intended meaning with a test that includes a lockfile.",
+      "evidence": [
+        "src/core/todo-candidates.ts classifyTodoCandidates: isExcludedPath continue precedes beforeCount accumulation.",
+        "The doc string calls beforeCount the raw count before filtering."
+      ],
+      "dedupeKeys": [
+        "todo-before-count-scope"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "learning-log-elapsed-is-cumulative",
+      "title": "Loop learning entries record elapsed time since the goal started, not per iteration",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/core/learning-log.ts computes elapsedMs as the iteration end minus record.startedAt. For iteration three the value is the whole goal duration, but the field name and the rendered metrics line present it as the duration of that iteration, so learned timing is wrong by an order of magnitude on long loops.",
+      "improvement": "Derive the per-iteration start from the previous loop entry end time, falling back to record.startedAt for the first iteration, matching the iteration duration already computed for history. Add a test with three iterations asserting each elapsed value.",
+      "evidence": [
+        "src/core/learning-log.ts: elapsedMs: Math.max(0, entry.endedAt - record.startedAt).",
+        "The learning entry is rendered as a duration beside the iteration number."
+      ],
+      "dedupeKeys": [
+        "iteration-elapsed-cumulative"
+      ],
+      "related": [
+        "outcome-telemetry-memo-keys-raw-reason"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "learning-log-repeats-history-lookup",
+      "title": "Terminal learning entry reads the last history sha twice",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/learning-log.ts calls record.history.at(-1) twice in one spread, once for the guard and once for the value. The duplicated lookup is harmless but obscures the single-guard intent and invites drift.",
+      "improvement": "Bind const sha = record.history.at(-1)?.sha once and spread from it. No behaviour change.",
+      "evidence": [
+        "src/core/learning-log.ts: history.at(-1)?.sha tested and then read again in the same expression."
+      ],
+      "dedupeKeys": [
+        "learning-log-double-sha-lookup"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "hud-terminal-pill-turn-count",
+      "title": "The terminal pill counts turns differently from the live pill",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/hud.ts terminalPill formats goal.turns directly, while pillModel formats currentTurnCount, which takes the larger of the verdict total and the turn counter. A terminal snapshot whose verdict total exceeds the counter therefore shows a smaller number in the acknowledgment pill than the live pill showed a moment earlier.",
+      "improvement": "Use currentTurnCount in terminalPill as well. Add a test where the verdict count exceeds turns and assert both pills agree.",
+      "evidence": [
+        "src/core/hud.ts pillModel: const count = currentTurnCount(goal).",
+        "src/core/hud.ts terminalPill: goal.turns used directly."
+      ],
+      "dedupeKeys": [
+        "terminal-pill-turn-count"
+      ],
+      "related": [
+        "attestation-final-tally-no-singular"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "verify-matrix-has-typed-scoped",
+      "title": "hasTypedScoped does not test what its name says",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/verify-matrix.ts builds hasTypedScoped from any check whose type is not custom or whose id is not the legacy verify-command, then uses it to decide whether the broad-goal typed-coverage warning applies. A matrix made only of non-legacy custom checks satisfies the predicate while carrying no typed check, so the warning is suppressed or mislabeled.",
+      "improvement": "Redefine the predicate to test for at least one typed check, or rename it to describe the legacy-only case and add a separate typed predicate. Add cases for a custom-only matrix and a mixed matrix.",
+      "evidence": [
+        "src/core/verify-matrix.ts: hasTypedScoped = some(type !== custom or id !== verify-command).",
+        "The same file separately filters typed checks for the coverage warning."
+      ],
+      "dedupeKeys": [
+        "typed-scoped-predicate"
+      ],
+      "related": [
+        "verify-matrix-required-types-unused"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "verify-matrix-required-types-unused",
+      "title": "The verify policy returns requiredTypes that nothing reads",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/verify-matrix.ts computes and returns requiredTypes on the policy object, but no module outside the file consumes it; the controller recomputes its own filter. The exported field is dead surface that suggests a consumer that does not exist.",
+      "improvement": "Drop requiredTypes from the returned type, or have the controller consume it instead of recomputing. Keep broadGoal, which does have consumers.",
+      "evidence": [
+        "src/core/verify-matrix.ts: requiredTypes returned from the policy builder.",
+        "No consumer outside src/core/verify-matrix.ts reads requiredTypes."
+      ],
+      "dedupeKeys": [
+        "required-types-dead-field"
+      ],
+      "related": [
+        "verify-matrix-has-typed-scoped"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "sanitize-nested-tag-bound",
+      "title": "Reasoning-tag stripping is not nesting-aware",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/sanitize.ts matches paired reasoning tags with a non-greedy pattern, so a nested tag pair closes at the first closer and leaves a stray closer that the later passes must clean up. The eight-pass bound keeps the result correct for realistic output but the cost and the residual text depend on nesting depth.",
+      "improvement": "Document the nesting limitation explicitly, or count depth in a hand-written scanner. Add a nested-tag fixture asserting the stripped result.",
+      "evidence": [
+        "src/core/sanitize.ts PAIRED_RE uses a non-greedy body between open and close tags.",
+        "src/core/sanitize.ts MAX_PASSES bounds repeat passes at eight."
+      ],
+      "dedupeKeys": [
+        "sanitize-nesting-depth"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "changed-paths-best-effort-dead",
+      "title": "The bestEffort option on changed-path collection cannot change behavior",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/changed-paths.ts wraps collection in a try/catch when bestEffort is set, but createGitRun already swallows every git failure and returns undefined, so the call never throws and both branches are identical. Callers that pass bestEffort believe they are opting into tolerance while non-bestEffort callers get no failure signal at all.",
+      "improvement": "Delete bestEffort and the try/catch, or make createGitRun rethrow when bestEffort is false so the option means something. Update the change-risk caller and tests.",
+      "evidence": [
+        "src/core/changed-paths.ts createGitRun catches per-command errors and returns undefined.",
+        "src/core/changed-paths.ts collectChangedPaths branches on options.bestEffort around a call that cannot throw.",
+        "src/core/change-risk.ts passes bestEffort true."
+      ],
+      "dedupeKeys": [
+        "best-effort-no-op"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "config-duplicate-explicit-verify-ids",
+      "title": "parseVerifyChecks pushes duplicate explicit ids that are later dropped",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/config.ts parseVerifyChecks guards only generated ids against the used set. A duplicate explicit id is pushed twice, and a later first-wins dedupe in resolveVerifyChecks silently drops the second check, so a configured check disappears without a diagnostic even though the comment above claims collisions are handled so a valid required check is never dropped.",
+      "improvement": "Route explicit ids through the same used-id guard: skip and report, or suffix the duplicate, instead of pushing it. Extend the config test with two explicit checks sharing an id.",
+      "evidence": [
+        "src/core/config.ts parseVerifyChecks: usedIds guards generated ids only.",
+        "The comment claims collisions never cost an otherwise-valid required check."
+      ],
+      "dedupeKeys": [
+        "verify-checks-duplicate-ids"
+      ],
+      "related": [
+        "verify-matrix-has-typed-scoped"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "bootstrap-dead-ensure-coordinator-layout",
+      "title": "ensureCoordinatorLayout is exported, takes an unused parameter, and has no caller",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/bootstrap.ts ensureCoordinatorLayout documents two roots but immediately voids pluginRoot, and nothing outside the module calls it; startup uses ensureStartupScaffold instead. The dead export carries an unused parameter and a result field that is never populated on this path.",
+      "improvement": "Delete the export and its parameter, or wire it into startup if it was meant to be the coordinator seeding path. Keep the tests only if the symbol stays.",
+      "evidence": [
+        "src/core/bootstrap.ts ensureCoordinatorLayout voids pluginRoot on its first line.",
+        "No production caller; src/index.ts uses ensureStartupScaffold."
+      ],
+      "dedupeKeys": [
+        "dead-coordinator-layout-export"
+      ],
+      "related": [
+        "workflow-seeds-coordinator-everywhere"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "dossier-export-duplicated-retry-loop",
+      "title": "Five exporters copy the same exclusive-create retry loop",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/core/dossier-export.ts, dossier-index.ts, dossier-review.ts, dossier-seal.ts and spend-ledger.ts each carry a byte-identical while-exists/create-or-throw loop that differs only in the name builder and the error string. Any change to the collision policy, such as a cap or a different suffix scheme, must be applied five times.",
+      "improvement": "Extract one writeExclusive(dir, nameFor, content) helper into a shared core module and call it from all five sites, keeping every generated filename byte-identical. Assert the emitted names in the existing per-exporter tests.",
+      "evidence": [
+        "src/core/dossier-export.ts: existsSync loop with an EEXIST continue.",
+        "The same loop appears in dossier-index.ts, dossier-review.ts, dossier-seal.ts and spend-ledger.ts."
+      ],
+      "dedupeKeys": [
+        "exclusive-write-duplication"
+      ],
+      "related": [
+        "dossier-fence-run-duplicate"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "dossier-fence-run-duplicate",
+      "title": "fenceRun is defined twice with the same body",
+      "category": "refactor",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/dossier-outline.ts and src/core/dossier-view.ts each define their own fenceRun helper with the same body, so fence handling can drift between the outline and the view of the same markdown.",
+      "improvement": "Export fenceRun once from a shared core module and import it in both. No output change; the existing outline and view tests pin the result.",
+      "evidence": [
+        "src/core/dossier-outline.ts defines fenceRun.",
+        "src/core/dossier-view.ts defines an identical fenceRun."
+      ],
+      "dedupeKeys": [
+        "fence-run-duplicate"
+      ],
+      "related": [
+        "dossier-export-duplicated-retry-loop"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "backlog-suggestion-type-duplicated",
+      "title": "BacklogSuggestion is declared twice",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/runtime/ports.ts and src/core/prompts.ts each declare a BacklogSuggestion interface with the same fields, including a duplicated comment about the summary token budget. A field added to one can be silently missing from the other, and the planner prompt path already passes values across both declarations.",
+      "improvement": "Declare the interface once in src/core/types.ts and import it at both sites, deleting the duplicate comments. Typecheck pins the rest.",
+      "evidence": [
+        "src/runtime/ports.ts declares BacklogSuggestion.",
+        "src/core/prompts.ts declares BacklogSuggestion again."
+      ],
+      "dedupeKeys": [
+        "backlog-suggestion-one-type"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "hud-compact-retry-literal",
+      "title": "The compact retry threshold is a bare 2 in two modules",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/hud.ts and src/runtime/controller.ts both compare a retry counter against the literal 2, while the named constant COMPACT_MISS_RETRY exists for that policy. Raising the retry allowance in the constant leaves the HUD and the controller on the old value.",
+      "improvement": "Import COMPACT_MISS_RETRY at both sites. Add a test that changes the constant and asserts both paths follow it.",
+      "evidence": [
+        "src/core/hud.ts compares against the literal 2.",
+        "src/runtime/controller.ts compares against the literal 2.",
+        "src/core/constants.ts exports COMPACT_MISS_RETRY."
+      ],
+      "dedupeKeys": [
+        "compact-retry-magic-two"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "errors-quota-pattern-duplicated",
+      "title": "Two free-usage error patterns repeat the same alternation",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/errors.ts defines QUOTA_CODE and FREE_USAGE_ERROR as separate patterns that share the same free-usage alternation. Both were edited in the same change, so a new provider error string must be added twice or one branch will miss it.",
+      "improvement": "Build one pattern and compose the second from it, keeping the exported names. Add a case for a newly added provider phrase.",
+      "evidence": [
+        "src/core/errors.ts QUOTA_CODE and FREE_USAGE_ERROR both encode free-usage phrases."
+      ],
+      "dedupeKeys": [
+        "quota-pattern-duplication"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "verify-concurrency-clamp-duplicated",
+      "title": "The verify concurrency clamp is written out twice",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/runtime/controller.ts clamps verifyConcurrency with the same max-one min-eight floor expression in two places, one of them inside the verification matrix and one in the summary path. The config loader already clamps the field, so the duplicated expression is a second source of truth.",
+      "improvement": "Clamp once at config load and read the value directly, or bind one local const in the controller. Add a test asserting a configured value of 99 executes at most eight checks concurrently.",
+      "evidence": [
+        "src/runtime/controller.ts applies Math.max(1, Math.min(8, Math.floor(...))) at two sites.",
+        "src/core/config.ts already clamps verifyConcurrency to the same range."
+      ],
+      "dedupeKeys": [
+        "verify-concurrency-clamp"
+      ],
+      "related": [
+        "verify-matrix-has-typed-scoped"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "transcript-max-chars-floor",
+      "title": "The transcript budget silently floors a configured value at 20000",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/runtime/controller.ts calls renderTranscript with Math.max(20000, config.evaluator.maxTranscriptChars), duplicating the default while the config clamp allows values down to 4000. A user who configures a smaller transcript budget is silently ignored and pays for a larger judge prompt than requested.",
+      "improvement": "Remove the duplicated floor and rely on the config clamp (or clamp once at load with the intended minimum). Add a config test asserting a value of 4000 reaches the renderer.",
+      "evidence": [
+        "src/runtime/controller.ts: Math.max(20_000, config.evaluator.maxTranscriptChars).",
+        "src/core/config.ts clamps maxTranscriptChars with a 4000 minimum and a 20000 default."
+      ],
+      "dedupeKeys": [
+        "transcript-floor-duplicates-default"
+      ],
+      "related": [
+        "blank-env-overrides-verify-command"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "instruction-tags-duplicated",
+      "title": "The instruction-tag list and the transcript regex encode the same tag set",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/prompts.ts holds INSTRUCTION_TAGS while src/core/transcript.ts holds a separate alternation matching goal, goal-continuation, goal-retry and goal-checkin. Adding a tag, as several recent changes did, requires two edits and one can be missed; the transcript regex still happens to match goal-loop only because a word boundary fires before the hyphen.",
+      "improvement": "Export one tag list plus a derived regex from src/core/prompts.ts and import it in transcript.ts. Add a test that a newly added tag is recognized by both.",
+      "evidence": [
+        "src/core/prompts.ts defines INSTRUCTION_TAGS.",
+        "src/core/transcript.ts defines its own alternation of the same tags."
+      ],
+      "dedupeKeys": [
+        "instruction-tag-single-source"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "needs-standby-single-use-alias",
+      "title": "needsStandby only inverts isMergeTurn for one caller",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/coordinator-wait.ts exports needsStandby as a negated isMergeTurn, and its only caller is the parkStandby check. The alias adds a second name for one boolean and hides the actual predicate at the call site.",
+      "improvement": "Delete the alias and negate isMergeTurn at the call site. No behavior change.",
+      "evidence": [
+        "src/core/coordinator-wait.ts needsStandby returns the negation of isMergeTurn.",
+        "src/index.ts is the only caller."
+      ],
+      "dedupeKeys": [
+        "needs-standby-alias"
+      ],
+      "related": [
+        "park-standby-unavailable-output"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "failure-signature-stale-comment",
+      "title": "The failure-signature comment describes a memo that lives elsewhere",
+      "category": "docs",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/failure-signature.ts carries a paragraph describing a bounded memo keyed by raw text as though it were defined in that module, but the code is an alias for the shared normalizeConditionText, which is memoized in format.ts.",
+      "improvement": "Replace the paragraph with one line pointing at the shared memo in format.ts. Comments only.",
+      "evidence": [
+        "src/core/failure-signature.ts normalize is an alias for normalizeConditionText.",
+        "The comment above it describes a local bounded memo."
+      ],
+      "dedupeKeys": [
+        "failure-signature-comment"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "dialog-keys-doc-double-counts",
+      "title": "The dialog keymap doc double-counts the view chord",
+      "category": "docs",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/dialog-keys.ts documents ten core commands plus four digits, m and t as sixteen, then adds plus the view chord and arrives at seventeen. The view chord is t, already counted, so the arithmetic in the doc is wrong.",
+      "improvement": "State the count once, without the extra plus clause. Comments only.",
+      "evidence": [
+        "src/core/dialog-keys.ts doc: ten core commands, sixteen with both wired plus the view chord."
+      ],
+      "dedupeKeys": [
+        "dialog-key-count-doc"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "verify-abort-controller-overwritten",
+      "title": "Concurrent verification slots overwrite one abort controller",
+      "category": "concurrency",
+      "priority": 1,
+      "impact": "high",
+      "risk": "medium",
+      "finding": "src/runtime/controller.ts verifyMet assigns runtime.abort = verification inside each concurrent worker of the command loop. With a concurrency above one, the second slot replaces the first slot controller, so invalidate() aborts only the most recent slot. A goal clear, replace or session move during verification therefore leaves the earlier verify commands running to their timeout instead of being killed.",
+      "improvement": "Create one AbortController for the whole matrix pass, assign it to runtime.abort once before the fan-out, and derive each slot signal from it (AbortSignal.any with the per-check timeout). Clear runtime.abort only when the pass finishes and only if it is still that controller. Add a test that starts two long checks and asserts both signals abort within a tick of invalidate.",
+      "evidence": [
+        "src/runtime/controller.ts verifyMet: runtime.abort = verification inside the slot loop.",
+        "src/runtime/controller.ts verifyMet restores runtime.abort only when it is still the slot controller.",
+        "src/runtime/controller.ts invalidate aborts the single runtime.abort."
+      ],
+      "dedupeKeys": [
+        "verification-abort-single-owner"
+      ],
+      "related": [
+        "evaluating-flag-stuck-on-throw"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "evaluating-flag-stuck-on-throw",
+      "title": "A throw between the two evaluating flags wedges the session permanently",
+      "category": "correctness",
+      "priority": 1,
+      "impact": "high",
+      "risk": "medium",
+      "finding": "src/runtime/controller.ts evaluate sets runtime.evaluating before awaiting the evaluator and clears it in a finally that only runs when runtime.abort is still its own controller. verifyMet then overwrites runtime.abort and sets evaluating again, and it clears the flag in its own finally. If verifyMet throws on a path outside its try block, the outer finally skips because the abort identity changed, so evaluating stays true and every later sweep, retry and checkin abstains for that session for the rest of the plugin lifetime.",
+      "improvement": "Make the flag ownership explicit: have evaluate restore evaluating unconditionally on exit, or track evaluating with a counter/owner token that the innermost scope releases. Add a test that forces verifyMet to throw before its try block and asserts a subsequent turn still evaluates.",
+      "evidence": [
+        "src/runtime/controller.ts evaluate finally: if (runtime.abort === abort) then clear abort and evaluating.",
+        "src/runtime/controller.ts verifyMet sets runtime.evaluating = true and reassigns runtime.abort.",
+        "src/runtime/controller.ts sweepDeferred, retryDeferredBackgroundCheck and checkin all bail when evaluating is true."
+      ],
+      "dedupeKeys": [
+        "evaluating-flag-ownership"
+      ],
+      "related": [
+        "verify-abort-controller-overwritten"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "record-reason-explicit-undefined",
+      "title": "An empty verdict reason leaves an explicit undefined key on the record",
+      "category": "cleanup",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/runtime/controller.ts assigns record.reason = result.reason || undefined. For an empty reason this creates the key with an undefined value instead of removing it. Outbound snapshots are stripped, so the host never sees it, but the in-memory record now violates the codebase rule that explicit-undefined keys must be deleted, and later code that tests key presence behaves differently from code that tests the value.",
+      "improvement": "Assign only when a reason exists; otherwise delete record.reason. Add a test asserting the key is absent after an empty-reason verdict.",
+      "evidence": [
+        "src/runtime/controller.ts: record.reason = result.reason || undefined.",
+        "Other paths in the same file use delete record.reason specifically to avoid an explicit undefined."
+      ],
+      "dedupeKeys": [
+        "explicit-undefined-reason-key"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "resume-commit-not-awaited",
+      "title": "The resume path drops the commit promise",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/runtime/controller.ts calls this.commit(record) without void or await on the user-prompt resume path. The call is fire-and-forget, so a crash inside the write window restores a paused goal the user already resumed, and the missing void makes the intent invisible to readers and linters.",
+      "improvement": "Use void this.commit(record) to state the intent, or await it where the resume must be durable before the next turn. Add a test that resumes and immediately restarts, asserting the resumed state survives.",
+      "evidence": [
+        "src/runtime/controller.ts onUserPrompt calls this.commit(record) without awaiting on the resume path."
+      ],
+      "dedupeKeys": [
+        "resume-commit-durability"
+      ],
+      "related": [
+        "record-reason-explicit-undefined"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "backlog-suggestion-sync-read",
+      "title": "Backlog suggestion reads the ledger synchronously on the advance path",
+      "category": "speed",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/runtime/controller.ts selectBacklogSuggestion reads docs/improvement-backlog.json with readFileSync during loop advance. The read is small but blocks the event loop on a path that also emits and commits, and the file will grow as this backlog grows.",
+      "improvement": "Use the async read and await it on the advance path, or cache the parsed ledger per goal with an mtime check. Add a test that a large ledger does not block a concurrent event.",
+      "evidence": [
+        "src/runtime/controller.ts selectBacklogSuggestion: readFileSync of docs/improvement-backlog.json."
+      ],
+      "dedupeKeys": [
+        "backlog-sync-read"
+      ],
+      "related": [
+        "improvement-backlog-double-validation"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "store-load-live-tests-only",
+      "title": "store.loadLive has no production caller",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/runtime/store.ts loadLive is referenced only by tests. It is a plausible test seam, but it is exported surface that production never exercises, so its behavior can drift from the paths the controller actually uses.",
+      "improvement": "Confirm whether it is a planned API; otherwise inline the test setup helper and delete the export. If it stays, document it as a test seam.",
+      "evidence": [
+        "src/runtime/store.ts loadLive has test references only."
+      ],
+      "dedupeKeys": [
+        "load-live-test-only"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "dispose-guard-triplicated",
+      "title": "The dispose guard is spelled out three times",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/runtime/controller.ts repeats the disposed-and-not-draining condition in commit, emit and notify. A change to the drain rule must be applied three times, and one missed copy would let a draining controller drop or duplicate an update.",
+      "improvement": "Add one canPublish() predicate on the controller and use it in all three methods. Behavior-preserving; the disposal tests already pin the three paths.",
+      "evidence": [
+        "src/runtime/controller.ts: the same disposed and not-draining condition appears in commit, emit and notify."
+      ],
+      "dedupeKeys": [
+        "dispose-guard-single-predicate"
+      ],
+      "related": [
+        "verify-met-complexity",
+        "merge-next-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "verify-met-complexity",
+      "title": "verifyMet is a multi-hundred-line method inside a 3000-line controller",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "src/runtime/controller.ts verifyMet spans hundreds of lines and mixes coverage policy, concurrency, caching, artifact evidence and verdict assembly in one method. Reviewing or changing any one concern requires holding all of them, and the two bugs recorded above live in that method.",
+      "improvement": "Extract coverage evaluation, the concurrent command runner and evidence assembly into named helpers with explicit inputs, each covered by a focused test. Behavior-preserving, and it makes the abort-ownership fix above a small local change.",
+      "evidence": [
+        "src/runtime/controller.ts verifyMet runs from its declaration past the concurrent runner and the waiter pass.",
+        "The controller file is over three thousand lines."
+      ],
+      "dedupeKeys": [
+        "verify-met-hot-spot"
+      ],
+      "related": [
+        "verify-abort-controller-overwritten",
+        "dispose-guard-triplicated"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "merge-next-complexity",
+      "title": "do_merge_next carries lock, trial merge, gate and bookkeeping in one function",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "packages/coordinator/bin/coordinator do_merge_next runs several hundred lines from lock acquisition through the trial merge and full gate to bookkeeping and worktree removal. It is the safety-critical landing path, and the stale-lock, scoped-status and changelog-append findings in this backlog all sit inside it.",
+      "improvement": "Factor lock handling, trial merge, gate execution and bookkeeping into functions that take explicit arguments, keeping the order and messages identical. The existing coordinator merge tests pin the observable behavior.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator do_merge_next runs from lock acquisition to finish_merged_lease."
+      ],
+      "dedupeKeys": [
+        "merge-next-hot-spot"
+      ],
+      "related": [
+        "dispose-guard-triplicated",
+        "merge-next-changelog-append-outside-html"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "msg-send-false-notification-claim",
+      "title": "goal_msg_send claims the sender was notified when it was not",
+      "category": "correctness",
+      "priority": 1,
+      "impact": "high",
+      "risk": "low",
+      "finding": "src/index.ts goal_msg_send returns a message saying the sender was notified when the judge child cannot reply. The only notice it emits in that path goes to the worker that owns the child, not to the sender, and the thrown-error path emits no notice at all, only a log warning. A caller that trusts the output stops polling and its request is silently lost.",
+      "improvement": "Either emit the failure notice to the sender address before returning, or change the text to state that no notification was delivered. Add a test with a judge that cannot reply asserting the sender receives a notice.",
+      "evidence": [
+        "src/index.ts goal_msg_send: notice is emitted with sessionID set to workerSessionID, not to from.",
+        "src/index.ts return text: Judge could not produce a reply; the sender was notified.",
+        "The catch path only logs a warning."
+      ],
+      "dedupeKeys": [
+        "msg-send-notification-truthfulness"
+      ],
+      "related": [
+        "standby-watcher-no-reentrancy"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "standby-watcher-no-reentrancy",
+      "title": "The standby watcher tick has no in-flight guard and can double-wake",
+      "category": "concurrency",
+      "priority": 1,
+      "impact": "high",
+      "risk": "medium",
+      "finding": "src/index.ts starts the standby watcher on a two-second interval and launches an unawaited async body each tick. Nothing records that a tick is running. If one tick exceeds two seconds because storage or a coordinator read is slow, a second tick runs concurrently over the same entries, and both can see the merge turn, both send the wake message and both steer-prompt the same session.",
+      "improvement": "Add a module-scoped in-flight flag (or clear the interval at the top and re-arm at the end) so ticks never overlap, and clear parked entries before the awaited prompt. Add a test with a slow storage stub asserting exactly one wake per merge turn.",
+      "evidence": [
+        "src/index.ts: setInterval with a void async body and no in-flight flag.",
+        "src/index.ts inside the body: messaging.send, ctx.storage.remove and ctx.session.prompt per entry.",
+        "isMergeTurn is read before the awaits, so two ticks can both observe true."
+      ],
+      "dedupeKeys": [
+        "standby-tick-reentrancy"
+      ],
+      "related": [
+        "standby-count-double-count",
+        "standby-tick-ignores-teardown"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "harness-shared-child-no-serialization",
+      "title": "Judge and planner share one child session with no per-session serialization",
+      "category": "concurrency",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "src/harness.ts spawnEvaluator and planGoal both pass the same evaluatorChildBySession cache, so they prompt the same child session. Neither path serializes generations, and each observer keys only on the child session id, so a generation started while another is in flight can consume the other run text or complete on the other run execution event. Both also add and delete the same id in the active set, so the first to finish stops tool stripping while the second still runs.",
+      "improvement": "Serialize generations per session with a promise chain in host-child, or give the planner its own child session, and make the active set refcounted. Add a test that runs a planner call concurrently with a judge call and asserts both receive their own text.",
+      "evidence": [
+        "src/harness.ts both spawn paths pass cache: evaluatorChildBySession.",
+        "src/host-child.ts active.add(id) on start and active.delete(id) on finish.",
+        "src/harness.ts observers skip events whose sessionID is not the run id, but both runs share the id."
+      ],
+      "dedupeKeys": [
+        "shared-child-generation-race"
+      ],
+      "related": [
+        "planner-observe-subscription-leak"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "planner-observe-subscription-leak",
+      "title": "A refused planner prompt leaves its event subscription running",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/harness.ts planGoal subscribes in a loop guarded by run.signal.aborted, and its cleanup only removes the lifetime listener. The planner promptRejected path fails the run but never aborts it, so when the host refuses the prompt the child returns while the subscription loop keeps re-subscribing every half second until plugin teardown. The evaluator path does abort, which is why the asymmetry went unnoticed.",
+      "improvement": "Call run.abort() after run.fail in the planner promptRejected, mirroring the evaluator. Add a test that refuses the planner prompt and asserts the subscription closes.",
+      "evidence": [
+        "src/harness.ts planGoal promptRejected only calls run.fail.",
+        "src/harness.ts spawnEvaluator promptRejected calls run.abort.",
+        "src/host-child.ts race resolves on promptRejected, so the caller returns before the loop stops."
+      ],
+      "dedupeKeys": [
+        "planner-observe-leak"
+      ],
+      "related": [
+        "harness-shared-child-no-serialization"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "standby-count-double-count",
+      "title": "A restore scan and a park can count the same standby twice",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/index.ts represents standby as a per-session count. The initial storage scan increments per stored record, and parkStandby increments again when the storage read reported no record. If the park write lands before the restore scan reads it, the same record is counted twice and one release leaves the count at one, so standbySessions keeps reporting true and the evaluator abstains for that session indefinitely.",
+      "improvement": "Represent presence as a set of storage keys rather than a counter, so increments are idempotent, or await the initial scan before accepting parks. Add a test that interleaves a park with the restore scan.",
+      "evidence": [
+        "src/index.ts restore scan: increment per stored record.",
+        "src/index.ts parkStandby: increment when ctx.storage.get reported empty.",
+        "src/index.ts releaseStandby decrements, and the evaluator abstains while the session entry exists."
+      ],
+      "dedupeKeys": [
+        "standby-double-count"
+      ],
+      "related": [
+        "standby-watcher-no-reentrancy"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "host-child-orphan-sessions",
+      "title": "Dropped child sessions are never deleted on the host",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/host-child.ts deletes the cache entry when a generation fails or aborts so the next attempt creates a fresh child, but the abandoned child session is never removed and nothing in src/ calls session.delete. Repeated judge failures accumulate orphan child sessions in the host session list.",
+      "improvement": "Best-effort delete the abandoned child session when dropping it from the cache, or document that reaping is the host responsibility and add a bounded reuse policy. Add a test that a failed generation leaves no cached id and attempts a delete.",
+      "evidence": [
+        "src/host-child.ts: cache.delete when failure or aborted.",
+        "No session.delete call anywhere in src/."
+      ],
+      "dedupeKeys": [
+        "orphan-child-sessions"
+      ],
+      "related": [
+        "index-unbounded-maps"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "index-unbounded-maps",
+      "title": "Session-keyed maps grow without eviction",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/index.ts keeps lastSessionReport and pendingMessageWakes keyed by session and never prunes them, and src/harness.ts keeps seenBackgroundResults the same way. In a long-lived plugin with many sessions the maps grow with session count; entries are small, but nothing bounds them.",
+      "improvement": "Prune on session.deleted, or bound each map with the existing bounded-map helper. Add a test that deleting a session removes its entries.",
+      "evidence": [
+        "src/index.ts lastSessionReport is written but never deleted by session id.",
+        "src/index.ts pendingMessageWakes is deleted only on success or exhaustion.",
+        "src/harness.ts seenBackgroundResults is never pruned."
+      ],
+      "dedupeKeys": [
+        "unbounded-session-maps"
+      ],
+      "related": [
+        "host-child-orphan-sessions"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "standby-tick-ignores-teardown",
+      "title": "A standby tick can act after dispose",
+      "category": "concurrency",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/index.ts the standby tick body checks probe mode and the coordinator state path but never the plugin lifetime signal. A tick already running when dispose aborts the lifetime can still send a message and steer-prompt a session after teardown, waking a session the user just shut down.",
+      "improvement": "Return early when lifetime.signal is aborted at the top of the tick body and re-check between the awaits. Add a test that disposes during a slow tick and asserts no prompt is sent.",
+      "evidence": [
+        "src/index.ts standby tick body has no lifetime signal check.",
+        "src/index.ts dispose aborts the lifetime and disposes the controller."
+      ],
+      "dedupeKeys": [
+        "standby-tick-post-dispose"
+      ],
+      "related": [
+        "standby-watcher-no-reentrancy"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "session-report-throttle-key",
+      "title": "Session-report capture throttles on wall clock, not on the turn",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/index.ts suppresses a session report when the last capture for that session was less than five seconds ago, keyed only by session id. Two distinct terminal turns inside five seconds lose the second report, and because the clock is the wall clock, a backward clock jump makes the difference negative and suppresses capture until the clock catches up.",
+      "improvement": "Deduplicate on the terminal event identity or turn number instead of elapsed wall time. Add a test with two terminal turns one second apart and one with a clock jump.",
+      "evidence": [
+        "src/index.ts: if (now - lastSessionReport.get(sessionID) < 5000) return.",
+        "The clock port resolves to Date.now."
+      ],
+      "dedupeKeys": [
+        "session-report-throttle"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "harness-ctx-shadowing",
+      "title": "nativeVerdict shadows the host context name",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/harness.ts nativeVerdict binds a local named ctx for the evaluator messages while deps.ctx is the host context. It works today only because the function reaches the host through captured closures, so any later direct reference to the host context in that function would silently read the wrong object.",
+      "improvement": "Rename the local to messages. Add nothing else; typecheck covers it.",
+      "evidence": [
+        "src/harness.ts nativeVerdict: const digest = (ctx) => ... and let ctx = await evaluatorContext(...).",
+        "deps.ctx is the host context used elsewhere in the file."
+      ],
+      "dedupeKeys": [
+        "native-verdict-ctx-shadow"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "hooks-evaluator-system-trim-failopen",
+      "title": "The evaluator system trim can empty the system array",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/hooks.ts removes every system entry whose text does not contain the evaluator identity sentence. If a future host shape carries the role elsewhere, every entry is removed and the judge request goes out with an empty system array, losing the output contract instead of failing loudly.",
+      "improvement": "If no entry matches the identity marker, keep the original array rather than emptying it. Add a test with a system array that lacks the marker.",
+      "evidence": [
+        "src/hooks.ts: entries without the marker are spliced out unconditionally."
+      ],
+      "dedupeKeys": [
+        "evaluator-system-trim-failopen"
+      ],
+      "related": [
+        "planner-observe-subscription-leak"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "dossier-actions-use-process-cwd",
+      "title": "Every dossier action resolves the repository from the TUI process cwd",
+      "category": "correctness",
+      "priority": 1,
+      "impact": "high",
+      "risk": "low",
+      "finding": "src/tui-actions.ts passes process.cwd() as the repository directory to all nine dossier actions (export, verify, reach, sign, seal, review, spend, index and attest). The TUI host process can be started in a different directory from the goal session directory, so exports land in the wrong tree and git probes (sha existence, ancestry, signatures) query the wrong repository.",
+      "improvement": "Thread the goal session directory through the action dependencies, or read context.location.directory from the host, and use it in every action. Add a render test that stubs a goal whose directory differs from cwd and asserts the action uses the goal directory.",
+      "evidence": [
+        "src/tui-actions.ts: exportLoopDossier(goal, Date.now(), process.cwd()).",
+        "src/tui-actions.ts: eight further actions resolve directory = process.cwd().",
+        "GoalSnapshot carries directory, which the actions ignore."
+      ],
+      "dedupeKeys": [
+        "dossier-cwd-not-goal-directory"
+      ],
+      "related": [
+        "dossier-export-duplicated-retry-loop"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "refresh-and-storage-refresh-race",
+      "title": "A stale mirror snapshot can overwrite a fresh RPC snapshot",
+      "category": "concurrency",
+      "priority": 1,
+      "impact": "high",
+      "risk": "medium",
+      "finding": "src/tui.tsx starts refresh and refreshFromStorage as independent fire-and-forget promises on reconnect and on every tick. The RPC path is slower than the synchronous mirror read, so whichever resolves last wins. When the mirror file is stale and the RPC answer is fresh, the later mirror resolution replaces the fresher goal in the entries cache and the chrome regresses to old state.",
+      "improvement": "Sequence them: await refresh first and fall back to the storage read only when it fails, which is the posture the ensure helper already takes. Alternatively tag each result with a request generation and ignore older answers. Add a test with a slow RPC and a stale mirror asserting the fresh goal survives.",
+      "evidence": [
+        "src/tui.tsx reconnectCatchUp: void refresh(...) then void refreshFromStorage(...).",
+        "src/tui.tsx tick: the same unordered pair.",
+        "src/tui.tsx ensure already implements refresh-then-storage-fallback."
+      ],
+      "dedupeKeys": [
+        "refresh-mirror-race"
+      ],
+      "related": [
+        "refresh-others-swallows-errors",
+        "mirror-remove-blocks-convergence"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "dialog-single-letterbinds-hijack-input",
+      "title": "Global single-letter binds swallow typing in the find field",
+      "category": "correctness",
+      "priority": 1,
+      "impact": "high",
+      "risk": "low",
+      "finding": "src/core/dialog-keys.ts binds p, x, c, r, m, t and the digits in a global priority layer gated only on the status dialog being open. The dossier tab opens a find input, but those characters are consumed by the dialog commands before the input sees them, so a query containing any of them can never be typed.",
+      "improvement": "Gate the single-letter and digit binds on the find field not being open (the component already exposes findOpen), or disable that layer while an input has focus. Add a keymap test that opens find and asserts the characters reach the input.",
+      "evidence": [
+        "src/core/dialog-keys.ts: single-letter binds in a global mode layer.",
+        "src/status-dialog.tsx tracks findOpen and focuses the find ref.",
+        "No binding consults findOpen."
+      ],
+      "dedupeKeys": [
+        "dialog-binds-vs-find-input"
+      ],
+      "related": [
+        "keymap-empty-catch-blocks"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "dialog-notice-stale-session",
+      "title": "A stale refresh flips the staleness banner on whichever dialog is open",
+      "category": "concurrency",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/tui.tsx chains setDialogNoticeStale off a refresh promise without checking which session the dialog shows by the time it resolves. Opening one dialog and quickly switching to another lets the first session answer paint or clear the staleness banner on the second dialog.",
+      "improvement": "Capture a generation counter or compare statusDialogSession() with the refreshed session inside the then callback and drop the update when they differ. Add a test that resolves an old refresh after a dialog switch.",
+      "evidence": [
+        "src/tui.tsx: void refresh(sessionID).then((fresh) => setDialogNoticeStale(!fresh)).catch(...).",
+        "statusDialogSession is available but not consulted in the callback."
+      ],
+      "dedupeKeys": [
+        "dialog-notice-wrong-session"
+      ],
+      "related": [
+        "refresh-and-storage-refresh-race"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "refresh-others-swallows-errors",
+      "title": "The foreign-goals refresh discards both RPC and parse failures",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/tui.tsx refreshOthers ends in an empty catch, and it also ignores the case where parseListGoalOutput returns undefined. An RPC failure or a shape change leaves the cached others list in place with no log, no staleness marker and no retry signal, so the dialog can show foreign goals that were cleared hours earlier.",
+      "improvement": "Log the failure through the existing UI error path and mark the others list stale so the dialog can say so. Cover the parse-undefined branch as well. Add a test that a rejected list leaves a stale marker.",
+      "evidence": [
+        "src/tui.tsx refreshOthers: .catch(() => {}) after parseListGoalOutput.",
+        "The same swallow exists on the reconnect path."
+      ],
+      "dedupeKeys": [
+        "refresh-others-errors-swallowed"
+      ],
+      "related": [
+        "refresh-and-storage-refresh-race",
+        "learning-mirror-writes-swallow-errors"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "status-dossier-memo-per-tick",
+      "title": "The dossier is rebuilt on every clock tick",
+      "category": "speed",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/status-dialog.tsx builds the memoized dossier from props.goal and props.nowMs, and nowMs advances on the fifteen-second tick. Every tick therefore invalidates the memo and re-runs dossier construction, line building, outline extraction and match counting even though the goal is unchanged, which is visible jank on long records.",
+      "improvement": "Split the memo so the dossier depends only on the goal, and pass the timestamp into the rendering layer that actually needs it. Add a test that a tick without a goal change does not rebuild the dossier.",
+      "evidence": [
+        "src/status-dialog.tsx: createMemo reading props.goal and props.nowMs.",
+        "TICK_MS drives nowMs every fifteen seconds."
+      ],
+      "dedupeKeys": [
+        "dossier-memo-clock-invalidation"
+      ],
+      "related": [
+        "tui-setup-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "intent-timers-and-activity-leak",
+      "title": "Intent timers survive interruption and the activity map never evicts",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/tui.tsx clears activity on an execution-interrupted signal but leaves that session pending intent timer in place, so the timer fires later against cleared state. The activity map is also never pruned when a session disappears from the entries cache, so it grows with every session the TUI has ever seen.",
+      "improvement": "Clear the pending timer when handling execution-interrupted, and prune activity entries for sessions no longer in entries during the tick. Add a test that interruption cancels the timer and that a dropped session leaves no activity entry.",
+      "evidence": [
+        "src/tui.tsx: execution-interrupted sets NO_ACTIVITY without clearing intentTimers.",
+        "src/tui.tsx: the activity map has set and delete on signals but no sweep on expiry."
+      ],
+      "dedupeKeys": [
+        "intent-timer-activity-leak"
+      ],
+      "related": [
+        "tui-setup-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "tui-history-shared-ack-timer",
+      "title": "One acknowledgment timer serves both the attestation and the tally copy",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/tui-history.tsx uses one quoteTimer for the attestation copy acknowledgment and the tally copy acknowledgment. Copying one and then copying the other within the acknowledgment window clears the first indicator early, so the first row looks like the copy was undone.",
+      "improvement": "Track the two acknowledgments with separate timers, or key a single pending acknowledgment by kind. Add a render test that copies both within the window.",
+      "evidence": [
+        "src/tui-history.tsx: one quoteTimer cleared and re-armed by ackQuote for both states."
+      ],
+      "dedupeKeys": [
+        "shared-quote-ack-timer"
+      ],
+      "related": [
+        "copy-ack-timeout-literal"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "tui-history-at-key-collision",
+      "title": "Hover and copied state is keyed on the verdict timestamp",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/tui-history.tsx stores hovered and copied as a verdict entry timestamp. Two entries recorded in the same millisecond collide, so hovering one highlights both and copying one acknowledges both, which is possible under fast automated evaluation.",
+      "improvement": "Key the state on a value that is unique per row, such as the turn number combined with the timestamp, or the row index. Add a test with two entries sharing a timestamp.",
+      "evidence": [
+        "src/tui-history.tsx: setCopied(entry.at) and hovered() === entry.at."
+      ],
+      "dedupeKeys": [
+        "verdict-row-key-collision"
+      ],
+      "related": [
+        "tui-history-shared-ack-timer"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "copy-flash-false-positive",
+      "title": "The footer flashes copied even when the clipboard write failed",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/tui.tsx calls flashStatusCopied unconditionally after copyToClipboard, which handles failure internally and may have to failed or thrown. The footer then shows a copied acknowledgment while the toast says the copy was unavailable, so the two surfaces contradict each other.",
+      "improvement": "Have copyToClipboard return a boolean and flash only on success. Add a test with a clipboard that refuses.",
+      "evidence": [
+        "src/tui.tsx dialog footer onCopy: copyToClipboard then flashStatusCopied with no result check.",
+        "src/core/dialog-keys.ts copy handler follows the same pattern."
+      ],
+      "dedupeKeys": [
+        "copy-flash-on-failure"
+      ],
+      "related": [
+        "tui-history-shared-ack-timer"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "hud-card-footer-tier-measure",
+      "title": "The roomy footer tier measures the wide button set",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/hud-card.tsx dialogFooterTier measures the roomy tier with the same noun-label button width as the wide tier. At widths where wide fails but the short hint with compact labels would fit, the tier falls through to compact and the footer loses labels it could have kept.",
+      "improvement": "Measure the roomy tier with the compact button set (or rename the tiers so the intent matches the measurement). Add a width sweep test across the tier boundaries.",
+      "evidence": [
+        "src/hud-card.tsx: wide and roomy both call buttons(true)."
+      ],
+      "dedupeKeys": [
+        "footer-tier-measurement"
+      ],
+      "related": [
+        "tui-toast-duration-literals"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "keymap-empty-catch-blocks",
+      "title": "Twenty-one key handlers discard every exception silently",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/tui-keymap.ts and src/core/dialog-keys.ts wrap key-handler state updates in empty catch blocks. A genuine fault, such as a disposed signal or a bad state transition, is swallowed with no log and no user-visible notice, so the key simply does nothing and nothing records why.",
+      "improvement": "Route the handlers through one error-boundary helper that logs once through the UI logger and shows a transient notice. Add a test that a throwing handler logs rather than disappearing.",
+      "evidence": [
+        "src/tui-keymap.ts: empty catch blocks around handler bodies.",
+        "src/core/dialog-keys.ts: the same posture across its command table."
+      ],
+      "dedupeKeys": [
+        "keymap-swallowed-exceptions"
+      ],
+      "related": [
+        "dialog-single-letterbinds-hijack-input"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "copy-ack-timeout-literal",
+      "title": "The copy acknowledgment timeout is a bare 1600 in six places",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "The 1600 ms copy acknowledgment appears as a literal in src/status-dialog.tsx, src/tui-history.tsx and src/tui.tsx while other durations in the same files use named constants. Changing the acknowledgment feel means finding six sites.",
+      "improvement": "Export one COPY_ACK_MS constant and use it at all six sites. No behavior change.",
+      "evidence": [
+        "Six literal 1600 timeouts across status-dialog, history and the main TUI.",
+        "Named constants such as TICK_MS already exist in the same modules."
+      ],
+      "dedupeKeys": [
+        "copy-ack-magic-1600"
+      ],
+      "related": [
+        "status-dialog-ack-literal"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "status-dialog-ack-literal",
+      "title": "The status dialog repeats a bare 2400 ms acknowledgment timeout",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/status-dialog.tsx writes the same 2400 ms timeout into four separate setTimeout calls for acknowledgment state, with no named constant, while the file already imports named timing constants.",
+      "improvement": "Introduce one ACK_MS constant for this dialog and use it four times. No behavior change.",
+      "evidence": [
+        "src/status-dialog.tsx: four setTimeout calls with the literal 2400."
+      ],
+      "dedupeKeys": [
+        "status-dialog-ack-magic-2400"
+      ],
+      "related": [
+        "copy-ack-timeout-literal"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "tui-toast-duration-literals",
+      "title": "Toast durations are bare literals in four places",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/tui.tsx passes 30000, 8000 and two differently spelled 3000/4000 durations to toasts, while other timings in the same file use named constants. The mixed spelling of the same magnitudes makes drift likely.",
+      "improvement": "Name each toast duration next to the existing timing constants and use them at the four sites. No behavior change.",
+      "evidence": [
+        "src/tui.tsx: four toast calls with bare millisecond literals."
+      ],
+      "dedupeKeys": [
+        "toast-duration-literals"
+      ],
+      "related": [
+        "copy-ack-timeout-literal"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "tui-context-rows-wires-guard",
+      "title": "contextRowsFor guards actions the mount always wires",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/tui.tsx contextRowsFor passes its wiring terms through an unknown-typed helper and re-checks them at render time, although the mount wires every action unconditionally. The guard adds a branch that can never be false and hides the real data dependency.",
+      "improvement": "Pass booleans from the mount and delete the runtime guard. Add a render test that the context rows appear when wired.",
+      "evidence": [
+        "src/tui.tsx contextRowsFor: wires(fn: unknown) checks around each action."
+      ],
+      "dedupeKeys": [
+        "context-rows-overdefensive-guard"
+      ],
+      "related": [
+        "keymap-empty-catch-blocks"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "tui-keymap-duplicate-predicate",
+      "title": "Two keymap entries repeat the same enabled predicate",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/tui-keymap.ts gives goal.clear and goal.pin.toggle the identical enabled expression Boolean(live(currentSession())). The duplication is exact, so a change to the enablement rule must be applied twice.",
+      "improvement": "Define one predicate constant in the table and reuse it. No behavior change.",
+      "evidence": [
+        "src/tui-keymap.ts: the same enabled arrow appears on two entries."
+      ],
+      "dedupeKeys": [
+        "keymap-duplicate-enabled-predicate"
+      ],
+      "related": [
+        "keymap-empty-catch-blocks"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "verdict-color-aliases-duplicated",
+      "title": "verdictColor and colorFor are the same one-line function",
+      "category": "refactor",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/hud-card.tsx and src/tui-history.tsx each define a single-use alias whose body is the same call to verdictEntryAccentColor with renamed parameters. Two names for one expression invite drift when the accent rule changes.",
+      "improvement": "Call verdictEntryAccentColor directly at the three render sites and delete both aliases. No behavior change.",
+      "evidence": [
+        "src/hud-card.tsx defines verdictColor as a one-line pass-through.",
+        "src/tui-history.tsx defines colorFor with the same body."
+      ],
+      "dedupeKeys": [
+        "verdict-color-alias-duplication"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "tui-setup-complexity",
+      "title": "The TUI setup function owns over a thousand lines of state",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "src/tui.tsx setup spans roughly 1270 lines and owns child sessions, event routing, hooks, timers, the entries cache, the dialogs and the disposer. Several findings in this backlog, including the refresh and race and the timer leak, live inside that single scope, and new timers keep landing there.",
+      "improvement": "Move timer and disposer bookkeeping, the entries cache and the refresh orchestration into the existing factory modules (tui-actions, tui-keymap and a new refresh module) instead of adding more inline state. Behavior-preserving; render tests cover the surfaces.",
+      "evidence": [
+        "src/tui.tsx setup runs from its declaration past the dialog and pill wiring.",
+        "The file already extracted host-child, harness, hooks, tui-actions and tui-keymap as the intended homes."
+      ],
+      "dedupeKeys": [
+        "tui-setup-hot-spot"
+      ],
+      "related": [
+        "refresh-and-storage-refresh-race",
+        "intent-timers-and-activity-leak"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "mirror-remove-blocks-convergence",
+      "title": "A cleared mirror plus a dead RPC leaves the pill stuck",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/tui.tsx refreshFromStorage returns false when the mirror file is missing. When another process clears a goal, the mirror is removed and the RPC is unreachable, so both refresh paths fail and the cached live pill never converges to the cleared state; the tick retries the same two failures indefinitely.",
+      "improvement": "Treat a missing mirror for a cached live entry as a staleness signal rather than silence, and let the normal expiry path drop the entry. Add a test where the mirror is removed and the RPC rejects.",
+      "evidence": [
+        "src/tui.tsx refreshFromStorage returns false when the mirror read yields nothing.",
+        "The entries expiry path keys on a terminal record that never arrives in this case."
+      ],
+      "dedupeKeys": [
+        "mirror-removed-no-convergence"
+      ],
+      "related": [
+        "refresh-and-storage-refresh-race"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "learning-mirror-writes-swallow-errors",
+      "title": "Learning-log and mirror writes discard failures with no trace",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/learning-log.ts and src/core/mirror.ts both end their write paths with an explicit swallow comment. The posture is deliberate so logging cannot break the caller, but nothing records the drop, so a permanently unwritable learning directory silently loses every lesson and no diagnostic ever surfaces.",
+      "improvement": "Count drops or emit one throttled warning through the existing logger so the first failure is visible. Keep the never-throw posture. Add a test that an unwritable path logs once.",
+      "evidence": [
+        "src/core/learning-log.ts: explicit swallow on append failure.",
+        "src/core/mirror.ts: the same posture on write."
+      ],
+      "dedupeKeys": [
+        "learning-mirror-swallowed-writes"
+      ],
+      "related": [
+        "refresh-others-swallows-errors"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "review-verify-crashes-on-spawn-failure",
+      "title": "prompter approve --verify throws when the verify process cannot start",
+      "category": "correctness",
+      "priority": 1,
+      "impact": "high",
+      "risk": "low",
+      "finding": "src/prompter/review.ts reports a failed verification by trimming stderr or stdout. When spawnSync fails to start the shell or the process is killed by a signal, both streams are null and the trim call throws a TypeError, so approve crashes with an uncaught error instead of returning a failed review result.",
+      "improvement": "Fall back through stderr, stdout, spawn error message and a literal unknown error before trimming. Add a test whose verify command cannot be spawned and one killed by a signal, asserting a failed result rather than a throw.",
+      "evidence": [
+        "src/prompter/review.ts: (check.stderr || check.stdout).trim() on a failed spawnSync.",
+        "spawnSync sets both streams to null when error is set."
+      ],
+      "dedupeKeys": [
+        "approve-verify-null-trim"
+      ],
+      "related": [
+        "recover-running-stale-text"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "recover-running-stale-text",
+      "title": "recoverRunning writes markers from the original backlog text",
+      "category": "correctness",
+      "priority": 1,
+      "impact": "high",
+      "risk": "low",
+      "finding": "src/prompter/cli.ts recoverRunning keeps an updated variable as it rewrites markers, but finds each task line by parsing the original text parameter instead of the updated value. With two tasks left running by a crashed tick, the second rewrite uses line indices from the unmodified text, so its marker can land on the wrong line or be dropped and the backlog is corrupted.",
+      "improvement": "Parse the updated text on each iteration, or resolve all lines once before rewriting. Add a test with two running tasks in one backlog asserting both markers land on their own lines.",
+      "evidence": [
+        "src/prompter/cli.ts recoverRunning: const line = parseBacklog(text).find(...) while writing into updated.",
+        "The loop can run more than once because byStatus returns every running state."
+      ],
+      "dedupeKeys": [
+        "recover-running-stale-parse"
+      ],
+      "related": [
+        "prompter-backlog-crlf"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "driver-poll-ignores-server-crash",
+      "title": "The driver poll loop never notices that the server died",
+      "category": "correctness",
+      "priority": 1,
+      "impact": "high",
+      "risk": "low",
+      "finding": "src/prompter/driver.ts waits for server startup, then polls the goal RPC until terminal status, budget, timeout or abort. The loop never checks the server error or exit code, so a mid-task crash turns every later poll into a logged failure while the loop keeps sleeping until the per-task wall clock expires, which defaults to twenty minutes.",
+      "improvement": "Check the server error and exit code at the top of the loop and break with a diagnostic reason the moment the child is gone. Add a test that kills the stub server mid-task and asserts a fast failure with the crash reason.",
+      "evidence": [
+        "src/prompter/driver.ts poll loop checks stop, signal and wall clock only.",
+        "Each poll failure is caught and logged, so the loop never exits on them."
+      ],
+      "dedupeKeys": [
+        "driver-poll-server-crash"
+      ],
+      "related": [
+        "driver-random-port-collision"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "driver-random-port-collision",
+      "title": "The test server port is random with no retry on a busy port",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/prompter/driver.ts picks the server port as a random offset in a two-hundred-port window and never checks whether it is free. On a collision the server fails to bind and the task stalls until the startup timeout, which makes intermittent failures under concurrent prompter instances look like hangs.",
+      "improvement": "Ask the host for an ephemeral port (bind port zero and read the assigned port), or retry with a different port when startup fails. Add a test that occupies the first candidate port and asserts the next attempt succeeds.",
+      "evidence": [
+        "src/prompter/driver.ts: TEST_SERVER_PORT_BASE + Math.floor(Math.random() * TEST_SERVER_PORT_SPAN).",
+        "No EADDRINUSE handling after spawn."
+      ],
+      "dedupeKeys": [
+        "driver-port-collision"
+      ],
+      "related": [
+        "driver-poll-ignores-server-crash",
+        "e2e-random-port-and-signal-flush"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "driver-token-count-partial",
+      "title": "The token budget counts only input and output tokens",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/prompter/driver.ts sums input and output into the tokens field used by the live budget check, ignoring reasoning, cache-read and cache-write tokens. A task can therefore exceed the configured token budget while the reported usage stays under it, and the breach check never fires.",
+      "improvement": "Sum every spend category the record exposes, or document the exclusion and rename the field to make clear it is a partial count. Add a test with reasoning and cache tokens pushing usage past the cap.",
+      "evidence": [
+        "src/prompter/driver.ts extractResult: tokens = input + output.",
+        "liveBudgetStop compares that partial total against maxTokens."
+      ],
+      "dedupeKeys": [
+        "driver-token-partial-count"
+      ],
+      "related": [
+        "driver-poll-ignores-server-crash"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "driver-once-close-finish-event",
+      "title": "Log-stream shutdown waits for finish instead of close",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/prompter/driver.ts onceClose resolves on the finish event. A write stream that was never written to, or already closed, never emits finish, so shutdown always falls through to the two-second timeout and every task pays that delay.",
+      "improvement": "Resolve on close, or short-circuit when writableFinished is already true. Add a test that an unwritten stream shuts down without waiting.",
+      "evidence": [
+        "src/prompter/driver.ts onceClose: stream.once(finish, resolve).",
+        "The caller races it against a two-second sleep."
+      ],
+      "dedupeKeys": [
+        "driver-finish-vs-close"
+      ],
+      "related": [
+        "e2e-random-port-and-signal-flush"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "cli-repo-space-form-unsupported",
+      "title": "--repo accepts only the equals form",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/prompter/cli.ts parseArgs recognizes only --repo=value. A space-separated --repo path is recorded as a flag and the path falls into the positional list, where resolveRepo reads the last positional as the repository and the command receives a different argument than the user wrote.",
+      "improvement": "Look ahead for --repo without an equals sign and consume the next token, erroring when it is missing. Add CLI tests for both forms.",
+      "evidence": [
+        "src/prompter/cli.ts parseArgs: only the startsWith --repo= branch sets repoFlag.",
+        "resolveRepo reads positional.at(-1)."
+      ],
+      "dedupeKeys": [
+        "cli-repo-space-separated"
+      ],
+      "related": [
+        "cli-reject-bypasses-killswitch"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "cli-reject-bypasses-killswitch",
+      "title": "prompter reject ignores the kill switch",
+      "category": "safety",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/prompter/cli.ts routes approve through the review path, which refuses when the kill switch is engaged, but the reject case calls the reject helper directly after only checking that the task exists. With the kill switch on, reject still rewrites the state file and the backlog marker, which is exactly the mutation the switch is supposed to stop.",
+      "improvement": "Check the kill switch in the reject path with the same helper approve uses, and refuse with a clear message. Add a CLI test that reject under an engaged switch leaves state and backlog unchanged.",
+      "evidence": [
+        "src/prompter/cli.ts approve goes through the review path that checks the kill switch.",
+        "src/prompter/cli.ts reject loads state and calls reject with no switch check."
+      ],
+      "dedupeKeys": [
+        "reject-ignores-kill-switch"
+      ],
+      "related": [
+        "cli-repo-space-form-unsupported"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "prompter-config-symlink-allowlist",
+      "title": "The repository allowlist resolves paths without resolving symlinks",
+      "category": "safety",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/prompter/config.ts normalizes allowedRepos and the requested repository with path.resolve, which does not resolve symlinks. A symlinked path to an allowed repository is denied, and a symlink that points outside the allowed set can be allowed if the allowlist entry itself is a symlink, so the guard does not consistently describe the real directory being operated on.",
+      "improvement": "Resolve both sides with realpathSync (falling back to the resolved path when the target does not exist yet) before comparison. Add tests for an allowed path reached through a symlink and for a symlink pointing outside the allowlist.",
+      "evidence": [
+        "src/prompter/config.ts normalize maps allowedRepos through path.resolve.",
+        "isRepoAllowed compares path.resolve(repo) against that list."
+      ],
+      "dedupeKeys": [
+        "allowlist-symlink-bypass"
+      ],
+      "related": [
+        "blank-env-overrides-verify-command"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "prompter-config-file-field-dead",
+      "title": "The configFile setting is never used to locate the config",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/prompter/config.ts merges configFile from the environment and the file but loadConfig always builds the path from DEFAULT_CONFIG.configFile. Changing the setting has no effect, which is a trap for anyone trying to relocate the config.",
+      "improvement": "Use the merged configFile when resolving the path, or remove the field and document the fixed location. Prefer removal if relocation is not intended.",
+      "evidence": [
+        "src/prompter/config.ts loadConfig: path.join(root, DEFAULT_CONFIG.configFile).",
+        "configFile is merged into the Config type."
+      ],
+      "dedupeKeys": [
+        "prompter-config-file-dead"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "prompter-backlog-crlf",
+      "title": "The backlog parser splits on bare newlines",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/prompter/backlog.ts splits on a newline, so a CRLF backlog leaves a trailing carriage return in each raw line. Objectives are trimmed, but rewriting a marker normalizes that single line to LF, producing mixed line endings and noisy diffs.",
+      "improvement": "Split on the CRLF-aware pattern and keep the original line terminator when rewriting. Add a CRLF fixture test asserting the file keeps its endings.",
+      "evidence": [
+        "src/prompter/backlog.ts parseBacklog: text.split(newline).",
+        "writeLineStatus rejoins with bare newlines."
+      ],
+      "dedupeKeys": [
+        "prompter-backlog-crlf-split"
+      ],
+      "related": [
+        "dossier-attest-crlf-not-normalized"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "prompter-git-suggested-merge-unquoted",
+      "title": "Suggested merge commands interpolate unquoted paths",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/prompter/git.ts builds suggested merge commands by interpolating the working directory, branch and base without quoting. A repository path containing a space produces a command that fails when pasted, and the suggestion is the only guidance a reviewer gets.",
+      "improvement": "Quote every interpolated value in the suggested command and add a test with a path containing a space.",
+      "evidence": [
+        "src/prompter/git.ts suggestedMergeCommand: cd ${cwd} && git merge --no-ff ${branch}."
+      ],
+      "dedupeKeys": [
+        "suggested-merge-unquoted-paths"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "prompter-intfrom-partial-numeric",
+      "title": "intFrom accepts partially numeric strings",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/prompter/util.ts intFrom parses integers with parseInt, which accepts a numeric prefix and ignores the rest. A configured value such as 5abc silently becomes 5 instead of raising the invalid-value error the helper exists to produce.",
+      "improvement": "Require the whole string to be numeric, for example with a Number conversion plus an integer check, and keep the existing clamp. Add tests for 5abc and for a numeric string.",
+      "evidence": [
+        "src/prompter/util.ts intFrom: Number.parseInt(String(value), 10).",
+        "The helper throws invalidValue only when the result is not finite."
+      ],
+      "dedupeKeys": [
+        "intfrom-partial-numeric"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "driver-plugin-pin-silent-skip",
+      "title": "An existing plugin config in the worktree silently skips the pin",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/prompter/driver.ts writes the intended plugin configuration only when the file does not exist. A stale file left by a partially failed earlier run is accepted as-is, so the task can run against a different plugin version with no warning.",
+      "improvement": "Compare the existing file with the intended content and warn when they differ, or rewrite it when it was produced by an earlier run. Add a test with a pre-existing divergent file.",
+      "evidence": [
+        "src/prompter/driver.ts: if (!existsSync(file)) writeFileSync(file, intended)."
+      ],
+      "dedupeKeys": [
+        "plugin-pin-silent-skip"
+      ],
+      "related": [
+        "driver-random-port-collision"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "await-run-task-single-use",
+      "title": "awaitRunTask has one caller",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/prompter/cli.ts defines awaitRunTask for exactly one call site. The indirection adds a hop without sharing behavior, so a reader has to open a second location to see what the command does.",
+      "improvement": "Inline the helper at its call site. No behavior change.",
+      "evidence": [
+        "src/prompter/cli.ts awaitRunTask: one definition and one call."
+      ],
+      "dedupeKeys": [
+        "await-run-task-inline"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "docs-index-duplicate-search-id",
+      "title": "Two elements share id=search, so the docs search never works",
+      "category": "correctness",
+      "priority": 1,
+      "impact": "high",
+      "risk": "low",
+      "finding": "docs/index.html uses id=search on both the section and the input. app.js resolves getElementById and gets the section, so the input handler reads value from a section and the first keystroke calls the render path with undefined, throwing a TypeError that aborts the rest of the DOMContentLoaded handler, including tab initialization on the same page.",
+      "improvement": "Give the section and the input distinct ids and update app.js plus the table-of-contents anchor. Add a docs test (or a small DOM test) that asserts every id is unique per page and that the search input is the element the script resolves.",
+      "evidence": [
+        "docs/index.html line 11: section id=search containing input id=search.",
+        "docs/app.js: getElementById(search) then addEventListener(input, render(inp.value)).",
+        "The same DOMContentLoaded handler also initializes the tab panels."
+      ],
+      "dedupeKeys": [
+        "docs-search-duplicate-id"
+      ],
+      "related": [
+        "docs-license-link-404"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "list-backups-path-slice",
+      "title": "listBackups derives the file name by slicing a resolved directory length",
+      "category": "correctness",
+      "priority": 1,
+      "impact": "high",
+      "risk": "low",
+      "finding": "bin/goal-loop.mjs listBackups computes the parent with resolve(file, \"..\") and then takes the base name with file.slice(parent.length + 1). When the input path is relative or contains dot segments, the resolved parent is longer than the original string, so the slice yields an empty or truncated name, the backup pattern matches nothing, and lookup of pre-install backups fails. Uninstall then cannot restore the original config.",
+      "improvement": "Use dirname(resolve(file)) for the directory and basename(file) for the name; both helpers are already imported. Add tests with a relative path, a path containing .. and an absolute path.",
+      "evidence": [
+        "bin/goal-loop.mjs listBackups: const dir = resolve(file, \"..\"); const base = file.slice(dir.length + 1).",
+        "dirname and basename are already imported in the same file."
+      ],
+      "dedupeKeys": [
+        "list-backups-base-name"
+      ],
+      "related": [
+        "legacy-migration-drops-options"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "channel-check-mutates-config",
+      "title": "goal-loop channel --check rewrites the config",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "bin/goal-loop.mjs runCli allows --check for the channel command, but setChannel only honors --dry-run. Running channel with --check and without --dry-run therefore commits the state change and rewrites the configuration file while the user asked for a read-only check.",
+      "improvement": "Treat --check as --dry-run in setChannel, or reject the combination with a clear message. Add tests for channel --check and channel --dry-run that assert the config file is byte-identical afterwards.",
+      "evidence": [
+        "bin/goal-loop.mjs runCli: the --check rejection excludes update and channel.",
+        "bin/goal-loop.mjs setChannel checks only --dry-run before committing the change."
+      ],
+      "dedupeKeys": [
+        "channel-check-writes-config"
+      ],
+      "related": [
+        "schedule-update-without-project-scope"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "schedule-update-without-project-scope",
+      "title": "The background update check always reads the global scope",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "src/index.ts calls the CLI update helper with no arguments, which resolves the global scope. A plugin installed through the project config is not listed there, so the check reports that the plugin is not installed and shows a misleading toast on every schedule.",
+      "improvement": "Pass the scope that matches the installation, or let the CLI detect it from the config that loaded the plugin. Add a test with a project-scoped config asserting no not-installed message.",
+      "evidence": [
+        "src/index.ts scheduleUpdateCheck: cliUpdate([], { env, cwd }).",
+        "bin/goal-loop.mjs resolveScope defaults to the global scope when no flag is passed."
+      ],
+      "dedupeKeys": [
+        "update-check-global-scope"
+      ],
+      "related": [
+        "channel-check-mutates-config"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "compare-semver-prerelease-equal",
+      "title": "compareSemver ranks a prerelease equal to its base version",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "bin/goal-loop.mjs compares versions by parsing each dot segment with parseInt, which reads the numeric prefix of a prerelease suffix as the same number. A candidate such as 1.2.0-rc.1 therefore ties with 1.2.0, and the newest-tag selection can return the prerelease instead of the stable release depending on input order.",
+      "improvement": "Filter prerelease tags out of the newest-tag selection, or extend the comparison so a prerelease ranks below its base. Add a test with both tags present in both orders.",
+      "evidence": [
+        "bin/goal-loop.mjs compareSemver: parseInt per segment with no prerelease handling.",
+        "The newest tag is selected by sorting names and taking the last."
+      ],
+      "dedupeKeys": [
+        "semver-prerelease-ordering"
+      ],
+      "related": [
+        "resolve-latest-ref-source-label"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "resolve-latest-ref-source-label",
+      "title": "The update check can report latest release while reading main",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "bin/goal-loop.mjs resolveLatestRef sets the source label to latest release before falling back to the package manifest on main, and never updates it on that fallback. When no release exists the status line claims the version came from the latest release although it came from main.",
+      "improvement": "Set the source label at each successful fallback. Add a test where tags and releases are empty and the manifest resolves.",
+      "evidence": [
+        "bin/goal-loop.mjs resolveLatestRef: source assigned latest release, then the main manifest fallback resolves the version without reassigning source."
+      ],
+      "dedupeKeys": [
+        "update-source-label"
+      ],
+      "related": [
+        "compare-semver-prerelease-equal"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "legacy-migration-drops-options",
+      "title": "Migrating a legacy plugin entry discards its options",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "bin/goal-loop.mjs removes the legacy repository entry and then adds a bare package string. When the legacy entry is an object with options, such as a coordinator flag, the options are deleted with the old entry and never carried into the new one, so a user silent loses configuration on upgrade. The bare legacy package string also matches the plugin-entry check, so install reports already installed and never migrates it.",
+      "improvement": "Carry the legacy options object into the new entry, and treat the bare legacy package name as a migration case rather than an existing install. Add tests for the string form and the object-with-options form.",
+      "evidence": [
+        "bin/goal-loop.mjs: migrating ? removePluginText(text).text : text, then addPluginText inserts a bare string.",
+        "matchesPluginEntry includes the legacy package name, so the bare form returns already installed."
+      ],
+      "dedupeKeys": [
+        "legacy-migration-options-loss"
+      ],
+      "related": [
+        "list-backups-path-slice"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "jsonc-tokenizer-lenient",
+      "title": "The JSONC tokenizer accepts unterminated strings",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "bin/goal-loop.mjs tokenizes strings in a loop that ends at end of input without an unterminated-string error, and reads one character past a trailing backslash, which produces a literal undefined inside the string. A truncated config is then edited rather than rejected.",
+      "improvement": "Throw a CLI error on an unterminated string and guard the lookahead read at end of input. Add tests for both truncated cases.",
+      "evidence": [
+        "bin/goal-loop.mjs tokenize: the while loop exits at end of text with no error.",
+        "The escape branch reads text[i + 1] without a bounds check."
+      ],
+      "dedupeKeys": [
+        "jsonc-unterminated-string"
+      ],
+      "related": [
+        "legacy-migration-drops-options"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "docs-changelog-duplicate-footer",
+      "title": "The changelog page has two footers and content after the closing html tag",
+      "category": "docs",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "docs/changelog.html carries two footer blocks with different stamps, an unmatched closing div, and a run of comments plus one raw prose line after the closing html tag. The stamp refresh only replaces the first stamp, so the second footer keeps an old date forever, and the raw line can render as visible text.",
+      "improvement": "Delete the duplicate footer, move or drop the trailing comments, and close the stray prose inside a comment. Add a docs check that a page has exactly one footer and no non-whitespace content after the closing html tag.",
+      "evidence": [
+        "docs/changelog.html: two footer elements with stamps 2026-11-27 and 2026-11-25.",
+        "scripts/docs-watch.ts restampPages replaces only the first stamp match (no global flag).",
+        "One prose line after the closing html tag is not inside a comment."
+      ],
+      "dedupeKeys": [
+        "changelog-duplicate-footer"
+      ],
+      "related": [
+        "changelog-append-outside-html",
+        "docs-license-link-404"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "docs-license-link-404",
+      "title": "Every docs page links to a license file that Pages does not publish",
+      "category": "docs",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "The docs pages link to ../LICENSE, but the Pages workflow publishes only the docs directory, so the link resolves outside the deployed root and returns 404 on the published site.",
+      "improvement": "Link to the GitHub blob URL, or copy the license into docs during the Pages build. Add a link check over the built docs tree.",
+      "evidence": [
+        "docs/*.html footers: a href=../LICENSE.",
+        ".github/workflows/pages.yml uploads path docs."
+      ],
+      "dedupeKeys": [
+        "docs-license-link"
+      ],
+      "related": [
+        "docs-index-duplicate-search-id"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "install-tmp-bun-leak-and-empty-home",
+      "title": "The installer leaks its rewrite temp file and writes to the root without HOME",
+      "category": "safety",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "install.sh registers a trap that removes only the temp file, but the shebang rewrite writes a second temp file with a .bun suffix, which survives an interrupt. The bin directory also defaults through HOME without a guard, so an empty HOME yields /.local/bin and the script tries to create a directory outside the user tree.",
+      "improvement": "Extend the trap to remove both temp files, and fail early with a clear message when HOME is empty and no explicit bin directory was supplied. Add a shell test that runs the rewrite path under a signal.",
+      "evidence": [
+        "install.sh trap removes only $TMP while the rewrite writes $TMP.bun.",
+        "install.sh BIN_DIR defaults to $HOME/.local/bin with no empty-HOME check."
+      ],
+      "dedupeKeys": [
+        "installer-temp-and-home"
+      ],
+      "related": [
+        "prompter-bin-runtime-and-error"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "prompter-bin-runtime-and-error",
+      "title": "The prompter launcher hard-codes bun and hides spawn failures",
+      "category": "cli",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "bin/prompter.mjs declares a bun shebang and re-executes process.execPath, so the shipped prompter bin cannot run on a Node-only install and reports nothing useful when the child cannot start, because it exits with the status or one and never inspects the spawn error or signal.",
+      "improvement": "Either ship a Node-compatible launcher or document bun as a hard requirement and enforce it with a clear message. Report spawn error and signal before exiting. Add a smoke test that runs the bin with a missing runtime.",
+      "evidence": [
+        "bin/prompter.mjs shebang targets bun and spawns process.execPath.",
+        "process.exit(result.status ?? 1) ignores result.error and result.signal."
+      ],
+      "dedupeKeys": [
+        "prompter-bin-runtime"
+      ],
+      "related": [
+        "install-tmp-bun-leak-and-empty-home",
+        "ci-missing-node-and-untracked-dist"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "ci-missing-node-and-untracked-dist",
+      "title": "CI never runs the Node CLI and cannot see untracked dist files",
+      "category": "ci",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "The check workflow installs only bun, while the shipped CLI declares a Node shebang and the installer prefers Node, so a Node-specific regression ships undetected. The dist sync step compares with git diff, which ignores untracked files, and the shipped type declaration under bin is outside the tsconfig include list, so it is never typechecked.",
+      "improvement": "Add a Node setup step and run the CLI version command under Node, include the CLI type declaration in a typecheck, and assert that dist has no untracked files. Add a workflow test that parses the YAML rather than matching source text.",
+      "evidence": [
+        ".github/workflows/check.yml: setup-bun only, with a git diff dist check.",
+        "tsconfig.json include lists ts, src, test and scripts; the bin type declaration is outside it.",
+        "bin/goal-loop.mjs declares a node shebang and install.sh prefers node."
+      ],
+      "dedupeKeys": [
+        "ci-node-and-dist-untracked"
+      ],
+      "related": [
+        "prompter-bin-runtime-and-error",
+        "test-coverage-gaps-entrypoints"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "docs-install-prompter-claim",
+      "title": "The install page claims prompter is available from the plugin install",
+      "category": "docs",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "docs/install.html states that installing the plugin makes the prompter binary available, but install.sh installs only the goal-loop CLI. prompter is exposed only when the package is installed through a package manager or used from a clone.",
+      "improvement": "Correct the page to state how prompter becomes available, or extend the installer to place it on PATH. Add the claim to a docs test if one exists.",
+      "evidence": [
+        "docs/install.html: prompter binary availability sentence.",
+        "install.sh installs only the goal-loop CLI under the bin directory."
+      ],
+      "dedupeKeys": [
+        "install-page-prompter-claim"
+      ],
+      "related": [
+        "prompter-bin-runtime-and-error"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "release-checklist-stale",
+      "title": "The release checklist mixes three historical package names",
+      "category": "docs",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "RELEASE-CHECKLIST.md is kept verbatim from an earlier product name and references an old binary name, an old npm scope and an old repository tag. The header explains the rename, but a maintainer following the steps literally would use wrong paths and package names.",
+      "improvement": "Either freeze the file with an explicit do-not-follow banner for current releases, or rewrite the steps for the current names. Add a note pointing at the current release procedure.",
+      "evidence": [
+        "RELEASE-CHECKLIST.md: title and steps reference the previous product name, binary and npm scope."
+      ],
+      "dedupeKeys": [
+        "release-checklist-naming"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "github-tags-no-pagination",
+      "title": "The tag lookup reads only the first page",
+      "category": "correctness",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "bin/goal-loop.mjs requests the repository tags endpoint without a page size, so the response is capped at thirty tags. A repository with more tags can miss the newest one and keep reporting an older version as current.",
+      "improvement": "Request a larger page size, or follow the pagination links. Add a test with a stubbed multi-page response.",
+      "evidence": [
+        "bin/goal-loop.mjs: tags URL without a per_page parameter."
+      ],
+      "dedupeKeys": [
+        "tags-endpoint-pagination"
+      ],
+      "related": [
+        "compare-semver-prerelease-equal"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "coordinator-submit-status-scoped-to-cwd",
+      "title": "submit scopes the dirty-tree check to the current directory",
+      "category": "concurrency",
+      "priority": 1,
+      "impact": "high",
+      "risk": "low",
+      "finding": "packages/coordinator/bin/coordinator do_submit runs git status with a pathspec of dot and no -C to the repository root. Invoked from a subdirectory of the lease worktree, the check only sees files under that directory, so uncommitted work elsewhere is reported as a clean submission. merge-next then preserves those files in a saved ref and never merges them, while the agent believes the work landed.",
+      "improvement": "Run the check with git -C on the worktree root and keep the same excludes. Add a coordinator test that submits from a nested directory with a dirty file at the root and asserts the refusal.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator do_submit: git status --porcelain -- . :(exclude).term/coordinator/state.json with no -C.",
+        "merge-next saves unmerged work under refs/coordinator/saved and never merges it."
+      ],
+      "dedupeKeys": [
+        "submit-status-cwd-scope"
+      ],
+      "related": [
+        "coordinator-detection-in-worktree-root"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "changelog-append-outside-html",
+      "title": "Pending changelog notes are appended after the closing html tag",
+      "category": "docs",
+      "priority": 1,
+      "impact": "high",
+      "risk": "low",
+      "finding": "packages/coordinator/bin/coordinator do_merge_next folds pending notes by appending text to docs/changelog.html with a redirect, without checking that the file exists or inserting before the closing tags. Every folded merge therefore adds content after the end of the document, and a missing file creates one with only that fragment.",
+      "improvement": "Insert pending notes at a marker inside the page, with a file-existence guard and a fallback error when the marker is absent. Add a coordinator test that folds a note and asserts the closing tags remain last.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator do_merge_next: printf note >> merge worktree docs/changelog.html.",
+        "docs/changelog.html already shows the accumulated result after the closing tags."
+      ],
+      "dedupeKeys": [
+        "pending-changelog-append"
+      ],
+      "related": [
+        "docs-changelog-duplicate-footer",
+        "merge-next-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "build-check-writes-artifact",
+      "title": "build --check writes the artifact it is supposed to only compare",
+      "category": "correctness",
+      "priority": 1,
+      "impact": "high",
+      "risk": "low",
+      "finding": "scripts/build.ts always builds into dist, then restores the previous bytes only when it captured them. When dist/tui.js is absent before a check run, there is nothing to restore, so the check exits non-zero but leaves a freshly built artifact behind. A read-only gate has mutated the tree.",
+      "improvement": "Build into a temporary output directory during check, or unlink the artifact when the pre-check read was missing. Add a test that runs the check with the artifact removed and asserts the tree is unchanged.",
+      "evidence": [
+        "scripts/build.ts: the build writes into dist before the compare.",
+        "scripts/build.ts restores only when before !== undefined, then exits 1 on a missing artifact.",
+        "The header promises the check never repairs the artifact."
+      ],
+      "dedupeKeys": [
+        "build-check-mutates-dist"
+      ],
+      "related": [
+        "ci-missing-node-and-untracked-dist"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "clear-caches-destructive",
+      "title": "clear-caches deletes global caches with no dry run or allowlist",
+      "category": "safety",
+      "priority": 1,
+      "impact": "high",
+      "risk": "high",
+      "finding": "scripts/clear-caches.ts recursively removes the Go build cache, the Go module cache and the OpenCode package cache, then every worktree dist and the repository dist, with no confirmation, no dry run and no validation that the paths reported by the toolchain are absolute and non-trivial. An unexpected or empty toolchain answer resolves relative to the working directory and can delete unrelated directories.",
+      "improvement": "Default to a dry-run plan, require an explicit apply flag, assert that each global path is absolute and deeper than a fixed minimum, and read the worktree directory from the coordinator config instead of the hardcoded name. Add tests over stubbed path sources.",
+      "evidence": [
+        "scripts/clear-caches.ts: rmSync with recursive and force over toolchain-reported and home-relative paths.",
+        "scripts/clear-caches.ts: the worktree directory name is hardcoded."
+      ],
+      "dedupeKeys": [
+        "clear-caches-destructive"
+      ],
+      "related": [
+        "install-tmp-bun-leak-and-empty-home"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "coordinator-readme-merge-next-contract",
+      "title": "The coordinator README contradicts the merge-next requirement for a target",
+      "category": "docs",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "packages/coordinator/README.md describes merge-next as landing the oldest submitted lease, but the command refuses to run without an explicit target when submitted leases exist and it was not started from a lease worktree. A caller following the README from the main checkout gets an error instead of a merge.",
+      "improvement": "State the explicit-target or lease-worktree requirement in the README, or select the FIFO head when invoked from the main root. Add a docs test only if the wording is generated.",
+      "evidence": [
+        "packages/coordinator/README.md: oldest submitted lease wording.",
+        "packages/coordinator/bin/coordinator do_merge_next exits 1 with a must-target message."
+      ],
+      "dedupeKeys": [
+        "merge-next-readme-contract"
+      ],
+      "related": [
+        "merge-next-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "merge-holder-stale-dynamic-scope",
+      "title": "merge_holder_stale reads the lock directory from the caller scope",
+      "category": "concurrency",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "packages/coordinator/bin/coordinator merge_holder_stale reads a lock directory variable that it neither declares nor receives, and works only because its single caller happens to hold a local with that name. Any new caller, or a rename in the caller, silently fails to find the holder file and reclaims nothing.",
+      "improvement": "Pass the directory as an explicit argument, or resolve the lock path inside the function from the data directory. Add a coordinator test that calls it from a different scope.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator merge_holder_stale: reads the holder path from an undeclared variable.",
+        "The only caller is acquire_merge_lock, which declares that local."
+      ],
+      "dedupeKeys": [
+        "merge-holder-dynamic-scope"
+      ],
+      "related": [
+        "merge-holder-field-sed-injection",
+        "merge-lock-window-literals"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "merge-holder-field-sed-injection",
+      "title": "merge_holder_field interpolates its key into a sed expression",
+      "category": "safety",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "packages/coordinator/bin/coordinator merge_holder_field builds a sed substitution from the field name argument without escaping it. A key containing a slash or a regex metacharacter produces an invalid or over-broad expression, and the holder parse then returns the wrong value.",
+      "improvement": "Match the key literally, for example with awk comparing the prefix before the equals sign. Add a test with a metacharacter key.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator merge_holder_field: sed expression built from the raw second argument."
+      ],
+      "dedupeKeys": [
+        "merge-holder-sed-key"
+      ],
+      "related": [
+        "merge-holder-stale-dynamic-scope"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "path-in-scopes-glob-expansion",
+      "title": "Scope matching expands bash patterns in claimed paths",
+      "category": "safety",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "packages/coordinator/bin/coordinator path_in_scopes compares a file against a claimed scope with unquoted right-hand expansion so that wildcard scopes work. The same rule makes bracket expressions and question marks in a legitimate file path behave as patterns, so a path containing brackets can match a lease scope it should not and pass the conflict guard.",
+      "improvement": "Expand the pattern only when the scope actually contains a wildcard, and escape brackets and question marks otherwise. Add a test with a bracketed filename and with a wildcard scope.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator path_in_scopes: if [[ $f == $s ]] with unquoted scope."
+      ],
+      "dedupeKeys": [
+        "scope-glob-expansion"
+      ],
+      "related": [
+        "coordinator-submit-status-scoped-to-cwd"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "queue-json-string-interpolation",
+      "title": "queue --json is assembled by string interpolation",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "packages/coordinator/bin/coordinator do_queue builds its JSON payload by concatenating quoted values. Any quote, backslash or control character in an agent name, branch or slug produces invalid JSON, so machine consumers of the queue endpoint fail on exactly the leases that are hardest to diagnose.",
+      "improvement": "Build each record with jq and assemble the array with jq as well, keeping the field order. Add a test with a quote and a tab in the agent name.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator do_queue: body string concatenating escaped quotes around shell values."
+      ],
+      "dedupeKeys": [
+        "queue-json-interpolation"
+      ],
+      "related": [
+        "doctor-json-tsv-framing"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "doctor-json-tsv-framing",
+      "title": "doctor --json frames checks with tabs and newlines",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "packages/coordinator/bin/coordinator do_doctor accumulates checks as tab-separated lines and splits them back apart, so any message containing a tab or a newline shifts the fields and produces a check entry with the wrong name or level. Git error text routinely contains both.",
+      "improvement": "Emit one JSON object per check through jq and combine the records, or replace both delimiter characters before framing. Add a test whose message contains a tab and a newline.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator do_doctor: tab and newline framing converted back with a split."
+      ],
+      "dedupeKeys": [
+        "doctor-json-tsv"
+      ],
+      "related": [
+        "queue-json-string-interpolation"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "merge-done-abort-prefix-and-lock",
+      "title": "merge-done and merge-abort mishandle the lease prefix and leave state behind",
+      "category": "concurrency",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "packages/coordinator/bin/coordinator merge-done and merge-abort do not strip a leading lease prefix from the slug, unlike release and merge-next, so passing the qualified branch name fails the lookup. merge-done also stops at the first ancestor scratch branch and leaves older ones, and merge-abort does not clear a recorded merge lock left by an interrupted merge.",
+      "improvement": "Normalize the slug in both commands, delete every ancestor scratch branch, and clear a lock entry that matches the aborted slug when no live holder owns it. Add coordinator tests for each case.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator merge-done and merge-abort take the raw slug.",
+        "merge-done breaks after the first ancestor scratch branch.",
+        "merge-abort does not touch the recorded merge lock."
+      ],
+      "dedupeKeys": [
+        "merge-done-abort-cleanup"
+      ],
+      "related": [
+        "doctor-empty-worktree-and-orphan-lock"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "doctor-empty-worktree-and-orphan-lock",
+      "title": "doctor skips leases with no worktree and ignores an orphaned lock directory",
+      "category": "concurrency",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "packages/coordinator/bin/coordinator doctor skips any lease whose recorded worktree is empty, which hides exactly the corrupted live lease an operator needs to see, and its lock section reads only the recorded lock entry. A lock directory left on disk with a null recorded entry is reported as clear while it still blocks merges.",
+      "improvement": "Report an empty worktree on a live lease as a failure, and check for the lock directory on disk when the recorded lock is null. Add doctor tests for both states.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator do_doctor: continue when the worktree field is empty.",
+        "The lock section branches only on the recorded lock slug."
+      ],
+      "dedupeKeys": [
+        "doctor-empty-worktree-orphan-lock"
+      ],
+      "related": [
+        "merge-done-abort-prefix-and-lock"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "spec-anchors-inverted-region",
+      "title": "Inverted spec region markers suppress every anchor diagnostic",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "scripts/spec-anchors.ts records an inverted-region problem but continues, slicing with the end before the start. The slice is empty, so no per-slug anchor is checked and the only reported problem is the inversion, hiding missing or duplicated anchors in the same run. appendAnchor also accepts any slug and can write markers outside the designated region.",
+      "improvement": "Return immediately after recording the inversion, and validate the slug and region bounds in appendAnchor before writing. Add tests for inverted markers and for an anchor request outside the region.",
+      "evidence": [
+        "scripts/spec-anchors.ts: pushes the inverted-marker problem, then slices with the start and end unchanged.",
+        "scripts/spec-anchors.ts appendAnchor searches the whole spec for the markers."
+      ],
+      "dedupeKeys": [
+        "spec-anchor-inverted-region"
+      ],
+      "related": [
+        "invariant-sweep-narrow-scope"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "invariant-sweep-narrow-scope",
+      "title": "The invariant sweep only watches two directories",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "scripts/invariant-sweep.ts treats only src/core and src/runtime as behavior-changing paths. Edits to the plugin entry, hooks, the TUI, the prompter, the CLI bins or the coordinator binary pass the gate without any spec or changelog update, so the standing invariant is narrower than the code it protects.",
+      "improvement": "Expand the behavior prefixes to the shipped entrypoints (index, hooks, tui files, prompter, bin, coordinator) or classify behavior paths by extension and directory with an explicit allowlist of documentation-only paths. Add tests asserting each newly covered path trips the gate.",
+      "evidence": [
+        "scripts/invariant-sweep.ts BEHAVIOR_PREFIXES lists src/core/ and src/runtime/ only.",
+        "Shipped behavior also lives in src/index.ts, src/hooks.ts, src/tui*.tsx, src/prompter and the coordinator binary."
+      ],
+      "dedupeKeys": [
+        "invariant-sweep-scope"
+      ],
+      "related": [
+        "spec-anchor-inverted-region"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "coordinator-bench-always-ok",
+      "title": "The coordinator benchmark reports ok even when commands fail",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "scripts/coordinator-bench.ts records each command exit status and then sets ok to true unconditionally, so a benchmark run whose commands all failed still reports success and exits zero. The status map it collects is never consulted.",
+      "improvement": "Derive ok from the recorded statuses and set the process exit code accordingly. Add a test with a failing stub command.",
+      "evidence": [
+        "scripts/coordinator-bench.ts: statuses recorded, then ok = true with no inspection."
+      ],
+      "dedupeKeys": [
+        "coordinator-bench-exit-status"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "render-dialog-bench-zero",
+      "title": "render-dialog rejects the documented bench=0 and skips teardown",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "scripts/render-dialog.tsx documents zero as skip benching but parses the flag with a strictly positive helper, so bench=0 exits with a usage error. When the benchmark does run, it exits the process without destroying the renderer, leaving terminal state behind.",
+      "improvement": "Accept zero explicitly before the positive check, and await the renderer destroy before exiting. Add tests for zero and for the teardown path.",
+      "evidence": [
+        "scripts/render-dialog.tsx: positiveFiniteFlag(bench, 0) under a doc that says zero skips.",
+        "The benchmark branch calls process.exit without destroying the renderer."
+      ],
+      "dedupeKeys": [
+        "render-dialog-bench-zero"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "e2e-random-port-and-signal-flush",
+      "title": "The e2e harness picks a random port, truncates logs on signals and aborts on a transient poll error",
+      "category": "correctness",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "scripts/e2e.ts chooses a random port in a fixed window without checking availability, so a collision produces a confusing failure. Its signal handlers end the log stream and exit synchronously, truncating buffered output. The goal poll is not wrapped, so a single transient RPC failure aborts the whole run.",
+      "improvement": "Ask the OS for a free port, await a bounded log flush before exiting, and treat poll failures as retryable with a bounded budget. Add a test that a failing poll does not abort the run.",
+      "evidence": [
+        "scripts/e2e.ts: port = 4700 + random offset.",
+        "Signal handlers call log.end and process.exit immediately.",
+        "The poll awaits goal.get with no catch."
+      ],
+      "dedupeKeys": [
+        "e2e-port-signal-poll"
+      ],
+      "related": [
+        "driver-random-port-collision",
+        "driver-once-close-finish-event"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "coordinator-gnu-mv-portability",
+      "title": "The coordinator uses GNU-only mv and splits filenames on whitespace",
+      "category": "correctness",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "packages/coordinator/bin/coordinator migrates the worktree directory with mv -t, which BSD mv does not support, so the command fails on macOS. Several loops also iterate unquoted command output, which splits filenames on whitespace and expands globs.",
+      "improvement": "Use a POSIX loop that moves one path at a time, and read lists with a newline-delimited while loop. Add a shell lint step to CI.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator do_migrate_worktree_dir: mv -t.",
+        "Several for loops iterate unquoted command substitutions."
+      ],
+      "dedupeKeys": [
+        "coordinator-portability"
+      ],
+      "related": [
+        "path-in-scopes-glob-expansion"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "spec-marker-wording-stale",
+      "title": "Docs still describe a stored SPEC marker that no longer exists",
+      "category": "docs",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "The coordinator README and one backlog entry describe a stored SPEC marker and a re-count step, but the spec gate now computes the counts at run time and stores nothing. New prose that repeats the marker wording will send a reader looking for a value that does not exist.",
+      "improvement": "Replace the marker wording with spec-check gate wording in the coordinator README and in the affected backlog entry. Comments and prose only.",
+      "evidence": [
+        "packages/coordinator/README.md: SPEC marker wording.",
+        "scripts/spec-check.ts: counts are computed at gate time and SPEC.md is untouched; --write is a no-op."
+      ],
+      "dedupeKeys": [
+        "spec-marker-wording"
+      ],
+      "related": [
+        "wiring-audit-doc-stale-counts"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "wiring-audit-doc-stale-counts",
+      "title": "The wiring-audit report carries a hand-written test count that drifts",
+      "category": "docs",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "docs/wiring-audit.md quotes a test total from the day it was written and describes a commit field by a name that no longer matches the config shape. The real gate count has moved several times since, so the document reads as a current statement when it is a historical snapshot.",
+      "improvement": "Derive the count at read time (or drop the number), correct the field name, and label the remaining measurements with the commit they were taken at.",
+      "evidence": [
+        "docs/wiring-audit.md quotes a test total that trails the current gate output.",
+        "The commit field is named differently in src/core/config.ts."
+      ],
+      "dedupeKeys": [
+        "wiring-audit-doc-counts"
+      ],
+      "related": [
+        "spec-marker-wording-stale"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "test-source-grep-pins",
+      "title": "Integration pins assert source text instead of behavior",
+      "category": "tests",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "test/plugin.test.ts (the \"single-level children\" pin around line 2050) reads src/index.ts, src/harness.ts, src/host-child.ts and src/hooks.ts, strips comments and asserts raw substrings such as toContain(\"cache.set(sessionID, id)\") and an exact count of session.create( and parentID: sessionID. The pin passes whenever the text is present and fails on any rename or reformat, even when the wiring is correct. It cannot catch the bug it claims to protect against, because a call moved into a dead branch keeps the same text. test/ci-workflow.test.ts applies the same line-regex posture to the workflow YAML, so a valid flow-style rewrite breaks it while a structurally wrong file can pass.",
+      "improvement": "Replace source-grep pins with behavioral tests that drive the harness and the event router and assert observable effects (one child created, verdict wake dropped, report excluded from the digest). For the workflow, parse YAML with the existing dependency if present, or assert via a small structural model, and keep one text test only for the documented bun-version pin. Add a lint that forbids new readFileSync of src/ inside tests.",
+      "evidence": [
+        "test/plugin.test.ts:2050-2070 reads four source files and asserts toContain on internal call text.",
+        "test/ci-workflow.test.ts header states structural line-based assertions with no YAML parser.",
+        "A correct refactor that renames a cache helper breaks the pin without any behavior change."
+      ],
+      "dedupeKeys": [
+        "test-source-text-pins"
+      ],
+      "related": [
+        "is-internal-child-report-test-only",
+        "mega-test-files"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "is-internal-child-report-test-only",
+      "title": "isInternalChildReport is exported only for a source-text assertion",
+      "category": "cleanup",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/harness.ts returns isInternalChildReport from createHarness, but the only consumer outside the module is the source-text pin in test/plugin.test.ts that greps for its name in the digest filter. The export exists to satisfy a brittle test rather than a real caller, so it widens the public surface of the harness for no production reason.",
+      "improvement": "Keep the predicate private and cover it through the behavioral digest test (a child report excluded from the judge prompt). Delete the return field once the source-grep pin is replaced.",
+      "evidence": [
+        "src/harness.ts: return object includes isInternalChildReport.",
+        "test/plugin.test.ts:2069 is the only external reference and asserts the name as source text."
+      ],
+      "dedupeKeys": [
+        "internal-child-report-export"
+      ],
+      "related": [
+        "test-source-grep-pins",
+        "harness-shared-child-no-serialization"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "mega-test-files",
+      "title": "Four test files exceed 2.5k lines and mix unrelated suites",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "test/plugin.test.ts (3229 lines), test/loop.test.ts (3151), test/controller.test.ts (2855) and test/tui-render.test.tsx (2694) each hold many unrelated suites in one file, mirroring the source hot-spots. A change to one surface forces a search across thousands of lines, and a single slow or flaky setup shared at the top of one file slows every suite in it. The four together are roughly a third of the 38k-line test tree.",
+      "improvement": "Split each mega-file by surface (harness, hooks, verdict, planner, dialog, keymap) into sibling test modules, reusing the existing per-file context helpers. Behavior-preserving; the test runner already discovers files independently.",
+      "evidence": [
+        "wc -l: plugin.test.ts 3229, loop.test.ts 3151, controller.test.ts 2855, tui-render.test.tsx 2694.",
+        "The four files are a third of the 38372-line test tree."
+      ],
+      "dedupeKeys": [
+        "mega-test-files"
+      ],
+      "related": [
+        "tui-setup-complexity",
+        "verify-met-complexity",
+        "test-source-grep-pins"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "merge-lock-window-literal-3600",
+      "title": "The stale-lease window is a bare 3600 duplicated across three live comparisons",
+      "category": "concurrency",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "packages/coordinator/bin/coordinator compares lease age against the literal 3600 in three separate live checks: merge_holder_stale reclaims a lock older than 3600 seconds, the merge-status stale view uses the same bound, and do_merge_next drops scratch branches older than 3600 seconds. The value is also restated in two messages. The three comparisons define what \"stale\" means, so changing one (for example to a shorter window) leaves the others on the old rule and merges and lock reclamation disagree about when a lease is abandoned.",
+      "improvement": "Declare one readonly STALE_SECONDS (or STALE_WINDOW) at the top of the script and reference it in all three comparisons and both messages. Add a coordinator test that changes the constant and asserts every path follows it.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator:229 and :286 compare age against 3600 for the merge lock.",
+        "packages/coordinator/bin/coordinator:1369 compares branch age against 3600 for scratch-branch cleanup.",
+        "Messages at :215 and :287 restate the same 3600-second window."
+      ],
+      "dedupeKeys": [
+        "merge-lock-window-3600"
+      ],
+      "related": [
+        "merge-holder-stale-dynamic-scope",
+        "merge-next-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "harness-shared-child-comment-stale",
+      "title": "The harness comment describes two children while the code shares one",
+      "category": "docs",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/harness.ts documents evaluatorChildBySession as \"One harness subagent child per working session, reused by the judge, loop steps and arm-time planner\", but the block comment a few lines below still says \"the harness owns one evaluator child and one arm-time planner child per working session, both parented to the goal owner\". The two statements contradict each other and the second describes the pre-share design, so a reader cannot tell whether there is one child or two.",
+      "improvement": "Rewrite the block comment to match the single shared child (one consumer child per session, reused by the judge and the planner, created without a parent link). Comments only.",
+      "evidence": [
+        "src/harness.ts:44 states one shared child per session.",
+        "src/harness.ts:46-48 states one evaluator child and one planner child."
+      ],
+      "dedupeKeys": [
+        "harness-child-count-comment"
+      ],
+      "related": [
+        "harness-shared-child-no-serialization",
+        "failure-signature-stale-comment"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "hud-orphaned-arm-doc-block",
+      "title": "The hudArmEnabled doc block is separated from its function",
+      "category": "docs",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/hud.ts places the doc block for hudArmEnabled immediately before the compactMarkerFg doc and function, so the arm rule is documented on top of the compaction-marker export and hudArmEnabled appears undocumented. A reader of the generated docs or the source attributes the arming rule to the wrong symbol.",
+      "improvement": "Move the hudArmEnabled doc block down to sit directly above hudArmEnabled. Comments only.",
+      "evidence": [
+        "src/core/hud.ts: the hudArmEnabled doc text is followed by the compactMarkerFg doc and const before hudArmEnabled is declared."
+      ],
+      "dedupeKeys": [
+        "hud-orphaned-arm-doc"
+      ],
+      "related": [
+        "failure-signature-stale-comment"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "normalize-condition-single-use-alias",
+      "title": "normalizeCondition is a one-call alias for normalizeReason",
+      "category": "cleanup",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "src/core/outcome-telemetry.ts defines normalizeCondition as a function that only returns normalizeReason(condition), and it has exactly one caller (the learning-entry fold). The alias adds a second name for the same normalization and hides at the call site that both the reason and the condition go through the same memoized path.",
+      "improvement": "Call normalizeReason directly at the single call site and delete normalizeCondition. No behavior change.",
+      "evidence": [
+        "src/core/outcome-telemetry.ts:91-93 normalizeCondition forwards to normalizeReason.",
+        "src/core/outcome-telemetry.ts:154 is the only call site."
+      ],
+      "dedupeKeys": [
+        "normalize-condition-alias"
+      ],
+      "related": [
+        "outcome-telemetry-memo-keys-raw-reason"
+      ]
     }
   ]
 }
