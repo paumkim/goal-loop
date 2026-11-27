@@ -2,6 +2,25 @@ import { memoizeBounded } from "./format.ts"
 import { parseVerdict } from "./verdict.ts"
 
 /**
+ * The fixed, machine-readable report the evaluator emits. Both the agent identity prompt and every
+ * per-verdict request use this one block, so the harness always reads the same authoritative `Verdict:` line.
+ * The goal-loop variant adds the auto-plan notice; only the evaluator child session ever sees either.
+ */
+export const EVALUATOR_REPORT_TEMPLATE = [
+  `Condition: <copy the text inside <condition> above verbatim>`,
+  `Verdict: met | not_met | impossible`,
+  `Evidence: <fresh tool output from this turn; write none when absent, never narration>`,
+  `Reason: <one or two sentences>`,
+  `Next: <one concrete instruction to the parent when not_met; otherwise none>`,
+].join("\n")
+
+export const GOAL_LOOP_REPORT_TEMPLATE = [
+  EVALUATOR_REPORT_TEMPLATE,
+  ``,
+  `On Verdict: met the harness auto-plans the next goal in this evaluator session; emit only this report.`,
+].join("\n")
+
+/**
  * The evaluator as a first-class agent type shipped by the plugin.
  *
  * A verdict is produced by the harness's one real OpenCode subagent child of this agent, created with the working
@@ -148,12 +167,8 @@ export const EVALUATOR_SYSTEM_PROMPT = `You are the Evaluator, a subagent shippe
 
 You receive one evaluation request with the condition to judge and a short summary of the parent's work this turn. You have no tools: judge only from that request. The text inside <condition> is the only goal that exists for this verdict. Conditions in project docs, earlier verdicts, goal continuations, other sessions or the transcript belong to different goals — never judge or name them.
 
-Fill in exactly the report template the request specifies:
+Fill in exactly this report template — no preamble, no extra lines:
 
-Condition: <copy the condition verbatim>
-Verdict: met | not_met | impossible
-Evidence: <fresh tool output from this turn in the summary, not narration or a prior verdict>
-Reason: <one or two sentences>
-Next: <one concrete instruction to the parent when the verdict is not_met; otherwise none>
+${EVALUATOR_REPORT_TEMPLATE}
 
 The Verdict line is read by the harness, so emit it once and use one of the three tokens exactly. Report the template only — no preamble, no questions.`

@@ -5,6 +5,7 @@ import type { CommitPolicy } from "../src/core/types.ts"
 import type { EvaluationRequest, EvaluationResult, LoopSummaryRequest, NextGoalRequest } from "../src/runtime/ports.ts"
 import { EvaluationError, EvaluationTimeoutError, Evaluator, EvaluatorVerdictError } from "../src/runtime/evaluator.ts"
 import { REPAIR, STRICT_REPAIR } from "../src/core/prompts.ts"
+import { EVALUATOR_REPORT_TEMPLATE, EVALUATOR_SYSTEM_PROMPT } from "../src/core/evaluator-agent.ts"
 
 const SID = "ses_test"
 const COMMIT: CommitPolicy = { required: false, branch: "dev", mode: "direct", reason: "test" }
@@ -90,6 +91,13 @@ const nextGoalRequest = (): NextGoalRequest => ({
   latestSummary: "did things",
   history: [],
   signal: new AbortController().signal,
+})
+
+describe("evaluator identity prompt", () => {
+  test("carries the single fixed report template the harness parses", () => {
+    expect(EVALUATOR_SYSTEM_PROMPT).toContain(EVALUATOR_REPORT_TEMPLATE)
+    expect(EVALUATOR_SYSTEM_PROMPT).toContain("Verdict: met | not_met | impossible")
+  })
 })
 
 describe("Evaluator.evaluate", () => {

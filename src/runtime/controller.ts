@@ -2536,7 +2536,7 @@ export class GoalController {
     // Only the cap above (5/5 for a five-activation goal) closes a counted loop cleanly.
     let condition: string | undefined
     let forcedReason: string | undefined
-    if (!this.deps.evaluator.nextGoal) {
+    if (!this.deps.evaluator.nextGoal && !result.plannedCondition) {
       log.error("loop next-goal generation unavailable", { sessionID })
       forcedReason = "this evaluator cannot plan the next iteration"
     }
@@ -2557,18 +2557,25 @@ export class GoalController {
       // read is a synchronous file read (two reads was pure waste on the advance hot path).
       const recentLearnings = this.recentLearningsForPrompt(record)
       try {
-        reply = await this.deps.evaluator.nextGoal!({
-          sessionID,
-          objective,
-          history,
-          latestSummary: entry.summary,
-          signal: generate.signal,
-          // The cap check above proved count < maxLoops. Give the in-session planner that exact context so it
-          // generates the next owed condition instead of LOOP_COMPLETE (which would arm a fixed restatement).
-          requiredCount: { landed: completedCount, maxLoops },
-          ...(backlogSuggestion ? { backlogSuggestion } : {}),
-          ...(recentLearnings ? { recentLearnings } : {}),
-        })
+        if (result.plannedCondition) {
+          // Auto-triggered in the evaluator session on this `met` verdict: the nested planner already
+          // produced the condition while the verdict wait was parked. One met → one plan → one arm.
+          reply = result.plannedCondition
+          log.info("loop uses evaluator-session plan", { sessionID, iteration, condition: truncate(reply, 120) })
+        } else {
+          reply = await this.deps.evaluator.nextGoal!({
+            sessionID,
+            objective,
+            history,
+            latestSummary: entry.summary,
+            signal: generate.signal,
+            // The cap check above proved count < maxLoops. Give the in-session planner that exact context so it
+            // generates the next owed condition instead of LOOP_COMPLETE (which would arm a fixed restatement).
+            requiredCount: { landed: completedCount, maxLoops },
+            ...(backlogSuggestion ? { backlogSuggestion } : {}),
+            ...(recentLearnings ? { recentLearnings } : {}),
+          })
+        }
       } catch (error) {
         if (runtime.abort === generate) runtime.abort = undefined
         if (this.stale(record, runtime, epoch)) {

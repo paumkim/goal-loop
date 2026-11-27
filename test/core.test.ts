@@ -20,7 +20,7 @@ import {
   systemReminder,
 } from "../src/core/prompts.ts"
 import { currentTurnStart, hasParentReport, renderParentSummary, renderTranscript } from "../src/core/transcript.ts"
-import { isEvaluatorReport, verdictFromNativeReport, echoedCondition, echoMatches } from "../src/core/evaluator-agent.ts"
+import { EVALUATOR_REPORT_TEMPLATE, GOAL_LOOP_REPORT_TEMPLATE, isEvaluatorReport, verdictFromNativeReport, echoedCondition, echoMatches } from "../src/core/evaluator-agent.ts"
 import { DELEGATE_VERDICT, MESSAGE_WAKE_TEXT, PEER_PARENTS_HINT } from "../src/core/prompts.ts"
 import { EMPTY_USAGE, type CommitPolicy, type GoalRecord } from "../src/core/types.ts"
 import { isAlreadySatisfiedLanding, parseVerdict } from "../src/core/verdict.ts"
@@ -1006,6 +1006,18 @@ describe("compactGoalInstructions: only the newest live goal directive survives"
 })
 
 describe("nativeEvaluationRequest: original goal + parent summary only", () => {
+  test("a goal-loop request carries the fixed loop report template; a plain goal does not", () => {
+    const loop = nativeEvaluationRequest({
+      condition: "fix the parser",
+      summary: "tests pass",
+      loop: { objective: "improve the parser", iteration: 1, maxLoops: 5, history: [] },
+    })
+    expect(loop).toContain(GOAL_LOOP_REPORT_TEMPLATE)
+    expect(loop).toContain("auto-plans the next goal in this evaluator session")
+    const plain = nativeEvaluationRequest({ condition: "fix the parser", summary: "tests pass" })
+    expect(plain).toContain(EVALUATOR_REPORT_TEMPLATE)
+    expect(plain).not.toContain("auto-plans the next goal")
+  })
   test("a plain /goal carries just the condition and the parent summary", () => {
     const req = nativeEvaluationRequest({ condition: "the parser is correct", summary: "[tool bash] command: bun test\n  output:\n    12 pass 0 fail" })
     expect(req).toContain("<original-goal>")
