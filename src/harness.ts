@@ -22,7 +22,7 @@ import { spawnHostChild, type ChildEvent } from "./host-child.ts"
 import { classifyJudgeText } from "./core/judge-dispatch.ts"
 import { EvaluatorVerdictError } from "./runtime/evaluator.ts"
 
-export interface HarnessDeps {
+interface HarnessDeps {
   readonly ctx: Plugin.Context
   readonly config: GoalConfig
   readonly log: Logger

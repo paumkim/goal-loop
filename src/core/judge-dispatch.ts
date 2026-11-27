@@ -10,11 +10,11 @@ import { errorMessage } from "./errors.ts"
 import { verdictFromNativeReport } from "./evaluator-agent.ts"
 import type { Verdict } from "./types.ts"
 
-export type JudgeRequest =
+type JudgeRequest =
   | { readonly kind: "verdict"; readonly condition?: string }
   | { readonly kind: "message"; readonly to: string }
 
-export type JudgeDispatch =
+type JudgeDispatch =
   | { readonly kind: "verdict"; readonly verdict: Verdict; readonly reason: string }
   | { readonly kind: "reply"; readonly to: string; readonly text: string }
   /** Unreadable or cross-purpose text. Never changes goal state; the caller posts one notice. */

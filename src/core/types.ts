@@ -23,7 +23,7 @@ export type GoalStatus = "active" | "paused" | "achieved" | "impossible" | "clea
  * planner distils a raw `/goal` body. The TUI keeps that placeholder live until the real `arm()`
  * commit replaces it; the prefix is the only signal that a cached snapshot is a placeholder.
  */
-export const PLANNING_SNAPSHOT_PREFIX = "planning-"
+const PLANNING_SNAPSHOT_PREFIX = "planning-"
 export const planningSnapshotId = (sessionID: string): string => `${PLANNING_SNAPSHOT_PREFIX}${sessionID}`
 export const isPlanningSnapshot = (goal: GoalSnapshot | null | undefined, sessionID: string): boolean =>
   goal?.id === planningSnapshotId(sessionID)

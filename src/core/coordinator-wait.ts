@@ -53,7 +53,7 @@ export function isStandbyRecord(value: unknown): value is StandbyRecord {
 }
 
 /** Structural view of coordinator state; the CLI writes more fields, none of which matter to the wake check. */
-export interface CoordinatorLease {
+interface CoordinatorLease {
   readonly status?: unknown
   readonly submittedAt?: unknown
   readonly createdAt?: unknown

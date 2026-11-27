@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 
-export interface DiagnosticArtifact {
+interface DiagnosticArtifact {
   readonly signature?: string
   readonly count?: number
   readonly kind?: string
@@ -24,12 +24,12 @@ export interface DiagnosticArtifact {
   readonly sessionID?: string
 }
 
-export interface PatternRow {
+interface PatternRow {
   readonly key: string
   readonly count: number
 }
 
-export interface DiagnosticsSummary {
+interface DiagnosticsSummary {
   readonly total: number
   readonly kinds: readonly PatternRow[]
   readonly signatures: readonly PatternRow[]

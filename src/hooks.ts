@@ -14,7 +14,7 @@ import { PLANNER_AGENT_ID } from "./core/planner.ts"
 import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, PEER_PARENTS_HINT, systemReminder, TERMINAL_REMINDER } from "./core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "./core/prompts.ts"
 
-export interface HookDeps {
+interface HookDeps {
   readonly ctx: Plugin.Context
   readonly config: GoalConfig
   readonly controller: GoalController

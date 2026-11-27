@@ -145,11 +145,11 @@ export function strategyForRepeat(detected: RepeatedFailureSignature, threshold 
  * every stuck shape, not one particular signature. The `diverse_failure` signal is the key generalization:
  * three not_met turns with *different* signatures are still stuck and still get a strategy rotation.
  */
-export const NO_PROGRESS_ZERO_TOOL_THRESHOLD = 2
+const NO_PROGRESS_ZERO_TOOL_THRESHOLD = 2
 
-export type NoProgressSignal = "repeated_signature" | "diverse_failure" | "zero_tool_turn" | "retry_streak" | "stall" | "loop_not_progress"
+type NoProgressSignal = "repeated_signature" | "diverse_failure" | "zero_tool_turn" | "retry_streak" | "stall" | "loop_not_progress"
 
-export interface NoProgressRecognition extends RepeatedFailureSignature {
+interface NoProgressRecognition extends RepeatedFailureSignature {
   readonly signals: readonly NoProgressSignal[]
 }
 

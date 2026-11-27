@@ -1517,7 +1517,6 @@ boundary-compact awaits; `checkin` re-checks after the busy await; `verifyMet` r
 post-await staleness gate. The one soft spot is `reanchor()` (synchronous, reads the record without a guard) — safe only because every call site
 is already post-gate; noted for the Phase 3 sweep.
 
-
 ## Verification notes
 
 The gates below are the machine-readable backstops for the claims in this file, each cited at the line
@@ -2058,6 +2057,7 @@ Follow-up (2026-11-27): `pathsOf` now names its producer, so bare `git diff --na
 
 ### Follow-up (goal-message-wake-durable) — every real message wakes its recipient (2026-11-27). `goal_msg_send` previously nudged only on an empty-to-non-empty inbox transition, so a wake lost to a host restart (or refused by the host) stranded the mailbox forever: every later message saw unread mail and skipped its own wake. Wake is now attempted on each non-ack message, and plugin setup replays a wake for every address that still holds one. Ack-only mail stays inert, so acks cannot ping-pong. `test/plugin.test.ts` pins both the later-message wake and the restart replay.
 <!-- workstream:goal-message-wake-durable:end -->
+<!-- workstream:dead-export-surface:start -->Follow-up (dead-export-surface) — behavior-preserving cleanup: dropped 33 unused `export` modifiers (20 in src/core, 13 elsewhere) from module-private types/constants, plus the stale `removePluginText` export and its `RemovePluginResult` declaration; a repo-wide whole-word scan found zero consumers outside each declaring file, and all declarations and internal uses are unchanged. <!-- workstream:dead-export-surface:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped.
 ## Historical workstreams

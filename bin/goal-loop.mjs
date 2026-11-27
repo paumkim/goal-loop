@@ -451,7 +451,7 @@ function removeLastElement(text, arr, el) {
 }
 
 /** Remove the plugin from the config text. Returns { text, removed, emptyRoot, skeletonRoot }. */
-export function removePluginText(text) {
+function removePluginText(text) {
   let current = text;
   let removed = false;
   for (;;) {
