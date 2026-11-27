@@ -2563,6 +2563,9 @@ export class GoalController {
           history,
           latestSummary: entry.summary,
           signal: generate.signal,
+          // The cap check above proved count < maxLoops. Give the in-session planner that exact context so it
+          // generates the next owed condition instead of LOOP_COMPLETE (which would arm a fixed restatement).
+          requiredCount: { landed: completedCount, maxLoops },
           ...(backlogSuggestion ? { backlogSuggestion } : {}),
           ...(recentLearnings ? { recentLearnings } : {}),
         })

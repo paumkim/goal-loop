@@ -1495,6 +1495,19 @@ describe("loop prompts", () => {
     }
   })
 
+  test("a counted loop's next-goal prompt refuses LOOP_COMPLETE and demands the next owed condition", () => {
+    for (const text of [
+      Prompt.nextGoalInSession({ objective: "o", history: [entry], latestSummary: "s", requiredCount: { landed: 1, maxLoops: 5 } }),
+      Prompt.nextGoalIndependently({ objective: "o", history: [entry], latestSummary: "s", requiredCount: { landed: 1, maxLoops: 5 } }),
+    ]) {
+      // The override is appended after the normal contract, so it wins: one generation, next goal delivered.
+      expect(text.indexOf("<required-count-override>")).toBeGreaterThan(text.indexOf("LOOP_COMPLETE"))
+      expect(text).toContain("1 of 5 required activations")
+      expect(text).toContain("LOOP_COMPLETE is NOT accepted")
+      expect(text).toContain("Reply with ONE concrete next condition")
+    }
+  })
+
   test("the next-goal planner uses a bounded, objective completion condition, not 'nothing meaningful remains'", () => {
     for (const text of [
       Prompt.nextGoalInSession({ objective: "o", history: [entry], latestSummary: "s" }),
@@ -1606,6 +1619,26 @@ describe("/goal-loop idempotent arming", () => {
     // The same logical met advances the loop once: one history entry, at most one armed objective.
     expect(h.controller.get(SID)!.loopHistory).toHaveLength(1)
     expect(armingSteers().length).toBeLessThanOrEqual(1)
+  })
+
+  test("one met verdict on a counted loop generates, arms and delivers the next goal exactly once", async () => {
+    await h.setLoop("objective")
+    h.verdicts.push(met("v1 done"))
+    h.summaries.push("s1")
+    h.nextGoals.push("the next concrete goal")
+    await h.turn()
+    const record = h.controller.get(SID)!
+    // A single in-session planning generation carries the required-count context, and its condition is
+    // armed and delivered once — no extra completion turn and no fixed restatement.
+    expect(h.nextGoalRequests).toHaveLength(1)
+    expect(h.nextGoalRequests[0]!.requiredCount).toEqual({ landed: 1, maxLoops: 5 })
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(2)
+    expect(record.condition).toBe("the next concrete goal")
+    const arms = h.calls.synthetic.filter((s) => String(s.description).includes("arming v2"))
+    expect(arms).toHaveLength(1)
+    expect(String(arms[0]!.text)).toContain("the next concrete goal")
+    expect(h.notices.some((n) => n.kind === "achieved")).toBe(false)
   })
 
   test("restart mid-loop keeps loopIteration and does not re-arm the current objective", async () => {

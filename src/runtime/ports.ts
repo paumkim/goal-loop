@@ -84,6 +84,9 @@ export interface NextGoalRequest {
   readonly backlogSuggestion?: BacklogSuggestion
   /** Recent learning journal entries (formatted) to apply in next iteration planning. */
   readonly recentLearnings?: string
+  /** Counted-loop context: activations already landed and the required total. Suppresses LOOP_COMPLETE
+   *  so the in-session planner generates and delivers the next owed goal instead of a fixed fallback. */
+  readonly requiredCount?: { readonly landed: number; readonly maxLoops: number }
 }
 
 export interface EvaluatorPort {

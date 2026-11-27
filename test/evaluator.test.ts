@@ -513,6 +513,16 @@ describe("Evaluator.nextGoal", () => {
     const reply = await evaluator.nextGoal(nextGoalRequest())
     expect(reply.length).toBe(4_000)
   })
+
+  test("forwards the counted-loop override to the in-session planner", async () => {
+    const prompts: string[] = []
+    const { fake } = deps({ sessionGenerate: async (_sid: string, prompt: string) => { prompts.push(prompt); return "next concrete goal" } })
+    const evaluator = new Evaluator(fake, sessionConfig(), COMMIT, silentLog)
+    await evaluator.nextGoal({ ...nextGoalRequest(), requiredCount: { landed: 2, maxLoops: 5 } })
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]!).toContain("2 of 5 required activations")
+    expect(prompts[0]!).toContain("LOOP_COMPLETE is NOT accepted")
+  })
 })
 
 describe("Evaluator.evaluate — evaluator.consensus: 2", () => {

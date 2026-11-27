@@ -191,3 +191,5 @@ timer-suppress-during-planning — an idle check-in left over from the goal bein
 <!-- behavior-change: merge-wasted-turn-steps — fewer wasted steps per turn: the context hook batches its independent record/address reads, goal_msg_send and goal_msg_read batch their independent lookups, and a loop next-goal retry replays its successful summarize instead of re-running the generation. Judge/planner children still pay no mailbox lookup. -->
 
 <!-- behavior-change: atomic-tui-artifact-publish — bun run compile now builds the TUI artifact off to the side and publishes dist/tui.js and dist/tui.d.ts with an atomic rename, so opencode's plugin watcher never reads a missing file and shows a spurious "Plugin failed: goal-loop" toast during rebuilds. -->
+
+<!-- behavior-change: advance-loop-next-goal-on-met — a met verdict on a counted /goal-loop now hands the planner the exact required-count context; before the cap the prompt refuses LOOP_COMPLETE and asks for one concrete next goal, which is armed and delivered in-session as the next activation instead of a fixed restatement and another completion turn. -->
