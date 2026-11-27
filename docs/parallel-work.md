@@ -59,6 +59,39 @@ The rules below are enforced by the binary, not by trust.
      (`git merge --ff-only <scratch>`) or discard (`coordinator merge-abort <slug>`);
      after you fast-forward by hand, `coordinator merge-done <slug>` records the lease done.
 
+## The room protocol: shared awareness, separate workspaces, explicit turns
+
+Two agents in one repo can know they are in the same room without sharing a mutable
+buffer. The coordinator already enforces the last two parts; `identify` and `peers`
+add the first. Nothing here creates a second registry — the roster is derived from
+live leases plus the merge lock, so it cannot drift from the allocator.
+
+1. **See who is here.** `coordinator peers` prints a read-only roster of live agents:
+   slug, agent, messaging session id (when registered), claimed paths, status and
+   FIFO turn. `coordinator peers --json` is the machine-readable form. It takes no
+   lock and writes no state, so it is safe to call while another agent is merging.
+   From a `wt/<slug>` worktree it also reports `self`; from the main checkout
+   `self` is null. Register your own address once from your worktree with
+   `coordinator identify <session-id>` (or `identify <session-id> --slug <lease>`
+   from the main checkout), then peers can reply with the plugin's `goal_msg_send`.
+   One session id per live lease: a duplicate is refused because two leases
+   sharing an inbox cross-wire replies and hide a participant.
+2. **Stay in your own room.** Each lease owns a worktree and a path scope. Read a
+   peer's `paths` before touching a file they claimed; overlapping live claims are
+   rejected at `claim` time. Never write into another agent's worktree, and never
+   edit the main checkout while a merge is running.
+3. **Take turns explicitly.** `peers` shows submitted agents with their FIFO `turn`
+   and whether a merge holds the lock. The submitting agent runs `merge-next` when
+   its lease reaches the head (park with `goal_standby` and wait for the wake).
+   Never re-claim a lease that merely disappeared from the roster during a merge —
+   see "Reading state during a peer's merge" below; check `mergeInProgress` first.
+
+The ceremony exists because mutual awareness alone is not coordination. Two agents
+that merely know each other is present tend to deadlock on politeness ("you go
+first"), duplicate the same work, or agree too quickly on a shared wrong premise.
+An explicit roster, an owned workspace and an ordered merge turn replace those
+implicit guesses with facts.
+
 ## Uncommitted bytes are safe
 
 Any path that deletes a worktree first stashes the non-exempt dirt into

@@ -2202,8 +2202,175 @@ do_migrate_worktree_dir() {
   fi
 }
 
+# --- room roster -------------------------------------------------------------
+# Two small commands that make parallel work observable without adding a second state
+# store. `identify` records the caller's messaging address on its own live lease;
+# `peers` reads the roster back. Everything else (worktree isolation, path claims,
+# FIFO merge) stays exactly where it already lives — these commands only expose it.
+
+do_identify() {
+  need_jq
+  ensure_state
+  read_config
+  local session="" slug=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --help|-h)
+        printf 'usage: coordinator identify <session-id> [--slug <lease>]\n'
+        printf '\n  Register your OpenCode session id on your live lease so peers can message you.\n'
+        printf '  Defaults to the wt/<slug> branch of the current directory.\n'
+        return 0 ;;
+      --slug)
+        slug="${2:-}"; shift 2 ;;
+      --slug=*)
+        slug="${1#--slug=}"; shift ;;
+      -*)
+        printf 'error: unknown identify flag %s\n' "$1" >&2; return 2 ;;
+      *)
+        if [ -z "$session" ]; then session="$1"; else
+          printf 'error: unexpected argument %s\n' "$1" >&2; return 2
+        fi
+        shift ;;
+    esac
+  done
+  if [ -z "$session" ]; then
+    printf 'usage: coordinator identify <session-id> [--slug <lease>]\n' >&2
+    return 1
+  fi
+  case "$session" in
+    *[!A-Za-z0-9_.:-]*|'')
+      printf 'error: session id may contain only letters, digits, _, ., : or -\n' >&2; return 1 ;;
+  esac
+  if [ "${#session}" -gt 128 ]; then
+    printf 'error: session id is longer than 128 characters\n' >&2; return 1
+  fi
+  if [ -z "$slug" ]; then
+    local cur_branch
+    cur_branch=$(git -C "$ROOT" branch --show-current 2>/dev/null || printf '')
+    case "$cur_branch" in
+      wt/*) slug="${cur_branch#wt/}" ;;
+      *)
+        printf 'error: identify needs --slug when the current directory is not a wt/<slug> worktree\n' >&2
+        return 1 ;;
+    esac
+  fi
+  case "$slug" in
+    wt/*) slug="${slug#wt/}" ;;
+  esac
+
+  # Re-read under the state mutex: the lease may have been submitted or merged between
+  # argument parsing and the write. A done lease is not a room participant.
+  state_lock
+  release_identify_lock() { state_unlock; trap - EXIT; }
+  trap 'release_identify_lock' EXIT
+  local status clash
+  status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || true)
+  if [ -z "$status" ]; then
+    printf 'error: no lease for %s\n' "$slug" >&2
+    release_identify_lock
+    return 1
+  fi
+  if [ "$status" = "done" ]; then
+    printf 'error: lease %s is done; nothing to identify\n' "$slug" >&2
+    release_identify_lock
+    return 1
+  fi
+  # One messaging address per live agent. Two leases sharing an inbox would cross-wire
+  # replies and make the room look smaller than it is.
+  clash=$(jq -r --arg s "$slug" --arg session "$session" \
+    '[.leases | to_entries[] | select(.key != $s and .value.status != "done" and .value.session == $session) | .key] | join(",")' \
+    "$STATE_FILE" 2>/dev/null || true)
+  if [ -n "$clash" ]; then
+    printf 'error: session %s is already registered by %s\n' "$session" "$clash" >&2
+    release_identify_lock
+    return 1
+  fi
+  local ts
+  ts=$(now_iso)
+  state_write_filter --arg s "$slug" --arg session "$session" --arg ts "$ts" \
+    '.leases[$s].session = $session | .leases[$s].sessionAt = $ts'
+  release_identify_lock
+  printf 'identified %s as %s\n' "$slug" "$session"
+}
+
+do_peers() {
+  need_jq
+  ensure_state
+  read_config
+  local json=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --json) json=1 ;;
+      -h|--help)
+        printf 'usage: coordinator peers [--json]\n'
+        printf '\n  Read-only roster of live agents: agent, session, claimed paths and merge turn.\n'
+        printf '  No state is written and no lock is taken — safe to call at any time.\n'
+        return 0 ;;
+      *)
+        printf 'error: unknown peers option: %s\n' "$1" >&2; return 2 ;;
+    esac
+    shift
+  done
+
+  local cur_branch self_slug=""
+  cur_branch=$(git -C "$ROOT" branch --show-current 2>/dev/null || printf '')
+  case "$cur_branch" in
+    wt/*) self_slug="${cur_branch#wt/}" ;;
+  esac
+
+  local lock_slug turn_rows turns_json roster
+  lock_slug=$(merge_lock_slug)
+  turn_rows=$(jq -r '[.leases | to_entries[] | select(.value.status == "submitted")]
+                     | sort_by(.value.submittedAt // .value.createdAt // "")
+                     | to_entries[] | [.value.key, (.key + 1)] | @tsv' "$STATE_FILE" 2>/dev/null || true)
+  turns_json=$(printf '%s\n' "$turn_rows" | jq -R -s \
+    'split("\n") | map(select(length > 0) | split("\t")) | map({key: .[0], value: (.[1] | tonumber)}) | from_entries')
+
+  # One jq pass builds the whole roster. Derived entirely from state.json + the merge
+  # lock: a second registry would drift, and a mutable one would need its own races.
+  roster=$(jq -c --arg self "$self_slug" --arg lock "$lock_slug" --arg root "$MAIN_ROOT" \
+    --argjson turns "$turns_json" '
+      (.leases // {}) as $L
+      | [ $L | to_entries[] | select(.value.status != "done") ] as $live
+      | {
+          repo: $root,
+          self: (if $self != "" and ($L[$self] != null)
+                 then { slug: $self, agent: ($L[$self].agent // ""),
+                        session: ($L[$self].session // null),
+                        status: ($L[$self].status // "claimed"),
+                        turn: ($turns[$self] // null) }
+                 else null end),
+          peers: [ $live[]
+                   | select(.key != $self)
+                   | { slug: .key, agent: (.value.agent // ""),
+                       session: (.value.session // null),
+                       status: (.value.status // "claimed"),
+                       paths: (.value.paths // ""),
+                       worktree: (.value.worktree // ""),
+                       turn: ($turns[.key] // null),
+                       mergeInProgress: ($lock == .key) } ],
+          mergeInProgress: ($lock != ""),
+          summary: { live: ($live | length),
+                     claimed: ([$live[] | select(.value.status == "claimed")] | length),
+                     submitted: ([$live[] | select(.value.status == "submitted")] | length),
+                     registered: ([$live[] | select(.value.session)] | length) }
+        }
+    ' "$STATE_FILE") || return 1
+
+  if [ "$json" -eq 1 ]; then
+    printf '%s\n' "$roster"
+    return 0
+  fi
+
+  printf '%s' "$roster" | jq -r '
+    "room: \(.summary.live) live agent(s), \(.summary.registered) registered, merge \(if .mergeInProgress then "in progress" else "clear" end)",
+    (if .self then "  you: \(.self.slug) (\(.self.agent // "?"))\(if .self.session then " [\(.self.session)]" else " [no session — coordinator identify <id>]" end)" else "  you: main checkout (no lease)" end),
+    (.peers[] | "  \(.slug)\t\(.agent)\t\(.session // "-")\t\(.status)\t\(if .turn then "turn \(.turn)" else "-" end)\t\(.paths)")
+  '
+}
+
 show_help() {
-  printf 'usage: coordinator <claim|heartbeat|submit|release|merge-next|merge-done|merge-abort|merge-status|await-merge|migrate-worktree-dir|status|queue|doctor> [--help]\n'
+  printf 'usage: coordinator <claim|heartbeat|submit|release|merge-next|merge-done|merge-abort|merge-status|await-merge|migrate-worktree-dir|status|queue|doctor|identify|peers> [--help]\n'
   printf '  claim <task> --agent <you> --paths <scope> [--force]   claim a wt/<slug> lease (existing lease and overlapping live paths need --force)\n'
   printf '  heartbeat                                           liveness check\n'
   printf '  submit [--force]                                    submit the current wt/<slug> claimed lease; commits are checked against the claimed paths and uncommitted files are refused (--force overrides both, logged to the lease)\n'
@@ -2218,6 +2385,8 @@ show_help() {
   printf '  await-merge [--timeout SECONDS]                     poll the existing merge lock until free, then print merge-status JSON (exit 1 on timeout)\n'
   printf '  migrate-worktree-dir [--dry-run] [--with-live-leases]  move legacy worktrees/ to worktree/, repair git records and rewrite config/lease paths\n'
   printf '  doctor [--json]                                     health checks: main checkout, worktree, node_modules, SPEC marker, merge lock; --json emits {ok,failures,checks:[{name,level,message}]}\n'
+  printf '  identify <session-id> [--slug <lease>]              register your session id on your live lease so peers can message you\n'
+  printf '  peers [--json]                                      read-only roster of live agents, their sessions, paths and merge turn\n'
 }
 
 main() {
@@ -2249,6 +2418,10 @@ main() {
       shift; do_queue "$@" ;;
     doctor)
       shift; do_doctor "$@" ;;
+    identify)
+      shift; do_identify "$@" ;;
+    peers)
+      shift; do_peers "$@" ;;
     --help|-h|help|"")
       show_help ;;
     *)
