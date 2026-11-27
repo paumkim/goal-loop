@@ -8720,6 +8720,24 @@
       "submittedAt": "2026-11-27T20:42:01Z",
       "mergedAt": "2026-11-27T20:45:22Z",
       "mergedInto": "dev"
+    },
+    "over-engineering-fixes-iter4": {
+      "agent": "build",
+      "paths": "checklist/,src/,packages/,scripts/,docs/,SPEC.md,SPEC-workstreams.md,AGENTS.md,README.md",
+      "branch": "wt/over-engineering-fixes-iter4",
+      "worktree": "worktree/wt-over-engineering-fixes-iter4",
+      "status": "done",
+      "createdAt": "2026-11-27T20:48:50Z",
+      "submittedAt": "2026-11-27T22:27:40Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-27T22:27:40Z",
+      "forcedScopeFiles": [
+        "dist/tui.js",
+        "test/dialog-keys.test.ts",
+        "test/internal-wake.test.ts"
+      ],
+      "mergedAt": "2026-11-27T22:30:51Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
