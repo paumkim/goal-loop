@@ -1,23 +1,110 @@
+#!/usr/bin/env bun
 /**
  * Remove build/plugin caches so the plugin runs from fresh source, then rebuild
  * and verify the plugin build output.
  *
- * Run: bun scripts/clear-caches.ts
+ * Run: bun scripts/clear-caches.ts          # dry run: print the plan, delete nothing
+ *      bun scripts/clear-caches.ts --apply  # actually remove the planned paths
  *
  * Covers the cache locations that can make a plugin load stale bytes:
  *  - Go build cache (`go env GOCACHE`) and module cache (`go env GOMODCACHE`)
  *  - OpenCode's cached plugin packages (~/.cache/opencode/npm)
  *  - `dist/` build output in this checkout and in coordinator worktrees
  *
+ * Safety: deleting is opt-in (--apply). Every toolchain-reported global path must be
+ * absolute and at least MIN_GLOBAL_PATH_DEPTH path segments deep, otherwise the run
+ * aborts before touching anything. The worktree directory is read from the coordinator
+ * config rather than hardcoded.
+ *
  * `dist/` is rebuilt from `src/tui.tsx` after removal because the plugin's
  * `./tui` entry point imports it; leaving it deleted would break the plugin.
  */
-import { existsSync, readdirSync, rmSync } from "node:fs"
-import { join } from "node:path"
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs"
+import { isAbsolute, join } from "node:path"
+
+/** A global cache path must have at least this many non-empty segments (e.g. /home/user/.cache). */
+export const MIN_GLOBAL_PATH_DEPTH = 3
+
+export interface CacheSource {
+  readonly label: string
+  readonly path: string
+}
+
+export interface ClearCachesConfig {
+  readonly repoRoot: string
+  /** Worktree directory name, read from the coordinator config (not hardcoded). */
+  readonly worktreeDir: string
+  /** Toolchain-reported / home-relative global cache paths that require validation. */
+  readonly globalPaths: readonly CacheSource[]
+}
+
+/** Minimal fs surface so the deletion logic can be tested with stubbed path sources. */
+export interface CacheFs {
+  readonly existsSync: (path: string) => boolean
+  /** Names of immediate subdirectories of `parent`. */
+  readonly worktreeDirs: (parent: string) => readonly string[]
+  readonly rmSync: (path: string) => void
+}
+
+export interface ClearCachesOutcome {
+  readonly apply: boolean
+  /** Paths that exist and would be (or were) removed. */
+  readonly plan: readonly CacheSource[]
+  /** Paths that do not exist. */
+  readonly absent: readonly CacheSource[]
+  /** Paths actually removed; empty in a dry run. */
+  readonly removed: readonly CacheSource[]
+}
+
+/** True only for absolute paths that are deep enough to be a real cache location. */
+export function isSafeGlobalPath(path: string): boolean {
+  if (!path || !isAbsolute(path)) return false
+  const segments = path.split(/[\\/]/).filter(Boolean)
+  return segments.length >= MIN_GLOBAL_PATH_DEPTH
+}
+
+/**
+ * Plan and optionally perform the deletions. Throws before any deletion when a
+ * toolchain-reported global path is unsafe, so a bad toolchain answer can never
+ * resolve to the working directory and delete unrelated files.
+ */
+export function clearCaches(config: ClearCachesConfig, fs: CacheFs, apply: boolean): ClearCachesOutcome {
+  for (const { label, path } of config.globalPaths) {
+    if (!isSafeGlobalPath(path)) {
+      throw new Error(
+        `refusing to clear ${label}: unsafe global path "${path}" ` +
+          `(must be absolute and at least ${MIN_GLOBAL_PATH_DEPTH} path segments deep)`,
+      )
+    }
+  }
+
+  const plan: CacheSource[] = []
+  const absent: CacheSource[] = []
+
+  for (const item of config.globalPaths) {
+    if (fs.existsSync(item.path)) plan.push(item)
+    else absent.push(item)
+  }
+
+  const worktreeParent = join(config.repoRoot, config.worktreeDir)
+  for (const name of fs.worktreeDirs(worktreeParent)) {
+    const path = join(worktreeParent, name, "dist")
+    if (fs.existsSync(path)) plan.push({ label: `stale worktree dist (${name})`, path })
+  }
+
+  const repoDist = join(config.repoRoot, "dist")
+  if (fs.existsSync(repoDist)) plan.push({ label: "plugin build output", path: repoDist })
+
+  const removed: CacheSource[] = []
+  if (apply) {
+    for (const item of plan) fs.rmSync(item.path)
+    removed.push(...plan)
+  }
+
+  return { apply, plan, absent, removed }
+}
 
 const repoRoot = join(import.meta.dir, "..")
-const home = process.env.HOME
-if (!home) throw new Error("HOME is not set")
 
 const run = (argv: readonly string[], cwd?: string): string => {
   const result = Bun.spawnSync([...argv], { cwd, stdout: "pipe", stderr: "pipe" })
@@ -28,49 +115,91 @@ const run = (argv: readonly string[], cwd?: string): string => {
   return text
 }
 
-const cachePaths: Array<{ label: string; path: string }> = [
-  { label: "Go build cache", path: run(["go", "env", "GOCACHE"]) },
-  { label: "Go module cache", path: run(["go", "env", "GOMODCACHE"]) },
-  { label: "OpenCode plugin package cache", path: join(home, ".cache", "opencode", "npm") },
-]
-
-const staleWorktreeDist = (): string[] => {
-  const parent = join(repoRoot, "worktree")
-  if (!existsSync(parent)) return []
-  return readdirSync(parent, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => join(parent, entry.name, "dist"))
-    .filter((path) => existsSync(path))
-}
-
-for (const { label, path } of cachePaths) {
-  if (existsSync(path)) {
-    rmSync(path, { recursive: true, force: true })
-    console.log(`removed ${label}: ${path}`)
-  } else {
-    console.log(`already absent ${label}: ${path}`)
+/** Match the coordinator's find_main_root so config is read from the same place it uses. */
+function findMainRoot(): string {
+  const result = Bun.spawnSync(["git", "worktree", "list", "--porcelain"], {
+    cwd: repoRoot,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  if (result.exitCode === 0) {
+    const first = result.stdout
+      .toString()
+      .split("\n")
+      .find((line) => line.startsWith("worktree "))
+    if (first) return first.slice("worktree ".length).trim()
   }
+  return repoRoot
 }
 
-for (const path of staleWorktreeDist()) {
-  rmSync(path, { recursive: true, force: true })
-  console.log(`removed stale worktree dist: ${path}`)
+function readWorktreeDir(mainRoot: string): string {
+  for (const root of [mainRoot, repoRoot]) {
+    const configFile = join(root, ".term", "coordinator", "config.json")
+    if (!existsSync(configFile)) continue
+    try {
+      const value: unknown = JSON.parse(readFileSync(configFile, "utf8"))
+      if (value !== null && typeof value === "object" && "worktreeDir" in value) {
+        const dir = (value as { worktreeDir: unknown }).worktreeDir
+        if (typeof dir === "string" && dir.trim()) return dir.trim()
+      }
+    } catch {
+      // Fall through to the default; an unparseable config must not block a dry run.
+    }
+  }
+  return "worktree"
 }
 
-const repoDist = join(repoRoot, "dist")
-if (existsSync(repoDist)) {
-  rmSync(repoDist, { recursive: true, force: true })
-  console.log(`removed plugin build output: ${repoDist}`)
+const realFs: CacheFs = {
+  existsSync,
+  worktreeDirs: (parent) =>
+    existsSync(parent)
+      ? readdirSync(parent, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => entry.name)
+      : [],
+  rmSync: (path) => rmSync(path, { recursive: true, force: true }),
 }
 
-console.log(run(["bun", "run", "compile"], repoRoot))
-console.log(run(["bun", "run", "check:dist"], repoRoot))
+function main(): void {
+  const apply = process.argv.includes("--apply")
+  const home = process.env.HOME
+  if (!home) throw new Error("HOME is not set")
 
-for (const { label, path } of cachePaths) {
-  if (existsSync(path)) throw new Error(`stale ${label} remains: ${path}`)
+  const config: ClearCachesConfig = {
+    repoRoot,
+    worktreeDir: readWorktreeDir(findMainRoot()),
+    globalPaths: [
+      { label: "Go build cache", path: run(["go", "env", "GOCACHE"]) },
+      { label: "Go module cache", path: run(["go", "env", "GOMODCACHE"]) },
+      { label: "OpenCode plugin package cache", path: join(home, ".cache", "opencode", "npm") },
+    ],
+  }
+
+  const outcome = clearCaches(config, realFs, apply)
+  for (const item of outcome.absent) console.log(`already absent ${item.label}: ${item.path}`)
+  for (const item of outcome.plan) {
+    console.log(`${apply ? "removed" : "would remove"} ${item.label}: ${item.path}`)
+  }
+
+  if (!apply) {
+    console.log("dry run: no paths were removed; re-run with --apply to delete them")
+    return
+  }
+
+  console.log(run(["bun", "run", "compile"], repoRoot))
+  console.log(run(["bun", "run", "check:dist"], repoRoot))
+
+  for (const { label, path } of config.globalPaths) {
+    if (existsSync(path)) throw new Error(`stale ${label} remains: ${path}`)
+  }
+  if (!existsSync(join(repoRoot, "dist", "tui.js"))) {
+    throw new Error("dist/tui.js was not rebuilt from source")
+  }
+  const worktreeParent = join(repoRoot, config.worktreeDir)
+  if (realFs.worktreeDirs(worktreeParent).some((name) => existsSync(join(worktreeParent, name, "dist")))) {
+    throw new Error("stale worktree dist remains")
+  }
+  console.log("verified: no stale build or plugin cache remains; dist rebuilt from source")
 }
-if (!existsSync(join(repoRoot, "dist", "tui.js"))) {
-  throw new Error("dist/tui.js was not rebuilt from source")
-}
-if (staleWorktreeDist().length > 0) throw new Error("stale worktree dist remains")
-console.log("verified: no stale build or plugin cache remains; dist rebuilt from source")
+
+if (import.meta.main) main()

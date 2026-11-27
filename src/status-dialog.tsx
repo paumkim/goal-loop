@@ -105,6 +105,8 @@ export const StatusDialogBody = (props: {
   view?: () => "overview" | "ledger" | "dossier"
   /** Fired on tab activation. Pair with `view`. */
   onViewChange?: (view: "overview" | "ledger" | "dossier") => void
+  /** Reports the dossier find bar's open state (including the false on tab exit/unmount), so the host can yield single-key chords to typing. */
+  onFindOpenChange?: (open: boolean) => void
   /** Other sessions in this directory holding live goals (active/paused), excluding the session under dialog. Read-only awareness; the host owns session switching. Omitted/empty renders no rows. */
   others?: readonly GoalSnapshot[]
   /** Maps a session ID to its dialog-safe label (the mount passes the session slug when the host knows it). Falls back to the id suffix. */
@@ -158,6 +160,10 @@ export const StatusDialogBody = (props: {
   const [findQuery, setFindQuery] = createSignal("")
   const [findRef, setFindRef] = createSignal<InputRenderable | undefined>(undefined)
   const findQueryNow = () => (findOpen() ? findQuery() : "")
+  // Mirror the local bar state to the host once, so every open and close path (toggle, tab exit, unmount)
+  // reports through the same outlet. No extra calls at each site to drift out of sync.
+  createEffect(() => props.onFindOpenChange?.(findOpen()))
+  onCleanup(() => { if (findOpen()) props.onFindOpenChange?.(false) })
   // Per-line match flags and the running occurrence count, computed from the same classified lines the paint consumes — the count can never disagree with the highlight.
   const findLineMatch = createMemo(() => findMatches(dossierRows().map((line) => line.text), findQueryNow()))
   const findCount = createMemo(() => countMatches(dossierRows().map((line) => line.text), findQueryNow()))

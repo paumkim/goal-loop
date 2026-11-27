@@ -162,6 +162,14 @@ const bool = (value: unknown, fallback: boolean) => (typeof value === "boolean" 
 /** A free-form string option: trimmed; anything else falls back. */
 const str = (value: unknown, fallback: string) => (typeof value === "string" && value.trim() ? value.trim() : fallback)
 
+/**
+ * First source with a non-empty value — the model-resolution posture. A blank/whitespace env
+ * value counts as absent so it cannot shadow a configured value; non-string sources count when
+ * not nullish.
+ */
+const firstNonEmpty = (...sources: unknown[]): unknown =>
+  sources.find((v) => (typeof v === "string" ? v.trim() !== "" : v != null))
+
 /** A constrained string option: trimmed; anything outside the allowed set falls back. */
 const choice = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T => {
   const trimmed = typeof value === "string" ? value.trim() : ""
@@ -221,10 +229,10 @@ function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number): VerifyChe
 }
 
 function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<Record<string, string | undefined>>) {
-  const verifyCommand = str(env.OPENCODE_GOAL_VERIFY_COMMAND ?? evaluator.verifyCommand, "")
-  const verifyTimeoutMs = int(env.OPENCODE_GOAL_VERIFY_TIMEOUT_MS ?? evaluator.verifyTimeoutMs, DEFAULTS.verifyTimeoutMs, 1_000)
-  const verifyProfile = str(env.OPENCODE_GOAL_VERIFY_PROFILE ?? evaluator.verifyProfile, DEFAULTS.verifyProfile)
-  const verifyConcurrency = int(env.OPENCODE_GOAL_VERIFY_CONCURRENCY ?? evaluator.verifyConcurrency, DEFAULTS.verifyConcurrency, 1, 8)
+  const verifyCommand = str(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_COMMAND, evaluator.verifyCommand), "")
+  const verifyTimeoutMs = int(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_TIMEOUT_MS, evaluator.verifyTimeoutMs), DEFAULTS.verifyTimeoutMs, 1_000)
+  const verifyProfile = str(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_PROFILE, evaluator.verifyProfile), DEFAULTS.verifyProfile)
+  const verifyConcurrency = int(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_CONCURRENCY, evaluator.verifyConcurrency), DEFAULTS.verifyConcurrency, 1, 8)
   const explicit = parseVerifyChecks(evaluator.verifyChecks, verifyTimeoutMs)
   const verifyChecks = explicit.length > 0
     ? explicit
@@ -265,7 +273,7 @@ export function resolveConfig(
   const verify = resolveVerifyMatrix(evaluator, env)
   const learning = (typeof options.learning === "object" && options.learning !== null ? options.learning : {}) as Record<string, unknown>
   const learningEnabled = envBool(env.OPENCODE_GOAL_LEARNING_LOG, bool(learning.enabled ?? options.learningLog, true))
-  const learningPath = str(env.OPENCODE_GOAL_LEARNING_LOG_PATH ?? learning.path ?? options.learningLogPath, DEFAULTS.learningPath)
+  const learningPath = str(firstNonEmpty(env.OPENCODE_GOAL_LEARNING_LOG_PATH, learning.path, options.learningLogPath), DEFAULTS.learningPath)
   const update = (typeof options.update === "object" && options.update !== null ? options.update : {}) as Record<string, unknown>
   return {
     evaluator: {

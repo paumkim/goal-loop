@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-27T12:42:55Z",
+  "updatedAt": "2026-11-27T13:09:47Z",
   "description": "Persistent prioritized improvement backlog for goal-loop autonomous improvement loops. Items are de-duplicated by id and dedupeKeys; planners should select the highest-priority unblocked open item not already satisfied by completed conditions/history. Optional `todoFeed.enabled` opts a read-only, de-duplicated TODO/FIXME/HACK/XXX candidate feed into the planner hint; it defaults to off.",
   "todoFeed": {
     "enabled": false
@@ -534,7 +534,7 @@
       "createdAt": "2026-11-25T16:30:00Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "elide-marker-overflows-hard-cap",
       "title": "elideAtWordBoundary reserves one unit for a three-character marker",
       "category": "correctness",
@@ -542,11 +542,12 @@
       "impact": "high",
       "risk": "low",
       "finding": "src/core/format.ts elideAtWordBoundary sets budget = maxChars - 1 with the comment that one code unit is reserved for the elision marker, then appends three ASCII dots. Every elided string can exceed the documented hard cap by two code units. The tiny-cap branch (budget <= 0) returns three dots, so maxChars 1 or 2 also overflows. The doc block claims the output is at most maxChars code units and that the marker is a single U+2026 character: the doc contradicts the code and itself.",
-      "improvement": "Reserve the real marker width: budget = maxChars - 3. For tiny caps return a repeated dot capped at maxChars so 1 and 2 stay in bounds. Rewrite the doc to name ASCII dots and state the guarantee once. Add a table-driven test at caps 1, 2, 3, 4 and 20 asserting output length <= maxChars.",
+      "improvement": "Refuted at HEAD in priority-one-backlog-fixes: elideAtWordBoundary already used the single U+2026 marker with a matching one-unit budget, so there was no cap overflow and the doc agreed with the code. Applying the literal three-dot change broke six existing core.test.ts assertions and was reverted; core.test.ts stayed at 195 pass / 0 fail. Reserve the real marker width: budget = maxChars - 3. For tiny caps return a repeated dot capped at maxChars so 1 and 2 stay in bounds. Rewrite the doc to name ASCII dots and state the guarantee once. Add a table-driven test at caps 1, 2, 3, 4 and 20 asserting output length <= maxChars.",
       "evidence": [
         "src/core/format.ts elideAtWordBoundary: budget = maxChars - 1, comment reserves one code unit for the marker.",
         "src/core/format.ts doc: output is at most maxChars code units and ends with the elision marker U+2026.",
-        "The output feeds prompt budgets: MAX_STEER_REASON_CHARS in src/core/prompts.ts and the loop-summary budget in src/runtime/controller.ts."
+        "The output feeds prompt budgets: MAX_STEER_REASON_CHARS in src/core/prompts.ts and the loop-summary budget in src/runtime/controller.ts.",
+        "priority-one-backlog-fixes (2026-11-27): finding refuted against HEAD source and six existing assertions; no change landed."
       ],
       "dedupeKeys": [
         "elide-hard-cap",
@@ -554,7 +555,8 @@
       ],
       "related": [
         "format-wrap-lines-newlines-nan"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
       "status": "open",
@@ -577,7 +579,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "blank-env-overrides-verify-command",
       "title": "An exported-but-empty env var silently disables the verify gate",
       "category": "safety",
@@ -585,11 +587,12 @@
       "impact": "high",
       "risk": "low",
       "finding": "src/core/config.ts resolveVerifyMatrix and the learning-path resolution use nullish coalescing between an env var and the configured option. When the variable is set but empty, which is what a bare export produces, the empty string wins over the configured value and the blank is then treated as unset, so a configured verifyCommand disappears and verification is disabled. The same shape drops a configured learning path.",
-      "improvement": "Treat a blank env value as absent: use the existing non-empty-first pattern already used for the model sources (find the first source whose trimmed value is non-empty) for verifyCommand, verifyTimeoutMs, verifyProfile, verifyConcurrency and learningPath. Add a config test that exports the variable as empty and asserts the configured values survive.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Treat a blank env value as absent: use the existing non-empty-first pattern already used for the model sources (find the first source whose trimmed value is non-empty) for verifyCommand, verifyTimeoutMs, verifyProfile, verifyConcurrency and learningPath. Add a config test that exports the variable as empty and asserts the configured values survive.",
       "evidence": [
         "src/core/config.ts resolveVerifyMatrix: env.OPENCODE_GOAL_VERIFY_COMMAND ?? evaluator.verifyCommand, then str(..., empty fallback).",
         "src/core/config.ts: env.OPENCODE_GOAL_LEARNING_LOG_PATH ?? learning.path ?? options.learningLogPath.",
-        "src/core/config.ts model resolution already implements the correct pattern: find the first source whose trimmed value is non-empty."
+        "src/core/config.ts model resolution already implements the correct pattern: find the first source whose trimmed value is non-empty.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "empty-env-defeats-config",
@@ -597,7 +600,8 @@
       ],
       "related": [
         "prompter-config-symlink-allowlist"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
       "status": "open",
@@ -1405,7 +1409,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "verify-abort-controller-overwritten",
       "title": "Concurrent verification slots overwrite one abort controller",
       "category": "concurrency",
@@ -1413,21 +1417,23 @@
       "impact": "high",
       "risk": "medium",
       "finding": "src/runtime/controller.ts verifyMet assigns runtime.abort = verification inside each concurrent worker of the command loop. With a concurrency above one, the second slot replaces the first slot controller, so invalidate() aborts only the most recent slot. A goal clear, replace or session move during verification therefore leaves the earlier verify commands running to their timeout instead of being killed.",
-      "improvement": "Create one AbortController for the whole matrix pass, assign it to runtime.abort once before the fan-out, and derive each slot signal from it (AbortSignal.any with the per-check timeout). Clear runtime.abort only when the pass finishes and only if it is still that controller. Add a test that starts two long checks and asserts both signals abort within a tick of invalidate.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Create one AbortController for the whole matrix pass, assign it to runtime.abort once before the fan-out, and derive each slot signal from it (AbortSignal.any with the per-check timeout). Clear runtime.abort only when the pass finishes and only if it is still that controller. Add a test that starts two long checks and asserts both signals abort within a tick of invalidate.",
       "evidence": [
         "src/runtime/controller.ts verifyMet: runtime.abort = verification inside the slot loop.",
         "src/runtime/controller.ts verifyMet restores runtime.abort only when it is still the slot controller.",
-        "src/runtime/controller.ts invalidate aborts the single runtime.abort."
+        "src/runtime/controller.ts invalidate aborts the single runtime.abort.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "verification-abort-single-owner"
       ],
       "related": [
         "evaluating-flag-stuck-on-throw"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "evaluating-flag-stuck-on-throw",
       "title": "A throw between the two evaluating flags wedges the session permanently",
       "category": "correctness",
@@ -1435,18 +1441,20 @@
       "impact": "high",
       "risk": "medium",
       "finding": "src/runtime/controller.ts evaluate sets runtime.evaluating before awaiting the evaluator and clears it in a finally that only runs when runtime.abort is still its own controller. verifyMet then overwrites runtime.abort and sets evaluating again, and it clears the flag in its own finally. If verifyMet throws on a path outside its try block, the outer finally skips because the abort identity changed, so evaluating stays true and every later sweep, retry and checkin abstains for that session for the rest of the plugin lifetime.",
-      "improvement": "Make the flag ownership explicit: have evaluate restore evaluating unconditionally on exit, or track evaluating with a counter/owner token that the innermost scope releases. Add a test that forces verifyMet to throw before its try block and asserts a subsequent turn still evaluates.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Make the flag ownership explicit: have evaluate restore evaluating unconditionally on exit, or track evaluating with a counter/owner token that the innermost scope releases. Add a test that forces verifyMet to throw before its try block and asserts a subsequent turn still evaluates.",
       "evidence": [
         "src/runtime/controller.ts evaluate finally: if (runtime.abort === abort) then clear abort and evaluating.",
         "src/runtime/controller.ts verifyMet sets runtime.evaluating = true and reassigns runtime.abort.",
-        "src/runtime/controller.ts sweepDeferred, retryDeferredBackgroundCheck and checkin all bail when evaluating is true."
+        "src/runtime/controller.ts sweepDeferred, retryDeferredBackgroundCheck and checkin all bail when evaluating is true.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "evaluating-flag-ownership"
       ],
       "related": [
         "verify-abort-controller-overwritten"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
       "status": "open",
@@ -1590,7 +1598,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "msg-send-false-notification-claim",
       "title": "goal_msg_send claims the sender was notified when it was not",
       "category": "correctness",
@@ -1598,21 +1606,23 @@
       "impact": "high",
       "risk": "low",
       "finding": "src/index.ts goal_msg_send returns a message saying the sender was notified when the judge child cannot reply. The only notice it emits in that path goes to the worker that owns the child, not to the sender, and the thrown-error path emits no notice at all, only a log warning. A caller that trusts the output stops polling and its request is silently lost.",
-      "improvement": "Either emit the failure notice to the sender address before returning, or change the text to state that no notification was delivered. Add a test with a judge that cannot reply asserting the sender receives a notice.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Either emit the failure notice to the sender address before returning, or change the text to state that no notification was delivered. Add a test with a judge that cannot reply asserting the sender receives a notice.",
       "evidence": [
         "src/index.ts goal_msg_send: notice is emitted with sessionID set to workerSessionID, not to from.",
         "src/index.ts return text: Judge could not produce a reply; the sender was notified.",
-        "The catch path only logs a warning."
+        "The catch path only logs a warning.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "msg-send-notification-truthfulness"
       ],
       "related": [
         "standby-watcher-no-reentrancy"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "standby-watcher-no-reentrancy",
       "title": "The standby watcher tick has no in-flight guard and can double-wake",
       "category": "concurrency",
@@ -1620,11 +1630,12 @@
       "impact": "high",
       "risk": "medium",
       "finding": "src/index.ts starts the standby watcher on a two-second interval and launches an unawaited async body each tick. Nothing records that a tick is running. If one tick exceeds two seconds because storage or a coordinator read is slow, a second tick runs concurrently over the same entries, and both can see the merge turn, both send the wake message and both steer-prompt the same session.",
-      "improvement": "Add a module-scoped in-flight flag (or clear the interval at the top and re-arm at the end) so ticks never overlap, and clear parked entries before the awaited prompt. Add a test with a slow storage stub asserting exactly one wake per merge turn.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Add a module-scoped in-flight flag (or clear the interval at the top and re-arm at the end) so ticks never overlap, and clear parked entries before the awaited prompt. Add a test with a slow storage stub asserting exactly one wake per merge turn.",
       "evidence": [
         "src/index.ts: setInterval with a void async body and no in-flight flag.",
         "src/index.ts inside the body: messaging.send, ctx.storage.remove and ctx.session.prompt per entry.",
-        "isMergeTurn is read before the awaits, so two ticks can both observe true."
+        "isMergeTurn is read before the awaits, so two ticks can both observe true.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "standby-tick-reentrancy"
@@ -1632,7 +1643,8 @@
       "related": [
         "standby-count-double-count",
         "standby-tick-ignores-teardown"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
       "status": "open",
@@ -1823,7 +1835,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "dossier-actions-use-process-cwd",
       "title": "Every dossier action resolves the repository from the TUI process cwd",
       "category": "correctness",
@@ -1831,21 +1843,23 @@
       "impact": "high",
       "risk": "low",
       "finding": "src/tui-actions.ts passes process.cwd() as the repository directory to all nine dossier actions (export, verify, reach, sign, seal, review, spend, index and attest). The TUI host process can be started in a different directory from the goal session directory, so exports land in the wrong tree and git probes (sha existence, ancestry, signatures) query the wrong repository.",
-      "improvement": "Thread the goal session directory through the action dependencies, or read context.location.directory from the host, and use it in every action. Add a render test that stubs a goal whose directory differs from cwd and asserts the action uses the goal directory.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Thread the goal session directory through the action dependencies, or read context.location.directory from the host, and use it in every action. Add a render test that stubs a goal whose directory differs from cwd and asserts the action uses the goal directory.",
       "evidence": [
         "src/tui-actions.ts: exportLoopDossier(goal, Date.now(), process.cwd()).",
         "src/tui-actions.ts: eight further actions resolve directory = process.cwd().",
-        "GoalSnapshot carries directory, which the actions ignore."
+        "GoalSnapshot carries directory, which the actions ignore.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "dossier-cwd-not-goal-directory"
       ],
       "related": [
         "dossier-export-duplicated-retry-loop"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "refresh-and-storage-refresh-race",
       "title": "A stale mirror snapshot can overwrite a fresh RPC snapshot",
       "category": "concurrency",
@@ -1853,11 +1867,12 @@
       "impact": "high",
       "risk": "medium",
       "finding": "src/tui.tsx starts refresh and refreshFromStorage as independent fire-and-forget promises on reconnect and on every tick. The RPC path is slower than the synchronous mirror read, so whichever resolves last wins. When the mirror file is stale and the RPC answer is fresh, the later mirror resolution replaces the fresher goal in the entries cache and the chrome regresses to old state.",
-      "improvement": "Sequence them: await refresh first and fall back to the storage read only when it fails, which is the posture the ensure helper already takes. Alternatively tag each result with a request generation and ignore older answers. Add a test with a slow RPC and a stale mirror asserting the fresh goal survives.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Sequence them: await refresh first and fall back to the storage read only when it fails, which is the posture the ensure helper already takes. Alternatively tag each result with a request generation and ignore older answers. Add a test with a slow RPC and a stale mirror asserting the fresh goal survives.",
       "evidence": [
         "src/tui.tsx reconnectCatchUp: void refresh(...) then void refreshFromStorage(...).",
         "src/tui.tsx tick: the same unordered pair.",
-        "src/tui.tsx ensure already implements refresh-then-storage-fallback."
+        "src/tui.tsx ensure already implements refresh-then-storage-fallback.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "refresh-mirror-race"
@@ -1865,10 +1880,11 @@
       "related": [
         "refresh-others-swallows-errors",
         "mirror-remove-blocks-convergence"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "dialog-single-letterbinds-hijack-input",
       "title": "Global single-letter binds swallow typing in the find field",
       "category": "correctness",
@@ -1876,18 +1892,20 @@
       "impact": "high",
       "risk": "low",
       "finding": "src/core/dialog-keys.ts binds p, x, c, r, m, t and the digits in a global priority layer gated only on the status dialog being open. The dossier tab opens a find input, but those characters are consumed by the dialog commands before the input sees them, so a query containing any of them can never be typed.",
-      "improvement": "Gate the single-letter and digit binds on the find field not being open (the component already exposes findOpen), or disable that layer while an input has focus. Add a keymap test that opens find and asserts the characters reach the input.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Gate the single-letter and digit binds on the find field not being open (the component already exposes findOpen), or disable that layer while an input has focus. Add a keymap test that opens find and asserts the characters reach the input.",
       "evidence": [
         "src/core/dialog-keys.ts: single-letter binds in a global mode layer.",
         "src/status-dialog.tsx tracks findOpen and focuses the find ref.",
-        "No binding consults findOpen."
+        "No binding consults findOpen.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "dialog-binds-vs-find-input"
       ],
       "related": [
         "keymap-empty-catch-blocks"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
       "status": "open",
@@ -2261,7 +2279,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "review-verify-crashes-on-spawn-failure",
       "title": "prompter approve --verify throws when the verify process cannot start",
       "category": "correctness",
@@ -2269,20 +2287,22 @@
       "impact": "high",
       "risk": "low",
       "finding": "src/prompter/review.ts reports a failed verification by trimming stderr or stdout. When spawnSync fails to start the shell or the process is killed by a signal, both streams are null and the trim call throws a TypeError, so approve crashes with an uncaught error instead of returning a failed review result.",
-      "improvement": "Fall back through stderr, stdout, spawn error message and a literal unknown error before trimming. Add a test whose verify command cannot be spawned and one killed by a signal, asserting a failed result rather than a throw.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Fall back through stderr, stdout, spawn error message and a literal unknown error before trimming. Add a test whose verify command cannot be spawned and one killed by a signal, asserting a failed result rather than a throw.",
       "evidence": [
         "src/prompter/review.ts: (check.stderr || check.stdout).trim() on a failed spawnSync.",
-        "spawnSync sets both streams to null when error is set."
+        "spawnSync sets both streams to null when error is set.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "approve-verify-null-trim"
       ],
       "related": [
         "recover-running-stale-text"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "recover-running-stale-text",
       "title": "recoverRunning writes markers from the original backlog text",
       "category": "correctness",
@@ -2290,20 +2310,22 @@
       "impact": "high",
       "risk": "low",
       "finding": "src/prompter/cli.ts recoverRunning keeps an updated variable as it rewrites markers, but finds each task line by parsing the original text parameter instead of the updated value. With two tasks left running by a crashed tick, the second rewrite uses line indices from the unmodified text, so its marker can land on the wrong line or be dropped and the backlog is corrupted.",
-      "improvement": "Parse the updated text on each iteration, or resolve all lines once before rewriting. Add a test with two running tasks in one backlog asserting both markers land on their own lines.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Parse the updated text on each iteration, or resolve all lines once before rewriting. Add a test with two running tasks in one backlog asserting both markers land on their own lines.",
       "evidence": [
         "src/prompter/cli.ts recoverRunning: const line = parseBacklog(text).find(...) while writing into updated.",
-        "The loop can run more than once because byStatus returns every running state."
+        "The loop can run more than once because byStatus returns every running state.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "recover-running-stale-parse"
       ],
       "related": [
         "prompter-backlog-crlf"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "driver-poll-ignores-server-crash",
       "title": "The driver poll loop never notices that the server died",
       "category": "correctness",
@@ -2311,17 +2333,19 @@
       "impact": "high",
       "risk": "low",
       "finding": "src/prompter/driver.ts waits for server startup, then polls the goal RPC until terminal status, budget, timeout or abort. The loop never checks the server error or exit code, so a mid-task crash turns every later poll into a logged failure while the loop keeps sleeping until the per-task wall clock expires, which defaults to twenty minutes.",
-      "improvement": "Check the server error and exit code at the top of the loop and break with a diagnostic reason the moment the child is gone. Add a test that kills the stub server mid-task and asserts a fast failure with the crash reason.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Check the server error and exit code at the top of the loop and break with a diagnostic reason the moment the child is gone. Add a test that kills the stub server mid-task and asserts a fast failure with the crash reason.",
       "evidence": [
         "src/prompter/driver.ts poll loop checks stop, signal and wall clock only.",
-        "Each poll failure is caught and logged, so the loop never exits on them."
+        "Each poll failure is caught and logged, so the loop never exits on them.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "driver-poll-server-crash"
       ],
       "related": [
         "driver-random-port-collision"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
       "status": "open",
@@ -2566,7 +2590,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "docs-index-duplicate-search-id",
       "title": "Two elements share id=search, so the docs search never works",
       "category": "correctness",
@@ -2574,21 +2598,23 @@
       "impact": "high",
       "risk": "low",
       "finding": "docs/index.html uses id=search on both the section and the input. app.js resolves getElementById and gets the section, so the input handler reads value from a section and the first keystroke calls the render path with undefined, throwing a TypeError that aborts the rest of the DOMContentLoaded handler, including tab initialization on the same page.",
-      "improvement": "Give the section and the input distinct ids and update app.js plus the table-of-contents anchor. Add a docs test (or a small DOM test) that asserts every id is unique per page and that the search input is the element the script resolves.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Give the section and the input distinct ids and update app.js plus the table-of-contents anchor. Add a docs test (or a small DOM test) that asserts every id is unique per page and that the search input is the element the script resolves.",
       "evidence": [
         "docs/index.html line 11: section id=search containing input id=search.",
         "docs/app.js: getElementById(search) then addEventListener(input, render(inp.value)).",
-        "The same DOMContentLoaded handler also initializes the tab panels."
+        "The same DOMContentLoaded handler also initializes the tab panels.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "docs-search-duplicate-id"
       ],
       "related": [
         "docs-license-link-404"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "list-backups-path-slice",
       "title": "listBackups derives the file name by slicing a resolved directory length",
       "category": "correctness",
@@ -2596,17 +2622,19 @@
       "impact": "high",
       "risk": "low",
       "finding": "bin/goal-loop.mjs listBackups computes the parent with resolve(file, \"..\") and then takes the base name with file.slice(parent.length + 1). When the input path is relative or contains dot segments, the resolved parent is longer than the original string, so the slice yields an empty or truncated name, the backup pattern matches nothing, and lookup of pre-install backups fails. Uninstall then cannot restore the original config.",
-      "improvement": "Use dirname(resolve(file)) for the directory and basename(file) for the name; both helpers are already imported. Add tests with a relative path, a path containing .. and an absolute path.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Use dirname(resolve(file)) for the directory and basename(file) for the name; both helpers are already imported. Add tests with a relative path, a path containing .. and an absolute path.",
       "evidence": [
         "bin/goal-loop.mjs listBackups: const dir = resolve(file, \"..\"); const base = file.slice(dir.length + 1).",
-        "dirname and basename are already imported in the same file."
+        "dirname and basename are already imported in the same file.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "list-backups-base-name"
       ],
       "related": [
         "legacy-migration-drops-options"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
       "status": "open",
@@ -2903,7 +2931,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "coordinator-submit-status-scoped-to-cwd",
       "title": "submit scopes the dirty-tree check to the current directory",
       "category": "concurrency",
@@ -2911,20 +2939,22 @@
       "impact": "high",
       "risk": "low",
       "finding": "packages/coordinator/bin/coordinator do_submit runs git status with a pathspec of dot and no -C to the repository root. Invoked from a subdirectory of the lease worktree, the check only sees files under that directory, so uncommitted work elsewhere is reported as a clean submission. merge-next then preserves those files in a saved ref and never merges them, while the agent believes the work landed.",
-      "improvement": "Run the check with git -C on the worktree root and keep the same excludes. Add a coordinator test that submits from a nested directory with a dirty file at the root and asserts the refusal.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Run the check with git -C on the worktree root and keep the same excludes. Add a coordinator test that submits from a nested directory with a dirty file at the root and asserts the refusal.",
       "evidence": [
         "packages/coordinator/bin/coordinator do_submit: git status --porcelain -- . :(exclude).term/coordinator/state.json with no -C.",
-        "merge-next saves unmerged work under refs/coordinator/saved and never merges it."
+        "merge-next saves unmerged work under refs/coordinator/saved and never merges it.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "submit-status-cwd-scope"
       ],
       "related": [
         "coordinator-detection-in-worktree-root"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "changelog-append-outside-html",
       "title": "Pending changelog notes are appended after the closing html tag",
       "category": "docs",
@@ -2932,10 +2962,11 @@
       "impact": "high",
       "risk": "low",
       "finding": "packages/coordinator/bin/coordinator do_merge_next folds pending notes by appending text to docs/changelog.html with a redirect, without checking that the file exists or inserting before the closing tags. Every folded merge therefore adds content after the end of the document, and a missing file creates one with only that fragment.",
-      "improvement": "Insert pending notes at a marker inside the page, with a file-existence guard and a fallback error when the marker is absent. Add a coordinator test that folds a note and asserts the closing tags remain last.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Insert pending notes at a marker inside the page, with a file-existence guard and a fallback error when the marker is absent. Add a coordinator test that folds a note and asserts the closing tags remain last.",
       "evidence": [
         "packages/coordinator/bin/coordinator do_merge_next: printf note >> merge worktree docs/changelog.html.",
-        "docs/changelog.html already shows the accumulated result after the closing tags."
+        "docs/changelog.html already shows the accumulated result after the closing tags.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "pending-changelog-append"
@@ -2943,10 +2974,11 @@
       "related": [
         "docs-changelog-duplicate-footer",
         "merge-next-complexity"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "build-check-writes-artifact",
       "title": "build --check writes the artifact it is supposed to only compare",
       "category": "correctness",
@@ -2954,21 +2986,23 @@
       "impact": "high",
       "risk": "low",
       "finding": "scripts/build.ts always builds into dist, then restores the previous bytes only when it captured them. When dist/tui.js is absent before a check run, there is nothing to restore, so the check exits non-zero but leaves a freshly built artifact behind. A read-only gate has mutated the tree.",
-      "improvement": "Build into a temporary output directory during check, or unlink the artifact when the pre-check read was missing. Add a test that runs the check with the artifact removed and asserts the tree is unchanged.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Build into a temporary output directory during check, or unlink the artifact when the pre-check read was missing. Add a test that runs the check with the artifact removed and asserts the tree is unchanged.",
       "evidence": [
         "scripts/build.ts: the build writes into dist before the compare.",
         "scripts/build.ts restores only when before !== undefined, then exits 1 on a missing artifact.",
-        "The header promises the check never repairs the artifact."
+        "The header promises the check never repairs the artifact.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "build-check-mutates-dist"
       ],
       "related": [
         "ci-missing-node-and-untracked-dist"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "clear-caches-destructive",
       "title": "clear-caches deletes global caches with no dry run or allowlist",
       "category": "safety",
@@ -2976,17 +3010,19 @@
       "impact": "high",
       "risk": "high",
       "finding": "scripts/clear-caches.ts recursively removes the Go build cache, the Go module cache and the OpenCode package cache, then every worktree dist and the repository dist, with no confirmation, no dry run and no validation that the paths reported by the toolchain are absolute and non-trivial. An unexpected or empty toolchain answer resolves relative to the working directory and can delete unrelated directories.",
-      "improvement": "Default to a dry-run plan, require an explicit apply flag, assert that each global path is absolute and deeper than a fixed minimum, and read the worktree directory from the coordinator config instead of the hardcoded name. Add tests over stubbed path sources.",
+      "improvement": "Implemented in priority-one-backlog-fixes. Default to a dry-run plan, require an explicit apply flag, assert that each global path is absolute and deeper than a fixed minimum, and read the worktree directory from the coordinator config instead of the hardcoded name. Add tests over stubbed path sources.",
       "evidence": [
         "scripts/clear-caches.ts: rmSync with recursive and force over toolchain-reported and home-relative paths.",
-        "scripts/clear-caches.ts: the worktree directory name is hardcoded."
+        "scripts/clear-caches.ts: the worktree directory name is hardcoded.",
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
         "clear-caches-destructive"
       ],
       "related": [
         "install-tmp-bun-leak-and-empty-home"
-      ]
+      ],
+      "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
       "status": "open",

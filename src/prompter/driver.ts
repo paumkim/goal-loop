@@ -116,7 +116,10 @@ export const runTask = async (input: RunTaskInput): Promise<TaskResult> => {
     env,
   })
   let serverError: Error | undefined
+  const currentServerError = (): Error | undefined => serverError
+  let serverExit: { readonly code: number | null; readonly signal: string | null } | undefined
   server.on("error", (error) => { serverError = error })
+  server.on("exit", (code, signal) => { serverExit = { code, signal } })
   server.stdout?.on("data", (chunk: Buffer) => logBoth(`[serve] ${chunk.toString()}`))
   server.stderr?.on("data", (chunk: Buffer) => logBoth(`[serve:err] ${chunk.toString()}`))
 
@@ -184,6 +187,13 @@ export const runTask = async (input: RunTaskInput): Promise<TaskResult> => {
     const goal = client.rpc(GoalRpc)
     const started = Date.now()
     while (true) {
+      const serverFailure = currentServerError()
+      if (serverFailure) { reason = `opencode server error: ${serverFailure.message}`; break }
+      if (serverExit) {
+        const how = serverExit.signal ? `signal ${serverExit.signal}` : `code ${serverExit.code ?? "unknown"}`
+        reason = `opencode server exited (${how}) — see ${outFile}`
+        break
+      }
       const stopped = shouldStop()
       if (stopped) { reason = stopped; break }
       if (signal?.aborted) { reason = "stopped: signal received"; break }

@@ -118,6 +118,8 @@ interface Runtime {
   /** Tool calls from turns whose evaluation was deferred by background work. */
   carriedToolCalls: number
   evaluating: boolean
+  /** Token of the innermost scope currently owning `evaluating`. A scope releases the flag only if it still owns it, so a throw on any exit path cannot wedge the session. */
+  evaluatingOwner?: object
   /** Set when a synthetic steer was dispatched (continuation, retry, check-in, loop arm): the next execution's succeeded event evaluates; any succeeded delivered before the next started is a straggler and is ignored. */
   awaitingExecution: boolean
   /** Tool-call count at the last continuation dispatch. New tools after it prove the continuation's own turn ran even if its execution.started was lost. */
@@ -430,6 +432,7 @@ export class GoalController {
         runtime.abort?.abort()
         runtime.abort = undefined
         runtime.evaluating = false
+        runtime.evaluatingOwner = undefined
         const live = this.goals.get(sessionID)
         if (live) this.emit(live)
       }
@@ -1570,10 +1573,10 @@ export class GoalController {
     }
     const abort = new AbortController()
     runtime.abort = abort
-    runtime.evaluating = true
-    this.emit(record)
+    const evalOwner = this.startEvaluating(runtime)
     let result
     try {
+      this.emit(record)
       result = await this.deps.evaluator.evaluate({
         sessionID,
         condition: record.condition,
@@ -1595,13 +1598,11 @@ export class GoalController {
         // Aborted (shutdown / interrupt): keep the marker. dispose() flushes it and restore() resumes it.
         return
       }
-      runtime.evaluating = false
+      this.finishEvaluating(runtime, evalOwner)
       return this.evaluationFailed(record, runtime, tools, error)
     } finally {
-      if (runtime.abort === abort) {
-        runtime.abort = undefined
-        runtime.evaluating = false
-      }
+      if (runtime.abort === abort) runtime.abort = undefined
+      this.finishEvaluating(runtime, evalOwner)
     }
     if (this.stale(record, runtime, epoch)) {
       this.logStaleDrop(record, runtime, epoch, "after evaluation verdict")
@@ -2003,9 +2004,13 @@ export class GoalController {
     let executedCount = 0
     let skippedCount = 0
 
-    runtime.evaluating = true
-    this.emit(record)
+    // One abort controller owns the whole matrix pass: invalidate() must kill every concurrent slot, not just
+    // the last one that happened to write runtime.abort. Each slot derives its signal from this controller.
+    const matrixAbort = new AbortController()
+    runtime.abort = matrixAbort
+    const verifyOwner = this.startEvaluating(runtime)
     try {
+      this.emit(record)
       // First pass: resolve non-required and artifact/either satisfaction without command execution where possible.
       const commandTasks: Array<{ idx: number; item: (typeof applicable)[number]; key: string }> = []
       const pendingByKey = new Map<string, Promise<VerifyCheckEvidence>>()
@@ -2149,14 +2154,12 @@ export class GoalController {
           const key = task.key
           const timeoutMs = def.timeoutMs ?? config.evaluator.verifyTimeoutMs
           const started = this.deps.clock.now()
-          const verification = new AbortController()
-          runtime.abort = verification
           let resolvePending!: (v: VerifyCheckEvidence) => void
           const pending = new Promise<VerifyCheckEvidence>((r) => { resolvePending = r })
           pendingByKey.set(key, pending)
           let ev: VerifyCheckEvidence
           try {
-            const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), verification.signal])
+            const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), matrixAbort.signal])
             const run = await verifier!.verify({ command: def.command, cwd: this.directoryFor(sessionID), timeoutMs, signal })
             const cleaned = run.output ? stripControls(run.output).trim() : ""
             const tail = cleaned ? cleaned.split("\n").slice(-12).join("\n").slice(-1200) : undefined
@@ -2191,7 +2194,7 @@ export class GoalController {
               }),
             }
           } catch (error) {
-            if (verification.signal.aborted) throw error
+            if (matrixAbort.signal.aborted) throw error
             ev = {
               id: def.id,
               type: def.type,
@@ -2213,8 +2216,6 @@ export class GoalController {
               reason: `verification failed to run: ${errorMessage(error)}`,
               nextAction: `Run ${JSON.stringify(def.command)} successfully at current HEAD and provide fresh scoped exit-0 evidence for check ${def.id}.`,
             }
-          } finally {
-            if (runtime.abort === verification) runtime.abort = undefined
           }
           cache.set(key, ev)
           evidenceByIndex[task.idx] = ev
@@ -2251,7 +2252,8 @@ export class GoalController {
         }
       }
     } finally {
-      runtime.evaluating = false
+      if (runtime.abort === matrixAbort) runtime.abort = undefined
+      this.finishEvaluating(runtime, verifyOwner)
     }
 
     const evidence = evidenceByIndex.map((e, i) => e ?? ({
@@ -3269,12 +3271,29 @@ export class GoalController {
   /** Shared in-flight background-drain sweep; see onBackgroundDrained(). */
   private drainInFlight?: Promise<void>
 
+  /** Claim the `evaluating` flag for a scope and return its owner token. */
+  private startEvaluating(runtime: Runtime): object {
+    const owner = {}
+    runtime.evaluating = true
+    runtime.evaluatingOwner = owner
+    return owner
+  }
+
+  /** Release `evaluating` only for the scope that still owns it; a superseded or invalidated owner is a no-op. */
+  private finishEvaluating(runtime: Runtime, owner: object): void {
+    if (runtime.evaluatingOwner === owner) {
+      runtime.evaluatingOwner = undefined
+      runtime.evaluating = false
+    }
+  }
+
   private invalidate(runtime: Runtime, keepPending = false) {
     runtime.epoch++
     runtime.abort?.abort()
     runtime.abort = undefined
     const wasEvaluating = runtime.evaluating
     runtime.evaluating = false
+    runtime.evaluatingOwner = undefined
     if (!keepPending) {
       // A user prompt or a newer execution owns this turn: its own evaluate() will stamp a fresh marker.
       // Shutdown/interrupt keep the breadcrumb so restore() can resume the interrupted step.

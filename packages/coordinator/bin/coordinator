@@ -795,7 +795,9 @@ do_submit() {
   # but never merges them. A clean "submitted" would hide work the agent believes landed. Fail loudly and tell
   # the agent to commit; --force is the explicit acknowledgement the loose work is intentionally left behind.
   local uncommitted
-  uncommitted=$(git status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null | wc -l | tr -d ' ')
+  # ROOT is the worktree top level even when invoked from a nested directory. Scoping the
+  # pathspec to the caller's cwd would miss uncommitted work elsewhere in the worktree.
+  uncommitted=$(git -C "$ROOT" status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null | wc -l | tr -d ' ')
   if [ "${uncommitted:-0}" != "0" ]; then
     if [ "$force" -ne 1 ]; then
       printf 'error: worktree has %s uncommitted file(s); they will NOT be merged\n' "$uncommitted" >&2
@@ -1533,13 +1535,46 @@ do_merge_next() {
   # Fold them into the shared page here and delete the pending files; docs-watch restamps afterwards.
   local pending_dir="$merge_wt/.term/changelog-pending"
   if [ "${COORDINATOR_SKIP_CHANGELOG_FOLD:-0}" != "1" ] && [ -d "$pending_dir" ]; then
+    local changelog="$merge_wt/docs/changelog.html"
+    local fold_marker="" tmp_changelog
     local p folded=0
     for p in "$pending_dir"/*.md; do
       [ -f "$p" ] || continue
       local note
       note=$(cat "$p" 2>/dev/null || true)
       [ -z "$note" ] && continue
-      printf '\n%s\n' "$note" >> "$merge_wt/docs/changelog.html"
+      if [ ! -f "$changelog" ]; then
+        fail "docs/changelog.html is missing in the merge worktree; cannot fold $p" \
+          "restore docs/changelog.html on $branch, then re-run coordinator merge-next"
+      fi
+      if [ -z "$fold_marker" ]; then
+        # Insert before the closing tags so the note stays inside the document. Older
+        # pages without a body tag still have the changelog table's end marker.
+        if grep -q '</body>' "$changelog"; then
+          fold_marker='</body>'
+        elif grep -qF '<!-- changes:end -->' "$changelog"; then
+          fold_marker='<!-- changes:end -->'
+        else
+          fail "docs/changelog.html has no fold marker (expected </body> or <!-- changes:end -->)" \
+            "add a fold marker to docs/changelog.html on $branch, then re-run coordinator merge-next"
+        fi
+      fi
+      tmp_changelog="$changelog.fold.tmp"
+      # awk keeps the note literal (including multiple lines and shell metacharacters)
+      # and fails if the marker vanished, so no note is deleted on an incomplete fold.
+      if ! CHANGELOG_FOLD_MARKER="$fold_marker" CHANGELOG_FOLD_NOTE="$note" awk '
+        !inserted && index($0, ENVIRON["CHANGELOG_FOLD_MARKER"]) > 0 {
+          print ENVIRON["CHANGELOG_FOLD_NOTE"]
+          inserted = 1
+        }
+        { print }
+        END { if (!inserted) exit 2 }
+      ' "$changelog" > "$tmp_changelog"; then
+        rm -f "$tmp_changelog"
+        fail "could not insert the pending note at the fold marker in docs/changelog.html" \
+          "inspect $merge_wt/docs/changelog.html, then re-run coordinator merge-next"
+      fi
+      mv "$tmp_changelog" "$changelog"
       rm -f "$p"
       folded=1
     done
