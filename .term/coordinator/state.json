@@ -8614,6 +8614,17 @@
       "submittedAt": "2026-11-27T16:47:21Z",
       "mergedAt": "2026-11-27T16:51:36Z",
       "mergedInto": "dev"
+    },
+    "evaluator-session-plan-hook": {
+      "agent": "orchestrator",
+      "paths": "src/core/prompts.ts,src/core/evaluator-agent.ts,src/harness.ts,src/host-child.ts,src/index.ts,src/hooks.ts,src/runtime/evaluator.ts,src/runtime/ports.ts,src/runtime/controller.ts,test/evaluator.test.ts,test/loop.test.ts,test/harness-idle-wake.test.ts,test/core.test.ts,test/plugin.test.ts,test/evaluator-session-plan.test.ts,SPEC.md,SPEC-workstreams.md,docs/changelog.html",
+      "branch": "wt/evaluator-session-plan-hook",
+      "worktree": "worktree/wt-evaluator-session-plan-hook",
+      "status": "done",
+      "createdAt": "2026-11-27T17:29:14Z",
+      "submittedAt": "2026-11-27T17:29:20Z",
+      "mergedAt": "2026-11-27T17:33:22Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
