@@ -80,7 +80,13 @@ export function fifoHead(state: CoordinatorState): string | undefined {
   if (!leases || typeof leases !== "object") return undefined
   const submitted = Object.entries(leases)
     .filter(([, lease]) => lease && lease.status === "submitted")
-    .sort(([, a], [, b]) => turnStamp(a).localeCompare(turnStamp(b)))
+    // jq's sort_by compares strings by byte order. localeCompare uses ICU collation, where punctuation
+    // and case can rank differently (e.g. lowercase "z" sorts before uppercase "Z"), picking a different head.
+    .sort(([, a], [, b]) => {
+      const left = turnStamp(a)
+      const right = turnStamp(b)
+      return left < right ? -1 : left > right ? 1 : 0
+    })
   return submitted[0]?.[0]
 }
 

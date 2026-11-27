@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-27T13:09:47Z",
+  "updatedAt": "2026-11-27T14:06:39Z",
   "description": "Persistent prioritized improvement backlog for goal-loop autonomous improvement loops. Items are de-duplicated by id and dedupeKeys; planners should select the highest-priority unblocked open item not already satisfied by completed conditions/history. Optional `todoFeed.enabled` opts a read-only, de-duplicated TODO/FIXME/HACK/XXX candidate feed into the planner hint; it defaults to off.",
   "todoFeed": {
     "enabled": false
@@ -685,7 +685,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "planner-json-slice-unbalanced",
       "title": "parsePlan slices from the first brace to the last, despite documenting a balanced object",
       "category": "correctness",
@@ -693,20 +693,22 @@
       "impact": "medium",
       "risk": "low",
       "finding": "src/core/planner.ts parsePlan documents that it takes the first balanced JSON object, but implements text.indexOf of the opening brace and text.lastIndexOf of the closing brace. When a model reply contains two JSON objects, or a brace in prose, the slice spans both and either fails to parse or parses the wrong object. The caller then silently falls back to the raw goal text instead of the planned condition.",
-      "improvement": "Reuse the balanced-object scanner already used by the verdict parser (a small generator/helper that walks braces and returns each balanced span), and accept the first span that validates. Add tests for prose with a brace, prose with two objects, and a fenced code block.",
+      "improvement": "Implemented in priority-two-backlog-fixes. Reuse the balanced-object scanner already used by the verdict parser (a small generator/helper that walks braces and returns each balanced span), and accept the first span that validates. Add tests for prose with a brace, prose with two objects, and a fenced code block.",
       "evidence": [
         "src/core/planner.ts parsePlan doc: take the first balanced JSON object.",
-        "src/core/planner.ts parsePlan body: indexOf open brace, lastIndexOf close brace, JSON.parse(slice)."
+        "src/core/planner.ts parsePlan body: indexOf open brace, lastIndexOf close brace, JSON.parse(slice).",
+        "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
       "dedupeKeys": [
         "planner-brace-span"
       ],
       "related": [
         "verdict-lenient-early-return"
-      ]
+      ],
+      "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "verdict-lenient-early-return",
       "title": "Lenient verdict parser abandons the whole pass on one unrecognized value",
       "category": "correctness",
@@ -714,20 +716,22 @@
       "impact": "medium",
       "risk": "low",
       "finding": "src/core/verdict.ts lenientFields returns undefined from the whole function when a key sits at an object-key position but its value does not normalize. Because it returns instead of continuing, a reply such as a verdict key holding in_progress followed by a met key never reaches the later key. The repair path then reports no verdict even though one is present.",
-      "improvement": "Continue to the next field pattern and the next occurrence instead of returning, keeping the object-key guard. Add a regression with two keys where the first value is unrecognized and the second is met, plus one where neither is recognized.",
+      "improvement": "Implemented in priority-two-backlog-fixes. Continue to the next field pattern and the next occurrence instead of returning, keeping the object-key guard. Add a regression with two keys where the first value is unrecognized and the second is met, plus one where neither is recognized.",
       "evidence": [
         "src/core/verdict.ts lenientFields: if (!verdict) return undefined inside the per-field loop.",
-        "src/core/verdict.ts comment above the loop says every occurrence must be scanned."
+        "src/core/verdict.ts comment above the loop says every occurrence must be scanned.",
+        "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
       "dedupeKeys": [
         "lenient-verdict-early-return"
       ],
       "related": [
         "planner-json-slice-unbalanced"
-      ]
+      ],
+      "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "wire-snapshot-skips-waiting-subagents",
       "title": "isGoalSnapshot does not validate waitingSubagents or pendingEvaluation",
       "category": "correctness",
@@ -735,18 +739,20 @@
       "impact": "medium",
       "risk": "low",
       "finding": "src/core/wire.ts isGoalSnapshot validates nearly every optional field but skips waitingSubagents and pendingEvaluation. A malformed snapshot that carries a string in waitingSubagents, or a corrupt pendingEvaluation object, passes the structural check and reaches HUD arithmetic and the resume path, which can paint NaN subagent counts or resume an owed evaluation from wrong data.",
-      "improvement": "Add finite-number validation for waitingSubagents and a small isPendingEvaluation guard (turn, tools, condition, phase, at) mirroring the existing isLastVerification shape. Add wire tests with both fields malformed.",
+      "improvement": "Implemented in priority-two-backlog-fixes. Add finite-number validation for waitingSubagents and a small isPendingEvaluation guard (turn, tools, condition, phase, at) mirroring the existing isLastVerification shape. Add wire tests with both fields malformed.",
       "evidence": [
         "src/core/wire.ts isGoalSnapshot validates loop, spend, context and verify fields but not waitingSubagents or pendingEvaluation.",
         "src/core/hud.ts reads waitingSubagents for the pill waiting text.",
-        "src/core/types.ts declares pendingEvaluation with turn, tools, condition, phase and at."
+        "src/core/types.ts declares pendingEvaluation with turn, tools, condition, phase and at.",
+        "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
       "dedupeKeys": [
         "snapshot-validation-gaps"
       ],
       "related": [
         "workflow-seeds-coordinator-everywhere"
-      ]
+      ],
+      "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
       "status": "open",
@@ -809,7 +815,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "coordinator-wait-fifo-locale-order",
       "title": "fifoHead promises jq byte ordering but uses localeCompare",
       "category": "concurrency",
@@ -817,16 +823,18 @@
       "impact": "medium",
       "risk": "low",
       "finding": "src/core/coordinator-wait.ts fifoHead documents that it matches the coordinator jq sort_by order, which is byte order, but compares with localeCompare. Timestamps that differ in punctuation or case can order differently in ICU than in jq, so the TypeScript side can believe a different lease is the FIFO head than the bash side and wake the wrong session.",
-      "improvement": "Compare with plain < and > on the strings, matching byte order. Add a test with timestamps whose ICU and byte order differ.",
+      "improvement": "Implemented in priority-two-backlog-fixes. Compare with plain < and > on the strings, matching byte order. Add a test with timestamps whose ICU and byte order differ.",
       "evidence": [
-        "src/core/coordinator-wait.ts fifoHead: localeCompare with a doc claim of jq sort_by parity."
+        "src/core/coordinator-wait.ts fifoHead: localeCompare with a doc claim of jq sort_by parity.",
+        "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
       "dedupeKeys": [
         "fifo-locale-vs-byte-order"
       ],
       "related": [
         "improvement-backlog-locale-tiebreak"
-      ]
+      ],
+      "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
       "status": "open",
@@ -1008,7 +1016,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "learning-log-elapsed-is-cumulative",
       "title": "Loop learning entries record elapsed time since the goal started, not per iteration",
       "category": "correctness",
@@ -1016,17 +1024,19 @@
       "impact": "medium",
       "risk": "low",
       "finding": "src/core/learning-log.ts computes elapsedMs as the iteration end minus record.startedAt. For iteration three the value is the whole goal duration, but the field name and the rendered metrics line present it as the duration of that iteration, so learned timing is wrong by an order of magnitude on long loops.",
-      "improvement": "Derive the per-iteration start from the previous loop entry end time, falling back to record.startedAt for the first iteration, matching the iteration duration already computed for history. Add a test with three iterations asserting each elapsed value.",
+      "improvement": "Implemented in priority-two-backlog-fixes. Derive the per-iteration start from the previous loop entry end time, falling back to record.startedAt for the first iteration, matching the iteration duration already computed for history. Add a test with three iterations asserting each elapsed value.",
       "evidence": [
         "src/core/learning-log.ts: elapsedMs: Math.max(0, entry.endedAt - record.startedAt).",
-        "The learning entry is rendered as a duration beside the iteration number."
+        "The learning entry is rendered as a duration beside the iteration number.",
+        "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
       "dedupeKeys": [
         "iteration-elapsed-cumulative"
       ],
       "related": [
         "outcome-telemetry-memo-keys-raw-reason"
-      ]
+      ],
+      "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
       "status": "open",
@@ -1311,7 +1321,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "transcript-max-chars-floor",
       "title": "The transcript budget silently floors a configured value at 20000",
       "category": "correctness",
@@ -1319,17 +1329,19 @@
       "impact": "medium",
       "risk": "low",
       "finding": "src/runtime/controller.ts calls renderTranscript with Math.max(20000, config.evaluator.maxTranscriptChars), duplicating the default while the config clamp allows values down to 4000. A user who configures a smaller transcript budget is silently ignored and pays for a larger judge prompt than requested.",
-      "improvement": "Remove the duplicated floor and rely on the config clamp (or clamp once at load with the intended minimum). Add a config test asserting a value of 4000 reaches the renderer.",
+      "improvement": "Implemented in priority-two-backlog-fixes. Remove the duplicated floor and rely on the config clamp (or clamp once at load with the intended minimum). Add a config test asserting a value of 4000 reaches the renderer.",
       "evidence": [
         "src/runtime/controller.ts: Math.max(20_000, config.evaluator.maxTranscriptChars).",
-        "src/core/config.ts clamps maxTranscriptChars with a 4000 minimum and a 20000 default."
+        "src/core/config.ts clamps maxTranscriptChars with a 4000 minimum and a 20000 default.",
+        "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
       "dedupeKeys": [
         "transcript-floor-duplicates-default"
       ],
       "related": [
         "blank-env-overrides-verify-command"
-      ]
+      ],
+      "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
       "status": "open",
@@ -2637,7 +2649,7 @@
       "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "channel-check-mutates-config",
       "title": "goal-loop channel --check rewrites the config",
       "category": "correctness",
@@ -2645,17 +2657,19 @@
       "impact": "medium",
       "risk": "low",
       "finding": "bin/goal-loop.mjs runCli allows --check for the channel command, but setChannel only honors --dry-run. Running channel with --check and without --dry-run therefore commits the state change and rewrites the configuration file while the user asked for a read-only check.",
-      "improvement": "Treat --check as --dry-run in setChannel, or reject the combination with a clear message. Add tests for channel --check and channel --dry-run that assert the config file is byte-identical afterwards.",
+      "improvement": "Implemented in priority-two-backlog-fixes. Treat --check as --dry-run in setChannel, or reject the combination with a clear message. Add tests for channel --check and channel --dry-run that assert the config file is byte-identical afterwards.",
       "evidence": [
         "bin/goal-loop.mjs runCli: the --check rejection excludes update and channel.",
-        "bin/goal-loop.mjs setChannel checks only --dry-run before committing the change."
+        "bin/goal-loop.mjs setChannel checks only --dry-run before committing the change.",
+        "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
       "dedupeKeys": [
         "channel-check-writes-config"
       ],
       "related": [
         "schedule-update-without-project-scope"
-      ]
+      ],
+      "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
       "status": "open",
@@ -2679,7 +2693,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "compare-semver-prerelease-equal",
       "title": "compareSemver ranks a prerelease equal to its base version",
       "category": "correctness",
@@ -2687,17 +2701,19 @@
       "impact": "medium",
       "risk": "low",
       "finding": "bin/goal-loop.mjs compares versions by parsing each dot segment with parseInt, which reads the numeric prefix of a prerelease suffix as the same number. A candidate such as 1.2.0-rc.1 therefore ties with 1.2.0, and the newest-tag selection can return the prerelease instead of the stable release depending on input order.",
-      "improvement": "Filter prerelease tags out of the newest-tag selection, or extend the comparison so a prerelease ranks below its base. Add a test with both tags present in both orders.",
+      "improvement": "Implemented in priority-two-backlog-fixes. Filter prerelease tags out of the newest-tag selection, or extend the comparison so a prerelease ranks below its base. Add a test with both tags present in both orders.",
       "evidence": [
         "bin/goal-loop.mjs compareSemver: parseInt per segment with no prerelease handling.",
-        "The newest tag is selected by sorting names and taking the last."
+        "The newest tag is selected by sorting names and taking the last.",
+        "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
       "dedupeKeys": [
         "semver-prerelease-ordering"
       ],
       "related": [
         "resolve-latest-ref-source-label"
-      ]
+      ],
+      "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
       "status": "open",

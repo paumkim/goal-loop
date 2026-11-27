@@ -164,6 +164,18 @@ const isVerdictVerificationMatrix = (value: unknown): value is NonNullable<Verdi
 const isLastVerification = (value: unknown): value is NonNullable<GoalSnapshot["lastVerification"]> =>
   isVerdictVerificationMatrix(value) && isFiniteNumber((value as unknown as Record<string, unknown>).at)
 
+const PENDING_EVALUATION_PHASES: ReadonlySet<string> = new Set(["evaluate", "continue"])
+
+/** Persisted owed evaluation step: guard every field the resume path reads before trusting it. */
+const isPendingEvaluation = (value: unknown): value is NonNullable<GoalSnapshot["pendingEvaluation"]> =>
+  isRecord(value) &&
+  isFiniteNumber(value.turn) &&
+  isFiniteNumber(value.tools) &&
+  isString(value.condition) &&
+  isString(value.phase) &&
+  PENDING_EVALUATION_PHASES.has(value.phase) &&
+  isFiniteNumber(value.at)
+
 const isVerdictEntry = (value: unknown): value is VerdictEntry =>
   isRecord(value) &&
   isFiniteNumber(value.turn) &&
@@ -255,6 +267,8 @@ export const isGoalSnapshot = (value: unknown): value is GoalSnapshot => {
   if (value.lastVerify !== undefined && !isLastVerify(value.lastVerify)) return false
   if (value.lastVerification !== undefined && !isLastVerification(value.lastVerification)) return false
   if (value.waitingSince !== undefined && !isFiniteNumber(value.waitingSince)) return false
+  if (value.waitingSubagents !== undefined && !isFiniteNumber(value.waitingSubagents)) return false
+  if (value.pendingEvaluation !== undefined && !isPendingEvaluation(value.pendingEvaluation)) return false
   return true
 }
 
