@@ -88,19 +88,41 @@ function isRenameOrCopy(status: string): boolean {
   return status[0] === "R" || status[0] === "C" || status[1] === "R" || status[1] === "C"
 }
 
-/** Stable, de-duplicated list of changed paths (repo-root relative, POSIX) parsed from git output lines. */
-export function pathsOf(lines: readonly string[]): string[] {
+/** Index of the first " -> " outside a C-style quoted path, or -1. */
+function renameSeparator(body: string): number {
+  let quoted = false
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i]!
+    if (ch === '"') {
+      let backslashes = 0
+      for (let j = i - 1; j >= 0 && body[j] === "\\"; j--) backslashes++
+      // An even number of preceding backslashes means the quote is a delimiter, not an escape.
+      if (backslashes % 2 === 0) quoted = !quoted
+      continue
+    }
+    if (!quoted && body.startsWith(" -> ", i)) return i
+  }
+  return -1
+}
+
+/**
+ * Stable, de-duplicated list of changed paths (repo-root relative, POSIX) parsed from git output lines.
+ * `format` names the producer: porcelain lines carry significant "XY " status chars, while
+ * `git diff --name-only` lines are bare paths and must never be read as porcelain.
+ */
+export function pathsOf(lines: readonly string[], format: "porcelain" | "name-only" = "porcelain"): string[] {
   const out = new Set<string>()
   for (const raw of lines) {
     const line = raw.replace(/\r$/, "")
     if (!line.trim()) continue
     // porcelain "XY path" or "XY orig -> path" (leading status chars are significant)
-    if (/^.. /.test(line)) {
+    if (format === "porcelain" && /^.. /.test(line)) {
       const body = line.slice(3)
-      // Only renames/copies use the "orig -> dest" rendering; split on the FIRST separator so a destination
-      // path that itself contains " -> " survives intact. Every other status line keeps its full path.
+      // Only renames/copies use the "orig -> dest" rendering; split on the first separator outside
+      // quotes so a quoted path that itself contains " -> " survives intact. Every other status line
+      // keeps its full path.
       if (isRenameOrCopy(line.slice(0, 2))) {
-        const sep = body.indexOf(" -> ")
+        const sep = renameSeparator(body)
         if (sep !== -1) {
           out.add(decodeGitPath(body.slice(sep + 4).trim()))
           continue
@@ -134,17 +156,17 @@ export function resolveIntegrationBase(
 export function collectChangedPaths(cwd = process.cwd(), options: CollectChangedPathsOptions = {}): string[] {
   const run = (): string[] => {
     const git = createGitRun(cwd)
-    const lines: string[] = []
+    const paths: string[] = []
     const statusArgs = ["status", "--porcelain"]
     if (options.untrackedFiles === "all") statusArgs.push("--untracked-files=all")
     const porcelain = git(statusArgs)
-    if (porcelain) lines.push(...porcelain.split("\n"))
+    if (porcelain) paths.push(...pathsOf(porcelain.split("\n"), "porcelain"))
     const base = resolveIntegrationBase(git, options.baseRefs ?? DEFAULT_INTEGRATION_BASE_REFS)
     if (base) {
       const committed = git(["diff", "--name-only", "--diff-filter=ACMRD", `${base}..HEAD`])
-      if (committed?.trim()) lines.push(...committed.split("\n"))
+      if (committed?.trim()) paths.push(...pathsOf(committed.split("\n"), "name-only"))
     }
-    return pathsOf(lines)
+    return [...new Set(paths)].sort()
   }
   if (options.bestEffort) {
     try {
