@@ -6528,6 +6528,207 @@ function createDossierActions(deps) {
   return { exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, attestSealedDossierAction, reviewRecordAction, spendLedgerAction, sealRecordAction, dossierIndexAction };
 }
 
+// src/core/dialog-keys.ts
+var DIALOG_LINE_CELLS = 3;
+var DIALOG_PAGE_CELLS = 15;
+var SCROLL_END = Number.MAX_SAFE_INTEGER;
+var safeRun = (fn) => {
+  try {
+    fn();
+  } catch {}
+};
+var dialogStatusCommands = (deps) => {
+  const enabled = () => deps.open();
+  const typing = () => deps.findOpen?.() === true;
+  const chordEnabled = () => deps.open() && !typing();
+  return [
+    {
+      id: "goal.status.pin",
+      title: "Goal status: toggle pinned condition",
+      group: "Goal",
+      bind: "p",
+      enabled: chordEnabled,
+      run: () => {
+        if (typing())
+          return false;
+        safeRun(() => {
+          deps.togglePin(deps.session());
+        });
+      }
+    },
+    {
+      id: "goal.status.history",
+      title: "Goal status: show or fold older iterations",
+      group: "Goal",
+      bind: "x",
+      enabled: chordEnabled,
+      run: () => {
+        if (typing())
+          return false;
+        safeRun(() => {
+          deps.toggleExpanded();
+        });
+      }
+    },
+    {
+      id: "goal.status.copy",
+      title: "Goal status: copy condition",
+      group: "Goal",
+      bind: "c",
+      enabled: chordEnabled,
+      run: () => {
+        if (typing())
+          return false;
+        safeRun(() => {
+          const text = deps.condition();
+          if (!text)
+            return;
+          deps.copy(text, deps.session());
+          deps.flashCopied();
+        });
+      }
+    },
+    {
+      id: "goal.status.copy-evaluator-reason",
+      title: "Goal status: copy evaluator reason",
+      group: "Goal",
+      bind: "r",
+      enabled: chordEnabled,
+      run: () => {
+        if (typing())
+          return false;
+        safeRun(() => {
+          const text = deps.reason();
+          if (!text)
+            return;
+          deps.copy(text, deps.session(), "reason");
+          deps.flashCopied();
+        });
+      }
+    },
+    ...deps.transcriptFor && deps.openTranscript ? [1, 2, 3, 4].map((row) => ({
+      id: `goal.status.transcript-${row}`,
+      title: `Goal status: open transcript of other session ${row}`,
+      group: "Goal",
+      bind: String(row),
+      enabled: () => deps.open() && !typing() && Boolean(deps.transcriptFor?.(row)),
+      run: () => {
+        if (typing())
+          return false;
+        safeRun(() => {
+          const id = deps.transcriptFor?.(row);
+          if (id)
+            deps.openTranscript?.(id);
+        });
+      }
+    })) : [],
+    ...deps.foreignMoreVisible && deps.toggleForeignMore ? [
+      {
+        id: "goal.status.elsewhere-more",
+        title: "Goal status: show or fold the other sessions list",
+        group: "Goal",
+        bind: "m",
+        enabled: () => deps.open() && !typing() && deps.foreignMoreVisible?.() === true,
+        run: () => {
+          if (typing())
+            return false;
+          safeRun(() => {
+            deps.toggleForeignMore?.();
+          });
+        }
+      }
+    ] : [],
+    ...deps.toggleView ? [
+      {
+        id: "goal.status.view-toggle",
+        title: "Goal status: cycle the views (overview, iteration ledger, dossier)",
+        group: "Goal",
+        bind: "t",
+        enabled: chordEnabled,
+        run: () => {
+          if (typing())
+            return false;
+          safeRun(() => {
+            deps.toggleView?.();
+          });
+        }
+      }
+    ] : [],
+    {
+      id: "goal.status.scroll-up",
+      title: "Goal status: scroll up",
+      group: "Goal",
+      bind: "up",
+      enabled,
+      run: () => {
+        safeRun(() => {
+          deps.scrollBy(-DIALOG_LINE_CELLS);
+        });
+      }
+    },
+    {
+      id: "goal.status.scroll-down",
+      title: "Goal status: scroll down",
+      group: "Goal",
+      bind: "down",
+      enabled,
+      run: () => {
+        safeRun(() => {
+          deps.scrollBy(DIALOG_LINE_CELLS);
+        });
+      }
+    },
+    {
+      id: "goal.status.page-up",
+      title: "Goal status: page up",
+      group: "Goal",
+      bind: "pageup",
+      enabled,
+      run: () => {
+        safeRun(() => {
+          deps.scrollBy(-DIALOG_PAGE_CELLS);
+        });
+      }
+    },
+    {
+      id: "goal.status.page-down",
+      title: "Goal status: page down",
+      group: "Goal",
+      bind: "pagedown",
+      enabled,
+      run: () => {
+        safeRun(() => {
+          deps.scrollBy(DIALOG_PAGE_CELLS);
+        });
+      }
+    },
+    {
+      id: "goal.status.home",
+      title: "Goal status: scroll to start",
+      group: "Goal",
+      bind: "home",
+      enabled,
+      run: () => {
+        safeRun(() => {
+          deps.scrollTo(0);
+        });
+      }
+    },
+    {
+      id: "goal.status.end",
+      title: "Goal status: scroll to end",
+      group: "Goal",
+      bind: "end",
+      enabled,
+      run: () => {
+        safeRun(() => {
+          deps.scrollTo(SCROLL_END);
+        });
+      }
+    }
+  ];
+};
+
 // src/tui-keymap.ts
 function registerGlobalKeymap(deps) {
   const { addLayer, live, currentSession, entries, statusDialogOpen, setContextOpen, setHudSession, togglePin, copyToClipboard, requestStatus, requestClearGoal, runDossierAction, exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, sealRecordAction, attestSealedDossierAction, reviewRecordAction, spendLedgerAction, dossierIndexAction } = deps;
@@ -6566,13 +6767,13 @@ function registerGlobalKeymap(deps) {
         palette: true,
         enabled: () => hudArmEnabled(Boolean(live(currentSession())), statusDialogOpen()),
         run: () => {
-          try {
+          safeRun(() => {
             if (statusDialogOpen())
               return;
             const sessionID = currentSession();
             setContextOpen(false);
             setHudSession((current) => sessionID && current === sessionID ? undefined : sessionID);
-          } catch {}
+          });
         }
       },
       {
@@ -6581,11 +6782,9 @@ function registerGlobalKeymap(deps) {
         group: "Goal",
         palette: true,
         enabled: hasLiveSession,
-        run: () => {
-          try {
-            togglePin(currentSession());
-          } catch {}
-        }
+        run: () => safeRun(() => {
+          togglePin(currentSession());
+        })
       },
       {
         id: "goal.condition.copy",
@@ -6594,12 +6793,12 @@ function registerGlobalKeymap(deps) {
         palette: true,
         enabled: () => Boolean(live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal?.condition),
         run: () => {
-          try {
+          safeRun(() => {
             const sessionID = currentSession();
             const goal = live(sessionID) ?? entries()[sessionID ?? ""]?.goal;
             if (goal?.condition && sessionID)
               copyToClipboard(goal.condition, sessionID);
-          } catch {}
+          });
         }
       },
       {
@@ -6609,12 +6808,12 @@ function registerGlobalKeymap(deps) {
         palette: true,
         enabled: () => Boolean((live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal)?.reason),
         run: () => {
-          try {
+          safeRun(() => {
             const sessionID = currentSession();
             const goal = live(sessionID) ?? entries()[sessionID ?? ""]?.goal;
             if (goal?.reason && sessionID)
               copyToClipboard(goal.reason, sessionID, "reason");
-          } catch {}
+          });
         }
       },
       {
@@ -6624,13 +6823,13 @@ function registerGlobalKeymap(deps) {
         palette: true,
         enabled: () => Boolean((live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal)?.loopHistory?.at(-1)?.summary),
         run: () => {
-          try {
+          safeRun(() => {
             const sessionID = currentSession();
             const goal = live(sessionID) ?? entries()[sessionID ?? ""]?.goal;
             const summary = goal?.loopHistory?.at(-1)?.summary;
             if (summary && sessionID)
               copyToClipboard(summary, sessionID, "summary");
-          } catch {}
+          });
         }
       },
       {
@@ -6640,12 +6839,12 @@ function registerGlobalKeymap(deps) {
         palette: true,
         enabled: () => Boolean(live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal),
         run: () => {
-          try {
+          safeRun(() => {
             const sessionID = currentSession();
             const goal = live(sessionID) ?? entries()[sessionID ?? ""]?.goal;
             if (goal && sessionID)
               copyToClipboard(buildLoopDossier(goal, Date.now()), sessionID, "dossier");
-          } catch {}
+          });
         }
       },
       {
@@ -6695,9 +6894,9 @@ function registerGlobalKeymap(deps) {
         palette: true,
         enabled: () => true,
         run: () => {
-          try {
+          safeRun(() => {
             attestSealedDossierAction(currentSession());
-          } catch {}
+          });
         }
       },
       {
@@ -6723,9 +6922,9 @@ function registerGlobalKeymap(deps) {
         palette: true,
         enabled: () => true,
         run: () => {
-          try {
+          safeRun(() => {
             dossierIndexAction(currentSession());
-          } catch {}
+          });
         }
       },
       {
@@ -6792,202 +6991,6 @@ var GoalRpc = Rpc.define({
     }
   }
 });
-
-// src/core/dialog-keys.ts
-var DIALOG_LINE_CELLS = 3;
-var DIALOG_PAGE_CELLS = 15;
-var SCROLL_END = Number.MAX_SAFE_INTEGER;
-var dialogStatusCommands = (deps) => {
-  const enabled = () => deps.open();
-  const typing = () => deps.findOpen?.() === true;
-  const chordEnabled = () => deps.open() && !typing();
-  return [
-    {
-      id: "goal.status.pin",
-      title: "Goal status: toggle pinned condition",
-      group: "Goal",
-      bind: "p",
-      enabled: chordEnabled,
-      run: () => {
-        if (typing())
-          return false;
-        try {
-          deps.togglePin(deps.session());
-        } catch {}
-      }
-    },
-    {
-      id: "goal.status.history",
-      title: "Goal status: show or fold older iterations",
-      group: "Goal",
-      bind: "x",
-      enabled: chordEnabled,
-      run: () => {
-        if (typing())
-          return false;
-        try {
-          deps.toggleExpanded();
-        } catch {}
-      }
-    },
-    {
-      id: "goal.status.copy",
-      title: "Goal status: copy condition",
-      group: "Goal",
-      bind: "c",
-      enabled: chordEnabled,
-      run: () => {
-        if (typing())
-          return false;
-        try {
-          const text = deps.condition();
-          if (!text)
-            return;
-          deps.copy(text, deps.session());
-          deps.flashCopied();
-        } catch {}
-      }
-    },
-    {
-      id: "goal.status.copy-evaluator-reason",
-      title: "Goal status: copy evaluator reason",
-      group: "Goal",
-      bind: "r",
-      enabled: chordEnabled,
-      run: () => {
-        if (typing())
-          return false;
-        try {
-          const text = deps.reason();
-          if (!text)
-            return;
-          deps.copy(text, deps.session(), "reason");
-          deps.flashCopied();
-        } catch {}
-      }
-    },
-    ...deps.transcriptFor && deps.openTranscript ? [1, 2, 3, 4].map((row) => ({
-      id: `goal.status.transcript-${row}`,
-      title: `Goal status: open transcript of other session ${row}`,
-      group: "Goal",
-      bind: String(row),
-      enabled: () => deps.open() && !typing() && Boolean(deps.transcriptFor?.(row)),
-      run: () => {
-        if (typing())
-          return false;
-        try {
-          const id = deps.transcriptFor?.(row);
-          if (id)
-            deps.openTranscript?.(id);
-        } catch {}
-      }
-    })) : [],
-    ...deps.foreignMoreVisible && deps.toggleForeignMore ? [
-      {
-        id: "goal.status.elsewhere-more",
-        title: "Goal status: show or fold the other sessions list",
-        group: "Goal",
-        bind: "m",
-        enabled: () => deps.open() && !typing() && deps.foreignMoreVisible?.() === true,
-        run: () => {
-          if (typing())
-            return false;
-          try {
-            deps.toggleForeignMore?.();
-          } catch {}
-        }
-      }
-    ] : [],
-    ...deps.toggleView ? [
-      {
-        id: "goal.status.view-toggle",
-        title: "Goal status: cycle the views (overview, iteration ledger, dossier)",
-        group: "Goal",
-        bind: "t",
-        enabled: chordEnabled,
-        run: () => {
-          if (typing())
-            return false;
-          try {
-            deps.toggleView?.();
-          } catch {}
-        }
-      }
-    ] : [],
-    {
-      id: "goal.status.scroll-up",
-      title: "Goal status: scroll up",
-      group: "Goal",
-      bind: "up",
-      enabled,
-      run: () => {
-        try {
-          deps.scrollBy(-DIALOG_LINE_CELLS);
-        } catch {}
-      }
-    },
-    {
-      id: "goal.status.scroll-down",
-      title: "Goal status: scroll down",
-      group: "Goal",
-      bind: "down",
-      enabled,
-      run: () => {
-        try {
-          deps.scrollBy(DIALOG_LINE_CELLS);
-        } catch {}
-      }
-    },
-    {
-      id: "goal.status.page-up",
-      title: "Goal status: page up",
-      group: "Goal",
-      bind: "pageup",
-      enabled,
-      run: () => {
-        try {
-          deps.scrollBy(-DIALOG_PAGE_CELLS);
-        } catch {}
-      }
-    },
-    {
-      id: "goal.status.page-down",
-      title: "Goal status: page down",
-      group: "Goal",
-      bind: "pagedown",
-      enabled,
-      run: () => {
-        try {
-          deps.scrollBy(DIALOG_PAGE_CELLS);
-        } catch {}
-      }
-    },
-    {
-      id: "goal.status.home",
-      title: "Goal status: scroll to start",
-      group: "Goal",
-      bind: "home",
-      enabled,
-      run: () => {
-        try {
-          deps.scrollTo(0);
-        } catch {}
-      }
-    },
-    {
-      id: "goal.status.end",
-      title: "Goal status: scroll to end",
-      group: "Goal",
-      bind: "end",
-      enabled,
-      run: () => {
-        try {
-          deps.scrollTo(SCROLL_END);
-        } catch {}
-      }
-    }
-  ];
-};
 
 // src/tui.tsx
 var TICK_MS = 15000;

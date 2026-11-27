@@ -88,10 +88,6 @@ function normalizeReasonUncached(reason: string | undefined): string {
     .slice(0, 120)
 }
 
-function normalizeCondition(condition: string | undefined): string {
-  return normalizeReason(condition)
-}
-
 function pairKey(entry: LearningEntry): string | undefined {
   const session = asString(entry.sessionID)
   const goal = asString(entry.goalID)
@@ -151,7 +147,7 @@ export function summarizeOutcomeTelemetry(entries: readonly LearningEntry[]): Ou
     }
 
     if (entry.kind === "goal_armed" || entry.kind === "goal_terminal" || entry.kind === "session_outcome") {
-      const condition = normalizeCondition(asString(entry.condition))
+      const condition = normalizeReason(asString(entry.condition))
       if (condition) bump(conditionCounts, condition)
     }
 

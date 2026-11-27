@@ -31,8 +31,6 @@ type BoundaryCompactMiss = "disabled" | "in-flight" | "cooldown" | "too-small" |
 /** Outcome of a boundary-compaction request. `requested: false` carries why nothing was asked of the host. */
 export type BoundaryCompactResult = { readonly requested: true; readonly estimatedTokens?: number } | { readonly requested: false; readonly reason: BoundaryCompactMiss }
 
-/** Minimum gap between compact requests for the same session. */
-const REQUEST_COOLDOWN_MS = COMPACT_COOLDOWN_MS
 /** An in-flight entry older than this is considered lost and swept. */
 const INFLIGHT_STALE_MS = 10 * 60_000
 
@@ -70,7 +68,7 @@ export class AutoCompactor {
       return
     }
     if (this.inFlight.has(sessionID)) return
-    if (now - (this.requestedAt.get(sessionID) ?? 0) < REQUEST_COOLDOWN_MS) return
+    if (now - (this.requestedAt.get(sessionID) ?? 0) < COMPACT_COOLDOWN_MS) return
 
     let messages: readonly unknown[]
     try {
@@ -142,7 +140,7 @@ export class AutoCompactor {
     }
     const now = clock.now()
     if (this.inFlight.has(sessionID)) return { requested: false, reason: "in-flight" }
-    if (!opts?.force && now - (this.requestedAt.get(sessionID) ?? 0) < REQUEST_COOLDOWN_MS) return { requested: false, reason: "cooldown" }
+    if (!opts?.force && now - (this.requestedAt.get(sessionID) ?? 0) < COMPACT_COOLDOWN_MS) return { requested: false, reason: "cooldown" }
     let messages: readonly unknown[] | undefined
     try {
       messages = await context(sessionID)

@@ -504,11 +504,12 @@ export function createHarness(deps: HarnessDeps) {
             if (!childActive) run.fail("planner prompt refused")
           },
         })
-        // The planner is a parent-linked child, so its completion rides into the owner as a normal subagent
-        // summary. The plan is also consumed here from this child's own event stream; the goal bar and durable
-        // record carry the outcome too. The reused child stays navigable after it finishes. Both the command and
-        // prompt-hook callers await this function before delivering the user's raw kickoff, so delivery happens
-        // only here — after the evaluator child has finished and produced its report, never mid-plan.
+        // The planner has no parent link (see above), so its completion is delivered only to the evaluator
+        // session — it does not ride into the owner as a subagent summary. The plan is consumed here from this
+        // child's own event stream; the goal bar and durable record carry the outcome too. The reused child
+        // stays navigable after it finishes. Both the command and prompt-hook callers await this function before
+        // delivering the user's raw kickoff, so delivery happens only here — after the evaluator child has
+        // finished and produced its report, never mid-plan.
         return parsePlan(text)
       } catch (error) {
         log.warn("goal planner failed", { error: String(error) })

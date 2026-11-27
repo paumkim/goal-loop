@@ -6,7 +6,7 @@
  * command's own gate are both pinned: closed dialog → nothing reachable, by contract.
  */
 import { describe, expect, test } from "bun:test"
-import { DIALOG_LINE_CELLS, DIALOG_PAGE_CELLS, SCROLL_END, dialogStatusCommands, type DialogStatusDeps } from "../src/core/dialog-keys.ts"
+import { DIALOG_LINE_CELLS, DIALOG_PAGE_CELLS, SCROLL_END, dialogStatusCommands, safeRun, type DialogStatusDeps } from "../src/core/dialog-keys.ts"
 
 interface SpyDeps extends DialogStatusDeps {
   readonly calls: { togglePin: (string | undefined)[]; toggleExpanded: number; copy: [string, string | undefined, string | undefined][]; flashCopied: number; scrollBy: number[]; scrollTo: number[] }
@@ -276,6 +276,14 @@ describe("dialogStatusCommands", () => {
       },
     })
     expect(() => byId(deps)["goal.status.transcript-1"]!.run()).not.toThrow()
+  })
+
+  test("safeRun owns the swallow posture in one place", () => {
+    let ran = 0
+    expect(() => safeRun(() => { ran += 1; throw new Error("dead snapshot") })).not.toThrow()
+    expect(ran).toBe(1)
+    expect(safeRun(() => { ran += 1 })).toBeUndefined()
+    expect(ran).toBe(2)
   })
 
   test("a throwing dependency never escapes a key event — the modal owns the failure, silently", () => {

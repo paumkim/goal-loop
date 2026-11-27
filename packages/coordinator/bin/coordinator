@@ -559,6 +559,17 @@ module_of() {
   esac
 }
 
+# One read of a lease's claimed-path scope. Submit enforcement and any reporting use this
+# instead of repeating the jq expression.
+lease_claimed_paths() {
+  jq -r --arg s "$1" '.leases[$s].paths // ""' "$STATE_FILE" 2>/dev/null || printf ''
+}
+
+# Turn the doctor's TSV check log into one JSON array in a single jq pass.
+doctor_checks_json() {
+  printf '%s' "$1" | jq -R -s 'split("\n") | map(select(length > 0)) | map(split("\t")) | map({name:.[0],level:.[1],message:.[2]})'
+}
+
 # De-duplicated, space-separated module list for a comma/space separated path scope.
 modules_of_paths() {
   local paths="$1" out="" tok m
@@ -747,7 +758,7 @@ do_submit() {
   lease_worktree=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || true)
   warn_legacy_lease_path "$lease_worktree"
   lease_agent=$(jq -r --arg s "$slug" '.leases[$s].agent // empty' "$STATE_FILE" 2>/dev/null || true)
-  claimed_paths=$(jq -r --arg s "$slug" '.leases[$s].paths // ""' "$STATE_FILE" 2>/dev/null || printf '')
+  claimed_paths=$(lease_claimed_paths "$slug")
   if [ -z "$status" ]; then
     printf 'error: no claimed lease for %s (run claim first)\n' "$slug" >&2
     release_submit_lock
@@ -821,9 +832,9 @@ do_submit() {
   # to a path that does not exist — the legacy fallback keeps old lease paths valid.
   local record_worktree="${cur_worktree_rel:-$expected_worktree}"
 
-  # Final transition is atomic and re-validated under the lock.
+  # Final transition is atomic and re-validated under the lock. The lock's EXIT trap is installed
+  # above; redefining release_submit_lock here only shadowed the identical function.
   state_lock
-  release_submit_lock() { state_unlock; trap - EXIT; }
   trap 'release_submit_lock' EXIT
   status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || true)
   lease_branch=$(jq -r --arg s "$slug" '.leases[$s].branch // empty' "$STATE_FILE" 2>/dev/null || true)
@@ -2104,7 +2115,7 @@ do_doctor() {
 
   if [ "$as_json" -eq 1 ]; then
     local checks_json ok_json
-    checks_json=$(printf '%s' "$CHECKS" | jq -R -s 'split("\n") | map(select(length > 0)) | map(split("\t")) | map({name:.[0],level:.[1],message:.[2]})')
+    checks_json=$(doctor_checks_json "$CHECKS")
     if [ "$fails" -eq 0 ]; then ok_json=true; else ok_json=false; fi
     jq -nc --argjson ok "$ok_json" --argjson failures "$fails" --argjson checks "$checks_json" \
       '{ok:$ok, failures:$failures, checks:$checks}'
