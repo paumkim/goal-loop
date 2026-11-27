@@ -61,15 +61,7 @@ export interface AddPluginResult {
   already: boolean;
 }
 
-export interface RemovePluginResult {
-  text: string;
-  removed: boolean;
-  emptyRoot: boolean;
-  skeletonRoot: boolean;
-}
-
 export function addPluginText(text: string, spec?: string): AddPluginResult;
-export function removePluginText(text: string): RemovePluginResult;
 export function resolveScope(args: string[], opts?: CliOptions): ScopeResolution;
 export function install(args: string[], opts?: CliOptions): CliResult;
 export function uninstall(args: string[], opts?: CliOptions): CliResult;

@@ -9,7 +9,7 @@ import type { StoragePort } from "./runtime/ports.ts"
 
 export const SESSION_REPORT_PREFIX = "goal/session-report/v1/"
 
-export interface SessionReport {
+interface SessionReport {
   readonly sessionID: string
   readonly at: number
   readonly text: string

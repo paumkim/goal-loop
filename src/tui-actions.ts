@@ -17,7 +17,7 @@ import type { GoalSnapshot } from "./core/types.ts"
 
 type ToastOptions = { title: string; message: string; variant?: "info" | "success" | "warning" | "error"; sessionID?: string; duration?: number }
 
-export interface DossierActionDeps {
+interface DossierActionDeps {
   readonly copyToClipboard: (report: string) => boolean
   readonly safeToast: (options: ToastOptions) => void
   readonly toastError: (title: string, error: unknown, sessionID?: string, detail?: string) => void

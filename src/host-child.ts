@@ -13,7 +13,7 @@ import type { ModelRef } from "./core/types.ts"
 type Host = Pick<Plugin.Context, "location" | "session">
 
 /** The host client type omits the per-prompt model override the plugin uses to follow /model switches. */
-export type ChildPromptInput = SessionPromptInput & { readonly model: ModelRef }
+type ChildPromptInput = SessionPromptInput & { readonly model: ModelRef }
 
 /** Fields the harness reads from host child events; narrowed once at the subscription boundary. */
 export type ChildEvent = {
@@ -28,7 +28,7 @@ export type ChildEvent = {
 }
 
 /** The per-generation state handed to the child's event observer. */
-export interface ChildRun {
+interface ChildRun {
   readonly id: string
   /** Aborts the child's event subscription. */
   readonly signal: AbortSignal

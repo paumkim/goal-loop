@@ -29,13 +29,13 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dir, "..");
 
 /** Counts computed by the two probes at check time. */
-export interface SpecCounts {
+interface SpecCounts {
   readonly files: number;
   readonly tests: number;
 }
 
 /** Outcome of the two probes; `undefined` members mean the probe itself failed. */
-export interface ProbeResult {
+interface ProbeResult {
   /** File count from `npm pack --dry-run --json`; undefined when the probe threw or was unparseable. */
   readonly files?: number;
   /** True when `bun test` exited 0. */

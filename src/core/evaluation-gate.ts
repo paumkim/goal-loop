@@ -15,7 +15,7 @@
 
 export type EvaluationAbstention = "empty-condition" | "no-fresh-evidence" | "active-sessions" | "parent-active-no-summary" | "nested-headless"
 
-export interface EvaluationGateInput {
+interface EvaluationGateInput {
   /**
    * The text inside <condition>; the only goal a verdict may judge. A harness-injected bare request can omit the
    * field entirely, so it is optional: a missing condition abstains exactly like an empty one instead of throwing.

@@ -10,7 +10,7 @@ import type { GoalSnapshotCacheEntry } from "./core/entries.ts"
 type CopyWhat = "condition" | "reason" | "summary" | "verify" | "dossier" | "section" | "attestation" | "tally"
 type Command = { id: string; title: string; group: string; palette: true; enabled: () => boolean; run: () => void | Promise<void> | false }
 
-export interface KeymapDeps {
+interface KeymapDeps {
   readonly addLayer: (factory: () => { mode: "global"; commands: Command[] }) => void
   readonly live: (sessionID: string | undefined) => GoalSnapshot | undefined
   readonly currentSession: () => string | undefined

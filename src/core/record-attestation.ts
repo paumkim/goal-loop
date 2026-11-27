@@ -33,7 +33,7 @@ export function recordShaMentions(goal: GoalSnapshot): { readonly sha: string; r
 }
 
 /** Neutral probe contract: true = the caller's positive answer, false = the negative answer, "unknown" = no answer. */
-export type RecordAnswerProbe = (sha: string) => boolean | "unknown"
+type RecordAnswerProbe = (sha: string) => boolean | "unknown"
 
 /** One per-sha check, with the status typed to the positive/negative/unknown union the caller chose. */
 export interface RecordCheckShape<Status extends string = string> {
@@ -45,7 +45,7 @@ export interface RecordCheckShape<Status extends string = string> {
 }
 
 /** The four neutral counts every renderer consumes, before the caller renames them. */
-export interface NeutralCounts {
+interface NeutralCounts {
   readonly unique: number
   readonly positive: number
   readonly negative: number
@@ -53,7 +53,7 @@ export interface NeutralCounts {
 }
 
 /** The sweep result: neutral counts plus the per-sha checks. */
-export interface RecordSweep<Status extends string = string> extends NeutralCounts {
+interface RecordSweep<Status extends string = string> extends NeutralCounts {
   readonly checks: readonly RecordCheckShape<Status>[]
   /** Total mentions across all iterations (unique shas can be > 0 mentions apart). */
   readonly mentions: number
@@ -94,7 +94,7 @@ export function sweepRecordMentions<Status extends string = string>(
 }
 
 /** The caller's exact strings for one Markdown report; no prose is synthesized here. */
-export interface RecordReportFormat {
+interface RecordReportFormat {
   /** First line, e.g. `# /goal-loop record verification`. */
   readonly title: string
   /** Third column header, e.g. `resolves`. */
@@ -110,7 +110,7 @@ export interface RecordReportFormat {
 }
 
 /** The minimal view of a sweep the report renderer needs. */
-export interface RecordReportInput {
+interface RecordReportInput {
   readonly checks: readonly {
     readonly shortSha: string
     readonly iterations: readonly number[]
@@ -151,7 +151,7 @@ export function renderRecordReport(
 }
 
 /** The four exact one-line strings a summary needs; `positive`/`negative` name the caller's counts. */
-export interface RecordSummaryFormat<Counts extends NeutralCounts = NeutralCounts> {
+interface RecordSummaryFormat<Counts extends NeutralCounts = NeutralCounts> {
   readonly none: string
   readonly success: (counts: Counts) => string
   readonly failure: (counts: Counts) => string
@@ -167,7 +167,7 @@ export function recordSummaryLine<Counts extends NeutralCounts>(counts: Counts, 
 }
 
 /** The exact label strings an ack segment needs; glyphs and spacing are shared and identical. */
-export interface RecordAckFormat {
+interface RecordAckFormat {
   readonly noneAscii: string
   readonly noneUnicode: string
   /** Suffix after `<negative> of <unique> `. */
@@ -189,7 +189,7 @@ export function recordAckSegment(counts: NeutralCounts, ascii: boolean, format: 
 }
 
 /** The three yes/no/unknown cell helpers the dossier exporters share, typed to the caller's answer alias. */
-export interface RecordCellHelpers<Answer extends string = RecordAnswer> {
+interface RecordCellHelpers<Answer extends string = RecordAnswer> {
   readonly verifyCell: (status: string) => Answer
   readonly reachCell: (status: string) => Answer
   readonly signCell: (status: string) => Answer

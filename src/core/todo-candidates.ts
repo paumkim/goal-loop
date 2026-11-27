@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { normalizeDedupeKey } from "./improvement-backlog.ts"
 
-export type TodoMarker = "TODO" | "FIXME" | "HACK" | "XXX"
+type TodoMarker = "TODO" | "FIXME" | "HACK" | "XXX"
 
 export interface ScannedTextFile {
   readonly path: string
@@ -33,15 +33,15 @@ export interface TodoCandidate {
   readonly payload: string
 }
 
-export type RejectReason = "excluded-path" | "workstream-label" | "no-payload"
+type RejectReason = "excluded-path" | "workstream-label" | "no-payload"
 
-export interface RejectedMarker {
+interface RejectedMarker {
   readonly path: string
   readonly line: number
   readonly reason: RejectReason
 }
 
-export interface TodoTriageResult {
+interface TodoTriageResult {
   /** Raw uppercase word-boundary marker matches before filtering. */
   readonly beforeCount: number
   /** Actionable marker comments after filtering and dedupe. */
