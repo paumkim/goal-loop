@@ -403,8 +403,8 @@ describe("learning-log runtime emission", () => {
   test("writes loop_iteration entries for completed loop iterations", async () => {
     const dir = await mkdtemp(join(tmpdir(), "goal-learning-rt-"))
     dirs.push(dir)
-    const h = harness(dir, { maxLoops: 5 })
-    // Evaluator has no summarize/nextGoal, so a met loop iteration ends clean and must still log the iteration.
+    const h = harness(dir, { maxLoops: 1 })
+    // A one-activation loop ends at its cap on the first met verdict and must still log the iteration.
     await h.controller.command({ sessionID: "ses_test", text: "keep improving the code", delivery: "steer", loop: true })
     h.verdicts.push({ verdict: "met", reason: "iteration complete" })
     await h.turn()
