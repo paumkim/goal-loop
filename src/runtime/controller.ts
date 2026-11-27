@@ -34,7 +34,7 @@ import { EvaluatorVerdictError } from "./evaluator.ts"
 import type { BoundaryCompactResult } from "./compactor.ts"
 import { readFileSync } from "node:fs"
 import { isAbsolute, join } from "node:path"
-import { appendLearningEntry, buildGoalArmedLearningEntry, buildGoalTerminalLearningEntry, buildLoopIterationLearningEntry, buildSessionOutcomeLearningEntry, buildTurnVerdictLearningEntry, readLearningEntriesTail, type LearningEntry } from "../core/learning-log.ts"
+import { appendLearningEntry, buildGoalArmedLearningEntry, buildGoalTerminalLearningEntry, buildLoopIterationLearningEntry, buildSessionOutcomeLearningEntry, buildTurnVerdictLearningEntry, readLearningEntriesTail, readLoggedTerminalGoalIDs, type LearningEntry } from "../core/learning-log.ts"
 import { formatLearningsForPrompt } from "../core/outcome-telemetry.ts"
 import { FAILURE_SIGNATURE_REPEAT_THRESHOLD, failureEscalationReason, persistFailureDiagnosticArtifact, recognizeNoProgress, strategyForRepeat } from "../core/failure-signature.ts"
 import { resolveProjectRoot } from "../core/git.ts"
@@ -1454,11 +1454,24 @@ export class GoalController {
    * goal session at once, and a restore cannot know which session needs a fresh context next.
    */
   async restore(options: { readonly resume?: boolean } = {}): Promise<number> {
-    // Restore-time hygiene: prune terminal records past the explicit age/count cap before adopting live ones.
-    // Covers every directory at plugin storage (per-directory caps), not just this controller's own — a restart
-    // anywhere cleans up after every project. Best-effort — a prune failure must never block a restore. The
-    // report is a log line with counts only; the dropped records are gone by design and are never implied retained.
-    const prune = await this.deps.store.pruneAllDirectories(this.deps.clock.now()).catch((error) => {
+    // Restore-time hygiene: prune terminal records past the explicit age/count cap before adopting live ones,
+    // and delete any terminal record whose outcome is confirmed in the learning journal. Covers every directory
+    // at plugin storage, not just this controller's own — a restart anywhere cleans up after every project.
+    // The journal cache is memoized by file path so one journal is read at most once per restore. Best-effort —
+    // a prune failure must never block a restore. The report is a log line with counts only; dropped records
+    // are gone by design and are never implied retained.
+    const journals = new Map<string, ReadonlySet<string>>()
+    const loggedTerminalIDsFor = (directory: string): ReadonlySet<string> | undefined => {
+      const file = this.learningLogFile(directory)
+      if (!file) return undefined
+      let ids = journals.get(file)
+      if (!ids) {
+        ids = readLoggedTerminalGoalIDs(file)
+        journals.set(file, ids)
+      }
+      return ids
+    }
+    const prune = await this.deps.store.pruneAllDirectories(this.deps.clock.now(), loggedTerminalIDsFor).catch((error) => {
       this.deps.log.warn("terminal goal record prune failed", { error: errorMessage(error) })
       return undefined
     })
@@ -1469,6 +1482,7 @@ export class GoalController {
         kept: prune.scanned - prune.pruned,
         droppedAged: prune.droppedAged,
         droppedBeyondCap: prune.droppedBeyondCap,
+        droppedLogged: prune.droppedLogged,
         unstampedKept: prune.unstampedKept,
         ...(prune.readOnly ? { readOnly: true } : {}),
         directories: prune.directories,
@@ -3169,6 +3183,7 @@ export class GoalController {
           kept: report.scanned - report.pruned,
           droppedAged: report.droppedAged,
           droppedBeyondCap: report.droppedBeyondCap,
+          droppedLogged: report.droppedLogged,
           unstampedKept: report.unstampedKept,
           ...(report.readOnly ? { readOnly: true } : {}),
           directories: report.directories,
@@ -3205,9 +3220,10 @@ export class GoalController {
   /**
    * Bounds the in-memory map for very long plugin-lifetimes: once more than
    * {@link MAX_IN_MEMORY_TERMINAL_GOAL_ENTRIES} terminal records accumulate, the oldest (by `endedAt`,
-   * falling back to `startedAt`) are dropped from `goals` — durable storage stays the source of truth, so
-   * a dropped record is still served by `peekSnapshot`/`spend` via a fresh storage read, exactly like after
-   * a restart. Live records (active/paused) are never dropped, whatever the cap. The just-finished record is
+   * falling back to `startedAt`) are dropped from `goals`. A record still in storage is served by
+   * `peekSnapshot`/`spend` via a fresh read, exactly like after a restart; one whose outcome is confirmed in
+   * the learning journal is deleted from storage by `restore()`, so the journal is its durable history.
+   * Live records (active/paused) are never dropped, whatever the cap. The just-finished record is
    * by construction the newest, so it is never a victim. Dropping is silent on purpose: the terminal snapshot
    * was already announced at finish time, and re-announcing an eviction would flash a stale card. Best-effort,
    * synchronous, no durable writes: a failure here can never break the finish path.

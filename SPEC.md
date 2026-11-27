@@ -1368,7 +1368,7 @@ finding names the workstream that resolves it. Line numbers refer to the tree at
   pending request whose ended-event path already counted it (mark the pending with the count time/flag), or drop the ended-event increment
   and let arms count alone. Decide in the fix workstream and pin with a test: one no-op ended event + one arm = misses exactly 1.
   Resolution: Workstream AC — single-source accounting via the `missesCountedAtEvent` one-shot flag; pin test added (fails pre-fix, passes post-fix).
-- **A-2 (medium) — `src/runtime/controller.ts:2540` — planner-armed conditions bypass the configured length limit.**
+- **A-2 (medium) — `src/runtime/controller.ts:2639` — planner-armed conditions bypass the configured length limit.**
   `Prompt.parseNextCondition(reply)` is called with the library default (2000 chars) while user-set conditions respect
   `config.maxConditionChars`. A `maxConditionChars: 100` configuration still arms 2000-char planner conditions.
   Proposed fix: pass `config.maxConditionChars` (clamped to the parser's accepted range) as `maxChars`.
@@ -1536,8 +1536,6 @@ where its contract is defined in the current tree:
   configured/legacy checks win over goal-declared repeats.
 
 ## Recent workstreams
-
-
 
 ## Workstream evaluator-goal-achieved-planner — report Goal Achieved. without waking the parent; plan loops in the evaluator child (2026-11-24)
 
@@ -2058,6 +2056,8 @@ The evaluator child emits one fixed report (`Condition`, `Verdict`, `Evidence`, 
 ### Follow-up (simplify-duplicated-loop-logic) — one guarded verdict parse; shared helpers (2026-11-27)
 The evaluator terminal event parses the verdict once with the armed condition and that guarded result drives both the `met` auto-plan trigger and the controller, so a stale/cached verdict from another goal cannot trigger the nested planner. The resolved model is reused for the auto-plan, backlog/learning reads run only on the fallback path, and two identical arm-continuation builders are one. One authoritative-verdict regex, one subagent-report predicate, and one central internal-child registration (with the arm-time planner tag override) replace duplicates; hooks reuse the worker flag and strip-tools helper, a judge message skips an unused recipient lookup, and a fully refused standby wake restores its lease for a later retry.
 <!-- workstream:simplify-duplicated-loop-logic:end -->
+<!-- workstream:delete-logged-goal-records:start -->### Follow-up (delete-logged-goal-records) — terminal records deleted once their outcome is journaled (2026-11-27)
+Terminal goal records used to accumulate at plugin storage under the 30-day/50-per-directory caps even though the durable outcome already lived in the learning journal. `readLoggedTerminalGoalIDs` now reads the whole journal for goal IDs with a `goal_terminal` or `session_outcome` entry (an armed marker or a single verdict does not count); `restore()` passes a per-directory, memoized resolver into `GoalStore.pruneAllDirectories`, which deletes those terminal records regardless of age/count and keeps unlogged ones on the existing caps. Deletion is gated on the journal's actual contents, not on an in-process write signal: a failed or disabled journal write leaves no outcome ID, so the record is kept and nothing is lost to both stores. The just-finished record stays available for this process (snapshots, spend, `hasRecord`); cleanup runs at the next restore. Reports gain `droppedLogged`; live records are never deleted. `test/learning-log.test.ts` pins the ID reader, `test/store.test.ts` the logged-vs-unlogged selection, and `test/controller.test.ts` the finish-then-restore path, the fail-closed path and the backlog cleanup. <!-- workstream:delete-logged-goal-records:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. Follow-up (wake-turn-double-eval-guard): the host injects a child's completion into the owner before the child's `execution.succeeded` reaches the router, so the wake turn can already be in flight when the suppression stamp is set; the router now tracks in-flight owner executions and marks an already-running wake as `wakeRunning` at the child's terminal event, so a late event can no longer let that turn's `succeeded` spawn a second judge for the same verdict. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped, including when the owner starts before the child's terminal event.
 ## Historical workstreams

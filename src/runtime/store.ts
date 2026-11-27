@@ -66,10 +66,16 @@ export class GoalStore {
    * Oldest entries go first; reports exactly what it did (counts only — the dropped records are gone by design).
    * `directories` counts every directory that had at least one record (live or terminal) in the scan.
    * In probe mode (`readOnly`) nothing is removed and the report says so.
+   *
+   * `loggedTerminalIDs`, when given, resolves the confirmed terminal-outcome goal IDs for a directory. A terminal
+   * record whose ID is in that set is removed regardless of age or count cap: the learning journal is now the
+   * durable history, so keeping the record would only grow storage without adding information. Unlogged terminal
+   * records stay on the caps (fail closed — never discard an outcome that was not confirmed written).
    */
   async pruneAllDirectories(
     nowMs: number,
-  ): Promise<{ scanned: number; pruned: number; droppedAged: number; droppedBeyondCap: number; unstampedKept: number; readOnly: boolean; directories: number }> {
+    loggedTerminalIDs?: (directory: string) => ReadonlySet<string> | undefined,
+  ): Promise<{ scanned: number; pruned: number; droppedAged: number; droppedBeyondCap: number; droppedLogged: number; unstampedKept: number; readOnly: boolean; directories: number }> {
     const byDirectory = new Map<string, GoalRecord[]>()
     let after: string | undefined
     do {
@@ -87,19 +93,27 @@ export class GoalStore {
     let unstampedKept = 0
     let droppedAged = 0
     let droppedBeyondCap = 0
+    let droppedLogged = 0
     const pruned: string[] = []
-    for (const records of byDirectory.values()) {
-      const selection = selectTerminalRecordsToPrune(records, nowMs)
-      scanned += selection.offered
+    for (const [directory, records] of byDirectory) {
+      const logged = loggedTerminalIDs?.(directory)
+      const loggedHere = logged ? records.filter((r) => !isLive(r.status) && logged.has(r.id)) : []
+      // Live records are never candidates even when their goal ID happens to appear in the journal.
+      const unlogged = logged && loggedHere.length > 0
+        ? records.filter((r) => !logged.has(r.id))
+        : records
+      const selection = selectTerminalRecordsToPrune(unlogged, nowMs)
+      scanned += selection.offered + loggedHere.length
       unstampedKept += selection.unstampedKept
       droppedAged += selection.droppedAged
       droppedBeyondCap += selection.droppedBeyondCap
-      pruned.push(...selection.pruned)
+      droppedLogged += loggedHere.length
+      pruned.push(...selection.pruned, ...loggedHere.map((r) => r.sessionID))
     }
     if (this.options.readOnly)
-      return { scanned, pruned: 0, droppedAged: 0, droppedBeyondCap: 0, unstampedKept, readOnly: true, directories: byDirectory.size }
+      return { scanned, pruned: 0, droppedAged: 0, droppedBeyondCap: 0, droppedLogged: 0, unstampedKept, readOnly: true, directories: byDirectory.size }
     for (const sessionID of pruned) await this.remove(sessionID)
-    return { scanned, pruned: pruned.length, droppedAged, droppedBeyondCap, unstampedKept, readOnly: false, directories: byDirectory.size }
+    return { scanned, pruned: pruned.length, droppedAged, droppedBeyondCap, droppedLogged, unstampedKept, readOnly: false, directories: byDirectory.size }
   }
 
   /** Every live goal in the store, regardless of directory. Callers apply their own visibility rule. */
