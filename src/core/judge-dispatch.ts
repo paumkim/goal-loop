@@ -7,7 +7,7 @@
  * at the call sites and cheap to pin in tests.
  */
 import { errorMessage } from "./errors.ts"
-import { verdictFromNativeReport } from "./evaluator-agent.ts"
+import { AUTHORITATIVE_VERDICT_KEY, verdictFromNativeReport } from "./evaluator-agent.ts"
 import type { Verdict } from "./types.ts"
 
 type JudgeRequest =
@@ -19,9 +19,6 @@ type JudgeDispatch =
   | { readonly kind: "reply"; readonly to: string; readonly text: string }
   /** Unreadable or cross-purpose text. Never changes goal state; the caller posts one notice. */
   | { readonly kind: "unreadable"; readonly reason: string }
-
-/** Only an authoritative verdict field counts. `status`/`result` alone belong to a foreign rubric. */
-const AUTHORITATIVE_VERDICT = /(?:"verdict"|"met"|\bverdict\b)\s*:/i
 
 /**
  * Classify one judge generation.
@@ -36,7 +33,7 @@ export function classifyJudgeText(request: JudgeRequest, text: string): JudgeDis
   if (!body) return { kind: "unreadable", reason: "judge returned no text" }
 
   if (request.kind === "message") {
-    if (AUTHORITATIVE_VERDICT.test(body)) return { kind: "unreadable", reason: "judge answered a message with a verdict" }
+    if (AUTHORITATIVE_VERDICT_KEY.test(body)) return { kind: "unreadable", reason: "judge answered a message with a verdict" }
     return { kind: "reply", to: request.to, text: body }
   }
 

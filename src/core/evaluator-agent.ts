@@ -35,11 +35,16 @@ export const GOAL_LOOP_REPORT_TEMPLATE = [
 export const EVALUATOR_AGENT_ID = "evaluator"
 export const EVALUATOR_AGENT_TITLE = "evaluator"
 
-/** True for a native `<subagent>` completion report whose agent was the goal-loop evaluator. */
-export function isEvaluatorReport(metadata: unknown): boolean {
+/** True for a native `<subagent>` completion report from the given plugin-owned agent. */
+export function isSubagentReport(metadata: unknown, agentID: string): boolean {
   if (!metadata || typeof metadata !== "object") return false
   const m = metadata as Record<string, unknown>
-  return m.source === "subagent" && typeof m.agent === "string" && m.agent.toLowerCase() === EVALUATOR_AGENT_ID
+  return m.source === "subagent" && typeof m.agent === "string" && m.agent.toLowerCase() === agentID.toLowerCase()
+}
+
+/** True for a native `<subagent>` completion report whose agent was the goal-loop evaluator. */
+export function isEvaluatorReport(metadata: unknown): boolean {
+  return isSubagentReport(metadata, EVALUATOR_AGENT_ID)
 }
 
 interface NativeReportCandidate {
@@ -83,7 +88,7 @@ const FOREIGN_VERDICT_KEYS = ["rests_on", "target_files", "observed_evidence", "
 
 /** Only an authoritative `verdict` / `met` field may decide a goal. `status` / `result` belong to foreign rubrics.
  * The report template's `Verdict: met` line is machine-readable; JSON verdicts stay accepted. */
-const AUTHORITATIVE_VERDICT_KEY = /(?:"verdict"|"met"|\bverdict\b)\s*:/i
+export const AUTHORITATIVE_VERDICT_KEY = /(?:"verdict"|"met"|\bverdict\b)\s*:/i
 
 /** Compiled once at module load: `isForeignVerdict` runs on every native verdict and regex construction is not free. */
 const FOREIGN_VERDICT_PATTERNS = FOREIGN_VERDICT_KEYS.map((key) => new RegExp(`"${key}"\\s*:`, "i"))

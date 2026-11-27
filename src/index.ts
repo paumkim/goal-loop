@@ -550,13 +550,14 @@ export default Plugin.define({
           const ack = (input as { ack?: unknown }).ack === true
           if (!to || !text.trim()) return { content: "goal_msg_send needs a non-empty `to` session id and `text`." }
           // One address function on both sides: goal_msg_read and the unread hint drain `agentIdFor(sessionID)`.
-          // Addressing a worker by its own id must land in the inbox that worker actually reads, not a stray
-          // inbox keyed by the id it never drains. The two lookups are independent — one round-trip, not two.
-          const [from, address] = await Promise.all([agentIdFor(toolContext.sessionID), agentIdFor(to)])
+          // Start the sender lookup, then batch the recipient lookup only on the normal path — a judge message
+          // never uses the recipient address and should not pay for a second host read.
+          const fromLookup = agentIdFor(toolContext.sessionID)
           // Judge child: deliver the message through the one judge flow — wrapped plain text in, classified
           // reply out. No tool-calling wake, no goal_msg_read drain. `evaluatorChildBySession` maps worker -> child.
           const judgeOwner = [...evaluatorChildBySession.entries()].find(([, child]) => child === to)?.[0]
           if (judgeOwner) {
+            const from = await fromLookup
             const replied = await replyViaJudge(judgeOwner, from, text)
             // `replyViaJudge` already reports success by returning true. Counting the *sender's*
             // inbox said nothing about delivery to the recipient and depended on unrelated mail.
@@ -564,6 +565,7 @@ export default Plugin.define({
               ? `Judge replied to ${from}.`
               : `Judge could not produce a reply; no reply was delivered to ${from}.` }
           }
+          const [from, address] = await Promise.all([fromLookup, agentIdFor(to)])
           // Wake on every real message. The old empty -> non-empty guard stranded a mailbox forever when one
           // wake was lost (host restart) or refused: later messages saw unread mail and skipped their wake.
           // The message is durable and goal_msg_read drains the whole inbox at once, so an extra prompt is
@@ -931,12 +933,20 @@ export default Plugin.define({
           // this message was just written to — so the wake cannot be lost to a finished worker session.
           const steer = (id: string) => ctx.session
             .prompt({ sessionID: id, text: wake.text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
-          const delivered = await steer(wake.sessionID)
+          let delivered = await steer(wake.sessionID)
             .then(() => true)
             .catch((error) => { log.warn("goal standby wake failed", { sessionID: wake.sessionID, error: String(error) }); return false })
           if (!delivered && wake.sessionID !== wake.address) {
-            await steer(wake.address).catch((error) =>
-              log.warn("goal standby owner wake failed", { sessionID: wake.address, error: String(error) }))
+            delivered = await steer(wake.address)
+              .then(() => true)
+              .catch((error) => { log.warn("goal standby owner wake failed", { sessionID: wake.address, error: String(error) }); return false })
+          }
+          if (!delivered) {
+            // Both the parked session and its owner refused the wake. Restore the record so a later tick can
+            // retry instead of leaving a durable message with no running turn to notice it.
+            await ctx.storage.set(wake.key, wake.record as unknown as Parameters<typeof ctx.storage.set>[1])
+            standbySessions.set(wake.sessionID, (standbySessions.get(wake.sessionID) ?? 0) + 1)
+            log.warn("goal standby wake undelivered; retrying next tick", { sessionID: wake.sessionID })
           }
         }
       })().catch((error) => log.warn("goal standby watcher failed", { error: String(error) }))

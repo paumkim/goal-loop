@@ -2071,10 +2071,12 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code).toContain("cache.get(sessionID)")
     expect(code).toContain("evaluatorChildBySession.clear()")
     expect(code).not.toContain("judgeChildBySession.clear()")
-    // Both children register their own id + agent identity with the background tracker, so a verdict or arm
-    // cannot self-defer behind the plugin's own machinery. Real delegated workers stay counted.
+    // Every harness child registers its id + agent identity once, centrally in the shared child helper, so a
+    // verdict or arm cannot self-defer behind plugin machinery. The arm-time planner overrides the tag because
+    // the event router only suppresses evaluator completions.
     expect(code).toContain("agentID: EVALUATOR_AGENT_ID")
-    expect(code).toContain("noteInternal(id, agentID)")
+    expect(code).toContain("noteInternal(id, internalAgent ?? agentID)")
+    expect(code).toContain("internalAgent: PLANNER_AGENT_ID")
     expect(code).not.toContain("ownerSessionID")
     expect(code).toContain("evaluatorContext(sessionID, signal)")
     const judgeBody = code.slice(code.indexOf("const spawnEvaluator ="), code.indexOf("const evaluatorContext ="))
@@ -2083,8 +2085,8 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code).not.toContain("session.remove")
     expect(code.match(/delivery: "queue"/g) ?? []).toHaveLength(0)
     expect(code.match(/resume: false/g) ?? []).toHaveLength(0)
-    expect(code).toContain("isEvaluatorReport(m.metadata)) return true")
-    expect(code).toContain("md.agent.toLowerCase() === PLANNER_AGENT_ID")
+    expect(code).toContain("isSubagentReport(m.metadata, EVALUATOR_AGENT_ID)")
+    expect(code).toContain("isSubagentReport(m.metadata, PLANNER_AGENT_ID)")
     // The kickoff keeps the user's own words; the planned condition arms the goal instead of replacing the message.
     expect(host).toContain("kickoffText: raw")
     expect(host).toContain("...(planned ? { condition: planned.condition } : {})")
