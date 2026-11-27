@@ -8455,6 +8455,17 @@
       "submittedAt": "2026-11-27T10:31:19Z",
       "mergedAt": "2026-11-27T10:34:09Z",
       "mergedInto": "dev"
+    },
+    "arm-time-planner-no-timer": {
+      "agent": "orchestrator",
+      "paths": "src/harness.ts,test/plugin.test.ts,test/internal-wake.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/arm-time-planner-no-timer",
+      "worktree": "worktree/wt-arm-time-planner-no-timer",
+      "status": "done",
+      "createdAt": "2026-11-27T10:43:31Z",
+      "submittedAt": "2026-11-27T10:52:04Z",
+      "mergedAt": "2026-11-27T11:00:42Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
