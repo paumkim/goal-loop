@@ -8400,6 +8400,17 @@
       "submittedAt": "2026-11-27T08:15:57Z",
       "mergedAt": "2026-11-27T08:18:40Z",
       "mergedInto": "dev"
+    },
+    "remove-dead-code": {
+      "agent": "build",
+      "paths": "src,bin,scripts,SPEC.md,docs/changelog.html",
+      "branch": "wt/remove-dead-code",
+      "worktree": "worktree/wt-remove-dead-code",
+      "status": "done",
+      "createdAt": "2026-11-27T08:38:34Z",
+      "submittedAt": "2026-11-27T08:53:12Z",
+      "mergedAt": "2026-11-27T08:55:53Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
