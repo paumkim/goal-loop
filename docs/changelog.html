@@ -36,6 +36,7 @@
 <p>The <code>Last updated</code> stamp in the footer of every docs page is regenerated from <code>git log</code> by <code>bun scripts/docs-watch.ts once</code>. Run it after committing, or keep <code>bun scripts/docs-watch.ts watch</code> running; it is event-driven (inotify via <code>fs.watch</code>), debounced, and idle when nothing changes.</p>
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- changes:start -->
+<tr><td><code>2026-11-27 03:37 UTC</code></td><td>fix: harden mechanical logic under load, long sessions and parallel turns</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 02:53 UTC</code></td><td>chore: drop unused exports with zero consumers outside their files</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 02:15 UTC</code></td><td>docs: trim README prose while keeping the pinned option tables</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 01:18 UTC</code></td><td>fix(messaging): make goal message wakes durable across restarts</td><td>commit</td></tr>
@@ -65,11 +66,10 @@
 <tr><td><code>2026-11-26 06:28 UTC</code></td><td>fix(runtime): deliver messages to the owner of the addressed session</td><td>commit</td></tr>
 <tr><td><code>2026-11-26 05:59 UTC</code></td><td>fix(runtime): stop a disposed plugin writing into a reloaded goal</td><td>commit</td></tr>
 <tr><td><code>2026-11-26 05:47 UTC</code></td><td>fix(runtime): run arm-time planning on the reused subagent child</td><td>commit</td></tr>
-<tr><td><code>2026-11-26 05:25 UTC</code></td><td>fix(runtime): judge a continuation turn whose start event was lost</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-27 02:53 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-27 03:37 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 </div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-25 11:24 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer><script src="app.js"></script></body></html>
 
 <!-- behavior-change: XCIV loop indicator visible at every cap -->
