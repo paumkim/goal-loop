@@ -17,7 +17,7 @@ import { errorMessage, isUsageLimitError } from "./core/errors.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_AGENT_TITLE, isEvaluatorReport } from "./core/evaluator-agent.ts"
 import { PLANNER_AGENT_ID, parsePlan, planGoalRequest } from "./core/planner.ts"
 import { backgroundResultIDs, nativeEvaluationRequest, stripGoalEvaluations } from "./core/prompts.ts"
-import { currentTurnStart, hasParentReport, renderParentSummary } from "./core/transcript.ts"
+import { currentTurnStart, hasParentReport, renderParentSummary, withoutSubagentReports } from "./core/transcript.ts"
 import { spawnHostChild, type ChildEvent } from "./host-child.ts"
 import { classifyJudgeText } from "./core/judge-dispatch.ts"
 import { EvaluatorVerdictError } from "./runtime/evaluator.ts"
@@ -233,16 +233,20 @@ export function createHarness(deps: HarnessDeps) {
         // advanced the turn on a request with nothing to judge.
         return { verdict: "not_met" as const, reason: ABSTENTION_REASON["empty-condition"], abstain: "empty-condition" as const }
       }
+      // A finished child's report wakes the idle parent but is not the parent's work. Strip every
+      // <background-result> message before building the digest and the summaryReported signal, so a
+      // drain re-evaluation cannot score the child's report as this turn's finished work.
+      const judgeContext = async () => withoutSubagentReports(await evaluatorContext(sessionID, signal))
       const digest = (ctx: readonly unknown[]) =>
         renderParentSummary(ctx, { maxChars: EVALUATION_SUMMARY_CHARS, since: currentTurnStart(ctx) })
-      let ctx = await evaluatorContext(sessionID, signal)
+      let ctx = await judgeContext()
       let since = currentTurnStart(ctx)
       let summary = digest(ctx)
       if (!summary.trim()) {
         // The worker's reply can still be landing at turn end. Give it a bounded window and re-read so the judge
         // scores the turn's real output instead of an empty summary.
         await settle(EVALUATION_SETTLE_MS, signal)
-        ctx = await evaluatorContext(sessionID, signal)
+        ctx = await judgeContext()
         since = currentTurnStart(ctx)
         summary = digest(ctx)
       }
@@ -258,6 +262,8 @@ export function createHarness(deps: HarnessDeps) {
         // Supplied by the evaluate trigger: at gate time `onExecutionSucceeded` has already cleared
         // `running`, so re-reading ownerActive() here always reported idle and made this backoff dead code.
         parentActive: ownerInFlight,
+        // `ctx` already has injected child reports blanked, so an idle parent's wake turn cannot satisfy
+        // this signal with a delegated worker's summary.
         summaryReported: hasParentReport(ctx, since),
       })
       if (abstention) return { verdict: "not_met" as const, reason: ABSTENTION_REASON[abstention], abstain: abstention }

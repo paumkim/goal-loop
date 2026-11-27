@@ -2,6 +2,26 @@
  * Renders session context into a compact, evidence-first digest for an independent evaluator.
  * Works on loosely typed messages so it tolerates schema additions across OpenCode releases.
  */
+import { backgroundResultIDs } from "./prompts.ts"
+
+/**
+ * A host-injected subagent report is a wake signal, not the goal owner's work. Blank the report-bearing text
+ * while keeping every message in place (turn-start indices stay valid): the judge must never score a child's
+ * summary as the parent's finished turn, including when the parent is idle waiting on that child.
+ */
+export function withoutSubagentReports<T>(messages: readonly T[]): readonly T[] {
+  return messages.map((message) => {
+    if (typeof message !== "object" || message === null || backgroundResultIDs(message).length === 0) return message
+    const clone = { ...(message as Record<string, unknown>) }
+    if (typeof clone.text === "string") clone.text = ""
+    if (Array.isArray(clone.content)) {
+      clone.content = (clone.content as unknown[]).map((part) =>
+        typeof part === "object" && part !== null && backgroundResultIDs(part).length > 0 ? { ...part, text: "" } : part,
+      )
+    }
+    return clone as T
+  })
+}
 
 type Unknown = Record<string, unknown>
 
