@@ -8433,6 +8433,26 @@
       "submittedAt": "2026-11-27T09:59:31Z",
       "mergedAt": "2026-11-27T10:07:45Z",
       "mergedInto": "dev"
+    },
+    "coordinator-worktree-workflow-improve": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator.test.ts,docs/parallel-work.md,packages/coordinator/README.md,scripts/coordinator-bench.ts,docs/changelog.html",
+      "branch": "wt/coordinator-worktree-workflow-improve",
+      "worktree": "worktree/wt-coordinator-workflow-improve",
+      "status": "submitted",
+      "createdAt": "2026-11-27T10:32:32Z",
+      "submittedAt": "2026-11-27T10:32:39Z"
+    },
+    "wake-turn-double-eval-guard": {
+      "agent": "orchestrator",
+      "paths": "src/runtime/events.ts,test/internal-wake.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/wake-turn-double-eval-guard",
+      "worktree": "worktree/wt-wake-turn-double-eval-guard",
+      "status": "done",
+      "createdAt": "2026-11-27T10:25:10Z",
+      "submittedAt": "2026-11-27T10:31:19Z",
+      "mergedAt": "2026-11-27T10:34:09Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
