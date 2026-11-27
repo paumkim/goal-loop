@@ -3,7 +3,7 @@ import { resolveConfig } from "../src/core/config.ts"
 import { verdictFromNativeReport } from "../src/core/evaluator-agent.ts"
 import type { CommitPolicy } from "../src/core/types.ts"
 import type { EvaluationRequest, EvaluationResult, LoopSummaryRequest, NextGoalRequest } from "../src/runtime/ports.ts"
-import { EvaluationError, Evaluator, EvaluatorVerdictError } from "../src/runtime/evaluator.ts"
+import { EvaluationError, EvaluationTimeoutError, Evaluator, EvaluatorVerdictError } from "../src/runtime/evaluator.ts"
 import { REPAIR, STRICT_REPAIR } from "../src/core/prompts.ts"
 
 const SID = "ses_test"
@@ -451,6 +451,25 @@ describe("Evaluator.evaluate — slow / hanging provider (per-attempt budget + a
     expect(error).toBeInstanceOf(EvaluationError)
     expect(error?.message).toMatch(/aborted/)
     expect(error?.message).not.toMatch(/timed out/)
+  })
+
+  test("a hung native verdict propagates a named timeout the controller retries, not a terminal verdict error", async () => {
+    const { fake, calls } = deps({ nativeVerdict: () => new Promise<EvaluationResult | undefined>(() => {}) })
+    const evaluator = new Evaluator(fake, slowConfig(50), COMMIT, silentLog)
+    const started = Date.now()
+    const error = await evaluator.evaluate(request()).then(
+      () => undefined,
+      (e: unknown) => e as Error,
+    )
+    // The controller pauses only on EvaluatorVerdictError; every other evaluation error goes through the
+    // bounded-retry path. A timeout must keep its named type so a hung judge is retried, not parked forever.
+    expect(error).toBeInstanceOf(EvaluationTimeoutError)
+    expect(error).not.toBeInstanceOf(EvaluatorVerdictError)
+    expect(error?.message).toMatch(/timed out after/)
+    expect(Date.now() - started).toBeLessThan(2000) // bounded — no indefinite hang
+    expect(evaluator.isEvaluating(SID)).toBe(false)
+    expect(calls.session).toHaveLength(0)
+    expect(calls.model).toHaveLength(0)
   })
 })
 
