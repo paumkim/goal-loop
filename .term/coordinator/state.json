@@ -8603,6 +8603,17 @@
       "submittedAt": "2026-11-27T16:25:10Z",
       "mergedAt": "2026-11-27T16:29:01Z",
       "mergedInto": "dev"
+    },
+    "advance-loop-next-goal-on-met": {
+      "agent": "orchestrator",
+      "paths": "src/core/prompts.ts,src/runtime/ports.ts,src/runtime/evaluator.ts,src/runtime/controller.ts,test/loop.test.ts,test/evaluator.test.ts,SPEC.md,SPEC-workstreams.md,docs/changelog.html",
+      "branch": "wt/advance-loop-next-goal-on-met",
+      "worktree": "worktree/wt-advance-loop-next-goal-on-met",
+      "status": "done",
+      "createdAt": "2026-11-27T16:40:05Z",
+      "submittedAt": "2026-11-27T16:47:21Z",
+      "mergedAt": "2026-11-27T16:51:36Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
