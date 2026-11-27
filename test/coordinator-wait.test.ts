@@ -127,14 +127,17 @@ describe("coordinator standby", () => {
 
   test("a parked session counts as active work, so the evaluator defers instead of calling it stale", async () => {
     const real: BackgroundPort = {
-      busy: async () => ({ subagents: 0, shells: 1 }),
-      ancestorsOf: async () => ["ses_parent"],
+      busy: async (id) => ({ subagents: id === "ses_busy" ? 2 : 0, shells: 1 }),
     }
     const parked = new Set(["ses_waiting"])
     const wrapped = withStandbyActivity(real, (id) => parked.has(id))
     expect(await wrapped.busy("ses_waiting")).toEqual({ subagents: 1, shells: 1 })
     expect(await wrapped.busy("ses_other")).toEqual({ subagents: 0, shells: 1 })
-    expect(await wrapped.ancestorsOf?.("ses_waiting")).toEqual(["ses_parent"])
+    // The wrapper delegates to the real port and only adds one virtual worker when parked; it never
+    // replaces the underlying work with a constant. Non-parked work passes through byte-for-byte.
+    expect(await wrapped.busy("ses_busy")).toEqual({ subagents: 2, shells: 1 })
+    parked.add("ses_busy")
+    expect(await wrapped.busy("ses_busy")).toEqual({ subagents: 3, shells: 1 })
     parked.delete("ses_waiting")
     expect(await wrapped.busy("ses_waiting")).toEqual({ subagents: 0, shells: 1 })
   })

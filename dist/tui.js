@@ -3027,6 +3027,9 @@ var HistoryBlock = (props) => {
 
 // src/status-dialog.tsx
 var FOREIGN_ROWS_VISIBLE = 4;
+var FAILURE_ACK = "! failed";
+var SWEEP_FAILURE_ACK = ` ${FAILURE_ACK}`;
+var rowAck = (key, copied, failed, success) => failed === key ? FAILURE_ACK : copied === key ? success : null;
 var foreignLiveRows = (others, ownSessionID) => (others ?? []).filter((o) => (o.status === "active" || o.status === "paused") && o.sessionID !== ownSessionID);
 var FixRow = (props) => (() => {
   var _el$ = _$createElement3("box"), _el$2 = _$createElement3("text"), _el$4 = _$createElement3("text");
@@ -3175,15 +3178,35 @@ var StatusDialogBody = (props) => {
   };
   const [copied, setCopied] = createSignal2(null);
   let copiedTimer;
+  const [failed, setFailed] = createSignal2(null);
+  let failedTimer;
   const acknowledge = (key) => {
+    if (failed() === key) {
+      setFailed(null);
+      if (failedTimer)
+        clearTimeout(failedTimer);
+    }
     setCopied(key);
     if (copiedTimer)
       clearTimeout(copiedTimer);
     copiedTimer = setTimeout(() => setCopied(null), COPY_ACK_MS);
   };
+  const failAck = (key) => {
+    if (copied() === key) {
+      setCopied(null);
+      if (copiedTimer)
+        clearTimeout(copiedTimer);
+    }
+    setFailed(key);
+    if (failedTimer)
+      clearTimeout(failedTimer);
+    failedTimer = setTimeout(() => setFailed(null), COPY_ACK_MS);
+  };
   onCleanup2(() => {
     if (copiedTimer)
       clearTimeout(copiedTimer);
+    if (failedTimer)
+      clearTimeout(failedTimer);
   });
   const [verifyAck, setVerifyAck] = createSignal2(null);
   let verifyTimer;
@@ -3242,7 +3265,9 @@ var StatusDialogBody = (props) => {
     try {
       props.onCopyCondition(condition);
       acknowledge("condition");
-    } catch {}
+    } catch {
+      failAck("condition");
+    }
   };
   const copyReason = (reason) => {
     if (!props.onCopyReason)
@@ -3250,7 +3275,9 @@ var StatusDialogBody = (props) => {
     try {
       props.onCopyReason(reason);
       acknowledge("reason");
-    } catch {}
+    } catch {
+      failAck("reason");
+    }
   };
   const copyVerify = (tail, command) => {
     if (!props.onCopyVerify)
@@ -3258,7 +3285,9 @@ var StatusDialogBody = (props) => {
     try {
       props.onCopyVerify(tail || command);
       acknowledge("verify");
-    } catch {}
+    } catch {
+      failAck("verify");
+    }
   };
   const copyDossier = () => {
     const text = dossierText();
@@ -3267,7 +3296,9 @@ var StatusDialogBody = (props) => {
     try {
       props.onCopyDossier(text);
       acknowledge("dossier");
-    } catch {}
+    } catch {
+      failAck("dossier");
+    }
   };
   const saveDossier = () => {
     if (!props.onSaveDossier)
@@ -3275,7 +3306,9 @@ var StatusDialogBody = (props) => {
     try {
       props.onSaveDossier();
       acknowledge("save");
-    } catch {}
+    } catch {
+      failAck("save");
+    }
   };
   const verifyDossier = () => {
     if (!props.onVerifyDossier)
@@ -3288,7 +3321,12 @@ var StatusDialogBody = (props) => {
           clearTimeout(verifyTimer);
         verifyTimer = setTimeout(() => setVerifyAck(null), SWEEP_ACK_MS);
       }
-    } catch {}
+    } catch {
+      setVerifyAck(SWEEP_FAILURE_ACK);
+      if (verifyTimer)
+        clearTimeout(verifyTimer);
+      verifyTimer = setTimeout(() => setVerifyAck(null), SWEEP_ACK_MS);
+    }
   };
   const reachDossier = () => {
     if (!props.onReachDossier)
@@ -3301,7 +3339,12 @@ var StatusDialogBody = (props) => {
           clearTimeout(reachTimer);
         reachTimer = setTimeout(() => setReachAck(null), SWEEP_ACK_MS);
       }
-    } catch {}
+    } catch {
+      setReachAck(SWEEP_FAILURE_ACK);
+      if (reachTimer)
+        clearTimeout(reachTimer);
+      reachTimer = setTimeout(() => setReachAck(null), SWEEP_ACK_MS);
+    }
   };
   const signDossier = () => {
     if (!props.onSignDossier)
@@ -3314,7 +3357,12 @@ var StatusDialogBody = (props) => {
           clearTimeout(signTimer);
         signTimer = setTimeout(() => setSignAck(null), SWEEP_ACK_MS);
       }
-    } catch {}
+    } catch {
+      setSignAck(SWEEP_FAILURE_ACK);
+      if (signTimer)
+        clearTimeout(signTimer);
+      signTimer = setTimeout(() => setSignAck(null), SWEEP_ACK_MS);
+    }
   };
   const sealDossier = () => {
     if (!props.onSealDossier)
@@ -3327,7 +3375,12 @@ var StatusDialogBody = (props) => {
           clearTimeout(sealTimer);
         sealTimer = setTimeout(() => setSealAck(null), SWEEP_ACK_MS);
       }
-    } catch {}
+    } catch {
+      setSealAck(SWEEP_FAILURE_ACK);
+      if (sealTimer)
+        clearTimeout(sealTimer);
+      sealTimer = setTimeout(() => setSealAck(null), SWEEP_ACK_MS);
+    }
   };
   const copySection = (entry) => {
     if (!props.onCopyDossierSection)
@@ -3335,7 +3388,9 @@ var StatusDialogBody = (props) => {
     try {
       props.onCopyDossierSection(entry.label, entry.raw);
       acknowledge(`section:${entry.id}`);
-    } catch {}
+    } catch {
+      failAck(`section:${entry.id}`);
+    }
   };
   const toggleFind = () => {
     if (findOpen()) {
@@ -3580,7 +3635,7 @@ var StatusDialogBody = (props) => {
             return conditionHovered();
           },
           get ack() {
-            return copied() === "condition" ? ascii ? "+ copied" : "\u2713 copied" : null;
+            return rowAck("condition", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
           }
         }), null);
         _$insert3(_el$25, _$createComponent2(Show2, {
@@ -3622,7 +3677,7 @@ var StatusDialogBody = (props) => {
                   return reasonHovered();
                 },
                 get ack() {
-                  return copied() === "reason" ? ascii ? "+ copied" : "\u2713 copied" : null;
+                  return rowAck("reason", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
                 }
               }), null);
               _$effect3((_$p) => _$setProp3(_el$29, "fg", theme().text.base, _$p));
@@ -3759,7 +3814,7 @@ var StatusDialogBody = (props) => {
                     return verifyHovered();
                   },
                   get ack() {
-                    return copied() === "verify" ? ascii ? "+ copied" : "\u2713 copied" : null;
+                    return rowAck("verify", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
                   }
                 }), null);
                 return _el$41;
@@ -4070,7 +4125,7 @@ var StatusDialogBody = (props) => {
               return dossierHovered();
             },
             get ack() {
-              return copied() === "dossier" ? ascii ? "+ copied" : "\u2713 copied" : null;
+              return rowAck("dossier", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
             }
           }), null);
           _$effect3((_$p) => _$setProp3(_el$74, "fg", theme().text.base, _$p));
@@ -4117,7 +4172,7 @@ var StatusDialogBody = (props) => {
               return saveHovered();
             },
             get ack() {
-              return copied() === "save" ? ascii ? "+ saved" : "\u2713 saved" : null;
+              return rowAck("save", copied(), failed(), ascii ? "+ saved" : "\u2713 saved");
             }
           }), null);
           _$effect3((_$p) => _$setProp3(_el$80, "fg", theme().text.base, _$p));
@@ -4345,7 +4400,7 @@ var StatusDialogBody = (props) => {
               return outline();
             },
             children: (entry) => {
-              const active = () => copied() === `section:${entry.id}`;
+              const ack = () => rowAck(`section:${entry.id}`, copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
               return (() => {
                 var _el$90 = _$createElement3("box"), _el$91 = _$createElement3("text");
                 _$insertNode2(_el$90, _el$91);
@@ -4360,12 +4415,9 @@ var StatusDialogBody = (props) => {
                   copySection(entry);
                 });
                 _$setProp3(_el$91, "wrapMode", "none");
-                _$insert3(_el$91, (() => {
-                  var _c$11 = _$memo3(() => !!active());
-                  return () => _c$11() ? ascii ? "+ copied" : "\u2713 copied" : entry.label;
-                })());
+                _$insert3(_el$91, () => ack() ?? entry.label);
                 _$effect3((_p$) => {
-                  var _v$22 = active() ? theme().text.base : theme().text.faint, _v$23 = active() ? TextAttributes3.BOLD : undefined;
+                  var _v$22 = ack() !== null ? theme().text.base : theme().text.faint, _v$23 = ack() !== null ? TextAttributes3.BOLD : undefined;
                   _v$22 !== _p$.e && (_p$.e = _$setProp3(_el$91, "fg", _v$22, _p$.e));
                   _v$23 !== _p$.t && (_p$.t = _$setProp3(_el$91, "attributes", _v$23, _p$.t));
                   return _p$;

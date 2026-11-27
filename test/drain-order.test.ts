@@ -30,7 +30,7 @@ describe("event router drain ordering", () => {
       controller: controller as any,
       background: {
         executionStarted: () => {}, executionEnded: () => {}, sessionCreated: () => {}, sessionDeleted: () => {},
-        internalAgentOf: () => undefined, ancestorsOf: async () => [],
+        internalAgentOf: () => undefined,
       } as any,
       log: { info() {}, warn() {}, error() {} } as any,
       compactor: {

@@ -134,8 +134,6 @@ export interface VerifierPort {
 
 export interface BackgroundPort {
   busy(sessionID: string): Promise<BackgroundWork>
-  /** Ancestor session ids of `sessionID`, nearest first. Optional so legacy/fake ports stay valid. */
-  ancestorsOf?(sessionID: string): Promise<readonly string[]>
 }
 
 export interface StoragePort {

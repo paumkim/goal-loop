@@ -1,6 +1,6 @@
 # Over-Engineering / Messy Code Checklist
 
-Scan date: 2026-11-25 (UTC). Latest iteration: 5 (2026-11-27), appended at the end of this file. Iteration 5 is the fix pass: every actionable finding is resolved there.
+Scan date: 2026-11-25 (UTC). Latest iteration: 6 (2026-11-27), appended at the end of this file. Iteration 5 is the fix pass; iteration 6 closes the two residuals it recorded.
 Base: `dev` @ `9d878dfb48d2b2760fa3b36eb6b8350951e8878e` (`chore(coordinator): record over-eng-checklist lease done after merge`)
 Work branch: `wt/over-engineering-audit` (leased via `coordinator claim over-engineering-audit --agent build --paths checklist/`)
 Method: read-only audit produced the findings; each was then fixed one at a time and removed from this list. Original `file:line` references are against the base commit.
@@ -480,7 +480,7 @@ Low:
 - `[Low] src/runtime/controller.ts:2069,2104` - early-return matrices report raw `verifyConcurrency` while the normal path clamps to 1..8 at `:2440`. Evidence: `:2069 timing: { ... concurrency: config.evaluator.verifyConcurrency ... }`; `:2440 concurrency: Math.max(1, Math.min(8, Math.floor(config.evaluator.verifyConcurrency || 2)))`. Confirm whether the unclamped value can reach a reporter before changing it. Status: resolved in iteration 5 (see disposition).
 - `[Low] src/runtime/evaluator.ts:94` - `isEvaluating` is documented as session-mode verdict tracking, but `trackInflight` is now reached only from summarize/nextGoal paths (`:222,:242`) while `src/hooks.ts:236` still reads it as a verdict guard. Confirm with an in-flight harness path before renaming. Status: resolved in iteration 5 (see disposition).
 - `[Low] src/core/dossier-index.ts:99-114` - a 64 KiB synchronous chunked `hashFile` replaced a whole-file read with no benchmark attached. Commit `8118674` calls it "bounded hashing" (a memory-bound rubric fix), so it may be load-bearing; do not revert without measurement. Status: resolved in iteration 5 (see disposition).
-- `[Low] src/status-dialog.tsx:300-403` - ten `catch { // Best-effort. }` callbacks hide copy/save/verify failures; a separate host toast may surface them, so the user impact is unverified. Evidence: `grep -n catch` → `300,309,318,327,337,347,361,375,389,403`. Status: resolved in iteration 5 (see disposition).
+- `[Low] src/status-dialog.tsx:300-403` - ten `catch { // Best-effort. }` callbacks hide copy/save/verify failures; a separate host toast may surface them, so the user impact is unverified. Evidence: `grep -n catch` → `300,309,318,327,337,347,361,375,389,403`. Status: fixed in iteration 6 (see iteration 6 section).
 - `[Low] src/hud-card.tsx:619` vs `src/tui.tsx:1017-1022` - the card has a second `contextMenuRows(...)` derivation with different gating (`props.onCopyReason` vs the keyboard arm's `wires(copyToClipboard)`), despite the "one row source" comment. Likely an intentional embed fallback. Status: resolved in iteration 5 (see disposition).
 
 ### Re-validation of prior items (51 checked)
@@ -617,7 +617,7 @@ Every `Status: open` line above is resolved by one of the commits below. Re-run 
 - Ten `catch {}` callbacks in the status dialog: **intentional last-resort guard.** Host toasts fire for copy/export (`src/tui.tsx:1160-1163`, `src/tui-actions.ts:46-48`) but do not render above the modal; no in-modal failure ack exists. Residual UX gap recorded, not silently "fixed".
 - Second `contextMenuRows(...)` derivation: **intentional embed fallback** for `scripts/render-card.tsx` and `scripts/render-slot.tsx`, which pass no `menuRows`; production passes the single keyboard-arm derivation at `src/tui.tsx:1516`.
 - Disposer serial awaits: **intentional.** `3fdf2ff` added them because a restore can commit through a controller that `dispose()` already invalidated; the replay also needs the restored state to choose queue vs steer.
-- `ancestorsOf` forwarding: **kept.** No production consumer in the coordinator binary, but `test/coordinator-wait.test.ts:131-137` pins the port contract; removing it would weaken a test, so it stays a documented test seam.
+- `ancestorsOf` forwarding: **kept.** No production consumer in the coordinator binary, but `test/coordinator-wait.test.ts:131-137` pins the port contract; removing it would weaken a test, so it stays a documented test seam. Status: fixed in iteration 6 (see iteration 6 section).
 - Test-only core helpers (`evaluateInSession`, `detectRepeatedFailureSignature`, `backgroundResultID`, `readRecentLearnings`): **intentional retired APIs** kept as test seams; production uses their replacements.
 - `store.loadLive`: **intentional** filter wrapper; production uses `loadLiveAll()` (`src/runtime/controller.ts:481`). Kept with its tests intact.
 - Driver/e2e flush race: **intentional independence** — separate processes and log streams, no shared dependency to extract.
@@ -642,5 +642,37 @@ wiring-audit: 38/38 checks passed
 ### Handoff (iteration 5)
 
 - All actionable confirmed findings from iterations 1-4 are fixed or explicitly dispositioned above. Suspicion entries were verified and either resolved or marked intentional with evidence.
-- Residual risk: two hot spots (`setup()`, `do_merge_next`) are smaller but still large; they were factored, not split into new modules. The clock and logger debug level are now real, so the new debug lines can be enabled with `OPENCODE_GOAL_LOG_FILE`. Severity remains a review judgment, not a measured defect rate.
+- Residual risk: two hot spots (`setup()`, `do_merge_next`) are smaller but still large; they were factored, not split into new modules. The in-modal failure gap and dead `ancestorsOf` seam listed here were closed in iteration 6. The clock and logger debug level are now real, so the new debug lines can be enabled with `OPENCODE_GOAL_LOG_FILE`. Severity remains a review judgment, not a measured defect rate.
 - Reversal conditions: restore `evaluatorGenerate` exactly as pinned if SPEC.md and `test/name-fields.test.ts` change; keep the loop-flag guard in `compactAtBoundary` while `wiring-audit` pins its source text.
+
+## Iteration 6 - 2026-11-27 (UTC): residual cleanup
+
+Sixth entry, closing the two items iteration 5 explicitly left open. Base: `dev` @ `6af3d88` (`chore(coordinator): record over-engineering-fixes-iter4 lease done after merge`).
+Work branch: `wt/over-engineering-residuals`, claimed with `coordinator claim over-engineering-residuals --agent build --paths "checklist/,src/,test/,docs/,SPEC.md"`.
+Method: two implementation workers with disjoint file ownership (status dialog and background port), then an orchestrator gate. No test was deleted or weakened; one focused test file was added.
+
+### Findings closed
+
+- In-modal failure gap — `src/status-dialog.tsx` had ten `catch { // Best-effort. }` callbacks. Host toasts do not render above the modal, so a failed copy/save/sweep was invisible. A short-lived failure state now sets the same row's Affordance ack to `! failed` (or the sweep row's own ack signal); success and failure timers clear each other. The pure `rowAck` helper decides the cell text. Resting frames are byte-identical — all 29 snapshots pass unchanged. Fixed with a mouse-driven test for throwing and successful copy/save/verify callbacks plus a helper test in `test/status-dialog-failure.test.tsx`.
+- Dead `ancestorsOf` plumbing — removed from `BackgroundPort` (`src/runtime/ports.ts`), `BackgroundTracker` (`src/runtime/background.ts`) and `withStandbyActivity` (`src/core/coordinator-wait.ts`). The coordinator binary has no consumer; the only "ancestor" matches there are git `merge-base` checks. `test/coordinator-wait.test.ts` now asserts the `busy` contract the wrapper actually serves (delegation, +1 for a parked session, pass-through when unparked) instead of pinning the dead method. `parent()` and `MAX_DEPTH` stay because `descendsFrom()` uses them in `busy()`. Final `grep -rn 'ancestorsOf' src test packages scripts` → no matches.
+
+### Verification (iteration 6)
+
+`bun run typecheck` passed. `bun run compile` rebuilt `dist/tui.js` (368226 bytes). `bun run check` after the doc companions were added:
+
+```text
+ 2766 pass
+ 0 fail
+Ran 2766 tests across 157 files. [56.89s]
+ok: dist/tui.js matches a fresh build
+docs freshness check passed
+invariant-sweep: ok (no src/core|src/runtime behavior changes without SPEC.md and docs/changelog.html updates)
+spec-check: ok (164 files, 2766 tests — computed at gate time)
+wiring-audit: 38/38 checks passed
+```
+
+Focused worker evidence: status-dialog batches 4/4 and 239/239 tests; background-port batch 177/177 tests; `bash -n packages/coordinator/bin/coordinator` OK.
+
+### Handoff (iteration 6)
+
+Both residuals recorded in iteration 5 are closed with tests. The two large hot spots (`setup()`, `do_merge_next()`) remain factored but single-file; splitting them further would be a behavioural refactor beyond this checklist's evidence-led scope. No safety check or existing test coverage was removed.
