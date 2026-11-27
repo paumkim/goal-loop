@@ -81,6 +81,28 @@ function fakeContext(reportText: string, eventTypes: readonly string[]) {
   return { ctx, tools, map }
 }
 
+/** Host-shaped storage: scan returns one page and a cursor, so a cap must follow `next`. */
+function pagedStorage(pageSize = 20): { port: StoragePort; map: Map<string, unknown>; scans: number } {
+  const map = new Map<string, unknown>()
+  let scans = 0
+  const port: StoragePort = {
+    get: async (key) => map.get(key),
+    set: async (key, value) => void map.set(key, value),
+    remove: async (key) => void map.delete(key),
+    scan: async ({ prefix, after, limit }) => {
+      scans++
+      const keys = [...map.keys()].filter((key) => key.startsWith(prefix)).sort()
+      const start = after ? keys.findIndex((key) => key > after) : 0
+      const page = keys.slice(start < 0 ? keys.length : start, (start < 0 ? keys.length : start) + (limit ?? pageSize))
+      return {
+        entries: page.map((key) => ({ key, value: map.get(key) })),
+        ...(page.length === pageSize || (after && page.length > 0) ? { next: page[page.length - 1] } : {}),
+      }
+    },
+  }
+  return { port, map, get scans() { return scans } }
+}
+
 describe("session report helpers", () => {
   test("the newest text-bearing assistant message wins, including a tool-only tail", () => {
     const messages = [
@@ -106,6 +128,15 @@ describe("session report helpers", () => {
     expect(capped).toContain("START")
     expect(capped).toContain("END")
     expect(capped.length).toBeLessThanOrEqual(40)
+  })
+
+  test("the cap applies across host scan pages", async () => {
+    const storage = pagedStorage(20)
+    const { port, map } = storage
+    for (let i = 1; i <= 100; i++) await saveSessionReport(port, { sessionID: `ses_${i}`, at: i, text: `report ${i}` }, 60)
+    expect(map.size).toBe(60)
+    expect(storage.scans).toBeGreaterThan(100)
+    expect((await loadSessionReports(port)).length).toBe(60)
   })
 
   test("save, load and cap reports with an in-memory storage port", async () => {

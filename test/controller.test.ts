@@ -755,6 +755,31 @@ describe("GoalController", () => {
     expect(h.controller.get(SID)?.status).toBe("achieved")
   })
 
+  test("concurrent background-drain triggers coalesce into a single busy sweep", async () => {
+    await h.set()
+    let checks = 0
+    h.setBusyFn(async () => { checks++; return { subagents: 2, shells: 0 } })
+    h.verdicts.push(met("still in"))
+    await h.turn()
+    expect(h.controller.snapshot(SID)?.waiting).toBeTrue()
+    const afterTurn = checks
+
+    let release!: (work: BackgroundWork) => void
+    h.setBusyFn(() => { checks++; return new Promise<BackgroundWork>((resolve) => { release = resolve }) })
+    // A burst of shell/session events used to start one full scan + busy check each.
+    const drains = Array.from({ length: 50 }, () => h.controller.onBackgroundDrained())
+    expect(checks - afterTurn).toBe(1)
+
+    h.verdicts.push(met("drained"))
+    h.setBusyFn(async () => { checks++; return { subagents: 0, shells: 0 } })
+    release({ subagents: 0, shells: 0 })
+    await Promise.all(drains)
+    await flush()
+    // One sweep: no extra busy checks from the 49 duplicate triggers. evaluate() adds one final check.
+    expect(checks - afterTurn).toBe(2)
+    expect(h.controller.get(SID)?.status).toBe("achieved")
+  })
+
   test("an exhausted busy-check retry cannot settle a goal whose subagents are still running", async () => {
     await h.set()
     h.setWork({ subagents: 2, shells: 0 })

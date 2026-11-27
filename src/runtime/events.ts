@@ -130,9 +130,16 @@ export function createRouter(input: { controller: GoalController; background: Ba
         // The owner's wake turn carries no new work. Drop this one succeeded without judging a second verdict;
         // the child's own succeeded above still routes normally and can drain a genuinely deferred evaluation.
         if (wakeRunning.delete(sessionID)) return
-        guard(() => controller.onExecutionSucceeded(sessionID))
-        // Background work may have just ended — re-run any evaluation this session deferred on it.
-        return guard(() => controller.onBackgroundDrained())
+        // Background work may have just ended. Sequence the drain AFTER the turn-end resolution: that call
+        // awaits busy() and may set the deferral, so a drain started alongside it used to scan before the
+        // deferral existed and leave the verdict parked until the next (possibly 30+ minute) check-in.
+        return guard(() => {
+          // Invoke synchronously (the router's contract) but sequence the drain after resolution.
+          const settled = Promise.resolve(controller.onExecutionSucceeded(sessionID))
+          // Report a failed resolution on its own, and still attempt the drain — both failures stay visible.
+          void settled.catch(fail)
+          return settled.then(() => controller.onBackgroundDrained(), () => controller.onBackgroundDrained())
+        })
       case "session.execution.failed":
         if (!sessionID) return
         wakeRunning.delete(sessionID)

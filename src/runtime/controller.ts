@@ -2901,8 +2901,22 @@ export class GoalController {
    * clears as soon as no background work remains for the session: re-runs the deferred evaluation
    * now instead of at the next idle check-in — which may be 30+ minutes away, or never, when
    * check-ins are disabled. No-op for sessions that never deferred.
+   *
+   * Coalesce the many event types that can end background work (execution end, shell exit/delete, session
+   * delete) into one sweep. Under a burst of events each call used to start its own full scan and busy check,
+   * so N sessions × M events produced N×M checks and epoch bumps. Concurrent callers share the in-flight
+   * sweep; a later event after it settles starts a fresh one.
    */
-  async onBackgroundDrained(): Promise<void> {
+  onBackgroundDrained(): Promise<void> {
+    if (this.drainInFlight) return this.drainInFlight
+    const sweep = this.sweepDeferred().finally(() => {
+      if (this.drainInFlight === sweep) this.drainInFlight = undefined
+    })
+    this.drainInFlight = sweep
+    return sweep
+  }
+
+  private async sweepDeferred(): Promise<void> {
     for (const [sessionID, runtime] of this.runtimes) {
       if (this.disposed) return
       if (runtime.deferredSince === undefined) continue
@@ -3251,6 +3265,9 @@ export class GoalController {
     if (record && record.waitingSubagents !== undefined) delete record.waitingSubagents
     if (ours) void this.commit(record)
   }
+
+  /** Shared in-flight background-drain sweep; see onBackgroundDrained(). */
+  private drainInFlight?: Promise<void>
 
   private invalidate(runtime: Runtime, keepPending = false) {
     runtime.epoch++
