@@ -8313,14 +8313,16 @@
       "paths": "src/core/dossier.ts,src/core/dossier-outline.ts,src/core/dossier-view.ts,test/dossier-outline.test.ts,test/dossier-view.test.ts,SPEC.md",
       "branch": "wt/dossier-fence-run-shared",
       "worktree": "worktree/wt-dossier-fence-run-shared",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-26T17:11:19Z",
       "submittedAt": "2026-11-26T17:15:46Z",
       "forcedScope": true,
       "forcedScopeAt": "2026-11-26T17:15:46Z",
       "forcedScopeFiles": [
         "dist/tui.js"
-      ]
+      ],
+      "mergedAt": "2026-11-27T01:45:40Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
