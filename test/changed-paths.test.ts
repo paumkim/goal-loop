@@ -41,6 +41,22 @@ describe("changed-paths shared collector", () => {
     expect(pathsOf(["x -> y.txt", '"tab\\tz.txt"'])).toEqual(["tab\tz.txt", "x -> y.txt"])
   })
 
+  test("name-only lines keep a leading two-character prefix (no porcelain misparse)", () => {
+    // git diff --name-only emits bare paths. A path such as "ab readme.md" matches the
+    // porcelain "XY path" shape, so the producer must be declared or its prefix is lost.
+    expect(pathsOf(["ab readme.md"], "name-only")).toEqual(["ab readme.md"])
+    expect(pathsOf(["A  a.txt"], "name-only")).toEqual(["A  a.txt"])
+    // Porcelain lines still use the XY prefix when that producer is declared.
+    expect(pathsOf(["A  a.txt"], "porcelain")).toEqual(["a.txt"])
+  })
+
+  test("rename separator is found outside quoted paths", () => {
+    // The arrow inside the quoted old path is part of the name; only the unquoted arrow separates.
+    expect(pathsOf(['R  "old -> name.txt" -> "new.txt"'])).toEqual(["new.txt"])
+    // An escaped quote inside the quoted path must not end the quoted region early.
+    expect(pathsOf(['R  "say \\"hi -> there\\".txt" -> "new.txt"'])).toEqual(["new.txt"])
+  })
+
   test("collectChangeSetPaths delegates to shared collector (best-effort, untracked all)", () => {
     expect(Array.isArray(collectChangeSetPaths(process.cwd()))).toBe(true)
   })
@@ -93,6 +109,18 @@ describe("changed-paths shared collector", () => {
       expect(all).toContain(".github/workflows/ci.yml")
       // default porcelain may report the directory; 'all' must report the file path
       expect(normal.some((p) => p.includes(".github"))).toBe(true)
+    })
+
+    test("committed-ahead paths keep a leading two-character prefix", () => {
+      git(["checkout", "-q", "-b", "feature"])
+      writeFileSync(join(dir, "ab readme.md"), "hello\n")
+      git(["add", "-A"])
+      git(["commit", "-q", "-m", "add spaced file"])
+      // The path comes from `git diff --name-only`; concatenating it with porcelain lines and parsing
+      // all of them as porcelain used to strip "ab " and report only "readme.md".
+      const paths = collectChangedPaths(dir, { baseRefs: ["dev"] })
+      expect(paths).toContain("ab readme.md")
+      expect(paths).not.toContain("readme.md")
     })
 
     test("bestEffort returns [] instead of throwing on failure", () => {

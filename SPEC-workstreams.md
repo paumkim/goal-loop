@@ -10713,3 +10713,8 @@ same-signature collapse with counts, empty summaries, dominant-pattern ordering,
 timestamp formatting. Full `bun run check` green (2457 pass / 0 fail; spec-check counts computed at gate
 time; docs, invariant and wiring gates ok).
 <!-- workstream:diagnostics-summary-tool:end -->
+
+<!-- workstream:dedupe-backlog-suggestion-type:start -->
+
+### Follow-up (dedupe-backlog-suggestion-type) — one `BacklogSuggestion` type (2026-11-26). Repo tidy-up, no behavior change: the byte-identical declarations in `src/runtime/ports.ts` and `src/core/prompts.ts` are replaced by `src/core/types.ts:BacklogSuggestion` (with a type-only `TodoCandidate` import, so no runtime cycle); both former owners import and re-export it, so `Prompt.BacklogSuggestion` and the ports export resolve unchanged.
+<!-- workstream:dedupe-backlog-suggestion-type:end -->
