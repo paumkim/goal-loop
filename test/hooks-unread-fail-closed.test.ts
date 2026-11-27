@@ -8,7 +8,7 @@ import { registerHooks } from "../src/hooks.ts"
 import { AgentMessaging } from "../src/runtime/messaging.ts"
 import type { Clock, StoragePort } from "../src/runtime/ports.ts"
 
-async function contextHook(messaging: unknown) {
+async function contextHook(messaging: unknown, address: (id: string) => Promise<string> = async () => "ses_parent") {
   const handlers: Record<string, (event: any) => Promise<void> | void> = {}
   const ctx = {
     session: {
@@ -32,7 +32,7 @@ async function contextHook(messaging: unknown) {
     nestedHeadless: false,
     messaging,
     background: { otherParentAddresses: () => [] },
-    agentIdFor: async () => "ses_parent",
+    agentIdFor: address,
     handleBareLoop: async () => "status",
     planGoal: async () => undefined,
     armedPlanScopes: new Map(),
@@ -47,15 +47,26 @@ async function contextHook(messaging: unknown) {
   return handlers.context!
 }
 
-const contextEvent = () => ({
+const contextEvent = (agent = "build") => ({
   sessionID: "ses_worker",
-  agent: "build",
+  agent,
   system: [] as Array<{ type: string; text: string }>,
   messages: [] as unknown[],
   model: { providerID: "test" },
 })
 
 describe("unread hint fails closed", () => {
+  test("a worker request performs exactly one address lookup; judge and planner pay none", async () => {
+    let lookups = 0
+    const count = async () => 0
+    const hook = await contextHook({ count }, async () => { lookups++; return "ses_parent" })
+    await hook(contextEvent())
+    expect(lookups).toBe(1)
+    await hook(contextEvent("evaluator"))
+    await hook(contextEvent("planner"))
+    expect(lookups).toBe(1)
+  })
+
   test("a transient count failure is retried once and the recovered count is shown", async () => {
     let calls = 0
     const hook = await contextHook({

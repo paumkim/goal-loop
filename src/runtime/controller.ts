@@ -146,6 +146,10 @@ interface Runtime {
   lastCheckinAt?: number
   /** Backoff counter for retrying a failed loop-planner step. */
   loopRetries?: number
+  /** Successful loop-summary generation for one iteration, replayed when a later step retries the whole
+   *  advance. Keyed by iteration so a new iteration recomputes it; only successes are cached, so a failed
+   *  summarizer is retried instead of replayed as an error string. */
+  loopSummaryCache?: { iteration: number; summary: string }
   /** Backoff counter for retrying a failed busy/background-state check. */
   busyRetries?: number
   /** One-shot notice flags for caps an armed loop runs past without pausing (never re-fired; anti-stacking). */
@@ -2378,6 +2382,8 @@ export class GoalController {
     const iteration = record.loopIteration ?? 1
     const maxLoops = record.loopMaxLoops ?? config.maxLoops
     const objective = record.loopObjective ?? record.condition
+    // A retry of this same iteration may replay a cached summary; a different iteration must summarize afresh.
+    if (runtime.loopSummaryCache && runtime.loopSummaryCache.iteration !== iteration) delete runtime.loopSummaryCache
     // A counted loop must land every iteration the user asked for. When the planner declines early —
     // LOOP_COMPLETE, an unusable or repeated next condition, or no planner at all — arm this deterministic
     // delivery step instead of ending as achieved. It restates the objective with an explicit iteration
@@ -2463,6 +2469,11 @@ export class GoalController {
     if (!this.deps.evaluator.summarize && !this.deps.evaluator.nextGoal) {
       log.error("loop step unavailable", { sessionID })
       summary = "(loop advance unavailable: this evaluator cannot summarize or plan)"
+    } else if (this.deps.evaluator.summarize && runtime.loopSummaryCache?.iteration === iteration) {
+      // A failed next-goal step retries the whole advance. The summary generation already succeeded and every
+      // input is local and unchanged, so reuse its text instead of paying for a second identical child turn.
+      summary = runtime.loopSummaryCache.summary
+      log.info("loop summary reused on retry", { sessionID, iteration })
     } else if (this.deps.evaluator.summarize) {
       const summarize = new AbortController()
       runtime.abort = summarize
@@ -2484,6 +2495,8 @@ export class GoalController {
         // planner reads as the whole story. Cap at the same budget, elide at a word boundary, and
         // mark the cut with the same ellipsis the truncate helpers use.
         summary = elideAtWordBoundary(summarized, Math.max(200, config.maxLoopSummaryTokens) * 4)
+        // Cache only a successful generation; a failed one must be retried, not replayed as an error string.
+        runtime.loopSummaryCache = { iteration, summary }
       } catch (error) {
         if (runtime.abort === summarize) runtime.abort = undefined
         if (this.stale(record, runtime, epoch)) {

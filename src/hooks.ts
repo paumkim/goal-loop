@@ -175,6 +175,14 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
           }
         }
       }
+      // One round-trip instead of two serial awaits: the durable goal-record check and the session address
+      // lookup are independent and both are needed on every worker request. Judge/planner children have no
+      // mailbox, so they keep only the cheap storage read and never pay for agentIdFor.
+      const workerRequest = agentID !== EVALUATOR_AGENT_ID && agentID !== PLANNER_AGENT_ID
+      const [hadGoal, prefetchedAddress] = await Promise.all([
+        controller.hasRecord(event.sessionID),
+        workerRequest ? agentIdFor(event.sessionID) : Promise.resolve(undefined),
+      ])
       // Standing activation rule: in a coordinator repo every worker request carries the claim-before-edit
       // flow, not only requests that happen to have a live goal and the system reminder enabled. Without this,
       // an agent can start editing on dev directly (no lease, no worktree) and never sees the rule until a goal
@@ -221,7 +229,6 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         // all — its children's reports are the evidence it must assemble for its own parent, so they stay.
         // subagent-one-trip folds several reports into one block: the dedupe key is every child id in the block,
         // so a later block carrying one more child is fresh instead of hiding behind the first child's id.
-        const hadGoal = await controller.hasRecord(event.sessionID)
         const seenReports = seenBackgroundResults.get(event.sessionID) ?? new Set<string>()
         seenBackgroundResults.set(event.sessionID, seenReports)
         kept = kept.filter((message) => {
@@ -270,8 +277,8 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // another parent is alive, so workers coordinate without waiting to be told. Neither copies a message
       // body into context, so a retried generation cannot consume one twice. Judge/planner children get
       // neither (no tools, no mailbox).
-      if (agentID !== EVALUATOR_AGENT_ID && agentID !== PLANNER_AGENT_ID) {
-        const address = await agentIdFor(event.sessionID)
+      if (workerRequest) {
+        const address = prefetchedAddress ?? event.sessionID
         // Fail closed on a transient storage read error: one bounded retry, then a conservative nudge instead
         // of silently reporting an empty inbox. A real empty inbox stays silent, so the hint remains a signal.
         let unread: number | undefined
