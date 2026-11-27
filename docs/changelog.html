@@ -189,3 +189,5 @@ timer-suppress-during-planning — an idle check-in left over from the goal bein
 <!-- behavior-change: single-final-report-after-verdict — a terminal verdict now arms a one-shot directive for the post-verdict wake: the agent produces exactly ONE consolidated final report (work delivered plus the verdict) and then stops, instead of spending a separate turn acknowledging the verdict. A fresh /goal or a clear drops any pending directive. -->
 
 <!-- behavior-change: merge-wasted-turn-steps — fewer wasted steps per turn: the context hook batches its independent record/address reads, goal_msg_send and goal_msg_read batch their independent lookups, and a loop next-goal retry replays its successful summarize instead of re-running the generation. Judge/planner children still pay no mailbox lookup. -->
+
+<!-- behavior-change: atomic-tui-artifact-publish — bun run compile now builds the TUI artifact off to the side and publishes dist/tui.js and dist/tui.d.ts with an atomic rename, so opencode's plugin watcher never reads a missing file and shows a spurious "Plugin failed: goal-loop" toast during rebuilds. -->

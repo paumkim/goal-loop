@@ -5,7 +5,7 @@
  * stale and missing fail, and a failing check never repairs the file it is complaining about.
  */
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 const root = join(import.meta.dir, "..")
@@ -40,5 +40,27 @@ describe("dist/tui.js freshness gate", () => {
     expect(result.code).toBe(1)
     expect(result.stderr).toContain("is missing")
     expect(result.stderr).toContain("bun run compile")
+  })
+})
+
+describe("atomic TUI artifact publish (regression)", () => {
+  test("compile builds off to the side and renames the artifact into place", () => {
+    const src = readFileSync(join(root, "scripts", "build.ts"), "utf8")
+    // A direct write to the committed path used to make dist/tui.js vanish mid-rebuild; the host's
+    // plugin watcher read it at that moment and the TUI reported "Plugin failed: goal-loop".
+    expect(src).not.toContain("Bun.write(artifact, normalized)")
+    expect(src).toContain('mkdtempSync(path.join(root, "dist", ".build-"))')
+    const publish = src.slice(src.indexOf("const publish"))
+    expect(publish).toContain("renameSync(staged, target)")
+    expect(publish.indexOf("Bun.write(staged, body)")).toBeLessThan(publish.indexOf("renameSync(staged, target)"))
+  })
+
+  test("a compile leaves the artifact byte-identical and no scratch files behind", () => {
+    const before = readFileSync(join(root, "dist", "tui.js"), "utf8")
+    const result = run([])
+    expect(result.code).toBe(0)
+    expect(readFileSync(join(root, "dist", "tui.js"), "utf8")).toBe(before)
+    const leftovers = readdirSync(join(root, "dist")).filter((name) => name.startsWith(".build-") || name.endsWith(".tmp"))
+    expect(leftovers).toEqual([])
   })
 })

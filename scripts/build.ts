@@ -9,6 +9,10 @@
  *   bun scripts/build.ts --check             # fail when the committed artifact is stale; never repairs it
  *   bun scripts/build.ts --check --target X  # compare against X instead (tests)
  *
+ * Publishing is atomic: the build runs off to the side and each committed artifact is renamed into place,
+ * so opencode's plugin watcher never reads a missing or half-written `dist/tui.js` mid-rebuild (that race
+ * surfaced in the TUI as "Plugin failed: goal-loop").
+ *
  * `--check` exists because `bun run check` used to rebuild the artifact without ever comparing it to the
  * committed copy: a stale dist/tui.js (committed TUI behind src/tui.tsx) passed every gate and shipped. The
  * check builds into a temporary directory and compares that output to the committed artifact without ever
@@ -16,7 +20,7 @@
  * repair. This holds even when the artifact is missing.
  */
 import { createSolidTransformPlugin } from "@opentui/solid/bun-plugin"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, renameSync, rmSync } from "node:fs"
 import path from "node:path"
 const root = path.resolve(import.meta.dir, "..")
 const args = process.argv.slice(2)
@@ -31,9 +35,14 @@ const compared = check ? await Bun.file(outFile).text().catch(() => undefined) :
 // artifact is absent or the comparison fails. The temp dir lives under dist so Bun's module-path comments
 // stay relative to the checkout and normalize identically to a normal compile.
 const checkDir = check ? mkdtempSync(path.join(root, "dist", ".check-")) : undefined
-const outdir = checkDir ?? path.join(root, "dist")
+// Build off to the side in compile mode too. Bun.build writes entrypoint outputs into its outdir; pointing
+// that at dist/tui.js made the committed artifact briefly disappear on every rebuild. The host reconciles
+// plugins by reading that file, so the window produced an ENOENT and a "Plugin failed" toast.
+const buildDir = check ? undefined : mkdtempSync(path.join(root, "dist", ".build-"))
+const outdir = checkDir ?? buildDir ?? path.join(root, "dist")
 const finish: (code: number) => never = (code) => {
   if (checkDir) rmSync(checkDir, { recursive: true, force: true })
+  if (buildDir) rmSync(buildDir, { recursive: true, force: true })
   process.exit(code)
 }
 /** A path fit for a message: repo-relative inside the checkout, absolute outside it (tests point at temp files). */
@@ -73,9 +82,16 @@ if (check) {
   console.log(`ok: ${label(outFile)} matches a fresh build`)
   finish(0)
 }
-await Bun.write(artifact, normalized)
-for (const output of result.outputs) console.log(`built ${path.relative(root, output.path)} (${output.size} bytes)`)
-await Bun.write(
+// A reader sees either the previous bytes or the new bytes, never a missing or partially written file.
+const publish = async (target: string, body: string) => {
+  const staged = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.tmp`)
+  await Bun.write(staged, body)
+  renameSync(staged, target)
+}
+await publish(artifact, normalized)
+console.log(`built ${path.relative(root, artifact)} (${normalized.length} bytes)`)
+await publish(
   path.join(root, "dist", "tui.d.ts"),
   'import type { Definition } from "@opencode/plugin/tui/plugin"\ndeclare const plugin: Definition\nexport default plugin\n',
 )
+finish(0)
