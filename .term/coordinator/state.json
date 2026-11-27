@@ -8488,6 +8488,17 @@
       "submittedAt": "2026-11-27T12:47:29Z",
       "mergedAt": "2026-11-27T12:50:11Z",
       "mergedInto": "dev"
+    },
+    "priority-one-backlog-fixes": {
+      "agent": "primary",
+      "paths": "src/core/format.ts,src/core/config.ts,src/core/dialog-keys.ts,src/runtime/controller.ts,src/index.ts,src/tui-actions.ts,src/tui.tsx,src/status-dialog.tsx,src/prompter/review.ts,src/prompter/cli.ts,src/prompter/driver.ts,docs/index.html,docs/app.js,docs/changelog.html,docs/improvement-backlog.json,SPEC.md,SPEC-workstreams.md,bin/goal-loop.mjs,bin/goal-loop.d.mts,packages/coordinator/bin/coordinator,scripts/build.ts,scripts/clear-caches.ts,dist/tui.js,test",
+      "branch": "wt/priority-one-backlog-fixes",
+      "worktree": "worktree/wt-priority-one-backlog-fixes",
+      "status": "done",
+      "createdAt": "2026-11-27T13:28:22Z",
+      "submittedAt": "2026-11-27T13:28:29Z",
+      "mergedAt": "2026-11-27T13:31:24Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
