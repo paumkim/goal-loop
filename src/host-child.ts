@@ -39,7 +39,11 @@ interface ChildRun {
   fail(error: unknown): void
   append(delta: string): void
   text(): string
-  failed(): boolean
+}
+
+/** Abort observer shared by the harness children: stop the event stream, then settle the generation wait. */
+export function abortRunHandler(run: ChildRun, finishValue: () => string | undefined): () => void {
+  return () => { run.abort(); run.finish(finishValue()) }
 }
 
 /** One generation on a cached harness-owned child. */
@@ -101,7 +105,6 @@ export async function spawnHostChild({
     fail: (error) => { if (failure === undefined) failure = error; finish() },
     append: (delta) => { answer += delta },
     text: () => answer,
-    failed: () => failure !== undefined,
   }
 
   let cleanup: (() => void) | void = () => {}

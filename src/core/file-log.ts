@@ -84,7 +84,7 @@ export function withFileSink(base: Logger, file: string | undefined, options: Fi
   const now = options.now ?? Date.now
   const maxBytes = options.maxBytes ?? FILE_LOG_MAX_BYTES
 
-  const write = (level: "info" | "warn" | "error", message: string, value?: Record<string, unknown>): void => {
+  const write = (level: "debug" | "info" | "warn" | "error", message: string, value?: Record<string, unknown>): void => {
     try {
       rotateIfNeeded(target, maxBytes)
       const line =
@@ -103,6 +103,14 @@ export function withFileSink(base: Logger, file: string | undefined, options: Fi
   }
 
   return {
+    ...(base.debug
+      ? {
+          debug: (message: string, value?: Record<string, unknown>) => {
+            base.debug?.(message, value)
+            write("debug", message, value)
+          },
+        }
+      : {}),
     info: (message, value) => {
       base.info(message, value)
       write("info", message, value)

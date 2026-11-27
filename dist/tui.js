@@ -186,6 +186,7 @@ var totalVerdictCount = (goal) => (goal.historyDropped ?? 0) + (goal.history?.le
 var TERMINAL_RECORD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 // src/core/format.ts
+var TEXT_MEMO_LIMIT = 4096;
 function memoizeBounded(fn, limit) {
   const cache = new Map;
   return (arg) => {
@@ -199,8 +200,8 @@ function memoizeBounded(fn, limit) {
   };
 }
 var nonNegative = (n) => Number.isFinite(n) ? Math.max(0, n) : 0;
-var normalizeConditionText = memoizeBounded((value) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), 4096);
-var cellWidth = memoizeBounded((text) => stringWidth(text), 4096);
+var normalizeConditionText = memoizeBounded((value) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), TEXT_MEMO_LIMIT);
+var cellWidth = memoizeBounded((text) => stringWidth(text), TEXT_MEMO_LIMIT);
 var segmenter2 = new Intl.Segmenter("en", { granularity: "grapheme" });
 function stripLoneSurrogates(text) {
   let first = -1;
@@ -376,6 +377,10 @@ function truncateUncached(text, max, ellipsis = "\u2026") {
   }
   return `${out.replace(/\s+$/, "")}${ellipsis}`;
 }
+
+// src/core/dossier.ts
+import { writeFileSync } from "fs";
+import { join } from "path";
 
 // src/core/history.ts
 var BAR_CELLS = 18;
@@ -682,6 +687,20 @@ var artifactName = (stem, nowMs, attempt = 0) => {
   const suffix = attempt > 0 ? `-${attempt + 1}` : "";
   return `goal-${stem}-${fileStampOf(nowMs)}${suffix}.md`;
 };
+function uniquePath(targetDir, name, content, label, maxAttempts) {
+  for (let attempt = 0;attempt < maxAttempts; attempt++) {
+    const path = join(targetDir, name(attempt));
+    try {
+      writeFileSync(path, content, { encoding: "utf8", flag: "wx" });
+      return { path, attempts: attempt + 1 };
+    } catch (error) {
+      if (error?.code === "EEXIST")
+        continue;
+      throw error;
+    }
+  }
+  throw new Error(`no free ${label} filename after ${maxAttempts} attempts in ${targetDir}`);
+}
 var shortSha = (sha) => {
   if (!sha)
     return GAP;
@@ -1088,6 +1107,9 @@ function errorMessage(error) {
     return String(error.message);
   return String(error);
 }
+var FREE_USAGE_CODE = String.raw`freeusage(?:limit|error)(?:error)?`;
+var QUOTA_CODE = new RegExp(String.raw`\b(?:(?:rate|tpm|usage|free|request)[_-]*)+(?:limit|quota)(?:[_-]*(?:error|exceeded|reached|hit|exhausted))*\b|\b${FREE_USAGE_CODE}\b|\btoo[_-]*many[_-]*requests\b|\bquota[_-]*(?:exceeded|reached|exhausted)\b|\binsufficient[_-]*quota\b`, "i");
+var FREE_USAGE_ERROR = new RegExp(String.raw`\b${FREE_USAGE_CODE}\b|\bfree[\s_-]*usage[\s_-]*limit[\s_-]*error\b`, "i");
 
 // src/tui-error.ts
 var USER_ERROR_MAX_LENGTH = 200;
@@ -1119,7 +1141,8 @@ import { For as For2, Show as Show2, createEffect, createMemo as createMemo2, cr
 import { TextAttributes as TextAttributes3 } from "@opentui/core";
 
 // src/core/find.ts
-var fold = memoizeBounded((text) => text.toLowerCase(), 8192);
+var FOLD_MEMO_LIMIT = 8192;
+var fold = memoizeBounded((text) => text.toLowerCase(), FOLD_MEMO_LIMIT);
 var contains = (foldText, foldQuery) => foldText.includes(foldQuery);
 var isBlank = (query) => query.trim().length === 0;
 var findMatches = (texts, query) => {
@@ -1901,31 +1924,18 @@ function signAckSegment(sign, ascii) {
 }
 
 // src/core/dossier-seal.ts
-import { writeFileSync as writeFileSync2 } from "fs";
-import { join as join2, resolve as resolve2 } from "path";
+import { resolve as resolve2 } from "path";
 
 // src/core/dossier-export.ts
-import { writeFileSync } from "fs";
-import { join, resolve } from "path";
+import { resolve } from "path";
 var MAX_EXPORT_ATTEMPTS = 100;
 var dossierExportName = (nowMs, attempt = 0) => artifactName("dossier", nowMs, attempt);
 function exportLoopDossier(goal, nowMs, dir) {
   const content = buildLoopDossier(goal, nowMs);
   const targetDir = resolve(dir);
   const bytes = Buffer.byteLength(content, "utf8");
-  for (let attempt = 0;attempt < MAX_EXPORT_ATTEMPTS; attempt++) {
-    const path = join(targetDir, dossierExportName(nowMs, attempt));
-    try {
-      writeFileSync(path, content, { encoding: "utf8", flag: "wx" });
-      return { path, bytes, attempts: attempt + 1 };
-    } catch (error) {
-      const code = error?.code;
-      if (code === "EEXIST")
-        continue;
-      throw error;
-    }
-  }
-  throw new Error(`no free dossier filename after ${MAX_EXPORT_ATTEMPTS} attempts in ${targetDir}`);
+  const { path, attempts } = uniquePath(targetDir, (attempt) => dossierExportName(nowMs, attempt), content, "dossier", MAX_EXPORT_ATTEMPTS);
+  return { path, bytes, attempts };
 }
 
 // src/core/dossier-seal.ts
@@ -1994,28 +2004,17 @@ function exportSealedDossier(goal, nowMs, dir, probes = {}) {
   const targetDir = resolve2(dir);
   const seal = sealRecord(goal, targetDir, nowMs, probes);
   const bytes = Buffer.byteLength(seal.markdown, "utf8");
-  for (let attempt = 0;attempt < MAX_EXPORT_ATTEMPTS; attempt++) {
-    const path = join2(targetDir, sealedDossierName(nowMs, attempt));
-    try {
-      writeFileSync2(path, seal.markdown, { encoding: "utf8", flag: "wx" });
-      return {
-        path,
-        bytes,
-        attempts: attempt + 1,
-        unique: seal.unique,
-        clean: seal.clean,
-        verification: seal.verification,
-        reach: seal.reach,
-        sign: seal.sign
-      };
-    } catch (error) {
-      const code = error?.code;
-      if (code === "EEXIST")
-        continue;
-      throw error;
-    }
-  }
-  throw new Error(`no free sealed-dossier filename after ${MAX_EXPORT_ATTEMPTS} attempts in ${targetDir}`);
+  const { path, attempts } = uniquePath(targetDir, (attempt) => sealedDossierName(nowMs, attempt), seal.markdown, "sealed-dossier", MAX_EXPORT_ATTEMPTS);
+  return {
+    path,
+    bytes,
+    attempts,
+    unique: seal.unique,
+    clean: seal.clean,
+    verification: seal.verification,
+    reach: seal.reach,
+    sign: seal.sign
+  };
 }
 function sealSummaryLine(seal) {
   if (seal.unique === 0)
@@ -5726,14 +5725,14 @@ var pumpRpcEvent = async (options) => {
 };
 
 // src/core/mirror.ts
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync as writeFileSync3 } from "fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync as writeFileSync2 } from "fs";
 import { tmpdir } from "os";
-import { join as join3 } from "path";
+import { join as join2 } from "path";
 var fileFor = (dir, sessionID) => {
   const safe = sessionID.replace(/[^a-zA-Z0-9_-]/g, "_");
-  return join3(dir, `${safe}.json`);
+  return join2(dir, `${safe}.json`);
 };
-var createGoalMirror = (dir = join3(tmpdir(), "goal-loop-mirror")) => {
+var createGoalMirror = (dir = join2(tmpdir(), "goal-loop-mirror")) => {
   const ensured = new Set;
   const write = (snapshot) => {
     const target = fileFor(dir, snapshot.sessionID);
@@ -5744,7 +5743,7 @@ var createGoalMirror = (dir = join3(tmpdir(), "goal-loop-mirror")) => {
         mkdirSync(dir, { recursive: true, mode: 448 });
         ensured.add(dir);
       }
-      writeFileSync3(tmp, body, { mode: 384 });
+      writeFileSync2(tmp, body, { mode: 384 });
       renameSync(tmp, target);
     };
     try {
@@ -5787,11 +5786,10 @@ var createGoalMirror = (dir = join3(tmpdir(), "goal-loop-mirror")) => {
 
 // src/tui-actions.ts
 import { readFileSync as readFileSync2, readdirSync as readdirSync2, statSync } from "fs";
-import { join as join7 } from "path";
+import { join as join4 } from "path";
 
 // src/core/dossier-review.ts
-import { writeFileSync as writeFileSync4 } from "fs";
-import { join as join4, resolve as resolve3 } from "path";
+import { resolve as resolve3 } from "path";
 var reviewName = (nowMs, attempt = 0) => artifactName("dossier-review", nowMs, attempt);
 var { verifyCell: verifyCell3, reachCell: reachCell2, signCell: signCell2 } = recordCellHelpers();
 var reviewVerdict = (exists, onThisLine, underSeal) => {
@@ -5854,30 +5852,19 @@ function exportReview(goal, nowMs, dir, probes = {}) {
   const targetDir = resolve3(dir);
   const review = buildReview(goal, targetDir, nowMs, probes);
   const bytes = Buffer.byteLength(review.markdown, "utf8");
-  for (let attempt = 0;attempt < MAX_EXPORT_ATTEMPTS; attempt++) {
-    const path = join4(targetDir, reviewName(nowMs, attempt));
-    try {
-      writeFileSync4(path, review.markdown, { encoding: "utf8", flag: "wx" });
-      return {
-        path,
-        bytes,
-        attempts: attempt + 1,
-        unique: review.unique,
-        clean: review.clean,
-        gaps: review.gaps,
-        unknown: review.unknown,
-        verification: review.verification,
-        reach: review.reach,
-        sign: review.sign
-      };
-    } catch (error) {
-      const code = error?.code;
-      if (code === "EEXIST")
-        continue;
-      throw error;
-    }
-  }
-  throw new Error(`no free review filename after ${MAX_EXPORT_ATTEMPTS} attempts in ${targetDir}`);
+  const { path, attempts } = uniquePath(targetDir, (attempt) => reviewName(nowMs, attempt), review.markdown, "review", MAX_EXPORT_ATTEMPTS);
+  return {
+    path,
+    bytes,
+    attempts,
+    unique: review.unique,
+    clean: review.clean,
+    gaps: review.gaps,
+    unknown: review.unknown,
+    verification: review.verification,
+    reach: review.reach,
+    sign: review.sign
+  };
 }
 function reviewSummaryLine(review) {
   if (review.unique === 0)
@@ -5890,8 +5877,7 @@ function reviewSummaryLine(review) {
 }
 
 // src/core/spend-ledger.ts
-import { writeFileSync as writeFileSync5 } from "fs";
-import { join as join5, resolve as resolve4 } from "path";
+import { resolve as resolve4 } from "path";
 var spendLedgerName = (nowMs, attempt = 0) => artifactName("spend-ledger", nowMs, attempt);
 var measuredSpend = (entry) => {
   const spend = entry.spend;
@@ -5995,26 +5981,15 @@ function exportSpendLedger(goal, nowMs, dir) {
   const targetDir = resolve4(dir);
   const ledger = buildSpendLedger(goal, nowMs);
   const bytes = Buffer.byteLength(ledger.markdown, "utf8");
-  for (let attempt = 0;attempt < MAX_EXPORT_ATTEMPTS; attempt++) {
-    const path = join5(targetDir, spendLedgerName(nowMs, attempt));
-    try {
-      writeFileSync5(path, ledger.markdown, { encoding: "utf8", flag: "wx" });
-      return {
-        path,
-        bytes,
-        attempts: attempt + 1,
-        iterations: ledger.iterations,
-        measured: ledger.measured,
-        ...ledger.spendTotal !== undefined ? { spendTotal: ledger.spendTotal } : {}
-      };
-    } catch (error) {
-      const code = error?.code;
-      if (code === "EEXIST")
-        continue;
-      throw error;
-    }
-  }
-  throw new Error(`no free spend ledger filename after ${MAX_EXPORT_ATTEMPTS} attempts in ${targetDir}`);
+  const { path, attempts } = uniquePath(targetDir, (attempt) => spendLedgerName(nowMs, attempt), ledger.markdown, "spend ledger", MAX_EXPORT_ATTEMPTS);
+  return {
+    path,
+    bytes,
+    attempts,
+    iterations: ledger.iterations,
+    measured: ledger.measured,
+    ...ledger.spendTotal !== undefined ? { spendTotal: ledger.spendTotal } : {}
+  };
 }
 function spendSummaryLine(result) {
   if (result.iterations === 0)
@@ -6029,8 +6004,8 @@ function spendSummaryLine(result) {
 
 // src/core/dossier-index.ts
 import { createHash } from "crypto";
-import { closeSync, openSync, readSync, readdirSync, writeFileSync as writeFileSync6 } from "fs";
-import { join as join6, resolve as resolve5 } from "path";
+import { closeSync, openSync, readSync, readdirSync } from "fs";
+import { join as join3, resolve as resolve5 } from "path";
 var dossierIndexName = (nowMs, attempt = 0) => artifactName("dossier-index", nowMs, attempt);
 var STAMP = String.raw`\d{8}-\d{6}(?:-[1-9]\d*)?`;
 var KIND_PATTERNS = [
@@ -6081,7 +6056,7 @@ function scanDossierArtifacts(dir) {
   for (const name of candidates) {
     const kind = dossierArtifactKind(name);
     try {
-      const { bytes, sha256 } = hashFile(join6(targetDir, name));
+      const { bytes, sha256 } = hashFile(join3(targetDir, name));
       entries.push({ name, kind, bytes, sha256 });
     } catch {
       skipped += 1;
@@ -6131,26 +6106,15 @@ function exportDossierIndex(nowMs, dir) {
   const scan = scanDossierArtifacts(targetDir);
   const built = buildDossierIndex(scan.entries, nowMs, scan.skipped);
   const bytes = Buffer.byteLength(built.markdown, "utf8");
-  for (let attempt = 0;attempt < MAX_EXPORT_ATTEMPTS; attempt++) {
-    const path = join6(targetDir, dossierIndexName(nowMs, attempt));
-    try {
-      writeFileSync6(path, built.markdown, { encoding: "utf8", flag: "wx" });
-      return {
-        path,
-        bytes,
-        attempts: attempt + 1,
-        artifacts: built.artifacts,
-        artifactBytes: built.bytes,
-        skipped: built.skipped
-      };
-    } catch (error) {
-      const code = error?.code;
-      if (code === "EEXIST")
-        continue;
-      throw error;
-    }
-  }
-  throw new Error(`no free dossier index filename after ${MAX_EXPORT_ATTEMPTS} attempts in ${targetDir}`);
+  const { path, attempts } = uniquePath(targetDir, (attempt) => dossierIndexName(nowMs, attempt), built.markdown, "dossier index", MAX_EXPORT_ATTEMPTS);
+  return {
+    path,
+    bytes,
+    attempts,
+    artifacts: built.artifacts,
+    artifactBytes: built.bytes,
+    skipped: built.skipped
+  };
 }
 function dossierIndexSummaryLine(result) {
   const skipped = result.skipped > 0 ? `; ${result.skipped} unreadable (not listed)` : "";
@@ -6432,7 +6396,7 @@ function createDossierActions(deps) {
       try {
         candidates = sealedDossierCandidates(readdirSync2(directory), (name) => {
           try {
-            return statSync(join7(directory, name)).mtimeMs;
+            return statSync(join4(directory, name)).mtimeMs;
           } catch {
             return 0;
           }
@@ -6448,7 +6412,7 @@ function createDossierActions(deps) {
       }
       let markdown;
       try {
-        markdown = readFileSync2(join7(directory, newest), "utf8");
+        markdown = readFileSync2(join4(directory, newest), "utf8");
       } catch (error) {
         toastError("attest failed", error, sessionID, `cannot read ${newest}`);
         return;

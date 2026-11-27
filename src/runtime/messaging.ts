@@ -12,6 +12,7 @@
  * durable per-inbox queue: send appends, read drains.
  */
 import type { Clock, StoragePort } from "./ports.ts"
+import { enqueueSerialized } from "../core/serial-queue.ts"
 
 /** Storage prefix, deliberately separate from `goal/v1/` goal records. */
 export const MESSAGE_PREFIX = "goal/msg/v1/"
@@ -114,14 +115,6 @@ export class AgentMessaging {
 
   /** Serialize writes per inbox; a failure is logged by the caller's storage adapter and never wedges the chain. */
   private enqueue<T>(agentID: string, write: () => Promise<T>): Promise<T> {
-    const key = this.keyFor(agentID)
-    const previous = this.chains.get(key) ?? Promise.resolve()
-    const run = previous.then(write, write)
-    const chain = run.then(() => {}, () => {})
-    this.chains.set(key, chain)
-    void chain.then(() => {
-      if (this.chains.get(key) === chain) this.chains.delete(key)
-    })
-    return run
+    return enqueueSerialized(this.chains, this.keyFor(agentID), write)
   }
 }

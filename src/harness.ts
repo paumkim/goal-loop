@@ -18,7 +18,7 @@ import { EVALUATOR_AGENT_ID, EVALUATOR_AGENT_TITLE, isSubagentReport } from "./c
 import { PLANNER_AGENT_ID, PLANNER_AGENT_TITLE, parsePlan, planGoalRequest } from "./core/planner.ts"
 import { backgroundResultIDs, nativeEvaluationRequest, nextGoalInSession, stripGoalEvaluations } from "./core/prompts.ts"
 import { currentTurnStart, hasParentReport, renderParentSummary, withoutSubagentReports } from "./core/transcript.ts"
-import { spawnHostChild, type ChildEvent } from "./host-child.ts"
+import { abortRunHandler, spawnHostChild, type ChildEvent } from "./host-child.ts"
 import { classifyJudgeText } from "./core/judge-dispatch.ts"
 import { EvaluatorVerdictError } from "./runtime/evaluator.ts"
 
@@ -143,7 +143,7 @@ export function createHarness(deps: HarnessDeps) {
         text: prompt,
         signal,
         observe: (run) => {
-          const onAbort = () => { run.abort(); run.finish(run.text()) }
+          const onAbort = abortRunHandler(run, () => run.text())
           // An external abort is the evaluator's own timeout/interrupt, not a provider failure.
           if (signal.aborted) onAbort()
           else signal.addEventListener("abort", onAbort, { once: true })
@@ -268,7 +268,7 @@ export function createHarness(deps: HarnessDeps) {
           text: prompt,
           signal,
           observe: (run) => {
-            const onAbort = () => { run.abort(); run.finish(run.text()) }
+            const onAbort = abortRunHandler(run, () => run.text())
             if (signal.aborted) onAbort()
             else signal.addEventListener("abort", onAbort, { once: true })
             void (async () => {
@@ -403,7 +403,12 @@ export function createHarness(deps: HarnessDeps) {
       // One dispatch point for all judge text (docs/judge-flow.md). A verdict request can only yield a verdict;
       // a message reply or unreadable text here is a fail-closed EvaluatorVerdictError, never a silent not_met.
       // Reuse the guarded parse from the terminal event; only a stream that ended without one needs a parse here.
-      const verdict = dispatched ?? classifyJudgeText({ kind: "verdict", condition }, text)
+      // A verdict request can only yield a verdict or unreadable text (the classifier's verdict branch);
+      // the declared return type also admits `reply`, but that is only reachable for a message request.
+      const verdict = (dispatched ?? classifyJudgeText({ kind: "verdict", condition }, text)) as Extract<
+        ReturnType<typeof classifyJudgeText>,
+        { kind: "verdict" | "unreadable" }
+      >
       if (verdict.kind === "verdict") {
         return {
           verdict: verdict.verdict,
@@ -411,10 +416,8 @@ export function createHarness(deps: HarnessDeps) {
           ...(planned && verdict.verdict === "met" ? { plannedCondition: planned } : {}),
         }
       }
-      // A verdict request can never yield a reply (the classifier guarantees this); narrow defensively.
-      const reason = verdict.kind === "unreadable" ? verdict.reason : "judge answered a verdict request with a message"
       // Evaluator.evaluate prefixes this once with "no usable evaluator subagent verdict:".
-      throw new EvaluatorVerdictError(reason)
+      throw new EvaluatorVerdictError(verdict.reason)
     }
 
     // Resolve per generation so a /model switch mid-goal is followed on the next verdict.
@@ -471,7 +474,7 @@ export function createHarness(deps: HarnessDeps) {
           observe: (run) => {
             // Plugin teardown, not a countdown, is the only reason to stop waiting. A dropped event stream
             // re-subscribes until the child itself reports a terminal event; nothing else releases the caller.
-            const onAbort = () => { run.abort(); run.finish() }
+            const onAbort = abortRunHandler(run, () => undefined)
             if (lifetime.signal.aborted) onAbort()
             else lifetime.signal.addEventListener("abort", onAbort, { once: true })
             void (async () => {
@@ -522,5 +525,5 @@ export function createHarness(deps: HarnessDeps) {
       }
     }
 
-  return { evaluatorChildren, plannerChildren, plannerChildByEvaluator, seenBackgroundResults, isPluginReport, isInternalChildReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, planGoal, armedPlanScopes }
+  return { evaluatorChildren, plannerChildren, plannerChildByEvaluator, seenBackgroundResults, isPluginReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, planGoal, armedPlanScopes }
 }

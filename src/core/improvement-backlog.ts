@@ -159,8 +159,8 @@ export function validateImprovementBacklog(value: unknown): BacklogValidationRes
   return { ok: issues.length === 0, issues }
 }
 
-/** Parse JSON text into a validated backlog. Throws with details on invalid input. */
-export function parseImprovementBacklog(text: string): ImprovementBacklog {
+/** Parse and validate once; both public entry points reuse this result so validation is never repeated. */
+function parseValidatedImprovementBacklog(text: string): { backlog: ImprovementBacklog; validation: BacklogValidationResult } {
   let value: unknown
   try {
     value = JSON.parse(text)
@@ -168,12 +168,17 @@ export function parseImprovementBacklog(text: string): ImprovementBacklog {
     const message = errorMessage(error)
     throw new Error(`improvement backlog is not valid JSON: ${message}`)
   }
-  const result = validateImprovementBacklog(value)
-  if (!result.ok) {
-    const detail = result.issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")
+  const validation = validateImprovementBacklog(value)
+  if (!validation.ok) {
+    const detail = validation.issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")
     throw new Error(`invalid improvement backlog: ${detail}`)
   }
-  return value as ImprovementBacklog
+  return { backlog: value as ImprovementBacklog, validation }
+}
+
+/** Parse JSON text into a validated backlog. Throws with details on invalid input. */
+export function parseImprovementBacklog(text: string): ImprovementBacklog {
+  return parseValidatedImprovementBacklog(text).backlog
 }
 
 /** Find duplicate items by id is already caught by validation; this finds dedupeKey collisions. */
@@ -254,8 +259,7 @@ export function inspectImprovementBacklog(text: string): {
   readonly validation: BacklogValidationResult
   readonly dedupeMatches: readonly DedupeMatch[]
 } {
-  const backlog = parseImprovementBacklog(text)
-  const validation = validateImprovementBacklog(backlog)
+  const { backlog, validation } = parseValidatedImprovementBacklog(text)
   const dedupeMatches = findBacklogDedupeMatches(backlog.items)
   return { backlog, validation, dedupeMatches }
 }

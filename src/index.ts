@@ -127,6 +127,7 @@ function createLogger(): Logger {
     info: (message, value) => console.info(tag, message, ...extra(value)),
     warn: (message, value) => console.warn(tag, message, ...extra(value)),
     error: (message, value) => console.error(tag, message, ...extra(value)),
+    debug: (message, value) => console.debug(tag, message, ...extra(value)),
   }
 }
 
