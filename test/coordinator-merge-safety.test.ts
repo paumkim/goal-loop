@@ -703,9 +703,9 @@ const waitFor = async (predicate: () => boolean, ms = 4000): Promise<boolean> =>
   return false
 }
 
-const runAsync = (args: string[], extraEnv?: Record<string, string>) =>
+const runAsync = (args: string[], extraEnv?: Record<string, string>, cwd = dir) =>
   new Promise<{ status: number; stdout: string; stderr: string }>((resolve) => {
-    const child = spawn(SCRIPT, args, { cwd: dir, env: { ...GIT_ENV, ...(extraEnv ?? {}) } })
+    const child = spawn(SCRIPT, args, { cwd, env: { ...GIT_ENV, ...(extraEnv ?? {}) } })
     let out = ""
     let err = ""
     child.stdout?.setEncoding("utf8")
@@ -731,6 +731,35 @@ const holdLock = (seconds: number) => {
     `exec 9<>${lockFile}; flock 9; printf 'slug=live-merge branch=wt/live-merge pid=%s started=%s\\n' "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ${holder}; sleep ${seconds}; rm -f ${holder}`,
   ], { env: GIT_ENV, stdio: "ignore" })
 }
+
+describe("a concurrent claim cannot be lost to merge-next's state snapshot", () => {
+  test("a claim made between the stash snapshot and the HEAD restore survives both the restore and the replay", async () => {
+    setup("true")
+    // Claim + submit leave state.json dirty relative to HEAD, so merge-next takes the stash path.
+    const wt = claimCommitSubmit("race-target", { "raced.txt": "land\n" }, "2026-11-02T10:00:00+00:00", "raced.txt")
+    const marker = join(dir, ".term", "coordinator", ".stash-marker")
+
+    const merge = runAsync(["merge-next"], {
+      COORDINATOR_TEST_STATE_STASH_MARKER: marker,
+      COORDINATOR_TEST_STATE_STASH_SLEEP: "1",
+    }, wt)
+
+    // Wait until merge-next has copied the live state into its stash and is paused before `git restore`.
+    expect(await waitFor(() => existsSync(marker), 4000)).toBe(true)
+
+    // Another agent claims a lease while the merge is between snapshot and restore.
+    const concurrent = run(dir, ["claim", "concurrent-claim", "--agent", "other", "--paths", "other.txt"])
+    expect(concurrent.status).toBe(0)
+
+    const merged = await merge
+    expect(merged.status).toBe(0)
+    expect(lease("race-target")?.status).toBe("done")
+
+    // The snapshot must not clobber a lease that was written after it. Before the fix, the
+    // unlocked `git restore` overwrote the concurrent claim with HEAD and it vanished from state.
+    expect(lease("concurrent-claim")?.status).toBe("claimed")
+  })
+})
 
 describe("merge-status / await-merge / merge-next --wait (read-only merge lock view)", () => {
   test("merge-status is JSON with the four documented fields and a clear recommendation when free", () => {

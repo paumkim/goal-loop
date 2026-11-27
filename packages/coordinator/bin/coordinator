@@ -1465,16 +1465,32 @@ do_merge_next() {
     STATE_STASH="$(mktemp "$DATA_DIR/.state-stash.XXXXXX")" || {
       fail "cannot create state stash in $DATA_DIR"
     }
+    # Hold the state mutex across the whole snapshot+restore. A concurrent claim writes state.json
+    # under this same lock; without it, `git restore` here can overwrite a lease the claim just
+    # added, and that lease then vanishes from both the live state and the stash replay (it is in
+    # neither the pre-merge snapshot nor the HEAD copy the restore installs).
+    state_lock
     cp "$STATE_FILE" "$STATE_STASH" || {
+      state_unlock
       rm -f "$STATE_STASH"
       STATE_STASH=""
       fail "cannot read $STATE_FILE"
     }
+    # Test hook: pause between snapshot and restore so a concurrent claim can be interleaved
+    # deterministically. The marker lets the test know the snapshot was taken. Never set in production.
+    if [ -n "${COORDINATOR_TEST_STATE_STASH_MARKER:-}" ]; then
+      : > "$COORDINATOR_TEST_STATE_STASH_MARKER" 2>/dev/null || true
+      if [ -n "${COORDINATOR_TEST_STATE_STASH_SLEEP:-}" ]; then
+        sleep "$COORDINATOR_TEST_STATE_STASH_SLEEP"
+      fi
+    fi
     if ! git -C "$MAIN_ROOT" restore --staged --worktree -- .term/coordinator/state.json; then
+      state_unlock
       rm -f "$STATE_STASH"
       STATE_STASH=""
       fail "cannot reset .term/coordinator/state.json for the merge"
     fi
+    state_unlock
   fi
 
   git -C "$MAIN_ROOT" fetch >/dev/null 2>&1 || true
