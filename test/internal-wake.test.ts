@@ -60,6 +60,30 @@ describe("the event router drops only harness-child wake turns", () => {
     expect(calls.succeeded).toEqual(["ses_judge"])
   })
 
+  test("a wake turn that starts before the child's terminal event is not judged again", () => {
+    const { route, calls, internal, event } = harness()
+    route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
+    internal.set("ses_judge", "evaluator")
+    // The host folds the completion into the owner's inbox first: the wake turn is already running when
+    // the child's terminal event reaches the router. The old guard stamped wakePending only on that
+    // event, so the owner's started saw nothing and its succeeded spawned a second judge.
+    route(event("session.execution.started", "ses_owner"))
+    route(event("session.execution.succeeded", "ses_judge"))
+    route(event("session.execution.succeeded", "ses_owner"))
+    expect(calls.succeeded).toEqual(["ses_judge"])
+  })
+
+  test("a continuation wake that starts before the child's terminal event is still judged", () => {
+    const { route, calls, internal, awaiting, event } = harness()
+    route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
+    internal.set("ses_judge", "evaluator")
+    awaiting.add("ses_owner")
+    route(event("session.execution.started", "ses_owner"))
+    route(event("session.execution.succeeded", "ses_judge"))
+    route(event("session.execution.succeeded", "ses_owner"))
+    expect(calls.succeeded).toEqual(["ses_judge", "ses_owner"])
+  })
+
   test("a continuation carrying the evaluator wake is judged, not swallowed", () => {
     const { route, calls, internal, awaiting, event } = harness()
     route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
