@@ -53,6 +53,8 @@ export function createRouter(input: { controller: GoalController; background: Ba
   const wakePending = new Map<string, number>()
   /** Owner sessions whose current execution is that injected wake: its succeeded is not a turn to judge. */
   const wakeRunning = new Set<string>()
+  /** Owner sessions with an execution in flight whose terminal event has not been routed yet. */
+  const ownerRunning = new Set<string>()
 
   /**
    * One safety rule for every handler, sync or async: a throwing handler is reported via `fail` and never
@@ -92,6 +94,7 @@ export function createRouter(input: { controller: GoalController; background: Ba
         return
       case "session.execution.started":
         if (!sessionID) return
+        ownerRunning.add(sessionID)
         return guard(() => {
           // The host wakes a goal owner when one of its harness children completes. That turn is plumbing,
           // not work: judging it spawned a second evaluator and a continuation steer after the verdict had
@@ -121,9 +124,17 @@ export function createRouter(input: { controller: GoalController; background: Ba
         // Only the evaluator's completion is a plumbing wake: its report carries the verdict the harness already
         // read, so the owner's wake turn is not work to judge. The arm-time planner finishes BEFORE the raw kickoff
         // is delivered, so its completion rides into that real turn — suppressing it would skip the first verdict.
+        ownerRunning.delete(sessionID)
         if (background.internalAgentOf(sessionID) === EVALUATOR_AGENT_ID) {
           const owner = childParents.get(sessionID)
-          if (owner) wakePending.set(owner, Date.now())
+          if (owner) {
+            wakePending.set(owner, Date.now())
+            // The host folds a child completion into the owner's inbox before this terminal event reaches
+            // the router, so the wake turn can already be running here. Without this mark its started saw
+            // no pending stamp and its succeeded gets judged — spawning a second judge for the same turn
+            // while the first verdict is still settling. Continuations own a real work turn and stay judged.
+            if (ownerRunning.has(owner) && !controller.ownerActive(owner)) wakeRunning.add(owner)
+          }
         }
         guard(() => background.executionEnded(sessionID))
         guard(() => compactor.maybeCompact(sessionID))
@@ -142,6 +153,7 @@ export function createRouter(input: { controller: GoalController; background: Ba
         })
       case "session.execution.failed":
         if (!sessionID) return
+        ownerRunning.delete(sessionID)
         wakeRunning.delete(sessionID)
         guard(() => {
           background.executionEnded(sessionID)
@@ -150,6 +162,7 @@ export function createRouter(input: { controller: GoalController; background: Ba
         return guard(() => controller.onBackgroundDrained())
       case "session.execution.interrupted":
         if (!sessionID) return
+        ownerRunning.delete(sessionID)
         wakeRunning.delete(sessionID)
         guard(() => {
           background.executionEnded(sessionID)
@@ -168,6 +181,7 @@ export function createRouter(input: { controller: GoalController; background: Ba
         childParents.delete(sessionID)
         wakePending.delete(sessionID)
         wakeRunning.delete(sessionID)
+        ownerRunning.delete(sessionID)
         guard(() => {
           background.sessionDeleted(sessionID)
           controller.onSessionDeleted(sessionID)
