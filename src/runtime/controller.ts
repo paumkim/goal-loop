@@ -1651,6 +1651,10 @@ export class GoalController {
     }
     if (this.stale(record, runtime, epoch)) {
       this.logStaleDrop(record, runtime, epoch, "after evaluation verdict")
+      // An injected wake (a child report or the loop planner parking this wait) bumps the epoch while the
+      // judge is running. The verdict is already in hand: dropping it stranded met loops on `active` with
+      // their previous not_met forever. Park a guarded re-land for a plumbing-only wake.
+      this.recoverStaleVerdict(record, runtime, tools, turn, stall, result, turnSpend, record.directory)
       return
     }
 
@@ -1685,34 +1689,96 @@ export class GoalController {
     }
 
     const gated = await this.gateCandidateVerdict(record, runtime, epoch, tools, turn, result)
-    if (!gated) return
+    if (!gated) {
+      // A wake bumped the epoch while verifyMet awaited; gateCandidateVerdict returned undefined. The
+      // candidate verdict is still available, so recover it rather than losing the turn.
+      this.recoverStaleVerdict(record, runtime, tools, turn, stall, result, turnSpend, record.directory)
+      return
+    }
     result = gated.result
-    const verificationMatrix = gated.matrix
 
+    // iterationToolCalls is maintained eagerly in onToolCalled; this evaluation only reads it (loop arming).
+    const verdictEntry = this.landVerdict(record, tools, turn, stall, result, turnSpend, gated.matrix)
+
+    await this.dispatchPostVerdict(record, runtime, epoch, tools, turn, stall, result, verdictEntry)
+  }
+
+  /**
+   * Persist a computed verdict onto the record in one shot. Shared by the normal landing and the
+   * stale-epoch recovery so both paths write the same fields, history entry and learning trail.
+   */
+  private landVerdict(
+    record: GoalRecord,
+    tools: number,
+    turn: number,
+    stall: number,
+    result: EvaluationResult,
+    turnSpend: UsageSnapshot | undefined,
+    verificationMatrix: VerdictVerificationMatrix | undefined,
+  ): VerdictEntry {
     record.turns = turn
     record.stall = stall
     record.retries = 0
     record.verdict = result.verdict
     record.reason = result.reason || undefined
-    // iterationToolCalls is maintained eagerly in onToolCalled; this evaluation only reads it (loop arming).
-    // The why ledger stamps the same HEAD sha the loop rail stamps at advance — the verdict lands on a commit the reader can inspect. Guarded like headAtAdvance: outside a repository or when HEAD cannot be read, the sha is absent, never guessed.
-    const shaAtEvaluation = currentHead(this.directoryFor(sessionID))
+    // The why ledger stamps the same HEAD sha the loop rail stamps at advance — the verdict lands on a
+    // commit the reader can inspect. Outside a repository (or on read failure) the sha stays absent.
+    const shaAtEvaluation = currentHead(this.directoryFor(record.sessionID))
     // Legacy single-check evidence remains for compatibility; matrix evidence records every required check.
     const verifyEvidence = verificationMatrix && record.lastVerify
       ? { command: record.lastVerify.command, code: record.lastVerify.code, ...(record.lastVerify.timedOut ? { timedOut: true } : {}), ...(record.lastVerify.tail ? { tail: record.lastVerify.tail } : {}) }
       : undefined
-    const verdictEntry = { turn, verdict: result.verdict, reason: result.reason, at: clock.now(), toolCalls: tools, ...(turnSpend ? { spend: turnSpend } : {}), ...(shaAtEvaluation ? { sha: shaAtEvaluation } : {}), ...(verifyEvidence ? { verify: verifyEvidence } : {}), ...(verificationMatrix ? { verification: verificationMatrix } : {}) }
+    const verdictEntry: VerdictEntry = {
+      turn, verdict: result.verdict, reason: result.reason, at: this.deps.clock.now(), toolCalls: tools,
+      ...(turnSpend ? { spend: turnSpend } : {}),
+      ...(shaAtEvaluation ? { sha: shaAtEvaluation } : {}),
+      ...(verifyEvidence ? { verify: verifyEvidence } : {}),
+      ...(verificationMatrix ? { verification: verificationMatrix } : {}),
+    }
     record.history.push(verdictEntry)
-    // Verdict-trail retention cap: the persisted record (and the changed-snapshot clone of it) stays bounded no matter how many turns a long session evaluates. The drop delta accumulates onto `historyDropped` so displays can say "N most recent of M evaluated turns" instead of silently showing a 20-turn window.
+    // Verdict-trail retention cap: the persisted record stays bounded no matter how long the session runs.
     const historyBound = boundVerdictHistory(record.history)
     if (historyBound.dropped > 0) {
       record.history = historyBound.retained
       record.historyDropped = (record.historyDropped ?? 0) + historyBound.dropped
-      this.deps.log.info("verdict trail retention cap: dropped oldest evaluated-turn records", { sessionID, dropped: historyBound.dropped, retained: historyBound.retained.length, totalDropped: record.historyDropped })
+      this.deps.log.info("verdict trail retention cap: dropped oldest evaluated-turn records", { sessionID: record.sessionID, dropped: historyBound.dropped, retained: historyBound.retained.length, totalDropped: record.historyDropped })
     }
     this.writeLearningTurnVerdict(record, verdictEntry)
+    return verdictEntry
+  }
 
-    await this.dispatchPostVerdict(record, runtime, epoch, tools, turn, stall, result, verdictEntry)
+  /**
+   * The judge can finish after an injected wake bumped the epoch. Every other stale-drop site schedules
+   * recovery; this one used to discard the verdict, leaving a met loop `active` with its prior not_met
+   * and no next-goal arm. If the record is still ours, active and has not landed this turn already,
+   * re-land the verdict we already computed under a fresh epoch and dispatch from it.
+   */
+  private recoverStaleVerdict(
+    record: GoalRecord,
+    runtime: Runtime,
+    tools: number,
+    turn: number,
+    stall: number,
+    result: EvaluationResult,
+    turnSpend: UsageSnapshot | undefined,
+    directory: string,
+  ): void {
+    if (this.disposed || this.goals.get(record.sessionID) !== record || record.status !== "active") return
+    // A real supersession (new user turn, directory move) must win. Defer the re-land by one retry
+    // window: a newer turn gets to produce its own verdict first, and the guards below drop this
+    // recovery if it did. A plumbing wake has no newer verdict, so the parked met is re-landed.
+    if (record.turns >= turn || record.directory !== directory || runtime.loopRecovery !== undefined) return
+    this.scheduleLoopRecovery(runtime, RETRY_BASE_MS, () => {
+      if (this.disposed || this.goals.get(record.sessionID) !== record || record.status !== "active") return
+      if (record.turns >= turn || record.directory !== directory) return
+      if (runtime.evaluating) return
+      delete record.pendingEvaluation
+      void this.commit(record)
+      const verdictEntry = this.landVerdict(record, tools, turn, stall, result, turnSpend, undefined)
+      this.deps.log.info("recovered stale evaluation verdict", { sessionID: record.sessionID, turn, verdict: result.verdict })
+      void this.dispatchPostVerdict(record, runtime, ++runtime.epoch, tools, turn, stall, result, verdictEntry)
+        .catch((error) => this.deps.log.error("stale verdict recovery failed", { sessionID: record.sessionID, error: errorMessage(error) }))
+    })
   }
 
   /** Clear a check-in timer left armed by a deferral before the verdict can land. */

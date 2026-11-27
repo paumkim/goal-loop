@@ -60,7 +60,7 @@ function harness(options: Record<string, unknown> = {}, storage = new MemoryStor
   const summaryRequests: LoopSummaryRequest[] = []
   const nextGoalRequests: NextGoalRequest[] = []
   // Test hook: when set, the summarizer/next-goal generator/evaluator awaits this gate before replying (simulates in-flight steps).
-  const gate: { summarize?: Promise<void>; nextGoal?: Promise<void>; evaluate?: Promise<void> } = {}
+  const gate: { summarize?: Promise<void>; nextGoal?: Promise<void>; evaluate?: Promise<void>; onVerdict?: () => void } = {}
   // Test hook: when set, the first matching synthetic call awaits this gate before delivering (simulates a slow steer round-trip).
   const syntheticGate: { promise?: Promise<void>; match?: string } = {}
   // Test hook: when set, every synthetic call throws (simulates the host rejecting the dispatch).
@@ -112,6 +112,9 @@ function harness(options: Record<string, unknown> = {}, storage = new MemoryStor
         const next = verdicts.shift()
         if (!next) throw new Error("no verdict queued")
         if (next instanceof Error) throw next
+        // Test hook: bump the epoch exactly between the judge returning and the controller landing
+        // the verdict — the injected-wake window that used to drop a met loop verdict silently.
+        gate.onVerdict?.()
         return next
       },
       summarize: async (request: LoopSummaryRequest) => {
@@ -390,6 +393,29 @@ describe("/goal-loop", () => {
     expect(v2Arming).toHaveLength(1)
   })
 
+
+  test("an injected wake during the verdict wait cannot drop a met loop verdict", async () => {
+    await h.setLoop("objective")
+    h.verdicts.push(met("v1 done"))
+    h.summaries.push("s1")
+    h.nextGoals.push("v2 condition")
+    // The evaluator child's completion wakes the owner in the tiny window between the judge's met
+    // verdict and its epoch-guarded landing. Before the fix the verdict was dropped: the record stayed
+    // active with loopIteration 1 and the previous not_met, and no next goal was ever armed.
+    h.gate.onVerdict = () => h.controller.onExecutionStarted(SID)
+    await h.turn(1)
+    await flush()
+    // The recovery is deliberately one retry window behind so a genuine newer turn can win.
+    await h.clock.advance(15_000)
+    await flush()
+    const record = h.controller.get(SID)!
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(2)
+    expect(record.condition).toBe("v2 condition")
+    expect(record.loopHistory).toHaveLength(1)
+    expect(record.history.some((entry) => entry.verdict === "met")).toBe(true)
+    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v2"))).toHaveLength(1)
+  })
 
   test("an injected wake during next-goal generation does not erase the loop-advance recovery", async () => {
     await h.setLoop("objective")
