@@ -34,6 +34,30 @@ export function findRepository(start: string): Repository | undefined {
 }
 
 /**
+ * The checkout that owns coordinator state, matching the coordinator CLI's `find_main_root`.
+ *
+ * A linked worktree's `.git` pointer resolves to `<main>/.git/worktrees/<name>`, and that directory's
+ * `commondir` points back to `<main>/.git`. The CLI reads and writes `.term/coordinator/state.json`
+ * at the main checkout; the worktree's own copy is only a committed snapshot. A plugin that anchors at
+ * `findRepository(...).root` while a session sits in a worktree reads a state file that never sees
+ * submitted leases, so a parked worker is never woken for its merge turn. Best effort: a repository
+ * without a `commondir` is an ordinary checkout and already resolves to the right root.
+ */
+export function coordinatorRoot(repository: Repository): string {
+  try {
+    const commonFile = join(repository.gitDir, "commondir")
+    if (existsSync(commonFile)) {
+      const common = resolve(repository.gitDir, readFileSync(commonFile, "utf8").trim())
+      const root = dirname(common)
+      if (existsSync(join(root, ".git"))) return root
+    }
+  } catch {
+    // No readable commondir: fall through to the repository's own root.
+  }
+  return repository.root
+}
+
+/**
  * Resolve the directory that owns repo-scoped artifacts (`.term/...`) for a working directory.
  *
  * When `directory` is a subfolder of a git repository, this returns the repository root — never the

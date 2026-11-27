@@ -37,6 +37,48 @@ function coordinatorRepository(): string {
   return dir
 }
 
+/** A coordinator repo plus a linked worktree with the same .git pointer/commondir git writes for a real one. */
+function coordinatorWorktree(): { main: string; worktree: string } {
+  const main = coordinatorRepository()
+  mkdirSync(join(main, ".term/coordinator"), { recursive: true })
+  const worktree = join(main, "worktree", "wt-lease")
+  mkdirSync(worktree, { recursive: true })
+  const gitDir = join(main, ".git", "worktrees", "lease")
+  mkdirSync(gitDir, { recursive: true })
+  writeFileSync(join(gitDir, "commondir"), "../..\n")
+  writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`)
+  return { main, worktree }
+}
+
+const standbyToolContext = (sessionID: string) => ({
+  sessionID,
+  agent: "goal-loop",
+  messageID: "msg_standby",
+  id: "call_standby",
+  signal: new AbortController().signal,
+  progress: async () => {},
+})
+
+/** Capture the plugin's 2s standby tick so a test can drive it deterministically. */
+function captureStandbyTick(ctx: any, storage: Map<string, unknown>): { tick: () => void; restore: () => void } {
+  const real = globalThis.setInterval
+  let tick: (() => void) | undefined
+  ;(globalThis as any).setInterval = (fn: () => void) => {
+    tick = fn
+    return { unref() {} }
+  }
+  ;(ctx.storage as any).scan = async ({ prefix }: { prefix: string }) => ({
+    entries: [...storage.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([key, value]) => ({ key, value })),
+  })
+  return { tick: () => tick!(), restore: () => { globalThis.setInterval = real } }
+}
+
+const settle = async (ticks = 20) => {
+  for (let i = 0; i < ticks; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0))
+}
+
 /**
  * A stand-in for the OpenCode plugin context.
  *
@@ -660,6 +702,112 @@ describe("plugin setup", () => {
       expect(await wakeDelivery()).toBe("steer")
     } finally {
       globalThis.setInterval = realSetInterval
+      await dispose?.()
+    }
+  })
+
+  test("a worktree session sees the main checkout's live coordinator state at goal_standby", async () => {
+    const { main, worktree } = coordinatorWorktree()
+    // The main checkout is where the CLI writes submitted leases. The worktree's own copy never sees them.
+    writeFileSync(
+      join(main, ".term/coordinator/state.json"),
+      JSON.stringify({ leases: { mine: { status: "submitted", submittedAt: "2026-11-27T10:50:00Z" } }, mergeLock: null }),
+    )
+    const { ctx, calls, storage } = context(worktree)
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
+      const result = await standby.execute({ slug: "mine" }, standbyToolContext("ses_worker"))
+      // Before the main-root fix the plugin read a missing/stale state file, parked, and promised a wake
+      // that could never come because the watcher read the same dead file on every tick.
+      expect(result.content).toContain("already the merge head")
+      expect(result.content).not.toContain("Standby registered")
+      expect(storage.has(standbyKey("ses_worker", "mine"))).toBe(false)
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("a worktree session parked on a queued lease is woken at its merge turn", async () => {
+    const { main, worktree } = coordinatorWorktree()
+    const statePath = join(main, ".term/coordinator/state.json")
+    const leases = {
+      ahead: { status: "submitted", submittedAt: "2026-11-27T10:00:00Z" },
+      mine: { status: "submitted", submittedAt: "2026-11-27T10:50:00Z" },
+    }
+    writeFileSync(statePath, JSON.stringify({ leases, mergeLock: null }))
+    const { ctx, calls, storage } = context(worktree)
+    const watcher = captureStandbyTick(ctx, storage)
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      watcher.restore()
+      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
+      expect((await standby.execute({ slug: "mine" }, standbyToolContext("ses_worker"))).content).toContain("Standby registered")
+      expect(storage.get(standbyKey("ses_worker", "mine"))).toMatchObject({ slug: "mine", address: "ses_worker" })
+
+      // The earlier lease lands; the parked worker is now the FIFO head in the file the watcher reads.
+      writeFileSync(statePath, JSON.stringify({ leases: { mine: leases.mine }, mergeLock: null }))
+      const before = calls.prompts.length
+      watcher.tick()
+      await settle()
+      const wakes = calls.prompts.slice(before)
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0].sessionID).toBe("ses_worker")
+      expect(wakes[0].delivery).toBe("steer")
+      const bin = /Run `(.+?) merge-next --wait --target mine`/.exec(wakes[0].text)?.[1]
+      expect(wakes[0].text).toBe(mergeTurnWakeText("mine", bin))
+      expect(bin).toBeTruthy()
+      expect(storage.has(standbyKey("ses_worker", "mine"))).toBe(false)
+
+      // The wake text is also a durable message in the address the session drains.
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      expect((await read.execute({}, standbyToolContext("ses_worker"))).content).toContain("it is your merge turn for lease mine")
+    } finally {
+      watcher.restore()
+      await dispose?.()
+    }
+  })
+
+  test("a refused wake for a parked worker falls back to its parent address", async () => {
+    const { main, worktree } = coordinatorWorktree()
+    writeFileSync(
+      join(main, ".term/coordinator/state.json"),
+      JSON.stringify({
+        leases: {
+          ahead: { status: "submitted", submittedAt: "2026-11-27T10:00:00Z" },
+          mine: { status: "submitted", submittedAt: "2026-11-27T10:50:00Z" },
+        },
+        mergeLock: null,
+      }),
+    )
+    const { ctx, calls, storage, sessionParents } = context(worktree)
+    sessionParents.set("ses_worker", "ses_parent")
+    ;(ctx.session as any).prompt = async (input: any) => {
+      calls.prompts.push(input)
+      if (input.sessionID === "ses_worker") throw new Error("session already ended")
+    }
+    const watcher = captureStandbyTick(ctx, storage)
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      watcher.restore()
+      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
+      await standby.execute({ slug: "mine" }, standbyToolContext("ses_worker"))
+      expect(storage.get(standbyKey("ses_worker", "mine"))).toMatchObject({ address: "ses_parent" })
+
+      writeFileSync(
+        join(main, ".term/coordinator/state.json"),
+        JSON.stringify({ leases: { mine: { status: "submitted", submittedAt: "2026-11-27T10:50:00Z" } }, mergeLock: null }),
+      )
+      watcher.tick()
+      await settle()
+      const wakeTexts = calls.prompts.filter((p: any) => p.text.startsWith("goal-loop: it is your merge turn for lease mine"))
+      expect(wakeTexts.map((p: any) => p.sessionID)).toEqual(["ses_worker", "ses_parent"])
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      expect((await read.execute({}, standbyToolContext("ses_parent"))).content).toContain("it is your merge turn for lease mine")
+    } finally {
+      watcher.restore()
       await dispose?.()
     }
   })

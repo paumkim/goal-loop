@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { branchExists, currentBranch, detectCoordinator, findRepository, headSha, resolveCommitPolicy, resolveProjectRoot } from "../src/core/git.ts"
+import { branchExists, coordinatorRoot, currentBranch, detectCoordinator, findRepository, headSha, resolveCommitPolicy, resolveProjectRoot } from "../src/core/git.ts"
 
 /** A throwaway directory that is removed when the test ends. */
 function scratch(): string {
@@ -41,6 +41,35 @@ describe("findRepository", () => {
     mkdirSync(worktree, { recursive: true })
     writeFileSync(join(worktree, ".git"), `gitdir: ${real}\n`)
     expect(findRepository(worktree)?.gitDir).toBe(real)
+  })
+})
+
+describe("coordinatorRoot", () => {
+  test("an ordinary checkout resolves to itself", () => {
+    const root = repo(["dev"], "dev")
+    expect(coordinatorRoot(findRepository(root)!)).toBe(root)
+  })
+  test("a linked worktree resolves to the main checkout that owns coordinator state", () => {
+    const root = repo(["dev"], "dev")
+    const worktree = join(root, "worktree", "wt-lease")
+    mkdirSync(worktree, { recursive: true })
+    const gitDir = join(root, ".git", "worktrees", "lease")
+    mkdirSync(gitDir, { recursive: true })
+    writeFileSync(join(gitDir, "commondir"), "../..\n")
+    writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`)
+    const found = findRepository(worktree)
+    // The naive root is the worktree — the exact mistake that stranded a parked merge-turn wake.
+    expect(found?.root).toBe(worktree)
+    expect(coordinatorRoot(found!)).toBe(root)
+  })
+  test("a pointer without a commondir falls back to the repository root", () => {
+    const root = scratch()
+    const real = join(root, "elsewhere", "git")
+    mkdirSync(real, { recursive: true })
+    const worktree = join(root, "worktree")
+    mkdirSync(worktree, { recursive: true })
+    writeFileSync(join(worktree, ".git"), `gitdir: ${real}\n`)
+    expect(coordinatorRoot(findRepository(worktree)!)).toBe(worktree)
   })
 })
 
