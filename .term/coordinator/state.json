@@ -8510,6 +8510,17 @@
       "submittedAt": "2026-11-27T13:46:21Z",
       "mergedAt": "2026-11-27T13:49:18Z",
       "mergedInto": "dev"
+    },
+    "priority-two-backlog-fixes": {
+      "agent": "primary",
+      "paths": "src/core/planner.ts,src/core/verdict.ts,src/core/wire.ts,src/core/coordinator-wait.ts,src/core/learning-log.ts,src/runtime/controller.ts,bin/goal-loop.mjs,bin/goal-loop.d.mts,dist/tui.js,SPEC.md,SPEC-workstreams.md,docs/changelog.html,docs/improvement-backlog.json,test",
+      "branch": "wt/priority-two-backlog-fixes",
+      "worktree": "worktree/wt-priority-two-backlog-fixes",
+      "status": "done",
+      "createdAt": "2026-11-27T14:11:36Z",
+      "submittedAt": "2026-11-27T14:11:36Z",
+      "mergedAt": "2026-11-27T14:14:29Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
