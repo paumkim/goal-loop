@@ -876,6 +876,8 @@ interface NextGoalInput {
   readonly backlogSuggestion?: BacklogSuggestion
   /** Recent learning journal entries (formatted) to apply in planning. */
   readonly recentLearnings?: string
+  /** When a counted loop still owes activations, LOOP_COMPLETE is refused and a concrete next condition is required. */
+  readonly requiredCount?: { readonly landed: number; readonly maxLoops: number }
 }
 
 const summarizeFacts = (input: LoopSummaryInput) => [
@@ -939,6 +941,21 @@ const NEXT_GOAL_ASK = [
   `Pick concrete, finishable goals whose required work is ABSENT at HEAD; do not re-arm on speculative polish, speed or taste preferences. A green build with no absent-work gap is done — reply LOOP_COMPLETE, not another polish condition.`,
 ]
 
+/**
+ * Counted-loop override. Appended AFTER the normal contract so it wins: before the required activation count
+ * is reached there is no "done" to report, so the planner must hand back a concrete next condition at once.
+ * Without this the planner's LOOP_COMPLETE armed a fixed restatement, which the worker met with another
+ * completion turn instead of fresh work for the next goal.
+ */
+const requiredCountAsk = (landed: number, maxLoops: number): string[] => [
+  ``,
+  `<required-count-override>`,
+  `This is a counted /goal-loop: ${landed} of ${maxLoops} required activations have landed, so ${maxLoops - landed} more are owed.`,
+  `LOOP_COMPLETE is NOT accepted for this generation — the loop cannot close before the count. Reply with ONE concrete next condition for the next owed activation: one line, under 300 characters, checkable from visible evidence at CURRENT HEAD, and not a restatement of the objective or of any completed condition.`,
+  `If every feature gap is already closed, choose one concrete audit, verification or delivery step that produces fresh evidence for the constant objective. Do not reply LOOP_COMPLETE and do not address the user.`,
+  `</required-count-override>`,
+]
+
 /** Prompt for a session-mode next-condition generator child. */
 export function nextGoalInSession(input: NextGoalInput): string {
   return [
@@ -948,6 +965,7 @@ export function nextGoalInSession(input: NextGoalInput): string {
     ...nextGoalFacts(input),
     ``,
     ...NEXT_GOAL_ASK,
+    ...(input.requiredCount ? requiredCountAsk(input.requiredCount.landed, input.requiredCount.maxLoops) : []),
     `</goal-loop-next>`,
   ].join("\n")
 }
@@ -1002,6 +1020,7 @@ export function nextGoalIndependently(input: NextGoalInput): string {
     ...nextGoalFacts(input),
     ``,
     ...NEXT_GOAL_ASK,
+    ...(input.requiredCount ? requiredCountAsk(input.requiredCount.landed, input.requiredCount.maxLoops) : []),
   ].join("\n")
 }
 
