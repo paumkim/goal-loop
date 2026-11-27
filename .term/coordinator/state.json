@@ -8738,6 +8738,22 @@
       ],
       "mergedAt": "2026-11-27T22:30:51Z",
       "mergedInto": "dev"
+    },
+    "over-engineering-residuals": {
+      "agent": "build",
+      "paths": "checklist/,src/,test/,docs/,SPEC.md",
+      "branch": "wt/over-engineering-residuals",
+      "worktree": "worktree/wt-over-engineering-residuals",
+      "status": "done",
+      "createdAt": "2026-11-27T22:33:59Z",
+      "submittedAt": "2026-11-27T22:47:55Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-27T22:47:55Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-11-27T22:51:11Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
