@@ -148,6 +148,27 @@ ahead of you owns the FIFO head, `--wait-for-turn` queues your turn.
 If a merge died mid-flight, `coordinator doctor` tells you: main-checkout state, dangling
 worktree, dangling `node_modules` symlinks, spec counts at gate time, merge-lock health.
 Exit code 1 means at least one check failed; the output says what and how to fix it.
+`doctor --json --quick` skips only the spec-counts probe (a full test+pack run) and still
+runs every structural check; it records a `spec-counts-skipped` warn. Use it for a fast
+health poll, and the default when you need the count gate verified.
+
+### Read-only command speed (measured, 700 leases)
+
+`status --json --all` and `doctor` used to spawn `jq`/`git` once per lease. Both now read
+all leases in one jq pass and only touch the filesystem for worktrees that exist. Numbers
+are median ms of 3 runs from `bun scripts/coordinator-bench.ts --leases 700 --runs 3`:
+
+| Command | Before | After |
+|---|---:|---:|
+| `status --json --all` | 10691 ms | 326–368 ms |
+| `doctor --json` (no spec-check in fixture) | 5526 ms | 52–67 ms |
+| `status --json` (active only) | 39 ms | 31–38 ms |
+
+`doctor --json --quick` is new: it was an unknown flag (exit 2) before, and now completes
+in ~50 ms with the structural checks intact. Full `doctor --json` on the real tree went
+from 57.0 s to 49.1 s — the remaining time is the spec-check probe itself, which is
+intentionally unchanged and skippable via `--quick`. Run the harness with
+`--coordinator <path>` to compare any two builds.
 
 ## Field gotchas (audited against the binary, 2026-11-21)
 
