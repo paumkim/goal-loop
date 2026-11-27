@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { resolveConfig } from "../src/core/config.ts"
-import { appendLearningEntry, buildGoalTerminalLearningEntry, buildLoopIterationLearningEntry, buildSessionOutcomeLearningEntry, formatRecentLearnings, readLearningEntriesTail, readRecentLearnings, serializeLearningEntry } from "../src/core/learning-log.ts"
+import { appendLearningEntry, buildGoalTerminalLearningEntry, buildLoopIterationLearningEntry, buildSessionOutcomeLearningEntry, formatRecentLearnings, readLearningEntriesTail, readLoggedTerminalGoalIDs, readRecentLearnings, serializeLearningEntry } from "../src/core/learning-log.ts"
 import type { GoalRecord, LoopEntry, UsageSnapshot } from "../src/core/types.ts"
 import { GoalController } from "../src/runtime/controller.ts"
 import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, StoragePort } from "../src/runtime/ports.ts"
@@ -202,6 +202,23 @@ describe("learning-log core", () => {
     expect(rows).toHaveLength(2)
     expect(rows[0]?.kind).toBe("goal_terminal")
     expect(rows[1]?.reason).toBe("done again")
+  })
+
+  test("readLoggedTerminalGoalIDs confirms only outcomes that reached the journal", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-ids-"))
+    dirs.push(dir)
+    const file = join(dir, "learnings.jsonl")
+    expect(readLoggedTerminalGoalIDs(file).size).toBe(0) // missing journal fails closed
+    await Bun.write(file, [
+      JSON.stringify(buildGoalTerminalLearningEntry(baseRecord({ id: "done" }))),
+      JSON.stringify(buildSessionOutcomeLearningEntry(baseRecord({ id: "session" }))),
+      JSON.stringify({ version: 1, ts: "now", kind: "goal_armed", sessionID: "s", goalID: "armed", lesson: "x" }),
+      "{broken json",
+      JSON.stringify({ version: 9, ts: "now", kind: "goal_terminal", sessionID: "s", goalID: "wrong-version", lesson: "x" }),
+      "",
+    ].join("\n"))
+    const ids = readLoggedTerminalGoalIDs(file)
+    expect([...ids].sort()).toEqual(["done", "session"])
   })
 
   test("buildSessionOutcomeLearningEntry captures session-level outcome and lesson", () => {

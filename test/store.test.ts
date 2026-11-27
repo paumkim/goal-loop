@@ -132,6 +132,39 @@ describe("GoalStore.loadLive regression: under-validated records", () => {
   })
 })
 
+describe("GoalStore.pruneAllDirectories with confirmed learning outcomes", () => {
+  test("deletes logged terminal records at any age/count, keeps live and unlogged ones", async () => {
+    const storage = new MemoryStorage()
+    const store = new GoalStore(storage, () => {})
+    const loggedFresh = record({ sessionID: "ses_logged", id: "goal_logged", status: "achieved", startedAt: 100_000, endedAt: 100_000 })
+    const loggedAged = record({ sessionID: "ses_aged", id: "goal_aged", status: "failed", startedAt: 1, endedAt: 1 })
+    const unloggedFresh = record({ sessionID: "ses_unlogged", id: "goal_unlogged", status: "cleared", startedAt: 100_000, endedAt: 100_000 })
+    const live = record({ sessionID: "ses_live", id: "goal_live", status: "active" })
+    for (const r of [loggedFresh, loggedAged, unloggedFresh, live]) await store.save(r)
+    await store.flush()
+    const report = await store.pruneAllDirectories(100_000, (dir) =>
+      dir === "/work/project" ? new Set(["goal_logged", "goal_aged", "goal_live"]) : undefined,
+    )
+    expect(report.droppedLogged).toBe(2)
+    expect(storage.data.has(keyFor(loggedFresh.sessionID))).toBe(false)
+    expect(storage.data.has(keyFor(loggedAged.sessionID))).toBe(false)
+    expect(storage.data.has(keyFor(unloggedFresh.sessionID))).toBe(true)
+    expect(storage.data.has(keyFor(live.sessionID))).toBe(true) // a live record is never deleted, even if its ID is logged
+    expect(report.scanned).toBe(3) // all terminal records are counted, logged or not (the live one is not a candidate)
+  })
+
+  test("without a journal resolver nothing is dropped by the logged rule", async () => {
+    const storage = new MemoryStorage()
+    const store = new GoalStore(storage, () => {})
+    await store.save(record({ sessionID: "ses_fresh", status: "achieved", startedAt: 100_000, endedAt: 100_000 }))
+    await store.flush()
+    const report = await store.pruneAllDirectories(100_000)
+    expect(report.droppedLogged).toBe(0)
+    expect(report.pruned).toBe(0)
+    expect(storage.data.has(keyFor("ses_fresh"))).toBe(true)
+  })
+})
+
 describe("GoalStore.flush", () => {
   test("flush drains writes enqueued while it is awaiting", async () => {
     const storage = new MemoryStorage()
