@@ -144,12 +144,15 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // Only judge children are toolless. A user prompt admitted while an evaluation is in flight must keep its
       // own tools — the parent is no longer the generation surface, so its inflight flag is irrelevant here.
       if (!evaluatorChildren.has(event.sessionID) && !plannerChildren.has(event.sessionID)) return
+      // Delete in place (the documented SDK mutation pattern). Planner children keep early return: they must
+      // never inherit the evaluator's maxTokens even if a session is momentarily in both sets.
+      const stripTools = () => { for (const name of Object.keys(event.tools)) delete event.tools[name] }
       if (plannerChildren.has(event.sessionID)) {
-        for (const name of Object.keys(event.tools)) delete event.tools[name]
+        stripTools()
         return
       }
       event.options.maxTokens = config.evaluator.maxOutputTokens
-      for (const name of Object.keys(event.tools)) delete event.tools[name]
+      stripTools()
     })
     // One context hook, up to three injections: the standing system reminder (config-gated), the
     // one-shot post-compaction re-anchor (never gated — the ground truth must reach the model even
@@ -188,24 +191,19 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // an agent can start editing on dev directly (no lease, no worktree) and never sees the rule until a goal
       // is armed. Judge and planner children never edit files, so they keep their own prompts clean.
       const standingPolicy = controller.commitForSession(event.sessionID)
-      if (
-        agentID !== EVALUATOR_AGENT_ID &&
-        agentID !== PLANNER_AGENT_ID &&
-        standingPolicy.required &&
-        standingPolicy.mode === "coordinator"
-      ) {
+      if (workerRequest && standingPolicy.required && standingPolicy.mode === "coordinator") {
         event.system.push({ type: "text", text: coordinatorFlow(standingPolicy) })
       }
       const live = controller.live(event.sessionID) !== undefined
       if (config.systemReminder) {
         const condition = controller.activeCondition(event.sessionID)
-        if (condition) event.system.push({ type: "text", text: systemReminder(condition, controller.commitForSession(event.sessionID)) })
+        if (condition) event.system.push({ type: "text", text: systemReminder(condition, standingPolicy) })
       }
       const anchor = controller.consumeAnchor(event.sessionID)
       if (anchor) event.system.push({ type: "text", text: anchor })
       // A terminal verdict's child completion wakes the owner. Give that one turn a single purpose:
       // one final report folding in the verdict, then stop. Consumed here, so no later user turn gets it.
-      if (agentID !== EVALUATOR_AGENT_ID && agentID !== PLANNER_AGENT_ID) {
+      if (workerRequest) {
         const finalReport = controller.consumeFinalReport(event.sessionID)
         if (finalReport) event.system.push({ type: "text", text: finalReportDirective(finalReport.status, finalReport.reason, finalReport.iterations) })
       }

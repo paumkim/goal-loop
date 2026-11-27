@@ -48,6 +48,8 @@ export async function spawnHostChild({
   cache,
   active,
   noteInternal,
+  /** Agent identity registered with the background tracker; defaults to `agentID`. */
+  internalAgent,
   sessionID,
   agentID,
   title,
@@ -65,6 +67,7 @@ export async function spawnHostChild({
   cache: Map<string, string>
   active: Set<string>
   noteInternal: (id: string, agentID: string) => void
+  internalAgent?: string
   sessionID: string
   agentID: string
   title: string
@@ -80,7 +83,7 @@ export async function spawnHostChild({
     id = (await host.session.create({ location: host.location, ...(parentID ? { parentID } : {}), title, agent: agentID, model })).id
     cache.set(sessionID, id)
   }
-  noteInternal(id, agentID)
+  noteInternal(id, internalAgent ?? agentID)
   active.add(id)
 
   const child = new AbortController()

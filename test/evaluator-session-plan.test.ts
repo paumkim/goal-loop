@@ -133,6 +133,15 @@ describe("evaluator-session goal-loop auto-plan", () => {
     expect(creations).toHaveLength(1)
   })
 
+  test("a stale-condition met verdict cannot trigger the auto-plan", async () => {
+    const stale = verdict.replace("Condition: fix the parser", "Condition: a different goal")
+    const { h, creations } = harness(stale, true)
+    await expect(h.nativeVerdict(SID, new AbortController().signal, 1, true)).rejects.toThrow(/stale condition/)
+    // One guarded parse decides both the verdict and the auto-hook, so no planner child is spawned for a
+    // cached `met` that belongs to another goal.
+    expect(creations).toHaveLength(1)
+  })
+
   test("a not_met loop verdict does not spawn a planner child", async () => {
     const { h, creations } = harness(verdict.replace("Verdict: met", "Verdict: not_met"), true)
     const result = await h.nativeVerdict(SID, new AbortController().signal, 1, true)

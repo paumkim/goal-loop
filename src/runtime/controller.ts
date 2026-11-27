@@ -2544,25 +2544,26 @@ export class GoalController {
     if (!forcedReason) {
       const generate = new AbortController()
       runtime.abort = generate
-      const backlogSuggestion = selectBacklogSuggestion(this.directoryFor(sessionID), record, history)
-      if (backlogSuggestion) {
-        log.info("loop planner backlog suggestion", {
-          sessionID,
-          id: backlogSuggestion.id,
-          title: truncate(backlogSuggestion.title, 80),
-          priority: backlogSuggestion.priority,
-        })
-      }
-      // Read the learning journal once: the same string feeds the presence check and the payload, and the
-      // read is a synchronous file read (two reads was pure waste on the advance hot path).
-      const recentLearnings = this.recentLearningsForPrompt(record)
       try {
         if (result.plannedCondition) {
           // Auto-triggered in the evaluator session on this `met` verdict: the nested planner already
-          // produced the condition while the verdict wait was parked. One met → one plan → one arm.
+          // produced the condition while the verdict wait was parked. One met → one plan → one arm. No
+          // backlog/learning reads: only the fallback generation consumes those hints.
           reply = result.plannedCondition
           log.info("loop uses evaluator-session plan", { sessionID, iteration, condition: truncate(reply, 120) })
         } else {
+          const backlogSuggestion = selectBacklogSuggestion(this.directoryFor(sessionID), record, history)
+          if (backlogSuggestion) {
+            log.info("loop planner backlog suggestion", {
+              sessionID,
+              id: backlogSuggestion.id,
+              title: truncate(backlogSuggestion.title, 80),
+              priority: backlogSuggestion.priority,
+            })
+          }
+          // Read the learning journal once: the same string feeds the presence check and the payload, and the
+          // read is a synchronous file read (two reads was pure waste on the advance hot path).
+          const recentLearnings = this.recentLearningsForPrompt(record)
           reply = await this.deps.evaluator.nextGoal!({
             sessionID,
             objective,
@@ -2679,6 +2680,13 @@ export class GoalController {
     // Single durable write: the achieved history and the armed iteration land together or not at all.
     // a restart from here restores either the pre-arm or the armed state, never a half-advanced one.
     await this.commit(record)
+    // One continuation builder for both the normal arm and the post-commit stale race. Both used to construct
+    // the identical prompt and description inline, with a second learnings read.
+    const armContinuation = () => this.continueWith(record, {
+      text: Prompt.loopContinuation({ iteration: nextIteration, maxLoops, condition: armedCondition, previousSummary: entry.summary, reason: result.reason, learnings: this.recentLearningsForPrompt(record) }, this.commitForSession(sessionID)),
+      description: `goal-loop · arming v${nextIteration}`,
+      turn: 1,
+    })
     const recoverPostArmContinuation = () => {
       // Post-commit arm tail: a stale/supersession race (epoch bumped, but this record is still the active
       // one and was already durably advanced to nextIteration) must not drop the kickoff for the armed
@@ -2690,11 +2698,7 @@ export class GoalController {
         return true
       }
       this.deps.log.info("recovering loop arm continuation after post-commit stale race", { sessionID, iteration: nextIteration })
-      void this.continueWith(record, {
-        text: Prompt.loopContinuation({ iteration: nextIteration, maxLoops, condition: armedCondition, previousSummary: entry.summary, reason: result.reason, learnings: this.recentLearningsForPrompt(record) }, this.commitForSession(sessionID)),
-        description: `goal-loop · arming v${nextIteration}`,
-        turn: 1,
-      }).catch((error) => this.deps.log.error("loop arm continuation recovery failed", { sessionID, error: errorMessage(error) }))
+      void armContinuation().catch((error) => this.deps.log.error("loop arm continuation recovery failed", { sessionID, error: errorMessage(error) }))
       return true
     }
     const staleAfterArmCommit = (phase?: string) => {
@@ -2810,11 +2814,7 @@ export class GoalController {
       // A denied request stays as-is: the settle step already counted this arm as a miss when a pending request exists,
       // and a busy deferral never forces an unsafe compact.
     }
-    await this.continueWith(record, {
-      text: Prompt.loopContinuation({ iteration: nextIteration, maxLoops, condition: armedCondition, previousSummary: entry.summary, reason: result.reason, learnings: this.recentLearningsForPrompt(record) }, this.commitForSession(sessionID)),
-      description: `goal-loop · arming v${nextIteration}`,
-      turn: 1,
-    })
+    await armContinuation()
   }
 
   private evaluationFailed(record: GoalRecord, runtime: Runtime, tools: number, error: unknown) {
