@@ -8378,6 +8378,17 @@
       "submittedAt": "2026-11-27T03:19:03Z",
       "mergedAt": "2026-11-27T07:01:00Z",
       "mergedInto": "dev"
+    },
+    "agents-md-simplify": {
+      "agent": "build",
+      "paths": "AGENTS.md",
+      "branch": "wt/agents-md-simplify",
+      "worktree": "worktree/wt-agents-md-simplify",
+      "status": "done",
+      "createdAt": "2026-11-27T07:51:38Z",
+      "submittedAt": "2026-11-27T07:55:00Z",
+      "mergedAt": "2026-11-27T07:58:05Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
