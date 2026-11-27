@@ -22,7 +22,7 @@ import { signAckSegment, type SignOutcome } from "./core/sign-record.ts"
 import { sealAckSegment, type SealOutcome } from "./core/dossier-seal.ts"
 import { HistoryBlock, LoopSection, type HistoryTheme } from "./tui-history.tsx"
 import { Affordance } from "./affordance.tsx"
-import { COPY_ACK_MS } from "./tui-constants.ts"
+import { COPY_ACK_MS, SWEEP_ACK_MS } from "./tui-constants.ts"
 import { LABEL } from "./core/history.ts"
 
 /** Other rows the elsewhere block paints — the dust settles at four; beyond that the block gains a `+N more` line. */
@@ -356,7 +356,7 @@ export const StatusDialogBody = (props: {
       if (outcome) {
         setVerifyAck(verifyAckSegment(outcome, ascii))
         if (verifyTimer) clearTimeout(verifyTimer)
-        verifyTimer = setTimeout(() => setVerifyAck(null), 2400)
+        verifyTimer = setTimeout(() => setVerifyAck(null), SWEEP_ACK_MS)
       }
     } catch {
       // Best-effort.
@@ -370,7 +370,7 @@ export const StatusDialogBody = (props: {
       if (outcome) {
         setReachAck(reachAckSegment(outcome, ascii))
         if (reachTimer) clearTimeout(reachTimer)
-        reachTimer = setTimeout(() => setReachAck(null), 2400)
+        reachTimer = setTimeout(() => setReachAck(null), SWEEP_ACK_MS)
       }
     } catch {
       // Best-effort.
@@ -384,7 +384,7 @@ export const StatusDialogBody = (props: {
       if (outcome) {
         setSignAck(signAckSegment(outcome, ascii))
         if (signTimer) clearTimeout(signTimer)
-        signTimer = setTimeout(() => setSignAck(null), 2400)
+        signTimer = setTimeout(() => setSignAck(null), SWEEP_ACK_MS)
       }
     } catch {
       // Best-effort.
@@ -398,7 +398,7 @@ export const StatusDialogBody = (props: {
       if (outcome) {
         setSealAck(sealAckSegment(outcome, ascii))
         if (sealTimer) clearTimeout(sealTimer)
-        sealTimer = setTimeout(() => setSealAck(null), 2400)
+        sealTimer = setTimeout(() => setSealAck(null), SWEEP_ACK_MS)
       }
     } catch {
       // Best-effort.
@@ -502,15 +502,24 @@ export const StatusDialogBody = (props: {
       </text>
     </box>
   )
-  return (
-    <box flexDirection="column" gap={0}>
-      <Show when={props.noticeStale?.()}>
-        <text wrapMode="word" fg={theme().text.faint}>{"snapshot unavailable - showing last known state"}</text>
-      </Show>
-      <Show when={g()} fallback={<text wrapMode="word" fg={theme().text.base}>{props.fallback}</text>}>
-        {(goal) => (
-        <box flexDirection="column" gap={1} paddingRight={1}>
-          <Show when={view() === "overview"}>
+  // View-tab renderers: plain functions over the state already owned above, not new components —
+  // each keeps its own Show gate, JSX order and handler wiring, so tab flips still unmount/remount
+  // exactly the same subtree. The history block is shared by the overview and ledger tabs.
+  // The history — the overview paints it (the bar defines level (c) as condition + history + timeline
+  // + verify tail + context meter); the ledger tab is the focus view: the state row, the strip and
+  // exactly this block, nothing else; the dossier tab does not paint it — the document carries it whole.
+  const renderHistory = (goal: () => GoalSnapshot): JSX.Element => (
+          <Show when={!dossier()}>
+            <Show when={goal().loopEnabled}>
+              <LoopSection goal={goal()} theme={theme()} elapsedMs={props.elapsedMs} nowMs={props.nowMs} mono={mono()} onCopySummary={props.onCopySummary} onCopyReason={props.onCopyReason} onCopyAttestation={props.onCopyAttestation} onCopyTally={props.onCopyTally} expanded={props.expanded} onToggleExpanded={props.onToggleExpanded} marginTop={-1} />
+            </Show>
+            <Show when={!goal().loopEnabled}>
+              <HistoryBlock goal={goal()} theme={theme()} elapsedMs={props.elapsedMs} nowMs={props.nowMs} mono={mono()} onCopyReason={props.onCopyReason} marginTop={-1} />
+            </Show>
+          </Show>
+  )
+  const renderOverview = (goal: () => GoalSnapshot): JSX.Element => (
+    <Show when={view() === "overview"}>
             <box flexDirection="column" gap={0}>
           {stripRow(goal())}
           {/* condition — click to copy the full text (host wires clipboard + toast via onCopyCondition) */}
@@ -625,10 +634,82 @@ export const StatusDialogBody = (props: {
             })()}
           </Show>
             </box>
+      {renderHistory(goal)}
+          {/* elsewhere — live goals held by OTHER sessions in this directory; read-only awareness, the host owns session switching, so rows carry no handlers. Overview only; the ledger is a history-focus view, the dossier is the record, whole */}
+          <Show when={view() === "overview"}>
+          <Show when={othersLive()}>
+            {(rows) => (
+              <box flexDirection="column">
+                <box flexDirection="row" gap={2}>
+                  {label("elsewhere")}
+                  <text fg={theme().text.faint} wrapMode="word" flexGrow={1}>
+                    {`${rows().length} other session${rows().length === 1 ? "" : "s"} holding live goals${props.onViewTranscript ? " · click a row to open its transcript" : ""}`}
+                  </text>
+                </box>
+                <For each={othersExpanded() ? rows() : rows().slice(0, OTHERS_VISIBLE)}>
+                  {(other, index) => {
+                    const jump = props.onViewTranscript
+                    const hovered = () => othersHovered() === other.sessionID
+                    // Digits ride the keyboard twin contract: rows 1-4 (the chord cap) paint one, beyond the cap paints none — paint order is the contract.
+                    const digit = () => (index() < FOREIGN_ROWS_VISIBLE ? index() + 1 : undefined)
+                    return (
+                    <box flexDirection="row" gap={2} onMouseUp={jump ? (event) => { if (event.button !== 0) return; event.stopPropagation(); try { jump(other.sessionID) } catch { /* the host discarded the navigation — nothing to undo */ } } : undefined} onMouseOver={jump ? () => setOthersHovered(other.sessionID) : undefined} onMouseOut={jump ? () => setOthersHovered(null) : undefined}>
+                      {jump && digit() !== undefined ? (
+                        // The keyboard twin: while the chord route is wired, digits 1-4 in the dialog keymap jump to this row's transcript — the digit says so. Rows past the chord cap paint none.
+                        <text wrapMode="none" flexShrink={0} fg={theme().text.faint} width={LABEL}>
+                          {digit()}
+                        </text>
+                      ) : (
+                        label("")
+                      )}
+                      <text wrapMode="none" flexShrink={0} fg={stateAccentColor(theme(), other.status, isRetryStuck(other), mono())}>
+                        {mono() ? (other.status === "active" ? "*" : "|") : other.status === "active" ? "●" : "‖"}
+                      </text>
+                      <text wrapMode="none" flexShrink={0} width={OTHERS_TAG_MAX} fg={theme().text.muted}>
+                        {sessionTag(other.sessionID)}
+                      </text>
+                      <text wrapMode="none" flexShrink={0} width={OTHERS_STATE_MAX} fg={theme().text.faint}>
+                        {otherStateLabel(other)}
+                      </text>
+                      <text wrapMode="none" flexGrow={1} fg={theme().text.muted}>
+                        {truncate(other.condition.replace(/\s+/g, " ").trim(), OTHERS_CONDITION_MAX, ascii ? "..." : "\u2026")}
+                      </text>
+                      {jump !== undefined ? (
+                        <Affordance theme={theme()} mono={mono} verb={ascii ? "-> transcript" : "\u2192 transcript"} hovered={hovered()} width={13} />
+                      ) : null}
+                    </box>
+                    )
+                  }}
+                </For>
+                <Show when={rows().length > OTHERS_VISIBLE}>
+                  <box flexDirection="row" gap={2} onMouseUp={(event) => { if (event.button !== 0) return; event.stopPropagation(); toggleOthersExpanded() }} onMouseOver={() => setFoldHovered(true)} onMouseOut={() => setFoldHovered(false)}>
+                    {label("")}
+                    {/* click-to-expand, the rail-fold grammar: collapsed `+N more` expands the block in-flow; expanded folds back to the chord cap. Mouse-first — the hidden sessions are one click away; the `m` chord (dialog keymap, wired by the host) is the keyboard twin. */}
+                    <text wrapMode="none" fg={theme().text.muted}>
+                      {othersExpanded() ? `fold to ${FOREIGN_ROWS_VISIBLE}` : `+${rows().length - OTHERS_VISIBLE} more`}
+                    </text>
+                    <Affordance theme={theme()} mono={mono} verb={props.onToggleExpandedOthers ? "click · m" : "click"} hovered={foldHovered()} width={9} />
+                  </box>
+                </Show>
+              </box>
+            )}
           </Show>
+          </Show>
+    </Show>
+  )
+  const renderLedger = (goal: () => GoalSnapshot): JSX.Element => (
+    <Show when={ledger()}>
           {/* failure is a first-class screen on the ledger too — the fix row is the one row the focus view keeps; exact remediation, never a vague warning, painted only when a remedy exists */}
           <Show when={ledger() && remediation()}>{(fix) => <FixRow theme={theme()} mono={mono} fix={fix()} />}</Show>
-          {/* the dossier — the whole record as rendered Markdown: the copy row rides the same click grammar as the other rows, then the document itself, line for line, structural markers lifted into weight/tone. Everything the other views paint scatters as chrome; this is the record, whole. The scrollbox (host-owned) gives the wheel/keys their say. */}
+          {/* the strip for the ledger view — same grammar, painted under the ledger's own Show so the tab flip remounts it with the rest of the branch; absent in dossier (the record is whole) and in overview (painted by the overview branch). It sits directly above the loop/history Show; the section's marginTop=-1 cancels the gap row the column would otherwise leave. */}
+          <Show when={ledger()}>{stripRow(goal())}</Show>
+      {renderHistory(goal)}
+    </Show>
+  )
+  // The dossier — the whole record as rendered Markdown: the copy row rides the same click grammar as
+  // the other rows, then the document itself, line for line, structural markers lifted into weight/tone.
+  // Everything the other views paint scatters as chrome; this is the record, whole.
+  const renderDossier = (goal: () => GoalSnapshot): JSX.Element => (
           <Show when={dossier()}>
             <box flexDirection="column" gap={1}>
               {stripRow(goal())}
@@ -752,77 +833,18 @@ export const StatusDialogBody = (props: {
               </box>
             </box>
           </Show>
-          {/* the strip for the ledger view — same grammar, painted under the ledger's own Show so the tab flip remounts it with the rest of the branch; absent in dossier (the record is whole) and in overview (painted by the overview branch). It sits directly above the loop/history Show; the section's marginTop=-1 cancels the gap row the column would otherwise leave. */}
-          <Show when={ledger()}>{stripRow(goal())}</Show>
-          {/* the history — the overview paints it (the bar defines level (c) as condition + history + timeline + verify tail + context meter); the ledger tab is the focus view: the state row, the strip and exactly this block, nothing else; the dossier tab does not paint it — the document carries the same bookkeeping whole */}
-          <Show when={!dossier()}>
-            <Show when={goal().loopEnabled}>
-              <LoopSection goal={goal()} theme={theme()} elapsedMs={props.elapsedMs} nowMs={props.nowMs} mono={mono()} onCopySummary={props.onCopySummary} onCopyReason={props.onCopyReason} onCopyAttestation={props.onCopyAttestation} onCopyTally={props.onCopyTally} expanded={props.expanded} onToggleExpanded={props.onToggleExpanded} marginTop={-1} />
-            </Show>
-            <Show when={!goal().loopEnabled}>
-              <HistoryBlock goal={goal()} theme={theme()} elapsedMs={props.elapsedMs} nowMs={props.nowMs} mono={mono()} onCopyReason={props.onCopyReason} marginTop={-1} />
-            </Show>
-          </Show>
-          {/* elsewhere — live goals held by OTHER sessions in this directory; read-only awareness, the host owns session switching, so rows carry no handlers. Overview only; the ledger is a history-focus view, the dossier is the record, whole */}
-          <Show when={view() === "overview"}>
-          <Show when={othersLive()}>
-            {(rows) => (
-              <box flexDirection="column">
-                <box flexDirection="row" gap={2}>
-                  {label("elsewhere")}
-                  <text fg={theme().text.faint} wrapMode="word" flexGrow={1}>
-                    {`${rows().length} other session${rows().length === 1 ? "" : "s"} holding live goals${props.onViewTranscript ? " · click a row to open its transcript" : ""}`}
-                  </text>
-                </box>
-                <For each={othersExpanded() ? rows() : rows().slice(0, OTHERS_VISIBLE)}>
-                  {(other, index) => {
-                    const jump = props.onViewTranscript
-                    const hovered = () => othersHovered() === other.sessionID
-                    // Digits ride the keyboard twin contract: rows 1-4 (the chord cap) paint one, beyond the cap paints none — paint order is the contract.
-                    const digit = () => (index() < FOREIGN_ROWS_VISIBLE ? index() + 1 : undefined)
-                    return (
-                    <box flexDirection="row" gap={2} onMouseUp={jump ? (event) => { if (event.button !== 0) return; event.stopPropagation(); try { jump(other.sessionID) } catch { /* the host discarded the navigation — nothing to undo */ } } : undefined} onMouseOver={jump ? () => setOthersHovered(other.sessionID) : undefined} onMouseOut={jump ? () => setOthersHovered(null) : undefined}>
-                      {jump && digit() !== undefined ? (
-                        // The keyboard twin: while the chord route is wired, digits 1-4 in the dialog keymap jump to this row's transcript — the digit says so. Rows past the chord cap paint none.
-                        <text wrapMode="none" flexShrink={0} fg={theme().text.faint} width={LABEL}>
-                          {digit()}
-                        </text>
-                      ) : (
-                        label("")
-                      )}
-                      <text wrapMode="none" flexShrink={0} fg={stateAccentColor(theme(), other.status, isRetryStuck(other), mono())}>
-                        {mono() ? (other.status === "active" ? "*" : "|") : other.status === "active" ? "●" : "‖"}
-                      </text>
-                      <text wrapMode="none" flexShrink={0} width={OTHERS_TAG_MAX} fg={theme().text.muted}>
-                        {sessionTag(other.sessionID)}
-                      </text>
-                      <text wrapMode="none" flexShrink={0} width={OTHERS_STATE_MAX} fg={theme().text.faint}>
-                        {otherStateLabel(other)}
-                      </text>
-                      <text wrapMode="none" flexGrow={1} fg={theme().text.muted}>
-                        {truncate(other.condition.replace(/\s+/g, " ").trim(), OTHERS_CONDITION_MAX, ascii ? "..." : "\u2026")}
-                      </text>
-                      {jump !== undefined ? (
-                        <Affordance theme={theme()} mono={mono} verb={ascii ? "-> transcript" : "\u2192 transcript"} hovered={hovered()} width={13} />
-                      ) : null}
-                    </box>
-                    )
-                  }}
-                </For>
-                <Show when={rows().length > OTHERS_VISIBLE}>
-                  <box flexDirection="row" gap={2} onMouseUp={(event) => { if (event.button !== 0) return; event.stopPropagation(); toggleOthersExpanded() }} onMouseOver={() => setFoldHovered(true)} onMouseOut={() => setFoldHovered(false)}>
-                    {label("")}
-                    {/* click-to-expand, the rail-fold grammar: collapsed `+N more` expands the block in-flow; expanded folds back to the chord cap. Mouse-first — the hidden sessions are one click away; the `m` chord (dialog keymap, wired by the host) is the keyboard twin. */}
-                    <text wrapMode="none" fg={theme().text.muted}>
-                      {othersExpanded() ? `fold to ${FOREIGN_ROWS_VISIBLE}` : `+${rows().length - OTHERS_VISIBLE} more`}
-                    </text>
-                    <Affordance theme={theme()} mono={mono} verb={props.onToggleExpandedOthers ? "click · m" : "click"} hovered={foldHovered()} width={9} />
-                  </box>
-                </Show>
-              </box>
-            )}
-          </Show>
-          </Show>
+  )
+  return (
+    <box flexDirection="column" gap={0}>
+      <Show when={props.noticeStale?.()}>
+        <text wrapMode="word" fg={theme().text.faint}>{"snapshot unavailable - showing last known state"}</text>
+      </Show>
+      <Show when={g()} fallback={<text wrapMode="word" fg={theme().text.base}>{props.fallback}</text>}>
+        {(goal) => (
+        <box flexDirection="column" gap={1} paddingRight={1}>
+          {renderOverview(goal)}
+          {renderLedger(goal)}
+          {renderDossier(goal)}
         </box>
         )}
       </Show>

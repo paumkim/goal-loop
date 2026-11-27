@@ -40,6 +40,8 @@ export function registerGlobalKeymap(deps: KeymapDeps): void {
   const { addLayer, live, currentSession, entries, statusDialogOpen, setContextOpen, setHudSession, togglePin, copyToClipboard, requestStatus, requestClearGoal, runDossierAction, exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, sealRecordAction, attestSealedDossierAction, reviewRecordAction, spendLedgerAction, dossierIndexAction } = deps
   /** Both "clear" and "toggle pin" are gated on the current session having a live goal. */
   const hasLiveSession = (): boolean => Boolean(live(currentSession()))
+  /** The shared gate for commands that need a live or cached goal in the current session. */
+  const hasCurrentGoal = (): boolean => Boolean(live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal)
   addLayer(() => ({
       mode: "global",
       commands: [
@@ -48,7 +50,7 @@ export function registerGlobalKeymap(deps: KeymapDeps): void {
           title: "Goal: show status",
           group: "Goal",
           palette: true,
-          enabled: () => Boolean(live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal),
+          enabled: hasCurrentGoal,
           run: () => requestStatus(),
         },
         {
@@ -141,7 +143,7 @@ export function registerGlobalKeymap(deps: KeymapDeps): void {
           title: "Goal: copy loop dossier (markdown)",
           group: "Goal",
           palette: true,
-          enabled: () => Boolean(live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal),
+          enabled: hasCurrentGoal,
           run: () => {
             safeRun(() => {
               const sessionID = currentSession()
@@ -155,7 +157,7 @@ export function registerGlobalKeymap(deps: KeymapDeps): void {
           title: "Goal: export loop dossier (markdown file)",
           group: "Goal",
           palette: true,
-          enabled: () => Boolean(live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal),
+          enabled: hasCurrentGoal,
           run: () => runDossierAction(exportDossier),
         },
         {
@@ -163,7 +165,7 @@ export function registerGlobalKeymap(deps: KeymapDeps): void {
           title: "Goal: verify the record (shas + markdown report)",
           group: "Goal",
           palette: true,
-          enabled: () => Boolean(live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal),
+          enabled: hasCurrentGoal,
           run: () => runDossierAction(verifyRecordAction),
         },
         {
@@ -171,7 +173,7 @@ export function registerGlobalKeymap(deps: KeymapDeps): void {
           title: "Goal: verify the record reaches HEAD (shas + markdown report)",
           group: "Goal",
           palette: true,
-          enabled: () => Boolean(live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal),
+          enabled: hasCurrentGoal,
           run: () => runDossierAction(reachRecordAction),
         },
         {
@@ -179,7 +181,7 @@ export function registerGlobalKeymap(deps: KeymapDeps): void {
           title: "Goal: verify the record's signatures (shas + markdown report)",
           group: "Goal",
           palette: true,
-          enabled: () => Boolean(live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal),
+          enabled: hasCurrentGoal,
           run: () => runDossierAction(signRecordAction),
         },
         {
@@ -187,7 +189,7 @@ export function registerGlobalKeymap(deps: KeymapDeps): void {
           title: "Goal: seal the dossier with a fresh attestation (file)",
           group: "Goal",
           palette: true,
-          enabled: () => Boolean(live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal),
+          enabled: hasCurrentGoal,
           run: () => runDossierAction(sealRecordAction),
         },
         {
@@ -207,7 +209,7 @@ export function registerGlobalKeymap(deps: KeymapDeps): void {
           title: "Goal: review the dossier in one file (every question git can answer)",
           group: "Goal",
           palette: true,
-          enabled: () => Boolean(live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal),
+          enabled: hasCurrentGoal,
           run: () => runDossierAction(reviewRecordAction),
         },
         {
@@ -215,7 +217,7 @@ export function registerGlobalKeymap(deps: KeymapDeps): void {
           title: "Goal: export the spend ledger (markdown report)",
           group: "Goal",
           palette: true,
-          enabled: () => Boolean(live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal),
+          enabled: hasCurrentGoal,
           run: () => runDossierAction(spendLedgerAction),
         },
         {

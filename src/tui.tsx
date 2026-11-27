@@ -27,7 +27,7 @@ import { pumpRpcEvent } from "./core/rpc-pump.ts"
 import { createGoalMirror } from "./core/mirror.ts"
 import { createDossierActions } from "./tui-actions.ts"
 import { registerGlobalKeymap } from "./tui-keymap.ts"
-import { COPY_ACK_MS } from "./tui-constants.ts"
+import { COPY_ACK_MS, TOAST_COPY_MS, TOAST_DIALOG_ERROR_MS, TOAST_ERROR_MS, TOAST_NOTICE_MS, TOAST_WARNING_MS } from "./tui-constants.ts"
 import { GoalRpc } from "./rpc.ts"
 import { dialogStatusCommands } from "./core/dialog-keys.ts"
 import { parseChangedEvent, parseListGoalOutput, parseNotice, sameDirectory } from "./core/wire.ts"
@@ -36,6 +36,58 @@ type Entry = GoalSnapshotCacheEntry
 
 const TICK_MS = 15_000
 const ATTENTION_KINDS: ReadonlySet<string> = new Set(["achieved", "impossible", "failed", "paused"])
+
+/**
+ * Setup-scope timer and disposer bookkeeping: one owner for the per-session intent fades, the terminal
+ * acknowledgments, the in-dialog copy ack, the clock tick and the tool-event subscriptions. The
+ * callbacks stay at their call sites — only the scheduling, tracking and teardown move here.
+ */
+const createTimerBookkeeping = () => {
+  const intentTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const terminalTimers = new Set<ReturnType<typeof setTimeout>>()
+  const toolEventDisposers: Array<() => void> = []
+  let statusCopiedTimer: ReturnType<typeof setTimeout> | undefined
+  let clockTimer: ReturnType<typeof setInterval> | undefined
+  return {
+    /** Restart one session's notice-fade timer; the expiry callback is the caller's signal update. */
+    noteIntent: (sessionID: string, ms: number, onExpire: () => void): void => {
+      const pending = intentTimers.get(sessionID)
+      if (pending !== undefined) clearTimeout(pending)
+      intentTimers.set(sessionID, setTimeout(() => {
+        intentTimers.delete(sessionID)
+        onExpire()
+      }, ms))
+    },
+    /** Self-terminating terminal acknowledgment: it removes itself from the tracked set when it fires. */
+    noteTerminal: (ms: number, onExpire: () => void): void => {
+      const timer = setTimeout(() => {
+        terminalTimers.delete(timer)
+        onExpire()
+      }, ms)
+      terminalTimers.add(timer)
+    },
+    /** One replaceable in-dialog copy acknowledgment. */
+    noteStatusCopy: (ms: number, onExpire: () => void): void => {
+      if (statusCopiedTimer) clearTimeout(statusCopiedTimer)
+      statusCopiedTimer = setTimeout(onExpire, ms)
+    },
+    trackDisposers: (...disposers: Array<() => void>): void => {
+      toolEventDisposers.push(...disposers)
+    },
+    startClock: (tick: () => void, ms: number): void => {
+      clockTimer = setInterval(tick, ms)
+    },
+    dispose: (): void => {
+      if (clockTimer) clearInterval(clockTimer)
+      for (const dispose of toolEventDisposers) dispose()
+      for (const pending of intentTimers.values()) clearTimeout(pending)
+      intentTimers.clear()
+      if (statusCopiedTimer) clearTimeout(statusCopiedTimer)
+      for (const pending of terminalTimers) clearTimeout(pending)
+      terminalTimers.clear()
+    },
+  }
+}
 
 /**
  * Keep the full error — stack included — in the host log, while only `userFacingError()` text reaches
@@ -327,6 +379,7 @@ export const NOTICE_SIGNALS: ReadonlySet<IntentSignal["type"]> = new Set([
 export default Plugin.define({
   id: "goal-loop.tui",
   setup(context) {
+    const timers = createTimerBookkeeping()
     const rpc = context.client.rpc(GoalRpc)
     const [entries, setEntries] = createSignal<Readonly<Record<string, Entry>>>({})
     const [now, setNow] = createSignal(Date.now())
@@ -344,21 +397,14 @@ export default Plugin.define({
     // delegating icon through the child's whole "preparing" phase instead of timing out into the breath.
     // Only outcome notices get a local fade timer, since no result event ever clears them.
     const [activity, setActivity] = createSignal<ActivityMap>({})
-    const intentTimers = new Map<string, ReturnType<typeof setTimeout>>()
     const noteSignal = (signal: IntentSignal): void => {
       const sid = signal.sessionID
       if (!sid) return
       setActivity((previous) => applyIntentSignal(previous, signal))
       if (!NOTICE_SIGNALS.has(signal.type)) return
-      const pending = intentTimers.get(sid)
-      if (pending !== undefined) clearTimeout(pending)
-      intentTimers.set(sid, setTimeout(() => {
-        intentTimers.delete(sid)
-        setActivity((previous) => fadeNotice(previous, sid))
-      }, INTENT_TTL_MS))
+      timers.noteIntent(sid, INTENT_TTL_MS, () => setActivity((previous) => fadeNotice(previous, sid)))
     }
-    const toolEventDisposers: Array<() => void> = []
-    toolEventDisposers.push(
+    timers.trackDisposers(
       // The only event carrying a tool name: the family decides the glyph (read → reading, bash → running).
       context.data.on("session.tool.input.started", (event) => noteSignal({ type: "tool-input", sessionID: event.data.sessionID, callID: event.data.id, name: event.data.name })),
       // A progress beat means the tool is still working, even when its input started long ago.
@@ -420,7 +466,40 @@ export default Plugin.define({
         const g = goal()
         return g ? elapsedOf(g, entry()?.receivedAt, now()) : 0
       }
-      return <StatusDialogBody goal={goal()} fallback={fallback} theme={context.theme} elapsedMs={elapsed} nowMs={() => now()} onCopyCondition={(condition) => copyToClipboard(condition, sessionID)} onCopyReason={(reason) => copyToClipboard(reason, sessionID, "reason")} onCopySummary={(summary) => copyToClipboard(summary, sessionID, "summary")} onCopyAttestation={(line) => copyToClipboard(line, sessionID, "attestation")} onCopyTally={(line) => copyToClipboard(line, sessionID, "tally")} onCopyVerify={(tail) => copyToClipboard(tail, sessionID, "verify")} onCopyDossier={() => { const g = entries()[sessionID]?.goal; if (g) copyToClipboard(buildLoopDossier(g, Date.now()), sessionID, "dossier") }} onSaveDossier={() => { const g = entries()[sessionID]?.goal; exportDossier(sessionID, g) }} onVerifyDossier={() => { const g = entries()[sessionID]?.goal; return verifyRecordAction(sessionID, g) }} onReachDossier={() => { const g = entries()[sessionID]?.goal; return reachRecordAction(sessionID, g) }} onSignDossier={() => { const g = entries()[sessionID]?.goal; return signRecordAction(sessionID, g) }} onSealDossier={() => { const g = entries()[sessionID]?.goal; return sealRecordAction(sessionID, g) }} onCopyDossierSection={(_label, raw) => copyToClipboard(raw, sessionID, "section")} onViewTranscript={(target) => { try { context.ui.router.navigate({ type: "session", sessionID: target }) } catch { /* the host detached — the click is chrome, not a command */ } }} mono={reducedColor} expanded={() => iterationsExpanded()} onToggleExpanded={() => setIterationsExpanded((v) => !v)} view={() => dialogView()} onViewChange={(v) => setDialogView(v)} expandedOthers={() => foreignMoreExpanded()} onToggleExpandedOthers={() => setForeignMoreExpanded((v) => !v)} noticeStale={() => dialogNoticeStale()} onFindOpenChange={setStatusFindOpen} others={others()} sessionLabel={sessionLabel} />
+      // One typed props object instead of a 25-lambda JSX line — same values, same handler wiring.
+      // onFindOpenChange stays in the JSX below: the host's two-way find-bar contract pins that prop there.
+      const bodyProps: Parameters<typeof StatusDialogBody>[0] = {
+        goal: goal(),
+        fallback,
+        theme: context.theme,
+        elapsedMs: elapsed,
+        nowMs: () => now(),
+        onCopyCondition: (condition) => copyToClipboard(condition, sessionID),
+        onCopyReason: (reason) => copyToClipboard(reason, sessionID, "reason"),
+        onCopySummary: (summary) => copyToClipboard(summary, sessionID, "summary"),
+        onCopyAttestation: (line) => copyToClipboard(line, sessionID, "attestation"),
+        onCopyTally: (line) => copyToClipboard(line, sessionID, "tally"),
+        onCopyVerify: (tail) => copyToClipboard(tail, sessionID, "verify"),
+        onCopyDossier: () => { const g = entries()[sessionID]?.goal; if (g) copyToClipboard(buildLoopDossier(g, Date.now()), sessionID, "dossier") },
+        onSaveDossier: () => { const g = entries()[sessionID]?.goal; exportDossier(sessionID, g) },
+        onVerifyDossier: () => { const g = entries()[sessionID]?.goal; return verifyRecordAction(sessionID, g) },
+        onReachDossier: () => { const g = entries()[sessionID]?.goal; return reachRecordAction(sessionID, g) },
+        onSignDossier: () => { const g = entries()[sessionID]?.goal; return signRecordAction(sessionID, g) },
+        onSealDossier: () => { const g = entries()[sessionID]?.goal; return sealRecordAction(sessionID, g) },
+        onCopyDossierSection: (_label, raw) => copyToClipboard(raw, sessionID, "section"),
+        onViewTranscript: (target) => { try { context.ui.router.navigate({ type: "session", sessionID: target }) } catch { /* the host detached — the click is chrome, not a command */ } },
+        mono: reducedColor,
+        expanded: () => iterationsExpanded(),
+        onToggleExpanded: () => setIterationsExpanded((v) => !v),
+        view: () => dialogView(),
+        onViewChange: (v) => setDialogView(v),
+        expandedOthers: () => foreignMoreExpanded(),
+        onToggleExpandedOthers: () => setForeignMoreExpanded((v) => !v),
+        noticeStale: () => dialogNoticeStale(),
+        others: others(),
+        sessionLabel,
+      }
+      return <StatusDialogBody {...bodyProps} onFindOpenChange={setStatusFindOpen} />
     }
     /**
      * Closes the detail dialog the same way the Esc key does: `ui.dialog.clear()` tears down the
@@ -446,7 +525,7 @@ export default Plugin.define({
       } catch (error) {
         logUiError("status dialog failed", error)
         try {
-          context.ui.toast.show({ title: "goal plugin error (dialog)", message: userFacingError(error), variant: "error", duration: 30000 })
+          context.ui.toast.show({ title: "goal plugin error (dialog)", message: userFacingError(error), variant: "error", duration: TOAST_DIALOG_ERROR_MS })
         } catch {
           // Even the error toast must not take the plugin down.
         }
@@ -586,19 +665,14 @@ export default Plugin.define({
     // flip on the loopCompact state): same registry shape, longer window, info tone. A background win
     // surfaced where the user was watching — never state, never stored.
     const [landing, setLanding] = createSignal<ReadonlySet<string>>(new Set())
-    const terminalTimers = new Set<ReturnType<typeof setTimeout>>()
     const noteLanding = (sessionID: string) => {
       setLanding((previous) => new Set(previous).add(sessionID))
-      const timer = setTimeout(() => {
-        terminalTimers.delete(timer)
-        setLanding((previous) => {
-          if (!previous.has(sessionID)) return previous
-          const next = new Set(previous)
-          next.delete(sessionID)
-          return next
-        })
-      }, LANDING_ACK_MS)
-      terminalTimers.add(timer)
+      timers.noteTerminal(LANDING_ACK_MS, () => setLanding((previous) => {
+        if (!previous.has(sessionID)) return previous
+        const next = new Set(previous)
+        next.delete(sessionID)
+        return next
+      }))
     }
     const releaseCompletion = (sessionID: string) => {
       try {
@@ -613,27 +687,19 @@ export default Plugin.define({
       setTerminalAcks((previous) => ({ ...previous, [sessionID]: ack }))
       if (goal.status === "achieved") {
         setFlashing((previous) => new Set(previous).add(sessionID))
-        const flashTimer = setTimeout(() => {
-          terminalTimers.delete(flashTimer)
-          setFlashing((previous) => {
-            if (!previous.has(sessionID)) return previous
-            const next = new Set(previous)
-            next.delete(sessionID)
-            return next
-          })
-        }, ACK_FLASH_MS)
-        terminalTimers.add(flashTimer)
-      }
-      const timer = setTimeout(() => {
-        terminalTimers.delete(timer)
-        setTerminalAcks((previous) => {
-          if (previous[sessionID]?.at !== ack.at) return previous
-          const next = { ...previous }
-          delete next[sessionID]
+        timers.noteTerminal(ACK_FLASH_MS, () => setFlashing((previous) => {
+          if (!previous.has(sessionID)) return previous
+          const next = new Set(previous)
+          next.delete(sessionID)
           return next
-        })
-      }, TERMINAL_ACK_MS)
-      terminalTimers.add(timer)
+        }))
+      }
+      timers.noteTerminal(TERMINAL_ACK_MS, () => setTerminalAcks((previous) => {
+        if (previous[sessionID]?.at !== ack.at) return previous
+        const next = { ...previous }
+        delete next[sessionID]
+        return next
+      }))
     }
     const dropTerminal = (sessionID: string) => {
       setTerminalAcks((previous) => {
@@ -808,7 +874,7 @@ export default Plugin.define({
         title,
         message: detail ? `${detail}: ${userFacingError(error)}` : userFacingError(error),
         variant: "error",
-        duration: 5_000,
+        duration: TOAST_ERROR_MS,
         sessionID,
       })
     }
@@ -816,7 +882,7 @@ export default Plugin.define({
       try {
         onNoticeInner(notice)
       } catch {
-        safeToast({ title: "goal plugin notice handler failed", message: "see logs", variant: "error", duration: 8000 })
+        safeToast({ title: "goal plugin notice handler failed", message: "see logs", variant: "error", duration: TOAST_WARNING_MS })
       }
     }
     const onNoticeInner = (notice: Notice) => {
@@ -838,7 +904,7 @@ export default Plugin.define({
         message: notice.message,
         variant: notice.level,
         sessionID: notice.sessionID,
-        duration: notice.level === "error" || notice.level === "warning" ? 8_000 : 4_000,
+        duration: notice.level === "error" || notice.level === "warning" ? TOAST_WARNING_MS : TOAST_NOTICE_MS,
       })
       if (important)
         try {
@@ -933,7 +999,7 @@ export default Plugin.define({
     })
 
     // Minute-resolution clock, ticking only while some goal is active.
-    const timer = setInterval(() => {
+    timers.startClock(() => {
       if (Object.values(entries()).some((entry) => entry.goal?.status === "active")) setNow(Date.now())
       // Stale-chrome guard: the pill paints from the entries cache and never re-pulls otherwise, so one
       // dropped `changed` event strands "goal checking · Nm" on the jump row forever. Re-pull entries older
@@ -1012,18 +1078,16 @@ export default Plugin.define({
     // One row source for both arms: the painted rows (menuRows on the card) and the up/down/Enter rows
     // are this same function's output. Its predicates mirror the mouse grammar the card used to compute
     // on its own — data AND the host's action wiring — so a row can never be clickable but Enter-dead (or
-    // the reverse). This mount wires every action, so the wiring terms are constant here; they are
-    // spelled out so a future host that stops wiring one shows it in the menu, not only in the click.
-    const contextRowsFor = (sessionID: string | undefined) => {
+    // the reverse). This mount wires both actions unconditionally, so the wiring half is two explicit
+    // booleans passed in from here, not a defensive recheck of functions that are always defined.
+    const MENU_WIRING = { copy: true, dossier: true } as const
+    const contextRowsFor = (sessionID: string | undefined, wiring: typeof MENU_WIRING) => {
       try {
         const goal = sessionID ? entries()[sessionID]?.goal : undefined
-        // This mount wires every action unconditionally, so the wiring half is constant here; naming it
-        // through an `unknown` guard keeps the shared predicate honest without a dead condition.
-        const wires = (fn: unknown): boolean => typeof fn === "function"
         return contextMenuRows({
-          hasReason: Boolean(goal?.reason) && wires(copyToClipboard),
-          hasSummary: Boolean(goal?.loopHistory?.at(-1)?.summary) && wires(copyToClipboard),
-          hasDossier: Boolean(goal) && wires(copyToClipboard) && wires(exportDossier),
+          hasReason: Boolean(goal?.reason) && wiring.copy,
+          hasSummary: Boolean(goal?.loopHistory?.at(-1)?.summary) && wiring.copy,
+          hasDossier: Boolean(goal) && wiring.copy && wiring.dossier,
         })
       } catch {
         return contextMenuRows({ hasReason: false, hasSummary: false, hasDossier: false })
@@ -1033,7 +1097,7 @@ export default Plugin.define({
       try {
         if (!sessionID) return
         const goal = entries()[sessionID]?.goal
-        const rows = contextRowsFor(sessionID)
+        const rows = contextRowsFor(sessionID, MENU_WIRING)
         const row = rows[contextIndex()] ?? rows[0]
         if (!row || !row.enabled) return
         switch (row.id) {
@@ -1069,11 +1133,9 @@ export default Plugin.define({
     }
     // The dialog header's esc affordance hovers like every other clickable row: brightened + boldened. Setup-scope because the dialog closure is not a component.
     const [statusEscHovered, setStatusEscHovered] = createSignal(false)
-    let statusCopiedTimer: ReturnType<typeof setTimeout> | undefined
     const flashStatusCopied = () => {
       setStatusCopied(true)
-      if (statusCopiedTimer) clearTimeout(statusCopiedTimer)
-      statusCopiedTimer = setTimeout(() => setStatusCopied(false), COPY_ACK_MS)
+      timers.noteStatusCopy(COPY_ACK_MS, () => setStatusCopied(false))
     }
     const copyLabel: Readonly<Record<"condition" | "reason" | "summary" | "verify" | "dossier" | "section" | "attestation" | "tally", { title: string; message: string }>> = {
       condition: { title: "condition copied", message: "goal condition is on the clipboard" },
@@ -1093,7 +1155,7 @@ export default Plugin.define({
           title: ok ? label.title : "copy unavailable",
           message: ok ? label.message : "the terminal refused OSC52 clipboard access",
           variant: ok ? "success" : "warning",
-          duration: 3_000,
+          duration: TOAST_COPY_MS,
           sessionID,
         })
       } catch (error) {
@@ -1451,7 +1513,7 @@ export default Plugin.define({
                     maxRows={maxBodyRows()}
                     onToggleContext={() => setContextOpen((v) => { const next = !v; if (next) setContextIndex(0); return next })}
                     menuSelected={() => contextIndex()}
-                    menuRows={() => contextRowsFor(getHudSession())}
+                    menuRows={() => contextRowsFor(getHudSession(), MENU_WIRING)}
                     onCloseMenu={() => { setContextOpen(false); setContextIndex(0) }}
                     onCopyReason={(reason) => copyToClipboard(reason, props.sessionID, "reason")}
                     onCopySummary={(summary) => copyToClipboard(summary, props.sessionID, "summary")}
@@ -1503,7 +1565,7 @@ export default Plugin.define({
           group: "Goal",
           bind: "up",
           enabled: () => contextOpen(),
-          run: () => { try { setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession()))) } catch {} },
+          run: () => { try { setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession(), MENU_WIRING))) } catch {} },
         },
         {
           id: "goal.hud.menu-down",
@@ -1511,7 +1573,7 @@ export default Plugin.define({
           group: "Goal",
           bind: "down",
           enabled: () => contextOpen(),
-          run: () => { try { setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession()))) } catch {} },
+          run: () => { try { setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession(), MENU_WIRING))) } catch {} },
         },
         {
           id: "goal.hud.menu-activate",
@@ -1573,7 +1635,7 @@ export default Plugin.define({
 
     const requestStatus = (): void => {
       const sessionID = currentSession()
-      if (sessionID) void rpc.status({ sessionID }, at(sessionID)).catch(() => {})
+      if (sessionID) void rpc.status({ sessionID }, at(sessionID)).catch((error) => logUiError("status request failed", error))
     }
 
     // The dossier palette commands all resolve the same live/queued goal and swallow every failure;
@@ -1611,14 +1673,8 @@ export default Plugin.define({
     })
 
     return () => {
-      clearInterval(timer)
+      timers.dispose()
       pumpController.abort()
-      for (const dispose of toolEventDisposers) dispose()
-      for (const pending of intentTimers.values()) clearTimeout(pending)
-      intentTimers.clear()
-      if (statusCopiedTimer) clearTimeout(statusCopiedTimer)
-      for (const pending of terminalTimers) clearTimeout(pending)
-      terminalTimers.clear()
       setTerminalAcks({})
       setFlashing(new Set<string>())
       setLanding(new Set<string>())

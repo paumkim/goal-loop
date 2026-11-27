@@ -167,8 +167,10 @@ export class AutoCompactor {
    */
   async compactAtBoundary(sessionID: string, opts?: { force?: boolean; cold?: boolean }): Promise<BoundaryCompactResult> {
     const { compact, emitter, config, log } = this.deps
+    // Feature flag stays at this entry point: the loop gate asks a different question from the token threshold.
+    if (!config.compactOnLoopIteration) return { requested: false, reason: "disabled" }
     const gate = await this.passGate(sessionID, {
-      disabled: !config.compactOnLoopIteration,
+      disabled: false,
       force: opts?.force ?? false,
       minTokens: BOUNDARY_MIN_TOKENS,
       skipUnknownSize: false,

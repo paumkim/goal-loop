@@ -13,7 +13,7 @@ import { BAR_CELLS, LABEL, barCaption, contextSparkline, currentIterationVerdict
 import { formatCost, formatDuration, formatDurationCoarse, formatTokens, goalGlyph, truncate } from "./core/format.ts"
 import { verdictEntryAccentColor, motionDisabled, isRetryStuck } from "./core/hud.ts"
 import { finalTallyLine, iterationAttestation } from "./core/attestation.ts"
-import { COMPACT_MISS_CAP, completedIterationCount, type GoalSnapshot, type LoopEntry, type Verdict, type VerdictEntry } from "./core/types.ts"
+import { COMPACT_MISS_CAP, completedIterationCount, type GoalSnapshot, type LoopEntry, type VerdictEntry } from "./core/types.ts"
 import { Affordance } from "./affordance.tsx"
 import { COPY_ACK_MS } from "./tui-constants.ts"
 
@@ -51,9 +51,6 @@ const label = (theme: HistoryTheme, text: string) => (
     {text}
   </text>
 )
-
-const colorFor = (theme: HistoryTheme, entry: { verdict: Verdict; toolCalls?: number }, mono: boolean): ColorInput =>
-  verdictEntryAccentColor(theme, entry, mono)
 
 /**
  * One completed iteration's summary line. Click-to-copy when the caller wires `onCopy`:
@@ -462,7 +459,7 @@ const WhyLedger = (props: {
               {/* furniture stays on its own short row — the verdict word, turn and time are metadata, not a column that squeezes the reason. The copy affordance rides this row so the reason below owns every cell to the right edge. */}
               <box flexDirection="row" gap={2}>
                 {label(theme(), index() === 0 ? "why" : "")}
-                <text wrapMode="none" flexShrink={0} fg={colorFor(theme(), entry, mono())} attributes={TextAttributes.BOLD}>
+                <text wrapMode="none" flexShrink={0} fg={verdictEntryAccentColor(theme(), entry, mono())} attributes={TextAttributes.BOLD}>
                   {verdictEntryGlyph(entry, ascii())}
                 </text>
                 <text wrapMode="none" flexShrink={0} fg={theme().text.muted}>
@@ -526,7 +523,7 @@ const VerdictTrail = (props: { theme: HistoryTheme; history: readonly VerdictEnt
               const copyable = interactive() && copyHint(entry)
               return (
                 <box flexDirection="row" onMouseUp={copyable ? (event) => { if (event.button !== 0) return; event.stopPropagation(); copyAt(entry) } : undefined}>
-                  <text wrapMode="none" fg={colorFor(props.theme, entry, mono())}>{verdictEntryGlyph(entry, ascii())}</text>
+                  <text wrapMode="none" fg={verdictEntryAccentColor(props.theme, entry, mono())}>{verdictEntryGlyph(entry, ascii())}</text>
                 </box>
               )
             }}</For>
@@ -601,7 +598,7 @@ export const HistoryBlock = (props: {
         >
           {(entry) => (
             <box flexDirection="row" gap={2} flexGrow={1}>
-              <text wrapMode="none" flexShrink={0} fg={colorFor(theme(), entry(), mono())} attributes={TextAttributes.BOLD}>
+              <text wrapMode="none" flexShrink={0} fg={verdictEntryAccentColor(theme(), entry(), mono())} attributes={TextAttributes.BOLD}>
                 {verdictEntryGlyph(entry(), ascii())}
               </text>
               <text wrapMode="word" fg={theme().text.base} flexGrow={1}>
