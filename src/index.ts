@@ -30,7 +30,7 @@ import {
   type StandbyRecord,
 } from "./core/coordinator-wait.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "./core/evaluator-agent.ts"
-import { findRepository, resolveCommitPolicy, resolveProjectRoot } from "./core/git.ts"
+import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "./core/git.ts"
 import { parseBool, parseGoalCommand } from "./core/parse.ts"
 import { judgeMessageRequest, mergeTurnWakeText, MESSAGE_WAKE_TEXT } from "./core/prompts.ts"
 import { classifyJudgeText } from "./core/judge-dispatch.ts"
@@ -287,7 +287,10 @@ export default Plugin.define({
     try {
       const pluginRoot = pluginRootFromMeta(import.meta.dir)
       const repository = findRepository(ctx.location.directory)
-      if (repository) coordinatorStatePath = join(repository.root, ".term/coordinator/state.json")
+      // The coordinator CLI anchors state at the main checkout (`git worktree list` first entry), not at the
+      // current worktree. A session moved into wt/<slug> must read the same live state file the CLI writes,
+      // or its standby record never sees its own submitted lease reach the FIFO head.
+      if (repository) coordinatorStatePath = join(coordinatorRoot(repository), ".term/coordinator/state.json")
       // Anchor the scaffold at the git root: launching from a subfolder (e.g. docs/) must not create
       // .term in that subfolder. resolveProjectRoot returns the repo root for a subfolder and the
       // directory itself outside a repo, so the runtime-only path still applies there.
@@ -299,7 +302,7 @@ export default Plugin.define({
         log.info("startup scaffold", { created: [], existing: startup.existing.length, notes: startup.notes })
       }
       if (repository) {
-        coordinatorBin = resolveCoordinatorBin(pluginRoot, repository.root)
+        coordinatorBin = resolveCoordinatorBin(pluginRoot, coordinatorRoot(repository))
         if (config.commit.enabled && config.commit.coordinator !== false && !hasJq()) {
           log.warn("jq not found; coordinator state requires jq")
         }
@@ -865,6 +868,7 @@ export default Plugin.define({
         if (!state) return
         for (const entry of entries) {
           if (!isStandbyRecord(entry.value)) continue
+          const address = entry.value.address
           const sessionID = standbySessionFromKey(entry.key)
           if (!sessionID) continue
           // The key is authoritative for the target lease: a stale record body must not wake the wrong slug.
@@ -882,12 +886,22 @@ export default Plugin.define({
           // interrupting work with a queue-plumbing message.
           if (controller.isExecuting(sessionID)) continue
           const text = mergeTurnWakeText(slug, coordinatorBin ?? "coordinator")
-          await messaging.send("goal-loop-coordinator", entry.value.address, text)
+          await messaging.send("goal-loop-coordinator", address, text)
           await ctx.storage.remove(entry.key)
           releaseStandby(sessionID)
-          await ctx.session
-            .prompt({ sessionID, text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
-            .catch((error) => log.warn("goal standby wake failed", { sessionID, error: String(error) }))
+          // A merge-turn wake must steer the parked turn immediately, even when another lease of the same
+          // session is still parked (the generic wake helper would queue that as "active"). If the host
+          // refuses to resume the parked session, fall back to its parent address — the owner of the inbox
+          // this message was just written to — so the wake cannot be lost to a finished worker session.
+          const steer = (id: string) => ctx.session
+            .prompt({ sessionID: id, text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
+          const delivered = await steer(sessionID)
+            .then(() => true)
+            .catch((error) => { log.warn("goal standby wake failed", { sessionID, error: String(error) }); return false })
+          if (!delivered && sessionID !== address) {
+            await steer(address).catch((error) =>
+              log.warn("goal standby owner wake failed", { sessionID: address, error: String(error) }))
+          }
         }
       })().catch((error) => log.warn("goal standby watcher failed", { error: String(error) }))
     }, 2_000)
