@@ -8329,9 +8329,11 @@
       "paths": "src/core/changed-paths.ts,test/changed-paths.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/changed-paths-no-prefix-loss",
       "worktree": "worktree/wt-changed-paths-no-prefix-loss",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-27T03:07:07Z",
-      "submittedAt": "2026-11-27T03:19:45Z"
+      "submittedAt": "2026-11-27T03:19:45Z",
+      "mergedAt": "2026-11-27T07:14:59Z",
+      "mergedInto": "dev"
     },
     "verify-check-id-collision-guard": {
       "agent": "build",
