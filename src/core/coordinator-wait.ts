@@ -102,17 +102,6 @@ export function isMergeTurn(state: CoordinatorState, slug: string): boolean {
 }
 
 /**
- * Whether a just-submitted lease needs a standby record at all. A lease that is already the merge head
- * (no other lease ahead, no lock held) has nothing to wait for: its submitter is live in the current turn
- * and can land it directly. Parking it would only generate a generic merge-turn wake later, costing that
- * live agent a turn and context. An unreadable state fails closed to "park", so a transient read error
- * never leaves a submitted lease unattended.
- */
-export function needsStandby(state: CoordinatorState | undefined, slug: string): boolean {
-  return !state || !isMergeTurn(state, slug)
-}
-
-/**
  * Recognize the coordinator's `submitted wt/<slug>` line in a completed shell result. This is the delegation
  * flow's own signal: a worker that just submitted is the worker that has to stand by, whether or not it also
  * called `goal_standby`. Only the exact submit output counts — a transcript mention or a failed call does not.

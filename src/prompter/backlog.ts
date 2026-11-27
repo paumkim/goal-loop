@@ -6,7 +6,7 @@ const MARKER = /<!--\s*prompter:\s*([a-z_]+)(?:\s+id=([0-9a-zA-Z]+))?\s*-->/
 
 /** Parse a backlog into checkbox lines. Non-checkbox lines are ignored. */
 export const parseBacklog = (text: string): BacklogLine[] => {
-  const lines = text.split("\n")
+  const lines = text.split(/\r?\n/)
   const out: BacklogLine[] = []
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i] ?? ""
@@ -50,7 +50,7 @@ const renderLine = (line: BacklogLine, status: string, id: string, done: boolean
 
 /** Replace a single line's text in the full backlog. */
 export const writeLineStatus = (text: string, line: BacklogLine, status: string, id: string, done: boolean): string => {
-  const lines = text.split("\n")
+  const lines = text.split(/\r?\n/)
   if (line.index < 0 || line.index >= lines.length) return text
   lines[line.index] = renderLine(line, status, id, done)
   return lines.join("\n")

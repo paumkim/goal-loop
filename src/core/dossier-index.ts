@@ -2,9 +2,9 @@
  * The inventory, one file — `goal.dossier.index` scans one directory (the host's cwd) for the
  * dossier family's exported artifacts and writes ONE O_EXCL markdown index: file name, kind,
  * bytes (UTF-8), sha256 — then totals, then an honesty footer. Pure name and content
- * construction; the I/O lives at the edges — `readdirSync`/`readFileSync` for the scan and a
- * single synchronous `writeFileSync(..., "wx")` for the write, which is what makes "never
- * overwrites" a guarantee of the filesystem rather than a promise of this module.
+ * construction; the I/O lives at the edges — `readdirSync` plus a bounded chunked read for
+ * the scan and a single synchronous `writeFileSync(..., "wx")` for the write, which is what
+ * makes "never overwrites" a guarantee of the filesystem rather than a promise of this module.
  * Unit-tested in `test/dossier-index.test.ts`.
  *
  * What counts as an exported dossier artifact is exactly four families plus this index's own:
@@ -37,7 +37,7 @@
  *     artifact of a previous run — the inventory is complete, not self-concealing.
  */
 import { createHash } from "node:crypto"
-import { readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { closeSync, openSync, readSync, readdirSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { artifactName, inlineCode, isoOf } from "./dossier.ts"
 import { MAX_EXPORT_ATTEMPTS } from "./dossier-export.ts"
@@ -91,9 +91,35 @@ interface ScannedDossierArtifacts {
   readonly skipped: number
 }
 
+/** Upper bound on bytes held while hashing one artifact; a large file is never read into memory in full. */
+const HASH_CHUNK_BYTES = 64 * 1024
+
+/**
+ * Hashes one file with a bounded synchronous read, feeding the hash in file order. The digest and the
+ * byte count are exactly those of reading the whole file at once — only peak memory differs. The caller
+ * keeps this synchronous (its export path is synchronous), so an async stream cannot be used here.
+ */
+function hashFile(path: string): { bytes: number; sha256: string } {
+  const hash = createHash("sha256")
+  const chunk = Buffer.allocUnsafe(HASH_CHUNK_BYTES)
+  const fd = openSync(path, "r")
+  let bytes = 0
+  try {
+    for (;;) {
+      const read = readSync(fd, chunk, 0, chunk.length, null)
+      if (read === 0) break
+      hash.update(chunk.subarray(0, read))
+      bytes += read
+    }
+  } finally {
+    closeSync(fd)
+  }
+  return { bytes, sha256: hash.digest("hex") }
+}
+
 /**
  * Scans `dir` for dossier-family artifacts. I/O by design and kept out of `buildDossierIndex`:
- * reads each candidate fully, measures the bytes it read, hashes them. Directories and
+ * reads each candidate in bounded chunks, measures the bytes it read, hashes them. Directories and
  * non-regular files never match the artifact shape and are ignored without a note; a matching
  * regular file that fails the read is counted in `skipped`. Results are sorted by name so the
  * document is deterministic for a stable directory.
@@ -111,8 +137,8 @@ export function scanDossierArtifacts(dir: string): ScannedDossierArtifacts {
   for (const name of candidates) {
     const kind = dossierArtifactKind(name) as DossierArtifactKind
     try {
-      const bytes = readFileSync(join(targetDir, name))
-      entries.push({ name, kind, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") })
+      const { bytes, sha256 } = hashFile(join(targetDir, name))
+      entries.push({ name, kind, bytes, sha256 })
     } catch {
       skipped += 1 // counted, never listed, never guessed
     }

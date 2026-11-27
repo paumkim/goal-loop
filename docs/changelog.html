@@ -47,6 +47,7 @@
 <p>The <code>Last updated</code> stamp in the footer of every docs page is regenerated from <code>git log</code> by <code>bun scripts/docs-watch.ts once</code>. Run it after committing, or keep <code>bun scripts/docs-watch.ts watch</code> running; it is event-driven (inotify via <code>fs.watch</code>), debounced, and idle when nothing changes.</p>
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- changes:start -->
+<tr><td><code>2026-11-27 13:04 UTC</code></td><td>fix(rubric): close all 29 evaluator-flagged backlog flaws</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 12:59 UTC</code></td><td>fix(runtime): defer the verdict while headless children are still running</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 12:17 UTC</code></td><td>fix(learning): drop terminal records whose outcome is journaled</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 11:53 UTC</code></td><td>refactor(runtime): consolidate duplicated evaluator and hook logic</td><td>commit</td></tr>
@@ -76,11 +77,10 @@
 <tr><td><code>2026-11-27 00:49 UTC</code></td><td>fix(runtime): retry a hung judge instead of pausing the goal</td><td>commit</td></tr>
 <tr><td><code>2026-11-26 21:16 UTC</code></td><td>fix(core): generated verify check ids skip explicit ids</td><td>commit</td></tr>
 <tr><td><code>2026-11-26 19:40 UTC</code></td><td>refactor(dossier): share one fenceRun helper between outline and view</td><td>commit</td></tr>
-<tr><td><code>2026-11-26 11:16 UTC</code></td><td>fix(runtime): end planner wait on a cancel without started</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-27 12:59 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-27 13:04 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 </div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-25 11:24 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer><script src="app.js"></script></body></html>
 
 <!-- behavior-change: XCIV loop indicator visible at every cap -->
@@ -199,3 +199,5 @@ timer-suppress-during-planning — an idle check-in left over from the goal bein
 <!-- behavior-change: evaluator-session-plan-hook — the evaluator uses one fixed goal-loop report template and, on a `met` verdict, auto-triggers a nested planner child with its own session inside the evaluator session; the verdict wait stays parked until the next goal is planned and delivered, so one met verdict advances the loop once without a redundant completion turn. -->
 
 <!-- behavior-change: simplify-duplicated-loop-logic — one guarded verdict parse now drives both the goal-loop met auto-plan and the controller (a stale cached verdict cannot trigger planning); shared regex/report/registration helpers replace duplicates, unused per-turn reads are skipped, and a standby wake refused by both session and owner is retried on a later tick. -->
+
+<!-- behavior-change: fix-rubric-29-flaws — all 29 evaluator-flagged backlog flaws fixed across core, controller, TUI, prompter CLI/bin and the coordinator. Behavior-visible changes: singular turn/tool tally at 1, blank error messages fall through to type, verify cell uses required-check denominator, each terminal turn can capture a session report, standby counting is idempotent, refresh/mirror write failures are logged, hover/copy keys no longer collide on timestamps, --repo accepts the space form, CRLF backlogs parse, unterminated JSONC strings are rejected, launcher spawn errors surface, bench=0 is accepted with teardown, and doctor detects empty worktrees and orphan locks. -->

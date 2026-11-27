@@ -27,6 +27,7 @@ import { pumpRpcEvent } from "./core/rpc-pump.ts"
 import { createGoalMirror } from "./core/mirror.ts"
 import { createDossierActions } from "./tui-actions.ts"
 import { registerGlobalKeymap } from "./tui-keymap.ts"
+import { COPY_ACK_MS } from "./tui-constants.ts"
 import { GoalRpc } from "./rpc.ts"
 import { dialogStatusCommands } from "./core/dialog-keys.ts"
 import { parseChangedEvent, parseListGoalOutput, parseNotice, sameDirectory } from "./core/wire.ts"
@@ -382,8 +383,18 @@ export default Plugin.define({
     const refreshOthers = (): Promise<void> =>
       rpc.list({}).then((result) => {
         const goals = parseListGoalOutput(result)
-        if (goals) setOthers(goals)
-      }).catch(() => {})
+        if (!goals) {
+          // An unusable payload is a failed refresh, not a successful empty list: say so in the
+          // dialog instead of leaving the last-known foreign goals on screen as if they were fresh.
+          logUiError("refresh-others", "unparseable foreign-goals payload")
+          setDialogNoticeStale(true)
+          return
+        }
+        setOthers(goals)
+      }).catch((error) => {
+        logUiError("refresh-others", error)
+        setDialogNoticeStale(true)
+      })
     const [statusDialogSession, setStatusDialogSession] = createSignal<string | undefined>(undefined)
     const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal(false)
     /** Loop-rail fold: controlled expand for the dialog's "N older iterations" row (keyboard parity with the click target). */
@@ -1062,7 +1073,7 @@ export default Plugin.define({
     const flashStatusCopied = () => {
       setStatusCopied(true)
       if (statusCopiedTimer) clearTimeout(statusCopiedTimer)
-      statusCopiedTimer = setTimeout(() => setStatusCopied(false), 1600)
+      statusCopiedTimer = setTimeout(() => setStatusCopied(false), COPY_ACK_MS)
     }
     const copyLabel: Readonly<Record<"condition" | "reason" | "summary" | "verify" | "dossier" | "section" | "attestation" | "tally", { title: string; message: string }>> = {
       condition: { title: "condition copied", message: "goal condition is on the clipboard" },

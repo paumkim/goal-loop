@@ -151,7 +151,9 @@ const verifyCell = (entry: VerdictEntry): string => {
   if (m) {
     const req = m.checks.filter((c) => c.required)
     const pass = req.filter((c) => c.pass && c.scoped).length
-    const label = `${pass}/${req.length || m.checks.length} ${m.pass ? "pass" : "fail"}`
+    // The denominator is the required-check count the cell describes — never the total check count.
+    // With no required checks this reads `0/0`, matching the `0/0 required checks satisfied` line in verifyLines.
+    const label = `${pass}/${req.length} ${m.pass ? "pass" : "fail"}`
     const extras: string[] = []
     if (m.timing?.reused) extras.push(`reused ${m.timing.reused}`)
     if (m.timing?.parallel) extras.push(`parallel x${m.timing.concurrency}`)

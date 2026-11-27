@@ -11,3 +11,6 @@ export const BOUNDARY_DROP_FACTOR = 0.9
 
 /** Cooldown (ms) between boundary-compaction requests / re-anchors for one session. */
 export const COMPACT_COOLDOWN_MS = 120_000
+
+/** Consecutive measurable arms without a landing at which the host-unwilling warning fires; past it, re-requests trickle. */
+export const COMPACT_MISS_RETRY = 2

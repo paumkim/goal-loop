@@ -37,12 +37,19 @@ interface Parsed {
   readonly repoFlag?: string
 }
 
-const parseArgs = (argv: string[]): Parsed => {
+export const parseArgs = (argv: string[]): Parsed => {
   const [command = "", ...rest] = argv
   const positional: string[] = []
   const flags = new Set<string>()
   let repoFlag: string | undefined
-  for (const token of rest) {
+  for (let i = 0; i < rest.length; i++) {
+    const token = rest[i] ?? ""
+    if (token === "--repo") {
+      const value = rest[++i]
+      if (!value || value.startsWith("--")) throw new Error("--repo requires a path")
+      repoFlag = value
+      continue
+    }
     if (token.startsWith("--repo=")) { repoFlag = token.slice(7); continue }
     if (token.startsWith("--")) { flags.add(token); continue }
     positional.push(token)
@@ -161,9 +168,11 @@ const tick = async (parsed: Parsed): Promise<void> => {
         objective: task.objective, branch, baseBranch: config.baseBranch, worktree, promptBodies: bodies,
       })
 
-      const result = await awaitRunTask(repo, worktree, config, objective, controller.signal, () =>
-        stopReason(config, repo, { exists: existsSync, env: process.env }, budget, () => controller.signal.aborted),
-      )
+      const result = await runTask({
+        repo, worktree, config, objective, signal: controller.signal,
+        shouldStop: () => stopReason(config, repo, { exists: existsSync, env: process.env }, budget, () => controller.signal.aborted),
+        onLog: (line) => say(`  ${line}`),
+      })
       noteUsage(budget, result.costUsd, result.tokens)
       say(`goal  ${result.status}  turns=${result.turns}  cost=${money(result.costUsd)}  ${short(result.reason, 200)}`)
 
@@ -216,11 +225,6 @@ const failTask = (
   if (line) markBacklog(repo, config, line, "failed", task.id, false)
   say(`failed: ${task.id} ${reason}`)
 }
-
-/** Promise wrapper kept separate so `tick` reads linearly. */
-const awaitRunTask = (
-  repo: string, worktree: string, config: Config, objective: string, signal: AbortSignal, shouldStop: () => string | undefined,
-) => runTask({ repo, worktree, config, objective, signal, shouldStop, onLog: (line) => say(`  ${line}`) })
 
 // --- CLI dispatch -----------------------------------------------------------
 
@@ -328,4 +332,4 @@ const main = async (): Promise<void> => {
   }
 }
 
-main().catch((error: unknown) => die(errorMessage(error)))
+if (import.meta.main) main().catch((error: unknown) => die(errorMessage(error)))

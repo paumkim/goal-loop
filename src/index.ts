@@ -19,7 +19,6 @@ import { isNestedHeadless, resolveConfig } from "./core/config.ts"
 import {
   isMergeTurn,
   isStandbyRecord,
-  needsStandby,
   readCoordinatorState,
   STANDBY_PREFIX,
   standbyKey,
@@ -407,7 +406,16 @@ export default Plugin.define({
     // the goal is live and the agent is waiting for its merge turn. The controller's activity check sees one
     // virtual worker per parked session, so the evaluator abstains instead of judging the wait.
     const standbySessions = new Map<string, number>()
-    const releaseStandby = (sessionID: string): void => {
+    // One counted record per storage key. The restore scan and a park can both see the same newly written
+    // record; keying the count by the record's key makes the double increment a no-op.
+    const countedStandbyKeys = new Set<string>()
+    const addStandby = (key: string, sessionID: string): void => {
+      if (countedStandbyKeys.has(key)) return
+      countedStandbyKeys.add(key)
+      standbySessions.set(sessionID, (standbySessions.get(sessionID) ?? 0) + 1)
+    }
+    const releaseStandby = (key: string, sessionID: string): void => {
+      if (!countedStandbyKeys.delete(key)) return
       const count = standbySessions.get(sessionID) ?? 0
       if (count <= 1) standbySessions.delete(sessionID)
       else standbySessions.set(sessionID, count - 1)
@@ -419,7 +427,7 @@ export default Plugin.define({
           if (!isStandbyRecord(entry.value)) continue
           const sessionID = standbySessionFromKey(entry.key)
           if (!sessionID) continue
-          standbySessions.set(sessionID, (standbySessions.get(sessionID) ?? 0) + 1)
+          addStandby(entry.key, sessionID)
         }
       })
       .catch((error) => log.warn("goal standby restore failed", { error: String(error) }))
@@ -523,12 +531,13 @@ export default Plugin.define({
     ): Promise<"parked" | "ready" | "unavailable"> => {
       if (probe || !coordinatorStatePath) return "unavailable"
       const state = await readCoordinatorState(coordinatorStatePath)
-      if (!needsStandby(state, slug)) return "ready"
+      // A lease that is already the merge head needs no standby: its live submitter lands it this turn.
+      // An unreadable state fails closed to parking.
+      if (state && isMergeTurn(state, slug)) return "ready"
       const key = standbyKey(sessionID, slug)
       const record: StandbyRecord = { slug, address, at: systemClock.now() }
-      const refreshing = (await ctx.storage.get(key)) !== undefined
       await ctx.storage.set(key, record as unknown as Parameters<typeof ctx.storage.set>[1])
-      if (!refreshing) standbySessions.set(sessionID, (standbySessions.get(sessionID) ?? 0) + 1)
+      addStandby(key, sessionID)
       return "parked"
     }
     await ctx.tool.transform((editor) => {
@@ -914,7 +923,7 @@ export default Plugin.define({
           // marked active forever on a lease that can never reach its turn.
           if (!lease || lease.status === "done") {
             await ctx.storage.remove(entry.key)
-            releaseStandby(sessionID)
+            releaseStandby(entry.key, sessionID)
             continue
           }
           if (!isMergeTurn(state, slug)) continue
@@ -925,7 +934,7 @@ export default Plugin.define({
           // Clear every parked record before any awaited message or prompt: a slow delivery can then never
           // leave an entry for a later tick to wake again.
           await ctx.storage.remove(entry.key)
-          releaseStandby(sessionID)
+          releaseStandby(entry.key, sessionID)
           wakes.push({ key: entry.key, record: entry.value, address, sessionID, text })
         }
         for (const wake of wakes) {
@@ -934,7 +943,7 @@ export default Plugin.define({
           } catch (error) {
             // Without the durable message the agent has no wake at all; restore the record so the next tick retries.
             await ctx.storage.set(wake.key, wake.record as unknown as Parameters<typeof ctx.storage.set>[1])
-            standbySessions.set(wake.sessionID, (standbySessions.get(wake.sessionID) ?? 0) + 1)
+            addStandby(wake.key, wake.sessionID)
             log.warn("goal standby message failed", { sessionID: wake.sessionID, error: String(error) })
             continue
           }
@@ -956,7 +965,7 @@ export default Plugin.define({
             // Both the parked session and its owner refused the wake. Restore the record so a later tick can
             // retry instead of leaving a durable message with no running turn to notice it.
             await ctx.storage.set(wake.key, wake.record as unknown as Parameters<typeof ctx.storage.set>[1])
-            standbySessions.set(wake.sessionID, (standbySessions.get(wake.sessionID) ?? 0) + 1)
+            addStandby(wake.key, wake.sessionID)
             log.warn("goal standby wake undelivered; retrying next tick", { sessionID: wake.sessionID })
           }
         }
@@ -968,16 +977,18 @@ export default Plugin.define({
     // ---- event pump with reconnect
     const route = createRouter({ controller, background, log, compactor })
     const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
-    const lastSessionReport = new Map<string, number>()
+    // sessionID -> identity of the last terminal event whose report was captured. Keying on the turn's
+    // event identity (not wall time) lets a new turn capture even seconds after the previous one, while
+    // a replayed terminal event for the same turn is still ignored.
+    const lastSessionReport = new Map<string, string>()
     const captureSessionReport = (event: ServerEvent) => {
       if (probe || !terminalTypes.has(event.type)) return
       const data = event.data as { sessionID?: unknown } | undefined
       const sessionID = typeof data?.sessionID === "string" ? data.sessionID : ""
       if (!sessionID) return
-      const now = systemClock.now()
-      // Duplicate terminal events for the same turn must not rewrite the same report.
-      if (now - (lastSessionReport.get(sessionID) ?? -Infinity) < 5_000) return
-      lastSessionReport.set(sessionID, now)
+      const turnKey = event.id ?? (typeof event.durable?.seq === "number" ? `seq:${event.durable.seq}` : undefined)
+      if (turnKey !== undefined && lastSessionReport.get(sessionID) === turnKey) return
+      if (turnKey !== undefined) lastSessionReport.set(sessionID, turnKey)
       void (async () => {
         const messages = await ctx.session.context({ sessionID } as Parameters<typeof ctx.session.context>[0])
         const text = extractSessionReportText(messages as readonly unknown[])

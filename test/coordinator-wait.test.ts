@@ -6,7 +6,6 @@ import {
   fifoHead,
   isMergeTurn,
   isStandbyRecord,
-  needsStandby,
   readCoordinatorState,
   STANDBY_PREFIX,
   standbyKey,
@@ -17,6 +16,9 @@ import {
   type CoordinatorState,
 } from "../src/core/coordinator-wait.ts"
 import type { BackgroundPort } from "../src/runtime/ports.ts"
+
+/** The negation the parkStandby caller now applies directly to isMergeTurn. */
+const needsStandbyAtCaller = (value: CoordinatorState | undefined, slug: string): boolean => !value || !isMergeTurn(value, slug)
 
 const state = (overrides: Partial<CoordinatorState> = {}): CoordinatorState => ({
   leases: {
@@ -81,7 +83,7 @@ describe("coordinator standby", () => {
     expect(fifoHead(tied)).toBe("first")
     expect(isMergeTurn(tied, "first")).toBe(true)
     expect(isMergeTurn(tied, "second")).toBe(false)
-    expect(needsStandby(tied, "second")).toBe(true)
+    expect(needsStandbyAtCaller(tied, "second")).toBe(true)
   })
 
   test("only the head lease is its own merge turn", () => {
@@ -94,12 +96,12 @@ describe("coordinator standby", () => {
   test("a lease already at the merge head needs no standby wake", () => {
     // Nothing is ahead of the head, so the live submitter lands it in its current turn and no
     // generic merge-turn message is generated. A lease that must wait still parks.
-    expect(needsStandby(state(), "earlier")).toBe(false)
-    expect(needsStandby(state(), "later")).toBe(true)
-    expect(needsStandby(state({ mergeLock: { holder: "other" } }), "earlier")).toBe(true)
-    expect(needsStandby(state({ leases: { earlier: { status: "done" } } }), "earlier")).toBe(true)
+    expect(needsStandbyAtCaller(state(), "earlier")).toBe(false)
+    expect(needsStandbyAtCaller(state(), "later")).toBe(true)
+    expect(needsStandbyAtCaller(state({ mergeLock: { holder: "other" } }), "earlier")).toBe(true)
+    expect(needsStandbyAtCaller(state({ leases: { earlier: { status: "done" } } }), "earlier")).toBe(true)
     // An unreadable state fails closed: never leave a submitted lease unattended.
-    expect(needsStandby(undefined, "earlier")).toBe(true)
+    expect(needsStandbyAtCaller(undefined, "earlier")).toBe(true)
   })
 
   test("a lease that is no longer submitted or has no state is not a turn", () => {

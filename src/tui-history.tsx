@@ -15,6 +15,13 @@ import { verdictEntryAccentColor, motionDisabled, isRetryStuck } from "./core/hu
 import { finalTallyLine, iterationAttestation } from "./core/attestation.ts"
 import { COMPACT_MISS_CAP, completedIterationCount, type GoalSnapshot, type LoopEntry, type Verdict, type VerdictEntry } from "./core/types.ts"
 import { Affordance } from "./affordance.tsx"
+import { COPY_ACK_MS } from "./tui-constants.ts"
+
+/**
+ * Stable identity for a verdict row's hover/copy state. Two verdicts can share a `at` timestamp, so
+ * keying on `at` alone makes their affordances light up together; the rendered index disambiguates.
+ */
+export const verdictRowKey = (entry: Pick<VerdictEntry, "at">, index: number): string => `${entry.at}:${index}`
 
 /** Structural subset of the host's ResolvedTheme this component needs; anything ColorInput-typed fits (RGBA or hex string). */
 export interface HistoryTheme {
@@ -118,7 +125,7 @@ export const LoopSection = (props: {
       props.onCopySummary(summary, version)
       setCopiedVersion(version)
       if (copiedTimer) clearTimeout(copiedTimer)
-      copiedTimer = setTimeout(() => setCopiedVersion(null), 1600)
+      copiedTimer = setTimeout(() => setCopiedVersion(null), COPY_ACK_MS)
     } catch {
       // Best-effort.
     }
@@ -152,7 +159,7 @@ export const LoopSection = (props: {
     quoteTimer = setTimeout(() => {
       setAttestCopied(null)
       setTallyCopied(false)
-    }, 1600)
+    }, COPY_ACK_MS)
   }
   const copyAttestation = (entry: LoopEntry, durationMs: number) => {
     if (!props.onCopyAttestation) return
@@ -424,16 +431,16 @@ const WhyLedger = (props: {
   const theme = () => props.theme
   const mono = () => props.mono === true
   const ascii = () => (props.ascii?.() === true) || motionDisabled(process.env)
-  const [hovered, setHovered] = createSignal<number | null>(null)
-  const [copied, setCopied] = createSignal<number | null>(null)
+  const [hovered, setHovered] = createSignal<string | null>(null)
+  const [copied, setCopied] = createSignal<string | null>(null)
   let timer: ReturnType<typeof setTimeout> | undefined
-  const copy = (entry: VerdictEntry) => {
+  const copy = (entry: VerdictEntry, key: string) => {
     if (!props.onCopyReason) return
     try {
       props.onCopyReason(entry.reason)
-      setCopied(entry.at)
+      setCopied(key)
       if (timer) clearTimeout(timer)
-      timer = setTimeout(() => setCopied(null), 1600)
+      timer = setTimeout(() => setCopied(null), COPY_ACK_MS)
     } catch {
       // Best-effort.
     }
@@ -448,9 +455,10 @@ const WhyLedger = (props: {
     <Show when={rows().length > 0}>
       <For each={rows()}>
         {(entry, index) => {
+          const key = verdictRowKey(entry, index())
           const interactive = props.onCopyReason !== undefined
           return (
-            <box flexDirection="column" gap={0} onMouseUp={interactive ? (event) => { if (event.button !== 0) return; event.stopPropagation(); copy(entry) } : undefined} onMouseOver={interactive ? () => setHovered(entry.at) : undefined} onMouseOut={interactive ? () => setHovered(null) : undefined}>
+            <box flexDirection="column" gap={0} onMouseUp={interactive ? (event) => { if (event.button !== 0) return; event.stopPropagation(); copy(entry, key) } : undefined} onMouseOver={interactive ? () => setHovered(key) : undefined} onMouseOut={interactive ? () => setHovered(null) : undefined}>
               {/* furniture stays on its own short row — the verdict word, turn and time are metadata, not a column that squeezes the reason. The copy affordance rides this row so the reason below owns every cell to the right edge. */}
               <box flexDirection="row" gap={2}>
                 {label(theme(), index() === 0 ? "why" : "")}
@@ -461,7 +469,7 @@ const WhyLedger = (props: {
                   {furniture(entry)}
                 </text>
                 <box flexGrow={1} />
-                {interactive ? <Affordance theme={theme()} mono={mono} verb="copy" hovered={hovered() === entry.at} ack={copied() === entry.at ? (ascii() ? "+ copied" : "✓ copied") : null} /> : null}
+                {interactive ? <Affordance theme={theme()} mono={mono} verb="copy" hovered={hovered() === key} ack={copied() === key ? (ascii() ? "+ copied" : "✓ copied") : null} /> : null}
               </box>
               {/* the reason fills the width under a blank label gutter, like a rail summary: no far-right strip, no blank slab underneath, no affordance reserve. */}
               <box flexDirection="row" gap={2}>
@@ -502,7 +510,7 @@ const VerdictTrail = (props: { theme: HistoryTheme; history: readonly VerdictEnt
       props.onCopyReason(entry.reason)
       setCopiedTurn(entry.turn)
       if (copiedTimer) clearTimeout(copiedTimer)
-      copiedTimer = setTimeout(() => setCopiedTurn(null), 1600)
+      copiedTimer = setTimeout(() => setCopiedTurn(null), COPY_ACK_MS)
     } catch {
       // Best-effort.
     }

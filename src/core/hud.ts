@@ -5,6 +5,7 @@
  * `src/hud-card.tsx` (card), `src/tui-history.tsx` (dialog sections) and `src/tui.tsx` (wiring).
  */
 import { COMPACT_MISS_CAP, isLive, completedIterationCount, totalVerdictCount, type GoalSnapshot, type LoopCompactState } from "./types.ts"
+import { COMPACT_MISS_RETRY } from "./constants.ts"
 import { cellWidth, formatDurationCoarse, nonNegative, truncate } from "./format.ts"
 import { renderPips, verdictStreak } from "./history.ts"
 
@@ -44,7 +45,7 @@ interface PillModel {
 /** A pending boundary compaction that keeps missing is "hot" once misses reach half the cap (2 of 4). */
 export const isCompactHot = (goal: GoalSnapshot): boolean => {
   const pending = goal.loopCompact
-  return Boolean(pending && pending.landedAt === undefined && pending.misses >= 2)
+  return Boolean(pending && pending.landedAt === undefined && pending.misses >= COMPACT_MISS_RETRY)
 }
 
 type CompactMarkerTone = "landed" | "missed" | "pending" | "unknown"
@@ -594,7 +595,7 @@ export const remediationFor = (goal: GoalSnapshot): Remediation | undefined => {
     return { tone: "warning", text: `${goal.retries} failed turns in a row · check provider quota or settings · else /goal clear` }
   }
   const pending = goal.loopCompact && goal.loopCompact.landedAt === undefined ? goal.loopCompact : undefined
-  if (pending && pending.misses >= 2) {
+  if (pending && pending.misses >= COMPACT_MISS_RETRY) {
     return {
       tone: "warning",
       text: `compact pending ${pending.misses}/${COMPACT_MISS_CAP} · send a message for a safe point · else set evaluator.verifyCommand`,

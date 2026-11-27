@@ -37,7 +37,6 @@ interface ResolvedVerifyCheck extends VerifyCheckConfig {
 interface ScopePolicy {
   readonly profile: string
   readonly broadGoal: boolean
-  readonly requiredTypes: readonly VerifyCheckType[]
   readonly reason: string
 }
 
@@ -225,12 +224,10 @@ export function computeScopePolicy(opts: {
 }): ScopePolicy {
   const broadGoal = opts.profile === "broad" || isBroadGoalCondition(opts.condition)
   const effectiveProfile = opts.profile || (broadGoal ? "broad" : "default")
-  const requiredNow = opts.checks.filter((c) => c.required && (c.when === "broad" ? broadGoal : true))
-  const requiredTypes = [...new Set(requiredNow.map((c) => c.type))]
   const reason = broadGoal
     ? "broad goal/profile: required checks must provide fresh scoped executed or allowed artifact evidence for each required type in scope; generic-only/unscoped coverage is insufficient"
     : "scoped goal: required applicable checks must provide fresh scoped evidence per policy"
-  return { profile: effectiveProfile, broadGoal, requiredTypes, reason }
+  return { profile: effectiveProfile, broadGoal, reason }
 }
 
 /** Deterministic coverage decision independent of evaluator rubric text. */

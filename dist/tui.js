@@ -740,7 +740,7 @@ var verifyCell = (entry) => {
   if (m) {
     const req = m.checks.filter((c) => c.required);
     const pass = req.filter((c) => c.pass && c.scoped).length;
-    const label = `${pass}/${req.length || m.checks.length} ${m.pass ? "pass" : "fail"}`;
+    const label = `${pass}/${req.length} ${m.pass ? "pass" : "fail"}`;
     const extras = [];
     if (m.timing?.reused)
       extras.push(`reused ${m.timing.reused}`);
@@ -1175,13 +1175,16 @@ var matchLabel = (count) => {
   return `${n} ${n === 1 ? "match" : "matches"}`;
 };
 
+// src/core/constants.ts
+var COMPACT_MISS_RETRY = 2;
+
 // src/core/hud.ts
 var RETRY_HOT_THRESHOLD = 3;
 var isRetryStuck = (goal) => goal.retries >= RETRY_HOT_THRESHOLD;
 var currentTurnCount = (goal) => Math.max(totalVerdictCount(goal), nonNegative(goal.turns));
 var isCompactHot = (goal) => {
   const pending = goal.loopCompact;
-  return Boolean(pending && pending.landedAt === undefined && pending.misses >= 2);
+  return Boolean(pending && pending.landedAt === undefined && pending.misses >= COMPACT_MISS_RETRY);
 };
 var compactMarker = (compact, ascii = false) => {
   if (!compact)
@@ -1430,7 +1433,7 @@ var remediationFor = (goal) => {
     return { tone: "warning", text: `${goal.retries} failed turns in a row \xB7 check provider quota or settings \xB7 else /goal clear` };
   }
   const pending = goal.loopCompact && goal.loopCompact.landedAt === undefined ? goal.loopCompact : undefined;
-  if (pending && pending.misses >= 2) {
+  if (pending && pending.misses >= COMPACT_MISS_RETRY) {
     return {
       tone: "warning",
       text: `compact pending ${pending.misses}/${COMPACT_MISS_CAP} \xB7 send a message for a safe point \xB7 else set evaluator.verifyCommand`
@@ -2070,7 +2073,7 @@ function finalTallyLine(status, totals) {
   const iterations = nonNegative(totals.iterations);
   const turns = nonNegative(totals.turns);
   const tools = nonNegative(totals.tools);
-  let line = `loop ${status} \xB7 ${iterations} iteration${iterations === 1 ? "" : "s"} \xB7 ${turns} turns \xB7 ${tools} tools \xB7 ${formatDurationCoarse(nonNegative(totals.spanMs))} wall`;
+  let line = `loop ${status} \xB7 ${iterations} iteration${iterations === 1 ? "" : "s"} \xB7 ${turns} turn${turns === 1 ? "" : "s"} \xB7 ${tools} tool${tools === 1 ? "" : "s"} \xB7 ${formatDurationCoarse(nonNegative(totals.spanMs))} wall`;
   if (totals.spend) {
     line += totals.spend.measured === iterations ? ` \xB7 ${formatCost(totals.spend.total)}` : ` \xB7 ${formatCost(totals.spend.total)} across ${totals.spend.measured}/${iterations} measured`;
   }
@@ -2103,7 +2106,11 @@ var Affordance = (props) => {
   })();
 };
 
+// src/tui-constants.ts
+var COPY_ACK_MS = 1600;
+
 // src/tui-history.tsx
+var verdictRowKey = (entry, index) => `${entry.at}:${index}`;
 var SUMMARY_MAX = 400;
 var WHY_LIMIT = 3;
 var WHY_REASON_MAX = 400;
@@ -2196,7 +2203,7 @@ var LoopSection = (props) => {
       setCopiedVersion(version);
       if (copiedTimer)
         clearTimeout(copiedTimer);
-      copiedTimer = setTimeout(() => setCopiedVersion(null), 1600);
+      copiedTimer = setTimeout(() => setCopiedVersion(null), COPY_ACK_MS);
     } catch {}
   };
   const history = () => props.goal.loopHistory ?? [];
@@ -2229,7 +2236,7 @@ var LoopSection = (props) => {
     quoteTimer = setTimeout(() => {
       setAttestCopied(null);
       setTallyCopied(false);
-    }, 1600);
+    }, COPY_ACK_MS);
   };
   const copyAttestation = (entry, durationMs) => {
     if (!props.onCopyAttestation)
@@ -2712,15 +2719,15 @@ var WhyLedger = (props) => {
   const [hovered, setHovered] = createSignal(null);
   const [copied, setCopied] = createSignal(null);
   let timer;
-  const copy = (entry) => {
+  const copy = (entry, key) => {
     if (!props.onCopyReason)
       return;
     try {
       props.onCopyReason(entry.reason);
-      setCopied(entry.at);
+      setCopied(key);
       if (timer)
         clearTimeout(timer);
-      timer = setTimeout(() => setCopied(null), 1600);
+      timer = setTimeout(() => setCopied(null), COPY_ACK_MS);
     } catch {}
   };
   onCleanup(() => {
@@ -2740,6 +2747,7 @@ var WhyLedger = (props) => {
           return rows();
         },
         children: (entry, index) => {
+          const key = verdictRowKey(entry, index());
           const interactive = props.onCopyReason !== undefined;
           return (() => {
             var _el$34 = _$createElement2("box"), _el$35 = _$createElement2("box"), _el$36 = _$createElement2("text"), _el$37 = _$createElement2("text"), _el$38 = _$createElement2("box"), _el$39 = _$createElement2("box"), _el$40 = _$createElement2("text");
@@ -2751,9 +2759,9 @@ var WhyLedger = (props) => {
               if (event.button !== 0)
                 return;
               event.stopPropagation();
-              copy(entry);
+              copy(entry, key);
             } : undefined);
-            _$setProp2(_el$34, "onMouseOver", interactive ? () => setHovered(entry.at) : undefined);
+            _$setProp2(_el$34, "onMouseOver", interactive ? () => setHovered(key) : undefined);
             _$setProp2(_el$34, "onMouseOut", interactive ? () => setHovered(null) : undefined);
             _$insertNode(_el$35, _el$36);
             _$insertNode(_el$35, _el$37);
@@ -2775,10 +2783,10 @@ var WhyLedger = (props) => {
               mono,
               verb: "copy",
               get hovered() {
-                return hovered() === entry.at;
+                return hovered() === key;
               },
               get ack() {
-                return _$memo2(() => copied() === entry.at)() ? ascii() ? "+ copied" : "\u2713 copied" : null;
+                return _$memo2(() => copied() === key)() ? ascii() ? "+ copied" : "\u2713 copied" : null;
               }
             }) : null, null);
             _$insertNode(_el$39, _el$40);
@@ -2829,7 +2837,7 @@ var VerdictTrail = (props) => {
       setCopiedTurn(entry.turn);
       if (copiedTimer)
         clearTimeout(copiedTimer);
-      copiedTimer = setTimeout(() => setCopiedTurn(null), 1600);
+      copiedTimer = setTimeout(() => setCopiedTurn(null), COPY_ACK_MS);
     } catch {}
   };
   const copyHint = (entry) => entry.reason.trim().length > 0;
@@ -3165,7 +3173,7 @@ var StatusDialogBody = (props) => {
     setCopied(key);
     if (copiedTimer)
       clearTimeout(copiedTimer);
-    copiedTimer = setTimeout(() => setCopied(null), 1600);
+    copiedTimer = setTimeout(() => setCopied(null), COPY_ACK_MS);
   };
   onCleanup2(() => {
     if (copiedTimer)
@@ -5746,9 +5754,12 @@ var createGoalMirror = (dir = join3(tmpdir(), "goal-loop-mirror")) => {
         try {
           ensured.delete(dir);
           writeOnce();
-        } catch {}
+        } catch (error) {
+          console.warn("goal mirror write retry failed", { error: String(error) });
+        }
         return;
       }
+      console.warn("goal mirror write failed", { error: String(error) });
     }
   };
   const remove = (sessionID) => {
@@ -5775,7 +5786,7 @@ var createGoalMirror = (dir = join3(tmpdir(), "goal-loop-mirror")) => {
 };
 
 // src/tui-actions.ts
-import { readFileSync as readFileSync3, readdirSync as readdirSync2, statSync } from "fs";
+import { readFileSync as readFileSync2, readdirSync as readdirSync2, statSync } from "fs";
 import { join as join7 } from "path";
 
 // src/core/dossier-review.ts
@@ -6018,7 +6029,7 @@ function spendSummaryLine(result) {
 
 // src/core/dossier-index.ts
 import { createHash } from "crypto";
-import { readdirSync, readFileSync as readFileSync2, writeFileSync as writeFileSync6 } from "fs";
+import { closeSync, openSync, readSync, readdirSync, writeFileSync as writeFileSync6 } from "fs";
 import { join as join6, resolve as resolve5 } from "path";
 var dossierIndexName = (nowMs, attempt = 0) => artifactName("dossier-index", nowMs, attempt);
 var STAMP = String.raw`\d{8}-\d{6}(?:-[1-9]\d*)?`;
@@ -6036,6 +6047,25 @@ var dossierArtifactKind = (name) => {
   }
   return;
 };
+var HASH_CHUNK_BYTES = 64 * 1024;
+function hashFile(path) {
+  const hash = createHash("sha256");
+  const chunk = Buffer.allocUnsafe(HASH_CHUNK_BYTES);
+  const fd = openSync(path, "r");
+  let bytes = 0;
+  try {
+    for (;; ) {
+      const read = readSync(fd, chunk, 0, chunk.length, null);
+      if (read === 0)
+        break;
+      hash.update(chunk.subarray(0, read));
+      bytes += read;
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return { bytes, sha256: hash.digest("hex") };
+}
 function scanDossierArtifacts(dir) {
   const targetDir = resolve5(dir);
   const candidates = [];
@@ -6051,8 +6081,8 @@ function scanDossierArtifacts(dir) {
   for (const name of candidates) {
     const kind = dossierArtifactKind(name);
     try {
-      const bytes = readFileSync2(join6(targetDir, name));
-      entries.push({ name, kind, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
+      const { bytes, sha256 } = hashFile(join6(targetDir, name));
+      entries.push({ name, kind, bytes, sha256 });
     } catch {
       skipped += 1;
     }
@@ -6418,7 +6448,7 @@ function createDossierActions(deps) {
       }
       let markdown;
       try {
-        markdown = readFileSync3(join7(directory, newest), "utf8");
+        markdown = readFileSync2(join7(directory, newest), "utf8");
       } catch (error) {
         toastError("attest failed", error, sessionID, `cannot read ${newest}`);
         return;
@@ -6501,6 +6531,7 @@ function createDossierActions(deps) {
 // src/tui-keymap.ts
 function registerGlobalKeymap(deps) {
   const { addLayer, live, currentSession, entries, statusDialogOpen, setContextOpen, setHudSession, togglePin, copyToClipboard, requestStatus, requestClearGoal, runDossierAction, exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, sealRecordAction, attestSealedDossierAction, reviewRecordAction, spendLedgerAction, dossierIndexAction } = deps;
+  const hasLiveSession = () => Boolean(live(currentSession()));
   addLayer(() => ({
     mode: "global",
     commands: [
@@ -6517,7 +6548,7 @@ function registerGlobalKeymap(deps) {
         title: "Goal: clear",
         group: "Goal",
         palette: true,
-        enabled: () => Boolean(live(currentSession())),
+        enabled: hasLiveSession,
         run: () => requestClearGoal(currentSession())
       },
       {
@@ -6549,7 +6580,7 @@ function registerGlobalKeymap(deps) {
         title: "Goal: toggle pinned condition",
         group: "Goal",
         palette: true,
-        enabled: () => Boolean(live(currentSession())),
+        enabled: hasLiveSession,
         run: () => {
           try {
             togglePin(currentSession());
@@ -7280,9 +7311,16 @@ var tui_default = Plugin.define({
     };
     const refreshOthers = () => rpc.list({}).then((result) => {
       const goals = parseListGoalOutput(result);
-      if (goals)
-        setOthers(goals);
-    }).catch(() => {});
+      if (!goals) {
+        logUiError("refresh-others", "unparseable foreign-goals payload");
+        setDialogNoticeStale(true);
+        return;
+      }
+      setOthers(goals);
+    }).catch((error) => {
+      logUiError("refresh-others", error);
+      setDialogNoticeStale(true);
+    });
     const [statusDialogSession, setStatusDialogSession] = createSignal4(undefined);
     const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal4(false);
     const [iterationsExpanded, setIterationsExpanded] = createSignal4(false);
@@ -7957,7 +7995,7 @@ var tui_default = Plugin.define({
       setStatusCopied(true);
       if (statusCopiedTimer)
         clearTimeout(statusCopiedTimer);
-      statusCopiedTimer = setTimeout(() => setStatusCopied(false), 1600);
+      statusCopiedTimer = setTimeout(() => setStatusCopied(false), COPY_ACK_MS);
     };
     const copyLabel = {
       condition: {

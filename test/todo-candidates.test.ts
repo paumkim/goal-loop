@@ -31,8 +31,9 @@ describe("classifyTodoCandidates", () => {
     ]
     const result = classifyTodoCandidates(files)
 
-    // Three raw word-boundary markers in src. Definition/lockfile paths are excluded before counting.
-    expect(result.beforeCount).toBe(3)
+    // Ten raw word-boundary markers across every supplied file: the "before" count precedes the
+    // path exclusion (3 in src, 2 in SPEC, 1 in the changelog, 4 in the prompts definition).
+    expect(result.beforeCount).toBe(10)
     expect(result.afterCount).toBe(2)
     expect(result.candidates.map((candidate) => candidate.marker)).toEqual(["TODO", "FIXME"])
     expect(result.candidates[0]).toMatchObject({

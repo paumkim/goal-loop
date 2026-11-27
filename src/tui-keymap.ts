@@ -37,6 +37,8 @@ interface KeymapDeps {
 /** Mount the global palette/keymap layer. */
 export function registerGlobalKeymap(deps: KeymapDeps): void {
   const { addLayer, live, currentSession, entries, statusDialogOpen, setContextOpen, setHudSession, togglePin, copyToClipboard, requestStatus, requestClearGoal, runDossierAction, exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, sealRecordAction, attestSealedDossierAction, reviewRecordAction, spendLedgerAction, dossierIndexAction } = deps
+  /** Both "clear" and "toggle pin" are gated on the current session having a live goal. */
+  const hasLiveSession = (): boolean => Boolean(live(currentSession()))
   addLayer(() => ({
       mode: "global",
       commands: [
@@ -53,7 +55,7 @@ export function registerGlobalKeymap(deps: KeymapDeps): void {
           title: "Goal: clear",
           group: "Goal",
           palette: true,
-          enabled: () => Boolean(live(currentSession())),
+          enabled: hasLiveSession,
           run: () => requestClearGoal(currentSession()),
         },
         {
@@ -87,7 +89,7 @@ export function registerGlobalKeymap(deps: KeymapDeps): void {
           title: "Goal: toggle pinned condition",
           group: "Goal",
           palette: true,
-          enabled: () => Boolean(live(currentSession())),
+          enabled: hasLiveSession,
           run: () => { try { togglePin(currentSession()) } catch {} },
         },
         {

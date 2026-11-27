@@ -124,6 +124,8 @@ export function classifyFailure(error: FailureInfo | undefined): Classified {
   if (status !== undefined && (status >= 500 || status === 408)) return { kind: "transient", label: "provider overloaded or unavailable" }
   for (const [pattern, label] of PAUSE) if (pattern.test(text)) return { kind: "pause", label }
   for (const [pattern, label] of TRANSIENT) if (pattern.test(text)) return { kind: "transient", label }
-  const message = (error?.message ?? error?.type ?? "unknown error").replace(/\s+/g, " ").trim().slice(0, 160)
+  // An empty/whitespace message is absent, not a label: fall through to the type, then to the generic label.
+  const raw = error?.message?.trim() ? error.message : error?.type
+  const message = (raw ?? "unknown error").replace(/\s+/g, " ").trim().slice(0, 160)
   return { kind: "pause", label: message || "unknown error" }
 }

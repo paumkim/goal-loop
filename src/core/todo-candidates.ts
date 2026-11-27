@@ -10,7 +10,8 @@
  * that are not debt: Roman-numeral workstream labels, `mktemp` `.XXXXXX` templates, base64
  * integrity hashes, lockfile bytes and task-definition prose. Those are counted as raw matches
  * ("before") but rejected as candidates ("after"), so the audit can show the reduction without
- * ever treating a definition of the task as an instance of it.
+ * ever treating a definition of the task as an instance of it. "Before" means every raw marker
+ * in every supplied file — including excluded paths — counted ahead of any filtering.
  */
 
 import { execFileSync } from "node:child_process"
@@ -81,9 +82,10 @@ function isExcludedPath(path: string): boolean {
 }
 
 /**
- * Pure classification over collected text. Counts every word-boundary marker match as
- * `beforeCount`; only lines with a usable payload in a tracked source/config/doc file become
- * candidates. Rejected matches are returned with a reason so the audit can explain the delta.
+ * Pure classification over collected text. Counts every word-boundary marker match in every
+ * supplied file as `beforeCount`, ahead of the path exclusion; only lines with a usable payload
+ * in a tracked source/config/doc file become candidates. Rejected matches are returned with a
+ * reason so the audit can explain the delta.
  */
 export function classifyTodoCandidates(files: readonly ScannedTextFile[]): TodoTriageResult {
   const candidates: TodoCandidate[] = []
@@ -91,12 +93,15 @@ export function classifyTodoCandidates(files: readonly ScannedTextFile[]): TodoT
   let beforeCount = 0
 
   for (const file of files) {
-    if (isExcludedPath(file.path)) continue
     const lines = file.text.split(/\r?\n/)
-    lines.forEach((line, index) => {
+    // Count raw markers before the exclusion filter: `beforeCount` describes what was collected,
+    // not what survived. Counting here keeps excluded paths out of the candidate list only.
+    for (const line of lines) {
       const matches = line.match(MARKER)
       if (matches) beforeCount += matches.length
-
+    }
+    if (isExcludedPath(file.path)) continue
+    lines.forEach((line, index) => {
       const match = PAYLOAD.exec(line)
       if (!match) return
       const marker = match[1] as TodoMarker
