@@ -104,7 +104,10 @@ export class AgentMessaging {
   }
 
   private async load(agentID: string): Promise<AgentMessage[]> {
-    const value = await this.storage.get(this.keyFor(agentID)).catch(() => undefined)
+    // A failed read must surface. Swallowing it as an empty array made `send` overwrite the inbox
+    // with only the new message (dropping every queued one) and made `count` report a fake zero,
+    // which also defeated the context hook's fail-closed unread check.
+    const value = await this.storage.get(this.keyFor(agentID))
     if (!Array.isArray(value)) return []
     return value.filter(isMessage)
   }

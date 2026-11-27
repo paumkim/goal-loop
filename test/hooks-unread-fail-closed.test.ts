@@ -5,6 +5,8 @@
  */
 import { describe, expect, test } from "bun:test"
 import { registerHooks } from "../src/hooks.ts"
+import { AgentMessaging } from "../src/runtime/messaging.ts"
+import type { Clock, StoragePort } from "../src/runtime/ports.ts"
 
 async function contextHook(messaging: unknown) {
   const handlers: Record<string, (event: any) => Promise<void> | void> = {}
@@ -98,5 +100,25 @@ describe("unread hint fails closed", () => {
     await hook(event)
     expect(calls).toBe(1)
     expect(event.system).toHaveLength(0)
+  })
+
+  test("a real AgentMessaging read failure reaches the conservative nudge", async () => {
+    // The hook's retry loop was dead code while AgentMessaging.count swallowed every storage
+    // error as zero: in production the failure looked exactly like an empty inbox.
+    let reads = 0
+    const storage: StoragePort = {
+      get: async () => { reads++; throw new Error("storage down") },
+      set: async () => {},
+      remove: async () => {},
+      scan: async () => ({ entries: [] }),
+    }
+    const clock: Clock = { now: () => 1, setTimeout: () => 0, clearTimeout: () => {} }
+    const hook = await contextHook(new AgentMessaging(storage, clock))
+    const event = contextEvent()
+    await hook(event)
+    expect(reads).toBe(2)
+    const texts = event.system.map((s) => s.text).join("\n")
+    expect(texts).toContain("unread-message check failed")
+    expect(texts).toContain("goal_msg_read")
   })
 })

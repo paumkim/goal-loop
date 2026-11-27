@@ -540,8 +540,10 @@ export default Plugin.define({
           const judgeOwner = [...evaluatorChildBySession.entries()].find(([, child]) => child === to)?.[0]
           if (judgeOwner) {
             const replied = await replyViaJudge(judgeOwner, from, text)
+            // `replyViaJudge` already reports success by returning true. Counting the *sender's*
+            // inbox said nothing about delivery to the recipient and depended on unrelated mail.
             return { content: replied
-              ? `Judge replied to ${from} (id ${(await messaging.count(from)) > 0 ? "delivered" : "sent"}).`
+              ? `Judge replied to ${from}.`
               : "Judge could not produce a reply; the sender was notified." }
           }
           // Wake on every real message. The old empty -> non-empty guard stranded a mailbox forever when one

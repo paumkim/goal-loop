@@ -1815,12 +1815,11 @@ contract, and keeps them out of the trailing-user repair. `TERMINAL_REMINDER` ca
 Registered inside plugin `setup()`, so `goal_msg_send` / `goal_msg_read` and the unread hint exist only while the
 goal-plugin is enabled. An agent's address is its parent session id: a worker resolves `parentID`, a top-level session uses its own id, so each parent is both sender and receiver. Messages live under
 `goal/msg/v1/<parentSessionID>`, carry `from`/`to`/`text`/`at`, cap at 100, are serialized per inbox and drained
-on read; the context hook shows a one-line unread nudge without copying bodies into model context; probe mode drops writes.
+on read; a failed inbox read propagates instead of reporting an empty inbox, so a send cannot overwrite queued mail and the context hook's fail-closed unread retry is live; the hook shows a one-line unread nudge without copying bodies into model context; probe mode drops writes.
 `test/messaging.test.ts` plus plugin tests cover routing, two-way flow, concurrency, cap and the hint. Sending resolves
 `to` through the same `agentIdFor` the reader and the unread hint use, so an id addressed as a worker lands in the
 inbox its owner drains; a busy recipient gets a `queue` wake instead of none, a refused wake falls back to the owner
-session and is retried on the next message to that address (capped at three attempts), and the tool reports `wake failed`
-when no session accepted it.
+session and is retried on the next message to that address (capped at three attempts), and the tool reports `wake failed` when no session accepted it.
 
 ## Per-slug workstream notes (append-only)
 
@@ -2058,6 +2057,7 @@ Follow-up (2026-11-27): `pathsOf` now names its producer, so bare `git diff --na
 <!-- workstream:goal-message-wake-durable:end -->
 <!-- workstream:dead-export-surface:start -->Follow-up (dead-export-surface) — behavior-preserving cleanup: dropped 33 unused `export` modifiers (20 in src/core, 13 elsewhere) from module-private types/constants, plus the stale `removePluginText` export and its `RemovePluginResult` declaration; a repo-wide whole-word scan found zero consumers outside each declaring file, and all declarations and internal uses are unchanged. <!-- workstream:dead-export-surface:end -->
 <!-- workstream:mechanical-stress-hardening:start -->Follow-up (mechanical-stress-hardening) — stress hardening of the built-in mechanical logic: unlimited `/goal` parsing no longer allocates a code-point array (the finite path counts code points in place), the raw-prompt path counts once, background-drain sweeps coalesce concurrent triggers and run after turn-end background resolution, auto-compaction cooldowns are stamped after async context reads instead of before, and session-report pruning follows host storage pagination so the cap applies to every stored report. <!-- workstream:mechanical-stress-hardening:end -->
+<!-- workstream:goal-msg-fail-closed:start -->Follow-up (goal-msg-fail-closed) — `AgentMessaging.load` no longer swallows storage read errors as an empty array: `send` can no longer overwrite a queued inbox with only the new message, `count`/`drain` never report a fake zero, and the context hook's bounded fail-closed retry is live in production instead of dead code. The judge-reply status no longer counts the sender's unrelated inbox to claim "delivered". Three regressions moved from failing to passing: before, a transient read dropped 100% of queued messages; now zero writes occur and the conservative nudge is shown. <!-- workstream:goal-msg-fail-closed:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped.
 ## Historical workstreams
