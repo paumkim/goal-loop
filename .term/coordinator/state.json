@@ -8592,6 +8592,17 @@
       ],
       "mergedAt": "2026-11-27T16:15:23Z",
       "mergedInto": "dev"
+    },
+    "atomic-tui-artifact-publish": {
+      "agent": "orchestrator",
+      "paths": "scripts/build.ts,test/build-freshness.test.ts,SPEC.md,SPEC-workstreams.md,docs/changelog.html",
+      "branch": "wt/atomic-tui-artifact-publish",
+      "worktree": "worktree/wt-atomic-tui-artifact-publish",
+      "status": "done",
+      "createdAt": "2026-11-27T16:20:49Z",
+      "submittedAt": "2026-11-27T16:25:10Z",
+      "mergedAt": "2026-11-27T16:29:01Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
