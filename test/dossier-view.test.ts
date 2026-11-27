@@ -5,7 +5,7 @@
  * and marker-looking lines inside a fence stay fence payload verbatim.
  */
 import { describe, expect, test } from "bun:test"
-import { buildLoopDossier } from "../src/core/dossier.ts"
+import { buildLoopDossier, fenceRun } from "../src/core/dossier.ts"
 import { dossierLines, type DossierLineKind } from "../src/core/dossier-view.ts"
 import type { GoalSnapshot } from "../src/core/types.ts"
 
@@ -32,6 +32,25 @@ const goal = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
   evaluating: false,
   waiting: false,
   ...overrides,
+})
+
+describe("fenceRun — one shared detector for outline and view", () => {
+  test("returns the run length for a standalone fence and undefined for any other line", () => {
+    expect(fenceRun("```")).toBe(3)
+    expect(fenceRun("   `````  ")).toBe(5)
+    expect(fenceRun("``` ts")).toBeUndefined()
+    expect(fenceRun("text `code`")).toBeUndefined()
+    expect(fenceRun("``")).toBeUndefined()
+  })
+
+  test("both consumers import the shared helper instead of defining their own", async () => {
+    const { readFile } = await import("node:fs/promises")
+    for (const file of ["dossier-outline.ts", "dossier-view.ts"]) {
+      const source = await readFile(new URL(`../src/core/${file}`, import.meta.url), "utf8")
+      expect(source).toContain('import { fenceRun } from "./dossier.ts"')
+      expect(source).not.toContain("const fenceRun =")
+    }
+  })
 })
 
 describe("dossierLines — the structural contract", () => {
