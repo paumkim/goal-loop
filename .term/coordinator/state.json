@@ -8521,6 +8521,17 @@
       "submittedAt": "2026-11-27T14:11:36Z",
       "mergedAt": "2026-11-27T14:14:29Z",
       "mergedInto": "dev"
+    },
+    "evaluator-restart-resilience": {
+      "agent": "primary",
+      "paths": "src/runtime/controller.ts,src/harness.ts,src/core/transcript.ts,dist/tui.js,test,SPEC.md,SPEC-workstreams.md,docs/changelog.html",
+      "branch": "wt/evaluator-restart-resilience",
+      "worktree": "worktree/wt-evaluator-restart-resilience",
+      "status": "done",
+      "createdAt": "2026-11-27T14:16:36Z",
+      "submittedAt": "2026-11-27T14:20:44Z",
+      "mergedAt": "2026-11-27T14:23:23Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
