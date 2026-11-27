@@ -385,6 +385,7 @@ there.
 | CCVIII | `live-judge-completion` | a clean passing verifier closes the live judge |
 
 | CCXII | `fenced-verify-directive-fix` | fenced goal-declared verify directives parse cleanly |
+| timer-wait-for-completion | `timer-wait-for-completion` | a deferred check-in waits for the judge and loop planner instead of waking the parent mid-verdict |
 ## Workstream AC — compaction misses are counted once (A-1)
 
 Fix for the double-count found in the Phase 1 audit: a no-op compaction reported via
@@ -10761,3 +10762,23 @@ Verification: a regression in `test/verify-matrix-goal-declared.test.ts` pins a 
 to id `"tc"` and a fenced `evidence=either artifacts=...` directive parsing with its patterns intact; the
 pre-fix code fails it (one corrupted id, one malformed). Full `bun run check` green after regeneration; marker
 re-counted for one added test, no shipped file added or removed.
+
+## Workstream timer-wait-for-completion — a deferred check-in cannot wake the parent mid-judge (2026-11-24)
+
+A background-work deferral armed an idle check-in timer (30m, then ×2 up to ×4). When the work drained,
+`clearDeferred()` dropped the `waiting` state but left that timer armed: if the judge/verifier — or the loop
+planner after a met verdict — was still running when it came due, `checkin()` dispatched a `resume: true`
+steer that woke the working session before the verdict (and its continuation) had landed. The parent then
+started a turn that raced its own verdict.
+
+`evaluate()` now disarms any pending session timer on entry, so every evaluation path (turn end, busy-check
+fallback, background drain, restore) starts with no stale wake timer. `checkin()` drops a check whose deferral
+is gone and, when a judge is still in flight, re-arms through the shared `armCheckin()` helper so the check
+waits for completion instead of firing prematurely on a long-running task. Verdict, retry and backoff
+semantics are unchanged.
+
+Verification: `test/controller.test.ts` gates a judge verdict and advances the clock past the old check-in
+due time — no synthetic wake and no check-in notice until the verdict lands; `test/loop.test.ts` gates the
+loop planner the same way. Focused controller/loop suites green; full `bun run check` green after the stale
+line reference above was re-pinned and the marker re-counted.
+

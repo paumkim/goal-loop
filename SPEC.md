@@ -1538,24 +1538,6 @@ where its contract is defined in the current tree:
 ## Recent workstreams
 
 
-## Workstream timer-wait-for-completion — a deferred check-in cannot wake the parent mid-judge (2026-11-24)
-
-A background-work deferral armed an idle check-in timer (30m, then ×2 up to ×4). When the work drained,
-`clearDeferred()` dropped the `waiting` state but left that timer armed: if the judge/verifier — or the loop
-planner after a met verdict — was still running when it came due, `checkin()` dispatched a `resume: true`
-steer that woke the working session before the verdict (and its continuation) had landed. The parent then
-started a turn that raced its own verdict.
-
-`evaluate()` now disarms any pending session timer on entry, so every evaluation path (turn end, busy-check
-fallback, background drain, restore) starts with no stale wake timer. `checkin()` drops a check whose deferral
-is gone and, when a judge is still in flight, re-arms through the shared `armCheckin()` helper so the check
-waits for completion instead of firing prematurely on a long-running task. Verdict, retry and backoff
-semantics are unchanged.
-
-Verification: `test/controller.test.ts` gates a judge verdict and advances the clock past the old check-in
-due time — no synthetic wake and no check-in notice until the verdict lands; `test/loop.test.ts` gates the
-loop planner the same way. Focused controller/loop suites green; full `bun run check` green after the stale
-line reference above was re-pinned and the marker re-counted.
 
 ## Workstream evaluator-goal-achieved-planner — report Goal Achieved. without waking the parent; plan loops in the evaluator child (2026-11-24)
 
@@ -2056,6 +2038,11 @@ A terminal verdict's judge-completion wake used to spend a turn on an acknowledg
 ### Follow-up (merge-wasted-turn-steps) — fewer per-turn round-trips, no repeated loop summary (2026-11-27)
 The `context` hook used to await the goal-record read and the session-address lookup serially on every working request; both are independent, so they now run in one `Promise.all`. `goal_msg_send` batches its two address lookups and `goal_msg_read` batches its address lookup with the session-report load. A failed loop next-goal step retries the whole advance; its already-successful `summarize` generation is now cached per iteration and replayed on the retry instead of paying for an identical second child turn (only successes are cached, so a failed summarizer is still retried). Judge/planner children keep their no-mailbox path. Regressions pin one address lookup per worker request, zero for children, and one summarize call across a retry.
 <!-- workstream:merge-wasted-turn-steps:end -->
+<!-- workstream:atomic-tui-artifact-publish:start -->
+
+### Follow-up (atomic-tui-artifact-publish) — publish the TUI artifact by rename (2026-11-27)
+`bun run compile` used to build straight into `dist/tui.js`, so the committed artifact briefly vanished on every rebuild. The host reconciles plugins by reading that file; the ENOENT surfaced in the TUI as "Plugin failed: /home/pauk/Projects/goal-loop" until the next build landed. The build now runs in a scratch directory and publishes both `dist/tui.js` and `dist/tui.d.ts` through a staged file plus `renameSync`, so a reader sees either the old bytes or the new bytes, never a missing or half-written artifact. The `--check` gate stays read-only. Regressions pin the rename publish, byte-identical output, and no scratch leftovers.
+<!-- workstream:atomic-tui-artifact-publish:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. Follow-up (wake-turn-double-eval-guard): the host injects a child's completion into the owner before the child's `execution.succeeded` reaches the router, so the wake turn can already be in flight when the suppression stamp is set; the router now tracks in-flight owner executions and marks an already-running wake as `wakeRunning` at the child's terminal event, so a late event can no longer let that turn's `succeeded` spawn a second judge for the same verdict. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped, including when the owner starts before the child's terminal event.
 ## Historical workstreams
