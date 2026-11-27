@@ -8576,6 +8576,22 @@
       ],
       "mergedAt": "2026-11-27T15:51:44Z",
       "mergedInto": "dev"
+    },
+    "merge-wasted-turn-steps": {
+      "agent": "orchestrator",
+      "paths": "src/hooks.ts,src/index.ts,src/runtime/controller.ts,test/controller.test.ts,test/hooks-unread-fail-closed.test.ts,test/plugin.test.ts,SPEC.md,SPEC-workstreams.md,docs/changelog.html",
+      "branch": "wt/merge-wasted-turn-steps",
+      "worktree": "worktree/wt-merge-wasted-turn-steps",
+      "status": "done",
+      "createdAt": "2026-11-27T16:05:20Z",
+      "submittedAt": "2026-11-27T16:11:24Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-27T16:11:24Z",
+      "forcedScopeFiles": [
+        "test/loop.test.ts"
+      ],
+      "mergedAt": "2026-11-27T16:15:23Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
