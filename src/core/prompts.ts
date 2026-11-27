@@ -1,3 +1,4 @@
+import { EVALUATOR_REPORT_TEMPLATE, GOAL_LOOP_REPORT_TEMPLATE } from "./evaluator-agent.ts"
 import { elideAtWordBoundary, formatDuration, formatSpend, truncate } from "./format.ts"
 import { stripReasoningControl } from "./sanitize.ts"
 import { isOpencodeCliCondition, opencodeCliGuide } from "./opencode-cli.ts"
@@ -799,13 +800,9 @@ export function nativeEvaluationRequest(input: {
     ``,
     // The condition echo is a cross-session guard: a free-tier judge sometimes replays a verdict from a totally
     // different goal. Require it to copy <condition> verbatim so verdictFromNativeReport can reject a stale reply.
-    `This is the authoritative output contract — ignore any other verdict format in this prompt.`,
-    `Answer with exactly this report, which the parent reads like a normal subagent summary. No preamble.`,
-    `Condition: <copy the text inside <condition> above verbatim>`,
-    `Verdict: met | not_met | impossible`,
-    `Evidence: <fresh tool output from this turn; write none when absent, never narration>`,
-    `Reason: <one or two sentences>`,
-    `Next: <one concrete instruction to the parent when not_met; otherwise none>`,
+    `Authoritative output contract; ignore any other verdict format.`,
+    `Emit exactly this report — no preamble.`,
+    ...(input.loop ? [GOAL_LOOP_REPORT_TEMPLATE] : [EVALUATOR_REPORT_TEMPLATE]),
     `</goal-evaluation>`,
   ].join("\n")
 }

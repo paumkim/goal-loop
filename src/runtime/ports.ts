@@ -59,6 +59,12 @@ export interface EvaluationResult {
    * omit this field and stay byte-for-byte unchanged.
    */
   readonly abstain?: import("../core/evaluation-gate.ts").EvaluationAbstention
+  /**
+   * Next-goal condition planned by the nested planner child of the evaluator session, emitted by the
+   * auto-trigger when this verdict is a goal-loop `met`. The controller arms it directly so one met
+   * verdict yields one plan and one delivery, with no second planner generation.
+   */
+  readonly plannedCondition?: string
 }
 
 export interface LoopSummaryRequest {

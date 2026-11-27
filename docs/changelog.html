@@ -193,3 +193,5 @@ timer-suppress-during-planning — an idle check-in left over from the goal bein
 <!-- behavior-change: atomic-tui-artifact-publish — bun run compile now builds the TUI artifact off to the side and publishes dist/tui.js and dist/tui.d.ts with an atomic rename, so opencode's plugin watcher never reads a missing file and shows a spurious "Plugin failed: goal-loop" toast during rebuilds. -->
 
 <!-- behavior-change: advance-loop-next-goal-on-met — a met verdict on a counted /goal-loop now hands the planner the exact required-count context; before the cap the prompt refuses LOOP_COMPLETE and asks for one concrete next goal, which is armed and delivered in-session as the next activation instead of a fixed restatement and another completion turn. -->
+
+<!-- behavior-change: evaluator-session-plan-hook — the evaluator uses one fixed goal-loop report template and, on a `met` verdict, auto-triggers a nested planner child with its own session inside the evaluator session; the verdict wait stays parked until the next goal is planned and delivered, so one met verdict advances the loop once without a redundant completion turn. -->

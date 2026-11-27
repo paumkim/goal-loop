@@ -2045,7 +2045,7 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     }
   })
 
-  test("evaluator and planner are both single-level children of the worker", () => {
+  test("harness children share one session.create helper; the met auto-plan nests under the evaluator", () => {
     const root = join(import.meta.dir, "..")
     const read = (path: string) => readFileSync(join(root, path), "utf8")
     const host = read("src/index.ts")
@@ -2054,12 +2054,12 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     const hooks = read("src/hooks.ts")
     const stripComments = (src: string) => src.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n")
     const code = stripComments(harness) + stripComments(hooks) + stripComments(child) + stripComments(host)
-    // One session.create in the shared helper; both harness children are nested under their worker in a single
-    // flow. The event router drops verdict/summary/plan completion wakes. The evaluator itself is the judge —
-    // no nested judge and no container session, so no depth-2 host config is needed.
+    // One session.create in the shared helper; the judge and arm-time planner are nested under their worker,
+    // and the met auto-plan planner is nested under the evaluator child in its own session. The event router
+    // drops verdict/summary/plan completion wakes.
     expect(code.match(/session\.create\(/g) ?? []).toHaveLength(1)
     expect(code.match(/parentID: sessionID/g) ?? []).toHaveLength(2)
-    expect(code).not.toContain("evaluatorSessionID")
+    expect(code).toContain("parentID: evaluatorSessionID")
     expect(code).not.toContain("judgeChildBySession")
     expect(code.slice(code.indexOf("const planGoal =")).includes("cache: evaluatorChildBySession")).toBe(true)
     // Both children are dropped from model-bound context by id, not only by agent metadata.
@@ -2136,10 +2136,13 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
       const loop = calls.commands.find((command: any) => command.name === "goal-loop")
       await loop.execute({ sessionID: "ses_1", prompt: { text: "the parser is correct" }, delivery: "steer" })
       await waitFor(() => judgePrompts >= 3, 3_000)
-      // One evaluator child of the worker serves the verdict, summary and next generation — no nested judge.
-      expect(created).toHaveLength(1)
+      // One evaluator child of the worker serves the verdict and summary; on `met` its auto-hook spawns a
+      // nested planner child with its own session, parented to the evaluator child.
+      expect(created).toHaveLength(2)
       expect(created[0]).toMatchObject({ agent: EVALUATOR_AGENT_ID })
       expect(created[0].parentID).toBe("ses_1")
+      expect(created[1]).toMatchObject({ agent: PLANNER_AGENT_ID })
+      expect(created[1].parentID).toBe("ses_judge")
       // The event router drops the completion wake; loop advances carry the next iteration's steer.
       const completionReports = calls.prompts.filter((p: any) => p.metadata?.source === "subagent")
       expect(completionReports).toHaveLength(0)

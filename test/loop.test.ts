@@ -1641,6 +1641,21 @@ describe("/goal-loop idempotent arming", () => {
     expect(h.notices.some((n) => n.kind === "achieved")).toBe(false)
   })
 
+  test("an evaluator-session plan is armed directly without a second next-goal generation", async () => {
+    await h.setLoop("objective")
+    h.verdicts.push({ ...met("v1 done"), plannedCondition: "the nested planner's next goal" })
+    h.summaries.push("s1")
+    await h.turn()
+    const record = h.controller.get(SID)!
+    // The nested planner already ran inside the evaluator session on this met verdict; no plain next-goal
+    // generation is needed, and its condition is the one armed and delivered.
+    expect(h.nextGoalRequests).toHaveLength(0)
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(2)
+    expect(record.condition).toBe("the nested planner's next goal")
+    expect(h.calls.synthetic.some((s) => String(s.description).includes("arming v2"))).toBe(true)
+  })
+
   test("restart mid-loop keeps loopIteration and does not re-arm the current objective", async () => {
     await h.setLoop("objective")
     h.verdicts.push(met("v1 done"))
