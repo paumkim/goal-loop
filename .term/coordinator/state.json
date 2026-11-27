@@ -8499,6 +8499,17 @@
       "submittedAt": "2026-11-27T13:28:29Z",
       "mergedAt": "2026-11-27T13:31:24Z",
       "mergedInto": "dev"
+    },
+    "evaluator-idle-subagent-report": {
+      "agent": "primary",
+      "paths": "src/harness.ts,src/runtime/controller.ts,src/runtime/events.ts,src/core/transcript.ts,src/core/evaluation-gate.ts,src/core/prompts.ts,src/hooks.ts,src/index.ts,SPEC.md,SPEC-workstreams.md,docs/changelog.html,test",
+      "branch": "wt/evaluator-idle-subagent-report",
+      "worktree": "worktree/wt-evaluator-idle-subagent-report",
+      "status": "done",
+      "createdAt": "2026-11-27T13:35:44Z",
+      "submittedAt": "2026-11-27T13:46:21Z",
+      "mergedAt": "2026-11-27T13:49:18Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
