@@ -47,7 +47,7 @@ import { createGoalMirror } from "./core/mirror.ts"
 import { createRouter, type ServerEvent } from "./runtime/events.ts"
 import { systemClock, type EmitterPort, type Logger, type SessionPort } from "./runtime/ports.ts"
 import { GoalStore } from "./runtime/store.ts"
-import { AgentMessaging } from "./runtime/messaging.ts"
+import { AgentMessaging, MESSAGE_PREFIX } from "./runtime/messaging.ts"
 import { extractSessionReportText, loadSessionReports, renderSessionReports, saveSessionReport } from "./session-reports.ts"
 import { withFileSink } from "./core/file-log.ts"
 // Shared plain-language error formatter (the filename is historical: it was born in the TUI).
@@ -448,6 +448,23 @@ export default Plugin.define({
         return undefined
       }
     }
+    // A wake is a prompt, not durable state: a host restart can drop it after the message itself was stored.
+    // Re-wake every address that still holds a real message at setup, so a mailbox can never be stranded by a
+    // lost wake. Ack-only mail is deliberately inert even here (acks must not ping-pong across sessions).
+    const replayMessageWakes = async (): Promise<void> => {
+      if (probe) return
+      const { entries } = await ctx.storage.scan({ prefix: MESSAGE_PREFIX })
+      for (const entry of entries) {
+        if (!entry.key.startsWith(MESSAGE_PREFIX)) continue
+        const address = entry.key.slice(MESSAGE_PREFIX.length)
+        if (!address || !Array.isArray(entry.value)) continue
+        const wakeable = entry.value.some((message) =>
+          message !== null && typeof message === "object" && (message as { ack?: unknown }).ack !== true,
+        )
+        if (!wakeable) continue
+        await deliverMessageWake(address, address)
+      }
+    }
     /**
      * Judge message reply — the second half of the one judge flow (docs/judge-flow.md). A message addressed to
      * the judge child is delivered by prompting that child directly with a wrapped plain-text request; the
@@ -527,15 +544,14 @@ export default Plugin.define({
               ? `Judge replied to ${from} (id ${(await messaging.count(from)) > 0 ? "delivered" : "sent"}).`
               : "Judge could not produce a reply; the sender was notified." }
           }
-          // Wake only on the empty -> non-empty transition (or to retry a wake the host refused): a burst of
-          // messages to a parked owner produces one nudge, not one turn per message. Probe writes nothing.
+          // Wake on every real message. The old empty -> non-empty guard stranded a mailbox forever when one
+          // wake was lost (host restart) or refused: later messages saw unread mail and skipped their wake.
+          // The message is durable and goal_msg_read drains the whole inbox at once, so an extra prompt is
+          // harmless; only acks stay inert, otherwise two sessions would ack each other forever.
           const retry = pendingMessageWakes.get(address)
-          const hadUnread = await messaging.count(address).catch(() => 0)
           const message = await messaging.send(from, address, text, ack)
           let wake = ack ? "; ack (no wake)" : ""
-          // An ack is durable but inert: no wake, and no consumption of a pending wake retry. Without
-          // this guard two sessions exchanging acknowledgments wake each other forever.
-          if (!probe && !ack && (hadUnread === 0 || retry !== undefined)) {
+          if (!probe && !ack) {
             const target = retry?.sessionID ?? to
             let delivered = await deliverMessageWake(target, address)
             // The addressed session can be gone (a worker that already finished). Fall back to the owner's own
@@ -916,6 +932,7 @@ export default Plugin.define({
     // Restore is started without blocking setup, but teardown must wait for it: otherwise it can adopt
     // goals and commit through a controller that dispose() has already invalidated and flushed.
     const restoring = controller.restore({ resume: !probe }).catch((error) => log.error("goal restore failed", { error: String(error) }))
+    const restoringMessages = replayMessageWakes().catch((error) => log.warn("goal message wake restore failed", { error: String(error) }))
     log.info("ready", {
       evaluator: config.evaluator.mode,
       model: config.evaluator.model ?? (config.evaluator.inheritModel ? "session (inherited)" : "session"),
@@ -928,6 +945,7 @@ export default Plugin.define({
       for (const timer of updateTimers) clearTimeout(timer)
       updateTimers.clear()
       await restoring
+      await restoringMessages
       await controller.dispose()
     }
   },
