@@ -9,8 +9,10 @@
  * is printed as "—", never estimated; free text (condition, summaries, reasons, verify
  * tail) is quoted, fenced, or blockquote-prefixed so it can never forge document
  * structure; the session id is deliberately omitted so a pasted dossier leaks nothing
- * about where it came from.
+ * about where it came from. The only I/O here is the shared `uniquePath` O_EXCL writer used by the exporters.
  */
+import { writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { COMPACT_MISS_CAP } from "./types.ts"
 import type { GoalSnapshot, LoopEntry, UsageSnapshot, VerdictEntry } from "./types.ts"
 import { formatCost, formatDuration, formatSpend, formatTokens, statusLabel } from "./format.ts"
@@ -82,6 +84,32 @@ export const fileStampOf = (ms: number): string => {
 export const artifactName = (stem: string, nowMs: number, attempt = 0): string => {
   const suffix = attempt > 0 ? `-${attempt + 1}` : ""
   return `goal-${stem}-${fileStampOf(nowMs)}${suffix}.md`
+}
+
+/**
+ * Write one new dossier-family file with O_EXCL and collision retries — the one home for the suffix
+ * sequence, the `attempts` count and `EEXIST` handling every exporter shares. A collision tries the next
+ * suffix and never clobbers; every other filesystem error propagates unchanged. `label` is the noun in
+ * the "no free ... filename" message when all candidates are taken.
+ */
+export function uniquePath(
+  targetDir: string,
+  name: (attempt: number) => string,
+  content: string,
+  label: string,
+  maxAttempts: number,
+): { path: string; attempts: number } {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const path = join(targetDir, name(attempt))
+    try {
+      writeFileSync(path, content, { encoding: "utf8", flag: "wx" })
+      return { path, attempts: attempt + 1 }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | undefined)?.code === "EEXIST") continue // the stem collided — try the next suffix, never clobber
+      throw error
+    }
+  }
+  throw new Error(`no free ${label} filename after ${maxAttempts} attempts in ${targetDir}`)
 }
 
 /** First 7 chars of a hex sha; non-hex shas (legacy/odd writers) print whole rather than invented. */

@@ -55,7 +55,6 @@ export function hasJq(): boolean {
 
 interface StartupScaffoldOptions {
   readonly projectRoot: string
-  readonly pluginRoot?: string
   /** Learning log path from config (relative to project root or absolute). */
   readonly learningPath?: string
 }
@@ -67,8 +66,7 @@ interface StartupScaffoldOptions {
  * goal dirs with a clear note. Always idempotent, never overwrites, never throws.
  */
 export function ensureStartupScaffold(options: StartupScaffoldOptions): WorkflowLayoutResult {
-  const { projectRoot, pluginRoot, learningPath } = options
-  void pluginRoot
+  const { projectRoot, learningPath } = options
   try {
     if (!existsSync(join(projectRoot, ".git"))) {
       return ensureRuntimeOnlyStartup({ projectRoot, learningPath })

@@ -2,6 +2,9 @@ import stringWidth from "string-width"
 import { COMPACT_MISS_CAP } from "./types.ts"
 import type { GoalRecord, GoalStatus, UsageSnapshot } from "./types.ts"
 
+/** Bounded-memo ceiling for the pure text folds below: long sessions must not grow caches without limit; an evicted entry simply recomputes. */
+const TEXT_MEMO_LIMIT = 4096
+
 /**
  * Bounded single-argument memo for pure text transforms. One home for the hit path and the eviction
  * policy shared by the normalize helpers in failure-signature and outcome-telemetry: a hit is one map
@@ -39,7 +42,7 @@ export const nonNegative = (n: number): number => (Number.isFinite(n) ? Math.max
  */
 export const normalizeConditionText = memoizeBounded(
   (value: string): string => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(),
-  4096,
+  TEXT_MEMO_LIMIT,
 )
 
 /**
@@ -48,7 +51,7 @@ export const normalizeConditionText = memoizeBounded(
  * Cache hits are pure lookups. Bounded so a long session cannot grow the map without limit; an
  * evicted string is simply recomputed, which yields the same number.
  */
-export const cellWidth = memoizeBounded((text: string): number => stringWidth(text), 4096)
+export const cellWidth = memoizeBounded((text: string): number => stringWidth(text), TEXT_MEMO_LIMIT)
 
 /** Grapheme clusters, so a truncation boundary never splits an emoji, a flag or a combining sequence. */
 const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" })

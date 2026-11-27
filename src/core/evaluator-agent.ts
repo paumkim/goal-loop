@@ -103,7 +103,9 @@ function isForeignVerdict(body: string): boolean {
  * same armed condition is echoed by many verdicts in a session. A bounded memo keyed by the raw text
  * turns a repeat into one lookup. Unbounded growth is impossible (the map is capped).
  */
-const normalizeEcho = memoizeBounded((text: string): string => text.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim(), 2048)
+/** Bounded memo ceiling: echo folding is pure, so an evicted entry is recomputed rather than retained forever. */
+const ECHO_MEMO_LIMIT = 2048
+const normalizeEcho = memoizeBounded((text: string): string => text.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]+/gu, " ").trim(), ECHO_MEMO_LIMIT)
 
 /**
  * Token-overlap match on two already-extracted echoes. A free-tier judge sometimes replays a verdict from another

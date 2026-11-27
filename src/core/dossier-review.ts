@@ -21,9 +21,8 @@
  *     message and the host toasts it. No directory is created, moved, or removed — the target is
  *     always the existing directory the caller names (the host's cwd).
  */
-import { writeFileSync } from "node:fs"
-import { join, resolve } from "node:path"
-import { artifactName, buildLoopDossier, iterationList, shortSha, stampOf } from "./dossier.ts"
+import { resolve } from "node:path"
+import { artifactName, buildLoopDossier, iterationList, shortSha, stampOf, uniquePath } from "./dossier.ts"
 import { recordCellHelpers } from "./record-attestation.ts"
 import {
   gitCatFileProbe,
@@ -197,29 +196,19 @@ export function exportReview(goal: GoalSnapshot, nowMs: number, dir: string, pro
   const targetDir = resolve(dir)
   const review = buildReview(goal, targetDir, nowMs, probes)
   const bytes = Buffer.byteLength(review.markdown, "utf8")
-  for (let attempt = 0; attempt < MAX_EXPORT_ATTEMPTS; attempt++) {
-    const path = join(targetDir, reviewName(nowMs, attempt))
-    try {
-      writeFileSync(path, review.markdown, { encoding: "utf8", flag: "wx" })
-      return {
-        path,
-        bytes,
-        attempts: attempt + 1,
-        unique: review.unique,
-        clean: review.clean,
-        gaps: review.gaps,
-        unknown: review.unknown,
-        verification: review.verification,
-        reach: review.reach,
-        sign: review.sign,
-      }
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException | undefined)?.code
-      if (code === "EEXIST") continue // the stem collided — try the next suffix, never clobber
-      throw error
-    }
+  const { path, attempts } = uniquePath(targetDir, (attempt) => reviewName(nowMs, attempt), review.markdown, "review", MAX_EXPORT_ATTEMPTS)
+  return {
+    path,
+    bytes,
+    attempts,
+    unique: review.unique,
+    clean: review.clean,
+    gaps: review.gaps,
+    unknown: review.unknown,
+    verification: review.verification,
+    reach: review.reach,
+    sign: review.sign,
   }
-  throw new Error(`no free review filename after ${MAX_EXPORT_ATTEMPTS} attempts in ${targetDir}`)
 }
 
 /** The one-line outcome for the toast and the tests. No glyphs, no color — callers paint their own chrome. */

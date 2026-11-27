@@ -610,7 +610,7 @@ export function systemReminder(condition: string, policy: CommitPolicy): string 
   return lines.join("\n")
 }
 
-interface EvaluationFacts {
+export interface EvaluationFacts {
   /** The turn being evaluated (1-based). */
   readonly turn: number
   readonly elapsedMs: number
@@ -1058,7 +1058,7 @@ export const STRICT_REPAIR = `Your previous reply was not valid. ${OUTPUT} Do no
  * the model to resume a finished goal — the exact post-compaction re-activation class. Suffixes are matched
  * on the opening tag only, so unknown shapes never match.
  */
-const INSTRUCTION_TAGS = ["<goal>", "<goal-loop", "<goal-continuation", "<goal-retry", "<goal-checkin"] as const
+export const INSTRUCTION_TAGS = ["<goal>", "<goal-loop", "<goal-continuation", "<goal-retry", "<goal-checkin"] as const
 
 /** True when any text content part of the message carries a goal-instruction tag — checkpoints included. */
 const carriesGoalTag = (message: unknown): boolean => {

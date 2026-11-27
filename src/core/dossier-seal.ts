@@ -27,9 +27,8 @@
  *     retries with a numeric suffix instead of clobbering (same O_EXCL grammar as the
  *     plain export).
  */
-import { writeFileSync } from "node:fs"
-import { join, resolve } from "node:path"
-import { artifactName, buildLoopDossier, stampOf, iterationList } from "./dossier.ts"
+import { resolve } from "node:path"
+import { artifactName, buildLoopDossier, stampOf, iterationList, uniquePath } from "./dossier.ts"
 import { recordCellHelpers } from "./record-attestation.ts"
 import { MAX_EXPORT_ATTEMPTS } from "./dossier-export.ts"
 import {
@@ -192,27 +191,17 @@ export function exportSealedDossier(goal: GoalSnapshot, nowMs: number, dir: stri
   const targetDir = resolve(dir)
   const seal = sealRecord(goal, targetDir, nowMs, probes)
   const bytes = Buffer.byteLength(seal.markdown, "utf8")
-  for (let attempt = 0; attempt < MAX_EXPORT_ATTEMPTS; attempt++) {
-    const path = join(targetDir, sealedDossierName(nowMs, attempt))
-    try {
-      writeFileSync(path, seal.markdown, { encoding: "utf8", flag: "wx" })
-      return {
-        path,
-        bytes,
-        attempts: attempt + 1,
-        unique: seal.unique,
-        clean: seal.clean,
-        verification: seal.verification,
-        reach: seal.reach,
-        sign: seal.sign,
-      }
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException | undefined)?.code
-      if (code === "EEXIST") continue // the stem collided — try the next suffix, never clobber
-      throw error
-    }
+  const { path, attempts } = uniquePath(targetDir, (attempt) => sealedDossierName(nowMs, attempt), seal.markdown, "sealed-dossier", MAX_EXPORT_ATTEMPTS)
+  return {
+    path,
+    bytes,
+    attempts,
+    unique: seal.unique,
+    clean: seal.clean,
+    verification: seal.verification,
+    reach: seal.reach,
+    sign: seal.sign,
   }
-  throw new Error(`no free sealed-dossier filename after ${MAX_EXPORT_ATTEMPTS} attempts in ${targetDir}`)
 }
 
 /** The one-line outcome for the toast. No glyphs, no color — callers paint their own chrome. */

@@ -37,9 +37,9 @@
  *     artifact of a previous run — the inventory is complete, not self-concealing.
  */
 import { createHash } from "node:crypto"
-import { closeSync, openSync, readSync, readdirSync, writeFileSync } from "node:fs"
+import { closeSync, openSync, readSync, readdirSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { artifactName, inlineCode, isoOf } from "./dossier.ts"
+import { artifactName, inlineCode, isoOf, uniquePath } from "./dossier.ts"
 import { MAX_EXPORT_ATTEMPTS } from "./dossier-export.ts"
 import { formatValue } from "./errors.ts"
 
@@ -238,25 +238,15 @@ export function exportDossierIndex(nowMs: number, dir: string): DossierIndexExpo
   const scan = scanDossierArtifacts(targetDir)
   const built = buildDossierIndex(scan.entries, nowMs, scan.skipped)
   const bytes = Buffer.byteLength(built.markdown, "utf8")
-  for (let attempt = 0; attempt < MAX_EXPORT_ATTEMPTS; attempt++) {
-    const path = join(targetDir, dossierIndexName(nowMs, attempt))
-    try {
-      writeFileSync(path, built.markdown, { encoding: "utf8", flag: "wx" })
-      return {
-        path,
-        bytes,
-        attempts: attempt + 1,
-        artifacts: built.artifacts,
-        artifactBytes: built.bytes,
-        skipped: built.skipped,
-      }
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException | undefined)?.code
-      if (code === "EEXIST") continue // the stem collided — try the next suffix, never clobber
-      throw error
-    }
+  const { path, attempts } = uniquePath(targetDir, (attempt) => dossierIndexName(nowMs, attempt), built.markdown, "dossier index", MAX_EXPORT_ATTEMPTS)
+  return {
+    path,
+    bytes,
+    attempts,
+    artifacts: built.artifacts,
+    artifactBytes: built.bytes,
+    skipped: built.skipped,
   }
-  throw new Error(`no free dossier index filename after ${MAX_EXPORT_ATTEMPTS} attempts in ${targetDir}`)
 }
 
 /** The one-line outcome for the toast and the tests. No glyphs, no color — callers paint their own chrome. */

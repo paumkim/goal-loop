@@ -125,7 +125,7 @@ function isMigrationPath(p: PreparedPath): boolean {
 }
 
 function isCiReleasePath(p: PreparedPath): boolean {
-  // p.lower is the lowercased normalized path (was recomputed per call before).
+  // p.lower is the lowercased normalized path.
   const { lower: n, b } = p
   if (n.includes(".github/workflows/") || n.includes(".github/actions/")) return true
   if (b === "jenkinsfile" || b.startsWith("jenkinsfile.")) return true
