@@ -29,6 +29,18 @@ import { LABEL } from "./core/history.ts"
 export const FOREIGN_ROWS_VISIBLE = 4
 
 /**
+ * In-modal failure acknowledgment. Host toasts do not render above the modal, so a failed copy/save/
+ * verify/reach/sign/seal/section click would otherwise be invisible. The failure rides the SAME
+ * always-mounted affordance cell the success ack uses — plain ASCII in every mode, never a new row.
+ */
+export const FAILURE_ACK = "! failed"
+/** The sweep rows paint their ack as a suffix on the row text; the leading space matches the ` (✓ …)` grammar. */
+export const SWEEP_FAILURE_ACK = ` ${FAILURE_ACK}`
+/** Pure ack decision for one row: a failure wins over a stale success for the same key; resting is null. */
+export const rowAck = (key: string, copied: string | null, failed: string | null, success: string): string | null =>
+  failed === key ? FAILURE_ACK : copied === key ? success : null
+
+/**
  * The foreign live goals: active or paused, never the dialog's own session, terminal states never listed.
  * One predicate for both consumers — the dialog paints it, the dialog keymap arms its digit chords from it —
  * so a row on screen and the key that jumps to it can never disagree.
@@ -238,13 +250,26 @@ export const StatusDialogBody = (props: {
   // as the footer's copy button). The cell owns the ack — nothing else on the row changes.
   const [copied, setCopied] = createSignal<string | null>(null)
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
+  // The failure twin of `copied`: the same keys, the same window, the same cell. A handler that throws
+  // paints `! failed` instead of throwing out — best-effort semantics kept, but no longer invisible.
+  const [failed, setFailed] = createSignal<string | null>(null)
+  let failedTimer: ReturnType<typeof setTimeout> | undefined
   const acknowledge = (key: string) => {
+    // One ack per row: a fresh success clears a stale failure for the same key.
+    if (failed() === key) { setFailed(null); if (failedTimer) clearTimeout(failedTimer) }
     setCopied(key)
     if (copiedTimer) clearTimeout(copiedTimer)
     copiedTimer = setTimeout(() => setCopied(null), COPY_ACK_MS)
   }
+  const failAck = (key: string) => {
+    if (copied() === key) { setCopied(null); if (copiedTimer) clearTimeout(copiedTimer) }
+    setFailed(key)
+    if (failedTimer) clearTimeout(failedTimer)
+    failedTimer = setTimeout(() => setFailed(null), COPY_ACK_MS)
+  }
   onCleanup(() => {
     if (copiedTimer) clearTimeout(copiedTimer)
+    if (failedTimer) clearTimeout(failedTimer)
   })
   // The verify row's ack carries the sweep's truth, not just a verb — the counts are all the host returns.
   const [verifyAck, setVerifyAck] = createSignal<string | null>(null)
@@ -307,7 +332,8 @@ export const StatusDialogBody = (props: {
       props.onCopyCondition(condition)
       acknowledge("condition")
     } catch {
-      // Best-effort.
+      // Best-effort: the host may detach, but the failure still lands in the row's affordance cell.
+      failAck("condition")
     }
   }
   const copyReason = (reason: string) => {
@@ -316,7 +342,8 @@ export const StatusDialogBody = (props: {
       props.onCopyReason(reason)
       acknowledge("reason")
     } catch {
-      // Best-effort.
+      // Best-effort: the host may detach, but the failure still lands in the row's affordance cell.
+      failAck("reason")
     }
   }
   const copyVerify = (tail: string, command: string) => {
@@ -325,7 +352,8 @@ export const StatusDialogBody = (props: {
       props.onCopyVerify(tail || command)
       acknowledge("verify")
     } catch {
-      // Best-effort.
+      // Best-effort: the host may detach, but the failure still lands in the row's affordance cell.
+      failAck("verify")
     }
   }
   const copyDossier = () => {
@@ -335,7 +363,8 @@ export const StatusDialogBody = (props: {
       props.onCopyDossier(text)
       acknowledge("dossier")
     } catch {
-      // Best-effort.
+      // Best-effort: the host may detach, but the failure still lands in the row's affordance cell.
+      failAck("dossier")
     }
   }
   // The save row's side effect lives in the host (one O_EXCL write, toasted there); the row acknowledgment only mirrors the copy row's optimistic grammar.
@@ -345,7 +374,8 @@ export const StatusDialogBody = (props: {
       props.onSaveDossier()
       acknowledge("save")
     } catch {
-      // Best-effort.
+      // Best-effort: the host may detach, but the failure still lands in the row's affordance cell.
+      failAck("save")
     }
   }
   // The verify row's side effect lives in the host (one probe per quoted sha + a report copy, toasted there); the row paints only the outcome the host reports back. A host that returns undefined ran nothing the UI can attest to — no ack.
@@ -359,7 +389,10 @@ export const StatusDialogBody = (props: {
         verifyTimer = setTimeout(() => setVerifyAck(null), SWEEP_ACK_MS)
       }
     } catch {
-      // Best-effort.
+      // Best-effort: reuse the sweep's own ack signal so the row carries one ack — its failure.
+      setVerifyAck(SWEEP_FAILURE_ACK)
+      if (verifyTimer) clearTimeout(verifyTimer)
+      verifyTimer = setTimeout(() => setVerifyAck(null), SWEEP_ACK_MS)
     }
   }
   // The reach row's side effect lives in the host (one probe per quoted sha + a report copy, toasted there); the row paints only the outcome the host reports back. A host that returns undefined ran nothing the UI can attest to — no ack.
@@ -373,7 +406,10 @@ export const StatusDialogBody = (props: {
         reachTimer = setTimeout(() => setReachAck(null), SWEEP_ACK_MS)
       }
     } catch {
-      // Best-effort.
+      // Best-effort: reuse the sweep's own ack signal so the row carries one ack — its failure.
+      setReachAck(SWEEP_FAILURE_ACK)
+      if (reachTimer) clearTimeout(reachTimer)
+      reachTimer = setTimeout(() => setReachAck(null), SWEEP_ACK_MS)
     }
   }
   // The sign row's side effect lives in the host (one probe pair per quoted sha + a report copy, toasted there); the row paints only the outcome the host reports back. A host that returns undefined ran nothing the UI can attest to — no ack.
@@ -387,7 +423,10 @@ export const StatusDialogBody = (props: {
         signTimer = setTimeout(() => setSignAck(null), SWEEP_ACK_MS)
       }
     } catch {
-      // Best-effort.
+      // Best-effort: reuse the sweep's own ack signal so the row carries one ack — its failure.
+      setSignAck(SWEEP_FAILURE_ACK)
+      if (signTimer) clearTimeout(signTimer)
+      signTimer = setTimeout(() => setSignAck(null), SWEEP_ACK_MS)
     }
   }
   // The seal row's side effect lives in the host (three probe sweeps + one O_EXCL file write, toasted there); the row paints only the outcome the host reports back. A host that returns undefined ran nothing the UI can attest to — no ack.
@@ -401,7 +440,10 @@ export const StatusDialogBody = (props: {
         sealTimer = setTimeout(() => setSealAck(null), SWEEP_ACK_MS)
       }
     } catch {
-      // Best-effort.
+      // Best-effort: reuse the sweep's own ack signal so the row carries one ack — its failure.
+      setSealAck(SWEEP_FAILURE_ACK)
+      if (sealTimer) clearTimeout(sealTimer)
+      sealTimer = setTimeout(() => setSealAck(null), SWEEP_ACK_MS)
     }
   }
   // A section chip quotes its section, bytes verbatim — the same "the record, whole" contract as the copy row, narrowed to one section.
@@ -411,7 +453,8 @@ export const StatusDialogBody = (props: {
       props.onCopyDossierSection(entry.label, entry.raw)
       acknowledge(`section:${entry.id}`)
     } catch {
-      // Best-effort.
+      // Best-effort: the host may detach, but the failure still lands in the chip's affordance cell.
+      failAck(`section:${entry.id}`)
     }
   }
   // The find bar's toggle and close — one mouse grammar, both directions. Closing unmounts the bar and resets the query so a stale query can never ride a hidden bar. No chord, no footer furniture; the row is the discovery surface.
@@ -528,7 +571,7 @@ export const StatusDialogBody = (props: {
             <text wrapMode="word" fg={theme().text.base} flexGrow={1}>
               {goal().condition}
             </text>
-            <Affordance theme={theme()} mono={mono} verb="copy" hovered={conditionHovered()} ack={copied() === "condition" ? (ascii ? "+ copied" : "✓ copied") : null} />
+            <Affordance theme={theme()} mono={mono} verb="copy" hovered={conditionHovered()} ack={rowAck("condition", copied(), failed(), ascii ? "+ copied" : "✓ copied")} />
           </box>
           {/* evaluator/reason — click to copy the raw text (host wires clipboard + toast via onCopyReason) */}
           <Show when={goal().reason}>
@@ -542,7 +585,7 @@ export const StatusDialogBody = (props: {
                   <text wrapMode="word" fg={theme().text.base} flexGrow={1}>
                     {reason()}
                   </text>
-                  <Affordance theme={theme()} mono={mono} verb="copy" hovered={reasonHovered()} ack={copied() === "reason" ? (ascii ? "+ copied" : "✓ copied") : null} />
+                  <Affordance theme={theme()} mono={mono} verb="copy" hovered={reasonHovered()} ack={rowAck("reason", copied(), failed(), ascii ? "+ copied" : "✓ copied")} />
                 </box>
               </Show>
             )}
@@ -598,7 +641,7 @@ export const StatusDialogBody = (props: {
                   <box flexDirection="row" gap={2} onMouseUp={(event) => { if (event.button !== 0) return; event.stopPropagation(); copyVerify(verify().tail ?? "", verify().command) }} onMouseOver={() => setVerifyHovered(true)} onMouseOut={() => setVerifyHovered(false)}>
                     {label("verify")}
                     {inner()}
-                    <Affordance theme={theme()} mono={mono} verb="copy" hovered={verifyHovered()} ack={copied() === "verify" ? (ascii ? "+ copied" : "✓ copied") : null} />
+                    <Affordance theme={theme()} mono={mono} verb="copy" hovered={verifyHovered()} ack={rowAck("verify", copied(), failed(), ascii ? "+ copied" : "✓ copied")} />
                   </box>
                 </Show>
               )
@@ -720,7 +763,7 @@ export const StatusDialogBody = (props: {
                     <text wrapMode="word" flexGrow={1} fg={theme().text.base}>
                       {"the whole record as markdown"}
                     </text>
-                    <Affordance theme={theme()} mono={mono} verb="copy" hovered={dossierHovered()} ack={copied() === "dossier" ? (ascii ? "+ copied" : "✓ copied") : null} />
+                    <Affordance theme={theme()} mono={mono} verb="copy" hovered={dossierHovered()} ack={rowAck("dossier", copied(), failed(), ascii ? "+ copied" : "✓ copied")} />
                   </box>
                 )
                 : (
@@ -739,7 +782,7 @@ export const StatusDialogBody = (props: {
                     <text wrapMode="word" flexGrow={1} fg={theme().text.base}>
                       {"the whole record as a file"}
                     </text>
-                    <Affordance theme={theme()} mono={mono} verb="save" hovered={saveHovered()} ack={copied() === "save" ? (ascii ? "+ saved" : "✓ saved") : null} />
+                    <Affordance theme={theme()} mono={mono} verb="save" hovered={saveHovered()} ack={rowAck("save", copied(), failed(), ascii ? "+ saved" : "✓ saved")} />
                   </box>
                 )
                 : null}
@@ -816,11 +859,11 @@ export const StatusDialogBody = (props: {
                 <Show when={props.onCopyDossierSection}>
                   <box flexDirection="column" gap={0} flexShrink={0} width={14}>
                     <For each={outline()}>{(entry) => {
-                      const active = () => copied() === `section:${entry.id}`
+                      const ack = () => rowAck(`section:${entry.id}`, copied(), failed(), ascii ? "+ copied" : "✓ copied")
                       return (
                         <box flexDirection="row" gap={1} flexShrink={0} width={14} onMouseUp={(event) => { if (event.button !== 0) return; event.stopPropagation(); copySection(entry) }}>
-                          <text wrapMode="none" fg={active() ? theme().text.base : theme().text.faint} attributes={active() ? TextAttributes.BOLD : undefined}>
-                            {active() ? (ascii ? "+ copied" : "✓ copied") : entry.label}
+                          <text wrapMode="none" fg={ack() !== null ? theme().text.base : theme().text.faint} attributes={ack() !== null ? TextAttributes.BOLD : undefined}>
+                            {ack() ?? entry.label}
                           </text>
                         </box>
                       )

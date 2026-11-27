@@ -128,13 +128,11 @@ export function standbySlugFromSubmitOutput(result: unknown): string | undefined
  * installed only on the controller's port — the compactor keeps the real tracker, whose job is physical work.
  */
 export function withStandbyActivity(background: BackgroundPort, isStandby: (sessionID: string) => boolean): BackgroundPort {
-  const ancestorsOf = background.ancestorsOf
   return {
     busy: async (sessionID) => {
       const work = await background.busy(sessionID)
       return isStandby(sessionID) ? { subagents: work.subagents + 1, shells: work.shells } : work
     },
-    ...(ancestorsOf ? { ancestorsOf: (sessionID: string) => ancestorsOf.call(background, sessionID) } : {}),
   }
 }
 

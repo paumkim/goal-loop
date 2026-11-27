@@ -31,7 +31,6 @@ function harness() {
     sessionCreated: () => {},
     sessionDeleted: () => {},
     internalAgentOf: (id: string) => internal.get(id),
-    ancestorsOf: async () => [],
   }
   const compactor = {
     maybeCompact: () => {},
