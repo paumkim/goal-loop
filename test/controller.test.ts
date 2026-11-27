@@ -1741,6 +1741,9 @@ describe("an interrupted evaluation resumes after restart (CXVI)", () => {
     await flush()
     expect(second.requests).toHaveLength(1)
     expect(second.requests[0]!.turn).toBe(1)
+    // After a restart the owner is idle — OpenCode replays its context rather than keeping the turn in
+    // flight. Reporting true here made the gate back off on the replayed context and drop the owed verdict.
+    expect((second.requests[0] as EvaluationRequest & { ownerInFlight?: boolean }).ownerInFlight).toBe(false)
     expect(second.controller.get(SID)?.turns).toBe(1)
     expect(second.calls.synthetic).toHaveLength(1)
     expect(second.calls.synthetic[0].text).toContain("resumed gap")
