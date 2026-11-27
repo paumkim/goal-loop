@@ -1,4 +1,4 @@
-import { BOUNDARY_DROP_FACTOR, BOUNDARY_MIN_TOKENS, COMPACT_COOLDOWN_MS } from "../core/constants.ts"
+import { BOUNDARY_DROP_FACTOR, BOUNDARY_MIN_TOKENS, COMPACT_COOLDOWN_MS, COMPACT_MISS_RETRY } from "../core/constants.ts"
 import type { GoalConfig } from "../core/config.ts"
 import { MAX_BUSY_RETRIES } from "../core/config.ts"
 import { classifyChangeRisk, collectChangeSetPaths, formatStrictGateNotice, STRICT_GATE_NOTICE_TITLE } from "../core/change-risk.ts"
@@ -59,10 +59,7 @@ const REANCHOR_MIN_INTERVAL_MS = COMPACT_COOLDOWN_MS
 // Conditions that name production of a thing: tests/files/merges/commits/artifacts. Used by the zero-tool
 // met-rejection in evaluate(); "all tests pass" included — met with zero tool use is never accepted for these.
 const PRODUCING_CONDITION = /\b(tests?|files?|merge|merged|commit|create|created|implement|write|fix|build|refactor)\b/i
-// Consecutive measurable arms without a landing at which the plugin emits the one host-unwilling warning (2).
-// Past that, re-requests drop to a trickle (every 3rd arm) and COMPACT_MISS_CAP stays as a backstop final warning.
-// Applies to armed loops only; plain goals never request boundary compaction at all.
-const COMPACT_MISS_RETRY = 2
+// COMPACT_MISS_RETRY lives in core/constants.ts (single source with the HUD); re-exported here for existing consumers.
 
 /**
  * The one host-unwilling warning, shared with its acceptance pins so code and tests cannot drift. States the
@@ -71,6 +68,13 @@ const COMPACT_MISS_RETRY = 2
 export const COMPACT_MISS_NOTICE =
   "The boundary compaction has not landed after 2 armed iterations; re-requests drop to a trickle every 3rd arm. The loop keeps running. Run /compact manually if you want it now."
 
+type ResolvedVerifyCheckDef = ReturnType<typeof resolveVerifyChecks>["checks"][number]
+/** One resolved check plus its applicability decisions, shared by verifyMet and its helpers. */
+interface ApplicableVerifyCheck {
+  def: ResolvedVerifyCheckDef
+  requiredNow: boolean
+  inScope: boolean
+}
 interface ControllerDeps {
   readonly config: GoalConfig
   readonly directory: string
@@ -1096,7 +1100,7 @@ export class GoalController {
   }
 
   /** A user prompt was admitted (not synthetic). Resumes a paused goal and re-arms idle check-ins. */
-  onUserPrompt(sessionID: string) {
+  async onUserPrompt(sessionID: string): Promise<void> {
     const record = this.live(sessionID)
     if (!record) return
     const runtime = this.runtime(sessionID)
@@ -1114,7 +1118,7 @@ export class GoalController {
           runtime.capFreezeNotified = true
           this.notify(sessionID, "paused", "warning", "Goal paused at turn cap", `${record.reason ?? "Reached the turn limit."} A message will not extend the cap; run /goal clear or set a new goal.`)
         }
-        this.commit(record)
+        await this.commit(record)
         return
       }
       this.clearDeferred(runtime, record)
@@ -1130,7 +1134,8 @@ export class GoalController {
     } else {
       this.clearDeferred(runtime, record)
     }
-    this.commit(record)
+    // Resume durability: a crash after this method returns must not restore the pre-resume state.
+    await this.commit(record)
   }
 
   async onExecutionSucceeded(sessionID: string): Promise<void> {
@@ -1909,7 +1914,6 @@ export class GoalController {
     if (!runtime.verifyCache || runtime.verifyCache.turn !== turn || runtime.verifyCache.head !== head) {
       runtime.verifyCache = { head, turn, results: new Map() }
     }
-    const cache = runtime.verifyCache.results
 
     // One scope policy per gate: the coverage precheck below shares this object instead of recomputing it.
     const policyOpts = { condition: record.condition, profile: config.evaluator.verifyProfile || "default", checks: resolvedChecks }
@@ -2037,6 +2041,31 @@ export class GoalController {
       return { result, matrix }
     }
 
+    const { evidence, startedAt } = await this.gatherVerifyEvidence({ record, runtime, applicable, head, transcriptText })
+
+    const { matrix, missing } = this.recordVerificationOutcome({ record, evidence, startedAt, coverageReasons: coverage.reasons, profile, broadGoal, malformed })
+    if (missing.length === 0) return { result, matrix }
+
+    const reason = this.verificationDowngradeReason({ evidence, missing, broadGoal, profile, malformed })
+    return fail(reason, matrix)
+  }
+
+  /**
+   * Gather fresh evidence for every applicable check: skip non-required checks, resolve artifact
+   * evidence and reuse cache/in-flight results, then execute the remaining commands with a capped
+   * fan-out under one abort owner. Returns the indexed evidence (including internal fallbacks).
+   */
+  private async gatherVerifyEvidence(args: {
+    record: GoalRecord
+    runtime: Runtime
+    applicable: readonly ApplicableVerifyCheck[]
+    head: string | undefined
+    transcriptText: string
+  }): Promise<{ evidence: VerifyCheckEvidence[]; startedAt: number }> {
+    const { record, runtime, applicable, head, transcriptText } = args
+    const { config } = this.deps
+    const sessionID = record.sessionID
+    const cache = runtime.verifyCache!.results
     const startedAt = this.deps.clock.now()
     const verifier = this.deps.verifier
     const evidenceByIndex = new Array<VerifyCheckEvidence | undefined>(applicable.length)
@@ -2319,7 +2348,25 @@ export class GoalController {
     reusedCount = evidence.filter((e) => e.reused).length
     executedCount = evidence.filter((e) => e.runState === "executed" || e.runState === "artifact").length
     skippedCount = evidence.filter((e) => e.runState === "skipped").length
+    return { evidence, startedAt }
+  }
 
+  /** Build the verdict trail: missing ids, timing summary, matrix and the record's last-verify stamps. */
+  private recordVerificationOutcome(args: {
+    record: GoalRecord
+    evidence: readonly VerifyCheckEvidence[]
+    startedAt: number
+    coverageReasons: readonly string[]
+    profile: string
+    broadGoal: boolean
+    malformed: readonly { raw: string; reason: string }[]
+  }): { matrix: VerdictVerificationMatrix; missing: string[] } {
+    const { record, evidence, startedAt, coverageReasons, profile, broadGoal, malformed } = args
+    const { config } = this.deps
+    // Recompute from the final evidence so skipped/reused/executed counts stay accurate after fallbacks.
+    const reusedCount = evidence.filter((e) => e.reused).length
+    const executedCount = evidence.filter((e) => e.runState === "executed" || e.runState === "artifact").length
+    const skippedCount = evidence.filter((e) => e.runState === "skipped").length
     const missing = evidence.filter((e) => e.required && (!e.pass || !e.scoped)).map((e) => e.id)
     const totalMs = Math.max(0, this.deps.clock.now() - startedAt)
     const timing = {
@@ -2336,7 +2383,7 @@ export class GoalController {
       pass: missing.length === 0,
       checks: evidence,
       missing,
-      coverageReasons: coverage.reasons,
+      coverageReasons,
       timing,
       ...(malformed.length ? { malformedGoalChecks: malformed.map((m) => ({ raw: m.raw, reason: m.reason })) } : {}),
     }
@@ -2352,8 +2399,18 @@ export class GoalController {
       }
     }
     record.lastVerification = { ...matrix, at: this.deps.clock.now() }
-    if (missing.length === 0) return { result, matrix }
+    return { matrix, missing }
+  }
 
+  /** Assemble the downgrade reason from failed/unscoped evidence for the evaluator's next turn. */
+  private verificationDowngradeReason(args: {
+    evidence: readonly VerifyCheckEvidence[]
+    missing: readonly string[]
+    broadGoal: boolean
+    profile: string
+    malformed: readonly { raw: string; reason: string }[]
+  }): string {
+    const { evidence, missing, broadGoal, profile, malformed } = args
     const problems = evidence.filter((e) => e.required && (!e.pass || !e.scoped))
     const lines = problems.map((e, i) => {
       const detail = e.reason ?? (e.pass ? "scoping insufficient" : "not satisfied")
@@ -2369,7 +2426,7 @@ export class GoalController {
       lines.push(`  ${lines.length + 1}. [medium] malformed goal-declared verify directives ignored (never executed): ${malformed.map((m) => `${m.raw} (${m.reason})`).join("; ")} — next action: fix directive syntax so checks can be merged deterministically.`)
     }
     const reason = `Verification matrix did not pass for ${broadGoal ? "broad" : "scoped"} goal (profile ${profile}); missing/unscoped/failed required checks: ${missing.join(", ")}. Deterministic coverage enforced (rubric-independent).\nnext:\n${lines.join("\n")}`
-    return fail(reason, matrix)
+    return reason
   }
 
   /**

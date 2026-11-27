@@ -44,6 +44,8 @@ STATE_FILE="$DATA_DIR/state.json"
 DEV_BRANCH="dev"
 WORKTREE_DIR="worktree"
 SHARED_PATHS_DEFAULT=".term/coordinator/state.json,docs/changelog.html,.term/changelog-pending"
+# Single stale-lease window: every lock-reclaim and scratch-prune check uses this bound.
+STALE_SECONDS=3600
 
 read_config() {
   DEV_BRANCH="dev"
@@ -212,7 +214,7 @@ merge_holder_alive() {
 }
 
 # One staleness predicate for every consumer: a holder is reclaimable when its pid is dead or its
-# recorded start is past the same 3600s window merge-status and await-merge use.
+# recorded start is past the same STALE_SECONDS window merge-status and await-merge use.
 merge_holder_stale() {
   local line pid started epoch age
   # Only the lock dir's holder is written by a merge under the flock. The lock-file record is a
@@ -226,7 +228,7 @@ merge_holder_stale() {
     epoch=$(iso_to_epoch "$started")
     if [ "${epoch:-0}" -gt 0 ]; then
       age=$(( $(now_epoch) - epoch ))
-      [ "$age" -gt 3600 ] && return 0
+      [ "$age" -gt "$STALE_SECONDS" ] && return 0
     fi
   fi
   return 1
@@ -283,8 +285,8 @@ merge_status_json() {
     if [ -z "$pid" ]; then
       rec="merge lock held by $slug (holder pid unknown, age ${age}s) — verify the merge is alive; await-merge can wait it out"
     elif merge_holder_alive "$pid"; then
-      if [ "$age" -gt 3600 ]; then
-        rec="stale merge lock held by $slug (pid $pid alive, age ${age}s > 3600s) — merge-next will reclaim it; proceed with care"
+      if [ "$age" -gt "$STALE_SECONDS" ]; then
+        rec="stale merge lock held by $slug (pid $pid alive, age ${age}s > ${STALE_SECONDS}s) — merge-next will reclaim it; proceed with care"
       else
         rec="merge in progress by $slug (pid $pid, age ${age}s) — wait with await-merge before claim/submit/merge-next"
       fi
@@ -382,9 +384,16 @@ path_in_scopes() {
     [ -z "$s" ] && continue
     if [ "$s" = "." ]; then return 0; fi
     if [ "$f" = "$s" ]; then return 0; fi
-    # Unquoted RHS: let [[ ]] expand shell globs such as coordinator-*.test.ts.
-    # The quoted case below keeps the segment-boundary prefix rule for plain paths.
-    if [[ $f == $s ]]; then return 0; fi
+    # Only a scope that actually uses `*` is a glob. Every other comparison quotes the
+    # RHS so brackets and '?' in a claimed path stay literal instead of becoming patterns.
+    case "$s" in
+      *'*'*)
+        if [[ $f == $s ]]; then return 0; fi
+        ;;
+      *)
+        if [[ $f == "$s" ]]; then return 0; fi
+        ;;
+    esac
     case "$f" in
       "$s"/*) return 0 ;;
     esac
@@ -1368,7 +1377,7 @@ do_merge_next() {
   _ts_now=$(now_epoch)
   for _scratch in $(git -C "$MAIN_ROOT" branch --format='%(refname:short)' --list 'merge-check-*'); do
     _ts_branch=$(git -C "$MAIN_ROOT" log -1 --format=%ct "$_scratch" 2>/dev/null || printf '0')
-    if [ $((_ts_now - _ts_branch)) -gt 3600 ] && git -C "$MAIN_ROOT" merge-base --is-ancestor "$_scratch" "$DEV_BRANCH" 2>/dev/null; then
+    if [ $((_ts_now - _ts_branch)) -gt "$STALE_SECONDS" ] && git -C "$MAIN_ROOT" merge-base --is-ancestor "$_scratch" "$DEV_BRANCH" 2>/dev/null; then
       git -C "$MAIN_ROOT" branch -D "$_scratch" >/dev/null 2>&1 || true
     fi
   done
@@ -2023,17 +2032,21 @@ do_doctor() {
   local slug lstatus wtrel wtabs
   while IFS=$'\t' read -r slug lstatus wtrel; do
     [ -z "$slug" ] && continue
-    [ -z "$wtrel" ] && continue
     wtabs="$MAIN_ROOT/$wtrel"
     if [ "$lstatus" = "done" ]; then
+      [ -z "$wtrel" ] && continue
       if [ -d "$wtabs" ]; then
         done_dangling=$((done_dangling+1))
         say_fail "done-lease-worktree" "done lease $slug still has worktree $wtrel (leftover; inspect, then: git -C $MAIN_ROOT worktree remove $wtabs)"
       fi
     else
-      if [ ! -d "$wtabs" ]; then
+      if [ -z "$wtrel" ] || [ ! -d "$wtabs" ]; then
         live_missing=$((live_missing+1))
-        say_fail "live-lease-worktree" "live lease $slug ($lstatus) has no worktree at $wtrel"
+        if [ -z "$wtrel" ]; then
+          say_fail "live-lease-worktree" "live lease $slug ($lstatus) has no worktree path recorded in state"
+        else
+          say_fail "live-lease-worktree" "live lease $slug ($lstatus) has no worktree at $wtrel"
+        fi
       else
         local un
         un=$(dirty_count "$wtabs")
@@ -2081,6 +2094,10 @@ do_doctor() {
     else
       say_fail "merge-lock-broken" "mergeLock held by $lock_slug but no merge-check-${lock_slug}-* branch exists; a merge died mid-flight (state: mergeLock). Set mergeLock to null via: jq '.mergeLock = null' $STATE_FILE > $STATE_FILE.tmp && mv $STATE_FILE.tmp $STATE_FILE"
     fi
+  elif [ -d "$DATA_DIR/.merge-lock" ]; then
+    local orphan_holder
+    orphan_holder=$(cat "$DATA_DIR/.merge-lock/holder" 2>/dev/null || true)
+    say_fail "merge-lock-orphan" "orphaned merge lock directory at $DATA_DIR/.merge-lock with no recorded mergeLock (holder: ${orphan_holder:-unknown}); it still blocks merges — inspect, then clear it once no merge is running"
   else
     say_ok "merge-lock-clear" "no merge lock held"
   fi

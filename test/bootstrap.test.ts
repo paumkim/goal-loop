@@ -5,14 +5,12 @@ import { join } from "node:path"
 import {
   appendGitignoreRules,
   docsReadmeTemplate,
-  ensureCoordinatorLayout,
   ensureGoalRuntimeLayout,
   ensureStartupScaffold,
   ensureWorkflowDocs,
   maintainerTemplate,
   pluginRootFromMeta,
   resolveCoordinatorBin,
-  RUNTIME_GITIGNORE_RULES,
   specTemplate,
 } from "../src/core/bootstrap.ts"
 import { isFuzzyCondition } from "../src/core/prompts.ts"
@@ -24,92 +22,12 @@ function scratch(): string {
   return dir
 }
 
-/** A minimal coordinator repository: the `.git` directory and the coordinator binary the bootstrap looks for. */
-function repo(): string {
-  const dir = scratch()
-  mkdirSync(join(dir, ".git"), { recursive: true })
-  mkdirSync(join(dir, "packages/coordinator/bin"), { recursive: true })
-  writeFileSync(join(dir, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
-  return dir
-}
 /** A plain git repository that does not ship the coordinator package. */
 function plainRepo(): string {
   const dir = scratch()
   mkdirSync(join(dir, ".git"), { recursive: true })
   return dir
 }
-
-describe("ensureCoordinatorLayout", () => {
-  test("creates the coordinator/workplace layout in a git repo", () => {
-    const root = repo()
-    const result = ensureCoordinatorLayout(root)
-    expect(result.created).toContain(".term/coordinator")
-    expect(result.created).toContain("worktree")
-    expect(result.created).toContain(".term/coordinator/config.json")
-    expect(result.created).toContain(".term/coordinator/state.json")
-    expect(JSON.parse(readFileSync(join(root, ".term/coordinator/config.json"), "utf8"))).toEqual({
-      devBranch: "dev",
-      worktreeDir: "worktree",
-    })
-    expect(JSON.parse(readFileSync(join(root, ".term/coordinator/state.json"), "utf8"))).toEqual({
-      version: 1,
-      leases: {},
-      mergeLock: null,
-    })
-  })
-  test("provisions coordinator/workplace layout in any git repo (idempotent for existing setups)", () => {
-    const root = plainRepo()
-    const result = ensureCoordinatorLayout(root)
-    expect(result.created).toContain(".term/coordinator")
-    expect(result.created).toContain("worktree")
-    expect(result.created).toContain(".term/coordinator/config.json")
-    expect(result.created).toContain(".term/coordinator/state.json")
-    expect(JSON.parse(readFileSync(join(root, ".term/coordinator/config.json"), "utf8"))).toEqual({
-      devBranch: "dev",
-      worktreeDir: "worktree",
-    })
-  })
-  test("is idempotent and never overwrites existing files", () => {
-    const root = repo()
-    ensureCoordinatorLayout(root)
-    const configPath = join(root, ".term/coordinator/config.json")
-    const statePath = join(root, ".term/coordinator/state.json")
-    writeFileSync(configPath, '{"devBranch":"custom","worktreeDir":"custom-wt"}')
-    writeFileSync(statePath, '{"version":1,"leases":{},"mergeLock":null,"extra":true}')
-    const second = ensureCoordinatorLayout(root)
-    expect(second.created).toEqual([])
-    expect(second.skipped).toContain(".term/coordinator/config.json")
-    expect(second.skipped).toContain(".term/coordinator/state.json")
-    expect(readFileSync(configPath, "utf8")).toBe('{"devBranch":"custom","worktreeDir":"custom-wt"}')
-    expect(JSON.parse(readFileSync(statePath, "utf8"))).toMatchObject({ extra: true })
-  })
-  test("is a no-op outside a git repository", () => {
-    const root = scratch()
-    const result = ensureCoordinatorLayout(root)
-    expect(result).toEqual({ created: [], skipped: ["not a git repository"] })
-  })
-  test("appends missing gitignore rules once and never removes existing ones", () => {
-    const root = repo()
-    writeFileSync(join(root, ".gitignore"), "node_modules\ncustom-keep/\n")
-    ensureCoordinatorLayout(root)
-    const once = readFileSync(join(root, ".gitignore"), "utf8")
-    expect(once).toContain("node_modules")
-    expect(once).toContain("custom-keep/")
-    expect(once).toContain("worktree/")
-    expect(once).toContain(".term/coordinator/*.lock")
-    expect(once).toContain(".term/goal-loop/")
-    ensureCoordinatorLayout(root)
-    const twice = readFileSync(join(root, ".gitignore"), "utf8")
-    expect(twice).toBe(once)
-    expect(twice.match(/worktree\//g)?.length).toBe(1)
-  })
-  test("creates .gitignore when missing and runtime rules are needed", () => {
-    const root = repo()
-    ensureCoordinatorLayout(root)
-    const content = readFileSync(join(root, ".gitignore"), "utf8")
-    for (const rule of RUNTIME_GITIGNORE_RULES) expect(content).toContain(rule)
-  })
-})
 
 describe("resolveCoordinatorBin", () => {
   test("prefers the plugin binary and falls back to the project one", () => {

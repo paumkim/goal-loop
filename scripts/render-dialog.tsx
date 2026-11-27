@@ -34,6 +34,17 @@ const pileup = process.argv.includes("--pileup")
 /** --width=/--height=: must parse to a positive finite number; a bare "--width=abc" used to paint a NaN-wide frame silently. */
 const positiveFiniteFlag = (name: string, dflt: number): number =>
   positiveFinite(process.argv.slice(2).find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3), dflt, `render-dialog.tsx: --${name}`)
+/** --bench differs from width/height: zero is the documented "skip benching" value. */
+const nonNegativeFiniteFlag = (name: string, dflt: number): number => {
+  const value = process.argv.slice(2).find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3)
+  if (value === undefined) return dflt
+  const n = Number(value)
+  if (value === "" || !Number.isFinite(n) || n < 0) {
+    console.error(`render-dialog.tsx: --${name} must be a non-negative finite number (got ${value})`)
+    process.exit(2)
+  }
+  return n
+}
 const height = positiveFiniteFlag("height", pileup ? 80 : 46)
 const width = positiveFiniteFlag("width", pileup ? 100 : 150)
 const pinned = process.argv.includes("--pinned")
@@ -41,7 +52,7 @@ const copied = process.argv.includes("--copied")
 const achieved = process.argv.includes("--achieved")
 const mono = monoFlag()
 /** --bench=N: render N frames and print avg/min/max ms per frame (renderOnce + captureCharFrame, the same work a keystroke triggers). 0 = skip benching. */
-const bench = positiveFiniteFlag("bench", 0)
+const bench = nonNegativeFiniteFlag("bench", 0)
 const now = Date.now()
 
 const theme: HistoryTheme & HudCardTheme = {
@@ -236,8 +247,10 @@ if (bench > 0) {
   }
   const total = times.reduce((sum, ms) => sum + ms, 0)
   console.log(`bench: ${bench} frames · avg ${(total / times.length).toFixed(2)}ms · min ${Math.min(...times).toFixed(2)}ms · max ${Math.max(...times).toFixed(2)}ms`)
+  await setup.renderer.destroy()
   process.exit(0)
 }
 console.log(buggy ? "=== buggy scrollbox configuration ===" : "=== fixed scrollbox configuration ===")
 console.log(setup.captureCharFrame())
+await setup.renderer.destroy()
 process.exit(0)

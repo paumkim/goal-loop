@@ -65,7 +65,7 @@ export function finalTallyLine(status: string, totals: AttestationTotals): strin
   const iterations = nonNegative(totals.iterations)
   const turns = nonNegative(totals.turns)
   const tools = nonNegative(totals.tools)
-  let line = `loop ${status} · ${iterations} iteration${iterations === 1 ? "" : "s"} · ${turns} turns · ${tools} tools · ${formatDurationCoarse(nonNegative(totals.spanMs))} wall`
+  let line = `loop ${status} · ${iterations} iteration${iterations === 1 ? "" : "s"} · ${turns} turn${turns === 1 ? "" : "s"} · ${tools} tool${tools === 1 ? "" : "s"} · ${formatDurationCoarse(nonNegative(totals.spanMs))} wall`
   if (totals.spend) {
     line +=
       totals.spend.measured === iterations

@@ -22,6 +22,7 @@ import { signAckSegment, type SignOutcome } from "./core/sign-record.ts"
 import { sealAckSegment, type SealOutcome } from "./core/dossier-seal.ts"
 import { HistoryBlock, LoopSection, type HistoryTheme } from "./tui-history.tsx"
 import { Affordance } from "./affordance.tsx"
+import { COPY_ACK_MS } from "./tui-constants.ts"
 import { LABEL } from "./core/history.ts"
 
 /** Other rows the elsewhere block paints — the dust settles at four; beyond that the block gains a `+N more` line. */
@@ -240,7 +241,7 @@ export const StatusDialogBody = (props: {
   const acknowledge = (key: string) => {
     setCopied(key)
     if (copiedTimer) clearTimeout(copiedTimer)
-    copiedTimer = setTimeout(() => setCopied(null), 1600)
+    copiedTimer = setTimeout(() => setCopied(null), COPY_ACK_MS)
   }
   onCleanup(() => {
     if (copiedTimer) clearTimeout(copiedTimer)

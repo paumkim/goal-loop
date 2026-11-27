@@ -275,12 +275,13 @@ export function appendLearningEntry(file: string | undefined, entry: LearningEnt
         mkdirSync(dir, { recursive: true })
         ensuredDirs.add(dir)
         appendFileSync(target, line)
-      } catch {
-        // swallow
+      } catch (error) {
+        // Best effort still holds; the failure is visible instead of silent.
+        console.warn("learning log append retry failed", { error: String(error), file: target })
       }
       return
     }
-    // swallow
+    console.warn("learning log append failed", { error: String(error), file: target })
   }
 }
 

@@ -9,20 +9,7 @@
 import { spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
-import {
-  appendGitignoreRules,
-  ensureCoordinatorWorkplaceLayout,
-  ensureGitRepoStartup,
-  ensureRuntimeOnlyStartup,
-  RUNTIME_GITIGNORE_RULES,
-  type WorkflowLayoutResult,
-} from "./workflow.ts"
-
-interface BootstrapResult {
-  readonly created: string[]
-  readonly skipped: string[]
-  readonly notes?: string[]
-}
+import { ensureGitRepoStartup, ensureRuntimeOnlyStartup, type WorkflowLayoutResult } from "./workflow.ts"
 
 /**
  * The plugin root from the directory the plugin module lives in.
@@ -64,34 +51,6 @@ export function hasJq(): boolean {
   } catch {
     return false
   }
-}
-
-/**
- * Ensures coordinator/workplace layout in a git repository (`.term/coordinator/{config,state}.json`,
- * `worktree/`) and appends missing runtime gitignore rules. Idempotent and never overwrites
- * existing files. No-op outside a git repository.
- *
- * This provisions the layout for any git repo so the claim → worktree → submit → merge-next flow
- * can be ready (subject to coordinator bin availability and commit/coordinator policy).
- */
-export function ensureCoordinatorLayout(projectRoot: string, pluginRoot?: string): BootstrapResult {
-  void pluginRoot
-  const created: string[] = []
-  const skipped: string[] = []
-  try {
-    if (!existsSync(join(projectRoot, ".git"))) {
-      return { created: [], skipped: ["not a git repository"] }
-    }
-    const coord = ensureCoordinatorWorkplaceLayout(projectRoot)
-    created.push(...coord.created)
-    skipped.push(...coord.existing)
-    const gi = appendGitignoreRules(projectRoot, RUNTIME_GITIGNORE_RULES)
-    if (gi.added.length > 0) created.push(".gitignore")
-    else skipped.push(".gitignore")
-  } catch {
-    // Best effort: report whatever was done so far, never throw.
-  }
-  return { created, skipped }
 }
 
 interface StartupScaffoldOptions {

@@ -58,12 +58,13 @@ export const createGoalMirror = (dir: string = join(tmpdir(), "goal-loop-mirror"
         try {
           ensured.delete(dir)
           writeOnce()
-        } catch {
-          // swallow
+        } catch (error) {
+          // Best effort still holds; the failure is visible instead of silent.
+          console.warn("goal mirror write retry failed", { error: String(error) })
         }
         return
       }
-      // swallow
+      console.warn("goal mirror write failed", { error: String(error) })
     }
   }
 

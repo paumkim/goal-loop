@@ -139,17 +139,20 @@ function tokenize(text) {
       const start = i;
       i++;
       let value = "";
+      let closed = false;
       while (i < n) {
         const ch = text[i];
         if (ch === "\\") {
+          if (i + 1 >= n) throw new CliError(`unterminated string at offset ${start}`);
           value += ch + text[i + 1];
           i += 2;
           continue;
         }
-        if (ch === '"') { i++; break; }
+        if (ch === '"') { i++; closed = true; break; }
         value += ch;
         i++;
       }
+      if (!closed) throw new CliError(`unterminated string at offset ${start}`);
       tokens.push({ type: "string", start, end: i, value: decodeString(value) });
       continue;
     }
@@ -1007,7 +1010,7 @@ export async function resolveLatestRef(channel, opts = {}) {
   }
   let tag = "";
   let source = "latest tag";
-  let url = `${GITHUB_API}/tags`;
+  let url = `${GITHUB_API}/tags?per_page=100`;
   try {
     const data = await fetchJson(url, opts);
     const names = Array.isArray(data) ? data.map((t) => (typeof t?.name === "string" ? t.name : "")).filter((n) => SEMVER_REF.test(n)) : [];

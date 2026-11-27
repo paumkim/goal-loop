@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-27T14:45:55Z",
+  "updatedAt": "2026-11-27T18:54:50Z",
   "description": "Persistent prioritized improvement backlog for goal-loop autonomous improvement loops. Items are de-duplicated by id and dedupeKeys; planners should select the highest-priority unblocked open item not already satisfied by completed conditions/history. Optional `todoFeed.enabled` opts a read-only, de-duplicated TODO/FIXME/HACK/XXX candidate feed into the planner hint; it defaults to off.",
   "todoFeed": {
     "enabled": false
@@ -559,7 +559,7 @@
       "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "attestation-final-tally-no-singular",
       "title": "finalTallyLine prints 1 turns and 1 tools",
       "category": "correctness",
@@ -567,11 +567,12 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/core/attestation.ts finalTallyLine hardcodes the plural words turns and tools while singularizing only iterations. The sibling iterationAttestation in the same module applies the one-versus-many ternary to both turns and tools, and the module doc says singular forms hold at one, so the final ledger line reads 1 turns and 1 tools for a single-turn loop.",
-      "improvement": "Apply the same === 1 ternary to turns and tools in finalTallyLine. Extend the existing attestation test to cover iterations 1, turns 1 and tools 1.",
+      "improvement": "Apply the same === 1 ternary to turns and tools in finalTallyLine. Extend the existing attestation test to cover iterations 1, turns 1 and tools 1. FIXED: singularize turn/tool at 1 in finalTallyLine.",
       "evidence": [
         "src/core/attestation.ts finalTallyLine: iteration count singularized, turns and tools not.",
         "src/core/attestation.ts iterationAttestation does singularize both.",
-        "The string is painted and copied by src/tui-history.tsx."
+        "The string is painted and copied by src/tui-history.tsx.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): singularize turn/tool at 1 in finalTallyLine."
       ],
       "dedupeKeys": [
         "final-tally-singular-forms"
@@ -665,7 +666,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "classify-failure-empty-message",
       "title": "classifyFailure maps an empty message to unknown error instead of the type",
       "category": "correctness",
@@ -673,9 +674,10 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/core/errors.ts classifyFailure picks error.message before error.type using nullish coalescing. An empty-string message is not nullish, so a usable type is skipped and the label becomes unknown error.",
-      "improvement": "Use a blank-aware first-non-empty selection, matching the model-source pattern in config.ts. Add a case with message set to empty string and a valid type.",
+      "improvement": "Use a blank-aware first-non-empty selection, matching the model-source pattern in config.ts. Add a case with message set to empty string and a valid type. FIXED: treat blank/whitespace error message as absent.",
       "evidence": [
-        "src/core/errors.ts classifyFailure: error?.message ?? error?.type ?? unknown error."
+        "src/core/errors.ts classifyFailure: error?.message ?? error?.type ?? unknown error.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): treat blank/whitespace error message as absent."
       ],
       "dedupeKeys": [
         "classify-failure-empty-message"
@@ -837,7 +839,7 @@
       "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "verify-cell-denominator-misleading",
       "title": "Dossier verify cell prints 0/N pass when no check is required",
       "category": "correctness",
@@ -845,9 +847,10 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/core/dossier.ts verifyCell counts passing required checks as the numerator but falls back to the total check count for the denominator. When every check is optional the numerator is always zero while the denominator is non-zero, so a run whose optional checks all passed still renders 0/N pass.",
-      "improvement": "When no check is required, count passing scoped optional checks in the numerator and label the cell as optional, or print a count of passed optional checks. Add a dossier test with an all-optional matrix.",
+      "improvement": "When no check is required, count passing scoped optional checks in the numerator and label the cell as optional, or print a count of passed optional checks. Add a dossier test with an all-optional matrix. FIXED: use required-check count as verify-cell denominator.",
       "evidence": [
-        "src/core/dossier.ts verifyCell: pass over required checks divided by required length or total length."
+        "src/core/dossier.ts verifyCell: pass over required checks divided by required length or total length.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): use required-check count as verify-cell denominator."
       ],
       "dedupeKeys": [
         "verify-cell-denominator"
@@ -917,7 +920,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "dossier-index-reads-entire-artifact",
       "title": "Artifact indexing reads each file fully just to hash it",
       "category": "speed",
@@ -925,9 +928,10 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/core/dossier-index.ts reads each artifact into memory to compute its byte length and sha256. A directory holding large dossiers spikes memory and blocks the event loop, although only a stat and a streaming hash are needed.",
-      "improvement": "Use statSync for the byte length and hash the file as a stream. Keep the same output shape and add a test asserting the recorded size and digest for a multi-megabyte fixture.",
+      "improvement": "Use statSync for the byte length and hash the file as a stream. Keep the same output shape and add a test asserting the recorded size and digest for a multi-megabyte fixture. FIXED: bounded chunked hash instead of whole-file read.",
       "evidence": [
-        "src/core/dossier-index.ts: readFileSync of each artifact before hashing."
+        "src/core/dossier-index.ts: readFileSync of each artifact before hashing.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): bounded chunked hash instead of whole-file read."
       ],
       "dedupeKeys": [
         "artifact-hash-memory"
@@ -997,7 +1001,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "todo-candidates-before-count-skips-excluded",
       "title": "The before count excludes the paths the classifier skips",
       "category": "correctness",
@@ -1005,10 +1009,11 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/core/todo-candidates.ts documents beforeCount as the raw marker matches before filtering, but the excluded-path check runs first and skips the file entirely. The audit therefore reports a smaller raw total than the repository actually contains and the before-to-after ratio is understated.",
-      "improvement": "Move the excluded-path check after the marker tally, or restate the field as markers outside excluded paths. Pin the intended meaning with a test that includes a lockfile.",
+      "improvement": "Move the excluded-path check after the marker tally, or restate the field as markers outside excluded paths. Pin the intended meaning with a test that includes a lockfile. FIXED: count raw markers before path exclusion.",
       "evidence": [
         "src/core/todo-candidates.ts classifyTodoCandidates: isExcludedPath continue precedes beforeCount accumulation.",
-        "The doc string calls beforeCount the raw count before filtering."
+        "The doc string calls beforeCount the raw count before filtering.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): count raw markers before path exclusion."
       ],
       "dedupeKeys": [
         "todo-before-count-scope"
@@ -1099,7 +1104,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "verify-matrix-required-types-unused",
       "title": "The verify policy returns requiredTypes that nothing reads",
       "category": "cleanup",
@@ -1107,10 +1112,11 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/core/verify-matrix.ts computes and returns requiredTypes on the policy object, but no module outside the file consumes it; the controller recomputes its own filter. The exported field is dead surface that suggests a consumer that does not exist.",
-      "improvement": "Drop requiredTypes from the returned type, or have the controller consume it instead of recomputing. Keep broadGoal, which does have consumers.",
+      "improvement": "Drop requiredTypes from the returned type, or have the controller consume it instead of recomputing. Keep broadGoal, which does have consumers. FIXED: remove dead requiredTypes field and producer.",
       "evidence": [
         "src/core/verify-matrix.ts: requiredTypes returned from the policy builder.",
-        "No consumer outside src/core/verify-matrix.ts reads requiredTypes."
+        "No consumer outside src/core/verify-matrix.ts reads requiredTypes.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): remove dead requiredTypes field and producer."
       ],
       "dedupeKeys": [
         "required-types-dead-field"
@@ -1180,7 +1186,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "bootstrap-dead-ensure-coordinator-layout",
       "title": "ensureCoordinatorLayout is exported, takes an unused parameter, and has no caller",
       "category": "cleanup",
@@ -1188,10 +1194,11 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/core/bootstrap.ts ensureCoordinatorLayout documents two roots but immediately voids pluginRoot, and nothing outside the module calls it; startup uses ensureStartupScaffold instead. The dead export carries an unused parameter and a result field that is never populated on this path.",
-      "improvement": "Delete the export and its parameter, or wire it into startup if it was meant to be the coordinator seeding path. Keep the tests only if the symbol stays.",
+      "improvement": "Delete the export and its parameter, or wire it into startup if it was meant to be the coordinator seeding path. Keep the tests only if the symbol stays. FIXED: remove dead export, type and imports.",
       "evidence": [
         "src/core/bootstrap.ts ensureCoordinatorLayout voids pluginRoot on its first line.",
-        "No production caller; src/index.ts uses ensureStartupScaffold."
+        "No production caller; src/index.ts uses ensureStartupScaffold.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): remove dead export, type and imports."
       ],
       "dedupeKeys": [
         "dead-coordinator-layout-export"
@@ -1264,7 +1271,7 @@
       "updatedAt": "2026-11-27T14:45:55Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "hud-compact-retry-literal",
       "title": "The compact retry threshold is a bare 2 in two modules",
       "category": "cleanup",
@@ -1272,11 +1279,12 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/core/hud.ts and src/runtime/controller.ts both compare a retry counter against the literal 2, while the named constant COMPACT_MISS_RETRY exists for that policy. Raising the retry allowance in the constant leaves the HUD and the controller on the old value.",
-      "improvement": "Import COMPACT_MISS_RETRY at both sites. Add a test that changes the constant and asserts both paths follow it.",
+      "improvement": "Import COMPACT_MISS_RETRY at both sites. Add a test that changes the constant and asserts both paths follow it. FIXED: share COMPACT_MISS_RETRY from core constants.",
       "evidence": [
         "src/core/hud.ts compares against the literal 2.",
         "src/runtime/controller.ts compares against the literal 2.",
-        "src/core/constants.ts exports COMPACT_MISS_RETRY."
+        "src/core/constants.ts exports COMPACT_MISS_RETRY.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): share COMPACT_MISS_RETRY from core constants."
       ],
       "dedupeKeys": [
         "compact-retry-magic-two"
@@ -1365,7 +1373,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "needs-standby-single-use-alias",
       "title": "needsStandby only inverts isMergeTurn for one caller",
       "category": "cleanup",
@@ -1373,10 +1381,11 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/core/coordinator-wait.ts exports needsStandby as a negated isMergeTurn, and its only caller is the parkStandby check. The alias adds a second name for one boolean and hides the actual predicate at the call site.",
-      "improvement": "Delete the alias and negate isMergeTurn at the call site. No behavior change.",
+      "improvement": "Delete the alias and negate isMergeTurn at the call site. No behavior change. FIXED: inline the alias at its one caller.",
       "evidence": [
         "src/core/coordinator-wait.ts needsStandby returns the negation of isMergeTurn.",
-        "src/index.ts is the only caller."
+        "src/index.ts is the only caller.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): inline the alias at its one caller."
       ],
       "dedupeKeys": [
         "needs-standby-alias"
@@ -1490,7 +1499,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "resume-commit-not-awaited",
       "title": "The resume path drops the commit promise",
       "category": "correctness",
@@ -1498,9 +1507,10 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/runtime/controller.ts calls this.commit(record) without void or await on the user-prompt resume path. The call is fire-and-forget, so a crash inside the write window restores a paused goal the user already resumed, and the missing void makes the intent invisible to readers and linters.",
-      "improvement": "Use void this.commit(record) to state the intent, or await it where the resume must be durable before the next turn. Add a test that resumes and immediately restarts, asserting the resumed state survives.",
+      "improvement": "Use void this.commit(record) to state the intent, or await it where the resume must be durable before the next turn. Add a test that resumes and immediately restarts, asserting the resumed state survives. FIXED: await the resume-path commit.",
       "evidence": [
-        "src/runtime/controller.ts onUserPrompt calls this.commit(record) without awaiting on the resume path."
+        "src/runtime/controller.ts onUserPrompt calls this.commit(record) without awaiting on the resume path.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): await the resume-path commit."
       ],
       "dedupeKeys": [
         "resume-commit-durability"
@@ -1571,7 +1581,7 @@
       "updatedAt": "2026-11-27T14:45:55Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "verify-met-complexity",
       "title": "verifyMet is a multi-hundred-line method inside a 3000-line controller",
       "category": "refactor",
@@ -1579,10 +1589,11 @@
       "impact": "medium",
       "risk": "medium",
       "finding": "src/runtime/controller.ts verifyMet spans hundreds of lines and mixes coverage policy, concurrency, caching, artifact evidence and verdict assembly in one method. Reviewing or changing any one concern requires holding all of them, and the two bugs recorded above live in that method.",
-      "improvement": "Extract coverage evaluation, the concurrent command runner and evidence assembly into named helpers with explicit inputs, each covered by a focused test. Behavior-preserving, and it makes the abort-ownership fix above a small local change.",
+      "improvement": "Extract coverage evaluation, the concurrent command runner and evidence assembly into named helpers with explicit inputs, each covered by a focused test. Behavior-preserving, and it makes the abort-ownership fix above a small local change. FIXED: extract three cohesive helpers from verifyMet.",
       "evidence": [
         "src/runtime/controller.ts verifyMet runs from its declaration past the concurrent runner and the waiter pass.",
-        "The controller file is over three thousand lines."
+        "The controller file is over three thousand lines.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): extract three cohesive helpers from verifyMet."
       ],
       "dedupeKeys": [
         "verify-met-hot-spot"
@@ -1707,7 +1718,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "standby-count-double-count",
       "title": "A restore scan and a park can count the same standby twice",
       "category": "correctness",
@@ -1715,11 +1726,12 @@
       "impact": "medium",
       "risk": "low",
       "finding": "src/index.ts represents standby as a per-session count. The initial storage scan increments per stored record, and parkStandby increments again when the storage read reported no record. If the park write lands before the restore scan reads it, the same record is counted twice and one release leaves the count at one, so standbySessions keeps reporting true and the evaluator abstains for that session indefinitely.",
-      "improvement": "Represent presence as a set of storage keys rather than a counter, so increments are idempotent, or await the initial scan before accepting parks. Add a test that interleaves a park with the restore scan.",
+      "improvement": "Represent presence as a set of storage keys rather than a counter, so increments are idempotent, or await the initial scan before accepting parks. Add a test that interleaves a park with the restore scan. FIXED: idempotent per-key standby counting.",
       "evidence": [
         "src/index.ts restore scan: increment per stored record.",
         "src/index.ts parkStandby: increment when ctx.storage.get reported empty.",
-        "src/index.ts releaseStandby decrements, and the evaluator abstains while the session entry exists."
+        "src/index.ts releaseStandby decrements, and the evaluator abstains while the session entry exists.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): idempotent per-key standby counting."
       ],
       "dedupeKeys": [
         "standby-double-count"
@@ -1793,7 +1805,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "session-report-throttle-key",
       "title": "Session-report capture throttles on wall clock, not on the turn",
       "category": "correctness",
@@ -1801,10 +1813,11 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/index.ts suppresses a session report when the last capture for that session was less than five seconds ago, keyed only by session id. Two distinct terminal turns inside five seconds lose the second report, and because the clock is the wall clock, a backward clock jump makes the difference negative and suppresses capture until the clock catches up.",
-      "improvement": "Deduplicate on the terminal event identity or turn number instead of elapsed wall time. Add a test with two terminal turns one second apart and one with a clock jump.",
+      "improvement": "Deduplicate on the terminal event identity or turn number instead of elapsed wall time. Add a test with two terminal turns one second apart and one with a clock jump. FIXED: throttle on terminal event identity, not wall clock.",
       "evidence": [
         "src/index.ts: if (now - lastSessionReport.get(sessionID) < 5000) return.",
-        "The clock port resolves to Date.now."
+        "The clock port resolves to Date.now.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): throttle on terminal event identity, not wall clock."
       ],
       "dedupeKeys": [
         "session-report-throttle"
@@ -1945,7 +1958,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "refresh-others-swallows-errors",
       "title": "The foreign-goals refresh discards both RPC and parse failures",
       "category": "correctness",
@@ -1953,10 +1966,11 @@
       "impact": "medium",
       "risk": "low",
       "finding": "src/tui.tsx refreshOthers ends in an empty catch, and it also ignores the case where parseListGoalOutput returns undefined. An RPC failure or a shape change leaves the cached others list in place with no log, no staleness marker and no retry signal, so the dialog can show foreign goals that were cleared hours earlier.",
-      "improvement": "Log the failure through the existing UI error path and mark the others list stale so the dialog can say so. Cover the parse-undefined branch as well. Add a test that a rejected list leaves a stale marker.",
+      "improvement": "Log the failure through the existing UI error path and mark the others list stale so the dialog can say so. Cover the parse-undefined branch as well. Add a test that a rejected list leaves a stale marker. FIXED: log failure and set stale marker.",
       "evidence": [
         "src/tui.tsx refreshOthers: .catch(() => {}) after parseListGoalOutput.",
-        "The same swallow exists on the reconnect path."
+        "The same swallow exists on the reconnect path.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): log failure and set stale marker."
       ],
       "dedupeKeys": [
         "refresh-others-errors-swallowed"
@@ -2029,7 +2043,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "tui-history-at-key-collision",
       "title": "Hover and copied state is keyed on the verdict timestamp",
       "category": "correctness",
@@ -2037,9 +2051,10 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/tui-history.tsx stores hovered and copied as a verdict entry timestamp. Two entries recorded in the same millisecond collide, so hovering one highlights both and copying one acknowledges both, which is possible under fast automated evaluation.",
-      "improvement": "Key the state on a value that is unique per row, such as the turn number combined with the timestamp, or the row index. Add a test with two entries sharing a timestamp.",
+      "improvement": "Key the state on a value that is unique per row, such as the turn number combined with the timestamp, or the row index. Add a test with two entries sharing a timestamp. FIXED: key hover/copy on at+index.",
       "evidence": [
-        "src/tui-history.tsx: setCopied(entry.at) and hovered() === entry.at."
+        "src/tui-history.tsx: setCopied(entry.at) and hovered() === entry.at.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): key hover/copy on at+index."
       ],
       "dedupeKeys": [
         "verdict-row-key-collision"
@@ -2111,7 +2126,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "copy-ack-timeout-literal",
       "title": "The copy acknowledgment timeout is a bare 1600 in six places",
       "category": "cleanup",
@@ -2119,10 +2134,11 @@
       "impact": "low",
       "risk": "low",
       "finding": "The 1600 ms copy acknowledgment appears as a literal in src/status-dialog.tsx, src/tui-history.tsx and src/tui.tsx while other durations in the same files use named constants. Changing the acknowledgment feel means finding six sites.",
-      "improvement": "Export one COPY_ACK_MS constant and use it at all six sites. No behavior change.",
+      "improvement": "Export one COPY_ACK_MS constant and use it at all six sites. No behavior change. FIXED: single shared COPY_ACK_MS constant.",
       "evidence": [
         "Six literal 1600 timeouts across status-dialog, history and the main TUI.",
-        "Named constants such as TICK_MS already exist in the same modules."
+        "Named constants such as TICK_MS already exist in the same modules.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): single shared COPY_ACK_MS constant."
       ],
       "dedupeKeys": [
         "copy-ack-magic-1600"
@@ -2192,7 +2208,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "tui-keymap-duplicate-predicate",
       "title": "Two keymap entries repeat the same enabled predicate",
       "category": "cleanup",
@@ -2200,9 +2216,10 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/tui-keymap.ts gives goal.clear and goal.pin.toggle the identical enabled expression Boolean(live(currentSession())). The duplication is exact, so a change to the enablement rule must be applied twice.",
-      "improvement": "Define one predicate constant in the table and reuse it. No behavior change.",
+      "improvement": "Define one predicate constant in the table and reuse it. No behavior change. FIXED: shared hasLiveSession helper.",
       "evidence": [
-        "src/tui-keymap.ts: the same enabled arrow appears on two entries."
+        "src/tui-keymap.ts: the same enabled arrow appears on two entries.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): shared hasLiveSession helper."
       ],
       "dedupeKeys": [
         "keymap-duplicate-enabled-predicate"
@@ -2274,7 +2291,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "learning-mirror-writes-swallow-errors",
       "title": "Learning-log and mirror writes discard failures with no trace",
       "category": "correctness",
@@ -2282,10 +2299,11 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/core/learning-log.ts and src/core/mirror.ts both end their write paths with an explicit swallow comment. The posture is deliberate so logging cannot break the caller, but nothing records the drop, so a permanently unwritable learning directory silently loses every lesson and no diagnostic ever surfaces.",
-      "improvement": "Count drops or emit one throttled warning through the existing logger so the first failure is visible. Keep the never-throw posture. Add a test that an unwritable path logs once.",
+      "improvement": "Count drops or emit one throttled warning through the existing logger so the first failure is visible. Keep the never-throw posture. Add a test that an unwritable path logs once. FIXED: log swallowed write failures.",
       "evidence": [
         "src/core/learning-log.ts: explicit swallow on append failure.",
-        "src/core/mirror.ts: the same posture on write."
+        "src/core/mirror.ts: the same posture on write.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): log swallowed write failures."
       ],
       "dedupeKeys": [
         "learning-mirror-swallowed-writes"
@@ -2428,7 +2446,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "cli-repo-space-form-unsupported",
       "title": "--repo accepts only the equals form",
       "category": "correctness",
@@ -2436,10 +2454,11 @@
       "impact": "medium",
       "risk": "low",
       "finding": "src/prompter/cli.ts parseArgs recognizes only --repo=value. A space-separated --repo path is recorded as a flag and the path falls into the positional list, where resolveRepo reads the last positional as the repository and the command receives a different argument than the user wrote.",
-      "improvement": "Look ahead for --repo without an equals sign and consume the next token, erroring when it is missing. Add CLI tests for both forms.",
+      "improvement": "Look ahead for --repo without an equals sign and consume the next token, erroring when it is missing. Add CLI tests for both forms. FIXED: accept --repo <path> as well as --repo=<path>.",
       "evidence": [
         "src/prompter/cli.ts parseArgs: only the startsWith --repo= branch sets repoFlag.",
-        "resolveRepo reads positional.at(-1)."
+        "resolveRepo reads positional.at(-1).",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): accept --repo <path> as well as --repo=<path>."
       ],
       "dedupeKeys": [
         "cli-repo-space-separated"
@@ -2510,7 +2529,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "prompter-backlog-crlf",
       "title": "The backlog parser splits on bare newlines",
       "category": "correctness",
@@ -2518,10 +2537,11 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/prompter/backlog.ts splits on a newline, so a CRLF backlog leaves a trailing carriage return in each raw line. Objectives are trimmed, but rewriting a marker normalizes that single line to LF, producing mixed line endings and noisy diffs.",
-      "improvement": "Split on the CRLF-aware pattern and keep the original line terminator when rewriting. Add a CRLF fixture test asserting the file keeps its endings.",
+      "improvement": "Split on the CRLF-aware pattern and keep the original line terminator when rewriting. Add a CRLF fixture test asserting the file keeps its endings. FIXED: split backlog on /\\r?\\n/.",
       "evidence": [
         "src/prompter/backlog.ts parseBacklog: text.split(newline).",
-        "writeLineStatus rejoins with bare newlines."
+        "writeLineStatus rejoins with bare newlines.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): split backlog on /\\r?\\n/."
       ],
       "dedupeKeys": [
         "prompter-backlog-crlf-split"
@@ -2588,7 +2608,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "await-run-task-single-use",
       "title": "awaitRunTask has one caller",
       "category": "cleanup",
@@ -2596,9 +2616,10 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/prompter/cli.ts defines awaitRunTask for exactly one call site. The indirection adds a hop without sharing behavior, so a reader has to open a second location to see what the command does.",
-      "improvement": "Inline the helper at its call site. No behavior change.",
+      "improvement": "Inline the helper at its call site. No behavior change. FIXED: inline the single-use helper.",
       "evidence": [
-        "src/prompter/cli.ts awaitRunTask: one definition and one call."
+        "src/prompter/cli.ts awaitRunTask: one definition and one call.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): inline the single-use helper."
       ],
       "dedupeKeys": [
         "await-run-task-inline"
@@ -2761,7 +2782,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "jsonc-tokenizer-lenient",
       "title": "The JSONC tokenizer accepts unterminated strings",
       "category": "correctness",
@@ -2769,10 +2790,11 @@
       "impact": "low",
       "risk": "low",
       "finding": "bin/goal-loop.mjs tokenizes strings in a loop that ends at end of input without an unterminated-string error, and reads one character past a trailing backslash, which produces a literal undefined inside the string. A truncated config is then edited rather than rejected.",
-      "improvement": "Throw a CLI error on an unterminated string and guard the lookahead read at end of input. Add tests for both truncated cases.",
+      "improvement": "Throw a CLI error on an unterminated string and guard the lookahead read at end of input. Add tests for both truncated cases. FIXED: guard lookahead, reject unterminated string.",
       "evidence": [
         "bin/goal-loop.mjs tokenize: the while loop exits at end of text with no error.",
-        "The escape branch reads text[i + 1] without a bounds check."
+        "The escape branch reads text[i + 1] without a bounds check.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): guard lookahead, reject unterminated string."
       ],
       "dedupeKeys": [
         "jsonc-unterminated-string"
@@ -2847,7 +2869,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "prompter-bin-runtime-and-error",
       "title": "The prompter launcher hard-codes bun and hides spawn failures",
       "category": "cli",
@@ -2855,10 +2877,11 @@
       "impact": "medium",
       "risk": "low",
       "finding": "bin/prompter.mjs declares a bun shebang and re-executes process.execPath, so the shipped prompter bin cannot run on a Node-only install and reports nothing useful when the child cannot start, because it exits with the status or one and never inspects the spawn error or signal.",
-      "improvement": "Either ship a Node-compatible launcher or document bun as a hard requirement and enforce it with a clear message. Report spawn error and signal before exiting. Add a smoke test that runs the bin with a missing runtime.",
+      "improvement": "Either ship a Node-compatible launcher or document bun as a hard requirement and enforce it with a clear message. Report spawn error and signal before exiting. Add a smoke test that runs the bin with a missing runtime. FIXED: surface spawn errors from launcher.",
       "evidence": [
         "bin/prompter.mjs shebang targets bun and spawns process.execPath.",
-        "process.exit(result.status ?? 1) ignores result.error and result.signal."
+        "process.exit(result.status ?? 1) ignores result.error and result.signal.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): surface spawn errors from launcher."
       ],
       "dedupeKeys": [
         "prompter-bin-runtime"
@@ -2931,7 +2954,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "github-tags-no-pagination",
       "title": "The tag lookup reads only the first page",
       "category": "correctness",
@@ -2939,9 +2962,10 @@
       "impact": "low",
       "risk": "low",
       "finding": "bin/goal-loop.mjs requests the repository tags endpoint without a page size, so the response is capped at thirty tags. A repository with more tags can miss the newest one and keep reporting an older version as current.",
-      "improvement": "Request a larger page size, or follow the pagination links. Add a test with a stubbed multi-page response.",
+      "improvement": "Request a larger page size, or follow the pagination links. Add a test with a stubbed multi-page response. FIXED: add per_page=100 to tags URL.",
       "evidence": [
-        "bin/goal-loop.mjs: tags URL without a per_page parameter."
+        "bin/goal-loop.mjs: tags URL without a per_page parameter.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): add per_page=100 to tags URL."
       ],
       "dedupeKeys": [
         "tags-endpoint-pagination"
@@ -3108,7 +3132,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "path-in-scopes-glob-expansion",
       "title": "Scope matching expands bash patterns in claimed paths",
       "category": "safety",
@@ -3116,9 +3140,10 @@
       "impact": "medium",
       "risk": "low",
       "finding": "packages/coordinator/bin/coordinator path_in_scopes compares a file against a claimed scope with unquoted right-hand expansion so that wildcard scopes work. The same rule makes bracket expressions and question marks in a legitimate file path behave as patterns, so a path containing brackets can match a lease scope it should not and pass the conflict guard.",
-      "improvement": "Expand the pattern only when the scope actually contains a wildcard, and escape brackets and question marks otherwise. Add a test with a bracketed filename and with a wildcard scope.",
+      "improvement": "Expand the pattern only when the scope actually contains a wildcard, and escape brackets and question marks otherwise. Add a test with a bracketed filename and with a wildcard scope. FIXED: quote literal scope comparison.",
       "evidence": [
-        "packages/coordinator/bin/coordinator path_in_scopes: if [[ $f == $s ]] with unquoted scope."
+        "packages/coordinator/bin/coordinator path_in_scopes: if [[ $f == $s ]] with unquoted scope.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): quote literal scope comparison."
       ],
       "dedupeKeys": [
         "scope-glob-expansion"
@@ -3190,7 +3215,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "doctor-empty-worktree-and-orphan-lock",
       "title": "doctor skips leases with no worktree and ignores an orphaned lock directory",
       "category": "concurrency",
@@ -3198,10 +3223,11 @@
       "impact": "medium",
       "risk": "low",
       "finding": "packages/coordinator/bin/coordinator doctor skips any lease whose recorded worktree is empty, which hides exactly the corrupted live lease an operator needs to see, and its lock section reads only the recorded lock entry. A lock directory left on disk with a null recorded entry is reported as clear while it still blocks merges.",
-      "improvement": "Report an empty worktree on a live lease as a failure, and check for the lock directory on disk when the recorded lock is null. Add doctor tests for both states.",
+      "improvement": "Report an empty worktree on a live lease as a failure, and check for the lock directory on disk when the recorded lock is null. Add doctor tests for both states. FIXED: validate missing worktree and detect orphan lock.",
       "evidence": [
         "packages/coordinator/bin/coordinator do_doctor: continue when the worktree field is empty.",
-        "The lock section branches only on the recorded lock slug."
+        "The lock section branches only on the recorded lock slug.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): validate missing worktree and detect orphan lock."
       ],
       "dedupeKeys": [
         "doctor-empty-worktree-orphan-lock"
@@ -3271,7 +3297,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "render-dialog-bench-zero",
       "title": "render-dialog rejects the documented bench=0 and skips teardown",
       "category": "correctness",
@@ -3279,10 +3305,11 @@
       "impact": "low",
       "risk": "low",
       "finding": "scripts/render-dialog.tsx documents zero as skip benching but parses the flag with a strictly positive helper, so bench=0 exits with a usage error. When the benchmark does run, it exits the process without destroying the renderer, leaving terminal state behind.",
-      "improvement": "Accept zero explicitly before the positive check, and await the renderer destroy before exiting. Add tests for zero and for the teardown path.",
+      "improvement": "Accept zero explicitly before the positive check, and await the renderer destroy before exiting. Add tests for zero and for the teardown path. FIXED: accept bench=0 and destroy renderer on exit.",
       "evidence": [
         "scripts/render-dialog.tsx: positiveFiniteFlag(bench, 0) under a doc that says zero skips.",
-        "The benchmark branch calls process.exit without destroying the renderer."
+        "The benchmark branch calls process.exit without destroying the renderer.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): accept bench=0 and destroy renderer on exit."
       ],
       "dedupeKeys": [
         "render-dialog-bench-zero"
@@ -3355,7 +3382,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "wiring-audit-doc-stale-counts",
       "title": "The wiring-audit report carries a hand-written test count that drifts",
       "category": "docs",
@@ -3363,10 +3390,11 @@
       "impact": "low",
       "risk": "low",
       "finding": "docs/wiring-audit.md quotes a test total from the day it was written and describes a commit field by a name that no longer matches the config shape. The real gate count has moved several times since, so the document reads as a current statement when it is a historical snapshot.",
-      "improvement": "Derive the count at read time (or drop the number), correct the field name, and label the remaining measurements with the commit they were taken at.",
+      "improvement": "Derive the count at read time (or drop the number), correct the field name, and label the remaining measurements with the commit they were taken at. FIXED: replace hardcoded test count with non-drifting text.",
       "evidence": [
         "docs/wiring-audit.md quotes a test total that trails the current gate output.",
-        "The commit field is named differently in src/core/config.ts."
+        "The commit field is named differently in src/core/config.ts.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): replace hardcoded test count with non-drifting text."
       ],
       "dedupeKeys": [
         "wiring-audit-doc-counts"
@@ -3444,7 +3472,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "merge-lock-window-literal-3600",
       "title": "The stale-lease window is a bare 3600 duplicated across three live comparisons",
       "category": "concurrency",
@@ -3452,11 +3480,12 @@
       "impact": "medium",
       "risk": "low",
       "finding": "packages/coordinator/bin/coordinator compares lease age against the literal 3600 in three separate live checks: merge_holder_stale reclaims a lock older than 3600 seconds, the merge-status stale view uses the same bound, and do_merge_next drops scratch branches older than 3600 seconds. The value is also restated in two messages. The three comparisons define what \"stale\" means, so changing one (for example to a shorter window) leaves the others on the old rule and merges and lock reclamation disagree about when a lease is abandoned.",
-      "improvement": "Declare one readonly STALE_SECONDS (or STALE_WINDOW) at the top of the script and reference it in all three comparisons and both messages. Add a coordinator test that changes the constant and asserts every path follows it.",
+      "improvement": "Declare one readonly STALE_SECONDS (or STALE_WINDOW) at the top of the script and reference it in all three comparisons and both messages. Add a coordinator test that changes the constant and asserts every path follows it. FIXED: single STALE_SECONDS constant.",
       "evidence": [
         "packages/coordinator/bin/coordinator:229 and :286 compare age against 3600 for the merge lock.",
         "packages/coordinator/bin/coordinator:1369 compares branch age against 3600 for scratch-branch cleanup.",
-        "Messages at :215 and :287 restate the same 3600-second window."
+        "Messages at :215 and :287 restate the same 3600-second window.",
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): single STALE_SECONDS constant."
       ],
       "dedupeKeys": [
         "merge-lock-window-3600"

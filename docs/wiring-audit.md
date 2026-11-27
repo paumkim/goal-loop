@@ -9,7 +9,7 @@ tests; their claimed paths were left untouched.
 
 ```sh
 bun scripts/wiring-audit.ts   # 38 mechanical source assertions; exit 0 = all pass
-bun run check                 # typecheck + 2430 tests + dist/TUI/docs/invariant/spec gates
+bun run check                 # typecheck + full test suite + dist/TUI/docs/invariant/spec gates
 ```
 
 `scripts/wiring-audit.ts` is the machine-checkable half of this report. It fails the moment a consumer,
