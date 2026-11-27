@@ -8625,6 +8625,25 @@
       "submittedAt": "2026-11-27T17:29:20Z",
       "mergedAt": "2026-11-27T17:33:22Z",
       "mergedInto": "dev"
+    },
+    "simplify-duplicated-loop-logic": {
+      "agent": "orchestrator",
+      "paths": "src/core/prompts.ts,src/core/evaluator-agent.ts,src/core/judge-dispatch.ts,src/harness.ts,src/host-child.ts,src/hooks.ts,src/index.ts,src/runtime/controller.ts,src/runtime/evaluator.ts,src/runtime/ports.ts,src/runtime/messaging.ts,src/runtime/events.ts,src/runtime/background.ts,scripts/build.ts,test/core.test.ts,test/loop.test.ts,test/evaluator.test.ts,test/evaluator-session-plan.test.ts,test/plugin.test.ts,test/build-freshness.test.ts,test/hooks-unread-fail-closed.test.ts,SPEC.md,SPEC-workstreams.md,docs/changelog.html",
+      "branch": "wt/simplify-duplicated-loop-logic",
+      "worktree": "worktree/wt-simplify-duplicated-loop-logic",
+      "status": "done",
+      "createdAt": "2026-11-27T17:53:25Z",
+      "submittedAt": "2026-11-27T17:53:25Z",
+      "mergedAt": "2026-11-27T17:57:21Z",
+      "mergedInto": "dev"
+    },
+    "delete-logged-goal-records": {
+      "agent": "orchestrator",
+      "paths": "src/core/learning-log.ts,src/runtime/store.ts,src/runtime/controller.ts,test/learning-log.test.ts,test/store.test.ts,SPEC.md,docs/changelog.html,docs/runtime.html",
+      "branch": "wt/delete-logged-goal-records",
+      "worktree": "worktree/wt-delete-logged-goal-records",
+      "status": "claimed",
+      "createdAt": "2026-11-27T17:55:34Z"
     }
   },
   "mergeLock": null,
