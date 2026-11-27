@@ -1884,7 +1884,7 @@ export class GoalController {
     if (needsTranscript && this.deps.context) {
       try {
         const messages = await this.deps.context(sessionID)
-        transcriptText = renderTranscript(messages as readonly any[], { maxChars: Math.max(20_000, config.evaluator.maxTranscriptChars) })
+        transcriptText = renderTranscript(messages as readonly any[], { maxChars: config.evaluator.maxTranscriptChars })
       } catch (error) {
         log.warn("goal verification transcript read failed; artifact evidence unavailable", { sessionID, error: errorMessage(error) })
         transcriptText = ""

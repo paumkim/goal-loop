@@ -958,14 +958,34 @@ async function fetchJson(url, opts) {
   }
 }
 
-/** Numeric semver compare for tag names (`v` prefix optional); non-numeric tails are ignored. */
+/** Semver compare for tag names (`v` prefix optional): numeric core first, prereleases rank below their release. */
 function compareSemver(a, b) {
-  const parts = (s) => s.replace(/^v/, "").split(".").map((p) => Number.parseInt(p, 10) || 0);
+  const parts = (s) => {
+    const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(s);
+    return m
+      ? { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ? m[4].split(".") : [] }
+      : { core: [0, 0, 0], pre: [] };
+  };
   const left = parts(a);
   const right = parts(b);
   for (let i = 0; i < 3; i++) {
-    const diff = (left[i] ?? 0) - (right[i] ?? 0);
+    const diff = left.core[i] - right.core[i];
     if (diff !== 0) return diff;
+  }
+  // A stable release outranks any prerelease of the same core version.
+  if (left.pre.length === 0 || right.pre.length === 0) return left.pre.length === 0 ? 1 : -1;
+  for (let i = 0; i < Math.max(left.pre.length, right.pre.length); i++) {
+    const l = left.pre[i];
+    const r = right.pre[i];
+    if (l === undefined) return -1;
+    if (r === undefined) return 1;
+    if (l === r) continue;
+    const lNum = /^\d+$/.test(l);
+    const rNum = /^\d+$/.test(r);
+    if (lNum && rNum) return Number(l) - Number(r);
+    if (lNum) return -1; // numeric identifiers rank below alphanumeric ones
+    if (rNum) return 1;
+    return l < r ? -1 : 1;
   }
   return 0;
 }
@@ -1056,7 +1076,8 @@ export async function setChannel(args, opts = {}) {
   const requested = args.find((a) => a === "main" || a === "dev");
   if (!requested) return { code: 2, stdout: "", stderr: "goal-loop: channel must be 'main' or 'dev'\n" };
   const prefs = { ...readUpdatePrefs(args, opts), channel: requested };
-  if (args.includes("--dry-run")) {
+  // --check is a read-only probe for channel too; never commit a config write for it.
+  if (args.includes("--dry-run") || args.includes("--check")) {
     const result = await update(args, { ...opts, prefs });
     return { ...result, stdout: `channel: ${requested}\n${result.stdout}` };
   }

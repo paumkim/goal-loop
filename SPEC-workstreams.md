@@ -198,6 +198,7 @@ there.
 | XIX | `the-live-layer-end-to-end-arm-work-evaluate` | the live layer, end to end: arm → work → evaluate → achieve, on the real binary |
 | XX | `live-crash-restore-sigkill-mid-turn-fresh-host` | live crash-restore: SIGKILL mid-turn, fresh host adopts the durable active record |
 | XXI | `the-accordion-pill-the-pill-and-the-card-are-one` | the accordion pill: the pill and the card are one surface |
+| CCXI | `unify-exporter-artifact-name` | one artifact-name builder shared by five dossier exporters |
 | CCIX | `parent-guidance-subagents` | no-judge delegation guidance no longer claims the verdict runs after the turn |
 | XXII | `the-live-layer-second-half-independent-and` | the live layer, second half: independent and consensus evaluator modes against a real gateway |
 | XXIII | `the-context-figure-updates-on-turn-boundaries` | the context figure updates on turn boundaries, not on a 30 s backstop |
@@ -10733,3 +10734,15 @@ Verification: `test/core.test.ts` replaces the old wording pin with a negative o
 The `DELEGATE_VERDICT` closing block in `src/core/prompts.ts` said "do not delegate, judge, or narrate the verdict"; read on its own, "do not delegate" looked like a blanket ban on subagents even though the verdict was the object. Reworded to "don't judge the verdict, delegate that judgment, or narrate it" so delegation is explicitly the verdict judgment, and workers stay free to delegate ordinary work to subagents. The doc comment and the pinning assertion in `test/core.test.ts` were updated to match. No runtime, gate or generated file changed.
 
 Verification: focused `core`/`opencode-cli`/`commit-rule` suites green; full suite 2,325 pass / 0 fail with dist, TUI, docs-freshness and spec-check green.
+
+## Workstream CCXI — one artifact-name builder for every dossier exporter (unify-exporter-artifact-name) (2026-11-23)
+
+Five dossier-family exporters each rebuilt the same `goal-<stem>-<compact UTC stamp>[-<attempt+1>].md` name
+from `fileStampOf`, duplicating the collision-suffix rule five times. `src/core/dossier.ts` now owns one
+`artifactName(stem, nowMs, attempt)`; the export, sealed, review, index and spend-ledger name helpers are
+thin wrappers that pass only their stem. The stamp's honest-epoch posture and the `-2`, `-3`, ... attempt
+suffix are unchanged, so every generated file name is byte-identical to before. No file was added or
+removed and no gate changed.
+
+Verification: typecheck clean; focused dossier/spend-ledger suites green (107 pass / 0 fail); full
+`bun run check` green after artifact regeneration; marker unchanged, no shipped file added or removed.

@@ -1537,18 +1537,6 @@ where its contract is defined in the current tree:
 
 ## Recent workstreams
 
-## Workstream CCXI — one artifact-name builder for every dossier exporter (unify-exporter-artifact-name) (2026-11-23)
-
-Five dossier-family exporters each rebuilt the same `goal-<stem>-<compact UTC stamp>[-<attempt+1>].md` name
-from `fileStampOf`, duplicating the collision-suffix rule five times. `src/core/dossier.ts` now owns one
-`artifactName(stem, nowMs, attempt)`; the export, sealed, review, index and spend-ledger name helpers are
-thin wrappers that pass only their stem. The stamp's honest-epoch posture and the `-2`, `-3`, ... attempt
-suffix are unchanged, so every generated file name is byte-identical to before. No file was added or
-removed and no gate changed.
-
-Verification: typecheck clean; focused dossier/spend-ledger suites green (107 pass / 0 fail); full
-`bun run check` green after artifact regeneration; marker unchanged, no shipped file added or removed.
-
 ## Workstream CCXII — fenced goal-declared verify directives parse cleanly (fenced-verify-directive-fix) (2026-11-23)
 
 `parseGoalDeclaredChecks` advertised inline/fenced one-line `verify:` directives, but its greedy body capture
@@ -2055,6 +2043,11 @@ Addressed all 18 open priority-1 items from `docs/improvement-backlog.json`: 17 
 ### Follow-up (evaluator-idle-subagent-report) — a child's report is not the idle parent's work (2026-11-27)
 `nativeVerdict` built the judge digest from the whole session context, so a `<background-result>` report that woke an idle parent became fresh evidence and could be scored as that parent's finished turn. `src/core/transcript.ts:withoutSubagentReports` now blanks report-bearing messages in place (turn-start indices stay valid), and `src/harness.ts:nativeVerdict` filters both the digest and the `summaryReported` gate signal through it. A report-only wake now abstains with `no-fresh-evidence` before any judge child spawns; a parent's own report beside a child report is still judged. Two focused suites pin the gate inputs and the no-spawn path, including a bug-proof against HEAD.
 <!-- workstream:evaluator-idle-subagent-report:end -->
+<!-- workstream:priority-two-backlog-fixes:start -->
+
+### Follow-up (priority-two-backlog-fixes) — eight priority-2 backlog fixes (2026-11-27)
+Balanced planner JSON extraction, full lenient-verdict scanning, wire validation for waitingSubagents/pendingEvaluation, byte-order FIFO comparison, per-iteration learning elapsed time, the configured transcript budget without a duplicated floor, read-only `channel --check`, and prerelease-aware newest-tag selection. Each carries a focused regression test; the full `bun run check` gate runs before landing.
+<!-- workstream:priority-two-backlog-fixes:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. Follow-up (wake-turn-double-eval-guard): the host injects a child's completion into the owner before the child's `execution.succeeded` reaches the router, so the wake turn can already be in flight when the suppression stamp is set; the router now tracks in-flight owner executions and marks an already-running wake as `wakeRunning` at the child's terminal event, so a late event can no longer let that turn's `succeeded` spawn a second judge for the same verdict. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped, including when the owner starts before the child's terminal event.
 ## Historical workstreams

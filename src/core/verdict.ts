@@ -161,7 +161,9 @@ function lenientFields(text: string): { verdict: Verdict; reason: string } | und
       // manufactures a met out of a reason with no verdict field at all.
       if (!isObjectKeyPosition(text, field.index)) continue
       const verdict = normalizeVerdict(field[1])
-      if (!verdict) return undefined
+      // An unrecognized value only disqualifies this occurrence. Other occurrences and other field keys
+      // may still carry a real verdict, so keep scanning instead of abandoning the whole lenient pass.
+      if (!verdict) continue
       let reason = ""
       for (const reasonPattern of LENIENT_REASON_PATTERNS) {
         const match = reasonPattern.exec(text)
@@ -206,7 +208,7 @@ function safeJson(text: string): unknown {
  * a `{` inside a string value is not a candidate object. Restarting the scan at every `{` used to promote
  * a quoted `{"verdict":"met"}` inside a malformed reason into a strict candidate, overriding the real verdict.
  */
-function* jsonObjects(text: string): Generator<string> {
+export function* jsonObjects(text: string): Generator<string> {
   let depth = 0
   let start = -1
   let inString = false

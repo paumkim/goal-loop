@@ -130,6 +130,10 @@ export function buildLoopIterationLearningEntry(
   const objective = clean(record.loopObjective) ?? clean(record.condition)
   const summary = clean(entry.summary) ?? "(no summary)"
   const reason = clean(entry.reason)
+  // Mirrors iterationDurations: the first iteration opens at goal start, later ones at the previous
+  // iteration's end. Measuring from record.startedAt every time reports the whole goal as one iteration.
+  const previous = record.loopHistory?.findLast((prior) => prior.version < entry.version)
+  const iterationStart = previous && Number.isFinite(previous.endedAt) ? previous.endedAt : record.startedAt
   const lessonParts = [
     `Iteration v${entry.version} met "${clean(entry.condition) ?? record.condition}".`,
     `What happened: ${summary}`,
@@ -151,7 +155,7 @@ export function buildLoopIterationLearningEntry(
     ...(reason ? { reason } : {}),
     turns: entry.turns,
     toolCalls: entry.toolCalls,
-    elapsedMs: Math.max(0, entry.endedAt - record.startedAt),
+    elapsedMs: Math.max(0, entry.endedAt - iterationStart),
     ...(entry.sha ? { sha: entry.sha } : {}),
     ...(entry.spend ? { spend: entry.spend } : {}),
     lesson: lessonParts.join(" "),

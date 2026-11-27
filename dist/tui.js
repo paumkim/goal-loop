@@ -5530,6 +5530,8 @@ var isVerifyTiming = (value) => isRecord(value) && isFiniteNumber(value.totalMs)
 var isMalformedGoalCheck = (value) => isRecord(value) && isString(value.raw) && isString(value.reason);
 var isVerdictVerificationMatrix = (value) => isRecord(value) && isString(value.profile) && isBoolean(value.broadGoal) && isBoolean(value.pass) && Array.isArray(value.checks) && value.checks.every(isVerifyCheckEvidence) && Array.isArray(value.missing) && value.missing.every(isString) && (value.coverageReasons === undefined || isStringArray(value.coverageReasons)) && (value.timing === undefined || isVerifyTiming(value.timing)) && (value.malformedGoalChecks === undefined || Array.isArray(value.malformedGoalChecks) && value.malformedGoalChecks.every(isMalformedGoalCheck));
 var isLastVerification = (value) => isVerdictVerificationMatrix(value) && isFiniteNumber(value.at);
+var PENDING_EVALUATION_PHASES = new Set(["evaluate", "continue"]);
+var isPendingEvaluation = (value) => isRecord(value) && isFiniteNumber(value.turn) && isFiniteNumber(value.tools) && isString(value.condition) && isString(value.phase) && PENDING_EVALUATION_PHASES.has(value.phase) && isFiniteNumber(value.at);
 var isVerdictEntry = (value) => isRecord(value) && isFiniteNumber(value.turn) && isVerdict(value.verdict) && isString(value.reason) && isFiniteNumber(value.at) && (value.toolCalls === undefined || isFiniteNumber(value.toolCalls)) && (value.spend === undefined || isUsageSnapshot(value.spend)) && (value.sha === undefined || isString(value.sha)) && (value.verify === undefined || isVerdictVerify(value.verify)) && (value.verification === undefined || isVerdictVerificationMatrix(value.verification));
 var isLoopEntry = (value) => isRecord(value) && isFiniteNumber(value.version) && isString(value.condition) && isString(value.summary) && isString(value.reason) && isFiniteNumber(value.turns) && isFiniteNumber(value.toolCalls) && isFiniteNumber(value.endedAt) && (value.contextTokens === undefined || isFiniteNumber(value.contextTokens)) && (value.sha === undefined || typeof value.sha === "string") && (value.spend === undefined || isUsageSnapshot(value.spend));
 var isLoopCompact = (value) => isRecord(value) && isFiniteNumber(value.requestedAt) && isFiniteNumber(value.iteration) && isFiniteNumber(value.misses) && (value.estimatedTokens === undefined || isFiniteNumber(value.estimatedTokens)) && (value.landedAt === undefined || isFiniteNumber(value.landedAt)) && (value.unmeasurableTicks === undefined || isFiniteNumber(value.unmeasurableTicks)) && (value.stalenessUnknown === undefined || isBoolean(value.stalenessUnknown)) && (value.unwillingWarned === undefined || isBoolean(value.unwillingWarned));
@@ -5603,6 +5605,10 @@ var isGoalSnapshot = (value) => {
   if (value.lastVerification !== undefined && !isLastVerification(value.lastVerification))
     return false;
   if (value.waitingSince !== undefined && !isFiniteNumber(value.waitingSince))
+    return false;
+  if (value.waitingSubagents !== undefined && !isFiniteNumber(value.waitingSubagents))
+    return false;
+  if (value.pendingEvaluation !== undefined && !isPendingEvaluation(value.pendingEvaluation))
     return false;
   return true;
 };

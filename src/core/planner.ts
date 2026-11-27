@@ -8,6 +8,7 @@
  * old regex-driven `isFuzzyCondition` / coordinator directive injection, which turned a three-word conversational
  * goal into a SPEC.md-and-claim-workflow essay.
  */
+import { jsonObjects } from "./verdict.ts"
 
 export const PLANNER_AGENT_ID = "planner"
 export const PLANNER_AGENT_TITLE = "Goal planner"
@@ -46,21 +47,24 @@ export interface PlannedGoal {
  * Returns undefined on anything unusable so the caller falls back to the raw goal text.
  */
 export function parsePlan(text: string): PlannedGoal | undefined {
-  const start = text.indexOf("{")
-  const end = text.lastIndexOf("}")
-  if (start < 0 || end <= start) return undefined
-  let value: unknown
-  try {
-    value = JSON.parse(text.slice(start, end + 1))
-  } catch {
-    return undefined
+  // The verdict parser's string-aware scanner yields each balanced top-level object. A reply can contain
+  // prose braces or several objects; slicing from the first `{` to the last `}` spans them all and loses
+  // the real plan. Take the first span that parses into a usable condition.
+  for (const candidate of jsonObjects(text)) {
+    let value: unknown
+    try {
+      value = JSON.parse(candidate)
+    } catch {
+      continue
+    }
+    if (!value || typeof value !== "object") continue
+    const obj = value as Record<string, unknown>
+    const condition = typeof obj.condition === "string" ? obj.condition.trim() : ""
+    if (!condition) continue
+    return {
+      condition: condition.slice(0, PLANNED_CONDITION_MAX_CHARS),
+      scope: obj.scope === "code" ? "code" : "trivial",
+    }
   }
-  if (!value || typeof value !== "object") return undefined
-  const obj = value as Record<string, unknown>
-  const condition = typeof obj.condition === "string" ? obj.condition.trim() : ""
-  if (!condition) return undefined
-  return {
-    condition: condition.slice(0, PLANNED_CONDITION_MAX_CHARS),
-    scope: obj.scope === "code" ? "code" : "trivial",
-  }
+  return undefined
 }
