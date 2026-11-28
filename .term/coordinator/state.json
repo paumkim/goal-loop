@@ -8792,6 +8792,17 @@
       "submittedAt": "2026-11-28T05:15:28Z",
       "mergedAt": "2026-11-28T05:18:40Z",
       "mergedInto": "dev"
+    },
+    "evaluator-child-no-headless": {
+      "agent": "build",
+      "paths": "src/harness.ts,src/host-child.ts,src/core/config.ts,src/core/opencode-cli.ts,src/runtime/background.ts,src/runtime/evaluator.ts,src/core/evaluator-agent.ts,src/index.ts,src/runtime/events.ts,docs/judge-flow.md,docs/changelog.html,SPEC.md,test",
+      "branch": "wt/evaluator-child-no-headless",
+      "worktree": "worktree/wt-evaluator-child-no-headless",
+      "status": "done",
+      "createdAt": "2026-11-28T05:30:14Z",
+      "submittedAt": "2026-11-28T05:38:42Z",
+      "mergedAt": "2026-11-28T05:42:00Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
