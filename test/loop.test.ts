@@ -1518,6 +1518,7 @@ describe("loop prompts", () => {
       Prompt.nextGoalIndependently({ objective: "o", history: [entry], latestSummary: "s" }),
     ]) {
       expect(text).toContain("LOOP_COMPLETE")
+      expect(text).toContain("NO_GAP")
       expect(text).toContain("EXACTLY ONE")
     }
   })
@@ -1530,7 +1531,7 @@ describe("loop prompts", () => {
       // The override is appended after the normal contract, so it wins: one generation, next goal delivered.
       expect(text.indexOf("<required-count-override>")).toBeGreaterThan(text.indexOf("LOOP_COMPLETE"))
       expect(text).toContain("1 of 5 required activations")
-      expect(text).toContain("LOOP_COMPLETE is NOT accepted")
+      expect(text).toContain("LOOP_COMPLETE and NO_GAP are NOT accepted")
       expect(text).toContain("Reply with ONE concrete next condition")
     }
   })
@@ -1557,9 +1558,11 @@ describe("loop prompts", () => {
     }
   })
 
-  test("isLoopComplete tolerates quotes and case", () => {
+  test("isLoopComplete tolerates quotes, case and the next: carrier but not trailing punctuation", () => {
     expect(Prompt.isLoopComplete("LOOP_COMPLETE")).toBe(true)
     expect(Prompt.isLoopComplete('  "loop_complete"  ')).toBe(true)
+    expect(Prompt.isLoopComplete("next: LOOP_COMPLETE")).toBe(true)
+    expect(Prompt.isLoopComplete("NEXT: loop_complete")).toBe(true)
     expect(Prompt.isLoopComplete("LOOP_COMPLETE.")).toBe(false)
     expect(Prompt.isLoopComplete("improve the tests")).toBe(false)
   })
@@ -1571,6 +1574,19 @@ describe("loop prompts", () => {
     expect(Prompt.parseNextCondition("")).toBeUndefined()
     expect(Prompt.parseNextCondition("x".repeat(2_001))).toBeUndefined()
     expect(Prompt.parseNextCondition("LOOP_COMPLETE")).toBeUndefined()
+    expect(Prompt.parseNextCondition("next: LOOP_COMPLETE")).toBeUndefined()
+    expect(Prompt.parseNextCondition("next:.")).toBeUndefined()
+    // The `next:` carrier is stripped before the length check: a max-length condition is not rejected
+    // for a label that is discarded anyway.
+    expect(Prompt.parseNextCondition(`next: ${"x".repeat(2_000)}`)).toBe("x".repeat(2_000))
+  })
+
+  test("NO_GAP sentinel is recognized as no-gap across case, next: label and punctuation", () => {
+    for (const reply of ["NO_GAP", "no_gap", "No_Gap", "next: NO_GAP", "NEXT: no_gap", "NO_GAP.", "NO_GAP!", '"NO_GAP"', "  NO_GAP  "]) {
+      expect(Prompt.parseNextCondition(reply)).toBeUndefined()
+    }
+    // The sentinel is a whole-reply token: a real condition that merely mentions it still arms.
+    expect(Prompt.parseNextCondition("Expand NO_GAP handling into the evaluator contract")).toBe("Expand NO_GAP handling into the evaluator contract")
   })
 
   test("parseNextCondition rejects no-gap next output instead of arming it as a goal", () => {
@@ -1737,6 +1753,18 @@ describe("/goal-loop idempotent arming", () => {
     expect(h.nextGoalRequests).toHaveLength(0)
     expect(record.loopIteration).toBe(2)
     expect(record.condition).not.toBe("No new gaps remain.")
+    expect(record.condition).toStartWith("Deliver loop iteration 2 of 5: objective")
+  })
+
+  test("an explicit NO_GAP nested planner result is not armed as iteration 2", async () => {
+    await h.setLoop("objective")
+    h.verdicts.push({ ...met("v1 done"), plannedCondition: "NO_GAP" })
+    h.summaries.push("s1")
+    await h.turn()
+    const record = h.controller.get(SID)!
+    expect(h.nextGoalRequests).toHaveLength(0)
+    expect(record.loopIteration).toBe(2)
+    expect(record.condition).not.toBe("NO_GAP")
     expect(record.condition).toStartWith("Deliver loop iteration 2 of 5: objective")
   })
 

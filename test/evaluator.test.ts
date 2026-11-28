@@ -248,6 +248,24 @@ next: none"}`
     await expect(evaluator.evaluate(request({ signal: aborted.signal }))).rejects.toThrow(/aborted/)
     expect(evaluator.isEvaluating(SID)).toBe(false)
   })
+
+  test("a verdict that lands after the caller aborts is rejected at the boundary, not returned as met", async () => {
+    const aborter = new AbortController()
+    let finish!: (result: EvaluationResult) => void
+    const { fake } = deps({
+      nativeVerdict: () => new Promise<EvaluationResult>((resolve) => { finish = resolve }),
+    })
+    const evaluator = new Evaluator(fake, sessionConfig(), COMMIT, silentLog)
+    const inflight = evaluator.evaluate(request({ signal: aborter.signal }))
+    // The verdict resolves successfully AFTER the abort: without the post-await boundary check this
+    // returns { verdict: "met", plannedCondition: "v2 goal" } and arms an iteration nobody can land.
+    aborter.abort()
+    finish({ verdict: "met", reason: "landed too late", plannedCondition: "v2 goal" })
+    const error = await inflight.then(() => undefined, (e: unknown) => e as Error)
+    expect(error).toBeInstanceOf(EvaluationError)
+    expect(error?.message).toMatch(/aborted/)
+    expect(evaluator.isEvaluating(SID)).toBe(false)
+  })
 })
 
 describe("Evaluator.evaluate — native delegated subagent report", () => {
@@ -550,7 +568,7 @@ describe("Evaluator.nextGoal", () => {
     await evaluator.nextGoal({ ...nextGoalRequest(), requiredCount: { landed: 2, maxLoops: 5 } })
     expect(prompts).toHaveLength(1)
     expect(prompts[0]!).toContain("2 of 5 required activations")
-    expect(prompts[0]!).toContain("LOOP_COMPLETE is NOT accepted")
+    expect(prompts[0]!).toContain("LOOP_COMPLETE and NO_GAP are NOT accepted")
   })
 })
 

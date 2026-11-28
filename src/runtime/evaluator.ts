@@ -124,6 +124,11 @@ export class Evaluator implements EvaluatorPort {
       if (signal.aborted || isUsageLimitError(error) || error instanceof EvaluationTimeoutError) throw error
       throw new EvaluatorVerdictError(`no usable evaluator subagent verdict: ${truncate(errorMessage(error), 200)}`)
     }
+    // Boundary invariant: a verdict that resolves AFTER the caller aborted must not be returned — especially
+    // not a `met` carrying a plannedCondition, which would arm an iteration nobody is left to land. The pre-await
+    // check and the catch's abort rethrow cover the other two windows; this closes the post-await one so a future
+    // wait-mechanism refactor cannot silently drop the abort contract again.
+    if (signal.aborted) throw new EvaluationError("evaluation aborted after the verdict completed")
     if (!result) {
       return { verdict: "not_met", reason: "no verdict for this turn; continuing" }
     }
