@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 
 const SCRIPT = join(import.meta.dir, "..", "packages", "coordinator", "bin", "coordinator")
 
@@ -330,6 +330,79 @@ describe("coordinator lease race fixes", () => {
     expect(`${result.stderr}${result.stdout}`).not.toContain("timed out")
     expect(result.status).toBe(0)
     expect(lease("new").status).toBe("done")
+  })
+
+  test("a crafted lease worktree path cannot reach outside the repository", () => {
+    setup("true")
+    expect(run(dir, ["claim", "alpha", "--agent", "t", "--paths", "alpha.txt"]).status).toBe(0)
+    const victim = mkdtempSync(join(tmpdir(), "coordinator-victim-"))
+    git(victim, ["init", "-q", "-b", "main"])
+    writeFileSync(join(victim, "keep.txt"), "base\n")
+    git(victim, ["add", "-A"])
+    git(victim, ["commit", "-q", "-m", "base"])
+    writeFileSync(join(victim, "keep.txt"), "edited\n")
+
+    // state.json is a shared, submit-exempt file: an agent can commit this field through the
+    // normal claim/submit flow. A `../` value once made release stash an unrelated repo's work.
+    const statePath = join(dir, ".term/coordinator/state.json")
+    const state = JSON.parse(readFileSync(statePath, "utf8"))
+    state.leases.alpha.worktree = `../${basename(victim)}`
+    writeFileSync(statePath, JSON.stringify(state))
+
+    const result = run(dir, ["release", "alpha", "--force"])
+    expect(result.status, result.stderr).toBe(1)
+    expect(result.stderr).toContain("outside")
+    expect(readFileSync(join(victim, "keep.txt"), "utf8")).toBe("edited\n")
+    expect(git(victim, ["stash", "list"]).trim()).toBe("")
+    rmSync(victim, { recursive: true, force: true })
+  })
+
+  test("merge-abort rejects glob characters instead of deleting other leases' scratch branches", () => {
+    setup("true")
+    git(dir, ["branch", "merge-check-alpha-1"])
+    git(dir, ["branch", "merge-check-beta-1"])
+
+    const abort = run(dir, ["merge-abort", "*"])
+    expect(abort.status).toBe(1)
+    expect(abort.stderr).toContain("invalid lease name")
+    const branches = git(dir, ["branch", "--format=%(refname:short)"])
+    expect(branches).toContain("merge-check-alpha-1")
+    expect(branches).toContain("merge-check-beta-1")
+
+    const done = run(dir, ["merge-done", "*"])
+    expect(done.status).toBe(1)
+    expect(done.stderr).toContain("invalid lease name")
+    expect(git(dir, ["branch", "--format=%(refname:short)"])).toContain("merge-check-alpha-1")
+  })
+
+  test("a committed symlink in changelog-pending is not followed into the published changelog", () => {
+    setup("true")
+    const page = "<!doctype html><html><body>\n<!-- changes:start -->\n<!-- changes:end -->\n</body></html>\n"
+    mkdirSync(join(dir, "docs"), { recursive: true })
+    writeFileSync(join(dir, "docs/changelog.html"), page)
+    mkdirSync(join(dir, "scripts"), { recursive: true })
+    writeFileSync(join(dir, "scripts/docs-watch.ts"), "process.exit(0)\n")
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "changelog page"])
+
+    const secretDir = mkdtempSync(join(tmpdir(), "coordinator-secret-"))
+    const secret = "TOP-SECRET-DO-NOT-PUBLISH"
+    writeFileSync(join(secretDir, "secret.md"), `${secret}\n`)
+    const wt = join(dir, "worktree", "wt-symlink-note")
+    expect(run(dir, ["claim", "symlink-note", "--agent", "t", "--paths", "src/**,.term/changelog-pending/**"]).status).toBe(0)
+    mkdirSync(join(wt, "src"), { recursive: true })
+    writeFileSync(join(wt, "src/note.ts"), "export {}\n")
+    mkdirSync(join(wt, ".term", "changelog-pending"), { recursive: true })
+    symlinkSync(join(secretDir, "secret.md"), join(wt, ".term/changelog-pending/symlink-note.md"))
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "symlink note"])
+    expect(run(wt, ["submit"]).status).toBe(0)
+
+    const result = run(wt, ["merge-next"])
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stderr).toContain("skipping symlinked changelog note")
+    expect(git(dir, ["show", "dev:docs/changelog.html"])).not.toContain(secret)
+    rmSync(secretDir, { recursive: true, force: true })
   })
 
 })
