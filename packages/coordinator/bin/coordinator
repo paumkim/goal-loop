@@ -209,7 +209,7 @@ valid_slug() {
 # `release --force` into an unrelated repository and stashed away that repo's uncommitted work.
 # Only the canonical path is allowed, and no component may be a symlink ([ -d ] and git -C follow it).
 contained_worktree_rel() {
-  local slug="$1" recorded="${2:-}" rel part p
+  local slug="$1" recorded="${2:-}" output_var="${3:-}" rel part p
   valid_slug "$slug" || return 1
   [ -z "$recorded" ] && recorded="$WORKTREE_DIR/wt-$slug"
   case "$recorded" in
@@ -224,7 +224,11 @@ contained_worktree_rel() {
     p="$p/$part"
     [ -L "$p" ] && return 1
   done
-  printf '%s' "$rel"
+  if [ -n "$output_var" ]; then
+    printf -v "$output_var" '%s' "$rel"
+  else
+    printf '%s' "$rel"
+  fi
 }
 
 iso_to_epoch() {
@@ -2099,8 +2103,12 @@ do_status() {
     while IFS=$'\t' read -r slug raw; do
       [ -z "$slug" ] && continue
       # Never run git in a path named by a shared state file without containment.
-      if wtrel=$(contained_worktree_rel "$slug" "$raw"); then
-        un=$(dirty_count "$MAIN_ROOT/$wtrel")
+      if contained_worktree_rel "$slug" "$raw" wtrel; then
+        if [ -d "$MAIN_ROOT/$wtrel" ]; then
+          un=$(dirty_count "$MAIN_ROOT/$wtrel")
+        else
+          un=x
+        fi
       else
         un=x
       fi
