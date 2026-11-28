@@ -3,7 +3,7 @@ import { resolveConfig } from "../src/core/config.ts"
 import { verdictFromNativeReport } from "../src/core/evaluator-agent.ts"
 import type { CommitPolicy } from "../src/core/types.ts"
 import type { EvaluationRequest, EvaluationResult, LoopSummaryRequest, NextGoalRequest } from "../src/runtime/ports.ts"
-import { EvaluationError, EvaluationTimeoutError, Evaluator, EvaluatorVerdictError } from "../src/runtime/evaluator.ts"
+import { EvaluationError, Evaluator, EvaluatorVerdictError } from "../src/runtime/evaluator.ts"
 import { REPAIR, STRICT_REPAIR } from "../src/core/prompts.ts"
 import { EVALUATOR_REPORT_TEMPLATE, EVALUATOR_SYSTEM_PROMPT } from "../src/core/evaluator-agent.ts"
 
@@ -461,20 +461,41 @@ describe("Evaluator.evaluate — slow / hanging provider (per-attempt budget + a
     expect(error?.message).not.toMatch(/timed out/)
   })
 
-  test("a hung native verdict propagates a named timeout the controller retries, not a terminal verdict error", async () => {
-    const { fake, calls } = deps({ nativeVerdict: () => new Promise<EvaluationResult | undefined>(() => {}) })
+  test("a native verdict with a slow nested planner is not cut off by the evaluator budget", async () => {
+    const { fake } = deps({
+      nativeVerdict: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 150))
+        return { verdict: "met" as const, reason: "planner summary landed", plannedCondition: "v2 goal" }
+      },
+    })
+    // A 50ms budget would have fired before the planner finished; the met verdict must still land.
     const evaluator = new Evaluator(fake, slowConfig(50), COMMIT, silentLog)
-    const started = Date.now()
-    const error = await evaluator.evaluate(request()).then(
-      () => undefined,
-      (e: unknown) => e as Error,
-    )
-    // The controller pauses only on EvaluatorVerdictError; every other evaluation error goes through the
-    // bounded-retry path. A timeout must keep its named type so a hung judge is retried, not parked forever.
-    expect(error).toBeInstanceOf(EvaluationTimeoutError)
-    expect(error).not.toBeInstanceOf(EvaluatorVerdictError)
-    expect(error?.message).toMatch(/timed out after/)
-    expect(Date.now() - started).toBeLessThan(2000) // bounded — no indefinite hang
+    const result = await evaluator.evaluate(request())
+    expect(result.verdict).toBe("met")
+    expect(result.reason).toBe("planner summary landed")
+    expect(result.plannedCondition).toBe("v2 goal")
+  })
+
+  test("a hung native verdict stays parked until the caller aborts — no verdict timer", async () => {
+    const aborter = new AbortController()
+    const { fake, calls } = deps({
+      nativeVerdict: (_sid, signal) => new Promise<EvaluationResult | undefined>((_resolve, reject) => {
+        const abort = () => reject(new EvaluationError("evaluation aborted during native verdict"))
+        if (signal.aborted) abort()
+        else signal.addEventListener("abort", abort, { once: true })
+      }),
+    })
+    const evaluator = new Evaluator(fake, slowConfig(50), COMMIT, silentLog)
+    let settled = false
+    const inflight = evaluator.evaluate(request({ signal: aborter.signal }))
+    void inflight.then(() => { settled = true }, () => { settled = true })
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    expect(settled).toBe(false)
+    aborter.abort()
+    const error = await inflight.then(() => undefined, (e: unknown) => e as Error)
+    expect(error).toBeInstanceOf(EvaluationError)
+    expect(error?.message).toMatch(/aborted/)
+    expect(error?.message).not.toMatch(/timed out/)
     expect(evaluator.isEvaluating(SID)).toBe(false)
     expect(calls.session).toHaveLength(0)
     expect(calls.model).toHaveLength(0)
