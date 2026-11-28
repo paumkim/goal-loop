@@ -8919,10 +8919,13 @@
       "paths": "src/core/opencode-cli.ts,test/opencode-cli.test.ts,docs/core.html,SPEC.md,docs/changelog.html,.term/changelog-pending",
       "branch": "wt/drop-headless-driver-guidance",
       "worktree": "worktree/wt-drop-headless-driver-guidance",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-11-28T08:23:54Z",
-      "activityAt": "2026-11-28T08:23:54Z",
-      "activity": "claimed drop-headless-driver-guidance — ready for work"
+      "activityAt": "2026-11-28T08:32:15Z",
+      "activity": "submitted drop-headless-driver-guidance — awaiting merge",
+      "submittedAt": "2026-11-28T08:32:15Z",
+      "mergedAt": "2026-11-28T08:38:26Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
