@@ -653,10 +653,19 @@ module_of() {
   esac
 }
 
+# One read of a lease field with an explicit default. The default is emitted when the
+# field is absent or jq cannot read the state file, matching every caller's old fallback.
+lease_field() {
+  local slug="$1" field="$2" default="${3-}"
+  jq -r --arg s "$slug" --arg f "$field" --arg d "$default" \
+    '.leases[$s][$f] // (if $d == "" then empty else $d end)' "$STATE_FILE" 2>/dev/null \
+    || printf '%s' "$default"
+}
+
 # One read of a lease's claimed-path scope. Submit enforcement and any reporting use this
 # instead of repeating the jq expression.
 lease_claimed_paths() {
-  jq -r --arg s "$1" '.leases[$s].paths // ""' "$STATE_FILE" 2>/dev/null || printf ''
+  lease_field "$1" paths
 }
 
 # Turn the doctor's TSV check log into one JSON array in a single jq pass.
@@ -861,7 +870,7 @@ do_heartbeat() {
   release_heartbeat_lock() { state_unlock; trap - EXIT; }
   trap 'release_heartbeat_lock' EXIT
   local status
-  status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || true)
+  status=$(lease_field "$slug" status)
   if [ -z "$status" ]; then
     printf 'error: no lease for %s\n' "$slug" >&2
     release_heartbeat_lock
@@ -941,11 +950,11 @@ do_submit() {
   release_submit_lock() { state_unlock; trap - EXIT; }
   trap 'release_submit_lock' EXIT
   local status lease_branch lease_worktree lease_agent claimed_paths
-  status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || true)
-  lease_branch=$(jq -r --arg s "$slug" '.leases[$s].branch // empty' "$STATE_FILE" 2>/dev/null || true)
-  lease_worktree=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || true)
+  status=$(lease_field "$slug" status)
+  lease_branch=$(lease_field "$slug" branch)
+  lease_worktree=$(lease_field "$slug" worktree)
   warn_legacy_lease_path "$lease_worktree"
-  lease_agent=$(jq -r --arg s "$slug" '.leases[$s].agent // empty' "$STATE_FILE" 2>/dev/null || true)
+  lease_agent=$(lease_field "$slug" agent)
   claimed_paths=$(lease_claimed_paths "$slug")
   if [ -z "$status" ]; then
     printf 'error: no claimed lease for %s (run claim first)\n' "$slug" >&2
@@ -1024,9 +1033,9 @@ do_submit() {
   # above; redefining release_submit_lock here only shadowed the identical function.
   state_lock
   trap 'release_submit_lock' EXIT
-  status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || true)
-  lease_branch=$(jq -r --arg s "$slug" '.leases[$s].branch // empty' "$STATE_FILE" 2>/dev/null || true)
-  lease_worktree=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || true)
+  status=$(lease_field "$slug" status)
+  lease_branch=$(lease_field "$slug" branch)
+  lease_worktree=$(lease_field "$slug" worktree)
   warn_legacy_lease_path "$lease_worktree"
   if [ "$status" != "claimed" ] || [ "$lease_branch" != "$branch" ] || { [ -n "$lease_worktree" ] && [ "$lease_worktree" != "$cur_worktree_rel" ] && [ "$lease_worktree" != "$expected_worktree" ]; }; then
     printf 'error: lease %s changed or does not match the current worktree; re-run submit\n' "$slug" >&2
@@ -1101,7 +1110,7 @@ do_release() {
   release_release_lock() { state_unlock; trap - EXIT; }
   trap 'release_release_lock' EXIT
   local status branch wt_rel wt_abs recorded
-  status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || true)
+  status=$(lease_field "$slug" status)
   if [ -z "$status" ]; then
     printf 'error: no lease for %s\n' "$slug" >&2
     release_release_lock
@@ -1118,8 +1127,8 @@ do_release() {
     exit 1
   fi
 
-  branch=$(jq -r --arg s "$slug" '.leases[$s].branch // ("wt/" + $s)' "$STATE_FILE" 2>/dev/null || printf 'wt/%s' "$slug")
-  recorded=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '')
+  branch=$(lease_field "$slug" branch "wt/$slug")
+  recorded=$(lease_field "$slug" worktree)
   if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
     printf 'error: lease %s records a worktree outside %s/; refusing to touch it\n' "$slug" "$WORKTREE_DIR" >&2
     release_release_lock
@@ -1464,7 +1473,7 @@ do_merge_next() {
 
   # Validate target lease (re-read inside lock below as well) and ownership.
   local lease_status
-  lease_status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || true)
+  lease_status=$(lease_field "$slug" status)
   if [ -z "$lease_status" ]; then
     printf 'error: no lease for %s\n' "$slug" >&2
     exit 1
@@ -1514,7 +1523,7 @@ do_merge_next() {
     fi
   fi
 
-  branch=$(jq -r --arg s "$slug" '.leases[$s].branch // ("wt/" + $s)' "$STATE_FILE" 2>/dev/null || printf 'wt/%s' "$slug")
+  branch=$(lease_field "$slug" branch "wt/$slug")
 
   # --wait drains the existing merge lock first, then (at the stale-base guard below) auto-rebases
   # a stale target onto the current dev and re-runs the gate before landing. The lock is still
@@ -1588,8 +1597,8 @@ do_merge_next() {
   trap 'release_merge_lock; exit 129' HUP
   # Re-read lease inside the state lock and record merge owner atomically.
   state_lock
-  lease_status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || true)
-  branch=$(jq -r --arg s "$slug" '.leases[$s].branch // ("wt/" + $s)' "$STATE_FILE" 2>/dev/null || printf 'wt/%s' "$slug")
+  lease_status=$(lease_field "$slug" status)
+  branch=$(lease_field "$slug" branch "wt/$slug")
   if [ "$lease_status" != "submitted" ]; then
     state_write_filter '.mergeLock = null'
     state_unlock
@@ -1634,7 +1643,7 @@ do_merge_next() {
   dev_tip=$(git -C "$MAIN_ROOT" rev-parse "$DEV_BRANCH" 2>/dev/null || printf '')
   merge_base=$(git -C "$MAIN_ROOT" merge-base "$DEV_BRANCH" "$branch" 2>/dev/null || printf '')
   if [ -n "$dev_tip" ] && [ -n "$merge_base" ] && [ "$merge_base" != "$dev_tip" ]; then
-    recorded=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '')
+    recorded=$(lease_field "$slug" worktree)
     if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
       fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
         "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
@@ -1685,7 +1694,7 @@ do_merge_next() {
   # Worktree drift guard: a submitted worktree whose HEAD moved past the submitted branch means the agent kept
   # committing after submit — the branch we would merge is not the work it validated. Refuse, dev untouched.
   # Uncommitted bytes are NOT a failure: the existing saved-ref mechanism preserves them (see below); report them.
-  recorded=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '')
+  recorded=$(lease_field "$slug" worktree)
   if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
     fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
       "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
@@ -1761,7 +1770,7 @@ do_merge_next() {
       2) fail "cannot create merge worktree $merge_wt" "git -C $MAIN_ROOT branch -D $scratch" ;;
       3)
         local wt_path wt_abs
-        recorded=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '')
+        recorded=$(lease_field "$slug" worktree)
         if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
           fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
             "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
@@ -1959,7 +1968,7 @@ finish_merged_lease() {
   state_jq --arg s "$slug" --arg ts "$ts" --arg dev "$DEV_BRANCH" '.leases[$s].status = "done" | .leases[$s].mergedAt = $ts | .leases[$s].mergedInto = $dev | .mergeLock = null'
   # best-effort cleanup: remove the worktree and the wt branch so the repo does not fill with merged checkouts
   local wt_rel wt_abs recorded
-  recorded=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '')
+  recorded=$(lease_field "$slug" worktree)
   if wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
     warn_legacy_lease_path "$wt_rel"
     wt_abs="$MAIN_ROOT/$wt_rel"
@@ -2055,7 +2064,7 @@ do_merge_done() {
     exit 1
   }
   local status
-  status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || true)
+  status=$(lease_field "$slug" status)
   if [ "$status" != "submitted" ]; then
     printf 'error: lease %s is %s, expected submitted\n' "$slug" "${status:-<missing>}" >&2
     exit 1
@@ -2566,7 +2575,7 @@ do_identify() {
   release_identify_lock() { state_unlock; trap - EXIT; }
   trap 'release_identify_lock' EXIT
   local status clash
-  status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || true)
+  status=$(lease_field "$slug" status)
   if [ -z "$status" ]; then
     printf 'error: no lease for %s\n' "$slug" >&2
     release_identify_lock
