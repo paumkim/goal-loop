@@ -183,6 +183,13 @@ now_epoch() {
   date -u +%s 2>/dev/null || printf '0'
 }
 
+# Strip terminal control bytes (C0, DEL, C1) from a self-declared string before printing it.
+# Agent names, activity notes and path scopes are chosen by peers; emitting them raw lets one
+# agent forge roster lines or drive the reader's terminal (OSC 52 clipboard writes, cursor moves).
+plain_text() {
+  jq -jrn --arg s "$1" 'def p: explode | map(select(. >= 32 and . != 127 and (. < 128 or . > 159))) | implode; $s | p'
+}
+
 iso_to_epoch() {
   date -u -d "$1" +%s 2>/dev/null || printf '0'
 }
@@ -1248,7 +1255,7 @@ preflight_merge_risks() {
     done <<<"$touched"
     if [ "$hit" = "1" ]; then
       overlap_found=1
-      printf 'preflight: WARNING: lease %s (agent %s, status %s, paths %s) overlaps this merge — it will need a rebase onto %s and a re-run of its checks after this merge lands\n' "$other" "$agency" "$ostatus" "$opaths" "$DEV_BRANCH" >&2
+      printf 'preflight: WARNING: lease %s (agent %s, status %s, paths %s) overlaps this merge — it will need a rebase onto %s and a re-run of its checks after this merge lands\n' "$other" "$(plain_text "$agency")" "$ostatus" "$(plain_text "$opaths")" "$DEV_BRANCH" >&2
     fi
   done
   [ "$overlap_found" = "0" ] && printf 'preflight: no non-done lease overlaps this merge\n'
@@ -2074,7 +2081,7 @@ do_queue() {
                        .value.key ]
                    | @tsv' "$STATE_FILE" 2>/dev/null || true)
   if [ "$json" -eq 1 ]; then
-    local first=1 body=""
+    local body=""
     while IFS=$'\t' read -r pos subm branch agent idx; do
       [ -z "$pos" ] && continue
       local waited eta slug
@@ -2083,9 +2090,12 @@ do_queue() {
       waited=$(( $(now_epoch) - $(iso_to_epoch "$subm") ))
       [ "$waited" -lt 0 ] && waited=0
       eta=$(( pos * avg ))
-      [ "$first" -eq 0 ] && body="$body,"
-      first=0
-      body="$body{\"position\":$pos,\"slug\":\"$slug\",\"branch\":\"$branch\",\"agent\":\"$agent\",\"submittedAt\":\"$subm\",\"waitedSeconds\":$waited,\"etaSeconds\":$eta}"
+      # Never interpolate self-declared strings into JSON by hand: an agent name containing a quote
+      # used to inject whole new fields into the machine-readable queue. jq --arg encodes them.
+      local row
+      row=$(jq -nc --argjson pos "$pos" --arg slug "$slug" --arg branch "$branch" --arg agent "$agent" --arg subm "$subm" --argjson waited "$waited" --argjson eta "$eta" \
+        '{position:$pos, slug:$slug, branch:$branch, agent:$agent, submittedAt:$subm, waitedSeconds:$waited, etaSeconds:$eta}')
+      body="${body:+$body,}$row"
     done <<<"$entries"
     printf '{"avgMergeSeconds":%s,"queue":[%s]}\n' "$avg" "$body"
     return 0
@@ -2099,7 +2109,7 @@ do_queue() {
     waited=$(( $(now_epoch) - $(iso_to_epoch "$subm") ))
     [ "$waited" -lt 0 ] && waited=0
     eta=$(( pos * avg ))
-    printf '  %s. %s (agent %s, submitted %s, waiting %sm, eta ~%sm)\n' "$pos" "$branch" "$agent" "$subm" "$((waited/60))" "$((eta/60))"
+    printf '  %s. %s (agent %s, submitted %s, waiting %sm, eta ~%sm)\n' "$pos" "$branch" "$(plain_text "$agent")" "$subm" "$((waited/60))" "$((eta/60))"
   done <<<"$entries"
   [ "$n" -eq 0 ] && printf '  (empty)\n'
   return 0
@@ -2506,10 +2516,12 @@ do_peers() {
     return 0
   fi
 
+  # Self-declared text (agent, note, paths) is printed to a terminal: strip control bytes first.
   printf '%s' "$roster" | jq -r '
+    def plain_safe: explode | map(select(. >= 32 and . != 127 and (. < 128 or . > 159))) | implode;
     "room: \(.summary.live) live agent(s), \(.summary.active) active, \(.summary.idle) idle, \(.summary.registered) registered, merge \(if .mergeInProgress then "in progress" else "clear" end)",
-    (if .self then "  you: \(.self.slug) (\(.self.agent // "?"))\(if .self.session then " [\(.self.session)]" else " [no session — coordinator identify <id>]" end)" else "  you: main checkout (no lease)" end),
-    (.peers[] | "  \(.slug)\t\(.agent)\t\(.session // "-")\t\(.state)\t\(if .turn then "turn \(.turn)" else "-" end)\t\(.activity // "-")\t\(.paths)")
+    (if .self then "  you: \(.self.slug | plain_safe) (\((.self.agent // "?") | plain_safe))\(if .self.session then " [\(.self.session | plain_safe)]" else " [no session — coordinator identify <id>]" end)" else "  you: main checkout (no lease)" end),
+    (.peers[] | "  \(.slug | plain_safe)\t\(.agent | plain_safe)\t\((.session // "-") | plain_safe)\t\(.state | plain_safe)\t\(if .turn then "turn \(.turn)" else "-" end)\t\((.activity // "-") | plain_safe)\t\(.paths | plain_safe)")
   '
 }
 

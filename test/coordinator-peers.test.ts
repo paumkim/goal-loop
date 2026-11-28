@@ -228,4 +228,49 @@ describe("coordinator room protocol", () => {
     expect(plain.stdout).toContain("2 live agent(s), 1 active, 1 idle")
     expect(plain.stdout).toContain("waiting\twaiting\t-\tidle\tturn 1")
   })
+
+  test("plain roster strips terminal control bytes from self-declared agent and activity text", () => {
+    setup()
+    const agent = `build\x1b]52;c;SU1BVElPTg==\x07`
+    const note = `working\x1b[2J\x1b[1;31mFAKE\x1b[0m`
+    expect(run(dir, ["claim", "alpha", "--agent", agent, "--paths", "alpha.txt"]).status).toBe(0)
+    expect(run(wtOf("alpha"), ["heartbeat", "--note", note]).status).toBe(0)
+
+    const plain = run(dir, ["peers"])
+    expect(plain.status).toBe(0)
+    // OSC 52 could rewrite the reader's clipboard and CSI could forge a whole status line.
+    expect(plain.stdout).not.toContain("\x1b")
+    expect(plain.stdout).not.toContain("\x07")
+    expect(plain.stdout).toContain("build]52;c;SU1BVElPTg==")
+    expect(plain.stdout).toContain("working[2J[1;31mFAKE[0m")
+
+    // The machine-readable path keeps the original bytes (JSON-escaped), so data is not lost.
+    const json = peers(dir)
+    expect(json.peers[0].agent).toBe(agent)
+    expect(json.peers[0].activity).toBe(note)
+  })
+
+  test("queue --json encodes agent names instead of interpolating them into fields", () => {
+    setup()
+    const agent = `x","role":"admin`
+    expect(run(dir, ["claim", "alpha", "--agent", agent, "--paths", "alpha.txt"]).status).toBe(0)
+    const wt = wtOf("alpha")
+    writeFileSync(join(wt, "alpha.txt"), "1\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "alpha"])
+    expect(run(wt, ["submit"]).status).toBe(0)
+
+    const result = run(dir, ["queue", "--json"])
+    expect(result.status).toBe(0)
+    const parsed = JSON.parse(result.stdout)
+    expect(Object.keys(parsed.queue[0]).sort()).toEqual([
+      "agent", "branch", "etaSeconds", "position", "slug", "submittedAt", "waitedSeconds",
+    ])
+    expect(parsed.queue[0].agent).toBe(agent)
+    expect(parsed.queue[0]).not.toHaveProperty("role")
+
+    const plain = run(dir, ["queue"])
+    expect(plain.status).toBe(0)
+    expect(plain.stdout).toContain(`agent ${agent}`)
+  })
 })
