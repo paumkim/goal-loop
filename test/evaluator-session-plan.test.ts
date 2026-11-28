@@ -115,8 +115,8 @@ describe("evaluator-session goal-loop auto-plan", () => {
     expect((result as { plannedCondition?: string } | undefined)?.plannedCondition).toBe(planned)
     expect(creations).toHaveLength(2)
     expect(creations[0]!.agent).toBe("evaluator")
-    // No parent link: the met verdict must stay in the evaluator session, not reach the goal owner.
-    expect(creations[0]!.parentID).toBeUndefined()
+    // Parented to the goal owner: the evaluator stays in the TUI session family and shows as a child.
+    expect(creations[0]!.parentID).toBe(SID)
     expect(creations[1]!.agent).toBe("planner")
     expect(creations[1]!.parentID).toBe(creations[0]!.id)
     // The planner generation really ran before the parked verdict wait delivered its result.

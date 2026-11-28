@@ -58,11 +58,11 @@ export async function spawnHostChild({
   agentID,
   title,
   model,
-  /** Parent for the created session, when the child must live inside another session's window. The shared
-   * evaluator child is deliberately created WITHOUT this: OpenCode folds a parented child's answer into its
-   * parent's transcript, and a verdict must stay in the evaluator session. The nested loop planner does pass its
-   * evaluator session here so its report lands there, not in the working session. The caller always reads text
-   * from the child's own event stream rather than from a queued report. */
+  /** Parent for the created session. Harness children pass their working session so the evaluator and arm-time
+   * planner live in that session's family and appear in the terminal's subagents view. The event router drops the
+   * folded completion turn; the caller still reads text from the child's own event stream rather than from a queued
+   * report. The nested loop planner passes its evaluator session so its report lands there. Never omit this for an
+   * evaluator child: a parentless session becomes a top-level standalone session that is invisible in the TUI. */
   parentID,
   text: promptText,
   signal,
