@@ -8814,6 +8814,19 @@
       "submittedAt": "2026-11-28T05:49:24Z",
       "mergedAt": "2026-11-28T05:52:40Z",
       "mergedInto": "dev"
+    },
+    "session-visibility": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/README.md,docs/parallel-work.md,AGENTS.md,test/coordinator-peers.test.ts",
+      "branch": "wt/session-visibility",
+      "worktree": "worktree/wt-session-visibility",
+      "status": "done",
+      "createdAt": "2026-11-28T05:59:27Z",
+      "activityAt": "2026-11-28T06:03:40Z",
+      "activity": "adding session visibility (active/idle + activity notes)",
+      "submittedAt": "2026-11-28T06:04:10Z",
+      "mergedAt": "2026-11-28T06:07:21Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
