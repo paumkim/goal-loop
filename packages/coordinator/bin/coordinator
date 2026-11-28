@@ -69,6 +69,13 @@ read_config() {
     [ -z "$WORKTREE_DIR" ] && WORKTREE_DIR="worktree"
     [ -z "$SHARED_PATHS" ] && SHARED_PATHS="$SHARED_PATHS_DEFAULT"
   fi
+  # worktreeDir is joined onto MAIN_ROOT for every claim/merge worktree. A shared config can be
+  # committed by an agent, so reject absolute paths and `..` before it becomes a filesystem sink.
+  case "$WORKTREE_DIR" in
+    ''|/*|*..*|*' '*|*$'\t'*|*$'\n'*)
+      printf 'warning: invalid worktreeDir %s; using worktree\n' "$WORKTREE_DIR" >&2
+      WORKTREE_DIR="worktree" ;;
+  esac
   # Legacy fallback: an old config (or an old lease path) still selects "worktrees".
   # Honour it — old leases must stay valid — but warn once per repo about the migration.
   warn_legacy_worktree_dir
@@ -188,6 +195,36 @@ now_epoch() {
 # agent forge roster lines or drive the reader's terminal (OSC 52 clipboard writes, cursor moves).
 plain_text() {
   jq -jrn --arg s "$1" 'def p: explode | map(select(. >= 32 and . != 127 and (. < 128 or . > 159))) | implode; $s | p'
+}
+
+# A lease name is slugify() output: lowercase letters, digits and dashes only. Every command that
+# takes --slug/--target uses it in git refs and worktree paths, so an arbitrary string is refused.
+valid_slug() {
+  case "${1:-}" in ''|*[!a-z0-9-]*) return 1 ;; esac
+  return 0
+}
+
+# Resolve a lease's worktree path with containment. state.json is a shared, submit-exempt file any
+# agent can commit, so its `worktree` field is not a trust boundary: a `../` value once sent
+# `release --force` into an unrelated repository and stashed away that repo's uncommitted work.
+# Only the canonical path is allowed, and no component may be a symlink ([ -d ] and git -C follow it).
+contained_worktree_rel() {
+  local slug="$1" recorded="${2:-}" rel part p
+  valid_slug "$slug" || return 1
+  [ -z "$recorded" ] && recorded="$WORKTREE_DIR/wt-$slug"
+  case "$recorded" in
+    "$WORKTREE_DIR/wt-$slug") rel="$recorded" ;;
+    *) return 1 ;;
+  esac
+  p="$MAIN_ROOT"
+  local IFS=/
+  read -ra parts <<<"$rel"
+  for part in "${parts[@]}"; do
+    [ -z "$part" ] && continue
+    p="$p/$part"
+    [ -L "$p" ] && return 1
+  done
+  printf '%s' "$rel"
 }
 
 iso_to_epoch() {
@@ -768,6 +805,10 @@ do_heartbeat() {
     printf 'error: heartbeat needs --slug when the current directory is not a wt/<slug> worktree\n' >&2
     return 1
   fi
+  valid_slug "$slug" || {
+    printf 'error: invalid lease name %s (expected slugify output)\n' "$slug" >&2
+    return 1
+  }
   case "$note" in
     *$'\n'*|*$'\t'*)
       printf 'error: activity note may not contain newlines or tabs\n' >&2; return 1 ;;
@@ -1012,12 +1053,16 @@ do_release() {
   case "$slug" in
     wt/*) slug="${slug#wt/}" ;;
   esac
+  valid_slug "$slug" || {
+    printf 'error: invalid lease name %s (expected slugify output)\n' "$slug" >&2
+    exit 1
+  }
 
   # Re-read and validate under the state lock; mark done atomically before cleanup.
   state_lock
   release_release_lock() { state_unlock; trap - EXIT; }
   trap 'release_release_lock' EXIT
-  local status branch wt_rel wt_abs
+  local status branch wt_rel wt_abs recorded
   status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || true)
   if [ -z "$status" ]; then
     printf 'error: no lease for %s\n' "$slug" >&2
@@ -1036,7 +1081,12 @@ do_release() {
   fi
 
   branch=$(jq -r --arg s "$slug" '.leases[$s].branch // ("wt/" + $s)' "$STATE_FILE" 2>/dev/null || printf 'wt/%s' "$slug")
-  wt_rel=$(jq -r --arg s "$slug" --arg d "$WORKTREE_DIR" '.leases[$s].worktree // ($d + "/wt-" + $s)' "$STATE_FILE" 2>/dev/null || printf '%s/wt-%s' "$WORKTREE_DIR" "$slug")
+  recorded=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '')
+  if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
+    printf 'error: lease %s records a worktree outside %s/; refusing to touch it\n' "$slug" "$WORKTREE_DIR" >&2
+    release_release_lock
+    exit 1
+  fi
   warn_legacy_lease_path "$wt_rel"
   wt_abs="$MAIN_ROOT/$wt_rel"
 
@@ -1344,6 +1394,10 @@ do_merge_next() {
   case "$target" in
     wt/*) target="${target#wt/}" ;;
   esac
+  if [ -n "$target" ] && ! valid_slug "$target"; then
+    printf 'error: invalid lease name %s (expected slugify output)\n' "$target" >&2
+    exit 1
+  fi
 
   local caller_slug=""
   local cur_branch
@@ -1538,11 +1592,15 @@ do_merge_next() {
   fi
 
   # Refuse stale-base leases loudly before any merge work; dev must be untouched on failure.
-  local dev_tip merge_base wt_rel wt_abs
+  local dev_tip merge_base wt_rel wt_abs recorded
   dev_tip=$(git -C "$MAIN_ROOT" rev-parse "$DEV_BRANCH" 2>/dev/null || printf '')
   merge_base=$(git -C "$MAIN_ROOT" merge-base "$DEV_BRANCH" "$branch" 2>/dev/null || printf '')
   if [ -n "$dev_tip" ] && [ -n "$merge_base" ] && [ "$merge_base" != "$dev_tip" ]; then
-    wt_rel=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf "$WORKTREE_DIR/wt-$slug")
+    recorded=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '')
+    if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
+      fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
+        "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
+    fi
     wt_abs="$MAIN_ROOT/$wt_rel"
     if [ "$wait" -eq 1 ]; then
       # --wait: rebase the target onto the current dev in a throwaway worktree (never the claimant's),
@@ -1589,9 +1647,12 @@ do_merge_next() {
   # Worktree drift guard: a submitted worktree whose HEAD moved past the submitted branch means the agent kept
   # committing after submit — the branch we would merge is not the work it validated. Refuse, dev untouched.
   # Uncommitted bytes are NOT a failure: the existing saved-ref mechanism preserves them (see below); report them.
-  wt_rel=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '')
+  recorded=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '')
+  if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
+    fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
+      "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
+  fi
   warn_legacy_lease_path "$wt_rel"
-  [ -z "$wt_rel" ] && wt_rel="$WORKTREE_DIR/wt-$slug"
   wt_abs="$MAIN_ROOT/$wt_rel"
   if [ -d "$wt_abs" ]; then
     local wt_head br_head loose
@@ -1662,7 +1723,11 @@ do_merge_next() {
       2) fail "cannot create merge worktree $merge_wt" "git -C $MAIN_ROOT branch -D $scratch" ;;
       3)
         local wt_path wt_abs
-        wt_rel=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '%s' "$WORKTREE_DIR/wt-$slug")
+        recorded=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '')
+        if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
+          fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
+            "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
+        fi
         wt_abs="$MAIN_ROOT/$wt_rel"
         fail "merge conflict merging $branch into $DEV_BRANCH (dev untouched)" \
           "resolve in the claimant's worktree: git -C $wt_abs rebase $DEV_BRANCH, git -C $wt_abs add <resolved>, git -C $wt_abs rebase --continue, re-run 'bun run check' there, then coordinator merge-next"
@@ -1692,6 +1757,12 @@ do_merge_next() {
     local p folded=0
     for p in "$pending_dir"/*.md; do
       [ -f "$p" ] || continue
+      # A pending note is agent-authored branch content. A committed symlink would make `cat`
+      # read any file readable on this machine and publish its bytes into docs/changelog.html.
+      if [ -L "$p" ]; then
+        printf 'warning: skipping symlinked changelog note %s\n' "$p" >&2
+        continue
+      fi
       local note
       note=$(cat "$p" 2>/dev/null || true)
       [ -z "$note" ] && continue
@@ -1842,12 +1913,14 @@ finish_merged_lease() {
   ts=$(now_iso)
   state_jq --arg s "$slug" --arg ts "$ts" --arg dev "$DEV_BRANCH" '.leases[$s].status = "done" | .leases[$s].mergedAt = $ts | .leases[$s].mergedInto = $dev | .mergeLock = null'
   # best-effort cleanup: remove the worktree and the wt branch so the repo does not fill with merged checkouts
-  local wt_rel wt_abs
-  wt_rel=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '')
-  warn_legacy_lease_path "$wt_rel"
-  if [ -n "${wt_rel:-}" ]; then
+  local wt_rel wt_abs recorded
+  recorded=$(jq -r --arg s "$slug" '.leases[$s].worktree // empty' "$STATE_FILE" 2>/dev/null || printf '')
+  if wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
+    warn_legacy_lease_path "$wt_rel"
     wt_abs="$MAIN_ROOT/$wt_rel"
     safe_remove_worktree "$wt_abs" "$slug" "merged lease" || true
+  else
+    printf 'warning: lease %s records a worktree outside %s/; skipped cleanup (no path was touched)\n' "$slug" "$WORKTREE_DIR" >&2
   fi
   git -C "$MAIN_ROOT" branch -d "$branch" >/dev/null 2>&1 || true
   # Bookkeeping policy: merge-next auto-commits the coordinator state file on dev.
@@ -1932,6 +2005,10 @@ do_merge_done() {
     printf 'usage: coordinator merge-done <slug>\n' >&2
     exit 1
   fi
+  valid_slug "$slug" || {
+    printf 'error: invalid lease name %s (expected slugify output)\n' "$slug" >&2
+    exit 1
+  }
   local status
   status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || true)
   if [ "$status" != "submitted" ]; then
@@ -1971,6 +2048,12 @@ do_merge_abort() {
     printf 'usage: coordinator merge-abort <slug>\n' >&2
     exit 1
   fi
+  # The slug is interpolated into a git branch glob below. Without a charset check, '*' expands to
+  # merge-check-*-* and deletes every other in-flight merge's scratch branch and worktree.
+  valid_slug "$slug" || {
+    printf 'error: invalid lease name %s (expected slugify output)\n' "$slug" >&2
+    exit 1
+  }
   local scratch wt
   for scratch in $(git -C "$MAIN_ROOT" branch --format='%(refname:short)' --list "merge-check-${slug}-*"); do
     wt="$MAIN_ROOT/$WORKTREE_DIR/wt-${scratch}"
@@ -2006,16 +2089,21 @@ do_status() {
     # Batch assembly: one jq pass selects the leases, one shell pass gathers dirty counts,
     # one jq pass builds the whole object. The old per-lease loop spawned ~4 processes per
     # lease (jq read, dirty git, jq merge-lock, jq emit), which cost >10s at 700 leases.
-    local lock_slug selected overrides="" slug wtrel un
+    local lock_slug selected overrides="" slug wtrel raw un
     lock_slug=$(merge_lock_slug)
     if [ "$all" -eq 1 ]; then
       selected=$(jq -r '.leases | to_entries[] | [.key, (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null || true)
     else
       selected=$(jq -r '.leases | to_entries[] | select(.value.status != "done") | [.key, (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null || true)
     fi
-    while IFS=$'\t' read -r slug wtrel; do
+    while IFS=$'\t' read -r slug raw; do
       [ -z "$slug" ] && continue
-      un=$(dirty_count "$MAIN_ROOT/$wtrel")
+      # Never run git in a path named by a shared state file without containment.
+      if wtrel=$(contained_worktree_rel "$slug" "$raw"); then
+        un=$(dirty_count "$MAIN_ROOT/$wtrel")
+      else
+        un=x
+      fi
       overrides+="$slug"$'\t'"$un"$'\n'
     done <<<"$selected"
     jq -c --arg root "$MAIN_ROOT" --arg lock "$lock_slug" --arg all "$all" --arg overrides "$overrides" '
@@ -2175,24 +2263,31 @@ do_doctor() {
   local lease_rows
   lease_rows=$(jq -r '.leases | to_entries[] | [.key, (.value.status // "claimed"), (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null || true)
   local done_dangling=0 live_missing=0
-  local slug lstatus wtrel wtabs
-  while IFS=$'\t' read -r slug lstatus wtrel; do
+  local slug lstatus wtrel wtabs raw
+  while IFS=$'\t' read -r slug lstatus raw; do
     [ -z "$slug" ] && continue
+    # An empty path is a corrupted state record, not a traversal: keep the original diagnosis.
+    if [ -z "$raw" ]; then
+      if [ "$lstatus" != "done" ]; then
+        live_missing=$((live_missing+1))
+        say_fail "live-lease-worktree" "live lease $slug ($lstatus) has no worktree path recorded in state"
+      fi
+      continue
+    fi
+    if ! wtrel=$(contained_worktree_rel "$slug" "$raw"); then
+      say_fail "unsafe-lease-worktree" "lease $slug records a worktree outside $WORKTREE_DIR/ (no path was touched)"
+      continue
+    fi
     wtabs="$MAIN_ROOT/$wtrel"
     if [ "$lstatus" = "done" ]; then
-      [ -z "$wtrel" ] && continue
       if [ -d "$wtabs" ]; then
         done_dangling=$((done_dangling+1))
         say_fail "done-lease-worktree" "done lease $slug still has worktree $wtrel (leftover; inspect, then: git -C $MAIN_ROOT worktree remove $wtabs)"
       fi
     else
-      if [ -z "$wtrel" ] || [ ! -d "$wtabs" ]; then
+      if [ ! -d "$wtabs" ]; then
         live_missing=$((live_missing+1))
-        if [ -z "$wtrel" ]; then
-          say_fail "live-lease-worktree" "live lease $slug ($lstatus) has no worktree path recorded in state"
-        else
-          say_fail "live-lease-worktree" "live lease $slug ($lstatus) has no worktree at $wtrel"
-        fi
+        say_fail "live-lease-worktree" "live lease $slug ($lstatus) has no worktree at $wtrel"
       else
         local un
         un=$(dirty_count "$wtabs")
@@ -2403,6 +2498,10 @@ do_identify() {
   case "$slug" in
     wt/*) slug="${slug#wt/}" ;;
   esac
+  valid_slug "$slug" || {
+    printf 'error: invalid lease name %s (expected slugify output)\n' "$slug" >&2
+    return 1
+  }
 
   # Re-read under the state mutex: the lease may have been submitted or merged between
   # argument parsing and the write. A done lease is not a room participant.
