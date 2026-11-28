@@ -8996,6 +8996,21 @@
       "submittedAt": "2026-11-28T11:02:36Z",
       "mergedAt": "2026-11-28T11:06:06Z",
       "mergedInto": "dev"
+    },
+    "judge-parenting-doc-truth": {
+      "agent": "orchestrator",
+      "paths": "docs/runtime.html,docs/changelog.html,SPEC.md",
+      "branch": "wt/judge-parenting-doc-truth",
+      "worktree": "worktree/wt-judge-parenting-doc-truth",
+      "status": "done",
+      "createdAt": "2026-11-28T11:17:37Z",
+      "activityAt": "2026-11-28T11:20:54Z",
+      "activity": "submitted judge-parenting-doc-truth — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-28T11:17:37Z",
+      "submittedAt": "2026-11-28T11:20:54Z",
+      "mergedAt": "2026-11-28T11:24:24Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
