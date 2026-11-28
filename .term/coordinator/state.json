@@ -8939,6 +8939,21 @@
       "submittedAt": "2026-11-28T08:45:39Z",
       "mergedAt": "2026-11-28T08:49:14Z",
       "mergedInto": "dev"
+    },
+    "fork-free-doctor": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator",
+      "branch": "wt/fork-free-doctor",
+      "worktree": "worktree/wt-fork-free-doctor",
+      "status": "done",
+      "createdAt": "2026-11-28T08:52:08Z",
+      "activityAt": "2026-11-28T08:56:58Z",
+      "activity": "submitted fork-free-doctor — awaiting merge",
+      "session": "ses_ddeb30429ffe97L5Dce0IARO5M",
+      "sessionAt": "2026-11-28T08:52:08Z",
+      "submittedAt": "2026-11-28T08:56:58Z",
+      "mergedAt": "2026-11-28T09:00:36Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
