@@ -165,4 +165,66 @@ describe("coordinator room protocol", () => {
     expect(done.status).toBe(1)
     expect(done.stderr).toContain("is done")
   })
+
+  test("heartbeat publishes what an agent is working on and peers shows it", () => {
+    setup()
+    const alpha = claim("alpha")
+    claim("beta")
+
+    const stamped = run(alpha, ["heartbeat", "--note", "rewriting the room protocol"])
+    expect(stamped.status, stamped.stderr + stamped.stdout).toBe(0)
+    expect(stamped.stdout).toContain("heartbeat ok for alpha")
+    expect(state().leases.alpha.activity).toBe("rewriting the room protocol")
+    expect(typeof state().leases.alpha.activityAt).toBe("string")
+
+    // A bare heartbeat refreshes the time but keeps the last note.
+    expect(run(alpha, ["heartbeat"]).status).toBe(0)
+    expect(state().leases.alpha.activity).toBe("rewriting the room protocol")
+
+    // From the main checkout the lease is named explicitly.
+    expect(run(dir, ["heartbeat", "--note", "waiting on review", "--slug", "beta"]).status).toBe(0)
+    const roster = peers(dir)
+    expect(roster.peers.find((p: { slug: string }) => p.slug === "alpha").activity).toBe("rewriting the room protocol")
+    expect(roster.peers.find((p: { slug: string }) => p.slug === "beta").activity).toBe("waiting on review")
+    expect(roster.peers.every((p: { activityAt: string }) => typeof p.activityAt === "string")).toBe(true)
+  })
+
+  test("heartbeat refuses unknown leases, done leases and malformed notes", () => {
+    setup()
+    const alpha = claim("alpha")
+
+    const unknown = run(alpha, ["heartbeat", "--slug", "missing"])
+    expect(unknown.status).toBe(1)
+    expect(unknown.stderr).toContain("no lease for missing")
+
+    const multiline = run(alpha, ["heartbeat", "--note", "line one\nline two"])
+    expect(multiline.status).toBe(1)
+    expect(multiline.stderr).toContain("may not contain newlines or tabs")
+    expect(state().leases.alpha.activity).toBeUndefined()
+
+    expect(run(dir, ["release", "alpha"]).status).toBe(0)
+    const done = run(dir, ["heartbeat", "--note", "x", "--slug", "alpha"])
+    expect(done.status).toBe(1)
+    expect(done.stderr).toContain("is done")
+  })
+
+  test("peers splits active (claimed) from idle (submitted) and prints it in plain output", () => {
+    setup()
+    const working = claim("working")
+    const waiting = claim("waiting")
+    writeFileSync(join(waiting, "waiting.txt"), "1\n")
+    git(waiting, ["add", "-A"])
+    git(waiting, ["commit", "-q", "-m", "waiting"])
+    expect(run(waiting, ["submit"]).status).toBe(0)
+
+    const roster = peers(working)
+    expect(roster.summary).toMatchObject({ live: 2, active: 1, idle: 1, submitted: 1 })
+    expect(roster.self.state).toBe("active")
+    expect(roster.peers[0]).toMatchObject({ slug: "waiting", state: "idle", status: "submitted", turn: 1 })
+
+    const plain = run(working, ["peers"])
+    expect(plain.status).toBe(0)
+    expect(plain.stdout).toContain("2 live agent(s), 1 active, 1 idle")
+    expect(plain.stdout).toContain("waiting\twaiting\t-\tidle\tturn 1")
+  })
 })
