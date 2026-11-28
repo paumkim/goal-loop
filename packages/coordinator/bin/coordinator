@@ -43,6 +43,7 @@ STATE_FILE="$DATA_DIR/state.json"
 
 DEV_BRANCH="dev"
 WORKTREE_DIR="worktree"
+CHECK_COMMAND=""
 SHARED_PATHS_DEFAULT=".term/coordinator/state.json,docs/changelog.html,.term/changelog-pending"
 # Single stale-lease window: every lock-reclaim and scratch-prune check uses this bound.
 STALE_SECONDS=3600
@@ -50,11 +51,13 @@ STALE_SECONDS=3600
 read_config() {
   DEV_BRANCH="dev"
   WORKTREE_DIR="worktree"
+  CHECK_COMMAND=""
   SHARED_PATHS="$SHARED_PATHS_DEFAULT"
   if [ -f "$CONFIG_FILE" ]; then
     if command -v jq >/dev/null 2>&1; then
       DEV_BRANCH=$(jq -r '.devBranch // "dev"' "$CONFIG_FILE" 2>/dev/null || printf 'dev')
       WORKTREE_DIR=$(jq -r '.worktreeDir // "worktree"' "$CONFIG_FILE" 2>/dev/null || printf 'worktree')
+      CHECK_COMMAND=$(jq -r '.checkCommand // ""' "$CONFIG_FILE" 2>/dev/null || printf '')
       SHARED_PATHS=$(jq -r '.sharedPaths // ".term/coordinator/state.json,docs/changelog.html,.term/changelog-pending"' "$CONFIG_FILE" 2>/dev/null || printf '%s' "$SHARED_PATHS_DEFAULT")
     else
       local v
@@ -62,6 +65,8 @@ read_config() {
       [ -n "$v" ] && DEV_BRANCH="$v"
       v=$(grep -o '"worktreeDir"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" 2>/dev/null | sed -E 's/.*"worktreeDir"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/' | head -1)
       [ -n "$v" ] && WORKTREE_DIR="$v"
+      v=$(grep -o '"checkCommand"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" 2>/dev/null | sed -E 's/.*"checkCommand"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/' | head -1)
+      [ -n "$v" ] && CHECK_COMMAND="$v"
       v=$(grep -o '"sharedPaths"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" 2>/dev/null | sed -E 's/.*"sharedPaths"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/' | head -1)
       [ -n "$v" ] && SHARED_PATHS="$v"
     fi
@@ -96,6 +101,33 @@ warn_legacy_lease_path() {
     worktrees/*) warn_legacy_worktree_dir ;;
     *) return 0 ;;
   esac
+}
+
+# Resolve the check command for the merged tree. Precedence: the explicit
+# COORDINATOR_CHECK_CMD env override, the repo's config.checkCommand, then the
+# target repo's own package.json scripts.check. An empty result means the repo
+# declares no check at all; callers skip the gate with a notice rather than
+# failing every merge on a missing `check` script.
+resolve_check_cmd() {
+  local repo="$1"
+  if [ -n "${COORDINATOR_CHECK_CMD:-}" ]; then
+    printf '%s\n' "$COORDINATOR_CHECK_CMD"
+    return 0
+  fi
+  if [ -n "${CHECK_COMMAND:-}" ]; then
+    printf '%s\n' "$CHECK_COMMAND"
+    return 0
+  fi
+  # `bun run check` is the default only when bun exists and the target repo
+  # actually declares a check script in its manifest.
+  command -v bun >/dev/null 2>&1 || return 0
+  [ -f "$repo/package.json" ] || return 0
+  if command -v jq >/dev/null 2>&1; then
+    [ -n "$(jq -r '.scripts.check // empty' "$repo/package.json" 2>/dev/null)" ] && printf 'bun run check\n'
+  else
+    grep -q '"check"[[:space:]]*:' "$repo/package.json" 2>/dev/null && printf 'bun run check\n'
+  fi
+  return 0
 }
 
 need_jq() {
@@ -535,7 +567,9 @@ ensure_node_modules() {
     printf 'warning: could not symlink node_modules into %s\n' "$wt" >&2
     return 0
   fi
-  if command -v bun >/dev/null 2>&1; then
+  # A repo without a manifest has nothing to install. Skip silently — bun install
+  # there always fails and the warning is pure noise for manifest-free repos.
+  if [ -f "$wt/package.json" ] && command -v bun >/dev/null 2>&1; then
     (cd "$wt" && bun install --frozen-lockfile >/dev/null 2>&1) || (cd "$wt" && bun install >/dev/null 2>&1) || \
       printf 'warning: bun install failed in %s; run it before merging\n' "$wt" >&2
   fi
@@ -1842,12 +1876,19 @@ do_merge_next() {
 
   preflight_merge_risks "$scratch" "$slug"
 
-  # The gate runs on the merged result, not on dev's pre-merge HEAD.
-  if command -v bun >/dev/null 2>&1; then
-    if ! (cd "$merge_wt" && bun run check >/dev/null 2>&1); then
+  # The gate runs on the merged result, not on dev's pre-merge HEAD. The command
+  # comes from the target repo (or an explicit override); a repo that declares no
+  # check skips the gate with a notice instead of failing every merge.
+  local check_cmd
+  check_cmd=$(resolve_check_cmd "$merge_wt")
+  if [ -n "$check_cmd" ]; then
+    if ! (cd "$merge_wt" && eval "$check_cmd" >/dev/null 2>&1); then
       fail "merged result fails the check; aborting merge (dev untouched)" \
-        "fix the branch so 'bun run check' is green in the merged tree (reproduce with: git worktree add /tmp/repro $scratch && cd /tmp/repro && bun run check), then re-run coordinator merge-next"
+        "fix the branch so '$check_cmd' is green in the merged tree (reproduce with: git worktree add /tmp/repro $scratch && cd /tmp/repro && $check_cmd), then re-run coordinator merge-next"
     fi
+    printf 'check: %s green on merged tree\n' "$check_cmd"
+  else
+    printf 'check: no check script in target repo; gate skipped\n'
   fi
 
   if [ "$review" -eq 1 ]; then

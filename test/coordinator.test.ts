@@ -36,6 +36,17 @@ const setup = (checkScript: string) => {
   git(dir, ["commit", "-q", "-m", "initial"], "2026-11-01T10:00:00+00:00")
 }
 
+/** A static repo with no manifest at all — the case the old unconditional gate broke. */
+const setupNoManifest = () => {
+  dir = mkdtempSync(join(tmpdir(), "coordinator-test-"))
+  git(dir, ["init", "-q", "-b", "dev"])
+  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  git(dir, ["add", "-A"])
+  git(dir, ["commit", "-q", "-m", "initial"], "2026-11-01T10:00:00+00:00")
+}
+
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
@@ -57,6 +68,49 @@ const lease = (slug: string) =>
 const fileOnDev = (path: string) => spawnSync("git", ["-C", dir, "show", `dev:${path}`], { encoding: "utf8" })
 
 describe("coordinator merge-next", () => {
+  test("a repo with no package.json claims and merges with the gate skipped", () => {
+    setupNoManifest()
+    const claim = run(dir, ["claim", "no-manifest", "--agent", "t", "--paths", "."])
+    expect(claim.status).toBe(0)
+    expect(claim.stderr).not.toContain("bun install failed")
+    const wt = join(dir, "worktree", "wt-no-manifest")
+    writeFileSync(join(wt, "README.md"), "plain prompt library\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "work for no-manifest"], "2026-11-02T10:00:00+00:00")
+    expect(run(wt, ["submit"]).status).toBe(0)
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("merged into dev")
+    expect(result.stdout).toContain("gate skipped")
+    expect(fileOnDev("README.md").stdout.trim()).toBe("plain prompt library")
+    expect(lease("no-manifest").status).toBe("done")
+  })
+
+  test("COORDINATOR_CHECK_CMD overrides discovery when the repo has no check script", () => {
+    setupNoManifest()
+    const wt = claimCommitSubmit("env-gate", { FILE: "x\n" }, "2026-11-02T10:00:00+00:00")
+    const result = spawnSync(SCRIPT, ["merge-next"], {
+      cwd: wt,
+      encoding: "utf8",
+      env: { ...GIT_ENV, COORDINATOR_CHECK_CMD: "test -f NEVER" },
+    })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("merged result fails the check")
+    expect(lease("env-gate").status).toBe("submitted")
+  })
+
+  test("config checkCommand gates a repo that has no check script", () => {
+    setupNoManifest()
+    writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree","checkCommand":"test -f NEVER"}\n')
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "configure gate"], "2026-11-01T10:05:00+00:00")
+    const wt = claimCommitSubmit("config-gate", { FILE: "x\n" }, "2026-11-02T10:00:00+00:00")
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("merged result fails the check")
+    expect(lease("config-gate").status).toBe("submitted")
+  })
+
   test("a branch whose merge fixes the gate is merged (gate runs on the merged result)", () => {
     // dev's `check` fails pre-merge (FIXED absent) and passes post-merge (wt branch adds it).
     setup("test -f FIXED")
