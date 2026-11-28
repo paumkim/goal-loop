@@ -1479,7 +1479,7 @@ finding names the workstream that resolves it. Line numbers refer to the tree at
   Resolution: Workstream AR — parsing retained, docs flag inert on all surfaces; superseded mentions noted as design history.
   [SUPERSEDED 2026-11-23: `maxRetries` gates again — `src/runtime/controller/core.ts:2677,2700` settle the goal as
   `failed` when the cap is reached, `config.ts` and `docs/config.html` describe it as active, and
-  `test/controller.test.ts:591,688` pin that behavior. `docs/runtime.html` now matches.]
+  `test/runtime/controller.test.ts:591,688` pin that behavior. `docs/runtime.html` now matches.]
 - **A-28 (low) — `src/tui.tsx:goalsEqual` — JSON.stringify comparison of the whole snapshot on every `put`.** O(record size); fine at 20
   verdicts, quadratic in loop lifetime as history grows. Waive (folds into A-12 if history is ever capped; both caps landed — XXXV
   `loopHistory` 50, XXXVI verdict trail 20 — so the record size, and this comparison, is bounded).
