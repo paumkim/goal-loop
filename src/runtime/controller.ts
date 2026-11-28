@@ -791,7 +791,7 @@ export class GoalController {
   // ---------------------------------------------------------------- commands
 
   /** Entry point for `/goal <args>` and `/goal-loop <args>`. */
-  async command(input: { sessionID: string; text: string; delivery: Delivery; loop?: boolean; planned?: boolean; condition?: string; kickoffText?: string } & PromptAttachments): Promise<void> {
+  async command(input: { sessionID: string; text: string; delivery: Delivery; loop?: boolean; planned?: boolean; condition?: string; provenance?: string } & PromptAttachments): Promise<void> {
     const parsed = parseGoalCommand(input.text, this.deps.config.maxConditionChars)
     switch (parsed.type) {
       case "status":
@@ -925,7 +925,7 @@ export class GoalController {
     return record
   }
 
-  async set(input: { sessionID: string; condition: string; delivery: Delivery; loop?: boolean; maxLoops?: number; planned?: boolean; kickoffText?: string } & PromptAttachments): Promise<void> {
+  async set(input: { sessionID: string; condition: string; delivery: Delivery; loop?: boolean; maxLoops?: number; planned?: boolean; provenance?: string } & PromptAttachments): Promise<void> {
     const { sessionID, condition } = input
     const loop = input.loop === true
     const maxLoops = input.maxLoops ?? this.deps.config.maxLoops
@@ -935,14 +935,17 @@ export class GoalController {
     try {
       await this.deps.session.prompt({
         sessionID,
-        // The kickoff keeps the user's own words. The planner's distilled condition is what the controller arms
-        // and what the evaluator judges; the planner's own report and this raw message both ride the parent transcript.
-        text: input.kickoffText ?? Prompt.directive(
-          condition,
-          this.commitForSession(sessionID),
-          loop ? { iteration: 1, maxLoops, objective: condition, history: [] } : undefined,
-          input.planned === true,
-        ),
+        // One text for both channels: the directive carries the armed condition, and the requester's own words
+        // ride only as a leading provenance line. No synthetic raw-body kickoff can compete with the condition.
+        text: [
+          input.provenance,
+          Prompt.directive(
+            condition,
+            this.commitForSession(sessionID),
+            loop ? { iteration: 1, maxLoops, objective: condition, history: [] } : undefined,
+            input.planned === true,
+          ),
+        ].filter(Boolean).join("\n"),
         delivery: input.delivery,
         ...(input.files?.length ? { files: input.files } : {}),
         ...(input.agents?.length ? { agents: input.agents } : {}),

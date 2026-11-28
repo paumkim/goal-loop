@@ -4,7 +4,7 @@ import { classifyFailure, formatValue, isNotFoundError, type FailureClass } from
 import { diffUsage, elideAtWordBoundary, formatCost, formatDuration, formatDurationCoarse, formatSpend, formatStatus, formatTokens, outcomeStory, stripControls, stripLoneSurrogates, truncate, wrapLines } from "../src/core/format.ts"
 import stringWidth from "string-width"
 import { parseGoalCommand, parseGoalLoopDirective } from "../src/core/parse.ts"
-import { PLANNED_CONDITION_MAX_CHARS, parsePlan, planGoalRequest } from "../src/core/planner.ts"
+import { PLAN_SKIP_MAX_CHARS, PLANNED_CONDITION_MAX_CHARS, needsDistillation, parsePlanReply, planGoalRequest, provenanceLine } from "../src/core/planner.ts"
 import {
   checkin,
   compactGoalInstructions,
@@ -1719,26 +1719,49 @@ describe("arm-time planner", () => {
     expect(text).toContain("<raw>")
     // The arm-time plan runs on the shared evaluator child, so the generation itself must carry the planner role.
     expect(text).toContain("You convert a raw goal request into one concise, self-contained condition")
-    expect(text).toContain('{"condition":')
+    expect(text).toContain("Reply with exactly two lines and nothing else. Line 1 is the condition. Line 2 is the scope:")
+    expect(text).toContain("SCOPE: trivial or code")
+    expect(text).not.toContain('{"condition":')
     expect(text.length).toBeLessThan(2_000)
   })
 
-  test("parsePlan reads a plain object and defaults an absent scope to trivial", () => {
-    expect(parsePlan('{"condition":"Give a short reply.","scope":"trivial"}')).toEqual({ condition: "Give a short reply.", scope: "trivial" })
-    expect(parsePlan('{"condition":"Fix the tests.","scope":"code"}')).toEqual({ condition: "Fix the tests.", scope: "code" })
-    expect(parsePlan('{"condition":"Give a short reply."}')).toEqual({ condition: "Give a short reply.", scope: "trivial" })
+  test("parsePlanReply reads a plain condition plus a trailing scope line", () => {
+    expect(parsePlanReply("Give a short reply.\nSCOPE: trivial")).toEqual({ text: "Give a short reply.", scope: "trivial" })
+    expect(parsePlanReply("Fix the tests.\nSCOPE: code")).toEqual({ text: "Fix the tests.", scope: "code" })
+    expect(parsePlanReply("Give a short reply.")).toEqual({ text: "Give a short reply.", scope: "trivial" })
+    expect(parsePlanReply("Fix the tests.\nscope: CODE")).toEqual({ text: "Fix the tests.", scope: "code" })
   })
 
-  test("parsePlan tolerates a fence or prose and rejects garbage or an empty condition", () => {
-    expect(parsePlan('intro\n```json\n{"condition":"Reply briefly.","scope":"trivial"}\n```')?.condition).toBe("Reply briefly.")
-    expect(parsePlan("no json here")).toBeUndefined()
-    expect(parsePlan('{"condition":"   ","scope":"code"}')).toBeUndefined()
-    expect(parsePlan('{"scope":"code"}')).toBeUndefined()
+  test("parsePlanReply tolerates a fence and rejects an empty condition", () => {
+    expect(parsePlanReply("```\nReply briefly.\nSCOPE: trivial\n```")).toEqual({ text: "Reply briefly.", scope: "trivial" })
+    expect(parsePlanReply("   \nSCOPE: code")).toBeUndefined()
+    expect(parsePlanReply("SCOPE: code")).toBeUndefined()
+    expect(parsePlanReply("")).toBeUndefined()
   })
 
-  test("parsePlan bounds a runaway condition", () => {
+  test("parsePlanReply bounds a runaway condition", () => {
     const huge = "x".repeat(5_000)
-    expect(parsePlan(JSON.stringify({ condition: huge, scope: "code" }))?.condition.length).toBe(PLANNED_CONDITION_MAX_CHARS)
+    expect(parsePlanReply(`${huge}\nSCOPE: code`)?.text.length).toBe(PLANNED_CONDITION_MAX_CHARS)
+  })
+
+  test("needsDistillation skips short unstructured goals and forces pasted bodies", () => {
+    expect(needsDistillation("fix the parser")).toBe(false)
+    expect(needsDistillation("   ")).toBe(false)
+    expect(needsDistillation("x".repeat(PLAN_SKIP_MAX_CHARS))).toBe(false)
+    expect(needsDistillation("x".repeat(PLAN_SKIP_MAX_CHARS + 1))).toBe(true)
+    expect(needsDistillation("line one\nline two")).toBe(true)
+    expect(needsDistillation("```\nconst x = 1\n```")).toBe(true)
+    expect(needsDistillation("<raw>pasted context</raw>")).toBe(true)
+  })
+
+  test("provenanceLine keeps only one bounded line when the words differ", () => {
+    const prefix = "Original request (provenance only): "
+    expect(provenanceLine("fix the parser", "fix the parser")).toBe("")
+    expect(provenanceLine("fix the parser", "  fix the parser  ")).toBe("")
+    expect(provenanceLine("fix the parser", "  ")).toBe("")
+    expect(provenanceLine("fix the parser", "pasted\n notes   for the parser")).toBe(`${prefix}pasted notes for the parser`)
+    expect(provenanceLine("fix the parser", "x".repeat(5_000))).toBe(`${prefix}${"x".repeat(500)}`)
+    expect(provenanceLine("fix the parser", "x".repeat(5_000)).split("\n")).toHaveLength(1)
   })
 
   test("a planned directive drops the fuzzy SPEC and coordinator essays", () => {

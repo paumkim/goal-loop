@@ -8,14 +8,14 @@
  */
 import type { Plugin } from "@opencode/plugin"
 import type { GoalConfig } from "./core/config.ts"
-import type { Logger, EmitterPort } from "./runtime/ports.ts"
+import type { Delivery, Logger, EmitterPort, PromptAttachments } from "./runtime/ports.ts"
 import type { GoalController } from "./runtime/controller.ts"
 import type { ModelRef } from "./core/types.ts"
 import type { PlannedGoal } from "./core/planner.ts"
 import { ABSTENTION_REASON, evaluationAbstention } from "./core/evaluation-gate.ts"
 import { errorMessage, isUsageLimitError } from "./core/errors.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_AGENT_TITLE, isSubagentReport } from "./core/evaluator-agent.ts"
-import { PLANNER_AGENT_ID, PLANNER_AGENT_TITLE, parsePlan, planGoalRequest } from "./core/planner.ts"
+import { PLANNER_AGENT_ID, PLANNER_AGENT_TITLE, needsDistillation, parsePlanReply, planGoalRequest, provenanceLine } from "./core/planner.ts"
 import { backgroundResultIDs, nativeEvaluationRequest, nextGoalInSession, stripGoalEvaluations } from "./core/prompts.ts"
 import { currentTurnStart, hasParentReport, renderParentSummary, withoutSubagentReports } from "./core/transcript.ts"
 import { abortRunHandler, spawnHostChild, type ChildEvent } from "./host-child.ts"
@@ -40,6 +40,22 @@ interface HarnessDeps {
   readonly EVALUATION_SUMMARY_CHARS: number
   readonly EVALUATION_SETTLE_MS: number
   readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>
+}
+
+/** One arming entry point for the command and prompt-hook paths: distill -> kickoff -> arm, written once. */
+export interface ArmInput extends PromptAttachments {
+  readonly sessionID: string
+  readonly raw: string
+  readonly loop: boolean
+  readonly maxLoops?: number
+  readonly invalidCount?: string
+  readonly delivery?: Delivery
+  /** The host already admitted the user's prompt; mutate its text instead of sending a synthetic kickoff. */
+  readonly admitted: boolean
+  /** Install the single kickoff text on the host event before the record is armed. */
+  readonly setKickoff?: (text: string) => void
+  /** Command path wiring: index.ts keeps the controller dispatch at the composition root. */
+  readonly dispatch?: (input: Parameters<GoalController["command"]>[0]) => Promise<void>
 }
 
 /** One harness subagent child per working session, reused by the judge, loop steps and arm-time planner. */
@@ -315,11 +331,9 @@ export function createHarness(deps: HarnessDeps) {
         if (failure !== undefined) throw failure
         const raw = text.trim()
         if (!raw) return undefined
-        // This child runs on the `planner` agent, whose system prompt requires a JSON object. A compliant
-        // reply is `{"condition":...,"scope":...}`, not the plain line the loop needs to arm the next
-        // iteration. Reduce it to its condition here; a plain-text reply is not a plan and passes through
-        // unchanged, so the plain /goal contract and the evaluator fallback path are untouched.
-        return parsePlan(raw)?.condition ?? raw
+        // The planner agent now returns the plain condition line plus its SCOPE tag. Only the condition
+        // arms the next iteration; a reply without a usable scope still carries a usable condition.
+        return parsePlanReply(raw)?.text ?? raw
       } catch (error) {
         log.warn("evaluator-session next-goal planner failed", { evaluatorSessionID, error: errorMessage(error) })
         return undefined
@@ -399,19 +413,14 @@ export function createHarness(deps: HarnessDeps) {
         ? async (evaluatorSessionID: string, model: ModelRef, verdict: string) => {
             return planNextInEvaluatorSession(
               evaluatorSessionID,
-              [
-                nextGoalInSession({
-                  objective: loop.objective,
-                  history: loop.history,
-                  latestSummary: summary,
-                  latestCondition: condition,
-                  latestVerdict: verdict,
-                  requiredCount: { landed: loop.iteration, maxLoops: loop.maxLoops },
-                }),
-                // The nested child runs on the `planner` agent whose identity prompt asks for a JSON object;
-                // this request needs the loop's plain one-line condition instead.
-                `Output contract override: reply with the single plain-text condition line only — not the planner agent's JSON object.`,
-              ].join("\n"),
+              nextGoalInSession({
+                objective: loop.objective,
+                history: loop.history,
+                latestSummary: summary,
+                latestCondition: condition,
+                latestVerdict: verdict,
+                requiredCount: { landed: loop.iteration, maxLoops: loop.maxLoops },
+              }),
               model,
               signal,
             )
@@ -451,12 +460,11 @@ export function createHarness(deps: HarnessDeps) {
       return current ? { providerID: current.providerID, id: current.id, ...(current.variant ? { variant: current.variant } : {}) } : undefined
     }
 
-    // Arm-time planner: one short, toolless child reads only the raw (often pasted) /goal body and returns a
-    // concise condition. The worker and the evaluator both read the stored result, so they cannot drift. Failure,
-    // quota or timeout falls back to the raw text with a minimal directive — never the old heuristic essays.
-    // The arm-time planner's scope rides into the first evaluation prompt (no new persisted field). A failed
-    // planner leaves no new plan, so an old entry must never be applied to the next goal: the stored condition
-    // has to match the condition actually being judged. See planScopeFor.
+    // Arm-time planner: one short, toolless child reads only the raw (often pasted) /goal body and returns one
+    // concise condition. That text IS the kickoff and the armed condition; scope is its only structured tag.
+    // Failure, quota or timeout falls back to the raw text. A failed planner leaves no new plan, so an old entry
+    // must never be applied to the next goal: the stored condition has to match the condition actually being
+    // judged. See planScopeFor.
     const armedPlanScopes = new Map<string, { condition: string; scope: "trivial" | "code" }>()
     // No timer: the plan is the evaluator child's own summary report. Delivery is gated on that child's terminal
     // event, so a slow generation is never cut off mid-plan and the raw kickoff cannot land before the report.
@@ -487,8 +495,7 @@ export function createHarness(deps: HarnessDeps) {
           sessionID,
           // Same parented child as the verdict: it stays in the worker's session family and shows in the terminal.
           // The wake guard drops the folded completion turn. planGoal awaits the child's own terminal event before
-          // the raw kickoff; the owner keeps the user's own words and the distilled condition is armed from the
-          // plan read here.
+          // the kickoff; the distilled text is consumed here, never from a completion report.
           parentID: sessionID,
           agentID: EVALUATOR_AGENT_ID,
           title: EVALUATOR_AGENT_TITLE,
@@ -496,7 +503,8 @@ export function createHarness(deps: HarnessDeps) {
           text: planGoalRequest(raw),
           signal: lifetime.signal,
           // Created on the evaluator agent but registered as the planner: the event router suppresses only
-          // evaluator completions, so a planner completion must still reach the owner's first turn.
+          // evaluator completions, so a planner completion must still reach the owner's first /goal work turn
+          // (SPEC: goal-flow-e2e-reliability). The single-source kickoff does not reintroduce a verdict channel.
           internalAgent: PLANNER_AGENT_ID,
           observe: (run) => {
             // Plugin teardown, not a countdown, is the only reason to stop waiting. A dropped event stream
@@ -536,10 +544,9 @@ export function createHarness(deps: HarnessDeps) {
         })
         // The planner is the parented, shared child (see above): its folded completion is dropped by the wake
         // guard, and the plan is consumed here from the child's own event stream. The goal bar and durable record
-        // carry the outcome too. The reused child stays navigable after it finishes. Both the command and
-        // prompt-hook callers await this function before delivering the user's raw kickoff, so delivery happens
-        // only here — after the evaluator child has finished and produced its report, never mid-plan.
-        return parsePlan(text)
+        // carry the outcome too. The reused child stays navigable after it finishes. arm() awaits this before the
+        // kickoff, so the distilled text is never delivered mid-plan.
+        return parsePlanReply(text)
       } catch (error) {
         log.warn("goal planner failed", { error: String(error) })
         emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: `Goal planner failed (${errorMessage(error).slice(0, 120)}); using the original goal text.` })
@@ -551,5 +558,43 @@ export function createHarness(deps: HarnessDeps) {
       }
     }
 
-  return { evaluatorChildren, plannerChildren, plannerChildByEvaluator, seenBackgroundResults, isPluginReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, planGoal, armedPlanScopes }
+  /**
+   * The single arming path. Distil only when the raw body needs it, then use that one text for both the kickoff
+   * and the condition. The requester's words survive as one provenance line, never as a competing channel.
+   */
+  const arm = async (input: ArmInput): Promise<{ text: string; status: string }> => {
+    const planned = needsDistillation(input.raw) ? await planGoal(input.sessionID, input.raw) : undefined
+    const text = (planned?.text ?? input.raw).trim()
+    if (planned) armedPlanScopes.set(input.sessionID, { condition: text, scope: planned.scope })
+    else armedPlanScopes.delete(input.sessionID)
+    const provenance = provenanceLine(text, input.raw)
+    if (input.admitted) {
+      // The host is already admitting the user's prompt: replace its text with the distilled kickoff before the
+      // record is armed, so the first turn the model sees and the condition the judge reads are the same words.
+      input.setKickoff?.([text, provenance].filter(Boolean).join("\n"))
+      const record = await controller().armFromPrompt({
+        sessionID: input.sessionID,
+        condition: text,
+        ...(input.maxLoops !== undefined ? { maxLoops: input.maxLoops } : {}),
+        ...(input.invalidCount !== undefined ? { invalidCount: input.invalidCount } : {}),
+      })
+      return { text, status: record.status }
+    }
+    const dispatch = input.dispatch ?? ((args: Parameters<GoalController["command"]>[0]) => controller().command(args))
+    await dispatch({
+      sessionID: input.sessionID,
+      text: input.raw, // command classification only; the condition below is the single source of truth
+      condition: text,
+      provenance,
+      delivery: input.delivery ?? "steer",
+      loop: input.loop,
+      planned: true,
+      ...(input.files ? { files: input.files } : {}),
+      ...(input.agents ? { agents: input.agents } : {}),
+      ...(input.skills ? { skills: input.skills } : {}),
+    })
+    return { text, status: "active" }
+  }
+
+  return { evaluatorChildren, plannerChildren, plannerChildByEvaluator, seenBackgroundResults, isPluginReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, planGoal, armedPlanScopes, arm }
 }

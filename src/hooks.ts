@@ -6,7 +6,7 @@ import type { Plugin } from "@opencode/plugin"
 import type { GoalConfig } from "./core/config.ts"
 import type { GoalController } from "./runtime/controller.ts"
 import type { Evaluator } from "./runtime/evaluator.ts"
-import type { PlannedGoal } from "./core/planner.ts"
+import type { ArmInput } from "./harness.ts"
 import type { AgentMessaging } from "./runtime/messaging.ts"
 import { headlessReportName, headlessReportNameFromText } from "./runtime/background.ts"
 import { CLEAR_ALIASES, parseGoalLoopDirective } from "./core/parse.ts"
@@ -31,8 +31,7 @@ interface HookDeps {
   }
   readonly agentIdFor: (sessionID: string) => Promise<string>
   readonly handleBareLoop: (sessionID: string) => Promise<"update" | "status">
-  readonly planGoal: (sessionID: string, raw: string) => Promise<PlannedGoal | undefined>
-  readonly armedPlanScopes: Map<string, { condition: string; scope: "trivial" | "code" }>
+  readonly arm: (input: ArmInput) => Promise<{ text: string; status: string }>
   readonly resetPending: Set<string>
   readonly isInjectedPrompt: (event: { readonly prompt?: unknown; readonly metadata?: unknown }) => boolean
   readonly plannerChildren: Set<string>
@@ -43,7 +42,7 @@ interface HookDeps {
 }
 
 export async function registerHooks(deps: HookDeps): Promise<void> {
-  const { ctx, config, controller, evaluator, nestedHeadless, messaging, background, agentIdFor, handleBareLoop, planGoal, armedPlanScopes, resetPending, isInjectedPrompt, plannerChildren, evaluatorChildren, seenBackgroundResults, isPluginReport, coldReplay } = deps
+  const { ctx, config, controller, evaluator, nestedHeadless, messaging, background, agentIdFor, handleBareLoop, arm, resetPending, isInjectedPrompt, plannerChildren, evaluatorChildren, seenBackgroundResults, isPluginReport, coldReplay } = deps
     // ---- hooks
     // OpenCode's own compaction prompt always summarizes the conversation, so an instruction from the user to carry
     // nothing over cannot change its output. /reset-context marks the session; setting `result` here makes the host
@@ -126,25 +125,21 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
           return
         }
         const maxLoops = goalLoop.maxLoops ?? config.maxLoops
-        // The admitted user message is the kickoff (no synthetic prompt is sent): the model sees exactly what the
-        // command path would have delivered, with the directive token and the count removed from the objective.
+        // One arm() for both paths: distil once, then admit that same text as the kickoff and arm it as the
+        // condition. The user's own words ride only as a provenance line, never as a competing instruction.
         const originalPrompt = event.prompt.text
-        const planned = await planGoal(event.sessionID, objective)
-        const condition = planned?.condition ?? objective
-        if (planned) armedPlanScopes.set(event.sessionID, { condition, scope: planned.scope })
-        else armedPlanScopes.delete(event.sessionID)
-        // Kick off with the user's own words, not the synthesized directive. The controller arms the planned
-        // condition (or the raw objective as fallback); the planner's normal subagent report rides in the transcript.
-        event.prompt.text = objective
-        const armed = await controller.armFromPrompt({
+        const { status } = await arm({
           sessionID: event.sessionID,
-          condition,
+          raw: objective,
+          loop: true,
           maxLoops,
+          admitted: true,
+          setKickoff: (text) => { event.prompt.text = text },
           ...(goalLoop.invalidCount !== undefined ? { invalidCount: goalLoop.invalidCount } : {}),
         })
         // Workstream XLV: the arming-side no-new-gap gate refused (a terminal record was persisted and the notice
         // fired). Restore the user's own line — the directive would tell the model a loop is armed when it is not.
-        if (armed.status !== "active") event.prompt.text = originalPrompt
+        if (status !== "active") event.prompt.text = originalPrompt
         return
       }
       controller.onUserPrompt(event.sessionID)

@@ -224,7 +224,8 @@ describe("the /goal-loop-<N> directive in a plain prompt", () => {
     try {
       const event = promptEvent("/goal-loop-188 fix the whole release pipeline")
       await hooks.prompt!(event)
-      // The user's own words are the kickoff; the count lives only in the armed record and the toast.
+      // Short single-line objectives skip distillation, so that same text is both kickoff and condition;
+      // the count lives only in the armed record and the toast.
       expect(event.prompt.text).toBe("fix the whole release pipeline")
       expect(event.prompt.text).not.toContain("/goal-loop-188")
       const stored = storage.get("goal/v1/ses_1") as any
@@ -2129,9 +2130,12 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code.match(/resume: false/g) ?? []).toHaveLength(0)
     expect(code).toContain("isSubagentReport(m.metadata, EVALUATOR_AGENT_ID)")
     expect(code).toContain("isSubagentReport(m.metadata, PLANNER_AGENT_ID)")
-    // The kickoff keeps the user's own words; the planned condition arms the goal instead of replacing the message.
-    expect(host).toContain("kickoffText: raw")
-    expect(host).toContain("...(planned ? { condition: planned.condition } : {})")
+    // One arm() in the composition root distils the raw body; that one text is both the kickoff and the
+    // armed condition, and the requester's own words survive only as a provenance line.
+    expect(host).toContain("await arm({")
+    expect(harness).toContain("condition: text,")
+    expect(harness).toContain("provenanceLine(text, input.raw)")
+    expect(hooks).toContain("setKickoff: (text) => { event.prompt.text = text }")
     expect(read("opencode.json.example")).not.toContain("subagent_depth")
     // The native-report ingestion helpers belonged to the removed worker-delegation path.
     const agent = read("src/core/evaluator-agent.ts")
@@ -2477,7 +2481,7 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
             // The event pump routes the whole stream to the controller: the worker turn is judged from here.
             for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_child"); i++) await tick()
             await planGate
-            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: JSON.stringify({ condition: "the parser is correct", scope: "code" }) } }
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: "the parser is correct\nSCOPE: code" } }
             yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
             for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
             yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
@@ -2490,7 +2494,7 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
           if (mine === 2) return (async function* () {
             for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_child"); i++) await tick()
             await planGate
-            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: JSON.stringify({ condition: "the parser is correct", scope: "code" }) } }
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: "the parser is correct\nSCOPE: code" } }
             yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
             for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
             yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
@@ -2508,7 +2512,7 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
       const dispose = await (plugin as any).setup(ctx)
       try {
         const goal = calls.commands.find((command: any) => command.name === "goal")
-        const executing = goal.execute({ sessionID: "ses_1", prompt: { text: "raw goal body pasted by a user" }, delivery: "steer" })
+        const executing = goal.execute({ sessionID: "ses_1", prompt: { text: "raw goal body pasted by a user\nplus a second pasted line" }, delivery: "steer" })
         await waitFor(() => childCalls.length >= 1)
         // The planner is still running: no user message, directive or completion may reach the parent yet.
         expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")).toHaveLength(0)
@@ -2532,10 +2536,12 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
         // No queued synthetic is admitted to the working session (a synthetic is durable parent-inbox input).
         expect(calls.prompts.some((p: any) => p.metadata?.agent === PLANNER_AGENT_ID)).toBe(false)
         expect(calls.prompts.some((p: any) => p.type === "synthetic" || p.metadata?.source === "subagent")).toBe(false)
-        // The raw body is the kickoff; the planned condition arms the goal and is what the evaluator judges.
+        // The distilled text is both the kickoff condition and the armed condition; the requester's own words
+        // survive only as one provenance line in front of the directive, never as a competing kickoff.
         const kickoff = calls.prompts.find((p: any) => p.sessionID === "ses_1")
-        expect(kickoff?.text).toContain("raw goal body pasted by a user")
-        expect(kickoff?.text).not.toContain("the parser is correct")
+        expect(kickoff?.text).toContain("the parser is correct")
+        expect(kickoff?.text.split("\n")[0]).toBe("Original request (provenance only): raw goal body pasted by a user plus a second pasted line")
+        expect(kickoff?.text).not.toContain("raw goal body pasted by a user\nplus a second pasted line")
         expect((storage.get("goal/v1/ses_1") as any)?.condition).toBe("the parser is correct")
         // Regression: the host's planner completion stays in the parent transcript beside the raw request, even
         // though the planner is a harness child registered by id. Both children are single-level (no depth-2).
@@ -2586,7 +2592,7 @@ describe("the raw goal is delivered only after the planner is really done", () =
           if (mine === 2) return (async function* () {
             for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_child"); i++) await tick()
             await planGate
-            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: JSON.stringify({ condition: "the refined condition", scope: "code" }) } }
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: "the refined condition\nSCOPE: code" } }
             yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
             for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
             yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
@@ -2599,7 +2605,7 @@ describe("the raw goal is delivered only after the planner is really done", () =
       const dispose = await (plugin as any).setup(ctx)
       try {
         const goal = calls.commands.find((command: any) => command.name === "goal")
-        const executing = goal.execute({ sessionID: "ses_1", prompt: { text: "raw pasted goal body" }, delivery: "steer" })
+        const executing = goal.execute({ sessionID: "ses_1", prompt: { text: "raw pasted goal body\nwith a second pasted line" }, delivery: "steer" })
         for (let i = 0; i < 1000 && childSignal === undefined; i++) await tick()
         // Well past the old soft budget: no countdown may cancel the child's generation, warn the user,
         // or release the raw kickoff before the evaluator has produced its summary report.
@@ -2612,9 +2618,9 @@ describe("the raw goal is delivered only after the planner is really done", () =
         releasePlan()
         await executing
         expect((storage.get("goal/v1/ses_1") as any)?.condition).toBe("the refined condition")
-        // The raw request stays in the parent kickoff; the planned condition arms the goal instead of replacing it.
-        expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")[0].text).toContain("raw pasted goal body")
-        expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")[0].text).not.toContain("the refined condition")
+        // The distilled condition rides the directive; the raw request is only a leading provenance line.
+        expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")[0].text).toContain("the refined condition")
+        expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")[0].text.split("\n")[0]).toBe("Original request (provenance only): raw pasted goal body with a second pasted line")
       } finally {
         await dispose?.()
       }
@@ -2652,7 +2658,7 @@ describe("the raw goal is delivered only after the planner is really done", () =
             return
           }
           await planGate
-          yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: JSON.stringify({ condition: "the later condition", scope: "code" }) } }
+          yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: "the later condition\nSCOPE: code" } }
           yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
           for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
           yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
@@ -2663,7 +2669,7 @@ describe("the raw goal is delivered only after the planner is really done", () =
       const dispose = await (plugin as any).setup(ctx)
       try {
         const goal = calls.commands.find((command: any) => command.name === "goal")
-        const executing = goal.execute({ sessionID: "ses_1", prompt: { text: "raw pasted goal body" }, delivery: "steer" })
+        const executing = goal.execute({ sessionID: "ses_1", prompt: { text: "raw pasted goal body\nwith a second pasted line" }, delivery: "steer" })
         await waitFor(() => subscribers >= 2)
         expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")).toHaveLength(0)
         releasePlan()
