@@ -462,7 +462,7 @@ folds the TUI load check into `bun run check`, and regenerates the docs metadata
 23. `npm pack --dry-run` still lists exactly the `files` declared in `package.json` (32 files, ~65 kB as of 2026-11-15,
     i.e. including `src/rpc-handlers.ts`) with no `.github/`, `worktree/`, `.term/` or log debris in the tarball.
 
-Verification: `bun install --frozen-lockfile`, `bun run check` (expect `ok: loaded TUI plugin "opencode-goal.tui"`),
+Verification: `bun install --frozen-lockfile`, `bun run check` (expect `ok: loaded TUI plugin "goal-loop.tui"`),
 `npm pack --dry-run`, `git status --short`, then coordinator submit.
 
 24. The commit policy never hands the agent a repo-relative coordinator bin: when
