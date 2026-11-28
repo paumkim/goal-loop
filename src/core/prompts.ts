@@ -1040,6 +1040,17 @@ export function isLoopComplete(reply: string): boolean {
   return cleaned.toUpperCase() === LOOP_COMPLETE
 }
 
+/** Exact no-gap sentinels, with the evaluator's optional `next:` label and trailing punctuation. */
+const NO_GAP_TOKEN = /^(?:next\s*:\s*)?(?:none|no(?:\s+(?:next(?:\s+(?:condition|goal))?|new\s+gap))?|n\s*\/\s*a)(?:\s*[.!?])?$/i
+
+/**
+ * Whole-reply meta declines: the nested planner emits a plain line, not `next: none`, and a small
+ * model often says "no new gaps remain" rather than the exact token. These patterns are anchored
+ * and name only generic absence-of-work words, so a concrete imperative such as
+ * "No stale line refs remain in the docs" still arms normally.
+ */
+const NO_GAP_DECLINE = /^(?:next\s*:\s*)?(?:no\s+new\s+gaps?\s+(?:remain|left|to\s+(?:do|address|fix))|no\s*,\s*(?:there\s+)?(?:is|are)?\s*no\s+(?:next\s+|further\s+)?(?:condition|goal|work|task|gap)s?|nothing\s+(?:else\s+)?(?:to\s+do|left)|none\s+left)(?:\s*[.!?])?$/i
+
 /**
  * Normalize a generator reply into a usable condition, or return undefined when it is unusable.
  * Collapses newlines (the contract is one line), strips surrounding quotes/backticks, and enforces `maxChars`.
@@ -1051,10 +1062,8 @@ export function parseNextCondition(reply: string, maxChars = 2_000): string | un
     .replace(/^["'`]+|["'`]+$/g, "")
     .replace(/\s+/g, " ")
     .trim()
-  // A plain no-gap reply (`no`, `no next condition`, `no new gap`) is as unusable as `next: none`:
-  // the nested planner emits a bare line, not the evaluator's `next:` label, so without these
-  // sentinels the literal token is armed as iteration N+1 instead of the required-count fallback.
-  if (!cleaned || cleaned.length > maxChars || /^(?:next\s*:\s*)?(?:none|no(?:\s+(?:next(?:\s+(?:condition|goal))?|new\s+gap))?|n\s*\/\s*a)(?:\s*[.!?])?$/i.test(cleaned) || /^next\s*:\s*$/i.test(cleaned)) return undefined
+  // No-gap replies must not be armed as iteration N+1; the required-count fallback owns that step.
+  if (!cleaned || cleaned.length > maxChars || NO_GAP_TOKEN.test(cleaned) || NO_GAP_DECLINE.test(cleaned) || /^next\s*:\s*$/i.test(cleaned)) return undefined
   // A planner echoing the evaluator's `next:` label still yields the imperative condition itself.
   return cleaned.replace(/^next\s*:\s*/i, "").trim()
 }
