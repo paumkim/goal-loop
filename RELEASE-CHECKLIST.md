@@ -62,12 +62,20 @@ GitHub specifier; uninstall migrates v1.1.0-installed configs), ships in the nex
 - Release artifacts: `.github/workflows/` has only `check.yml` (build/test, no publish); no `CHANGELOG` file; the `v1.1.0` tag IS pushed to `origin` (annotated `f92d1af` → `aff3a49`) alongside `v1.0.1` — it just precedes the dev-only block above. Docs changelog page (`docs/changelog.html`) exists and is git-derived.
 - The locally installed plugin is loaded from this repository (`~/.config/opencode/opencode.jsonc`, "Local clone of the goal plugin"), so local sessions run dev code — that is not a release.
 
+## Automated release mechanics (current)
+
+Version pins are no longer bumped by hand: `package.json` is the single source of truth,
+`bun run release:prepare` rewrites README, install docs and the CLI fallback from it, and
+`bun run check` fails on any drift (`check:version`). `spec-check` computes pack/test counts at
+gate time — there is no `<!-- spec-check ... -->` marker to update. See `scripts/README.md` for
+the full gate catalog.
+
 ## Steps to ship 1.1.0
 
 1. **Claim the release worktree.** `coordinator claim release-1.1.0 --agent orchestrator --paths package.json,SPEC.md,docs`. Never edit `dev` directly.
 2. **Bump** `package.json` `version` `1.0.1` → `1.1.0` (semver minor: new feature, no breaking changes). Confirm `bin` still points at `bin/opencode-goal.mjs` (ships the installer from Workstream AZ).
 3. **Refresh docs**: `bun scripts/docs-watch.ts once` so stamps reflect the release commit; changelog page updates itself from `git log`.
-4. **SPEC.md honesty gate**: run `npm pack --dry-run --json` (must list the new/changed shipped files; today 41) and update the `<!-- spec-check files=N tests=N -->` marker in the same commit. `bun run check` must stay green (it runs `spec-check`).
+4. **SPEC.md honesty gate**: `bun run check` computes the pack/test counts at gate time via `spec-check`; there is no stored marker to bump. Keep it green (historical note: this step used to require editing a `spec-check` marker in SPEC.md).
 5. **Commit** on `wt/release-1.1.0`, `coordinator submit`. Coordinator merge-next lands it on `dev` (do not self-merge).
 6. **Land on `main`**: only via the sanctioned path for this repo (open a `dev` → `main` merge through the coordinator/owner's process). Tag `v1.1.0` on the merge commit on `main`. Push `main` and the tag to `origin`.
 7. **Publish** — SKIPPED (maintainer decision, 2026-11-16). Attempt on 2026-11-16 failed with `403 E403` (session token from `npm login` has no publish grant). Unblock one of two ways: (a) `npm publish --access public --otp=<code from your authenticator>`; (b) create a granular access token on npmjs.com with publish permission on `opencode-goalv2` and bypass 2fa, then `npm publish --access public`. Verify afterwards: `npm view opencode-goalv2 version` prints `1.1.0`, `npm view opencode-goalv2 dist-tags` points `latest` at it, then run the registry install journey check (step 8 analog with the new package). Note for the fork: this checklist's publish under `@el4cteo/opencode-goal` is superseded — the package ships as unscoped `opencode-goalv2` (the name every artifact now uses).

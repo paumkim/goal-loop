@@ -1,0 +1,49 @@
+# Scripts
+
+One home for every repo-level automation. Scripts are not shipped (`scripts/` is absent from
+`package.json` `files`); they exist to keep the gate, releases and debugging repeatable. A new
+script belongs in exactly one group below and must be linked from this file.
+
+## Gate — run by `bun run check` and CI
+
+| Script | Job |
+| --- | --- |
+| `build.ts` | Compile `src/tui.tsx` into `dist/tui.js`; `--check` fails on a stale artifact. |
+| `docs-watch.ts` | Derive changelog rows and page stamps; `check` fails when they are stale. |
+| `invariant-sweep.ts` | Require `SPEC.md` + `docs/changelog.html` beside `src/core`/`src/runtime` behavior changes. Honors `GOAL_INVARIANT_BASE` for CI push ranges. |
+| `spec-check.ts` | Compute pack/test counts at gate time; never writes a marker. |
+| `tui-load-check.ts` | Load the built TUI entry to catch wiring errors a typecheck misses. |
+| `version-pins.ts` | Fail when README/install/CLI release pins drift from `package.json`. |
+| `wiring-audit.ts` | Pin config fields, env vars and command/route wiring to real consumers. |
+
+`bun run check` is the single entry point. CI and `coordinator merge-next` both call it, so a
+change that bypasses a local run still meets the same gate before landing.
+
+## Release — run deliberately
+
+| Script | Job |
+| --- | --- |
+| `version-pins.ts --write` | Rewrite every release pin from `package.json` (`bun run release:prepare`). |
+| `e2e.ts`, `e2e-lib.ts` | Live server + model smoke run (~10 min); not part of `check`. |
+
+## Render fixtures — headless UI snapshots
+
+`render-card.tsx`, `render-dialog.tsx`, `render-history.tsx`, `render-pill.tsx`, `render-slot.tsx`,
+`render-theme.ts`, `render-fixtures.ts`, `width-flag.ts`, `positive-finite.ts`. These produce the
+frames the UI snapshot tests assert; the shared helpers keep flag parsing and theme data in one place.
+
+## Diagnostics and one-offs
+
+| Script | Job |
+| --- | --- |
+| `clear-caches.ts` | Dry-run-first removal of local caches (`--apply` to act). |
+| `coordinator-bench.ts` | Stress the coordinator lease/lock paths. |
+| `diagnostics-summary.ts` | Summarize diagnostic artifacts (`bun run diag`). |
+| `rearm.ts` | Re-arm a stored goal (`bun run rearm`). |
+| `spec-anchors.ts` | Ensure/append per-slug SPEC workstream anchors. |
+| `todo-triage-audit.ts` | Read-only `TODO` marker triage. |
+
+## Where the detail lives
+
+The gate contract is `SPEC.md` ("Acceptance criteria") and `docs/wiring-audit.md`. The parallel-work
+protocol is `docs/parallel-work.md`; release steps are `RELEASE-CHECKLIST.md`.

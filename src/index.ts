@@ -15,8 +15,10 @@ import { Plugin, type Agent } from "@opencode/plugin"
 import { createHarness, evaluatorChildBySession, plannerChildByEvaluator } from "./harness.ts"
 import { registerHooks } from "./hooks.ts"
 import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin } from "./core/bootstrap.ts"
+import { registerSessionOnLease } from "./core/coordinator-identity.ts"
 import { isNestedHeadless, resolveConfig } from "./core/config.ts"
 import {
+  claimedSlugFromClaimOutput,
   isMergeTurn,
   isStandbyRecord,
   readCoordinatorState,
@@ -680,11 +682,27 @@ export default Plugin.define({
         else background.settleHeadless(signal.sessionID, signal.name)
       }
       if (event.status !== "completed" || !/\b(shell|bash)\b/.test(event.tool)) return
-      const slug = standbySlugFromSubmitOutput(event.result)
-      if (!slug) return
-      void agentIdFor(event.sessionID)
-        .then((address) => parkStandby(event.sessionID, slug, address))
-        .catch((error) => log.warn("goal submit standby failed", { sessionID: event.sessionID, error: String(error) }))
+      const submitted = standbySlugFromSubmitOutput(event.result)
+      if (submitted) {
+        void agentIdFor(event.sessionID)
+          .then((address) => parkStandby(event.sessionID, submitted, address))
+          .catch((error) => log.warn("goal submit standby failed", { sessionID: event.sessionID, error: String(error) }))
+      }
+      // Automatic room registration: a successful claim publishes this session on the lease through the
+      // coordinator's own locked write path, so `peers` can message the agent without it remembering to run
+      // `coordinator identify`. A transcript mention or a failed claim cannot trigger it.
+      const claimed = claimedSlugFromClaimOutput(event.result)
+      if (claimed && coordinatorBin) {
+        const bin = coordinatorBin
+        void (async () => {
+          try {
+            const code = await registerSessionOnLease(bin, ctx.location.directory, event.sessionID, claimed)
+            if (code !== 0) log.warn("coordinator auto-identify failed", { sessionID: event.sessionID, slug: claimed, code })
+          } catch (error) {
+            log.warn("coordinator auto-identify failed", { sessionID: event.sessionID, slug: claimed, error: String(error) })
+          }
+        })()
+      }
     })
     // The compactor and the controller need each other: the controller asks the compactor to compact at a loop boundary,
     // and the compactor asks the controller (and the background tracker) whether the session has work in flight.

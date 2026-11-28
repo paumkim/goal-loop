@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  claimedSlugFromClaimOutput,
   fifoHead,
   isMergeTurn,
   isStandbyRecord,
@@ -123,6 +124,16 @@ describe("coordinator standby", () => {
     expect(standbySlugFromSubmitOutput({ output: "error: no claimed lease" })).toBeUndefined()
     expect(standbySlugFromSubmitOutput({ output: "discuss how to submit wt/other-slug later" })).toBeUndefined()
     expect(standbySlugFromSubmitOutput(undefined)).toBeUndefined()
+  })
+
+  test("a successful coordinator claim output is recognized for automatic session registration", () => {
+    expect(claimedSlugFromClaimOutput({ output: "claimed wt/auto-lease worktree worktree/wt-auto-lease\n" })).toBe("auto-lease")
+    expect(
+      claimedSlugFromClaimOutput({ content: [{ type: "text", text: "prelude\nclaimed wt/my-slug worktree worktree/wt-my-slug" }] }),
+    ).toBe("my-slug")
+    expect(claimedSlugFromClaimOutput({ output: "error: lease for wt/other already exists" })).toBeUndefined()
+    expect(claimedSlugFromClaimOutput({ output: "discuss how to claim wt/other later" })).toBeUndefined()
+    expect(claimedSlugFromClaimOutput(undefined)).toBeUndefined()
   })
 
   test("a parked session counts as active work, so the evaluator defers instead of calling it stale", async () => {

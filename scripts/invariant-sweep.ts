@@ -17,6 +17,10 @@
  *   - behavior change: any changed path under `src/core/` or `src/runtime/`
  *   - required companions: `SPEC.md` and `docs/changelog.html`
  *
+ * CI push ranges: on a push to dev/main HEAD IS the integration ref, so the merge-base change set
+ * is empty. Set GOAL_INVARIANT_BASE to the push's `before` sha to diff that range instead. An
+ * unresolvable base is an error, never a silent pass. PR runs leave it unset and use the merge-base.
+ *
  * Read-only. Never writes anything. Wired into `bun run check`.
  *
  * Pure helpers (`pathsOf`, `behaviorChanges`, `diagnose`, `formatFailures`,
@@ -61,13 +65,13 @@ export function formatOk(): string {
   return "invariant-sweep: ok (no src/core|src/runtime behavior changes without SPEC.md and docs/changelog.html updates)"
 }
 
-export function collectChangedPaths(cwd = process.cwd()): string[] {
-  return collectChangedPathsCore(cwd)
+export function collectChangedPaths(cwd = process.cwd(), base?: string): string[] {
+  return collectChangedPathsCore(cwd, base ? { base } : {})
 }
 
 function main(): void {
   try {
-    const failures = diagnose(collectChangedPaths(process.cwd()))
+    const failures = diagnose(collectChangedPaths(process.cwd(), process.env.GOAL_INVARIANT_BASE?.trim() || undefined))
     if (failures.length > 0) {
       console.error(formatFailures(failures))
       process.exit(1)

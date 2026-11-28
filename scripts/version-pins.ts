@@ -1,0 +1,90 @@
+#!/usr/bin/env bun
+/**
+ * version-pins: one source of truth for the release version.
+ *
+ * `package.json` is authoritative. README.md and docs/install.html pin the install specifier to a
+ * release tag, and bin/goal-loop.mjs carries a fallback version. Until now a release required an agent
+ * to remember to bump all four by hand. This gate fails when any pin drifts; `bun run release:prepare`
+ * rewrites every pin from package.json so the manual step no longer exists.
+ *
+ * Pure helpers are exported for unit tests; I/O lives in main(), which runs only when executed directly.
+ */
+import { readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+
+const ROOT = join(import.meta.dir, "..")
+const SPECIFIER = /github:paumkim\/goal-loop#v(\d+\.\d+\.\d+)/g
+const FALLBACK = /(FALLBACK_VERSION\s*=\s*")(\d+\.\d+\.\d+)(")/
+
+export const PIN_PATHS = ["README.md", "docs/install.html", "bin/goal-loop.mjs"] as const
+
+export function expectedSpecifier(version: string): string {
+  return `github:paumkim/goal-loop#v${version}`
+}
+
+/** Human-readable drift lines; empty means every pin matches the package version. */
+export function pinDrift(version: string, files: Readonly<Record<string, string>>): string[] {
+  const failures: string[] = []
+  for (const path of PIN_PATHS) {
+    const text = files[path]
+    if (text === undefined) {
+      failures.push(`${path}: missing file`)
+      continue
+    }
+    if (path === "bin/goal-loop.mjs") {
+      const match = FALLBACK.exec(text)
+      if (!match) failures.push(`${path}: FALLBACK_VERSION declaration not found`)
+      else if (match[2] !== version) failures.push(`${path}: FALLBACK_VERSION=${match[2]} expected ${version}`)
+      continue
+    }
+    const seen = new Set([...text.matchAll(SPECIFIER)].map((m) => m[1]))
+    const wrong = [...seen].filter((pin) => pin !== version)
+    if (wrong.length > 0) failures.push(`${path}: pins v${wrong.join(", v")} expected v${version}`)
+  }
+  return failures
+}
+
+/** Rewrite every pin to the package version; returns only the files whose bytes changed. */
+export function rewritePins(version: string, files: Readonly<Record<string, string>>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const path of PIN_PATHS) {
+    const text = files[path]
+    if (text === undefined) continue
+    const next =
+      path === "bin/goal-loop.mjs"
+        ? text.replace(FALLBACK, (_all, head: string, _old: string, tail: string) => `${head}${version}${tail}`)
+        : text.replace(SPECIFIER, expectedSpecifier(version))
+    if (next !== text) out[path] = next
+  }
+  return out
+}
+
+export function formatFailures(failures: readonly string[]): string {
+  return ["version-pins: release pins drifted from package.json:", ...failures.map((f) => `  - ${f}`)].join("\n")
+}
+
+function main(): void {
+  const write = process.argv.includes("--write")
+  const version = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version?: string }).version
+  if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
+    console.error("version-pins: package.json has no valid semantic version")
+    process.exit(1)
+  }
+  const files: Record<string, string> = {}
+  for (const path of PIN_PATHS) files[path] = readFileSync(join(ROOT, path), "utf8")
+  if (write) {
+    const changed = rewritePins(version, files)
+    for (const [path, text] of Object.entries(changed)) writeFileSync(join(ROOT, path), text)
+    console.log(`version-pins: rewrote ${Object.keys(changed).length} file(s) to v${version}`)
+    return
+  }
+  const failures = pinDrift(version, files)
+  if (failures.length > 0) {
+    console.error(formatFailures(failures))
+    console.error(`fix: bun run release:prepare  (rewrites every pin from package.json v${version})`)
+    process.exit(1)
+  }
+  console.log(`version-pins: ok (all release pins match package.json v${version})`)
+}
+
+if (import.meta.main) main()
