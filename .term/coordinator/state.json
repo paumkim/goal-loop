@@ -9086,6 +9086,21 @@
       "submittedAt": "2026-11-28T12:06:42Z",
       "mergedAt": "2026-11-28T12:12:42Z",
       "mergedInto": "dev"
+    },
+    "docs-symbol-citations": {
+      "agent": "orchestrator",
+      "paths": "docs/wiring-audit.md,docs/todo-comment-triage.md,test/docs-line-refs.test.ts,docs/changelog.html",
+      "branch": "wt/docs-symbol-citations",
+      "worktree": "worktree/wt-docs-symbol-citations",
+      "status": "done",
+      "createdAt": "2026-11-28T12:16:45Z",
+      "activityAt": "2026-11-28T12:20:19Z",
+      "activity": "submitted docs-symbol-citations — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-28T12:16:45Z",
+      "submittedAt": "2026-11-28T12:20:19Z",
+      "mergedAt": "2026-11-28T12:23:47Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
