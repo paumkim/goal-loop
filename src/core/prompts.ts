@@ -1051,8 +1051,10 @@ export function parseNextCondition(reply: string, maxChars = 2_000): string | un
     .replace(/^["'`]+|["'`]+$/g, "")
     .replace(/\s+/g, " ")
     .trim()
-  // `next: none` means there is no next condition; never arm that sentinel as iteration N+1.
-  if (!cleaned || cleaned.length > maxChars || /^(?:next\s*:\s*)?(?:none|n\s*\/\s*a)(?:\s*[.!?])?$/i.test(cleaned) || /^next\s*:\s*$/i.test(cleaned)) return undefined
+  // A plain no-gap reply (`no`, `no next condition`, `no new gap`) is as unusable as `next: none`:
+  // the nested planner emits a bare line, not the evaluator's `next:` label, so without these
+  // sentinels the literal token is armed as iteration N+1 instead of the required-count fallback.
+  if (!cleaned || cleaned.length > maxChars || /^(?:next\s*:\s*)?(?:none|no(?:\s+(?:next(?:\s+(?:condition|goal))?|new\s+gap))?|n\s*\/\s*a)(?:\s*[.!?])?$/i.test(cleaned) || /^next\s*:\s*$/i.test(cleaned)) return undefined
   // A planner echoing the evaluator's `next:` label still yields the imperative condition itself.
   return cleaned.replace(/^next\s*:\s*/i, "").trim()
 }
