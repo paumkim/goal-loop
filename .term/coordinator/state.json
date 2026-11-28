@@ -9230,12 +9230,26 @@
       "paths": "src/,test/,dist/,bin/",
       "branch": "wt/repo-reorg-code",
       "worktree": "worktree/wt-repo-reorg-code",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-11-28T15:29:57Z",
-      "activityAt": "2026-11-28T15:29:57Z",
-      "activity": "claimed repo-reorg-code — ready for work",
+      "activityAt": "2026-11-28T16:36:06Z",
+      "activity": "submitted repo-reorg-code — awaiting merge",
       "session": "ses_de915685dffe6PCL5iZb2plGjY",
-      "sessionAt": "2026-11-28T15:29:57Z"
+      "sessionAt": "2026-11-28T15:29:57Z",
+      "submittedAt": "2026-11-28T16:36:06Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-28T16:36:06Z",
+      "forcedScopeFiles": [
+        "SPEC.md",
+        "docs/architecture.html",
+        "docs/config.html",
+        "docs/index.html",
+        "docs/install.html",
+        "docs/runtime.html",
+        "script/gate/wiring-audit.ts"
+      ],
+      "mergedAt": "2026-11-28T16:40:00Z",
+      "mergedInto": "dev"
     },
     "repo-reorg-foundation": {
       "agent": "primary",
