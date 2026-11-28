@@ -22,6 +22,8 @@ there.
 
 | Workstream | Lease slug | Summary |
 | --- | --- | --- |
+| evaluator-goal-achieved-planner | `evaluator-goal-achieved-planner` | report Goal Achieved. without waking the parent; plan loops in the evaluator child |
+| planner-parentless-completion | `planner-parentless-completion` | arm-time planner never wakes the working session |
 | merge-churn-reduction-rebase-fifo-anchors-pending | `merge-churn-reduction-rebase-fifo-anchors-pending` | wait-rebase, FIFO landing and append-only spec anchors |
 | CCIII | `proactive-strategy-escalation` | proactive strategy escalation replaces the repeated-failure pause |
 | CCIV | `bounded-failure-diagnostics` | one diagnostic artifact per failure streak (stable per-session signature path) |
@@ -10781,4 +10783,56 @@ Verification: `test/controller.test.ts` gates a judge verdict and advances the c
 due time — no synthetic wake and no check-in notice until the verdict lands; `test/loop.test.ts` gates the
 loop planner the same way. Focused controller/loop suites green; full `bun run check` green after the stale
 line reference above was re-pinned and the marker re-counted.
+
+## Workstream evaluator-goal-achieved-planner — report Goal Achieved. without waking the parent; plan loops in the evaluator child (2026-11-24)
+
+A verdict child was created with the working session as its `parentID`. The host treats that link as a delegated
+task: it delivers its own "↳ Evaluator finished" completion into the working transcript and wakes the parent
+unconditionally, wasting a turn after the harness had already read the verdict from the child's event stream.
+
+`spawnEvaluator` now creates verdict children without a parent link and leaves them navigable (hung) after the
+verdict. No `<subagent>` completion is admitted into the working session. An earlier revision emitted a queued,
+non-waking synthetic report with a `Goal Achieved.` chip for `met`; even with `resume: false` the host durably
+admits that synthetic to the parent's inbox, so the parent saw the judge's context and was pulled into a turn it
+did not need to take. The outcome now surfaces through the terminal `achieved` toast, the HUD pill and the durable
+record — visible and non-waking without entering the parent's turn. The `isJudgeReport` strip stays as a defensive
+guard so a stray report cannot teach the worker its own verdict (SPEC-workstreams.md CXLI). This supersedes CCX's
+parent-link claim and the earlier synthetic-report revision.
+
+Loop planning now continues inside the verdict child. `spawnEvaluator` records each parentless verdict child id
+per working session in a module-scoped map and returns `{ text, id }`; loop-step summarizer and next-goal
+generations pass that id as their parent, falling back to no parent when the map has no entry (first turn/tests).
+Controller, renderer and port contracts are unchanged: the map is keyed by the working session id already
+threaded through every loop call.
+
+Verification: plugin tests pin that no synthetic report reaches the working session on finish, that the judge child
+stays present (no `session.remove`), that the visible `achieved` toast still fires, and that a met /goal-loop verdict
+drives summarize and next-goal with both planner children parented to the verdict child (it fails when the parenting
+is removed). Focused plugin suite 58 pass / 0 fail; full `bun run check` green.
+Full `bun run check` green after artifact regeneration; marker re-counted for one added test, no shipped file
+added or removed.
+
+## Workstream planner-parentless-completion — arm-time planner never wakes the working session (2026-11-24)
+
+The arm-time planner child was created with `parentID: sessionID`. The host treats that link as a delegated task:
+it delivers its own "↳ Goal planner finished" completion into the working transcript and wakes the parent while
+planning is still in flight, and again later when the planner is slow — whether or not a planned condition ever
+lands. This supersedes CCX's parent-link claim for both children: the judge became parentless in the
+evaluator-goal-achieved-planner workstream, and the planner is now parentless too.
+
+`planGoal` now creates the planner child with no parent link and consumes the planned condition from the child's
+own event stream. No `<subagent>` completion is admitted into the working session: an earlier revision emitted a
+queued, non-waking synthetic report, but a queued synthetic is durably admitted to the parent's inbox even with
+`resume: false`, so the parent saw the planner's context and was pulled into a turn it never had to take. The
+planning notice, goal bar and durable record carry the visible outcome instead; the child stays navigable (hung).
+`isJudgeReport` was generalized to `isPluginReport` as a defensive strip so a stray judge or planner report can
+never teach the worker its own verdict or turn the planner's raw JSON into evidence (SPEC-workstreams.md CXLI).
+No retry, timeout, arming or scope behavior changed.
+
+Verification: plugin tests pin the parentless planner create, the absence of any synthetic report for the planner,
+the source guard (`parentID: sessionID` count 0 and no `delivery: "queue"` / `resume: false` emission) and the
+runtime `plannerCreate.parentID === undefined` assertion; focused plugin suite 58 pass / 0 fail. Full
+`bun run check` green: 2372 pass / 0 fail across 105 files, dist freshness, TUI load, docs freshness,
+invariant-sweep and spec-check all ok. Landed initially via `88bcbec` → merge `7c05365`; the no-report follow-up
+is included here.
 
