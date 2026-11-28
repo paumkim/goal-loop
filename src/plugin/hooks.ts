@@ -1,0 +1,576 @@
+/** Tool, message-wake, standby and event-stream wiring for the server plugin. */
+import type { Plugin } from "@opencode/plugin"
+import type { GoalController } from "../runtime/controller.ts"
+import type { EmitterPort, Logger, SessionPort } from "../runtime/ports.ts"
+import type { HeadlessToolEvent } from "../runtime/background.ts"
+import type { BackgroundTracker } from "../runtime/background.ts"
+import type { AutoCompactor } from "../runtime/compactor.ts"
+import type { ServerEvent } from "../runtime/events.ts"
+import type { StandbyRecord } from "../core/coordinator-wait.ts"
+import type { createHarness } from "../harness.ts"
+import { AgentMessaging, MESSAGE_PREFIX } from "../runtime/messaging.ts"
+import { systemClock } from "../runtime/ports.ts"
+import { headlessToolSignal } from "../runtime/background.ts"
+import { abortableSleep } from "../core/abort-sleep.ts"
+import { createRouter } from "../runtime/events.ts"
+import { extractSessionReportText, loadSessionReports, renderSessionReports, saveSessionReport } from "../session-reports.ts"
+import { registerSessionOnLease } from "../core/coordinator-identity.ts"
+import {
+  claimedSlugFromClaimOutput,
+  isMergeTurn,
+  isStandbyRecord,
+  readCoordinatorState,
+  STANDBY_PREFIX,
+  standbyKey,
+  standbySessionFromKey,
+  standbySlugFromKey,
+  standbySlugFromSubmitOutput,
+} from "../core/coordinator-wait.ts"
+import { judgeMessageRequest, MESSAGE_WAKE_TEXT, mergeTurnWakeText } from "../core/prompts.ts"
+import { classifyJudgeText } from "../core/judge-dispatch.ts"
+import { evaluatorChildBySession } from "../harness.ts"
+
+type Harness = ReturnType<typeof createHarness>
+type ParkResult = "parked" | "ready" | "unavailable"
+
+interface MessagingDeps {
+  readonly ctx: Plugin.Context
+  readonly log: Logger
+  readonly probe: boolean
+  readonly coordinatorStatePath: string | undefined
+  readonly lifetime: AbortController
+  readonly emit: EmitterPort
+  readonly sessionModel: Harness["sessionModel"]
+  readonly spawnEvaluator: Harness["spawnEvaluator"]
+}
+
+/** Agent messaging, standby counters and the message/judge wake helpers shared by tools and the watcher. */
+export function setupMessaging(deps: MessagingDeps) {
+  const { ctx, log, probe, coordinatorStatePath, lifetime, emit, sessionModel, spawnEvaluator } = deps
+  // Agent-to-agent messaging lives here, inside the plugin's setup(): the tools and the unread hint below exist
+  // only while the goal-plugin is enabled, and disappear with it. A worker's messages are tagged with the id of
+  // its parent session (the "parent agent"), so each parent is both sender and receiver across parallel tasks.
+  const messaging = new AgentMessaging(ctx.storage, systemClock, { readOnly: probe })
+  // Sessions parked on a submitted lease. They have no running turn or delegated child, but they are NOT stale:
+  // the goal is live and the agent is waiting for its merge turn. The controller's activity check sees one
+  // virtual worker per parked session, so the evaluator abstains instead of judging the wait.
+  const standbySessions = new Map<string, number>()
+  // One counted record per storage key. The restore scan and a park can both see the same newly written
+  // record; keying the count by the record's key makes the double increment a no-op.
+  const countedStandbyKeys = new Set<string>()
+  const addStandby = (key: string, sessionID: string): void => {
+    if (countedStandbyKeys.has(key)) return
+    countedStandbyKeys.add(key)
+    standbySessions.set(sessionID, (standbySessions.get(sessionID) ?? 0) + 1)
+  }
+  const releaseStandby = (key: string, sessionID: string): void => {
+    if (!countedStandbyKeys.delete(key)) return
+    const count = standbySessions.get(sessionID) ?? 0
+    if (count <= 1) standbySessions.delete(sessionID)
+    else standbySessions.set(sessionID, count - 1)
+  }
+  void ctx.storage
+    .scan({ prefix: STANDBY_PREFIX })
+    .then(({ entries }) => {
+      for (const entry of entries) {
+        if (!isStandbyRecord(entry.value)) continue
+        const sessionID = standbySessionFromKey(entry.key)
+        if (!sessionID) continue
+        addStandby(entry.key, sessionID)
+      }
+    })
+    .catch((error) => log.warn("goal standby restore failed", { error: String(error) }))
+  const agentIdFor = async (sessionID: string): Promise<string> => {
+    const info = await ctx.session.get({ sessionID }).catch(() => undefined) as { parentID?: unknown } | undefined
+    const parent = info?.parentID
+    return typeof parent === "string" && parent !== "" && parent !== sessionID ? parent : sessionID
+  }
+  /**
+   * Wake delivery. A wake a host refused (the addressed session already ended) is retried on the next message
+   * to the same owner, keyed by the address `goal_msg_read` drains. The attempt cap stops a vanished session
+   * being retried forever. Every real message is steered into the recipient's running turn: `queue` parked the
+   * nudge invisibly until that turn ended (often minutes later, or never), which is exactly the delay users
+   * saw. The durable inbox still holds the body and `goal_msg_read` drains it, so an immediate steer cannot
+   * lose or double-deliver the message. There is no need to probe whether the recipient is active first.
+   */
+  const MAX_MESSAGE_WAKE_ATTEMPTS = 3
+  const pendingMessageWakes = new Map<string, { sessionID: string; attempts: number }>()
+  const deliverMessageWake = async (sessionID: string, address: string): Promise<"steer" | undefined> => {
+    const delivery = "steer" as const
+    try {
+      await ctx.session.prompt({ sessionID, text: MESSAGE_WAKE_TEXT, delivery } as Parameters<typeof ctx.session.prompt>[0])
+      pendingMessageWakes.delete(address)
+      return delivery
+    } catch (error) {
+      const attempts = (pendingMessageWakes.get(address)?.attempts ?? 0) + 1
+      if (attempts < MAX_MESSAGE_WAKE_ATTEMPTS) pendingMessageWakes.set(address, { sessionID, attempts })
+      else pendingMessageWakes.delete(address)
+      log.warn("goal message wake failed", { sessionID, address, delivery, attempts, error: String(error) })
+      return undefined
+    }
+  }
+  // A wake is a prompt, not durable state: a host restart can drop it after the message itself was stored.
+  // Re-wake every address that still holds a real message at setup, so a mailbox can never be stranded by a
+  // lost wake. Ack-only mail is deliberately inert even here (acks must not ping-pong across sessions).
+  const replayMessageWakes = async (): Promise<void> => {
+    if (probe) return
+    const { entries } = await ctx.storage.scan({ prefix: MESSAGE_PREFIX })
+    for (const entry of entries) {
+      if (!entry.key.startsWith(MESSAGE_PREFIX)) continue
+      const address = entry.key.slice(MESSAGE_PREFIX.length)
+      if (!address || !Array.isArray(entry.value)) continue
+      const wakeable = entry.value.some((message) =>
+        message !== null && typeof message === "object" && (message as { ack?: unknown }).ack !== true,
+      )
+      if (!wakeable) continue
+      await deliverMessageWake(address, address)
+    }
+  }
+  /**
+   * A failed judge reply belongs to the sender, not just the judge's owner: the caller that asked the question
+   * is the one that must stop waiting. Address the toast to the sender and queue the same words in its inbox,
+   * so the failure survives a turn boundary even if the toast is missed. No reply is claimed.
+   */
+  const notifyJudgeFailure = async (workerSessionID: string, sender: string, reason: string): Promise<void> => {
+    const message = `Judge could not produce a reply: ${reason}. No reply was delivered.`
+    emit.notice({ sessionID: sender, kind: "error", level: "warning", title: "Judge reply failed", message })
+    try {
+      await messaging.send(workerSessionID, sender, message)
+    } catch (error) {
+      log.warn("judge failure notice to sender failed", { sender, error: String(error) })
+    }
+  }
+  /**
+   * Judge message reply — the second half of the one judge flow (docs/judge-flow.md). A message addressed to
+   * the judge child is delivered by prompting that child directly with a wrapped plain-text request; the
+   * child's text is classified by the single dispatch point and a `reply` is delivered back to the sender.
+   * No tool-calling wake is injected and the judge never uses goal_msg_read/goal_msg_send.
+   */
+  const replyViaJudge = async (workerSessionID: string, sender: string, body: string): Promise<boolean> => {
+    if (probe) return false
+    const model = await sessionModel(workerSessionID, lifetime.signal)
+    if (!model) {
+      log.warn("judge message reply: no model", { workerSessionID })
+      await notifyJudgeFailure(workerSessionID, sender, "judge child model unavailable")
+      return false
+    }
+    try {
+      const { text } = await spawnEvaluator(workerSessionID, model, judgeMessageRequest(sender, body), lifetime.signal)
+      const dispatched = classifyJudgeText({ kind: "message", to: sender }, text)
+      if (dispatched.kind !== "reply") {
+        await notifyJudgeFailure(workerSessionID, sender, dispatched.reason)
+        return false
+      }
+      await messaging.send(workerSessionID, dispatched.to, dispatched.text)
+      return true
+    } catch (error) {
+      log.warn("judge message reply failed", { workerSessionID, error: String(error) })
+      await notifyJudgeFailure(workerSessionID, sender, String(error))
+      return false
+    }
+  }
+  /**
+   * One parking path for the explicit tool and the submit hook: idempotent re-parks just refresh the record.
+   * "ready" means the lease is already the merge head, so the live submitter lands it in this turn and no
+   * standby record (and therefore no generic wake message) is created. "unavailable" means standby is off.
+   */
+  const parkStandby = async (sessionID: string, slug: string, address: string): Promise<ParkResult> => {
+    if (probe || !coordinatorStatePath) return "unavailable"
+    const state = await readCoordinatorState(coordinatorStatePath)
+    // A lease that is already the merge head needs no standby: its live submitter lands it this turn.
+    // An unreadable state fails closed to parking.
+    if (state && isMergeTurn(state, slug)) return "ready"
+    const key = standbyKey(sessionID, slug)
+    const record: StandbyRecord = { slug, address, at: systemClock.now() }
+    await ctx.storage.set(key, record as unknown as Parameters<typeof ctx.storage.set>[1])
+    addStandby(key, sessionID)
+    return "parked"
+  }
+  return {
+    messaging,
+    standbySessions,
+    addStandby,
+    releaseStandby,
+    agentIdFor,
+    pendingMessageWakes,
+    deliverMessageWake,
+    replayMessageWakes,
+    replyViaJudge,
+    parkStandby,
+  }
+}
+
+interface ToolDeps {
+  readonly ctx: Plugin.Context
+  readonly probe: boolean
+  readonly coordinatorStatePath: string | undefined
+  readonly session: SessionPort
+  readonly messaging: AgentMessaging
+  readonly agentIdFor: (sessionID: string) => Promise<string>
+  readonly replyViaJudge: (workerSessionID: string, sender: string, body: string) => Promise<boolean>
+  readonly deliverMessageWake: (sessionID: string, address: string) => Promise<"steer" | undefined>
+  readonly pendingMessageWakes: Map<string, { sessionID: string; attempts: number }>
+  readonly parkStandby: (sessionID: string, slug: string, address: string) => Promise<ParkResult>
+  readonly resetPending: Map<string, string>
+  readonly recapMaxLines: number
+  readonly recapMaxChars: number
+}
+
+export async function registerTools(deps: ToolDeps): Promise<void> {
+  const { ctx, probe, coordinatorStatePath, session, messaging, agentIdFor, replyViaJudge, deliverMessageWake, pendingMessageWakes, parkStandby, resetPending, recapMaxLines, recapMaxChars } = deps
+  await ctx.tool.transform((editor) => {
+    editor.add({
+      name: "goal_msg_send",
+      description: "Send a message to another session (two-way parallel-work messaging). `to` is the recipient's session id (a `ses_...` id, worker or parent); it resolves to the address its owner reads. `text` is the body. Your message is tagged with your own parent session id so the recipient can reply with goal_msg_send. Set `ack: true` for a bare acknowledgment: it is still stored and readable, but it does not wake the recipient, so acknowledgments cannot ping-pong.",
+      input: {
+        type: "object",
+        properties: {
+          to: { type: "string", description: "Recipient session id (worker or parent)" },
+          text: { type: "string", description: "Message body" },
+          ack: { type: "boolean", description: "Ack-only reply: deliver without waking the recipient" },
+        },
+        required: ["to", "text"],
+      } as const,
+      async execute(input, toolContext) {
+        const to = typeof (input as { to?: unknown }).to === "string" ? (input as { to: string }).to.trim() : ""
+        const text = typeof (input as { text?: unknown }).text === "string" ? (input as { text: string }).text : ""
+        const ack = (input as { ack?: unknown }).ack === true
+        if (!to || !text.trim()) return { content: "goal_msg_send needs a non-empty `to` session id and `text`." }
+        // One address function on both sides: goal_msg_read and the unread hint drain `agentIdFor(sessionID)`.
+        // Start the sender lookup, then batch the recipient lookup only on the normal path — a judge message
+        // never uses the recipient address and should not pay for a second host read.
+        const fromLookup = agentIdFor(toolContext.sessionID)
+        // Judge child: deliver the message through the one judge flow — wrapped plain text in, classified
+        // reply out. No tool-calling wake, no goal_msg_read drain. `evaluatorChildBySession` maps worker -> child.
+        const judgeOwner = [...evaluatorChildBySession.entries()].find(([, child]) => child === to)?.[0]
+        if (judgeOwner) {
+          const from = await fromLookup
+          const replied = await replyViaJudge(judgeOwner, from, text)
+          // `replyViaJudge` already reports success by returning true. Counting the *sender's*
+          // inbox said nothing about delivery to the recipient and depended on unrelated mail.
+          return { content: replied
+            ? `Judge replied to ${from}.`
+            : `Judge could not produce a reply; no reply was delivered to ${from}.` }
+        }
+        const [from, address] = await Promise.all([fromLookup, agentIdFor(to)])
+        // Wake on every real message. The old empty -> non-empty guard stranded a mailbox forever when one
+        // wake was lost (host restart) or refused: later messages saw unread mail and skipped their wake.
+        // The message is durable and goal_msg_read drains the whole inbox at once, so an extra prompt is
+        // harmless; only acks stay inert, otherwise two sessions would ack each other forever.
+        const retry = pendingMessageWakes.get(address)
+        const message = await messaging.send(from, address, text, ack)
+        let wake = ack ? "; ack (no wake)" : ""
+        if (!probe && !ack) {
+          const target = retry?.sessionID ?? to
+          let delivered = await deliverMessageWake(target, address)
+          // The addressed session can be gone (a worker that already finished). Fall back to the owner's own
+          // session so a live parent still wakes and can drain the message addressed to it.
+          if (delivered === undefined && target !== address) delivered = await deliverMessageWake(address, address)
+          wake = delivered === undefined ? "; wake failed" : ""
+        }
+        return { content: `Sent to ${address} from ${from} (id ${message.id})${wake}.` }
+      },
+    })
+    editor.add({
+      name: "goal_reset_context",
+      description: "Drop this session's older context in place and carry forward only a short recap you write yourself. `recap` is required and capped at 10 lines / 600 chars.",
+      input: {
+        type: "object",
+        properties: {
+          recap: { type: "string", description: "Compact latest-state handoff; a fresh session must be able to continue from it alone" },
+        },
+        required: ["recap"],
+      } as const,
+      async execute(input, toolContext) {
+        const recap = typeof (input as { recap?: unknown }).recap === "string" ? (input as { recap: string }).recap : ""
+        if (!recap.trim()) return { content: "goal_reset_context needs a non-empty `recap`." }
+        // The recap is authored by the agent, never generated here. Enforce the cap before marking so an
+        // oversized handoff cannot become the only thing carried into the next turn.
+        const lines = recap.split("\n").length
+        const chars = [...recap].length
+        if (lines > recapMaxLines || chars > recapMaxChars) {
+          return { content: `goal_reset_context recap is too long: ${lines} lines / ${chars} chars; limit is ${recapMaxLines} lines / ${recapMaxChars} chars. Shorten it and call again.` }
+        }
+        // Same one-shot path as /reset-context: the compaction hook consumes this mark once and installs a
+        // per-session checkpoint carrying only the recap. No arm() or prompt here — normal evaluator and
+        // no-progress rules govern what happens after the reset turn.
+        resetPending.set(toolContext.sessionID, recap)
+        try {
+          await session.compact(toolContext.sessionID)
+        } catch (error) {
+          resetPending.delete(toolContext.sessionID)
+          throw error
+        }
+        return { content: "Context reset. Same session ID; the next turn keeps only your recap as conversation history." }
+      },
+    })
+    editor.add({
+      name: "goal_msg_read",
+      description: "Read and clear messages addressed to your parent agent's session id. Reply to a sender by passing its `from` id as `to` in goal_msg_send.",
+      input: {
+        type: "object",
+        properties: {},
+        required: [],
+      } as const,
+      async execute(_input, toolContext) {
+        // The address lookup and the session-report load do not depend on each other; batch them so one
+        // goal_msg_read call costs one round-trip instead of two.
+        const [agent, reports] = await Promise.all([agentIdFor(toolContext.sessionID), loadSessionReports(ctx.storage).catch(() => [])])
+        const messages = await messaging.drain(agent)
+        const content = messages.length === 0
+          ? `No messages for ${agent}.`
+          : `${messages.length} message(s) for ${agent}:\n${messages.map((m) => `[${m.from}]${m.ack ? " (ack)" : ""} ${m.text}`).join("\n")}`
+        const digest = renderSessionReports(reports, 6, 200)
+        return { content: digest ? `${content}\n\n[session reports]\n${digest}` : content }
+      },
+    })
+    editor.add({
+      name: "goal_session_reports",
+      description: "Read the newest text report captured automatically from each session when its turn ends.",
+      input: {
+        type: "object",
+        properties: {
+          limit: { type: "number", description: "Maximum number of reports to show" },
+        },
+        required: [],
+      } as const,
+      async execute(input) {
+        const value = (input as { limit?: unknown }).limit
+        const limit = typeof value === "number" && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 8
+        const digest = renderSessionReports(await loadSessionReports(ctx.storage).catch(() => []), limit)
+        return { content: digest || "No session reports yet." }
+      },
+    })
+    editor.add({
+      name: "goal_standby",
+      description:
+        "Park a submitted coordinator lease and end your turn: the system sends you a message and resumes you when your lease reaches the front of the merge queue. If the lease is already the merge head, nothing is parked and the reply directs you to land it in this turn. Call after `coordinator submit` with the claimed slug.",
+      input: {
+        type: "object",
+        properties: {
+          slug: { type: "string", description: "The wt/<slug> lease you submitted" },
+        },
+        required: ["slug"],
+      } as const,
+      async execute(input, toolContext) {
+        const slug = typeof (input as { slug?: unknown }).slug === "string" ? (input as { slug: string }).slug.trim() : ""
+        if (!slug) return { content: "goal_standby needs a non-empty `slug` (the lease you submitted)." }
+        if (!coordinatorStatePath) return { content: "goal_standby: no coordinator repository detected; nothing to wait for." }
+        const parked = await parkStandby(toolContext.sessionID, slug, await agentIdFor(toolContext.sessionID))
+        if (parked === "ready") {
+          return {
+            content: `Lease ${slug} is already the merge head — no other lease is ahead. Land it in this turn: run \`coordinator merge-next --wait --target ${slug}\` from the main repo, then confirm it is done with \`coordinator status --json\`. No standby or wake message is needed.`,
+          }
+        }
+        if (parked === "unavailable") {
+          return {
+            content: `Standby unavailable for ${slug}: no wake will be scheduled, so do not end your turn waiting for one. Check \`coordinator queue/status --json\` and land the lease from the main repo with \`coordinator merge-next --wait --target ${slug}\` when it is ready.`,
+          }
+        }
+        return {
+          content: `Standby registered for ${slug}. End your turn — the system will message you when your merge turn arrives, then run coordinator merge-next --wait --target ${slug} from the main repo.`,
+        }
+      },
+    })
+  })
+}
+
+interface ToolHookDeps {
+  readonly ctx: Plugin.Context
+  readonly log: Logger
+  readonly background: BackgroundTracker
+  readonly agentIdFor: (sessionID: string) => Promise<string>
+  readonly parkStandby: (sessionID: string, slug: string, address: string) => Promise<ParkResult>
+  readonly coordinatorBin: string | undefined
+}
+
+export async function registerToolHooks(deps: ToolHookDeps): Promise<void> {
+  const { ctx, log, background, agentIdFor, parkStandby, coordinatorBin } = deps
+  // Delegation-flow integration: a worker that submits through the coordinator is parked automatically, even
+  // if it never calls goal_standby — unless its lease is already the merge head, in which case the live worker
+  // lands it in the current turn. The submit output is the same durable signal the CLI prints on success;
+  // a failed call or a mere transcript mention cannot park a session.
+  await ctx.tool.hook("execute.after", (event) => {
+    // A headless child runs in another OpenCode process, so its sessions and shells never reach this host's
+    // event stream. The tool hook is the only in-process signal that the owner delegated work: a background
+    // dispatch returns `{ status: "running" }` immediately, and its name stays pending until the headless
+    // plugin injects the settled report. Counting it as a worker keeps the verdict gate from judging a turn
+    // whose agents are still running — the failure in screenshot 123706, where the evaluator nudged a parent
+    // that was still waiting on five dispatched agents.
+    const signal = headlessToolSignal(event as unknown as HeadlessToolEvent)
+    if (signal !== undefined) {
+      if (signal.started) background.noteHeadless(signal.sessionID, signal.name)
+      else background.settleHeadless(signal.sessionID, signal.name)
+    }
+    if (event.status !== "completed" || !/\b(shell|bash)\b/.test(event.tool)) return
+    const submitted = standbySlugFromSubmitOutput(event.result)
+    if (submitted) {
+      void agentIdFor(event.sessionID)
+        .then((address) => parkStandby(event.sessionID, submitted, address))
+        .catch((error) => log.warn("goal submit standby failed", { sessionID: event.sessionID, error: String(error) }))
+    }
+    // Automatic room registration: a successful claim publishes this session on the lease through the
+    // coordinator's own locked write path, so `peers` can message the agent without it remembering to run
+    // `coordinator identify`. A transcript mention or a failed claim cannot trigger it.
+    const claimed = claimedSlugFromClaimOutput(event.result)
+    if (claimed && coordinatorBin) {
+      const bin = coordinatorBin
+      void (async () => {
+        try {
+          const code = await registerSessionOnLease(bin, ctx.location.directory, event.sessionID, claimed)
+          if (code !== 0) log.warn("coordinator auto-identify failed", { sessionID: event.sessionID, slug: claimed, code })
+        } catch (error) {
+          log.warn("coordinator auto-identify failed", { sessionID: event.sessionID, slug: claimed, error: String(error) })
+        }
+      })()
+    }
+  })
+}
+
+interface StandbyWatcherDeps {
+  readonly ctx: Plugin.Context
+  readonly log: Logger
+  readonly probe: boolean
+  readonly coordinatorStatePath: string | undefined
+  readonly coordinatorBin: string | undefined
+  readonly controller: GoalController
+  readonly messaging: AgentMessaging
+  readonly addStandby: (key: string, sessionID: string) => void
+  readonly releaseStandby: (key: string, sessionID: string) => void
+}
+
+export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof setInterval> {
+  const { ctx, log, probe, coordinatorStatePath, coordinatorBin, controller, messaging, addStandby, releaseStandby } = deps
+  // ---- coordinator standby watcher
+  // Background tick only: an agent parked after `coordinator submit` never polls the queue inside its turn.
+  // When its submitted lease reaches the FIFO head and no merge holds the lock, send one message through the
+  // existing functional message/session path and steer the session back into its merge turn.
+  // One tick at a time. A slow storage or coordinator read must not let the next 2s tick scan the same
+  // entries and wake the same session twice. The flag is cleared in finally on every path, including returns.
+  let standbyTickRunning = false
+  const standbyWatcher = setInterval(() => {
+    if (standbyTickRunning) return
+    standbyTickRunning = true
+    void (async () => {
+      if (probe || !coordinatorStatePath) return
+      const { entries } = await ctx.storage.scan({ prefix: STANDBY_PREFIX })
+      if (entries.length === 0) return
+      const state = await readCoordinatorState(coordinatorStatePath)
+      if (!state) return
+      const wakes: Array<{ key: string; record: StandbyRecord; address: string; sessionID: string; text: string }> = []
+      for (const entry of entries) {
+        if (!isStandbyRecord(entry.value)) continue
+        const address = entry.value.address
+        const sessionID = standbySessionFromKey(entry.key)
+        if (!sessionID) continue
+        // The key is authoritative for the target lease: a stale record body must not wake the wrong slug.
+        const slug = standbySlugFromKey(entry.key) ?? entry.value.slug
+        const lease = state.leases?.[slug]
+        // Another agent can land or release the lease while we wait. Retire the standby so the session is not
+        // marked active forever on a lease that can never reach its turn.
+        if (!lease || lease.status === "done") {
+          await ctx.storage.remove(entry.key)
+          releaseStandby(entry.key, sessionID)
+          continue
+        }
+        if (!isMergeTurn(state, slug)) continue
+        // A still-executing turn does not need a steer; keep the record for the next tick instead of
+        // interrupting work with a queue-plumbing message.
+        if (controller.isExecuting(sessionID)) continue
+        const text = mergeTurnWakeText(slug, coordinatorBin ?? "coordinator")
+        // Clear every parked record before any awaited message or prompt: a slow delivery can then never
+        // leave an entry for a later tick to wake again.
+        await ctx.storage.remove(entry.key)
+        releaseStandby(entry.key, sessionID)
+        wakes.push({ key: entry.key, record: entry.value, address, sessionID, text })
+      }
+      for (const wake of wakes) {
+        try {
+          await messaging.send("goal-loop-coordinator", wake.address, wake.text)
+        } catch (error) {
+          // Without the durable message the agent has no wake at all; restore the record so the next tick retries.
+          await ctx.storage.set(wake.key, wake.record as unknown as Parameters<typeof ctx.storage.set>[1])
+          addStandby(wake.key, wake.sessionID)
+          log.warn("goal standby message failed", { sessionID: wake.sessionID, error: String(error) })
+          continue
+        }
+        // A merge-turn wake must steer the parked turn immediately, even when another lease of the same
+        // session is still parked (the generic wake helper would queue that as "active"). If the host
+        // refuses to resume the parked session, fall back to its parent address — the owner of the inbox
+        // this message was just written to — so the wake cannot be lost to a finished worker session.
+        const steer = (id: string) => ctx.session
+          .prompt({ sessionID: id, text: wake.text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
+        let delivered = await steer(wake.sessionID)
+          .then(() => true)
+          .catch((error) => { log.warn("goal standby wake failed", { sessionID: wake.sessionID, error: String(error) }); return false })
+        if (!delivered && wake.sessionID !== wake.address) {
+          delivered = await steer(wake.address)
+            .then(() => true)
+            .catch((error) => { log.warn("goal standby owner wake failed", { sessionID: wake.address, error: String(error) }); return false })
+        }
+        if (!delivered) {
+          // Both the parked session and its owner refused the wake. Restore the record so a later tick can
+          // retry instead of leaving a durable message with no running turn to notice it.
+          await ctx.storage.set(wake.key, wake.record as unknown as Parameters<typeof ctx.storage.set>[1])
+          addStandby(wake.key, wake.sessionID)
+          log.warn("goal standby wake undelivered; retrying next tick", { sessionID: wake.sessionID })
+        }
+      }
+    })().catch((error) => log.warn("goal standby watcher failed", { error: String(error) }))
+      .finally(() => { standbyTickRunning = false })
+  }, 2_000)
+  return standbyWatcher
+}
+
+interface EventPumpDeps {
+  readonly ctx: Plugin.Context
+  readonly log: Logger
+  readonly probe: boolean
+  readonly lifetime: AbortController
+  readonly controller: GoalController
+  readonly background: BackgroundTracker
+  readonly compactor: AutoCompactor
+}
+
+export function startEventPump(deps: EventPumpDeps): void {
+  const { ctx, log, probe, lifetime, controller, background, compactor } = deps
+  // ---- event pump with reconnect
+  const route = createRouter({ controller, background, log, compactor })
+  const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
+  // sessionID -> identity of the last terminal event whose report was captured. Keying on the turn's
+  // event identity (not wall time) lets a new turn capture even seconds after the previous one, while
+  // a replayed terminal event for the same turn is still ignored.
+  const lastSessionReport = new Map<string, string>()
+  const captureSessionReport = (event: ServerEvent) => {
+    if (probe || !terminalTypes.has(event.type)) return
+    const data = event.data as { sessionID?: unknown } | undefined
+    const sessionID = typeof data?.sessionID === "string" ? data.sessionID : ""
+    if (!sessionID) return
+    const turnKey = event.id ?? (typeof event.durable?.seq === "number" ? `seq:${event.durable.seq}` : undefined)
+    if (turnKey !== undefined && lastSessionReport.get(sessionID) === turnKey) return
+    if (turnKey !== undefined) lastSessionReport.set(sessionID, turnKey)
+    void (async () => {
+      const messages = await ctx.session.context({ sessionID } as Parameters<typeof ctx.session.context>[0])
+      const text = extractSessionReportText(messages as readonly unknown[])
+      if (!text) return
+      await saveSessionReport(ctx.storage, { sessionID, at: systemClock.now(), text })
+    })().catch((error) => log.warn("session report capture failed", { sessionID, error: String(error) }))
+  }
+  void (async () => {
+    let backoff = 500
+    while (!lifetime.signal.aborted) {
+      try {
+        for await (const event of ctx.event.subscribe({ signal: lifetime.signal })) {
+          backoff = 500
+          route(event as ServerEvent)
+          captureSessionReport(event as ServerEvent)
+        }
+      } catch (error) {
+        if (lifetime.signal.aborted) break
+        log.warn("event stream dropped; reconnecting", { error: String(error) })
+      }
+      await abortableSleep(backoff, lifetime.signal)
+      backoff = Math.min(backoff * 2, 15_000)
+    }
+  })()
+}

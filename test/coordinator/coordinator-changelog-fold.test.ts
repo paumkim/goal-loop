@@ -1,0 +1,105 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { execFileSync, spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const SCRIPT = join(import.meta.dir, "..", "..", "packages", "coordinator", "bin", "coordinator")
+const GIT_ENV = {
+  ...process.env,
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@t",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@t",
+  GIT_EDITOR: "true",
+}
+const git = (dir: string, args: string[]) =>
+  execFileSync("git", ["-c", "commit.gpgsign=false", "-C", dir, ...args], {
+    env: { ...GIT_ENV, GIT_AUTHOR_DATE: "2026-11-02T10:00:00+00:00", GIT_COMMITTER_DATE: "2026-11-02T10:00:00+00:00" },
+    encoding: "utf8",
+  })
+const run = (cwd: string, args: string[]) => spawnSync(SCRIPT, args, { cwd, encoding: "utf8", env: GIT_ENV })
+
+let dir: string
+
+/** Fresh fixture repo. `changelog` is omitted entirely when undefined. */
+const setup = (changelog?: string) => {
+  dir = mkdtempSync(join(tmpdir(), "coordinator-changelog-fold-"))
+  git(dir, ["init", "-q", "-b", "dev"])
+  writeFileSync(join(dir, "package.json"), '{"name":"fixture","scripts":{"check":"true"}}\n')
+  mkdirSync(join(dir, "script", "gate"), { recursive: true })
+  writeFileSync(join(dir, "script", "gate", "docs-watch.ts"), "process.exit(0)\n")
+  mkdirSync(join(dir, "docs"), { recursive: true })
+  if (changelog !== undefined) writeFileSync(join(dir, "docs", "changelog.html"), changelog)
+  else writeFileSync(join(dir, "docs", "note.txt"), "no changelog page\n")
+  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  git(dir, ["add", "-A"])
+  git(dir, ["commit", "-q", "-m", "initial"])
+}
+
+const claimCommitSubmit = (slug: string, note?: string) => {
+  expect(run(dir, ["claim", slug, "--agent", "t", "--paths", "src/**,.term/changelog-pending/**"]).status).toBe(0)
+  const wt = join(dir, "worktree", `wt-${slug}`)
+  mkdirSync(join(wt, "src"), { recursive: true })
+  writeFileSync(join(wt, "src", "note.ts"), "export {}\n")
+  if (note !== undefined) {
+    mkdirSync(join(wt, ".term", "changelog-pending"), { recursive: true })
+    writeFileSync(join(wt, ".term", "changelog-pending", `${slug}.md`), note)
+  }
+  git(wt, ["add", "-A"])
+  git(wt, ["commit", "-q", "-m", `work for ${slug}`])
+  expect(run(wt, ["submit"]).status).toBe(0)
+  return wt
+}
+
+const leaseStatus = (slug: string) =>
+  JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8")).leases[slug].status as string
+
+afterEach(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true })
+})
+
+const PAGE = "<!doctype html><html><body>\n<!-- changes:start -->\n<!-- changes:end -->\n</body></html>\n"
+
+describe("merge-next folds pending notes inside docs/changelog.html", () => {
+  test("a folded note is inserted before the closing tags, which stay last", () => {
+    setup(PAGE)
+    const note = "<!-- behavior-change: fold-stays-in-page -->\nsecond line of the same note\n"
+    const wt = claimCommitSubmit("fold-in-page", note)
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("folded changelog pending for fold-in-page")
+    const page = git(dir, ["show", "dev:docs/changelog.html"])
+    expect(page).toContain("fold-stays-in-page")
+    expect(page).toContain("second line of the same note")
+    expect(page.trimEnd().endsWith("</body></html>")).toBe(true)
+    expect(page.indexOf("fold-stays-in-page")).toBeLessThan(page.lastIndexOf("</body></html>"))
+    expect(git(dir, ["ls-tree", "-r", "--name-only", "dev", "--", ".term/changelog-pending/"]).trim()).toBe("")
+    expect(leaseStatus("fold-in-page")).toBe("done")
+  })
+
+  test("a missing fold marker is an explicit error and the pending note survives", () => {
+    setup("<!doctype html><html>no fold marker here</html>\n")
+    const wt = claimCommitSubmit("fold-no-marker", "<!-- behavior-change: must-not-be-lost -->\n")
+    const devBefore = git(dir, ["rev-parse", "dev"]).trim()
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("no fold marker")
+    expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
+    expect(git(dir, ["show", "wt/fold-no-marker:.term/changelog-pending/fold-no-marker.md"])).toContain("must-not-be-lost")
+    expect(leaseStatus("fold-no-marker")).toBe("submitted")
+  })
+
+  test("a missing changelog file is an explicit error instead of creating a bare fragment", () => {
+    setup(undefined)
+    const wt = claimCommitSubmit("fold-no-page", "<!-- behavior-change: no page to fold into -->\n")
+    const devBefore = git(dir, ["rev-parse", "dev"]).trim()
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("docs/changelog.html is missing")
+    expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
+    expect(leaseStatus("fold-no-page")).toBe("submitted")
+  })
+})

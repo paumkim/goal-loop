@@ -19,7 +19,7 @@ import { join, relative } from "node:path"
 const ROOT = join(import.meta.dir, "..")
 
 /** Root-relative first, then the source-tree fallbacks for refs written without a directory prefix (`git.ts:146`). */
-const CANDIDATE_DIRS = [".", "src", "src/core", "src/runtime", "test", "scripts", "script", "bin", "docs"]
+const CANDIDATE_DIRS = [".", "src", "src/core", "src/runtime", "src/core/prompts", "src/runtime/controller", "src/plugin", "src/plugin/harness", "src/tui", "src/hud", "test", "script", "bin", "docs"]
 
 const resolve = (ref: string): string | undefined => {
   for (const dir of CANDIDATE_DIRS) {

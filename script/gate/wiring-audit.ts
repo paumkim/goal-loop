@@ -57,39 +57,39 @@ check("config-fields-consumed", zeroFields.length === 0,
   zeroFields.length ? `no consumer for: ${zeroFields.join(", ")}` : `${CONFIG_FIELDS.length}/${CONFIG_FIELDS.length} fields have a consumer`)
 
 // Nested fields that are easy to parse but easy to forget to honor.
-pattern("learning-enabled-guard", "src/runtime/controller.ts", /if \(!learning\?\.enabled\) return undefined/)
-pattern("learning-path-consumer", "src/runtime/controller.ts", /typeof learning\.path === "string"/)
-pattern("update-channel-consumer", "src/index.ts", /config\.update\.channel/)
-pattern("update-mode-consumer", "src/index.ts", /config\.update\.mode !== "auto"/, 2)
+pattern("learning-enabled-guard", "src/runtime/controller/core.ts", /if \(!learning\?\.enabled\) return undefined/)
+pattern("learning-path-consumer", "src/runtime/controller/core.ts", /typeof learning\.path === "string"/)
+pattern("update-channel-consumer", "src/plugin/commands.ts", /config\.update\.channel/)
+pattern("update-mode-consumer", "src/plugin/commands.ts", /config\.update\.mode !== "auto"/, 2)
 pattern("commit-enabled-off", "src/core/git.ts", /if \(!request\.enabled\) return \{ required: false/)
 
 // ---- 2. every toggle's OFF branch is reachable --------------------------------------------------------
-pattern("maxTurns-zero-disables", "src/runtime/controller.ts", /config\.maxTurns > 0/, 2)
-pattern("stallTurns-zero-disables", "src/runtime/controller.ts", /config\.stallTurns > 0/, 2)
-pattern("maxRetries-zero-disables", "src/runtime/controller.ts", /config\.maxRetries > 0/, 2)
-pattern("compactAtTokens-zero-disables", "src/runtime/controller.ts", /compactAtTokens > 0/)
+pattern("maxTurns-zero-disables", "src/runtime/controller/core.ts", /config\.maxTurns > 0/, 2)
+pattern("stallTurns-zero-disables", "src/runtime/controller/core.ts", /config\.stallTurns > 0/, 2)
+pattern("maxRetries-zero-disables", "src/runtime/controller/core.ts", /config\.maxRetries > 0/, 2)
+pattern("compactAtTokens-zero-disables", "src/runtime/controller/core.ts", /compactAtTokens > 0/)
 pattern("compact-on-loop-off", "src/runtime/compactor.ts", /if \(!config\.compactOnLoopIteration\) return \{ requested: false, reason: "disabled" \}/)
 pattern("system-reminder-on", "src/hooks.ts", /if \(config\.systemReminder\)/)
 pattern("consensus-two-branch", "src/runtime/evaluator.ts", /this\.config\.consensus !== 2/)
 
 // The fixed defect: the mirror flag must gate BOTH the server write and the TUI read.
-pattern("mirror-flag-stops-writes", "src/index.ts", /OPENCODE_GOAL_MIRROR !== "0"/)
-pattern("mirror-flag-stops-reads", "src/tui.tsx", /OPENCODE_GOAL_MIRROR === "0" \? undefined : createGoalMirror\(\)/)
-pattern("mirror-read-is-optional", "src/tui.tsx", /goalMirror\?\.read\(/)
+pattern("mirror-flag-stops-writes", "src/plugin/setup.ts", /OPENCODE_GOAL_MIRROR !== "0"/)
+pattern("mirror-flag-stops-reads", "src/tui/app.tsx", /OPENCODE_GOAL_MIRROR === "0" \? undefined : createGoalMirror\(\)/)
+pattern("mirror-read-is-optional", "src/tui/app.tsx", /goalMirror\?\.read\(/)
 
 // ---- 3. command + RPC surface parity ------------------------------------------------------------------
-pattern("command-goal-registered", "src/index.ts", /addCommand\("goal"/)
-pattern("command-loop-registered", "src/index.ts", /addCommand\("goal-loop"/)
-pattern("command-reset-context-registered", "src/index.ts", /name: "reset-context"/)
-pattern("command-dispatched", "src/index.ts", /await controller\.command\(\{/)
+pattern("command-goal-registered", "src/plugin/commands.ts", /addCommand\("goal"/)
+pattern("command-loop-registered", "src/plugin/commands.ts", /addCommand\("goal-loop"/)
+pattern("command-reset-context-registered", "src/plugin/commands.ts", /name: "reset-context"/)
+pattern("command-dispatched", "src/plugin/commands.ts", /await controller\.command\(\{/)
 
 for (const method of ["get", "list", "status", "clear"] as const) {
   pattern(`rpc-${method}-declared`, "src/rpc.ts", new RegExp(`\\b${method}: \\{`))
   pattern(`rpc-${method}-handled`, "src/rpc-handlers.ts", new RegExp(`const ${method} = `))
 }
-pattern("rpc-registered-at-startup", "src/index.ts", /ctx\.rpc\.register\(GoalRpc, createRpcHandlers/)
-pattern("rpc-changed-event-emitted", "src/index.ts", /rpc\.events\.emit\("changed"/)
-pattern("rpc-notice-event-emitted", "src/index.ts", /rpc\.events\.emit\("notice"/)
+pattern("rpc-registered-at-startup", "src/plugin/setup.ts", /ctx\.rpc\.register\(GoalRpc, createRpcHandlers/)
+pattern("rpc-changed-event-emitted", "src/plugin/setup.ts", /rpc\.events\.emit\("changed"/)
+pattern("rpc-notice-event-emitted", "src/plugin/setup.ts", /rpc\.events\.emit\("notice"/)
 
 // ---- 4. status-dialog keymap is defined and mounted ----------------------------------------------------
 const dialogKeys = read("src/core/dialog-keys.ts")
@@ -98,7 +98,7 @@ const expectedBinds = ["p", "x", "c", "r", "up", "down", "pageup", "pagedown", "
 const missingBinds = expectedBinds.filter((b) => !binds.includes(b))
 check("dialog-core-binds-defined", missingBinds.length === 0,
   missingBinds.length ? `missing: ${missingBinds.join(", ")}` : `${expectedBinds.length}/${expectedBinds.length} core binds`)
-pattern("dialog-keymap-mounted", "src/tui.tsx", /commands: dialogStatusCommands\(\{/)
+pattern("dialog-keymap-mounted", "src/tui/app.tsx", /commands: dialogStatusCommands\(\{/)
 
 // Optional chords must be absent when their host dep is absent and present when it is wired.
 // Digit chords are generated (`bind: String(row)`), the other two are literals.

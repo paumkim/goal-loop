@@ -1,5 +1,5 @@
 // @bun
-// src/tui.tsx
+// src/tui/app.tsx
 import { createElement as _$createElement5, setProp as _$setProp5, insert as _$insert5, effect as _$effect5, mergeProps as _$mergeProps, createComponent as _$createComponent4, memo as _$memo5, insertNode as _$insertNode4, createTextNode as _$createTextNode4, use as _$use2 } from "@opentui/solid";
 import { Plugin } from "@opencode/plugin/tui";
 import { TextAttributes as TextAttributes5 } from "@opentui/core";
@@ -1135,7 +1135,7 @@ function userFacingError(error, maxLength = USER_ERROR_MAX_LENGTH) {
   return friendly.length > width ? `${friendly.slice(0, width - 1)}\u2026` : friendly;
 }
 
-// src/status-dialog.tsx
+// src/tui/dialog/status.tsx
 import { createElement as _$createElement3, setProp as _$setProp3, insertNode as _$insertNode2, createTextNode as _$createTextNode2, insert as _$insert3, effect as _$effect3, memo as _$memo3, createComponent as _$createComponent2, use as _$use } from "@opentui/solid";
 import { For as For2, Show as Show2, createEffect, createMemo as createMemo2, createSignal as createSignal2, onCleanup as onCleanup2 } from "solid-js";
 import { TextAttributes as TextAttributes3 } from "@opentui/core";
@@ -1201,7 +1201,7 @@ var matchLabel = (count) => {
 // src/core/constants.ts
 var COMPACT_MISS_RETRY = 2;
 
-// src/core/hud.ts
+// src/hud/index.ts
 var RETRY_HOT_THRESHOLD = 3;
 var isRetryStuck = (goal) => goal.retries >= RETRY_HOT_THRESHOLD;
 var currentTurnCount = (goal) => Math.max(totalVerdictCount(goal), nonNegative(goal.turns));
@@ -2040,7 +2040,7 @@ function sealAckSegment(seal, ascii) {
   return ` (${ok} ${seal.clean}/${seal.unique} sealed)`;
 }
 
-// src/tui-history.tsx
+// src/tui/history/index.tsx
 import { createElement as _$createElement2, setProp as _$setProp2, insert as _$insert2, effect as _$effect2, memo as _$memo2, insertNode as _$insertNode, createComponent as _$createComponent, createTextNode as _$createTextNode } from "@opentui/solid";
 import { TextAttributes as TextAttributes2 } from "@opentui/core";
 import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
@@ -2116,7 +2116,7 @@ var TOAST_NOTICE_MS = 4000;
 var TOAST_ACTION_MS = 6000;
 var TOAST_COPY_MS = 3000;
 
-// src/tui-history.tsx
+// src/tui/history/index.tsx
 var verdictRowKey = (entry, index) => `${entry.at}:${index}`;
 var SUMMARY_MAX = 400;
 var WHY_LIMIT = 3;
@@ -3025,7 +3025,7 @@ var HistoryBlock = (props) => {
   })();
 };
 
-// src/status-dialog.tsx
+// src/tui/dialog/status.tsx
 var FOREIGN_ROWS_VISIBLE = 4;
 var FAILURE_ACK = "! failed";
 var SWEEP_FAILURE_ACK = ` ${FAILURE_ACK}`;
@@ -4489,7 +4489,7 @@ var StatusDialogBody = (props) => {
   })();
 };
 
-// src/hud-card.tsx
+// src/tui/hud/card.tsx
 import { createElement as _$createElement4, setProp as _$setProp4, memo as _$memo4, insert as _$insert4, createComponent as _$createComponent3, insertNode as _$insertNode3, effect as _$effect4, createTextNode as _$createTextNode3 } from "@opentui/solid";
 import { TextAttributes as TextAttributes4 } from "@opentui/core";
 import { createSignal as createSignal3, Show as Show3 } from "solid-js";
@@ -6761,7 +6761,6 @@ var dialogStatusCommands = (deps) => {
     }
   ];
 };
-
 // src/tui-keymap.ts
 function registerGlobalKeymap(deps) {
   const { addLayer, live, currentSession, entries, statusDialogOpen, setContextOpen, setHudSession, togglePin, copyToClipboard, requestStatus, requestClearGoal, runDossierAction, exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, sealRecordAction, attestSealedDossierAction, reviewRecordAction, spendLedgerAction, dossierIndexAction } = deps;
@@ -7026,7 +7025,7 @@ var GoalRpc = Rpc.define({
   }
 });
 
-// src/tui.tsx
+// src/tui/app.tsx
 var TICK_MS = 15000;
 var ATTENTION_KINDS = new Set(["achieved", "impossible", "failed", "paused"]);
 var createTimerBookkeeping = () => {
@@ -7327,7 +7326,7 @@ var fadeNotice = (map, sessionID) => {
   };
 };
 var NOTICE_SIGNALS = new Set(["permission-asked", "execution-started", "execution-succeeded", "execution-failed", "tool-failed"]);
-var tui_default = Plugin.define({
+var app_default = Plugin.define({
   id: "goal-loop.tui",
   setup(context) {
     const timers = createTimerBookkeeping();
@@ -8653,7 +8652,7 @@ export {
   activityBadgeCells,
   activityWord,
   applyIntentSignal,
-  tui_default as default,
+  app_default as default,
   fadeNotice,
   intentAccent,
   intentForActivity,

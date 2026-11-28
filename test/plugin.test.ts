@@ -2082,9 +2082,9 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
   test("harness children share one session.create helper; the met auto-plan nests under the evaluator", () => {
     const root = join(import.meta.dir, "..")
     const read = (path: string) => readFileSync(join(root, path), "utf8")
-    const host = read("src/index.ts")
+    const host = read("src/plugin/setup.ts")
     const child = read("src/host-child.ts")
-    const harness = read("src/harness.ts")
+    const harness = read("src/plugin/harness/index.ts")
     const hooks = read("src/hooks.ts")
     const stripComments = (src: string) => src.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n")
     const code = stripComments(harness) + stripComments(hooks) + stripComments(child) + stripComments(host)
@@ -2133,7 +2133,7 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code).toContain("isSubagentReport(m.metadata, PLANNER_AGENT_ID)")
     // One arm() in the composition root distils the raw body; that one text is both the kickoff and the
     // armed condition, and the requester's own words survive only as a provenance line.
-    expect(host).toContain("await arm({")
+    expect(read("src/plugin/commands.ts") + read("src/plugin/hooks.ts")).toContain("await arm({")
     expect(harness).toContain("condition: text,")
     expect(harness).toContain("provenanceLine(text, input.raw)")
     expect(hooks).toContain("setKickoff: (text) => { event.prompt.text = text }")
