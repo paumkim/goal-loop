@@ -54,6 +54,8 @@ export const plannerChildByEvaluator = new Map<string, string>()
 /** A transient host blip must not park an unattended goal: retry a few times with a short backoff, then fail closed. */
 const JUDGE_SPAWN_ATTEMPTS = 3
 const JUDGE_SPAWN_DELAY_MS = 400
+/** A verdict stream that drops mid-generation reconnects a few times, then settles fail-closed on what it has. */
+const VERDICT_RESUBSCRIBE_ATTEMPTS = 5
 
 export function createHarness(deps: HarnessDeps) {
   const { ctx, config, log, lifetime, probe, nestedHeadless, controller, background, emit, noteInternal, asEvaluatorError, settle, planScopeFor, EVALUATION_SUMMARY_CHARS, EVALUATION_SETTLE_MS, sleep } = deps
@@ -150,42 +152,55 @@ export function createHarness(deps: HarnessDeps) {
           if (signal.aborted) onAbort()
           else signal.addEventListener("abort", onAbort, { once: true })
           let childActive = false
+          let resubscribes = 0
           void (async () => {
-            try {
-              for await (const evt of ctx.event.subscribe({ signal: run.signal })) {
-                const data = (evt as ChildEvent).data ?? {}
-                if (data.sessionID !== run.id) continue
-                if (evt.type === "session.execution.started") childActive = true
-                if (evt.type === "session.text.delta") { childActive = true; run.append(String(data.delta ?? "")) }
-                // The child is reused for every verdict and loop step. A succeeded with no started/delta from
-                // THIS generation is the previous verdict replaying; consuming it would finish this wait with
-                // stale (or empty) text and dispatch the same completion a second time. A failure is always this
-                // prompt's outcome, even when the host reports it before any started/delta event.
-                if (evt.type === "session.execution.succeeded" && !childActive) continue
-                if (evt.type === "session.execution.succeeded") {
-                  run.abort()
-                  // Auto-hook, scoped to this evaluator child: a goal-loop verdict of `met` parks the
-                  // verdict wait while the nested planner (its own session under this one) plans the next
-                  // goal. No second evaluation prompt and no evaluator completion turn is emitted.
-                  // One guarded parse for both the verdict result and the auto-hook. Parsing here with the
-                  // armed condition means a cached/stale `met` for another goal cannot trigger the planner.
-                  dispatched = classifyJudgeText({ kind: "verdict", condition }, run.text())
-                  if (onMet && /<goal-evaluation>[\s\S]*<iteration>/.test(prompt) && dispatched.kind === "verdict" && dispatched.verdict === "met") {
-                    try { planned = await onMet(run.id, model) }
-                    catch (error) { log.warn("evaluator-session auto-plan failed", { sessionID, error: errorMessage(error) }) }
+            // The event stream can drop mid-verdict (host RPC reconnect). A single for-await that falls off its
+            // end used to settle on partial/empty text: the verdict still classified as `met`, but the auto-hook
+            // that arms the next loop iteration only runs on a terminal event, so the goal stalled at v1.
+            // Re-subscribe while this generation is actually emitting; an ended bus with no verdict from this
+            // child is a real outcome (e.g. a judge that never ran), not a drop to spin on.
+            while (!run.signal.aborted) {
+              try {
+                for await (const evt of ctx.event.subscribe({ signal: run.signal })) {
+                  const data = (evt as ChildEvent).data ?? {}
+                  if (data.sessionID !== run.id) continue
+                  if (evt.type === "session.execution.started") childActive = true
+                  if (evt.type === "session.text.delta") { childActive = true; run.append(String(data.delta ?? "")) }
+                  // The child is reused for every verdict and loop step. A succeeded with no started/delta from
+                  // THIS generation is the previous verdict replaying; consuming it would finish this wait with
+                  // stale (or empty) text and dispatch the same completion a second time. A failure is always this
+                  // prompt's outcome, even when the host reports it before any started/delta event.
+                  if (evt.type === "session.execution.succeeded" && !childActive) continue
+                  if (evt.type === "session.execution.succeeded") {
+                    run.abort()
+                    // Auto-hook, scoped to this evaluator child: a goal-loop verdict of `met` parks the
+                    // verdict wait while the nested planner (its own session under this one) plans the next
+                    // goal. No second evaluation prompt and no evaluator completion turn is emitted.
+                    // One guarded parse for both the verdict result and the auto-hook. Parsing here with the
+                    // armed condition means a cached/stale `met` for another goal cannot trigger the planner.
+                    dispatched = classifyJudgeText({ kind: "verdict", condition }, run.text())
+                    if (onMet && /<goal-evaluation>[\s\S]*<iteration>/.test(prompt) && dispatched.kind === "verdict" && dispatched.verdict === "met") {
+                      try { planned = await onMet(run.id, model) }
+                      catch (error) { log.warn("evaluator-session auto-plan failed", { sessionID, error: errorMessage(error) }) }
+                    }
+                    run.finish(run.text())
+                    return
                   }
-                  run.finish(run.text())
-                  return
+                  if (evt.type === "session.execution.failed") {
+                    if (!signal.aborted) { run.fail(data.error ?? data.reason ?? data.message ?? "judge execution failed"); run.abort() }
+                    return
+                  }
                 }
-                if (evt.type === "session.execution.failed") {
-                  if (!signal.aborted) { run.fail(data.error ?? data.reason ?? data.message ?? "judge execution failed"); run.abort() }
-                  return
-                }
+              } catch {
+                // Stream dropped: re-subscribe until the child itself reports a terminal event.
               }
-            } catch {
-              // The subscription was aborted (verdict already delivered) or the event stream closed.
+              if (run.signal.aborted) break
+              // No started/delta from this generation means there is no verdict in flight to recover; the
+              // bounded count keeps a bus that keeps closing from parking the goal until its hard timeout.
+              if (!childActive || ++resubscribes > VERDICT_RESUBSCRIBE_ATTEMPTS) break
+              await sleep(500, run.signal).catch(() => undefined)
             }
-            // A stream that ends without a terminal event must still release the evaluator child, not hang until timeout.
+            // Only a real end-of-verdict (abort, no work in flight, or retry ceiling) settles without a terminal.
             run.finish(run.text())
           })()
           return () => signal.removeEventListener("abort", onAbort)
@@ -298,7 +313,13 @@ export function createHarness(deps: HarnessDeps) {
           promptRejected: (run, error) => { if (!signal.aborted) { run.fail(error); run.abort() } },
         })
         if (failure !== undefined) throw failure
-        return text.trim() || undefined
+        const raw = text.trim()
+        if (!raw) return undefined
+        // This child runs on the `planner` agent, whose system prompt requires a JSON object. A compliant
+        // reply is `{"condition":...,"scope":...}`, not the plain line the loop needs to arm the next
+        // iteration. Reduce it to its condition here; a plain-text reply is not a plan and passes through
+        // unchanged, so the plain /goal contract and the evaluator fallback path are untouched.
+        return parsePlan(raw)?.condition ?? raw
       } catch (error) {
         log.warn("evaluator-session next-goal planner failed", { evaluatorSessionID, error: errorMessage(error) })
         return undefined
