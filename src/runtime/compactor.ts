@@ -45,6 +45,8 @@ interface CompactGateArgs {
   readonly logPrefix: string
   /** Only boundary compaction logs the small-context skip. */
   readonly logTooSmall: boolean
+  /** Boundary compaction judges the cooldown after the async busy probe; the threshold path judges it before. */
+  readonly cooldownAfterBusy: boolean
 }
 type CompactGateResult = { readonly ok: true; readonly size: number | undefined } | { readonly ok: false; readonly reason: BoundaryCompactMiss }
 
@@ -82,12 +84,15 @@ export class AutoCompactor {
   private async passGate(sessionID: string, args: CompactGateArgs): Promise<CompactGateResult> {
     const { context, clock, log } = this.deps
     if (args.disabled) return { ok: false, reason: "disabled" }
-    const now = clock.now()
+    let now = clock.now()
     this.sweepStale()
     if (await this.isBusy(sessionID)) {
       log.info(`${args.logPrefix} deferred: session has work in flight`, { sessionID })
       return { ok: false, reason: "busy" }
     }
+    // The busy check awaits host work. The boundary entry point used to sample the cooldown clock after
+    // it; keep that here so a slow probe cannot defer a legitimate request by another iteration.
+    if (args.cooldownAfterBusy) now = clock.now()
     if (this.inFlight.has(sessionID)) return { ok: false, reason: "in-flight" }
     if (!args.force && now - (this.requestedAt.get(sessionID) ?? 0) < COMPACT_COOLDOWN_MS) return { ok: false, reason: "cooldown" }
 
@@ -130,6 +135,7 @@ export class AutoCompactor {
       skipUnknownSize: true,
       logPrefix: "auto-compact",
       logTooSmall: false,
+      cooldownAfterBusy: false,
     })
     if (!gate.ok) return
     const size = gate.size
@@ -176,6 +182,7 @@ export class AutoCompactor {
       skipUnknownSize: false,
       logPrefix: "boundary compact",
       logTooSmall: true,
+      cooldownAfterBusy: true,
     })
     if (!gate.ok) return { requested: false, reason: gate.reason }
     const size = gate.size

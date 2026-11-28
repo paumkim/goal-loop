@@ -546,8 +546,9 @@ export const StatusDialogBody = (props: {
     </box>
   )
   // View-tab renderers: plain functions over the state already owned above, not new components —
-  // each keeps its own Show gate, JSX order and handler wiring, so tab flips still unmount/remount
-  // exactly the same subtree. The history block is shared by the overview and ledger tabs.
+  // each keeps its own Show gate, JSX order and handler wiring. The history block is mounted once
+  // outside the view gates (overview and ledger share it), so a tab flip cannot dispose its local
+  // copy acknowledgments or its uncontrolled fold.
   // The history — the overview paints it (the bar defines level (c) as condition + history + timeline
   // + verify tail + context meter); the ledger tab is the focus view: the state row, the strip and
   // exactly this block, nothing else; the dossier tab does not paint it — the document carries it whole.
@@ -677,9 +678,11 @@ export const StatusDialogBody = (props: {
             })()}
           </Show>
             </box>
-      {renderHistory(goal)}
-          {/* elsewhere — live goals held by OTHER sessions in this directory; read-only awareness, the host owns session switching, so rows carry no handlers. Overview only; the ledger is a history-focus view, the dossier is the record, whole */}
+    </Show>
+  )
+  const renderElsewhere = (): JSX.Element => (
           <Show when={view() === "overview"}>
+          {/* elsewhere — live goals held by OTHER sessions in this directory; read-only awareness, the host owns session switching, so rows carry no handlers. Overview only; the ledger is a history-focus view, the dossier is the record, whole */}
           <Show when={othersLive()}>
             {(rows) => (
               <box flexDirection="column">
@@ -738,7 +741,6 @@ export const StatusDialogBody = (props: {
             )}
           </Show>
           </Show>
-    </Show>
   )
   const renderLedger = (goal: () => GoalSnapshot): JSX.Element => (
     <Show when={ledger()}>
@@ -746,7 +748,6 @@ export const StatusDialogBody = (props: {
           <Show when={ledger() && remediation()}>{(fix) => <FixRow theme={theme()} mono={mono} fix={fix()} />}</Show>
           {/* the strip for the ledger view — same grammar, painted under the ledger's own Show so the tab flip remounts it with the rest of the branch; absent in dossier (the record is whole) and in overview (painted by the overview branch). It sits directly above the loop/history Show; the section's marginTop=-1 cancels the gap row the column would otherwise leave. */}
           <Show when={ledger()}>{stripRow(goal())}</Show>
-      {renderHistory(goal)}
     </Show>
   )
   // The dossier — the whole record as rendered Markdown: the copy row rides the same click grammar as
@@ -888,6 +889,8 @@ export const StatusDialogBody = (props: {
           {renderOverview(goal)}
           {renderLedger(goal)}
           {renderDossier(goal)}
+          {renderHistory(goal)}
+          {renderElsewhere()}
         </box>
         )}
       </Show>

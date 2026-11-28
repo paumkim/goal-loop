@@ -116,13 +116,17 @@ export const loadConfig = (repo: string, env: NodeJS.ProcessEnv = process.env): 
   const root = path.resolve(repo)
   const overrides = envOverrides(env)
   // Bootstrap at the default (or env-configured) path so a relocation set inside the config itself
-  // can be read back: the merged configFile, not the default, decides the real source.
+  // can be read back: the merged configFile, not the default, decides the real source. The bootstrap
+  // file's other settings stay underneath the relocated file — relocation changes the source, it does
+  // not silently discard the settings that declared it (a missing target is no reason to reset them).
   const bootstrapPath = path.join(root, mergeConfig(DEFAULT_CONFIG, overrides).configFile)
-  let merged = mergeConfig(mergeConfig(DEFAULT_CONFIG, readConfigFile(bootstrapPath)), overrides)
+  const bootstrap = readConfigFile(bootstrapPath)
+  const mergedBootstrap = mergeConfig(DEFAULT_CONFIG, bootstrap)
+  let merged = mergeConfig(mergedBootstrap, overrides)
   const configuredFile = merged.configFile
   const configPath = path.join(root, configuredFile)
   if (configPath !== bootstrapPath) {
-    merged = { ...mergeConfig(mergeConfig(DEFAULT_CONFIG, readConfigFile(configPath)), overrides), configFile: configuredFile }
+    merged = { ...mergeConfig(mergeConfig(mergedBootstrap, readConfigFile(configPath)), overrides), configFile: configuredFile }
   }
   return normalize(merged, root)
 }
