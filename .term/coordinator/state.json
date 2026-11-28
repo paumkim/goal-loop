@@ -8926,6 +8926,19 @@
       "submittedAt": "2026-11-28T08:32:15Z",
       "mergedAt": "2026-11-28T08:38:26Z",
       "mergedInto": "dev"
+    },
+    "fork-free-status-all": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator",
+      "branch": "wt/fork-free-status-all",
+      "worktree": "worktree/wt-fork-free-status-all",
+      "status": "done",
+      "createdAt": "2026-11-28T08:41:24Z",
+      "activityAt": "2026-11-28T08:45:39Z",
+      "activity": "submitted fork-free-status-all — awaiting merge",
+      "submittedAt": "2026-11-28T08:45:39Z",
+      "mergedAt": "2026-11-28T08:49:14Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
