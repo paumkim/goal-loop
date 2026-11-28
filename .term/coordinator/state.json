@@ -9224,6 +9224,33 @@
       "submittedAt": "2026-11-28T15:21:08Z",
       "mergedAt": "2026-11-28T15:25:10Z",
       "mergedInto": "dev"
+    },
+    "repo-reorg-code": {
+      "agent": "ses_de915685dffe6PCL5iZb2plGjY",
+      "paths": "src/,test/,dist/,bin/",
+      "branch": "wt/repo-reorg-code",
+      "worktree": "worktree/wt-repo-reorg-code",
+      "status": "claimed",
+      "createdAt": "2026-11-28T15:29:57Z",
+      "activityAt": "2026-11-28T15:29:57Z",
+      "activity": "claimed repo-reorg-code — ready for work",
+      "session": "ses_de915685dffe6PCL5iZb2plGjY",
+      "sessionAt": "2026-11-28T15:29:57Z"
+    },
+    "repo-reorg-foundation": {
+      "agent": "primary",
+      "paths": "README.md,AGENTS.md,CONTRIBUTING.md,bunfig.toml,package.json,SPEC.md,SPEC-workstreams.md,specs/,docs/,checklist/,assets/,scripts/,script/,.github/,RELEASE-CHECKLIST.md,packages/coordinator/bin/coordinator,test/docs-coverage.test.ts,test/docs-search-unique-id.test.ts,test/docs-watch.test.ts,test/docs-watch-helpers.test.ts,test/spec-anchors.test.ts,test/spec-check.test.ts,test/spec-intro-glyphs.test.ts,test/spec-role-split.test.ts,test/name-fields.test.ts,test/ci-workflow.test.ts,test/package-integrity.test.ts,test/over-engineering-checklist.test.ts,test/render-scripts.test.ts,test/version-pins.test.ts,test/plugin-json.test.ts,test/improvement-backlog.test.ts,test/cli-installer.test.ts,test/build-check-readonly.test.ts,test/build-freshness.test.ts,test/changed-paths.test.ts,test/clear-caches-safety.test.ts,test/coordinator-changelog-fold.test.ts,test/coordinator-lease-races.test.ts,test/coordinator-merge-safety.test.ts,test/coordinator.test.ts,test/diagnostics-summary.test.ts,test/docs-line-refs.test.ts,test/e2e-lib.test.ts,test/e2e.test.ts,test/invariant-sweep.test.ts,test/rubric-coordinator.test.ts,test/tui-render.test.tsx,test/worktree-dir-rename.test.ts",
+      "branch": "wt/repo-reorg-foundation",
+      "worktree": "worktree/wt-repo-reorg-foundation",
+      "status": "done",
+      "createdAt": "2026-11-28T16:19:36Z",
+      "activityAt": "2026-11-28T16:19:38Z",
+      "activity": "submitted repo-reorg-foundation — awaiting merge",
+      "submittedAt": "2026-11-28T16:19:38Z",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-28T16:19:38Z",
+      "mergedAt": "2026-11-28T16:22:15Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
