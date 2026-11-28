@@ -12,12 +12,14 @@ const planned = "harden the parser against malformed input"
 
 type HostEvent = { readonly type: string; readonly data: Record<string, unknown> }
 
-function harness(verdictText: string, loopEnabled: boolean, overrides: Record<string, unknown> = {}) {
+function harness(verdictText: string, loopEnabled: boolean, overrides: Record<string, unknown> = {}, plannedText = planned, dropBeforeTerminal = false) {
   const events: HostEvent[] = []
   const waiting = new Set<() => void>()
   const push = (evt: HostEvent) => { events.push(evt); for (const wake of [...waiting]) wake(); waiting.clear() }
   const creations: Array<{ id: string; parentID?: string; agent?: string }> = []
   const prompts: Array<{ sessionID: string; text: string }> = []
+  let subscribeCalls = 0
+  let resumeFrom = 0
   let n = 0
   let evaluatorID = ""
   let plannerID = ""
@@ -43,7 +45,7 @@ function harness(verdictText: string, loopEnabled: boolean, overrides: Record<st
             push({ type: "session.execution.succeeded", data: { sessionID: id } })
           } else if (id === plannerID) {
             push({ type: "session.execution.started", data: { sessionID: id } })
-            push({ type: "session.text.delta", data: { sessionID: id, delta: planned } })
+            push({ type: "session.text.delta", data: { sessionID: id, delta: plannedText } })
             push({ type: "session.execution.succeeded", data: { sessionID: id } })
           }
         })
@@ -51,9 +53,20 @@ function harness(verdictText: string, loopEnabled: boolean, overrides: Record<st
     },
     event: {
       subscribe: async function* (opts: { signal: AbortSignal }) {
-        let i = 0
+        const call = ++subscribeCalls
+        // A simulated drop: the first stream delivers the verdict text but closes before the
+        // terminal. The harness must re-subscribe from that point, not settle on partial text.
+        let i = dropBeforeTerminal && call === 2 ? resumeFrom : 0
         while (!opts.signal.aborted) {
-          if (i < events.length) { yield events[i++]!; continue }
+          if (i < events.length) {
+            const evt = events[i++]!
+            if (dropBeforeTerminal && call === 1 && evt.type === "session.execution.succeeded" && evt.data.sessionID === evaluatorID) {
+              resumeFrom = i - 1
+              return
+            }
+            yield evt
+            continue
+          }
           await new Promise<void>((resolve) => { waiting.add(resolve) })
         }
       },
@@ -92,7 +105,7 @@ function harness(verdictText: string, loopEnabled: boolean, overrides: Record<st
     EVALUATION_SETTLE_MS: 0,
     sleep: async () => {},
   } as any
-  return { h: createHarness(deps), creations, prompts, events }
+  return { h: createHarness(deps), creations, prompts, events, subscribeCalls: () => subscribeCalls }
 }
 
 describe("evaluator-session goal-loop auto-plan", () => {
@@ -124,6 +137,29 @@ describe("evaluator-session goal-loop auto-plan", () => {
     expect(events.some((e) => e.type === "session.text.delta" && e.data.sessionID === creations[1]!.id)).toBe(true)
     expect(prompts[1]!.text).toContain("1 of 5 required activations")
     expect(prompts[1]!.text).toContain("single plain-text condition line only")
+  })
+
+  test("a JSON planner reply is reduced to its condition before arming iteration 2", async () => {
+    const json = JSON.stringify({ condition: planned, scope: "code" })
+    const { h, prompts } = harness(verdict, true, {}, json)
+    const result = await h.nativeVerdict(SID, new AbortController().signal, 1, true)
+    expect(result?.verdict).toBe("met")
+    // The loop arms the extracted condition, not the planner agent's JSON wrapper.
+    expect((result as { plannedCondition?: string } | undefined)?.plannedCondition).toBe(planned)
+    expect((result as { plannedCondition?: string } | undefined)?.plannedCondition).not.toContain('"condition"')
+    // The child still receives the plain-text override; only its reply contract is normalized here.
+    expect(prompts[1]!.text).toContain("single plain-text condition line only")
+  })
+
+  test("a dropped verdict stream re-subscribes and still auto-plans iteration 2", async () => {
+    const { h, creations, subscribeCalls } = harness(verdict, true, {}, planned, true)
+    const result = await h.nativeVerdict(SID, new AbortController().signal, 1, true)
+    // The verdict classifies as met on the dropped stream, but only a terminal event runs the auto-hook.
+    expect(result?.verdict).toBe("met")
+    expect((result as { plannedCondition?: string } | undefined)?.plannedCondition).toBe(planned)
+    expect(subscribeCalls()).toBeGreaterThanOrEqual(2)
+    expect(creations).toHaveLength(2)
+    expect(creations[1]!.agent).toBe("planner")
   })
 
   test("the final iteration closes without spawning a planner child", async () => {
