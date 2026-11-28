@@ -2282,7 +2282,7 @@ do_doctor() {
       fi
       continue
     fi
-    if ! wtrel=$(contained_worktree_rel "$slug" "$raw"); then
+    if ! contained_worktree_rel "$slug" "$raw" wtrel; then
       say_fail "unsafe-lease-worktree" "lease $slug records a worktree outside $WORKTREE_DIR/ (no path was touched)"
       continue
     fi
