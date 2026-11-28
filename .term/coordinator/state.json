@@ -8954,6 +8954,33 @@
       "submittedAt": "2026-11-28T08:56:58Z",
       "mergedAt": "2026-11-28T09:00:36Z",
       "mergedInto": "dev"
+    },
+    "goal-loop-next-planning-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html": {
+      "agent": "build",
+      "paths": "src/harness.ts,src/core/prompts.ts,test/evaluator-session-plan.test.ts,test/loop.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/goal-loop-next-planning-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html",
+      "worktree": "worktree/wt-goal-loop-next-planning-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html",
+      "status": "done",
+      "createdAt": "2026-11-28T10:15:56Z",
+      "activityAt": "2026-11-28T10:18:45Z",
+      "activity": "submitted goal-loop-next-planning-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html — awaiting merge",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-28T10:16:01Z",
+      "submittedAt": "2026-11-28T10:18:45Z",
+      "mergedAt": "2026-11-28T10:22:14Z",
+      "mergedInto": "dev"
+    },
+    "goal-loop-next-planning-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html": {
+      "agent": "build",
+      "paths": "src/harness.ts",
+      "branch": "wt/goal-loop-next-planning-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html",
+      "worktree": "worktree/wt-goal-loop-next-planning-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html",
+      "status": "done",
+      "createdAt": "2026-11-28T09:59:08Z",
+      "activityAt": "2026-11-28T09:59:08Z",
+      "activity": "claimed goal-loop-next-planning-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html — ready for work",
+      "releasedAt": "2026-11-28T09:59:17Z",
+      "releaseReason": "released"
     }
   },
   "mergeLock": null,
