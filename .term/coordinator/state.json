@@ -8781,6 +8781,17 @@
       ],
       "mergedAt": "2026-11-28T05:09:24Z",
       "mergedInto": "dev"
+    },
+    "regression-audit-edge": {
+      "agent": "build",
+      "paths": "src/,test/,docs/,SPEC.md",
+      "branch": "wt/regression-audit-edge",
+      "worktree": "worktree/wt-regression-audit-edge",
+      "status": "done",
+      "createdAt": "2026-11-28T05:12:16Z",
+      "submittedAt": "2026-11-28T05:15:28Z",
+      "mergedAt": "2026-11-28T05:18:40Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
