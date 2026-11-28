@@ -127,7 +127,7 @@ export function createHarness(deps: HarnessDeps) {
       signal: AbortSignal,
       condition?: string,
       /** Auto-hook: on a goal-loop `met`, plan the next goal in a nested child of this evaluator session. */
-      onMet?: (evaluatorSessionID: string, model: ModelRef) => Promise<string | undefined>,
+      onMet?: (evaluatorSessionID: string, model: ModelRef, verdict: string) => Promise<string | undefined>,
     ): Promise<{ text: string; id: string; planned?: string; dispatched?: ReturnType<typeof classifyJudgeText> }> => {
       let planned: string | undefined
       let dispatched: ReturnType<typeof classifyJudgeText> | undefined
@@ -180,7 +180,7 @@ export function createHarness(deps: HarnessDeps) {
                     // armed condition means a cached/stale `met` for another goal cannot trigger the planner.
                     dispatched = classifyJudgeText({ kind: "verdict", condition }, run.text())
                     if (onMet && /<goal-evaluation>[\s\S]*<iteration>/.test(prompt) && dispatched.kind === "verdict" && dispatched.verdict === "met") {
-                      try { planned = await onMet(run.id, model) }
+                      try { planned = await onMet(run.id, model, run.text()) }
                       catch (error) { log.warn("evaluator-session auto-plan failed", { sessionID, error: errorMessage(error) }) }
                     }
                     run.finish(run.text())
@@ -235,7 +235,7 @@ export function createHarness(deps: HarnessDeps) {
       prompt: string,
       signal: AbortSignal,
       condition: string,
-      onMet?: (evaluatorSessionID: string, model: ModelRef) => Promise<string | undefined>,
+      onMet?: (evaluatorSessionID: string, model: ModelRef, verdict: string) => Promise<string | undefined>,
     ) => {
       let last: unknown
       for (let attempt = 1; attempt <= JUDGE_SPAWN_ATTEMPTS; attempt++) {
@@ -396,7 +396,7 @@ export function createHarness(deps: HarnessDeps) {
       // nested child of that evaluator session with its own session; the verdict wait stays parked until it lands.
       // The final iteration closes the loop cleanly; no next goal to plan, so do not spawn a child for it.
       const onMet = loop && parent && loop.iteration < loop.maxLoops
-        ? async (evaluatorSessionID: string, model: ModelRef) => {
+        ? async (evaluatorSessionID: string, model: ModelRef, verdict: string) => {
             return planNextInEvaluatorSession(
               evaluatorSessionID,
               [
@@ -404,6 +404,8 @@ export function createHarness(deps: HarnessDeps) {
                   objective: loop.objective,
                   history: loop.history,
                   latestSummary: summary,
+                  latestCondition: condition,
+                  latestVerdict: verdict,
                   requiredCount: { landed: loop.iteration, maxLoops: loop.maxLoops },
                 }),
                 // The nested child runs on the `planner` agent whose identity prompt asks for a JSON object;

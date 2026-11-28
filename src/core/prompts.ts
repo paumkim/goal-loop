@@ -31,6 +31,8 @@ const escape = (text: string) => text.replace(/<\/(goal[\w-]*)>/gi, "<\\/$1>")
  * context bloat; short reasons are returned byte-identical and the fallback keeps its original meaning.
  */
 const MAX_STEER_REASON_CHARS = 400
+/** Keep an untrusted verbatim verdict from crowding out the next-goal instructions. */
+const MAX_LATEST_VERDICT_CHARS = 4_000
 const steerReason = (reason: string, fallback: string) => {
   const value = typeof reason === "string" ? reason.trim() : ""
   return escape(value ? elideAtWordBoundary(value, MAX_STEER_REASON_CHARS) : fallback)
@@ -869,6 +871,10 @@ interface NextGoalInput {
   /** Completed iterations, oldest first (including the one that just ended). */
   readonly history: ReadonlyArray<LoopEntry>
   readonly latestSummary: string
+  /** Condition achieved by the iteration being planned after; keeps a fresh planner child anchored to that goal. */
+  readonly latestCondition?: string
+  /** Exact met-verdict report, including its `Next` hint; `next: none` is not itself a next goal. */
+  readonly latestVerdict?: string
   /** Highest-priority unblocked backlog item, de-duplicated against completed work. */
   readonly backlogSuggestion?: BacklogSuggestion
   /** Recent learning journal entries (formatted) to apply in planning. */
@@ -932,7 +938,7 @@ const NEXT_GOAL_ASK = [
   `d. Gaps in the constant objective not yet closed.`,
   `e. Speed and friction (repeated expensive work, slow checks, redundant steps).`,
   `Before proposing, audit the candidate against CURRENT HEAD via the completed history above: enumerate what it would require, and only propose a condition whose required work is ABSENT at HEAD.`,
-  `Carry forward any "next:" hint the evaluator attached to the latest met verdict — it is a first-class candidate, subject to the same ABSENT-at-HEAD audit.`,
+  `Carry forward any "next:" hint the evaluator attached to the latest met verdict — it is a first-class candidate, subject to the same ABSENT-at-HEAD audit. "next: none"/"Next: none" means no concrete hint and is never itself a next goal.`,
   COMPLETION_CONDITION,
   `Do not propose a near-duplicate of a completed condition (case/punctuation/whitespace/wording ignored). Do not restate the previous condition. Do not invent new objectives beyond the constant objective above.`,
   `Pick concrete, finishable goals whose required work is ABSENT at HEAD; do not re-arm on speculative polish, speed or taste preferences. A green build with no absent-work gap is done — reply LOOP_COMPLETE, not another polish condition.`,
@@ -998,12 +1004,16 @@ const backlogBlock = (suggestion: BacklogSuggestion | undefined): string[] => {
 
 const nextGoalFacts = (input: NextGoalInput) => {
   const learnings = input.recentLearnings?.trim()
+  const latestCondition = input.latestCondition?.trim()
+  const latestVerdict = input.latestVerdict?.trim()
   return [
     `Objective (constant): ${escape(input.objective)}`,
     `Completed iterations (oldest first):`,
     historyBlock(input.history),
+    ...(latestCondition ? [`Condition just achieved: ${escape(latestCondition)}`, ``] : []),
     `Latest iteration summary:`,
     escape(stripReasoningControl(input.latestSummary)),
+    ...(latestVerdict ? [``, `Latest met verdict (bounded at ${MAX_LATEST_VERDICT_CHARS} characters; Next is a hint, not a next goal):`, escape(stripReasoningControl(latestVerdict).slice(0, MAX_LATEST_VERDICT_CHARS))] : []),
     ...backlogBlock(input.backlogSuggestion),
     ...(learnings ? [``, `Recent learnings (apply when choosing the next improvement):`, escape(learnings)] : []),
   ]
@@ -1041,8 +1051,10 @@ export function parseNextCondition(reply: string, maxChars = 2_000): string | un
     .replace(/^["'`]+|["'`]+$/g, "")
     .replace(/\s+/g, " ")
     .trim()
-  if (!cleaned || cleaned.length > maxChars) return undefined
-  return cleaned
+  // `next: none` means there is no next condition; never arm that sentinel as iteration N+1.
+  if (!cleaned || cleaned.length > maxChars || /^(?:next\s*:\s*)?(?:none|n\s*\/\s*a)(?:\s*[.!?])?$/i.test(cleaned) || /^next\s*:\s*$/i.test(cleaned)) return undefined
+  // A planner echoing the evaluator's `next:` label still yields the imperative condition itself.
+  return cleaned.replace(/^next\s*:\s*/i, "").trim()
 }
 
 export const REPAIR = `Your previous reply was not valid. ${OUTPUT}`

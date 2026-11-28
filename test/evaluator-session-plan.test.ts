@@ -139,6 +139,20 @@ describe("evaluator-session goal-loop auto-plan", () => {
     expect(prompts[1]!.text).toContain("single plain-text condition line only")
   })
 
+  test("the nested planner receives the achieved goal and the exact met verdict", async () => {
+    const exactVerdict = verdict.replace("Next: none", "Next: 1. harden malformed-input handling")
+    const { h, prompts } = harness(exactVerdict, true)
+    const result = await h.nativeVerdict(SID, new AbortController().signal, 1, true)
+    expect(result?.verdict).toBe("met")
+    expect(prompts).toHaveLength(2)
+    const plannerPrompt = prompts[1]!.text
+    expect(plannerPrompt).toContain("Condition just achieved: fix the parser")
+    expect(plannerPrompt).toContain("Latest met verdict")
+    expect(plannerPrompt).toContain(exactVerdict)
+    expect(plannerPrompt).toContain("Next: 1. harden malformed-input handling")
+    expect(plannerPrompt).toContain("Completed iterations (oldest first):")
+  })
+
   test("a JSON planner reply is reduced to its condition before arming iteration 2", async () => {
     const json = JSON.stringify({ condition: planned, scope: "code" })
     const { h, prompts } = harness(verdict, true, {}, json)
