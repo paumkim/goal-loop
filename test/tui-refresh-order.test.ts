@@ -75,7 +75,7 @@ describe("refreshThenStorage", () => {
   })
 
   test("reconnect and tick both take the ordered path", () => {
-    const src = readFileSync(new URL("../src/tui.tsx", import.meta.url), "utf8")
+    const src = readFileSync(new URL("../src/tui/app.tsx", import.meta.url), "utf8")
     expect(src.match(/refreshThenStorage\(\(\) => refresh\(sessionID\), \(\) => refreshFromStorage\(sessionID\)\)/g)?.length).toBe(3)
     expect(src).not.toMatch(/void refresh\(sessionID\)\.catch\(\(\) => \{\}\)\s*\n\s*void refreshFromStorage\(sessionID\)/)
   })

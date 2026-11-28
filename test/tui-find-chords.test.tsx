@@ -126,7 +126,7 @@ describe("the dossier find bar yields single-key chords to typing", () => {
   })
 
   test("the TUI host actually passes the signal both ways and resets it on close", () => {
-    const src = readFileSync(new URL("../src/tui.tsx", import.meta.url), "utf8")
+    const src = readFileSync(new URL("../src/tui/app.tsx", import.meta.url), "utf8")
     expect(src).toContain("onFindOpenChange={setStatusFindOpen}")
     expect(src).toContain("findOpen: statusFindOpen,")
     expect(src.match(/setStatusFindOpen\(false\)/g)?.length).toBeGreaterThanOrEqual(3)

@@ -1,0 +1,527 @@
+/**
+ * Composition root for the server plugin: setup() wiring plus the small helpers it owns.
+ * The concern modules (agents, commands, hooks) are imported directly so there is no cycle through the facade.
+ */
+import { join } from "node:path"
+import { abortableSleep } from "../core/abort-sleep.ts"
+import { estimateContextTokens } from "../core/context-size.ts"
+import { Plugin } from "@opencode/plugin"
+import { createHarness, evaluatorChildBySession, plannerChildByEvaluator } from "../harness.ts"
+import { registerHooks } from "../hooks.ts"
+import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin } from "../core/bootstrap.ts"
+import { isNestedHeadless, resolveConfig } from "../core/config.ts"
+import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "../core/git.ts"
+import { parseBool } from "../core/parse.ts"
+import { withStandbyActivity } from "../core/coordinator-wait.ts"
+import { renderTranscript } from "../core/transcript.ts"
+import type { UsageSnapshot } from "../core/types.ts"
+import { createRpcHandlers } from "../rpc-handlers.ts"
+import { GoalRpc } from "../rpc.ts"
+import { BackgroundTracker } from "../runtime/background.ts"
+import { AutoCompactor } from "../runtime/compactor.ts"
+import { GoalController } from "../runtime/controller.ts"
+import { Evaluator } from "../runtime/evaluator.ts"
+import { createGoalMirror } from "../core/mirror.ts"
+import { systemClock, type EmitterPort, type Logger, type SessionPort } from "../runtime/ports.ts"
+import { GoalStore } from "../runtime/store.ts"
+import { withFileSink } from "../core/file-log.ts"
+import { registerAgents } from "./agents.ts"
+import { createBareLoopHandler, registerCommands } from "./commands.ts"
+import { registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks.ts"
+
+const PLUGIN_ID = "goal-loop"
+
+/**
+ * The cold window installed by `/reset-context`. OpenCode's transcript builder replays a completed compaction's
+ * `native.messages` *instead of* its summary (`to-llm-message.ts`, `case "compaction"`). An upstream host labels a
+ * completed compaction that carries `native.messages` "Provider compaction"; that is the unwanted divider, and it
+ * is hardcoded in the host TUI with no slot, theme token or config key to override. Patching the host source or the
+ * installed binary would fix the text but would write outside this repo and would not survive a reinstall, so the
+ * plugin avoids the trigger instead: no native window, an empty summary, and an empty kept range replay as an empty
+ * `<conversation-checkpoint>` — still a cold start, but the host renders its generic "Compaction" divider.
+ *
+ * `metadata.recent` is set explicitly because `SessionRecentText.kept()` reads it: an unset value could inherit a
+ * kept range from the compaction being replaced and pull old text back into the checkpoint.
+ */
+export const COLD_REPLAY = { summary: "", metadata: { recent: "" } }
+
+/**
+ * Hard cap on the agent-written handoff recap used by `goal_reset_context`. The agent supplies the recap itself so
+ * the plugin never grows a summary; bounding it keeps a reset from re-inflating the context prefill. Counts code
+ * points, like the condition-length gate in the parser.
+ */
+export const RECAP_MAX_LINES = 10
+export const RECAP_MAX_CHARS = 600
+
+/**
+ * Budget for the *native* evaluator child's evidence digest. Deliberately far below the generation judge's
+ * `maxTranscriptChars` (20k): a native child gets the condition explicitly and only needs the worker's latest
+ * tool evidence. A large digest in a long-lived session carried prior verdicts about other conditions and
+ * drowned out the real one (see renderParentSummary).
+ */
+const EVALUATION_SUMMARY_CHARS = 4_000
+
+/**
+ * The worker's reply can still be landing when the turn ends and the harness builds the judge prompt (a small model
+ * once delegated first and wrote its "hi" answer 25 ms later). When the first parent-context read has no usable
+ * evidence, wait this bounded window and re-read so the judge scores the turn's real output, not an empty summary.
+ * Abortable so a killed goal never parks the verdict.
+ */
+const EVALUATION_SETTLE_MS = 250
+const settle = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) => {
+  if (signal.aborted) return resolve()
+  const onAbort = () => { clearTimeout(timer); resolve() }
+  const timer = setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve() }, ms)
+  signal.addEventListener("abort", onAbort, { once: true })
+})
+
+/** Keep the provider's classification text (429 / "free usage limit" / "rate limit") on an evaluator failure so the
+ * controller can pause a quota error instead of retrying it as a generic unreadable verdict. */
+function asEvaluatorError(value: unknown): Error {
+  if (value instanceof Error) return value
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>
+    const status = typeof record.status === "number" ? `status ${record.status} ` : ""
+    const error = new Error(`evaluator child failed (${status}${String(record.message ?? record.type ?? record.error ?? JSON.stringify(record))})`)
+    // A provider quota error is an object whose 429/code lives in structured fields, not in the message text
+    // ("slow down" carries no quota phrase). Flattening to a string alone drops that signal, so the tightened
+    // isUsageLimitError would miss a genuine quota and retry instead of pausing. Carry the structured fields
+    // onto the Error so the detector reads the same 429/code it would have read before flattening.
+    for (const key of ["status", "code", "type", "name", "error"] as const) {
+      const field = record[key]
+      if (typeof field === "string" || typeof field === "number") {
+        Object.defineProperty(error, key, { value: field, enumerable: true, configurable: true })
+      }
+    }
+    return error
+  }
+  return new Error(`evaluator child failed (${String(value)})`)
+}
+
+function createLogger(): Logger {
+  const tag = `[${PLUGIN_ID}]`
+  const extra = (value?: Record<string, unknown>) => (value ? [value] : [])
+  return {
+    info: (message, value) => console.info(tag, message, ...extra(value)),
+    warn: (message, value) => console.warn(tag, message, ...extra(value)),
+    error: (message, value) => console.error(tag, message, ...extra(value)),
+    debug: (message, value) => console.debug(tag, message, ...extra(value)),
+  }
+}
+
+function toUsage(info: { cost?: number; tokens?: Partial<{ input: number; output: number; reasoning: number; cache: { read: number; write: number } }> }): UsageSnapshot {
+  const tokens = info.tokens ?? {}
+  return {
+    cost: info.cost ?? 0,
+    input: tokens.input ?? 0,
+    output: tokens.output ?? 0,
+    reasoning: tokens.reasoning ?? 0,
+    cacheRead: tokens.cache?.read ?? 0,
+    cacheWrite: tokens.cache?.write ?? 0,
+  }
+}
+
+/** Runs a verification command via the user's shell, capturing combined output (tail kept). Never touches plugin storage. */
+export function createVerifier() {
+  return {
+    async verify({ command, cwd, timeoutMs, signal }: { command: string; cwd: string; timeoutMs: number; signal: AbortSignal }) {
+      const MAX = 16_000
+      // Detached, so the command owns its process group and the budget can kill the whole tree, not just the
+      // shell. Measured before this fix: `bash -c 'sleep 3; echo hi'` under a 200ms budget returned at 3003ms —
+      // SIGKILL reached only the shell, and the surviving `sleep` still held stdout, so the drain waited for it.
+      // A command that starts a server would have waited forever.
+      const child = Bun.spawn(["bash", "-c", command], {
+        cwd,
+        stdout: "pipe",
+        stderr: "pipe",
+        env: process.env,
+        detached: true,
+      })
+      let output = ""
+      // One streaming decoder so a multi-byte sequence split across chunks is not corrupted.
+      const decoder = new TextDecoder()
+      const append = (chunk: Uint8Array) => {
+        output = (output + decoder.decode(chunk, { stream: true })).slice(-MAX)
+      }
+      const readers: Array<ReadableStreamDefaultReader<Uint8Array>> = []
+      // Both streams are drained concurrently: an unread pipe fills the OS buffer and blocks the child.
+      const read = async (stream: typeof child.stdout) => {
+        if (!stream) return
+        const reader = stream.getReader()
+        readers.push(reader)
+        try {
+          for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (value) append(value)
+          }
+        } catch {
+          // stream closed by kill
+        }
+      }
+      let timedOut = false
+      // Kill the group, then cancel the drains. Cancelling matters as much as the kill: a descendant that
+      // survives the sweep (or a pipe the kernel has not closed yet) must not stall the very budget that
+      // just fired — the result is the tail captured so far, never an open-ended wait.
+      const killTree = () => {
+        try {
+          if (child.pid) process.kill(-child.pid, "SIGKILL")
+          else child.kill("SIGKILL")
+        } catch {
+          try {
+            child.kill("SIGKILL")
+          } catch {
+            // already gone
+          }
+        }
+        for (const reader of readers) {
+          try {
+            void reader.cancel().catch(() => {})
+          } catch {
+            // already released
+          }
+        }
+      }
+      const timer = setTimeout(() => {
+        timedOut = true
+        killTree()
+      }, timeoutMs)
+      const onAbort = () => killTree()
+      // Only arm on a live signal: an already-aborted signal never fires its listener, so a cancel that landed
+      // between the controller's signal and this spawn would otherwise have run the command to completion.
+      if (signal.aborted) onAbort()
+      else signal.addEventListener("abort", onAbort, { once: true })
+      try {
+        const [code] = await Promise.all([child.exited, read(child.stdout), read(child.stderr)])
+        return { code, output, timedOut }
+      } finally {
+        clearTimeout(timer)
+        signal.removeEventListener("abort", onAbort)
+      }
+    },
+  }
+}
+
+/**
+ * Return a planner scope only when it was distilled for the condition being judged.
+ *
+ * A goal can be armed without a fresh plan (planner quota/timeout, /goal clear followed by /goal, a raw
+ * /goal-loop directive). The previous goal's scope must not leak into the new goal's evaluation request,
+ * so the stored plan is paired with the condition it belongs to.
+ */
+export function planScopeFor(
+  stored: { condition: string; scope: "trivial" | "code" } | undefined,
+  condition: string,
+): "trivial" | "code" | undefined {
+  return stored?.condition === condition ? stored.scope : undefined
+}
+
+export default Plugin.define({
+  id: PLUGIN_ID,
+  async setup(ctx) {
+    const config = resolveConfig(ctx.options, process.env)
+    const log = withFileSink(createLogger(), process.env.OPENCODE_GOAL_LOG_FILE)
+    const lifetime = new AbortController()
+    // Env flag: `1/true/yes/on` (case-insensitive) enables; anything else is off.
+    // Probe mode makes plugin storage read-only.
+    const probe = parseBool(process.env.OPENCODE_GOAL_PROBE) === true
+    // Nested headless children are workers of a live goal owner. They share its directory and plugin
+    // storage, so arming a goal there would start a second evaluator on the same work with a different
+    // judge prefix and digest. The owner's live TUI judge stays the only verdict authority.
+    const nestedHeadless = isNestedHeadless(process.env)
+
+    await registerAgents(ctx)
+
+    // Startup scaffold: provision an idempotent, ready-to-use workflow on bootstrap (git repos get
+    // coordinator/workplace layout, goal runtime dirs, workflow docs/templates, and gitignore rules;
+    // non-git dirs get runtime-only setup). Never overwrites user content, never breaks goal arming.
+    let coordinatorBin: string | undefined
+    let coordinatorStatePath: string | undefined
+    try {
+      const pluginRoot = pluginRootFromMeta(import.meta.dir)
+      const repository = findRepository(ctx.location.directory)
+      // The coordinator CLI anchors state at the main checkout (`git worktree list` first entry), not at the
+      // current worktree. A session moved into wt/<slug> must read the same live state file the CLI writes,
+      // or its standby record never sees its own submitted lease reach the FIFO head.
+      if (repository) coordinatorStatePath = join(coordinatorRoot(repository), ".term/coordinator/state.json")
+      // Anchor the scaffold at the git root: launching from a subfolder (e.g. docs/) must not create
+      // .term in that subfolder. resolveProjectRoot returns the repo root for a subfolder and the
+      // directory itself outside a repo, so the runtime-only path still applies there.
+      const projectRoot = resolveProjectRoot(ctx.location.directory)
+      const startup = ensureStartupScaffold({ projectRoot, learningPath: config.learning.path })
+      if (startup.created.length > 0 || startup.notes.length > 0) {
+        log.info("startup scaffold", { created: startup.created, existing: startup.existing, notes: startup.notes })
+      } else {
+        log.info("startup scaffold", { created: [], existing: startup.existing.length, notes: startup.notes })
+      }
+      if (repository) {
+        coordinatorBin = resolveCoordinatorBin(pluginRoot, coordinatorRoot(repository))
+        if (config.commit.enabled && config.commit.coordinator !== false && !hasJq()) {
+          log.warn("jq not found; coordinator state requires jq")
+        }
+      }
+    } catch (error) {
+      log.warn("startup scaffold failed", { error: String(error) })
+    }
+    const commit = resolveCommitPolicy(config.commit, ctx.location.directory, coordinatorBin)
+    log.info("commit rule", { required: commit.required, branch: commit.branch, mode: commit.mode ?? "direct", reason: commit.reason })
+
+    // ---- ports onto the OpenCode context
+    const session: SessionPort = {
+      prompt: async ({ sessionID, text, delivery, files, agents, skills }) => {
+        await ctx.session.prompt({ sessionID, text, delivery, files, agents, skills } as Parameters<typeof ctx.session.prompt>[0])
+      },
+      synthetic: async (input) => {
+        await ctx.session.synthetic(input as Parameters<typeof ctx.session.synthetic>[0])
+      },
+      usage: async (sessionID) => toUsage(await ctx.session.get({ sessionID })),
+      compact: async (sessionID, opts) => {
+        // A cold compact is a loop-boundary version bump: mark the session so the compaction hook installs
+        // COLD_REPLAY instead of a generated summary. On failure drop the mark so a later ordinary compaction
+        // keeps its normal summary. Ordinary auto-compaction never passes `cold`.
+        if (opts?.cold) resetPending.set(sessionID, "")
+        try {
+          await ctx.session.compact({ sessionID } as Parameters<typeof ctx.session.compact>[0])
+        } catch (error) {
+          if (opts?.cold) resetPending.delete(sessionID)
+          throw error
+        }
+      },
+    }
+
+    const harness = createHarness({
+      ctx,
+      config,
+      log,
+      lifetime,
+      probe,
+      nestedHeadless,
+      controller: () => controller,
+      background: () => background,
+      emit: () => emit,
+      noteInternal: (id, agent) => background.noteInternal(id, agent),
+      asEvaluatorError,
+      settle,
+      planScopeFor,
+      EVALUATION_SUMMARY_CHARS,
+      EVALUATION_SETTLE_MS,
+      sleep: abortableSleep,
+    })
+    const { evaluatorChildren, plannerChildren, seenBackgroundResults, isPluginReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, arm } = harness
+
+    const evaluator = new Evaluator(
+      {
+        nativeVerdict,
+        // Loop steps reuse the same evaluator subagent child. Its own context has no parent conversation, so embed
+        // the parent digest in the prompt (the rubric says "conversation above"). Every judge path clears the gate.
+        sessionGenerate: async (sessionID, prompt, signal) => {
+          const model = await sessionModel(sessionID, signal)
+          if (!model) throw new Error("inherited evaluator model unavailable: session has no active model")
+          const transcript = renderTranscript(await evaluatorContext(sessionID, signal), { maxChars: config.evaluator.maxTranscriptChars })
+          const { text } = await spawnEvaluator(
+            sessionID,
+            model,
+            `<conversation>\n${transcript}\n</conversation>\n\n${prompt}`,
+            signal,
+          )
+          return text
+        },
+        modelGenerate: async (sessionID, model, prompt, signal) => {
+          const { text } = await spawnEvaluator(sessionID, model, prompt, signal)
+          return text
+        },
+        context: evaluatorContext,
+        sessionModel,
+      },
+      config.evaluator,
+      commit,
+      log,
+    )
+
+    const background = new BackgroundTracker({
+      parentOf: async (sessionID) => (await ctx.session.get({ sessionID })).parentID,
+    })
+
+    // RPC is registered after the controller exists; events emitted before that are simply dropped.
+    let emit: EmitterPort = { changed: () => {}, notice: () => {} }
+    const emitter: EmitterPort = {
+      changed: (sessionID, goal) => emit.changed(sessionID, goal),
+      notice: (notice) => emit.notice(notice),
+    }
+
+    if (probe) log.warn("probe mode: goal storage is read-only (OPENCODE_GOAL_PROBE); restore() will not persist anything")
+    const store = new GoalStore(ctx.storage, (error) => log.error("goal storage write failed", { error: String(error) }), { readOnly: probe })
+
+    const messaging = setupMessaging({
+      ctx,
+      log,
+      probe,
+      coordinatorStatePath,
+      lifetime,
+      // Pass the stable forwarder, not the mutable `emit` binding: RPC registers after setupMessaging,
+      // so a by-value capture of `emit` here would keep the initial no-op emitter forever.
+      emit: emitter,
+      sessionModel,
+      spawnEvaluator,
+    })
+    const { standbySessions, addStandby, releaseStandby, agentIdFor, pendingMessageWakes, deliverMessageWake, replayMessageWakes, replyViaJudge, parkStandby } = messaging
+
+    // Sessions whose next compaction must replay a cold context: the explicit /reset-context command, the
+    // `goal_reset_context` tool, or the compaction a goal-loop version bump requests at its boundary. The value is
+    // the handoff recap ("" for the command and version bump); the hook consumes the entry exactly once and copies
+    // it into a per-session checkpoint, so an ordinary auto-compaction keeps its normal summary. A Map keeps
+    // concurrent sessions independent; each caller drops its own mark when compact() fails.
+    const resetPending = new Map<string, string>()
+
+    await registerTools({
+      ctx,
+      probe,
+      coordinatorStatePath,
+      session,
+      messaging: messaging.messaging,
+      agentIdFor,
+      replyViaJudge,
+      deliverMessageWake,
+      pendingMessageWakes,
+      parkStandby,
+      resetPending,
+      recapMaxLines: RECAP_MAX_LINES,
+      recapMaxChars: RECAP_MAX_CHARS,
+    })
+    await registerToolHooks({
+      ctx,
+      log,
+      background,
+      agentIdFor,
+      parkStandby,
+      coordinatorBin,
+    })
+    // The compactor and the controller need each other: the controller asks the compactor to compact at a loop boundary,
+    // and the compactor asks the controller (and the background tracker) whether the session has work in flight.
+    // The compactor is assigned before anything can call it, so the deferred closure is safe.
+    let compactor!: AutoCompactor
+    const controller: GoalController = new GoalController({
+      config,
+      directory: ctx.location.directory,
+      commit,
+      // A goal follows its session across directories; re-resolve the commit rule for the new checkout so the
+      // agent's directives name the right branch and coordinator policy after a move.
+      commitFor: (directory) => resolveCommitPolicy(config.commit, directory, coordinatorBin),
+      session,
+      evaluator,
+      background: withStandbyActivity(background, (id) => standbySessions.has(id)),
+      store,
+      emitter,
+      verifier: createVerifier(),
+      compactAtBoundary: (sessionID, opts) => compactor.compactAtBoundary(sessionID, opts),
+      estimateContext: async (sessionID) => estimateContextTokens((await ctx.session.context({ sessionID })) as readonly unknown[]),
+      context: async (sessionID) => (await ctx.session.context({ sessionID })) as readonly unknown[],
+      clock: systemClock,
+      log,
+    })
+    compactor = new AutoCompactor({
+      config,
+      compact: (sessionID, opts) => session.compact(sessionID, opts),
+      context: async (sessionID) => (await ctx.session.context({ sessionID })) as readonly unknown[],
+      emitter,
+      clock: systemClock,
+      log,
+      isBusy: async (sessionID) => {
+        const work = await background.busy(sessionID).catch(() => ({ subagents: 0, shells: 0 }))
+        return work.subagents + work.shells > 0 || controller.isExecuting(sessionID)
+      },
+    })
+
+    // ---- RPC for clients (status line, dialogs, palette actions)
+    const rpc = await ctx.rpc.register(GoalRpc, createRpcHandlers({ controller, log }))
+    const quiet = (error: unknown) => log.warn("goal event emit failed", { error: String(error) })
+    // Backstop mirror of the latest snapshot: the TUI reads it when both RPC paths are wedged (see core/mirror.ts).
+    // Disabled in probe mode (read-only storage) and by OPENCODE_GOAL_MIRROR=0; best-effort, never throws.
+    const mirrorEnabled = !probe && process.env.OPENCODE_GOAL_MIRROR !== "0"
+    const mirror = mirrorEnabled ? createGoalMirror() : undefined
+    emit = {
+      changed: (sessionID, goal) => {
+        if (mirror) {
+          try {
+            if (goal) mirror.write(goal)
+            else mirror.remove(sessionID)
+          } catch (error) {
+            log.warn("goal mirror write failed", { error: String(error) })
+          }
+        }
+        return void rpc.events.emit("changed", { sessionID, goal }).catch(quiet)
+      },
+      notice: (notice) => void rpc.events.emit("notice", { ...notice }).catch(quiet),
+    }
+
+    const { handleBareLoop, updateTimers } = createBareLoopHandler({ ctx, config, probe, lifetime, emit, controller })
+
+    await registerCommands({
+      ctx,
+      config,
+      nestedHeadless,
+      controller,
+      emit,
+      session,
+      arm,
+      resetPending,
+      handleBareLoop,
+    })
+
+    await registerHooks({
+      ctx,
+      config,
+      controller,
+      evaluator,
+      nestedHeadless,
+      messaging: messaging.messaging,
+      background,
+      agentIdFor,
+      handleBareLoop,
+      arm,
+      resetPending,
+      isInjectedPrompt,
+      plannerChildren,
+      evaluatorChildren,
+      seenBackgroundResults,
+      isPluginReport,
+      coldReplay: COLD_REPLAY,
+    })
+
+    const standbyWatcher = startStandbyWatcher({
+      ctx,
+      log,
+      probe,
+      coordinatorStatePath,
+      coordinatorBin,
+      controller,
+      messaging: messaging.messaging,
+      addStandby,
+      releaseStandby,
+    })
+    ;(standbyWatcher as { unref?: () => void }).unref?.()
+
+    startEventPump({ ctx, log, probe, lifetime, controller, background, compactor })
+
+    // Restore is started without blocking setup, but teardown must wait for it: otherwise it can adopt
+    // goals and commit through a controller that dispose() has already invalidated and flushed.
+    const restoring = controller.restore({ resume: !probe }).catch((error) => log.error("goal restore failed", { error: String(error) }))
+    const restoringMessages = replayMessageWakes().catch((error) => log.warn("goal message wake restore failed", { error: String(error) }))
+    log.info("ready", {
+      evaluator: config.evaluator.mode,
+      model: config.evaluator.model ?? (config.evaluator.inheritModel ? "session (inherited)" : "session"),
+    })
+
+    return async () => {
+      lifetime.abort()
+      clearInterval(standbyWatcher)
+      evaluatorChildBySession.clear()
+      plannerChildByEvaluator.clear()
+      for (const timer of updateTimers) clearTimeout(timer)
+      updateTimers.clear()
+      await restoring
+      await restoringMessages
+      await controller.dispose()
+    }
+  },
+})
