@@ -3,7 +3,7 @@
  * Every files/bin/exports entry must exist on disk; the bin stub must be executable; test files, CI config,
  * coordinator state and worktree must not leak into the tarball; the dry-run listing must match the real
  * packed artifact; and the packed plugin must load through the same path `bun run check:tui` uses
- * (scripts/tui-load-check.ts). Temp artifacts live in a throwaway dir inside the repo (module resolution
+ * (script/gate/tui-load-check.ts). Temp artifacts live in a throwaway dir inside the repo (module resolution
  * walks up from the extracted package to the repo's node_modules) and are removed afterwards.
  */
 import { afterEach, describe, expect, test } from "bun:test"
@@ -122,7 +122,7 @@ describe("package integrity", () => {
     for (const required of ["LICENSE", "README.md", "package.json", "index.ts", "tui.ts", "rpc.ts", "dist/tui.js", "bin/goal-loop.mjs", "install.sh", "packages/coordinator/bin/coordinator", "packages/coordinator/README.md"]) {
       expect(paths, `tarball is missing ${required}`).toContain(required)
     }
-    // Deliberately relaxed: the exact tarball count is computed fresh by `scripts/spec-check.ts`
+    // Deliberately relaxed: the exact tarball count is computed fresh by `script/gate/spec-check.ts`
     // at gate time, not pinned here. A hard-coded count made every added/removed shipped file
     // require editing this test, and parallel leases raced on that one number. Keep a sanity
     // band plus the required/forbidden assertions above, which pin coverage without the churn.
@@ -157,7 +157,7 @@ describe("package integrity", () => {
     expect(unpack.status).toBe(0)
     const tuiEntry = join(extracted, "package", "tui.ts")
     expect(existsSync(tuiEntry)).toBe(true)
-    const load = spawnSync("bun", ["scripts/tui-load-check.ts", tuiEntry], { cwd: ROOT, encoding: "utf8", maxBuffer: MAX })
+    const load = spawnSync("bun", ["script/gate/tui-load-check.ts", tuiEntry], { cwd: ROOT, encoding: "utf8", maxBuffer: MAX })
     expect(load.status).toBe(0)
     expect(load.stdout).toContain('ok: loaded TUI plugin "goal-loop.tui"')
   }, 180_000)

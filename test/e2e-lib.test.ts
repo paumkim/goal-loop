@@ -1,8 +1,8 @@
 /**
- * Unit tests for the pure decision points of scripts/e2e.ts (extracted to scripts/e2e-lib.ts so
+ * Unit tests for the pure decision points of script/release/e2e.ts (extracted to script/release/e2e-lib.ts so
  * they can be pinned without spawning a server). The executable's failure paths that stop before
  * any spawn are covered in test/e2e.test.ts; this file covers the logic they both use.
- * Not shipped (scripts/ and test/ are not in package.json `files`); this file lives in test/ only.
+ * Not shipped (script/ and test/ are not in package.json `files`); this file lives in test/ only.
  */
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
@@ -17,7 +17,7 @@ import {
   decideConfigAction,
   refuseConfigMessage,
   goalExitCode,
-} from "../scripts/e2e-lib.ts"
+} from "../script/release/e2e-lib.ts"
 
 describe("resolveModel", () => {
   test("prefers the positional argument over E2E_MODEL and the built-in default", () => {
@@ -94,7 +94,7 @@ describe("goalExitCode", () => {
 })
 
 describe("e2e.ts spawn guards", () => {
-  const SCRIPT = join(import.meta.dir, "..", "scripts", "e2e.ts")
+  const SCRIPT = join(import.meta.dir, "..", "script", "release", "e2e.ts")
   test("fails fast on a missing project directory instead of creating it", () => {
     const base = mkdtempSync(join(tmpdir(), "e2e-lib-test-"))
     try {

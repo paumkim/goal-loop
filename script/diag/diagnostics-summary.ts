@@ -7,7 +7,7 @@
  * conditions and verdict reasons dominate, and how recent the trail is. It never writes and never
  * deletes — the artifacts stay the durable evidence behind the report.
  *
- * Usage: bun scripts/diagnostics-summary.ts [directory]
+ * Usage: bun script/diag/diagnostics-summary.ts [directory]
  *   Defaults to <repo>/ .term/goal-loop/diagnostics (repo root inferred from this script's location).
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs"
@@ -100,7 +100,7 @@ export function formatSummary(summary: DiagnosticsSummary, dir: string): string 
 }
 
 function main(): void {
-  const dir = process.argv[2] ?? join(import.meta.dir, "..", ".term", "goal-loop", "diagnostics")
+  const dir = process.argv[2] ?? join(import.meta.dir, "..", "..", ".term", "goal-loop", "diagnostics")
   process.stdout.write(formatSummary(summarizeArtifacts(loadArtifacts(dir)), dir) + "\n")
 }
 

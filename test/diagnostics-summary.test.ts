@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { formatSummary, loadArtifacts, summarizeArtifacts } from "../scripts/diagnostics-summary.ts"
+import { formatSummary, loadArtifacts, summarizeArtifacts } from "../script/diag/diagnostics-summary.ts"
 
 const scratch = () => {
   const dir = mkdtempSync(join(tmpdir(), "goal-diag-"))

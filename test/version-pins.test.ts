@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { expectedSpecifier, formatFailures, pinDrift, rewritePins } from "../scripts/version-pins.ts"
+import { expectedSpecifier, formatFailures, pinDrift, rewritePins } from "../script/gate/version-pins.ts"
 
 const pinned = (version: string) => ({
   "README.md": `Install \`${expectedSpecifier(version)}\` and go.\n`,

@@ -5,9 +5,9 @@
  * node_modules, so an installed package must ship already-compiled Solid output. Host-provided modules stay
  * external: OpenCode rewrites them to its own runtime instances at load time.
  *
- *   bun scripts/build.ts                     # write dist/tui.js
- *   bun scripts/build.ts --check             # fail when the committed artifact is stale; never repairs it
- *   bun scripts/build.ts --check --target X  # compare against X instead (tests)
+ *   bun script/gate/build.ts                     # write dist/tui.js
+ *   bun script/gate/build.ts --check             # fail when the committed artifact is stale; never repairs it
+ *   bun script/gate/build.ts --check --target X  # compare against X instead (tests)
  *
  * Publishing is atomic: the build runs off to the side and each committed artifact is renamed into place,
  * so opencode's plugin watcher never reads a missing or half-written `dist/tui.js` mid-rebuild (that race
@@ -22,7 +22,7 @@
 import { createSolidTransformPlugin } from "@opentui/solid/bun-plugin"
 import { mkdtempSync, renameSync, rmSync } from "node:fs"
 import path from "node:path"
-const root = path.resolve(import.meta.dir, "..")
+const root = path.resolve(import.meta.dir, "..", "..")
 const args = process.argv.slice(2)
 const check = args.includes("--check")
 const targetArg = args.indexOf("--target")

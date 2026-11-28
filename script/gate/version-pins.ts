@@ -12,7 +12,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
-const ROOT = join(import.meta.dir, "..")
+const ROOT = join(import.meta.dir, "..", "..")
 const SPECIFIER = /github:paumkim\/goal-loop#v(\d+\.\d+\.\d+)/g
 const FALLBACK = /(FALLBACK_VERSION\s*=\s*")(\d+\.\d+\.\d+)(")/
 

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSyn
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-const SCRIPT = join(import.meta.dir, "..", "scripts", "docs-watch.ts")
+const SCRIPT = join(import.meta.dir, "..", "script", "gate", "docs-watch.ts")
 
 const GIT_ENV = {
   ...process.env,

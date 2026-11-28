@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
 const ROOT = join(import.meta.dir, "..")
-const checklist = readFileSync(join(ROOT, "checklist", "over-engineering-checklist.md"), "utf8")
+const checklist = readFileSync(join(ROOT, "docs", "audits", "over-engineering-checklist.md"), "utf8")
 const lines = checklist.split("\n")
 
 const TERMINAL_DISPOSITIONS = new Set([

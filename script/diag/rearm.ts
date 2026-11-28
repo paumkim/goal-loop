@@ -1,7 +1,7 @@
 /**
  * Read-only re-anchor audit for the loop re-arm step.
  *
- * Run: bun scripts/rearm.ts [--check]
+ * Run: bun script/diag/rearm.ts [--check]
  *
  * Every armed /goal-loop iteration re-reads the same evidence before touching
  * anything (AGENTS.md "Loop re-arm", docs/runtime.html "Re-read HEAD first"):
@@ -16,7 +16,7 @@ import { join } from "node:path"
 
 type Command = readonly string[]
 
-const HELP = `Usage: bun scripts/rearm.ts [--check]
+const HELP = `Usage: bun script/diag/rearm.ts [--check]
 
 Read-only re-anchor audit for the loop re-arm step. Resolves the repo root from
 git and prints the same evidence the loop re-reads before touching anything:

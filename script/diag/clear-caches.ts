@@ -3,8 +3,8 @@
  * Remove build/plugin caches so the plugin runs from fresh source, then rebuild
  * and verify the plugin build output.
  *
- * Run: bun scripts/clear-caches.ts          # dry run: print the plan, delete nothing
- *      bun scripts/clear-caches.ts --apply  # actually remove the planned paths
+ * Run: bun script/diag/clear-caches.ts          # dry run: print the plan, delete nothing
+ *      bun script/diag/clear-caches.ts --apply  # actually remove the planned paths
  *
  * Covers the cache locations that can make a plugin load stale bytes:
  *  - Go build cache (`go env GOCACHE`) and module cache (`go env GOMODCACHE`)
@@ -104,7 +104,7 @@ export function clearCaches(config: ClearCachesConfig, fs: CacheFs, apply: boole
   return { apply, plan, absent, removed }
 }
 
-const repoRoot = join(import.meta.dir, "..")
+const repoRoot = join(import.meta.dir, "..", "..")
 
 const run = (argv: readonly string[], cwd?: string): string => {
   const result = Bun.spawnSync([...argv], { cwd, stdout: "pipe", stderr: "pipe" })

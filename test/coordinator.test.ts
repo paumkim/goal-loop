@@ -498,9 +498,9 @@ describe("coordinator release", () => {
 
   test("doctor --quick skips the spec-check probe but keeps every structural check", () => {
     setup("true")
-    mkdirSync(join(dir, "scripts"), { recursive: true })
+    mkdirSync(join(dir, "script", "gate"), { recursive: true })
     writeFileSync(
-      join(dir, "scripts", "spec-check.ts"),
+      join(dir, "script", "gate", "spec-check.ts"),
       'import { writeFileSync } from "node:fs"\nwriteFileSync("spec-probe-ran", "yes\\n")\n',
     )
     const quick = run(dir, ["doctor", "--json", "--quick"])

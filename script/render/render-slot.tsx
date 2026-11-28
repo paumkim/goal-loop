@@ -4,9 +4,9 @@
  * Mounts the real pill line (pillModel at the same width budget) and the real HudCard inside one
  * zero-flow absolutely-positioned mount; the pill's mount gate (`<Show when={!cardFor()}>`) is
  * mirrored literally, and the source-of-truth gate in src/tui.tsx is pinned separately by
- * test/tui-pill-card-coherence.test.tsx. Not shipped (scripts/ is not in package.json `files`).
+ * test/tui-pill-card-coherence.test.tsx. Not shipped (script/ is not in package.json `files`).
  *
- *   bun --preload @opentui/solid/preload scripts/render-slot.tsx [--width=N]
+ *   bun --preload @opentui/solid/preload script/render/render-slot.tsx [--width=N]
  *
  * Frames:
  *   === slot · card open — the pill is suppressed, the card holds the row ===
@@ -17,9 +17,9 @@
  */
 import { RGBA, TextAttributes } from "@opentui/core"
 import { testRender } from "@opentui/solid"
-import { HudCard, hudCardRows, type HudCardTheme } from "../src/hud-card.tsx"
-import { pillModel, type NeutralTheme } from "../src/core/hud.ts"
-import type { GoalSnapshot } from "../src/core/types.ts"
+import { HudCard, hudCardRows, type HudCardTheme } from "../../src/hud-card.tsx"
+import { pillModel, type NeutralTheme } from "../../src/core/hud.ts"
+import type { GoalSnapshot } from "../../src/core/types.ts"
 import { widthFlag } from "./width-flag.ts"
 import { PALETTE } from "./render-theme.ts"
 import { verdicts } from "./render-fixtures.ts"

@@ -35,10 +35,10 @@ The rules below are enforced by the binary, not by trust.
    `coordinator merge-next` merges the oldest submitted lease into `dev`:
    - builds `merge-check-<slug>-<ts>` from `dev` inside a dedicated
      `worktree/wt-merge-check-<slug>-<ts>` worktree (never the main checkout),
-   - runs `bun scripts/spec-check.ts` on the merged tree: counts are COMPUTED at gate time,
+   - runs `bun script/gate/spec-check.ts` on the merged tree: counts are COMPUTED at gate time,
      nothing is stored in SPEC.md, so there is no marker to hand-bump or re-count,
    - folds per-slug notes from `.term/changelog-pending/<slug>.md` into `docs/changelog.html`
-     and deletes them, then regenerates page stamps (`bun scripts/docs-watch.ts once`),
+     and deletes them, then regenerates page stamps (`bun script/gate/docs-watch.ts once`),
      committing the result on the scratch branch — parallel agents never edit the shared page,
    - with `--wait`, drains the merge lock, then auto-rebases a stale target onto the current
      dev in a throwaway worktree, re-runs `bun run check` on the rebased tree, advances the
@@ -168,7 +168,7 @@ and `.term/changelog-pending` (defaults), plus whatever the repo adds to `shared
 `.term/coordinator/config.json` (comma-separated scopes). Shared files never fail the submit
 scope check. You do not need to touch `docs/changelog.html` at all: write your note to
 `.term/changelog-pending/<slug>.md` and merge-next folds it in. SPEC.md prose is append-only
-at per-slug anchors (`bun scripts/spec-anchors.ts ensure <slug>` / `append <slug> <file>`);
+at per-slug anchors (`bun script/diag/spec-anchors.ts ensure <slug>` / `append <slug> <file>`);
 counts are not stored there, so there is no marker to share or re-count.
 
 If your claim genuinely spans shared files, keep the edits minimal and expect conflicts.
@@ -200,7 +200,7 @@ health poll, and the default when you need the count gate verified.
 
 `status --json --all` and `doctor` used to spawn `jq`/`git` once per lease. Both now read
 all leases in one jq pass and only touch the filesystem for worktrees that exist. Numbers
-are median ms of 3 runs from `bun scripts/coordinator-bench.ts --leases 700 --runs 3`:
+are median ms of 3 runs from `bun script/diag/coordinator-bench.ts --leases 700 --runs 3`:
 
 | Command | Before | After |
 |---|---:|---:|
@@ -218,7 +218,7 @@ intentionally unchanged and skippable via `--quick`. Run the harness with
 
 A note circulated with eight "gotchas". The table keeps what the code actually enforces and corrects
 what did not hold; every verdict was checked against `packages/coordinator/bin/coordinator` (and
-`scripts/spec-check.ts` for the marker claim).
+`script/gate/spec-check.ts` for the marker claim).
 
 | Field note | Verdict | Working rule |
 |---|---|---|
@@ -227,9 +227,9 @@ what did not hold; every verdict was checked against `packages/coordinator/bin/c
 | `submit` takes no slug argument | Accurate | It derives the slug from the current `wt/<slug>` branch; any positional arg is `unexpected argument`. |
 | `merge-next` needs an explicit target from the main repo | Accurate, now discoverable | From the main repo, pass `--target <slug>` (or the bare slug); from a `wt/<slug>` worktree it defaults to your own lease. Top-level `--help` now lists `[<slug>|--target <slug>]`. |
 | `dev` can move while you work | Accurate; now automated | Plain `merge-next` still fails with `merge-base(...) is not dev tip`, `dev` untouched. `merge-next --wait` instead drains the lock, auto-rebases your branch onto current dev in a throwaway worktree, re-runs `bun run check` on the rebased tree and lands it. A conflict prints the exact recovery. |
-| Rebase conflicts cluster in `SPEC.md` / `docs/changelog.html` | Fixed at the source | SPEC.md prose is append-only at per-slug anchors (`bun scripts/spec-anchors.ts ensure <slug>`); changelog notes go to `.term/changelog-pending/<slug>.md`, which merge-next folds in. Parallel commits touch disjoint files, and `--wait` rebase lands them. No marker to re-count. Caveat: for `src/core`/`src/runtime` changes `check:invariant` still requires `SPEC.md` and `docs/changelog.html` in the same change set. |
+| Rebase conflicts cluster in `SPEC.md` / `docs/changelog.html` | Fixed at the source | SPEC.md prose is append-only at per-slug anchors (`bun script/diag/spec-anchors.ts ensure <slug>`); changelog notes go to `.term/changelog-pending/<slug>.md`, which merge-next folds in. Parallel commits touch disjoint files, and `--wait` rebase lands them. No marker to re-count. Caveat: for `src/core`/`src/runtime` changes `check:invariant` still requires `SPEC.md` and `docs/changelog.html` in the same change set. |
 | `merge-next` lands the oldest submitted lease | Now enforced | Non-head leases are refused with a FIFO error; use `--wait-for-turn` to wait for your turn or `--force` to override. `queue --json` shows positions. |
-| The SPEC gate reads a stored marker | Obsolete | `scripts/spec-check.ts` computes file/test counts at gate time; nothing is stored in SPEC.md and `--write` is a no-op. |
+| The SPEC gate reads a stored marker | Obsolete | `script/gate/spec-check.ts` computes file/test counts at gate time; nothing is stored in SPEC.md and `--write` is a no-op. |
 | A submitted lease cannot be re-submitted | Accurate; conclusion was too hedged | **Do not re-submit.** After `git rebase dev` the `wt/<slug>` branch itself is rewritten, so its tip is the rebased commit and `merge-next` tracks it — no re-submit, no release/re-claim. `submit` refuses a `submitted` lease (`expected claimed`); release + re-claim only if you are abandoning that work. |
 
 Two omissions worth remembering:

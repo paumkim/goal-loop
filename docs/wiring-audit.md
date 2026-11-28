@@ -8,11 +8,11 @@ tests; their claimed paths were left untouched.
 ## How to reproduce
 
 ```sh
-bun scripts/wiring-audit.ts   # 38 mechanical source assertions; exit 0 = all pass
+bun script/gate/wiring-audit.ts   # 38 mechanical source assertions; exit 0 = all pass
 bun run check                 # typecheck + full test suite + dist/TUI/docs/invariant/spec gates
 ```
 
-`scripts/wiring-audit.ts` is the machine-checkable half of this report. It fails the moment a consumer,
+`script/gate/wiring-audit.ts` is the machine-checkable half of this report. It fails the moment a consumer,
 an OFF branch, a command registration, an RPC handler or a keybinding disappears. The tables below are
 the human-readable evidence behind those assertions. Citations name files and symbols, never line
 numbers: lines drift on every edit, while the audit script is the authority for exact locations.

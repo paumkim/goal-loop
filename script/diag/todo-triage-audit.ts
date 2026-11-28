@@ -2,7 +2,7 @@
 /**
  * Read-only TODO/FIXME/HACK/XXX triage for the improvement backlog.
  *
- * `bun scripts/todo-triage-audit.ts` scans tracked, text-shaped files and prints the raw
+ * `bun script/diag/todo-triage-audit.ts` scans tracked, text-shaped files and prints the raw
  * marker count ("before") alongside the actionable marker-comment count ("after"), with the
  * surviving candidates as JSON. It never writes to the repository.
  *
@@ -10,9 +10,9 @@
  * audit share the same exclusions and de-dupe rules.
  */
 import { join } from "node:path";
-import { triageTrackedFiles } from "../src/core/todo-candidates.ts";
+import { triageTrackedFiles } from "../../src/core/todo-candidates.ts";
 
-const root = join(import.meta.dir, "..");
+const root = join(import.meta.dir, "..", "..");
 const result = triageTrackedFiles(root);
 
 console.log(`TODO/FIXME/HACK/XXX triage (tracked text files, read-only)`);

@@ -1,10 +1,10 @@
 /**
  * Headless render of the ambient goal pill — the "it's alive and working, don't worry" indicator.
  * Mounts the real composition tui.tsx mounts (pillModel text inside the same absolute
- * 1-row box over a jump-row substrate), across the breath's phases. Not shipped (scripts/ is not
+ * 1-row box over a jump-row substrate), across the breath's phases. Not shipped (script/ is not
  * in package.json `files`).
  *
- *   bun --preload @opentui/solid/preload scripts/render-pill.tsx [--mono] [--width=N]
+ *   bun --preload @opentui/solid/preload script/render/render-pill.tsx [--mono] [--width=N]
  *
  * --mono prints the reduced-color arm (NO_COLOR set): the family demotes to `*`, `o`, `|`, `+` /
  * `?` / `x` and weight carries whatever the wave cannot say.
@@ -14,8 +14,8 @@
  */
 import { RGBA, TextAttributes } from "@opentui/core"
 import { testRender } from "@opentui/solid"
-import { pillModel, terminalPill, breathCrest, type NeutralTheme } from "../src/core/hud.ts"
-import type { GoalSnapshot } from "../src/core/types.ts"
+import { pillModel, terminalPill, breathCrest, type NeutralTheme } from "../../src/core/hud.ts"
+import type { GoalSnapshot } from "../../src/core/types.ts"
 import { widthFlag } from "./width-flag.ts"
 import { PALETTE } from "./render-theme.ts"
 import { monoFlag } from "./render-fixtures.ts"

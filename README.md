@@ -9,7 +9,7 @@
 
 `/goal` loop plugin for OpenCode v2. After each turn an evaluator checks the finish line against fresh command output at the current git HEAD; `evaluator.verifyCommand` must exit 0 before `met`, and work must be committed.
 
-![goal-loop in action](https://raw.githubusercontent.com/paumkim/goal-loop/main/assets/goal-status.png)
+![goal-loop in action](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-status.png)
 
 ## Quickstart
 
@@ -43,7 +43,7 @@ One task in review at a time; dollar/token/wall-clock caps and kill switches. De
 
 The footer shows `◎ loop · v2/5 ●○○○○ · active · 14m · 2 turns`: iteration/cap, state (`active`/`queued`/`waiting`), elapsed, turns.
 
-![footer indicator](https://raw.githubusercontent.com/paumkim/goal-loop/main/assets/goal-running.png)
+![footer indicator](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-running.png)
 
 `/goal` or `/goal-loop` opens the full status modal: verdict reason and evidence, verifier output, iteration history.
 
@@ -72,14 +72,14 @@ Preferences live in the same config as the pin — `plugins[].options.update = {
 
 ## How it works
 
-![workflow](https://raw.githubusercontent.com/paumkim/goal-loop/main/assets/goal-workflow.png)
+![workflow](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-workflow.png)
 
 1. Claims without fresh output at the current git HEAD are rejected as `not_met`.
 2. `evaluator.verifyCommand` runs in bash; exit 0 is required, otherwise the verdict drops to `not_met` and the output tail feeds back to the agent.
 3. Work must be committed to `commitBranch` (`dev` by default). In a coordinator repo: commit on `wt/<slug>`, `submit`, then `coordinator merge-next` with the lease `done`. `submit` alone is not completion evidence.
 4. `/goal-loop` summarizes each `met` goal, requests context compaction, and arms the next iteration until `maxLoops` or `LOOP_COMPLETE`.
 
-![verifier gate](https://raw.githubusercontent.com/paumkim/goal-loop/main/assets/goal-verifier.png)
+![verifier gate](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-verifier.png)
 
 ## Configuration
 
@@ -145,6 +145,20 @@ Many settings can be overridden via environment variables (the nested `update` g
 - `OPENCODE_GOAL_LOG_FILE=<path>`: Mirror all internal plugin log lines to a JSONL file.
 - `OPENCODE_GOAL_MIRROR=0`: Disable owner-only temporary mirror file for TUI recovery.
 - `OPENCODE_GOAL_LEARNING_LOG=0`: Disable durable outcome logging.
+
+## Repository map
+
+| Concern | Home |
+| --- | --- |
+| Install, quickstart, commands, config reference | this file |
+| Agent rules and coordinator protocol | `AGENTS.md`, `docs/parallel-work.md`, `docs/judge-flow.md` |
+| Contribution, release and PR rules | [CONTRIBUTING.md](CONTRIBUTING.md), `RELEASE-CHECKLIST.md` |
+| Acceptance spec and current behavior | `SPEC.md`; authority map in `specs/README.md`; history in `specs/archive/workstreams.md` |
+| Docs index: site pages, runbooks, audits, assets | [docs/README.md](docs/README.md) |
+| Gate, render, release and diagnostic scripts | `script/README.md` |
+| Plugin, core, runtime, TUI and prompter | `src/`, `bin/`, `dist/` |
+| Agent prompts and coordinator binary | `prompts/`, `packages/coordinator/` |
+| Reorganization plan and phase order | `docs/reorganization-plan.md` |
 
 ## Documentation
 

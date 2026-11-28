@@ -3,7 +3,7 @@
  *
  * `SPEC.md` is the live spec: intro, acceptance criteria, current-behavior items, the `spec-check`
  * marker, the frozen Appendix A, verification notes, and a rolling "Recent workstreams" section. The
- * historical workstream log lives verbatim in `SPEC-workstreams.md` behind a slug index. This test keeps
+ * historical workstream log lives verbatim in `specs/archive/workstreams.md` behind a slug index. This test keeps
  * that split from regressing: SPEC.md stays small, the live-spec anchors stay put, and no workstream
  * heading may live in both files (or be listed twice in one file).
  */
@@ -13,7 +13,7 @@ import { join } from "node:path"
 
 const ROOT = join(import.meta.dir, "..")
 const spec = readFileSync(join(ROOT, "SPEC.md"), "utf8")
-const archive = readFileSync(join(ROOT, "SPEC-workstreams.md"), "utf8")
+const archive = readFileSync(join(ROOT, "specs", "archive", "workstreams.md"), "utf8")
 
 /** Every workstream heading, regardless of numbering style (Roman, unnumbered, or `Workstream:`). */
 const workstreamHeadings = (text: string): string[] =>

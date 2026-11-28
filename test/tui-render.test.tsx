@@ -1,7 +1,7 @@
 /**
  * Headless render tests for the `/goal` detail-dialog components (`src/status-dialog.tsx`) and the
  * history sections (`src/tui-history.tsx`). Previously these were only manually render-verified via
- * scripts/render-dialog.tsx / scripts/render-history.tsx, which are not wired into `bun run check`.
+ * script/render/render-dialog.tsx / script/render/render-history.tsx, which are not wired into `bun run check`.
  * These tests mount the components in @opentui/solid's test renderer and assert on the captured
  * character grid. Requires the solid preload (test/bunfig.toml).
  */

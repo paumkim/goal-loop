@@ -380,8 +380,8 @@ describe("coordinator lease race fixes", () => {
     const page = "<!doctype html><html><body>\n<!-- changes:start -->\n<!-- changes:end -->\n</body></html>\n"
     mkdirSync(join(dir, "docs"), { recursive: true })
     writeFileSync(join(dir, "docs/changelog.html"), page)
-    mkdirSync(join(dir, "scripts"), { recursive: true })
-    writeFileSync(join(dir, "scripts/docs-watch.ts"), "process.exit(0)\n")
+    mkdirSync(join(dir, "script", "gate"), { recursive: true })
+    writeFileSync(join(dir, "script", "gate", "docs-watch.ts"), "process.exit(0)\n")
     git(dir, ["add", "-A"])
     git(dir, ["commit", "-q", "-m", "changelog page"])
 

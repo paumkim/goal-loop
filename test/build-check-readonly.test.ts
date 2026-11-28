@@ -23,7 +23,7 @@ describe("build --check is read-only", () => {
     try {
       rmSync(artifact)
       const before = snapshot()
-      const result = Bun.spawnSync(["bun", "scripts/build.ts", "--check"], { cwd: root })
+      const result = Bun.spawnSync(["bun", "script/gate/build.ts", "--check"], { cwd: root })
       const stderr = result.stderr.toString()
       expect(result.exitCode).toBe(1)
       expect(stderr).toContain("is missing")

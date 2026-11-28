@@ -1,10 +1,10 @@
 /**
- * Unit tests for the pure helpers inside `scripts/spec-check.ts` (count diagnosis and report
+ * Unit tests for the pure helpers inside `script/gate/spec-check.ts` (count diagnosis and report
  * formatting). Importing the module must have no side effects — `main()` only runs under
  * `import.meta.main`, so these tests never shell out to npm or bun test.
  */
 import { describe, expect, test } from "bun:test"
-import { BUN_RED_ERROR, PACK_PROBE_ERROR, TEST_SUMMARY_ERROR, diagnose, formatFailures, formatOk, parseBunTestPassCount } from "../scripts/spec-check.ts"
+import { BUN_RED_ERROR, PACK_PROBE_ERROR, TEST_SUMMARY_ERROR, diagnose, formatFailures, formatOk, parseBunTestPassCount } from "../script/gate/spec-check.ts"
 
 describe("diagnose", () => {
   test("empty failures when both probes are green and parseable", () => {

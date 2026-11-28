@@ -2,17 +2,17 @@
  * Loads a TUI entry the way OpenCode's CLI does (host runtime modules + OpenTUI runtime plugin support), from any
  * path. Point it at an installed copy under node_modules to catch packaging bugs that a local checkout hides.
  *
- *   bun scripts/tui-load-check.ts <path/to/node_modules/pkg/tui.ts>
+ *   bun script/gate/tui-load-check.ts <path/to/node_modules/pkg/tui.ts>
  */
 import { ensurePluginRuntime, provides } from "@opencode/plugin/runtime"
 import { Plugin, PluginContextProvider, usePlugin } from "@opencode/plugin/tui"
 import { ensureRuntimePluginSupport } from "@opentui/solid/runtime-plugin-support/configure"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
-import { formatValue } from "../src/core/errors.ts"
+import { formatValue } from "../../src/core/errors.ts"
 
 const target = process.argv[2]
-if (!target) throw new Error("usage: bun scripts/tui-load-check.ts <tui entry>")
+if (!target) throw new Error("usage: bun script/gate/tui-load-check.ts <tui entry>")
 
 ensurePluginRuntime()
 ensureRuntimePluginSupport({ additional: { "@opencode/plugin/tui": { Plugin, PluginContextProvider, usePlugin } }, preserve: provides })
