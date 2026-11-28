@@ -9026,6 +9026,21 @@
       "submittedAt": "2026-11-28T11:31:13Z",
       "mergedAt": "2026-11-28T11:34:42Z",
       "mergedInto": "dev"
+    },
+    "drop-dead-gitignore-reexport": {
+      "agent": "orchestrator",
+      "paths": "src/core/bootstrap.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/drop-dead-gitignore-reexport",
+      "worktree": "worktree/wt-drop-dead-gitignore-reexport",
+      "status": "done",
+      "createdAt": "2026-11-28T11:35:15Z",
+      "activityAt": "2026-11-28T11:38:11Z",
+      "activity": "submitted drop-dead-gitignore-reexport — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-28T11:35:16Z",
+      "submittedAt": "2026-11-28T11:38:11Z",
+      "mergedAt": "2026-11-28T11:41:39Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
