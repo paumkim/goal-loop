@@ -9137,13 +9137,26 @@
       "paths": "packages/coordinator/bin/coordinator,docs/changelog.html",
       "branch": "wt/lease-field-helper",
       "worktree": "worktree/wt-lease-field-helper",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-28T12:34:24Z",
       "activityAt": "2026-11-28T12:39:54Z",
       "activity": "submitted lease-field-helper — awaiting merge",
       "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
       "sessionAt": "2026-11-28T12:34:24Z",
-      "submittedAt": "2026-11-28T12:39:54Z"
+      "submittedAt": "2026-11-28T12:39:54Z",
+      "mergedAt": "2026-11-28T13:22:02Z",
+      "mergedInto": "dev"
+    },
+    "spec-rotation-headroom": {
+      "agent": "orchestrator",
+      "paths": "SPEC.md,SPEC-workstreams.md",
+      "branch": "wt/spec-rotation-headroom",
+      "worktree": "worktree/wt-spec-rotation-headroom",
+      "status": "submitted",
+      "createdAt": "2026-11-28T12:52:34Z",
+      "activityAt": "2026-11-28T12:56:59Z",
+      "activity": "submitted spec-rotation-headroom — awaiting merge",
+      "submittedAt": "2026-11-28T12:56:59Z"
     }
   },
   "mergeLock": null,
