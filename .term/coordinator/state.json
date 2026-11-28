@@ -9159,6 +9159,24 @@
       "submittedAt": "2026-11-28T12:56:59Z",
       "mergedAt": "2026-11-28T13:27:55Z",
       "mergedInto": "dev"
+    },
+    "met-v2-planner": {
+      "agent": "orchestrator",
+      "paths": "src/harness.ts,src/runtime/evaluator.ts,SPEC.md,docs/changelog.html,test/evaluator-session-plan.test.ts,test/loop.test.ts",
+      "branch": "wt/met-v2-planner",
+      "worktree": "worktree/wt-met-v2-planner",
+      "status": "done",
+      "createdAt": "2026-11-28T13:31:06Z",
+      "activityAt": "2026-11-28T13:39:04Z",
+      "activity": "submitted met-v2-planner — awaiting merge",
+      "submittedAt": "2026-11-28T13:39:04Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-28T13:39:04Z",
+      "forcedScopeFiles": [
+        "src/core/prompts.ts"
+      ],
+      "mergedAt": "2026-11-28T13:42:33Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
