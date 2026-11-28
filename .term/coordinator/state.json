@@ -9041,6 +9041,21 @@
       "submittedAt": "2026-11-28T11:38:11Z",
       "mergedAt": "2026-11-28T11:41:39Z",
       "mergedInto": "dev"
+    },
+    "compact-backstop-truth": {
+      "agent": "orchestrator",
+      "paths": "src/runtime/controller.ts,test/loop.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/compact-backstop-truth",
+      "worktree": "worktree/wt-compact-backstop-truth",
+      "status": "done",
+      "createdAt": "2026-11-28T11:42:01Z",
+      "activityAt": "2026-11-28T11:45:09Z",
+      "activity": "submitted compact-backstop-truth — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-28T11:42:01Z",
+      "submittedAt": "2026-11-28T11:45:09Z",
+      "mergedAt": "2026-11-28T11:48:35Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
