@@ -75,6 +75,14 @@ const asAgentName = (name: string) => name as Agent.Info["name"]
 export const COLD_REPLAY = { summary: "", metadata: { recent: "" } }
 
 /**
+ * Hard cap on the agent-written handoff recap used by `goal_reset_context`. The agent supplies the recap itself so
+ * the plugin never grows a summary; bounding it keeps a reset from re-inflating the context prefill. Counts code
+ * points, like the condition-length gate in the parser.
+ */
+export const RECAP_MAX_LINES = 10
+export const RECAP_MAX_CHARS = 600
+
+/**
  * Budget for the *native* evaluator child's evidence digest. Deliberately far below the generation judge's
  * `maxTranscriptChars` (20k): a native child gets the condition explicitly and only needs the worker's latest
  * tool evidence. A large digest in a long-lived session carried prior verdicts about other conditions and
@@ -328,7 +336,7 @@ export default Plugin.define({
         // A cold compact is a loop-boundary version bump: mark the session so the compaction hook installs
         // COLD_REPLAY instead of a generated summary. On failure drop the mark so a later ordinary compaction
         // keeps its normal summary. Ordinary auto-compaction never passes `cold`.
-        if (opts?.cold) resetPending.add(sessionID)
+        if (opts?.cold) resetPending.set(sessionID, "")
         try {
           await ctx.session.compact({ sessionID } as Parameters<typeof ctx.session.compact>[0])
         } catch (error) {
@@ -598,6 +606,39 @@ export default Plugin.define({
         },
       })
       editor.add({
+        name: "goal_reset_context",
+        description: "Drop this session's older context in place and carry forward only a short recap you write yourself. `recap` is required and capped at 10 lines / 600 chars.",
+        input: {
+          type: "object",
+          properties: {
+            recap: { type: "string", description: "Compact latest-state handoff; a fresh session must be able to continue from it alone" },
+          },
+          required: ["recap"],
+        } as const,
+        async execute(input, toolContext) {
+          const recap = typeof (input as { recap?: unknown }).recap === "string" ? (input as { recap: string }).recap : ""
+          if (!recap.trim()) return { content: "goal_reset_context needs a non-empty `recap`." }
+          // The recap is authored by the agent, never generated here. Enforce the cap before marking so an
+          // oversized handoff cannot become the only thing carried into the next turn.
+          const lines = recap.split("\n").length
+          const chars = [...recap].length
+          if (lines > RECAP_MAX_LINES || chars > RECAP_MAX_CHARS) {
+            return { content: `goal_reset_context recap is too long: ${lines} lines / ${chars} chars; limit is ${RECAP_MAX_LINES} lines / ${RECAP_MAX_CHARS} chars. Shorten it and call again.` }
+          }
+          // Same one-shot path as /reset-context: the compaction hook consumes this mark once and installs a
+          // per-session checkpoint carrying only the recap. No arm() or prompt here — normal evaluator and
+          // no-progress rules govern what happens after the reset turn.
+          resetPending.set(toolContext.sessionID, recap)
+          try {
+            await session.compact(toolContext.sessionID)
+          } catch (error) {
+            resetPending.delete(toolContext.sessionID)
+            throw error
+          }
+          return { content: "Context reset. Same session ID; the next turn keeps only your recap as conversation history." }
+        },
+      })
+      editor.add({
         name: "goal_msg_read",
         description: "Read and clear messages addressed to your parent agent's session id. Reply to a sender by passing its `from` id as `to` in goal_msg_send.",
         input: {
@@ -815,11 +856,12 @@ export default Plugin.define({
       return "update"
     }
 
-    // Sessions whose next compaction must replay a cold context: the explicit /reset-context command, or the
-    // compaction a goal-loop version bump requests at its boundary. The hook consumes the entry exactly once, so
-    // an ordinary auto-compaction in the same session keeps its normal summary. A Set keeps concurrent sessions
-    // independent; each caller drops its own mark when compact() fails.
-    const resetPending = new Set<string>()
+    // Sessions whose next compaction must replay a cold context: the explicit /reset-context command, the
+    // `goal_reset_context` tool, or the compaction a goal-loop version bump requests at its boundary. The value is
+    // the handoff recap ("" for the command and version bump); the hook consumes the entry exactly once and copies
+    // it into a per-session checkpoint, so an ordinary auto-compaction keeps its normal summary. A Map keeps
+    // concurrent sessions independent; each caller drops its own mark when compact() fails.
+    const resetPending = new Map<string, string>()
 
     // ---- the /goal, /goal-loop and /reset-context commands
     await ctx.command.transform((editor) => {
@@ -871,7 +913,7 @@ export default Plugin.define({
         name: "reset-context",
         description: "Drop this session's context in place, keeping the same session ID",
         execute: async ({ sessionID }) => {
-          resetPending.add(sessionID)
+          resetPending.set(sessionID, "")
           try {
             await session.compact(sessionID)
           } catch (error) {

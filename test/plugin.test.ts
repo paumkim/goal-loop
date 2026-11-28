@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../index.ts"
+import { COLD_REPLAY, RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../src/index.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../src/core/evaluator-agent.ts"
 import { standbyKey } from "../src/core/coordinator-wait.ts"
 import { mergeTurnWakeText, MESSAGE_WAKE_TEXT, PEER_PARENTS_HINT } from "../src/core/prompts.ts"
@@ -2774,6 +2775,125 @@ describe("/reset-context drops context in place", () => {
       const other: any = { sessionID: "ses_other", result: undefined }
       await hooks.compaction!(other)
       expect(other.result).toBeUndefined()
+    } finally {
+      await dispose?.()
+    }
+  })
+})
+
+describe("goal_reset_context carries a bounded handoff", () => {
+  const recap = [
+    "STATE: wt/reset-context-self-serve, implementing the agent-callable reset tool",
+    "DIAGNOSIS: src/index.ts:75 COLD_REPLAY was empty; src/hooks.ts:53 consumed the mark",
+    "MODEL: agent writes the recap; hook copies it into a per-session checkpoint",
+    "ACTION: added goal_reset_context next to goal_msg_send",
+    "NEXT: run bun run check, submit, then merge-next",
+  ].join("\n")
+
+  test("registers beside goal_msg_send with a short required recap argument", async () => {
+    const { ctx, calls } = context(repository())
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const names = calls.tools.map((tool: any) => tool.name)
+      expect(names).toContain("goal_msg_send")
+      expect(names).toContain("goal_reset_context")
+      const tool = calls.tools.find((tool: any) => tool.name === "goal_reset_context")
+      expect(tool.input.required).toContain("recap")
+      expect(tool.description.split(". ").filter(Boolean).length).toBeLessThanOrEqual(2)
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("enforces the line and char caps without marking or compacting", async () => {
+    const { ctx, calls, hooks } = context(repository())
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const tool = calls.tools.find((tool: any) => tool.name === "goal_reset_context")
+      const manyLines = Array.from({ length: RECAP_MAX_LINES + 1 }, (_, i) => `STATE: line ${i}`).join("\n")
+      const overLines = await tool.execute({ recap: manyLines }, { sessionID: "ses_1" })
+      expect(overLines.content).toContain("too long")
+      const manyChars = "x".repeat(RECAP_MAX_CHARS + 1)
+      const overChars = await tool.execute({ recap: manyChars }, { sessionID: "ses_1" })
+      expect(overChars.content).toContain("too long")
+      const empty = await tool.execute({ recap: "  " }, { sessionID: "ses_1" })
+      expect(empty.content).toContain("non-empty")
+      expect(calls.compacts).toEqual([])
+      const event: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(event)
+      expect(event.result).toBeUndefined()
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("installs the recap as the only carried-forward checkpoint, once, without re-arming", async () => {
+    const { ctx, calls, hooks, storage } = context(repository())
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const tool = calls.tools.find((tool: any) => tool.name === "goal_reset_context")
+      await tool.execute({ recap }, { sessionID: "ses_1" })
+      expect(calls.compacts).toEqual(["ses_1"])
+      const event: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(event)
+      expect(event.result.summary).toBe(recap)
+      expect(event.result.metadata).toEqual({ recent: "" })
+      expect(event.result.native).toBeUndefined()
+      // A per-session copy, never a mutation of the shared constant.
+      expect(COLD_REPLAY.summary).toBe("")
+      expect(COLD_REPLAY.metadata.recent).toBe("")
+      // The mark is one-shot; a later ordinary compaction keeps the harness summary.
+      const second: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(second)
+      expect(second.result).toBeUndefined()
+      // The tool never arms a goal or injects a continuation prompt.
+      expect(calls.prompts).toEqual([])
+      expect([...storage.keys()]).toEqual([])
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("a marked session with a recap leaves other sessions and the command path untouched", async () => {
+    const { ctx, calls, hooks } = context(repository())
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const tool = calls.tools.find((tool: any) => tool.name === "goal_reset_context")
+      await tool.execute({ recap }, { sessionID: "ses_1" })
+      const command = calls.commands.find((command: any) => command.name === "reset-context")
+      await command.execute({ sessionID: "ses_2", prompt: { text: "" }, delivery: "steer" })
+      expect(calls.compacts).toEqual(["ses_1", "ses_2"])
+      const first: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(first)
+      expect(first.result.summary).toBe(recap)
+      const plain: any = { sessionID: "ses_2", result: undefined }
+      await hooks.compaction!(plain)
+      expect(plain.result.summary).toBe("")
+      expect(plain.result.metadata).toEqual({ recent: "" })
+      const other: any = { sessionID: "ses_other", result: undefined }
+      await hooks.compaction!(other)
+      expect(other.result).toBeUndefined()
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("a failed compact clears the mark so a later compaction keeps its summary", async () => {
+    const { ctx, calls, hooks } = context(repository())
+    ;(ctx.session as any).compact = async () => { throw new Error("compact failed") }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const tool = calls.tools.find((tool: any) => tool.name === "goal_reset_context")
+      let threw = false
+      try {
+        await tool.execute({ recap }, { sessionID: "ses_1" })
+      } catch {
+        threw = true
+      }
+      expect(threw).toBe(true)
+      const event: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(event)
+      expect(event.result).toBeUndefined()
     } finally {
       await dispose?.()
     }
