@@ -8765,6 +8765,22 @@
       "submittedAt": "2026-11-27T22:58:41Z",
       "mergedAt": "2026-11-27T23:01:59Z",
       "mergedInto": "dev"
+    },
+    "regression-audit-recent": {
+      "agent": "build",
+      "paths": "src/,test/,packages/,scripts/,docs/,SPEC.md,checklist/",
+      "branch": "wt/regression-audit-recent",
+      "worktree": "worktree/wt-regression-audit-recent",
+      "status": "done",
+      "createdAt": "2026-11-28T04:41:37Z",
+      "submittedAt": "2026-11-28T05:06:14Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-28T05:06:14Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-11-28T05:09:24Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
