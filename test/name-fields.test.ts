@@ -40,8 +40,8 @@ describe("name fields", () => {
     expect(pkg.files).toContain("install.sh")
   })
   test("plugin ids are goal-loop (server) and goal-loop.tui (TUI), in source and shipped dist", () => {
-    expect(read("src/index.ts")).toContain('const PLUGIN_ID = "goal-loop"')
-    expect(read("src/tui.tsx")).toContain('id: "goal-loop.tui"')
+    expect(read("src/plugin/setup.ts")).toContain('const PLUGIN_ID = "goal-loop"')
+    expect(read("src/tui/app.tsx")).toContain('id: "goal-loop.tui"')
     expect(read("dist/tui.js")).toContain("goal-loop.tui")
     expect(read("dist/tui.js")).not.toContain("opencode-goal.tui")
   })
@@ -85,11 +85,11 @@ describe("SPEC naming declaration", () => {
       expect(namingBlock, `${legacy} maps to ${current}`).toContain(current)
     }
     expect(existsSync(join(ROOT, "bin/goal-loop.mjs"))).toBe(true)
-    expect(read("src/tui.tsx")).toContain("goal-loop.tui")
+    expect(read("src/tui/app.tsx")).toContain("goal-loop.tui")
     expect(read("src/core/mirror.ts")).toContain("goal-loop-mirror")
   })
   test("shipped code carries no pre-rename product name outside the declared legacy surface", () => {
-    for (const file of ["src/index.ts", "src/tui.tsx", "src/core/mirror.ts", "dist/tui.js", "bin/goal-loop.mjs"]) {
+    for (const file of ["src/plugin/setup.ts", "src/tui/app.tsx", "src/core/mirror.ts", "dist/tui.js", "bin/goal-loop.mjs"]) {
       const text = read(file)
       expect(text, file).not.toContain("opencode-goal.tui")
       expect(text, file).not.toContain("opencode-goal-mirror")
@@ -117,11 +117,11 @@ describe("SPEC naming declaration", () => {
       expect(text, `${file}: asJudgeError`).not.toMatch(/\basJudgeError\b/)
       expect(text, `${file}: armScope`).not.toMatch(/\barmScope\b/)
     }
-    expect(read("src/index.ts")).toContain("evaluatorChildren")
-    expect(read("src/index.ts")).toContain("nativeVerdict")
-    expect(read("src/index.ts")).toContain("spawnEvaluator")
-    expect(read("src/index.ts")).not.toContain("pluginEvaluatorIDs")
+    expect(read("src/plugin/setup.ts")).toContain("evaluatorChildren")
+    expect(read("src/plugin/setup.ts")).toContain("nativeVerdict")
+    expect(read("src/plugin/setup.ts")).toContain("spawnEvaluator")
+    expect(read("src/plugin/setup.ts")).not.toContain("pluginEvaluatorIDs")
     expect(read("src/runtime/evaluator.ts")).toContain("evaluatorGenerate")
-    expect(read("src/core/prompts.ts")).toContain("armPlanScope")
+    expect(read("src/core/prompts/evaluator.ts")).toContain("armPlanScope")
   })
 })
