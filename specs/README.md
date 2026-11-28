@@ -11,7 +11,7 @@ can tell where a change belongs.
 | Current acceptance criteria and current behavior | `SPEC.md` |
 | Frozen verification contract | `SPEC.md` ("Verification notes", "Appendix A") |
 | Per-slug append-only workstream notes | `SPEC.md` (`per-slug-workstreams` region) |
-| Historical workstream log, verbatim | `SPEC-workstreams.md` (moving to `specs/archive/workstreams.md`) |
+| Historical workstream log, verbatim | `specs/archive/workstreams.md` (formerly `SPEC-workstreams.md`) |
 | Decisions and their rationale | `specs/decisions/` (planned) |
 | Current-state notes that are not acceptance criteria | `specs/current/` (planned) |
 | Install, quickstart, command and config reference | `README.md`, `docs/install.html`, `docs/config.html` |

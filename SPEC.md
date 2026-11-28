@@ -1528,7 +1528,7 @@ where its contract is defined in the current tree:
 - `test/docs-line-refs.test.ts:70` requires at least 20 `file.ts:N` citations from this file and keeps the
   frozen Appendix A refs structurally honest.
 - `test/spec-intro-glyphs.test.ts:15` reads the intro above and pins the shipped glyphs and menu wording.
-- `test/spec-role-split.test.ts:24` caps this file at 2,000 lines and keeps each workstream heading in
+- `test/spec-role-split.test.ts:24` caps this file at 2,070 lines and keeps each workstream heading in
   exactly one of the two SPEC files.
 - `src/core/verify-matrix.ts · parseGoalDeclaredChecks` reads `verify:` directives strictly one per line
   (an optional leading backtick is the only inline tolerance); duplicate ids keep the first entry, so
@@ -2010,8 +2010,8 @@ A headless child runs in another OpenCode process, so its sessions and shells ne
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. Follow-up (wake-turn-double-eval-guard): the host injects a child's completion into the owner before the child's `execution.succeeded` reaches the router, so the wake turn can already be in flight when the suppression stamp is set; the router now tracks in-flight owner executions and marks an already-running wake as `wakeRunning` at the child's terminal event, so a late event can no longer let that turn's `succeeded` spawn a second judge for the same verdict. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped, including when the owner starts before the child's terminal event.
 ## Historical workstreams
 Workstreams older than the "Recent workstreams" section above are archived verbatim in
-[`SPEC-workstreams.md`](SPEC-workstreams.md), with a workstream → lease slug → one-line summary
-index at its top. Workstream numbers shift between parallel sessions; the lease slug is the stable
-key. `test/spec-role-split.test.ts` caps this file at 2,050 lines and requires every workstream
-heading to live in exactly one of the two files — rotate old "Recent workstreams" entries into the
-archive rather than growing this file.
+[`specs/archive/workstreams.md`](specs/archive/workstreams.md), formerly `SPEC-workstreams.md`, with a
+workstream → lease slug → one-line summary index at its top. Workstream numbers shift between parallel
+sessions; the lease slug is the stable key. `test/spec-role-split.test.ts` caps this file at 2,070
+lines and requires every workstream heading to live in exactly one of the two files — rotate old
+"Recent workstreams" entries into the archive rather than growing this file.

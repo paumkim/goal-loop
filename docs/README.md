@@ -12,6 +12,9 @@ This directory holds project documentation.
 | --- | --- | --- |
 | Published site | `index.html`, `install.html`, `architecture.html`, `runtime.html`, `config.html`, `core.html`, `changelog.html`, `styles.css`, `app.js`, `.nojekyll` | Generated from git history and source; `bun run docs:check` gates their freshness. |
 | Runbooks | `parallel-work.md`, `judge-flow.md`, `wiring-audit.md`, `todo-comment-triage.md`, `improvement-backlog.json` | Protocol and audit records; edited by hand alongside the behavior they describe. |
+| Audits | `audits/over-engineering-checklist.md` | Finding record and terminal dispositions; edited by hand, guarded by `test/over-engineering-checklist.test.ts`. |
+| Assets | `assets/*.png` | Screenshots referenced by the project README and the published site. |
+| Plan | `reorganization-plan.md` | Target tree, split map and phase order for the tree reorganization. |
 | Index | `README.md` | This map. |
 
 Site pages are refreshed by `bun scripts/docs-watch.ts once`; runbooks are not generated, so they

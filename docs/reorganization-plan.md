@@ -4,6 +4,14 @@ This is the working plan for the tree reorganization. It lives in the tree so th
 split map and the phase order are findable rather than existing only in chat. Update it in each
 phase as paths actually change.
 
+## Progress
+
+- Phase 1 — done: root maps, `CONTRIBUTING.md`, `bunfig.toml`, `specs/README.md` and this plan.
+- Phase 2 — done: workstream log archived, checklist moved to `docs/audits/`, screenshots moved to
+  `docs/assets/`, README URLs and path pins retargeted.
+- Phase 3 — pending: `scripts/` → `script/` regroup plus the coordinator and release-checklist
+  references.
+
 ## Ownership
 
 - **Group 1 — Foundation & Docs** (lease `repo-reorg-foundation`): root map files, `SPEC.md`,
