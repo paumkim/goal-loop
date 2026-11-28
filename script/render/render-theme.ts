@@ -1,7 +1,7 @@
 /**
  * Shared color palette for the headless render scripts. The five render fixtures paint the same
  * terminal theme but used to repeat every hex literal, so a color change had to be made five times
- * (and could drift silently). One copy here keeps the snapshots honest. Not shipped (`scripts/` is
+ * (and could drift silently). One copy here keeps the snapshots honest. Not shipped (`script/` is
  * not in package.json `files`).
  */
 import { RGBA } from "@opentui/core"

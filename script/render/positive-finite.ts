@@ -8,7 +8,7 @@
  * lookup vs. positional) and supplies `label` verbatim so each script's pinned error text is
  * unchanged; the value is rendered with `formatValue`, the same convention error messages use.
  */
-import { formatValue } from "../src/core/errors.ts"
+import { formatValue } from "../../src/core/errors.ts"
 
 /**
  * Validate a script argument that must parse to a positive finite number.

@@ -17,9 +17,9 @@ This directory holds project documentation.
 | Plan | `reorganization-plan.md` | Target tree, split map and phase order for the tree reorganization. |
 | Index | `README.md` | This map. |
 
-Site pages are refreshed by `bun scripts/docs-watch.ts once`; runbooks are not generated, so they
+Site pages are refreshed by `bun script/gate/docs-watch.ts once`; runbooks are not generated, so they
 carry no stamps and are safe to edit directly. The canonical script catalog lives in
-`scripts/README.md`.
+`script/README.md`.
 
 ## Maintenance
 - Prefer small, factual docs over stale long-form prose.

@@ -17,7 +17,7 @@
  *
  * Freshness anchor: the newest non-merge commit touching the path, excluding
  * mechanical "docs: refresh" commits (stamps/changelog regenerated from history).
- * Commit your content first, then `bun scripts/docs-watch.ts once`, then commit the
+ * Commit your content first, then `bun script/gate/docs-watch.ts once`, then commit the
  * result as `docs: refresh stamps and changelog`. The anchor excludes merges and
  * refresh commits, so the gate is stable across branches, merge-next and CI.
  *
@@ -204,14 +204,14 @@ const changelogRows = (): string => {
       "docs/",
       "README.md",
       "src/",
-      "scripts/",
+      "script/",
     ]);
   } catch {
     /* not a git repo or no history: commit rows just stay empty */
   }
   // The HTML table is a pure function of git history so the committed page never
   // drifts. Working-tree (uncommitted) changes live in LOG and are shown by
-  // `bun scripts/docs-watch.ts log`; they stay out of the committed HTML.
+  // `bun script/gate/docs-watch.ts log`; they stay out of the committed HTML.
   return renderRows(parseChangelogLog(out));
 };
 
@@ -243,7 +243,7 @@ export function sliceChangelogRows(html: string): string | undefined {
 export function changelogVerdict(actual: string, expected: string): string | undefined {
   return actual === expected
     ? undefined
-    : "docs/changelog.html: changelog rows are stale (run `bun scripts/docs-watch.ts once`)";
+    : "docs/changelog.html: changelog rows are stale (run `bun script/gate/docs-watch.ts once`)";
 }
 
 /** The multi-line failure report: header, one `  - <failure>` per line, then the fix hint. */
@@ -251,7 +251,7 @@ export function formatFailures(failures: readonly string[]): string {
   return [
     "docs freshness check failed:",
     ...failures.map((failure) => `  - ${failure}`),
-    "fix: bun scripts/docs-watch.ts once   (then commit the result)",
+    "fix: bun script/gate/docs-watch.ts once   (then commit the result)",
   ].join("\n");
 }
 
@@ -410,7 +410,7 @@ const main = (): void => {
     return; // never resolves; the watchers keep the process alive
   }
 
-  console.error("usage: bun scripts/docs-watch.ts once|watch|log|check");
+  console.error("usage: bun script/gate/docs-watch.ts once|watch|log|check");
   process.exit(2);
 };
 

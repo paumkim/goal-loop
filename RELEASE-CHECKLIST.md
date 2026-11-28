@@ -67,14 +67,14 @@ GitHub specifier; uninstall migrates v1.1.0-installed configs), ships in the nex
 Version pins are no longer bumped by hand: `package.json` is the single source of truth,
 `bun run release:prepare` rewrites README, install docs and the CLI fallback from it, and
 `bun run check` fails on any drift (`check:version`). `spec-check` computes pack/test counts at
-gate time — there is no `<!-- spec-check ... -->` marker to update. See `scripts/README.md` for
+gate time — there is no `<!-- spec-check ... -->` marker to update. See `script/README.md` for
 the full gate catalog.
 
 ## Steps to ship 1.1.0
 
 1. **Claim the release worktree.** `coordinator claim release-1.1.0 --agent orchestrator --paths package.json,SPEC.md,docs`. Never edit `dev` directly.
 2. **Bump** `package.json` `version` `1.0.1` → `1.1.0` (semver minor: new feature, no breaking changes). Confirm `bin` still points at `bin/opencode-goal.mjs` (ships the installer from Workstream AZ).
-3. **Refresh docs**: `bun scripts/docs-watch.ts once` so stamps reflect the release commit; changelog page updates itself from `git log`.
+3. **Refresh docs**: `bun script/gate/docs-watch.ts once` so stamps reflect the release commit; changelog page updates itself from `git log`.
 4. **SPEC.md honesty gate**: `bun run check` computes the pack/test counts at gate time via `spec-check`; there is no stored marker to bump. Keep it green (historical note: this step used to require editing a `spec-check` marker in SPEC.md).
 5. **Commit** on `wt/release-1.1.0`, `coordinator submit`. Coordinator merge-next lands it on `dev` (do not self-merge).
 6. **Land on `main`**: only via the sanctioned path for this repo (open a `dev` → `main` merge through the coordinator/owner's process). Tag `v1.1.0` on the merge commit on `main`. Push `main` and the tag to `origin`.

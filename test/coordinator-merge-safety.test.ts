@@ -313,13 +313,13 @@ describe("lease-scoped paths, enforced at submit (requirement 3)", () => {
 
 describe("gate-computed spec counts (requirement 4)", () => {
   const specFixture = (reality: { files: number; tests: number }) => {
-    mkdirSync(join(dir, "scripts"), { recursive: true })
+    mkdirSync(join(dir, "script", "gate"), { recursive: true })
     writeFileSync(
-      join(dir, "scripts", "spec-check.ts"),
+      join(dir, "script", "gate", "spec-check.ts"),
       `#!/usr/bin/env bun
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "..", "..");
 const reality = JSON.parse(readFileSync(join(ROOT, ".reality.json"), "utf8"));
 if (reality.tests < 0) { console.error("bun test exits non-zero (a test failed)"); process.exit(1); }
 console.log("spec-check: ok (" + reality.files + " files, " + reality.tests + " tests — computed at gate time)");
@@ -331,11 +331,11 @@ process.exit(0);
   }
 
   test("merge-next computes counts on the merged tree; SPEC.md is never rewritten", () => {
-    setup("bun scripts/spec-check.ts")
+    setup("bun script/gate/spec-check.ts")
     specFixture({ files: 2, tests: 3 })
     git(dir, ["add", "-A"])
     git(dir, ["commit", "-q", "-m", "count-at-gate fixture"])
-    const wt = claimCommitSubmit("count-flow", { "src/new.ts": "export {}\n" }, "2026-11-02T10:00:00+00:00", "src/**,SPEC.md,scripts/**,.reality.json")
+    const wt = claimCommitSubmit("count-flow", { "src/new.ts": "export {}\n" }, "2026-11-02T10:00:00+00:00", "src/**,SPEC.md,script/**,.reality.json")
     const result = run(wt, ["merge-next"])
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("counts computed at gate time")
@@ -344,11 +344,11 @@ process.exit(0);
   })
 
   test("a red suite in the merged tree aborts before the gate; dev untouched; lease stays submitted", () => {
-    setup("bun scripts/spec-check.ts")
+    setup("bun script/gate/spec-check.ts")
     specFixture({ files: 2, tests: -1 })
     git(dir, ["add", "-A"])
     git(dir, ["commit", "-q", "-m", "red suite"])
-    const wtRed = claimCommitSubmit("count-red", { "src/new.ts": "export {}\n" }, "2026-11-02T10:00:00+00:00", "src/**,SPEC.md,scripts/**,.reality.json")
+    const wtRed = claimCommitSubmit("count-red", { "src/new.ts": "export {}\n" }, "2026-11-02T10:00:00+00:00", "src/**,SPEC.md,script/**,.reality.json")
     const devBefore = git(dir, ["rev-parse", "dev"]).trim()
     const result = run(wtRed, ["merge-next"])
     expect(result.status).toBe(1)
@@ -361,13 +361,13 @@ process.exit(0);
 describe("merge-owned changelog (parallel docs cannot race)", () => {
   test("merge-next regenerates the changelog on the merged tree and commits it on the scratch branch", () => {
     setup("true")
-    mkdirSync(join(dir, "scripts"), { recursive: true })
+    mkdirSync(join(dir, "script", "gate"), { recursive: true })
     writeFileSync(
-      join(dir, "scripts", "docs-watch.ts"),
+      join(dir, "script", "gate", "docs-watch.ts"),
       `#!/usr/bin/env bun
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "..", "..");
 const f = join(ROOT, "docs", "changelog.html");
 const c = readFileSync(f, "utf8");
 writeFileSync(f, c.replace("<!-- changes:end -->", "<tr><td>merged-row</td></tr><!-- changes:end -->"));
@@ -386,8 +386,8 @@ writeFileSync(f, c.replace("<!-- changes:end -->", "<tr><td>merged-row</td></tr>
 
   test("docs-watch failures abort the merge; dev untouched", () => {
     setup("true")
-    mkdirSync(join(dir, "scripts"), { recursive: true })
-    writeFileSync(join(dir, "scripts", "docs-watch.ts"), "process.exit(1)\n")
+    mkdirSync(join(dir, "script", "gate"), { recursive: true })
+    writeFileSync(join(dir, "script", "gate", "docs-watch.ts"), "process.exit(1)\n")
     mkdirSync(join(dir, "docs"), { recursive: true })
     writeFileSync(join(dir, "docs", "changelog.html"), "<!-- changes:start -->\n<!-- changes:end -->\n")
     git(dir, ["add", "-A"])
@@ -406,9 +406,9 @@ writeFileSync(f, c.replace("<!-- changes:end -->", "<tr><td>merged-row</td></tr>
 describe("merge folds per-slug changelog pending files", () => {
   test("a lease's pending note lands in docs/changelog.html and the pending file is deleted", () => {
     setup("true")
-    mkdirSync(join(dir, "scripts"), { recursive: true })
+    mkdirSync(join(dir, "script", "gate"), { recursive: true })
     // A no-op docs-watch keeps the folded note intact (the real one only manages stamps/table).
-    writeFileSync(join(dir, "scripts", "docs-watch.ts"), "process.exit(0)\n")
+    writeFileSync(join(dir, "script", "gate", "docs-watch.ts"), "process.exit(0)\n")
     mkdirSync(join(dir, "docs"), { recursive: true })
     writeFileSync(join(dir, "docs", "changelog.html"), "<!-- changes:start -->\n<!-- changes:end -->\n")
     git(dir, ["add", "-A"])

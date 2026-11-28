@@ -1,9 +1,9 @@
 /**
  * Headless render of the compact HUD card — the ambient "jump row" surface. Mounts the real
- * HudCard (not painted mock rows) so the frames stay honest. Not shipped (scripts/ is not in
+ * HudCard (not painted mock rows) so the frames stay honest. Not shipped (script/ is not in
  * package.json `files`).
  *
- *   bun --preload @opentui/solid/preload scripts/render-card.tsx
+ *   bun --preload @opentui/solid/preload script/render/render-card.tsx
  *
  * Frames: the active loop (terminal 80 -> the 64-cell card at the 80-column floor), the achieved
  * state, the clamp-floor card at width 52 — the case the spend row's degradation ladder exists
@@ -15,8 +15,8 @@
  * the same arms under reduced color (NO_COLOR set); glyphs demote to ASCII.
  */
 import { testRender } from "@opentui/solid"
-import { HudCard, type HudCardTheme } from "../src/hud-card.tsx"
-import type { GoalSnapshot } from "../src/core/types.ts"
+import { HudCard, type HudCardTheme } from "../../src/hud-card.tsx"
+import type { GoalSnapshot } from "../../src/core/types.ts"
 import { PALETTE } from "./render-theme.ts"
 import { monoFlag, verdicts } from "./render-fixtures.ts"
 

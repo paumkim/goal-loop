@@ -108,7 +108,7 @@ describe("worktree/ rename: no stale worktrees defaults or paths", () => {
       "docs/core.html",
       "docs/index.html",
       "docs/install.html",
-      "scripts/spec-check.ts",
+      "script/gate/spec-check.ts",
     ]) {
       const text = readRepo(rel)
       expect(text).not.toContain("worktrees/wt-")

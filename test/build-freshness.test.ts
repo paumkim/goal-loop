@@ -10,7 +10,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 const root = join(import.meta.dir, "..")
 const run = (args: string[]) => {
-  const result = Bun.spawnSync(["bun", "scripts/build.ts", ...args], { cwd: root })
+  const result = Bun.spawnSync(["bun", "script/gate/build.ts", ...args], { cwd: root })
   return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() }
 }
 const scratch = () => {
@@ -45,7 +45,7 @@ describe("dist/tui.js freshness gate", () => {
 
 describe("atomic TUI artifact publish (regression)", () => {
   test("compile builds off to the side and renames the artifact into place", () => {
-    const src = readFileSync(join(root, "scripts", "build.ts"), "utf8")
+    const src = readFileSync(join(root, "script", "gate", "build.ts"), "utf8")
     // A direct write to the committed path used to make dist/tui.js vanish mid-rebuild; the host's
     // plugin watcher read it at that moment and the TUI reported "Plugin failed: goal-loop".
     expect(src).not.toContain("Bun.write(artifact, normalized)")

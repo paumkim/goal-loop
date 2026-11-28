@@ -1,15 +1,15 @@
 /**
- * Smoke tests for the standalone render scripts (`scripts/render-dialog.tsx`, `scripts/render-history.tsx`).
+ * Smoke tests for the standalone render scripts (`script/render/render-dialog.tsx`, `script/render/render-history.tsx`).
  * These scripts mount the dialog components in @opentui/solid's test renderer and print the captured
  * character grid; they were previously verified only by manual invocation, so a flag rename or a broken
  * import could rot them silently. Each test spawns the script exactly the way the header comments invoke
- * it (`bun --preload @opentui/solid/preload scripts/<name>.tsx [flags]`), asserts exit 0 and a non-empty
- * grid on stdout. Not shipped (scripts/ is not in package.json `files`); this file lives in test/ only.
+ * it (`bun --preload @opentui/solid/preload script/render/<name>.tsx [flags]`), asserts exit 0 and a non-empty
+ * grid on stdout. Not shipped (script/ is not in package.json `files`); this file lives in test/ only.
  */
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { join } from "node:path"
-import { widthFlag } from "../scripts/width-flag.ts"
+import { widthFlag } from "../script/render/width-flag.ts"
 
 const ROOT = join(import.meta.dir, "..")
 
@@ -25,7 +25,7 @@ const gridChars = (output: string): number => output.replace(/\s/g, "").length
 
 describe("render script smoke tests", () => {
   test("render-dialog.tsx exits 0 and prints the fixed-configuration frame", () => {
-    const result = run("scripts/render-dialog.tsx")
+    const result = run("script/render/render-dialog.tsx")
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("fixed scrollbox configuration")
@@ -34,7 +34,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-history.tsx --mono demotes every glyph to ASCII and no Unicode ✓/█ survives", () => {
-    const result = run("scripts/render-history.tsx", ["--mono"])
+    const result = run("script/render/render-history.tsx", ["--mono"])
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("· mono ===")
@@ -46,7 +46,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-card.tsx --mono demotes the frame (asterisk marker, # bar) and keeps $0.90 whole at the clamp floor", () => {
-    const result = run("scripts/render-card.tsx", ["--mono"])
+    const result = run("script/render/render-card.tsx", ["--mono"])
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("· mono")
@@ -57,7 +57,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-dialog.tsx --mono paints the demoted mirrored header and ASCII copy ack", () => {
-    const result = run("scripts/render-dialog.tsx", ["--mono", "--copied"])
+    const result = run("script/render/render-dialog.tsx", ["--mono", "--copied"])
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("* /goal · loop")
@@ -67,7 +67,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-dialog.tsx paints the elsewhere block (foreign live goal row, jump hint in the header)", () => {
-    const result = run("scripts/render-dialog.tsx", ["--width=100", "--height=92"])
+    const result = run("script/render/render-dialog.tsx", ["--width=100", "--height=92"])
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("elsewhere")
@@ -76,7 +76,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-pill.tsx prints the breath frames; only the leading dot cell drifts across phases", () => {
-    const result = run("scripts/render-pill.tsx", ["--width=80"])
+    const result = run("script/render/render-pill.tsx", ["--width=80"])
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("working · phase 0")
@@ -104,7 +104,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-pill.tsx --mono demotes the whole family to ASCII — glyphs and words carry the state", () => {
-    const result = run("scripts/render-pill.tsx", ["--width=80", "--mono"])
+    const result = run("script/render/render-pill.tsx", ["--width=80", "--mono"])
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("* goal active")
@@ -117,13 +117,13 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-dialog.tsx paints the verify section (the gate's output on screen, ASCII glyph under mono)", () => {
-    const color = run("scripts/render-dialog.tsx", ["--width=80"])
+    const color = run("script/render/render-dialog.tsx", ["--width=80"])
     expect(color.error).toBeUndefined()
     expect(color.status).toBe(0)
     expect(color.stdout).toContain("$ bun run check")
     expect(color.stdout).toContain("✓ exit 0")
     expect(color.stdout).toContain("spec-check: ok (44 files, 907 tests")
-    const mono = run("scripts/render-dialog.tsx", ["--width=80", "--mono"])
+    const mono = run("script/render/render-dialog.tsx", ["--width=80", "--mono"])
     expect(mono.error).toBeUndefined()
     expect(mono.status).toBe(0)
     expect(mono.stdout).toContain("+ exit 0")
@@ -132,7 +132,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-card.tsx exits 0 and prints the three card frames (whole-cost contract at the clamp floor)", () => {
-    const result = run("scripts/render-card.tsx")
+    const result = run("script/render/render-card.tsx")
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("=== card · active loop")
@@ -144,7 +144,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-card.tsx first-impression arms paint the teaching hint and the impossible remedy", () => {
-    const result = run("scripts/render-card.tsx")
+    const result = run("script/render/render-card.tsx")
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     // freshly armed: zero turns, no history — the hint is the row that teaches the evaluator contract
@@ -159,7 +159,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-card.tsx failure-first arms paint the exact remediation, never a vague warning", () => {
-    const result = run("scripts/render-card.tsx")
+    const result = run("script/render/render-card.tsx")
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     // running-hot arm: the compact remedy names the pending count and the verifyCommand escape hatch
@@ -177,7 +177,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-dialog.tsx --width=80 prints the real compact-tier footer, not a hand-painted line", () => {
-    const result = run("scripts/render-dialog.tsx", ["--width=80"])
+    const result = run("script/render/render-dialog.tsx", ["--width=80"])
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("[copy]")
@@ -187,7 +187,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-dialog.tsx --buggy exits 0 and prints the buggy-configuration frame", () => {
-    const result = run("scripts/render-dialog.tsx", ["--buggy"])
+    const result = run("script/render/render-dialog.tsx", ["--buggy"])
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("buggy scrollbox configuration")
@@ -195,7 +195,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-history.tsx exits 0 and prints all five frames", () => {
-    const result = run("scripts/render-history.tsx")
+    const result = run("script/render/render-history.tsx")
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("=== looped · 2 completed iterations, 30 verdicts ===")
@@ -207,7 +207,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-history.tsx --empty exits 0 and prints the empty-history frame", () => {
-    const result = run("scripts/render-history.tsx", ["--empty"])
+    const result = run("script/render/render-history.tsx", ["--empty"])
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("=== loop · empty history ===")
@@ -215,7 +215,7 @@ describe("render script smoke tests", () => {
   }, 30_000)
 
   test("render-slot.tsx exits 0 and shows the pill suppressed under the open card, painted with it closed", () => {
-    const result = run("scripts/render-slot.tsx")
+    const result = run("script/render/render-slot.tsx")
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("=== slot · card open — the pill is suppressed, the card holds the row ===")
@@ -227,7 +227,7 @@ describe("render script smoke tests", () => {
 
 describe("render script argument validation", () => {
   test("render-history.tsx with only flags in any slot uses default dimensions", () => {
-    const result = run("scripts/render-history.tsx", ["--empty"])
+    const result = run("script/render/render-history.tsx", ["--empty"])
     expect(result.status).toBe(0) // flags-only is fine: defaults are used
   }, 30_000)
 
@@ -235,7 +235,7 @@ describe("render script argument validation", () => {
     // Two formerly separate cases of the same rejection path, consolidated so the suite count stays at its
     // audited baseline; every assertion (including both exact value renderings) still runs for each input.
     for (const [width, quoted] of [["abc", '(got "abc")'], ["0", '(got "0")']] as const) {
-      const result = run("scripts/render-history.tsx", [width])
+      const result = run("script/render/render-history.tsx", [width])
       expect(result.status).toBe(2)
       expect(`${result.stderr}${result.stdout}`).toContain("width must be a positive finite number")
       // Log text renders the rejected value with the same formatValue convention as throw text (workstream CXLVIII).
@@ -244,14 +244,14 @@ describe("render script argument validation", () => {
   }, 30_000)
 
   test("render-dialog.tsx rejects a non-numeric --width", () => {
-    const result = run("scripts/render-dialog.tsx", ["--width=abc"])
+    const result = run("script/render/render-dialog.tsx", ["--width=abc"])
     expect(result.status).toBe(2)
     expect(`${result.stderr}${result.stdout}`).toContain("--width must be a positive finite number")
     expect(`${result.stderr}${result.stdout}`).toContain('(got "abc")')
   }, 30_000)
 
   test("render-dialog.tsx rejects an empty --width value", () => {
-    const result = run("scripts/render-dialog.tsx", ["--width="])
+    const result = run("script/render/render-dialog.tsx", ["--width="])
     expect(result.status).toBe(2)
     expect(`${result.stderr}${result.stdout}`).toContain('(got "")')
   }, 30_000)

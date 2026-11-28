@@ -23,7 +23,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "..", "..");
 const SPEC = join(ROOT, "SPEC.md");
 
 export const REGION_START = "<!-- per-slug-workstreams:start -->";

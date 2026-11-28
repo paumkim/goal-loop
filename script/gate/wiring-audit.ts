@@ -7,13 +7,13 @@
  *   1. a control defined but never consumed (dead wiring), and
  *   2. a control whose ON branch works but whose OFF branch does not (one-sided wiring), e.g. the mirror flag.
  *
- * Run: bun scripts/wiring-audit.ts
+ * Run: bun script/gate/wiring-audit.ts
  * Exit 0 = every check passed; exit 1 = at least one check failed (details on stdout).
  */
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
 
-const ROOT = join(import.meta.dir, "..")
+const ROOT = join(import.meta.dir, "..", "..")
 const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8")
 const walk = (rel: string, out: string[] = []): string[] => {
   for (const name of readdirSync(join(ROOT, rel))) {

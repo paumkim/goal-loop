@@ -10,7 +10,7 @@ import {
   resolveIntegrationBase,
 } from "../src/core/changed-paths.ts"
 import { collectChangeSetPaths } from "../src/core/change-risk.ts"
-import { collectChangedPaths as collectChangedPathsSweep } from "../scripts/invariant-sweep.ts"
+import { collectChangedPaths as collectChangedPathsSweep } from "../script/gate/invariant-sweep.ts"
 
 describe("changed-paths shared collector", () => {
   test("pathsOf parses porcelain and plain diff lines, handles renames, CR and de-dupes", () => {

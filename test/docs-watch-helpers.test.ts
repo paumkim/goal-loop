@@ -1,5 +1,5 @@
 /**
- * Unit tests for the pure helpers inside `scripts/docs-watch.ts` (changelog-row derivation, stamp/freshness
+ * Unit tests for the pure helpers inside `script/gate/docs-watch.ts` (changelog-row derivation, stamp/freshness
  * verdicts, failure formatting). Importing the module must have no side effects — `main()` only runs under
  * `import.meta.main`, so these tests never touch git, the filesystem, or the clock.
  * Complements the spawn-based integration suite in `test/docs-watch.test.ts`.
@@ -17,7 +17,7 @@ import {
   sliceChangelogRows,
   sortRows,
   stampVerdict,
-} from "../scripts/docs-watch.ts"
+} from "../script/gate/docs-watch.ts"
 
 describe("esc", () => {
   test("escapes &, <, > and double quotes", () => {
@@ -135,7 +135,7 @@ describe("changelogVerdict", () => {
 
   test("the stale message otherwise", () => {
     expect(changelogVerdict("<tr><td>old</td></tr>", "<tr><td>new</td></tr>")).toBe(
-      "docs/changelog.html: changelog rows are stale (run `bun scripts/docs-watch.ts once`)",
+      "docs/changelog.html: changelog rows are stale (run `bun script/gate/docs-watch.ts once`)",
     )
   })
 })
@@ -143,7 +143,7 @@ describe("changelogVerdict", () => {
 describe("formatFailures", () => {
   test("renders the header, one bullet per failure and the fix hint", () => {
     expect(formatFailures(["one", "two"])).toBe(
-      "docs freshness check failed:\n  - one\n  - two\nfix: bun scripts/docs-watch.ts once   (then commit the result)",
+      "docs freshness check failed:\n  - one\n  - two\nfix: bun script/gate/docs-watch.ts once   (then commit the result)",
     )
   })
 })

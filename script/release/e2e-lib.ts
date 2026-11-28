@@ -1,11 +1,11 @@
 /**
- * Pure helpers for `scripts/e2e.ts`, split out so the end-to-end harness's decision points can be
+ * Pure helpers for `script/release/e2e.ts`, split out so the end-to-end harness's decision points can be
  * unit-tested without spawning a server. The executable (`e2e.ts`) owns all I/O: process spawn,
  * filesystem writes, network, exit codes. Everything here is deterministic and import-safe.
- * Not shipped (scripts/ is not in package.json `files`); this file lives in scripts/ only.
+ * Not shipped (script/ is not in package.json `files`); this file lives in script/ only.
  */
 
-import { formatValue } from "../src/core/errors.ts"
+import { formatValue } from "../../src/core/errors.ts"
 
 /** The default model, used when neither the positional argument nor E2E_MODEL is set. */
 export const DEFAULT_MODEL = "opencode/deepseek-v4.1-flash-free"

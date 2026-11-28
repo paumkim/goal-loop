@@ -155,7 +155,7 @@ Many settings can be overridden via environment variables (the nested `update` g
 | Contribution, release and PR rules | [CONTRIBUTING.md](CONTRIBUTING.md), `RELEASE-CHECKLIST.md` |
 | Acceptance spec and current behavior | `SPEC.md`; authority map in `specs/README.md`; history in `specs/archive/workstreams.md` |
 | Docs index: site pages, runbooks, audits, assets | [docs/README.md](docs/README.md) |
-| Gate, render, release and diagnostic scripts | `scripts/README.md` |
+| Gate, render, release and diagnostic scripts | `script/README.md` |
 | Plugin, core, runtime, TUI and prompter | `src/`, `bin/`, `dist/` |
 | Agent prompts and coordinator binary | `prompts/`, `packages/coordinator/` |
 | Reorganization plan and phase order | `docs/reorganization-plan.md` |

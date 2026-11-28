@@ -10,7 +10,7 @@
  *   to the binary can be judged by numbers rather than by inspection.
  *
  * Usage
- *   bun scripts/coordinator-bench.ts [--coordinator <path>] [--leases N] [--runs N]
+ *   bun script/diag/coordinator-bench.ts [--coordinator <path>] [--leases N] [--runs N]
  *
  * Output is a single JSON object on stdout:
  *   { coordinator, leases, runs, timings: { <command>: <median ms> }, ok }
@@ -22,7 +22,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const REPO = join(import.meta.dir, "..");
+const REPO = join(import.meta.dir, "..", "..");
 const args = process.argv.slice(2);
 
 function flag(name: string, fallback: string): string {

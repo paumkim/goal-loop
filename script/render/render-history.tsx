@@ -2,9 +2,9 @@
  * Headless render check for the goal-history components (`src/tui-history.tsx`). Mounts the components
  * in @opentui's test renderer with a fixed-size frame and prints the captured character grid, so the
  * rail / bar / now row / verdict trail / history block can be eyeballed without a live TUI. Not shipped
- * (scripts/ is not in package.json `files`).
+ * (script/ is not in package.json `files`).
  *
- *   bun --preload @opentui/solid/preload scripts/render-history.tsx [width] [height] [--empty]
+ *   bun --preload @opentui/solid/preload script/render/render-history.tsx [width] [height] [--empty]
  * Width defaults to 112 (the dialog's realistic inner width); 96 clips the fullest rail row.
  *
  * Modes: default prints all three frames (looped goal, non-looped goal with verdicts, fresh
@@ -14,11 +14,11 @@
  */
 import { testRender } from "@opentui/solid"
 import type { JSX } from "@opentui/solid"
-import { HistoryBlock, LoopSection, type HistoryTheme } from "../src/tui-history.tsx"
+import { HistoryBlock, LoopSection, type HistoryTheme } from "../../src/tui-history.tsx"
 import { positiveFinite as checkPositiveFinite } from "./positive-finite.ts"
 import { PALETTE } from "./render-theme.ts"
 import { monoFlag } from "./render-fixtures.ts"
-import type { GoalSnapshot, Verdict } from "../src/core/types.ts"
+import type { GoalSnapshot, Verdict } from "../../src/core/types.ts"
 
 /** [width, height, --flags…]: flags may appear in any slot; positionals must be positive finite numbers. */
 const rawArgv = process.argv.slice(2)

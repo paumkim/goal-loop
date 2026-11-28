@@ -31,7 +31,7 @@ If `dev` moved while you worked, rebase `wt/<slug>` onto `dev`, re-run the full 
 - Judge on fresh evidence: quote current command output, never prior narration.
 - Changes under `src/core/` or `src/runtime/` must include `SPEC.md` and `docs/changelog.html` in the
   same change set (`check:invariant`). Append SPEC prose only inside your own per-slug anchor with
-  `bun scripts/spec-anchors.ts ensure <slug>` / `append <slug> <file>`.
+  `bun script/diag/spec-anchors.ts ensure <slug>` / `append <slug> <file>`.
 - `SPEC.md` is capped at 2,070 lines — rotate the oldest "Recent workstreams" blocks into
   `SPEC-workstreams.md` before adding prose.
 - Regenerate `docs/changelog.html` with `bun run docs:once` after committing docs page changes;

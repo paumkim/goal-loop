@@ -13,7 +13,7 @@ set -uo pipefail
 #      start of a merge step and is fast-forwarded onto the verified scratch branch.
 #   3. Submit enforces the lease's claimed paths against the commits on the branch;
 #      override with submit --force (logged to the lease record).
-#   4. Counts are COMPUTED at gate time by scripts/spec-check.ts; no count is stored in SPEC.md,
+#   4. Counts are COMPUTED at gate time by script/gate/spec-check.ts; no count is stored in SPEC.md,
 #      so there is no marker to hand-bump or re-count. SPEC.md workstream prose is append-only at
 #      per-slug anchors; changelog notes live in .term/changelog-pending/<slug>.md and are folded
 #      into docs/changelog.html by merge-next.
@@ -641,7 +641,7 @@ module_of() {
     src/runtime/*) printf 'src/runtime' ;;
     src/tui*|tui.ts|dist/tui.js) printf 'src/tui' ;;
     src/*) printf 'src/other' ;;
-    scripts/*) printf 'scripts' ;;
+    script/*) printf 'scripts' ;;
     packages/coordinator/*) printf 'packages/coordinator' ;;
     packages/*) printf 'packages/other' ;;
     bin/*) printf 'bin' ;;
@@ -1782,11 +1782,11 @@ do_merge_next() {
     esac
   fi
 
-  # Counts are computed by scripts/spec-check.ts at gate time; nothing is stored in SPEC.md, so
+  # Counts are computed by script/gate/spec-check.ts at gate time; nothing is stored in SPEC.md, so
   # there is no marker to re-count and no SPEC.md rewrite. Run the count probe as an early preflight.
-  local spec_note="spec-check: not present in the merged tree; count probe skipped (non-repo fixture or no scripts/spec-check.ts)"
-  if [ "${COORDINATOR_SKIP_SPEC_WRITE:-0}" != "1" ] && command -v bun >/dev/null 2>&1 && [ -f "$merge_wt/scripts/spec-check.ts" ]; then
-    if (cd "$merge_wt" && bun scripts/spec-check.ts); then
+  local spec_note="spec-check: not present in the merged tree; count probe skipped (non-repo fixture or no script/gate/spec-check.ts)"
+  if [ "${COORDINATOR_SKIP_SPEC_WRITE:-0}" != "1" ] && command -v bun >/dev/null 2>&1 && [ -f "$merge_wt/script/gate/spec-check.ts" ]; then
+    if (cd "$merge_wt" && bun script/gate/spec-check.ts); then
       spec_note="spec-check: counts computed at gate time on $scratch (no marker to re-count)"
     else
       fail "spec-check failed in the merged tree (red suite or probe failure); dev untouched" \
@@ -1861,9 +1861,9 @@ do_merge_next() {
 
   # The changelog is pipeline-owned too: regenerate it (and page stamps) on the merged tree and
   # commit the result on the scratch branch, so parallel agents never race docs/changelog.html.
-  if [ "${COORDINATOR_SKIP_DOCS_WATCH:-0}" != "1" ] && command -v bun >/dev/null 2>&1 && [ -f "$merge_wt/scripts/docs-watch.ts" ]; then
+  if [ "${COORDINATOR_SKIP_DOCS_WATCH:-0}" != "1" ] && command -v bun >/dev/null 2>&1 && [ -f "$merge_wt/script/gate/docs-watch.ts" ]; then
     local local_docs_out local_docs_rc
-    local_docs_out=$(cd "$merge_wt" && bun scripts/docs-watch.ts once 2>&1)
+    local_docs_out=$(cd "$merge_wt" && bun script/gate/docs-watch.ts once 2>&1)
     local_docs_rc=$?
     if [ "$local_docs_rc" -eq 0 ]; then
       if ! git -C "$merge_wt" diff --quiet -- docs/; then
@@ -1879,7 +1879,7 @@ do_merge_next() {
     else
       printf '%s\n' "$local_docs_out" >&2
       fail "docs-watch once failed in the merged tree; dev untouched" \
-        "fix docs freshness in the branch (bun scripts/docs-watch.ts once and commit), then re-run coordinator merge-next"
+        "fix docs freshness in the branch (bun script/gate/docs-watch.ts once and commit), then re-run coordinator merge-next"
     fi
   fi
 
@@ -2380,14 +2380,14 @@ do_doctor() {
   # (~50s on a large tree); --quick skips only this probe, every structural check still runs.
   if [ "$quick" -eq 1 ]; then
     say_warn "spec-counts-skipped" "quick mode: spec-check probe skipped (run without --quick for the full health check)"
-  elif [ -f "$MAIN_ROOT/scripts/spec-check.ts" ] && command -v bun >/dev/null 2>&1; then
-    if (cd "$MAIN_ROOT" && bun scripts/spec-check.ts >/dev/null 2>&1); then
+  elif [ -f "$MAIN_ROOT/script/gate/spec-check.ts" ] && command -v bun >/dev/null 2>&1; then
+    if (cd "$MAIN_ROOT" && bun script/gate/spec-check.ts >/dev/null 2>&1); then
       say_ok "spec-counts" "spec-check counts compute green at gate time"
     else
-      say_fail "spec-counts" "spec-check counts are not green (run: bun scripts/spec-check.ts)"
+      say_fail "spec-counts" "spec-check counts are not green (run: bun script/gate/spec-check.ts)"
     fi
   else
-    say_warn "spec-counts-unavailable" "scripts/spec-check.ts not found; count check skipped"
+    say_warn "spec-counts-unavailable" "script/gate/spec-check.ts not found; count check skipped"
   fi
 
   # 6. merge lock health

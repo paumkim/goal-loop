@@ -17,7 +17,7 @@
  *
  * Compatibility
  *   `--write` is accepted as a no-op so an older merge-next pipeline that still calls
- *   `bun scripts/spec-check.ts --write` keeps working. It runs the same probes, prints the
+ *   `bun script/gate/spec-check.ts --write` keeps working. It runs the same probes, prints the
  *   computed counts, and exits 0 on a green tree; it never touches SPEC.md.
  *
  * The pure helpers are exported so `test/spec-check.test.ts` can unit-test them without
@@ -26,7 +26,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "..", "..");
 
 /** Counts computed by the two probes at check time. */
 interface SpecCounts {

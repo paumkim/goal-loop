@@ -1,10 +1,10 @@
 # Scripts
 
-One home for every repo-level automation. Scripts are not shipped (`scripts/` is absent from
-`package.json` `files`); they exist to keep the gate, releases and debugging repeatable. A new
-script belongs in exactly one group below and must be linked from this file.
+One home for every repo-level automation. Scripts are not shipped (`script/` is absent from
+`package.json` `files`); they exist to keep the gate, releases and debugging repeatable. Every script
+lives in exactly one group below and is linked from this file.
 
-## Gate — run by `bun run check` and CI
+## Gate — `script/gate/`, run by `bun run check` and CI
 
 | Script | Job |
 | --- | --- |
@@ -19,20 +19,20 @@ script belongs in exactly one group below and must be linked from this file.
 `bun run check` is the single entry point. CI and `coordinator merge-next` both call it, so a
 change that bypasses a local run still meets the same gate before landing.
 
-## Release — run deliberately
+## Release — `script/release/`, run deliberately
 
 | Script | Job |
 | --- | --- |
 | `version-pins.ts --write` | Rewrite every release pin from `package.json` (`bun run release:prepare`). |
 | `e2e.ts`, `e2e-lib.ts` | Live server + model smoke run (~10 min); not part of `check`. |
 
-## Render fixtures — headless UI snapshots
+## Render fixtures — `script/render/`, headless UI snapshots
 
 `render-card.tsx`, `render-dialog.tsx`, `render-history.tsx`, `render-pill.tsx`, `render-slot.tsx`,
 `render-theme.ts`, `render-fixtures.ts`, `width-flag.ts`, `positive-finite.ts`. These produce the
 frames the UI snapshot tests assert; the shared helpers keep flag parsing and theme data in one place.
 
-## Diagnostics and one-offs
+## Diagnostics and one-offs — `script/diag/`
 
 | Script | Job |
 | --- | --- |

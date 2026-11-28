@@ -1,5 +1,5 @@
 /**
- * Safety tests for scripts/clear-caches.ts. Path sources are stubbed with a temp
+ * Safety tests for script/diag/clear-caches.ts. Path sources are stubbed with a temp
  * directory, so no real Go/OpenCode cache is touched. These pin the three safety
  * properties from the backlog item: a default dry run deletes nothing, unsafe
  * toolchain-reported paths are rejected before any deletion, and an explicit
@@ -16,7 +16,7 @@ import {
   type CacheFs,
   type CacheSource,
   type ClearCachesConfig,
-} from "../scripts/clear-caches.ts"
+} from "../script/diag/clear-caches.ts"
 
 type GlobalsFactory = (base: string) => readonly CacheSource[]
 

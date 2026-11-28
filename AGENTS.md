@@ -15,7 +15,7 @@
 - `README.md` — "Repository map": the concern-to-directory index for the whole tree.
 - `CONTRIBUTING.md` — dev, release and PR rules.
 - `specs/README.md` — authority map: which file owns each concern. `SPEC.md` is the live spec; `SPEC-workstreams.md` is the historical archive.
-- `docs/README.md` — index of site pages, runbooks and audits. `scripts/README.md` — catalog of gate, render, release and diagnostic automation.
+- `docs/README.md` — index of site pages, runbooks and audits. `script/README.md` — catalog of `script/gate`, `script/render`, `script/release` and `script/diag` automation.
 - `src/index.ts` — plugin `setup()`, the only wiring point. `/goal-loop <objective>` arms summarized next iterations until `maxLoops` / `LOOP_COMPLETE` / no-progress.
 - `src/core/*` — pure (fs reads only). `src/runtime/*` — stateful; `controller.ts` is the state machine.
 - `src/tui.tsx` → `dist/tui.js`; `src/rpc.ts` — shared client contract.
@@ -42,7 +42,7 @@ Enforced by code, not by memory:
 - `bun run check` (called by CI and `merge-next`) gates typecheck, coordinator shell syntax, tests, dist sync, TUI load, docs freshness, SPEC/changelog alignment, release version pins, spec counts and wiring.
 - `claim`/`submit` report merge state, `submit` waits out a live merge, both stamp `activityAt`/`activity`, the plugin registers the session on claim (`identify`) and parks it on submit (`goal_standby`).
 - Release pins come from `package.json`: `bun run release:prepare` rewrites them and `check:version` fails on drift.
-- Script roles and gate membership are catalogued in `scripts/README.md`.
+- Script roles and gate membership are catalogued in `script/README.md`.
 
 Agent intent is still required for: choosing the goal and its acceptance criteria, claiming a scope, writing the change, and running `coordinator merge-next --wait --target <slug>` on the wake.
 

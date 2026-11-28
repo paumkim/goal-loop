@@ -1,6 +1,6 @@
 /** Unit tests for the pure helpers behind the append-only per-slug SPEC.md anchors. */
 import { describe, expect, test } from "bun:test"
-import { REGION_END, REGION_START, appendAnchor, ensureAnchor, listAnchors, validateAnchors } from "../scripts/spec-anchors.ts"
+import { REGION_END, REGION_START, appendAnchor, ensureAnchor, listAnchors, validateAnchors } from "../script/diag/spec-anchors.ts"
 
 const base = (blocks = "") => `# SPEC\n\n${REGION_START}\n${blocks}${REGION_END}\n\n## Historical workstreams\n`
 

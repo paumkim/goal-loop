@@ -16,7 +16,7 @@ can tell where a change belongs.
 | Current-state notes that are not acceptance criteria | `specs/current/` (planned) |
 | Install, quickstart, command and config reference | `README.md`, `docs/install.html`, `docs/config.html` |
 | Agent rules, coordinator protocol and gate contract | `AGENTS.md`, `docs/parallel-work.md`, `docs/judge-flow.md`, `package.json` |
-| Automation catalog | `scripts/README.md` (moving to `script/README.md`) |
+| Automation catalog | `script/README.md` (moving to `script/README.md`) |
 | Site pages, runbooks, audits and assets | `docs/` (see `docs/README.md`) |
 | Contribution, release and PR rules | `CONTRIBUTING.md`, `RELEASE-CHECKLIST.md` |
 | Reorganization plan and phase order | `docs/reorganization-plan.md` |

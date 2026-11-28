@@ -1,10 +1,10 @@
 /**
  * End-to-end smoke test against a real, private `opencode serve` instance.
  *
- *   bun scripts/e2e.ts <empty-project-dir> [provider/model] [condition]
+ *   bun script/release/e2e.ts <empty-project-dir> [provider/model] [condition]
  *
  * The model defaults to the `opencode` provider; override it with the second argument or the E2E_MODEL
- * environment variable (e.g. `E2E_MODEL=openrouter/anthropic/claude bun scripts/e2e.ts <dir>`).
+ * environment variable (e.g. `E2E_MODEL=openrouter/anthropic/claude bun script/release/e2e.ts <dir>`).
  *
  * Writes `.opencode/opencode.json` loading this plugin into the project (a rerun with the identical
  * payload is a no-op; a different payload stops with a clear message), starts a standalone server
@@ -18,20 +18,20 @@ import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import { existsSync, mkdirSync, readFileSync, writeFileSync, createWriteStream, statSync } from "node:fs"
 import path from "node:path"
-import { renderTranscript } from "../src/core/transcript.ts"
-import { GoalRpc } from "../src/rpc.ts"
+import { renderTranscript } from "../../src/core/transcript.ts"
+import { GoalRpc } from "../../src/rpc.ts"
 import { parseModelArg, resolveModel, buildIntendedConfig, decideConfigAction, refuseConfigMessage, goalExitCode } from "./e2e-lib.ts"
 
 const TIMEOUT_MS = 10 * 60_000
 const [projectArg, rawModelArg, conditionArg] = process.argv.slice(2)
-if (!projectArg) throw new Error("usage: bun scripts/e2e.ts <empty-project-dir> [provider/model] [condition]")
+if (!projectArg) throw new Error("usage: bun script/release/e2e.ts <empty-project-dir> [provider/model] [condition]")
 const modelArg = resolveModel(rawModelArg, process.env.E2E_MODEL)
 // The model must be "provider/model" — a bare word used to parse as provider "openroute" + id
 // "openrouter" (and a trailing slash as an empty model id), failing much later with an opaque server error.
 const { providerID, modelID } = parseModelArg(modelArg)
 
 const project = path.resolve(projectArg)
-const pluginRoot = path.resolve(import.meta.dir, "..")
+const pluginRoot = path.resolve(import.meta.dir, "..", "..")
 const port = 4700 + Math.floor(Math.random() * 200)
 const baseUrl = `http://127.0.0.1:${port}`
 const condition =

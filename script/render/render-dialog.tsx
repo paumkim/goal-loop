@@ -1,8 +1,8 @@
 /**
  * Headless render of the full `/goal` detail dialog (clamped column + host-chrome layout + scrollbox +
- * StatusDialogBody). Not shipped (scripts/ is not in package.json `files`).
+ * StatusDialogBody). Not shipped (script/ is not in package.json `files`).
  *
- *   bun --preload @opentui/solid/preload scripts/render-dialog.tsx [--buggy] [--width=N] [--height=N] [--pinned] [--copied] [--achieved] [--pileup] [--mono] [--bench=N]
+ *   bun --preload @opentui/solid/preload script/render/render-dialog.tsx [--buggy] [--width=N] [--height=N] [--pinned] [--copied] [--achieved] [--pileup] [--mono] [--bench=N]
  *
  * --buggy reproduces the pre-fix configuration (shared scrollbarOptions visible: true, forced horizontal track);
  * the default prints the fixed configuration (auto scrollbar visibility, scrollX off, 3-cell body gutter).
@@ -19,15 +19,15 @@
  */
 import { TextAttributes } from "@opentui/core"
 import { testRender } from "@opentui/solid"
-import { StatusDialogBody } from "../src/status-dialog.tsx"
-import { DialogFooter, type HudCardTheme } from "../src/hud-card.tsx"
-import { goalGlyph } from "../src/core/format.ts"
+import { StatusDialogBody } from "../../src/status-dialog.tsx"
+import { DialogFooter, type HudCardTheme } from "../../src/hud-card.tsx"
+import { goalGlyph } from "../../src/core/format.ts"
 import { positiveFinite } from "./positive-finite.ts"
 import { PALETTE } from "./render-theme.ts"
 import { monoFlag } from "./render-fixtures.ts"
-import { motionDisabled } from "../src/core/hud.ts"
-import type { HistoryTheme } from "../src/tui-history.tsx"
-import type { GoalSnapshot } from "../src/core/types.ts"
+import { motionDisabled } from "../../src/core/hud.ts"
+import type { HistoryTheme } from "../../src/tui-history.tsx"
+import type { GoalSnapshot } from "../../src/core/types.ts"
 
 const buggy = process.argv.includes("--buggy")
 const pileup = process.argv.includes("--pileup")
@@ -122,7 +122,7 @@ const baseGoal: GoalSnapshot = {
       version: 3,
       condition: "loop rail rows gain relative ended <ago> timestamps and the paused now row shows stall/retries diagnostics",
       summary:
-        "Iteration achieved (evaluator: met): loop rail rows now show relative ended <ago> timestamps and the paused now row shows stall/retries diagnostics from the snapshot; new pure helpers relativeTime and pauseDiagnostics with unit tests; scripts/render-history.tsx prints four frames; rail rows updated in LoopSection with a reactive nowMs() getter wired to the dialog minute-resolution signal; docs freshness gate passed after the refresh commit.",
+        "Iteration achieved (evaluator: met): loop rail rows now show relative ended <ago> timestamps and the paused now row shows stall/retries diagnostics from the snapshot; new pure helpers relativeTime and pauseDiagnostics with unit tests; script/render/render-history.tsx prints four frames; rail rows updated in LoopSection with a reactive nowMs() getter wired to the dialog minute-resolution signal; docs freshness gate passed after the refresh commit.",
       reason: "met",
       turns: 1,
       toolCalls: 0,

@@ -1,5 +1,5 @@
 /**
- * Unit tests for `scripts/invariant-sweep.ts` pure helpers and CLI behavior.
+ * Unit tests for `script/gate/invariant-sweep.ts` pure helpers and CLI behavior.
  * Helpers are side-effect free; the CLI test runs the script in a temp git repo.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
@@ -14,9 +14,9 @@ import {
   formatOk,
   isBehaviorPath,
   pathsOf,
-} from "../scripts/invariant-sweep.ts"
+} from "../script/gate/invariant-sweep.ts"
 
-const SCRIPT = join(import.meta.dir, "..", "scripts", "invariant-sweep.ts")
+const SCRIPT = join(import.meta.dir, "..", "script", "gate", "invariant-sweep.ts")
 
 describe("pathsOf", () => {
   test("parses porcelain status lines including renames and untracked", () => {
@@ -39,7 +39,7 @@ describe("behavior change detection", () => {
     expect(isBehaviorPath("src/runtime/controller.ts")).toBe(true)
     expect(isBehaviorPath("src/core")).toBe(false)
     expect(isBehaviorPath("src/index.ts")).toBe(false)
-    expect(isBehaviorPath("scripts/invariant-sweep.ts")).toBe(false)
+    expect(isBehaviorPath("script/gate/invariant-sweep.ts")).toBe(false)
     expect(isBehaviorPath("test/core.test.ts")).toBe(false)
   })
 

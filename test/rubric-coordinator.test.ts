@@ -26,7 +26,7 @@ const run = (dir: string, args: string[], script = SCRIPT) =>
   spawnSync(script, args, { cwd: dir, encoding: "utf8", env: GIT_ENV })
 
 const runRender = (args: string[]) =>
-  spawnSync("bun", ["--preload", "@opentui/solid/preload", "scripts/render-dialog.tsx", ...args], {
+  spawnSync("bun", ["--preload", "@opentui/solid/preload", "script/render/render-dialog.tsx", ...args], {
     cwd: ROOT,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,

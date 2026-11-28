@@ -1,7 +1,7 @@
 /**
- * Spawn-based tests for the failure paths of `scripts/e2e.ts` — the parts that must stop before
+ * Spawn-based tests for the failure paths of `script/release/e2e.ts` — the parts that must stop before
  * any server is spawned. The happy path drives a real `opencode serve` and is intentionally not
- * run here (see `bun run e2e`). Not shipped (scripts/ is not in package.json `files`); this file
+ * run here (see `bun run e2e`). Not shipped (script/ is not in package.json `files`); this file
  * lives in test/ only.
  */
 import { describe, expect, test } from "bun:test"
@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-const SCRIPT = join(import.meta.dir, "..", "scripts", "e2e.ts")
+const SCRIPT = join(import.meta.dir, "..", "script", "release", "e2e.ts")
 
 const run = (dir: string, args: string[], env: Record<string, string> = {}) =>
   spawnSync("bun", [SCRIPT, dir, ...args], {
