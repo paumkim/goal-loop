@@ -9101,6 +9101,33 @@
       "submittedAt": "2026-11-28T12:20:19Z",
       "mergedAt": "2026-11-28T12:23:47Z",
       "mergedInto": "dev"
+    },
+    "spec-tui-plugin-name": {
+      "agent": "orchestrator",
+      "paths": "SPEC.md,docs/changelog.html",
+      "branch": "wt/spec-tui-plugin-name",
+      "worktree": "worktree/wt-spec-tui-plugin-name",
+      "status": "done",
+      "createdAt": "2026-11-28T12:27:17Z",
+      "activityAt": "2026-11-28T12:30:00Z",
+      "activity": "submitted spec-tui-plugin-name — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-28T12:27:17Z",
+      "submittedAt": "2026-11-28T12:30:00Z",
+      "mergedAt": "2026-11-28T12:33:27Z",
+      "mergedInto": "dev"
+    },
+    "reset-context-self-serve": {
+      "agent": "primary",
+      "paths": "src/index.ts,src/hooks.ts,test/plugin.test.ts,test/cold-replay.test.ts",
+      "branch": "wt/reset-context-self-serve",
+      "worktree": "worktree/wt-reset-context-self-serve",
+      "status": "claimed",
+      "createdAt": "2026-11-28T12:33:18Z",
+      "activityAt": "2026-11-28T12:33:18Z",
+      "activity": "claimed reset-context-self-serve — ready for work",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-28T12:33:19Z"
     }
   },
   "mergeLock": null,
