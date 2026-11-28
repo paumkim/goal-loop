@@ -8803,6 +8803,17 @@
       "submittedAt": "2026-11-28T05:38:42Z",
       "mergedAt": "2026-11-28T05:42:00Z",
       "mergedInto": "dev"
+    },
+    "evaluator-parent-required": {
+      "agent": "build",
+      "paths": "src/host-child.ts,src/harness.ts,src/core/config.ts,src/index.ts,src/runtime/events.ts,docs/judge-flow.md,docs/changelog.html,SPEC.md,test",
+      "branch": "wt/evaluator-parent-required",
+      "worktree": "worktree/wt-evaluator-parent-required",
+      "status": "done",
+      "createdAt": "2026-11-28T05:44:48Z",
+      "submittedAt": "2026-11-28T05:49:24Z",
+      "mergedAt": "2026-11-28T05:52:40Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
