@@ -9190,6 +9190,25 @@
       "submittedAt": "2026-11-28T14:19:39Z",
       "mergedAt": "2026-11-28T14:23:08Z",
       "mergedInto": "dev"
+    },
+    "verdict-no-timer": {
+      "agent": "orchestrator",
+      "paths": "src/runtime/evaluator.ts,test/evaluator.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/verdict-no-timer",
+      "worktree": "worktree/wt-verdict-no-timer",
+      "status": "done",
+      "createdAt": "2026-11-28T14:26:35Z",
+      "activityAt": "2026-11-28T14:37:01Z",
+      "activity": "submitted verdict-no-timer — awaiting merge",
+      "submittedAt": "2026-11-28T14:37:01Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-28T14:37:01Z",
+      "forcedScopeFiles": [
+        "src/harness.ts",
+        "test/evaluator-session-plan.test.ts"
+      ],
+      "mergedAt": "2026-11-28T14:40:30Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
