@@ -9122,12 +9122,28 @@
       "paths": "src/index.ts,src/hooks.ts,test/plugin.test.ts,test/cold-replay.test.ts",
       "branch": "wt/reset-context-self-serve",
       "worktree": "worktree/wt-reset-context-self-serve",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-11-28T12:33:18Z",
-      "activityAt": "2026-11-28T12:33:18Z",
-      "activity": "claimed reset-context-self-serve — ready for work",
+      "activityAt": "2026-11-28T12:37:34Z",
+      "activity": "submitted reset-context-self-serve — awaiting merge",
       "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
-      "sessionAt": "2026-11-28T12:33:19Z"
+      "sessionAt": "2026-11-28T12:33:19Z",
+      "submittedAt": "2026-11-28T12:37:34Z",
+      "mergedAt": "2026-11-28T12:47:05Z",
+      "mergedInto": "dev"
+    },
+    "lease-field-helper": {
+      "agent": "orchestrator",
+      "paths": "packages/coordinator/bin/coordinator,docs/changelog.html",
+      "branch": "wt/lease-field-helper",
+      "worktree": "worktree/wt-lease-field-helper",
+      "status": "submitted",
+      "createdAt": "2026-11-28T12:34:24Z",
+      "activityAt": "2026-11-28T12:39:54Z",
+      "activity": "submitted lease-field-helper — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-28T12:34:24Z",
+      "submittedAt": "2026-11-28T12:39:54Z"
     }
   },
   "mergeLock": null,
