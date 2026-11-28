@@ -42,16 +42,13 @@ describe("opencodeCliGuide", () => {
     expect(guide).toContain("node_modules/@opencode/plugin/dist/tui/context.d.ts")
     expect(guide).toContain("SlotMap")
     expect(guide).toContain("session.composer.top")
-    // Headless verification route: opentui test renderer + opencode-headless drive of the real binary.
+    // Headless verification route: opentui test renderer; no external headless driver.
     expect(guide).toContain("@opentui/core/testing")
     expect(guide).toContain("createTestRenderer")
     expect(guide).toContain("captureCharFrame()")
-    // The headless plugin is the sanctioned way to drive the installed binary; tmux is the fallback.
-    expect(guide).toContain("opencode-headless")
-    expect(guide).toContain("headless_start")
-    expect(guide).toContain("headless_capture")
-    expect(guide).toContain("headless_permission")
-    expect(guide).toContain("pty")
+    // Smoke-test the installed binary directly; tmux is the TUI fallback.
+    expect(guide).not.toContain("opencode-headless")
+    expect(guide).not.toContain("headless_start")
     expect(guide).toContain("tmux capture-pane -p")
     expect(guide).not.toContain("no stable, documented tool")
     // Build/mount flow.
