@@ -8827,6 +8827,17 @@
       "submittedAt": "2026-11-28T06:04:10Z",
       "mergedAt": "2026-11-28T06:07:21Z",
       "mergedInto": "dev"
+    },
+    "harness-automation-audit": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/README.md,src/,scripts/,docs/,AGENTS.md,MAINTAINER.md,README.md,RELEASE-CHECKLIST.md,package.json,.github/,bin/,install.sh,SPEC.md,test/",
+      "branch": "wt/harness-automation-audit",
+      "worktree": "worktree/wt-harness-automation-audit",
+      "status": "done",
+      "createdAt": "2026-11-28T06:12:49Z",
+      "submittedAt": "2026-11-28T06:35:42Z",
+      "mergedAt": "2026-11-28T06:39:30Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
