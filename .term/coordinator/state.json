@@ -8868,6 +8868,33 @@
       "submittedAt": "2026-11-28T07:18:03Z",
       "mergedAt": "2026-11-28T07:21:48Z",
       "mergedInto": "dev"
+    },
+    "loop-self-plan-advance": {
+      "agent": "build",
+      "paths": "src/harness.ts,src/runtime/evaluator.ts,src/core/evaluation-gate.ts,src/core/planner.ts,test/evaluator-session-plan.test.ts,test/loop.test.ts,docs/judge-flow.md,SPEC.md,docs/changelog.html",
+      "branch": "wt/loop-self-plan-advance",
+      "worktree": "worktree/wt-loop-self-plan-advance",
+      "status": "done",
+      "createdAt": "2026-11-28T07:52:02Z",
+      "activityAt": "2026-11-28T08:03:26Z",
+      "activity": "submitted loop-self-plan-advance — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-28T07:52:02Z",
+      "submittedAt": "2026-11-28T08:03:26Z",
+      "mergedAt": "2026-11-28T08:07:14Z",
+      "mergedInto": "dev"
+    },
+    "message-wake-steer": {
+      "agent": "build",
+      "paths": "src/index.ts,docs/parallel-work.md,test/plugin.test.ts,test/rubric-controller.test.ts",
+      "branch": "wt/message-wake-steer",
+      "worktree": "worktree/wt-message-wake-steer",
+      "status": "claimed",
+      "createdAt": "2026-11-28T07:59:49Z",
+      "activityAt": "2026-11-28T07:59:49Z",
+      "activity": "claimed message-wake-steer — ready for work",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-28T07:59:49Z"
     }
   },
   "mergeLock": null,
