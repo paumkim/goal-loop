@@ -2064,6 +2064,12 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     // evaluator becomes a top-level session that no longer shows in the terminal's subagents view.
     expect(harness.match(/spawnHostChild\(\{/g) ?? []).toHaveLength(3)
     expect(harness.match(/parentID:/g) ?? []).toHaveLength(3)
+    // The shared creator requires a parent at compile time and has no conditional / parentless branch, so a
+    // standalone judge child cannot be introduced by omitting the field.
+    expect(child).toContain("parentID: string")
+    expect(child).not.toContain("parentID?: string")
+    expect(child).not.toMatch(/\.\.\.\(parentID \?/)
+    expect(child).toContain("session.create({ location: host.location, parentID,")
     expect(code).not.toContain("judgeChildBySession")
     expect(code.slice(code.indexOf("const planGoal =")).includes("cache: evaluatorChildBySession")).toBe(true)
     // Both children are dropped from model-bound context by id, not only by agent metadata.
