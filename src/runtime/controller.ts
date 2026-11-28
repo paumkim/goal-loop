@@ -2923,7 +2923,7 @@ export class GoalController {
             this.notify(sessionID, "compact", "warning", "Compaction not landing", COMPACT_MISS_NOTICE)
           } else if (misses === COMPACT_MISS_CAP) {
             // Backstop only: one final warning at the cap crossing; re-requests continue as a trickle.
-            this.notify(sessionID, "compact", "warning", "Compaction not landing", `The boundary compaction has not landed after ${COMPACT_MISS_CAP} armed iterations; re-requests drop to a trickle every 3rd arm. The loop keeps running.`)
+            this.notify(sessionID, "compact", "warning", "Compaction not landing", `The boundary compaction still has not landed after ${COMPACT_MISS_CAP} armed iterations; re-requests continue every 3rd arm. Run /compact manually if you want it now.`)
           }
           // misses 1: silent count. misses 2: forced re-request (just warned). misses >= 3: trickle every 3rd arm.
           force = misses === COMPACT_MISS_RETRY || misses % 3 === 0

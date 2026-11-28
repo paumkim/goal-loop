@@ -1042,6 +1042,7 @@ describe("/goal-loop", () => {
     await arm() // miss 4: backstop final warning, no request (4 % 3 !== 0)
     expect(h4.compactCalls).toHaveLength(3)
     expect(h4.notices.filter((n2) => n2.title === "Compaction not landing" && /after 4 armed iterations/.test(n2.message))).toHaveLength(1)
+    expect(h4.notices.some((n2) => /after 4 armed iterations/.test(n2.message) && n2.message.includes("re-requests continue every 3rd arm") && n2.message.includes("Run /compact manually"))).toBe(true)
     await arm() // miss 5: silent, no request
     expect(h4.compactCalls).toHaveLength(3)
     await arm() // miss 6: trickle re-request — never permanent silence
