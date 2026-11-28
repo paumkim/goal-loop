@@ -53,6 +53,7 @@
 <p>The <code>Last updated</code> stamp in the footer of every docs page is regenerated from <code>git log</code> by <code>bun scripts/docs-watch.ts once</code>. Run it after committing, or keep <code>bun scripts/docs-watch.ts watch</code> running; it is event-driven (inotify via <code>fs.watch</code>), debounced, and idle when nothing changes.</p>
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- changes:start -->
+<tr><td><code>2026-11-28 05:18 UTC</code></td><td>docs(judge): describe the parented child and primary wake guard</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 05:02 UTC</code></td><td>Make the distilled planner text the single arming authority</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 04:18 UTC</code></td><td>fix(goal-loop): keep no-gap verdict text from arming the next iteration</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 02:36 UTC</code></td><td>docs: fold changelog pending for drop-headless-driver-guidance</td><td>commit</td></tr>
@@ -82,11 +83,10 @@
 <tr><td><code>2026-11-27 11:53 UTC</code></td><td>refactor(runtime): consolidate duplicated evaluator and hook logic</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 11:28 UTC</code></td><td>feat(evaluator): fixed loop report and evaluator-session auto-plan on met</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 10:47 UTC</code></td><td>feat(runtime): plan and deliver the next goal on a met loop verdict</td><td>commit</td></tr>
-<tr><td><code>2026-11-27 10:25 UTC</code></td><td>fix(build): publish the TUI artifact by atomic rename</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-28 05:02 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-28 05:18 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 <!-- behavior-change: room-presence-protocol — `coordinator identify <session-id>` registers a live lease's messaging address (one per live lease, duplicates refused) and `coordinator peers [--json]` reports a read-only roster of live agents with session, claimed paths, status and FIFO turn. The roster is derived from existing lease state and the merge lock, so it adds no second registry, no lock and no writes; worktree isolation and FIFO merge ordering stay unchanged. -->
 <!-- behavior-change: drop-headless-driver-guidance — the `<opencode-cli>` first-turn guide no longer tells agents to install or drive the external opencode-headless plugin. Smoke-tests run the installed binary directly in a scratch directory, binary string extraction stays the host-truth route, and tmux `capture-pane -p` remains the zero-install fallback. -->
 </div><script src="app.js"></script></body></html>
