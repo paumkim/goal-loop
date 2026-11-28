@@ -8853,6 +8853,21 @@
       "submittedAt": "2026-11-28T06:58:04Z",
       "mergedAt": "2026-11-28T07:01:44Z",
       "mergedInto": "dev"
+    },
+    "lease-path-containment": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator-lease-races.test.ts",
+      "branch": "wt/lease-path-containment",
+      "worktree": "worktree/wt-lease-path-containment",
+      "status": "done",
+      "createdAt": "2026-11-28T07:08:10Z",
+      "activityAt": "2026-11-28T07:18:03Z",
+      "activity": "submitted lease-path-containment — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-28T07:08:10Z",
+      "submittedAt": "2026-11-28T07:18:03Z",
+      "mergedAt": "2026-11-28T07:21:48Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
