@@ -1,0 +1,51 @@
+# Contributing
+
+## Setup
+
+```sh
+bun install
+bun run check        # typecheck, shell syntax, tests, dist, TUI, docs, invariant, version, spec, wiring
+```
+
+`bun test test/<name>.test.ts` runs one suite. `bun run e2e <empty-dir> [provider/model]` is a live
+server + model smoke run (~10 min), not part of `check`.
+
+Never edit `tui.ts` or `dist/`: `bun run compile` rebuilds `dist/tui.js` after a `src/tui.tsx` change.
+
+## Branching and commits
+
+Never commit to `dev` or `main`. In this coordinator repo:
+
+1. `coordinator claim <slug> --agent <you> --paths <scope>` — work only in the resulting `wt/<slug>`
+   worktree.
+2. Commit there with a message that states what changed.
+3. `coordinator submit` — checks claimed paths against the commits, then parks the lease.
+4. On the merge wake, run `coordinator merge-next --wait --target <slug>` from the main repo.
+   `submit` alone is not done: done means the lease is merged and its worktree is gone.
+
+If `dev` moved while you worked, rebase `wt/<slug>` onto `dev`, re-run the full gate and retry.
+
+## Change rules
+
+- Smallest change that solves the task; plain control flow over new abstractions; no drive-by edits.
+- Judge on fresh evidence: quote current command output, never prior narration.
+- Changes under `src/core/` or `src/runtime/` must include `SPEC.md` and `docs/changelog.html` in the
+  same change set (`check:invariant`). Append SPEC prose only inside your own per-slug anchor with
+  `bun scripts/spec-anchors.ts ensure <slug>` / `append <slug> <file>`.
+- `SPEC.md` is capped at 2,070 lines — rotate the oldest "Recent workstreams" blocks into
+  `SPEC-workstreams.md` before adding prose.
+- Regenerate `docs/changelog.html` with `bun run docs:once` after committing docs page changes;
+  `bun run docs:check` must stay green.
+
+## Releases
+
+Release pins live in `package.json`. `bun run release:prepare` rewrites them and `check:version`
+fails on drift. `bun run docs:once` refreshes page stamps and the changelog from `git log`. Full
+release steps are in `RELEASE-CHECKLIST.md`.
+
+## Pull requests
+
+- One concern per change, tied to a lease slug.
+- Report the full `bun run check` tail (or the focused suite plus the full gate) as evidence.
+- Update the docs that describe changed behavior; when the tree layout changes, update the
+  `README.md` Repository map, `docs/README.md` and `AGENTS.md` in the same change.

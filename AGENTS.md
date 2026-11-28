@@ -12,6 +12,10 @@
 
 ## Layout
 
+- `README.md` — "Repository map": the concern-to-directory index for the whole tree.
+- `CONTRIBUTING.md` — dev, release and PR rules.
+- `specs/README.md` — authority map: which file owns each concern. `SPEC.md` is the live spec; `SPEC-workstreams.md` is the historical archive.
+- `docs/README.md` — index of site pages, runbooks and audits. `scripts/README.md` — catalog of gate, render, release and diagnostic automation.
 - `src/index.ts` — plugin `setup()`, the only wiring point. `/goal-loop <objective>` arms summarized next iterations until `maxLoops` / `LOOP_COMPLETE` / no-progress.
 - `src/core/*` — pure (fs reads only). `src/runtime/*` — stateful; `controller.ts` is the state machine.
 - `src/tui.tsx` → `dist/tui.js`; `src/rpc.ts` — shared client contract.
@@ -44,4 +48,4 @@ Agent intent is still required for: choosing the goal and its acceptance criteri
 
 ## Where the detail lives
 
-Full protocol: `SPEC.md`, `README.md`, `docs/parallel-work.md`, `docs/judge-flow.md`. Config options and env vars: `src/core/config.ts`. Install/config pages: `docs/install.html`, `docs/config.html`.
+Full protocol: `SPEC.md`, `README.md` ("Repository map"), `specs/README.md` (authority map), `docs/parallel-work.md`, `docs/judge-flow.md`. Contributor and release rules: `CONTRIBUTING.md`, `RELEASE-CHECKLIST.md`. Reorganization plan: `docs/reorganization-plan.md`. Config options and env vars: `src/core/config.ts`. Install/config pages: `docs/install.html`, `docs/config.html`.

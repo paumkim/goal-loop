@@ -146,6 +146,20 @@ Many settings can be overridden via environment variables (the nested `update` g
 - `OPENCODE_GOAL_MIRROR=0`: Disable owner-only temporary mirror file for TUI recovery.
 - `OPENCODE_GOAL_LEARNING_LOG=0`: Disable durable outcome logging.
 
+## Repository map
+
+| Concern | Home |
+| --- | --- |
+| Install, quickstart, commands, config reference | this file |
+| Agent rules and coordinator protocol | `AGENTS.md`, `docs/parallel-work.md`, `docs/judge-flow.md` |
+| Contribution, release and PR rules | [CONTRIBUTING.md](CONTRIBUTING.md), `RELEASE-CHECKLIST.md` |
+| Acceptance spec and current behavior | `SPEC.md`; authority map in `specs/README.md`; history in `SPEC-workstreams.md` |
+| Docs index: site pages, runbooks, audits, assets | [docs/README.md](docs/README.md) |
+| Gate, render, release and diagnostic scripts | `scripts/README.md` |
+| Plugin, core, runtime, TUI and prompter | `src/`, `bin/`, `dist/` |
+| Agent prompts and coordinator binary | `prompts/`, `packages/coordinator/` |
+| Reorganization plan and phase order | `docs/reorganization-plan.md` |
+
 ## Documentation
 
 [docs/](docs/) · [site](https://paumkim.github.io/goal-loop/): [install](https://paumkim.github.io/goal-loop/install.html) · [configuration](https://paumkim.github.io/goal-loop/config.html) · [architecture](https://paumkim.github.io/goal-loop/architecture.html) · [runtime](https://paumkim.github.io/goal-loop/runtime.html) · [coordinator](docs/parallel-work.md) · [fresh session checklist](https://paumkim.github.io/goal-loop/runtime.html#freshsession).
