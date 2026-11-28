@@ -1,1 +1,0 @@
-<!-- behavior-change: drop-headless-driver-guidance — the `<opencode-cli>` first-turn guide no longer tells agents to install or drive the external opencode-headless plugin. Smoke-tests run the installed binary directly in a scratch directory, binary string extraction stays the host-truth route, and tmux `capture-pane -p` remains the zero-install fallback. -->
