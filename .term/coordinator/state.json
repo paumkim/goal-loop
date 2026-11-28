@@ -8838,6 +8838,21 @@
       "submittedAt": "2026-11-28T06:35:42Z",
       "mergedAt": "2026-11-28T06:39:30Z",
       "mergedInto": "dev"
+    },
+    "terminal-injection-sanitize": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator-peers.test.ts",
+      "branch": "wt/terminal-injection-sanitize",
+      "worktree": "worktree/wt-terminal-injection-sanitize",
+      "status": "done",
+      "createdAt": "2026-11-28T06:51:05Z",
+      "activityAt": "2026-11-28T06:58:04Z",
+      "activity": "submitted terminal-injection-sanitize — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-28T06:51:05Z",
+      "submittedAt": "2026-11-28T06:58:04Z",
+      "mergedAt": "2026-11-28T07:01:44Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
