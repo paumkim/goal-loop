@@ -9056,6 +9056,33 @@
       "submittedAt": "2026-11-28T11:45:09Z",
       "mergedAt": "2026-11-28T11:48:35Z",
       "mergedInto": "dev"
+    },
+    "doctor-inert-lease-path": {
+      "agent": "orchestrator",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/doctor-inert-lease-path",
+      "worktree": "worktree/wt-doctor-inert-lease-path",
+      "status": "done",
+      "createdAt": "2026-11-28T11:49:14Z",
+      "activityAt": "2026-11-28T11:52:21Z",
+      "activity": "submitted doctor-inert-lease-path — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-28T11:49:14Z",
+      "submittedAt": "2026-11-28T11:52:21Z",
+      "mergedAt": "2026-11-28T12:06:37Z",
+      "mergedInto": "dev"
+    },
+    "coordinator-optional-check-gate": {
+      "agent": "orchestrator",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/coordinator-optional-check-gate",
+      "worktree": "worktree/wt-coordinator-optional-check-gate",
+      "status": "claimed",
+      "createdAt": "2026-11-28T12:01:36Z",
+      "activityAt": "2026-11-28T12:01:36Z",
+      "activity": "claimed coordinator-optional-check-gate — ready for work",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-28T12:01:36Z"
     }
   },
   "mergeLock": null,
