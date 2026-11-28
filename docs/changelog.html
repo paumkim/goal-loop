@@ -7,6 +7,7 @@
 <a href="index.html">Home</a><a href="architecture.html">Architecture</a><a href="runtime.html">Runtime</a><a href="config.html">Config</a><a href="core.html">Core</a><a href="install.html">Install</a><a href="changelog.html">Changelog</a>
 </aside>
 <main id="main"><h1>Changelog</h1>
+<!-- behavior-change: met-v2-planner — a nested next-goal planner's bare "no" reply is no longer armed as the literal v2 condition; plain no-gap declines now take the required-count fallback while concrete conditions still arm. -->
 <!-- behavior-change: lease-field-helper — one lease_field accessor replaces 21 repeated `jq` reads of `.leases[$s]` in the coordinator; each caller keeps its exact empty/`wt/<slug>` fallback, and no command semantics change. -->
 <!-- behavior-change: doctor-inert-lease-path — `doctor` no longer stays red on an inert done lease with a historical non-canonical worktree path; it warns instead. Live leases and all worktree-touching commands keep refusing such paths. -->
 <!-- behavior-change: compact-backstop-truth — the 4-miss compaction warning now says re-requests continue every 3rd arm (the trickle began earlier) and repeats the "Run /compact manually" hint instead of claiming the trickle starts at the cap. -->

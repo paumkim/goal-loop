@@ -145,6 +145,9 @@ describe("evaluator-session goal-loop auto-plan", () => {
     const { h, prompts } = harness(exactVerdict, true)
     const result = await h.nativeVerdict(SID, new AbortController().signal, 1, true)
     expect(result?.verdict).toBe("met")
+    // A concrete `Next:` pointer is a hint, not a next goal: the nested planner still produces the
+    // condition that arms v2. Without this pin a regression that suppresses planning passes unnoticed.
+    expect((result as { plannedCondition?: string } | undefined)?.plannedCondition).toBe(planned)
     expect(prompts).toHaveLength(2)
     const plannerPrompt = prompts[1]!.text
     expect(plannerPrompt).toContain("Condition just achieved: fix the parser")

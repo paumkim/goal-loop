@@ -1574,10 +1574,11 @@ describe("loop prompts", () => {
   })
 
   test("parseNextCondition rejects no-gap next output instead of arming it as a goal", () => {
-    for (const reply of ["next: none", "next:none", "Next: none", "NEXT: NONE", "next: n/a", "next:", "none"]) {
+    for (const reply of ["next: none", "next:none", "Next: none", "NEXT: NONE", "next: n/a", "next:", "none", "no", "NO.", "no next", "no next condition", "no next goal", "no new gap", "next: no"]) {
       expect(Prompt.parseNextCondition(reply)).toBeUndefined()
     }
     expect(Prompt.parseNextCondition("next: add focused tests for malformed input")).toBe("add focused tests for malformed input")
+    expect(Prompt.parseNextCondition("No stale line refs remain in the docs")).toBe("No stale line refs remain in the docs")
   })
 
   test("the verbatim met verdict in next-goal planning is length-capped", () => {
@@ -1710,6 +1711,18 @@ describe("/goal-loop idempotent arming", () => {
     expect(h.nextGoalRequests).toHaveLength(0)
     expect(record.loopIteration).toBe(2)
     expect(record.condition).not.toBe("next: none")
+    expect(record.condition).toStartWith("Deliver loop iteration 2 of 5: objective")
+  })
+
+  test("a bare no nested planner result is not armed as iteration 2", async () => {
+    await h.setLoop("objective")
+    h.verdicts.push({ ...met("v1 done"), plannedCondition: "no" })
+    h.summaries.push("s1")
+    await h.turn()
+    const record = h.controller.get(SID)!
+    expect(h.nextGoalRequests).toHaveLength(0)
+    expect(record.loopIteration).toBe(2)
+    expect(record.condition).not.toBe("no")
     expect(record.condition).toStartWith("Deliver loop iteration 2 of 5: objective")
   })
 
