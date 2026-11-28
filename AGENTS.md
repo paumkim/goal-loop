@@ -29,7 +29,7 @@
 - Smallest change that solves the task; plain control flow over new abstractions; no drive-by edits. Report what changed and the passing test output.
 - Judge on fresh evidence only — command output at current HEAD, not prior narration. Commit output must appear in the transcript.
 - Probe servers set `OPENCODE_GOAL_PROBE=1` (read-only storage); verification runs in throwaway checkouts, never live `.term/`.
-- Wake an idle session by id with `goal_msg_send({ to: X, text: ... })` — the plugin auto-wakes.
+- Wake any session by id with `goal_msg_send({ to: X, text: ... })` — the plugin steers the wake into its running turn immediately, even if it is busy. Ack-only messages do not wake.
 - Vague conditions: first turn writes SPEC.md acceptance + verification, then builds, verifies, commits. Conditions mentioning opencode inject the `<opencode-cli>` guide; never rebuild the installed binary.
 
 ## Automation boundary
