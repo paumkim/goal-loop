@@ -221,11 +221,11 @@ describe("rubric plugin fixes", () => {
         await send.execute({ to: SID, text: "probe" }, toolContext("ses_other"))
         return calls.prompts.slice(before).find((p: any) => p.text === MESSAGE_WAKE_TEXT)?.delivery
       }
-      // One parked record => one counted standby => a message wake is queued.
-      expect(await wakeDelivery()).toBe("queue")
+      // Every real message wake steers into the running turn, regardless of standby activity.
+      expect(await wakeDelivery()).toBe("steer")
 
       // Retire the single record. If the restore scan had double-counted it, one release would leave
-      // the session marked active forever and the wake would still be queued.
+      // a standby record behind; the storage check below pins that exactly one record was restored.
       writeFileSync(statePath, JSON.stringify({ leases: { "lease-a": { status: "done" } }, mergeLock: null }))
       tick!()
       await flush(40)
