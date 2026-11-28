@@ -60,6 +60,7 @@
 <p>The <code>Last updated</code> stamp in the footer of every docs page is regenerated from <code>git log</code> by <code>bun scripts/docs-watch.ts once</code>. Run it after committing, or keep <code>bun scripts/docs-watch.ts watch</code> running; it is event-driven (inotify via <code>fs.watch</code>), debounced, and idle when nothing changes.</p>
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- changes:start -->
+<tr><td><code>2026-11-28 09:15 UTC</code></td><td>fix(loop): bound no-gap contract with NO_GAP sentinel and close abort window</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 08:36 UTC</code></td><td>fix(evaluator): wait for the planner instead of a verdict timer</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 08:17 UTC</code></td><td>fix(loop): reject sentence-shaped no-gap planner replies</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 07:36 UTC</code></td><td>fix(loop): treat bare no-gap planner replies as no next condition</td><td>commit</td></tr>
@@ -89,7 +90,6 @@
 <tr><td><code>2026-11-27 16:05 UTC</code></td><td>refactor(tui): clear dialog, keymap and toast duplication</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 15:48 UTC</code></td><td>refactor(runtime): clear shared gate, dead counters and duplicated helpers</td><td>commit</td></tr>
 <tr><td><code>2026-11-27 15:21 UTC</code></td><td>refactor(core): clear remaining core cleanup findings</td><td>commit</td></tr>
-<tr><td><code>2026-11-27 15:13 UTC</code></td><td>refactor(cleanup): share dialog error boundary and drop duplicate helpers</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
