@@ -122,15 +122,16 @@ describe("the event router drops only harness-child wake turns", () => {
     expect(calls.succeeded).toEqual(["ses_owner"])
   })
 
-  test("a check-in turn after an unparented child completion is still judged", () => {
+  test("a parented evaluator's folded owner wake is not judged as a second turn", () => {
     const { route, calls, internal, event } = harness()
+    route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
     internal.set("ses_judge", "evaluator")
-    // No session.created carrying parentID: the child has no parent link, so no owner wake is stamped
-    // and the next owner turn (a check-in) must reach evaluation instead of being swallowed.
+    // The evaluator is a real child of the owner, so it appears in the terminal's subagents view. Its
+    // completion folds into the owner; the wake guard marks that turn as plumbing and drops its succeeded.
     route(event("session.execution.succeeded", "ses_judge"))
     route(event("session.execution.started", "ses_owner"))
     route(event("session.execution.succeeded", "ses_owner"))
-    expect(calls.succeeded).toEqual(["ses_judge", "ses_owner"])
+    expect(calls.succeeded).toEqual(["ses_judge"])
   })
 
   test("a lost wake succeeded cannot swallow the armed next iteration's turn", () => {

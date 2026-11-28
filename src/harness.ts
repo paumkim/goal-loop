@@ -1,10 +1,10 @@
 /**
  * The harness-owned subagent child plus the report helpers shared with the prompt/context hooks.
  * One harness child per working session serves the verdict, loop steps and the arm-time planner: planning must not
- * create its own session. The shared child carries no parent link: OpenCode folds a parented child's final answer
- * into its parent's transcript, so a parented evaluator would deliver every `met` verdict into the working session.
- * Leaving it parentless keeps the complete judging and planning content in the evaluator session only; the harness
- * reads verdict and plan text from that child's own event stream. Lifecycle lives in ./host-child.ts.
+ * create its own session. The child is parented to that working session, so it stays in the session family and
+ * appears in the terminal's subagents view while it runs. Its completion is registered as internal plumbing and
+ * the event router's wake guard drops the extra turn; the harness still reads verdict and plan text from the
+ * child's own event stream. Lifecycle lives in ./host-child.ts.
  */
 import type { Plugin } from "@opencode/plugin"
 import type { GoalConfig } from "./core/config.ts"
@@ -58,9 +58,9 @@ const JUDGE_SPAWN_DELAY_MS = 400
 export function createHarness(deps: HarnessDeps) {
   const { ctx, config, log, lifetime, probe, nestedHeadless, controller, background, emit, noteInternal, asEvaluatorError, settle, planScopeFor, EVALUATION_SUMMARY_CHARS, EVALUATION_SETTLE_MS, sleep } = deps
     // The harness owns one evaluator child per working session, shared by the verdict, loop steps and arm-time
-    // planner generations. It has no parent link, so the host never folds its completion into the goal owner's
-    // transcript: a `/goal-loop` `met` verdict stays in the evaluator session instead of reaching the parent. The
-    // harness reads the verdict / plan from the child's own event stream.
+    // planner generations. It is parented to that session, so it appears in the terminal's subagents view; the
+    // wake guard drops the folded completion turn and the harness reads the verdict / plan from the child's own
+    // event stream.
     // `Evaluator.evaluate` decides: `met` ends the goal (or
     // arms the next loop iteration), `not_met` is the only path that dispatches a continuation steer. Tracked so the
     // generate/context hooks can shape the children's generations without touching worker sessions.
@@ -112,10 +112,11 @@ export function createHarness(deps: HarnessDeps) {
     }
 
     /**
-     * One generation on the working session's evaluator child. The child has no parent link: the host therefore
-     * keeps its final answer in that child session instead of folding a `met` report into the goal owner's
-     * transcript. The harness reads the verdict from the child's own event stream via the `observe` callback. The
-     * child is reused across generations and registered by id so `busy()` never counts it as delegated work.
+     * One generation on the working session's evaluator child. The child is parented to that session, so it lives
+     * in the session family and shows in the terminal's subagents view. The host folds its completion into the
+     * owner, but the event router's wake guard drops that plumbing turn; the harness reads the verdict from the
+     * child's own event stream via the `observe` callback. The child is reused across generations and registered
+     * by id so `busy()` never counts it as delegated work.
      */
     const spawnEvaluator = async (
       sessionID: string,
@@ -134,9 +135,10 @@ export function createHarness(deps: HarnessDeps) {
         active: evaluatorChildren,
         noteInternal: (child, agent) => noteInternal(child, agent),
         sessionID,
-        // No parentID: the host folds a parented child's final answer into the goal owner's transcript, which
-        // delivered every verdict (including a `/goal-loop` `met`) into the working session. The verdict text is
-        // read from this child's own event stream, so delivery is not needed — it must stay in this session only.
+        // Parented to the worker: the evaluator is a real child session and shows in the terminal's subagents
+        // view while it runs. The event router's childParents/wakePending/wakeRunning guard suppresses the
+        // folded completion turn; the verdict text itself is read from this child's own event stream.
+        parentID: sessionID,
         agentID: EVALUATOR_AGENT_ID,
         title: EVALUATOR_AGENT_TITLE,
         model,
@@ -194,9 +196,9 @@ export function createHarness(deps: HarnessDeps) {
           run.abort()
         },
       })
-      // The report is delivered to the goal owner by the host as an ordinary subagent completion; the harness reads
-      // the verdict from this child's own event stream. Throw after the text is collected so callers can classify a
-      // quota error and pause instead of retrying.
+      // The host folds the child's completion into the goal owner, but the wake guard drops that plumbing turn.
+      // The harness reads the verdict from this child's own event stream. Throw after the text is collected so
+      // callers can classify a quota error and pause instead of retrying.
       if (failure !== undefined) throw asEvaluatorError(failure)
       return { text, id, planned, dispatched }
     }
@@ -449,7 +451,7 @@ export function createHarness(deps: HarnessDeps) {
         return undefined
       }
       emit().notice({ sessionID, kind: "set", level: "info", title: "goal-loop", message: "Distilling goal into a concise condition…" })
-      // Planning runs on the same reused subagent child as the verdict and loop steps — no separate planner session.
+      // Planning runs on the same reused, parented child as the verdict and loop steps — no separate session.
       // The plan request carries its own role/contract (planGoalRequest), so the child's evaluator identity does not
       // change what this generation produces. Registering the id keeps busy() from counting it as delegated work.
       let childActive = false
@@ -460,9 +462,11 @@ export function createHarness(deps: HarnessDeps) {
           active: plannerChildren,
           noteInternal: (child, agent) => noteInternal(child, agent),
           sessionID,
-          // Same child as the verdict: no parent link, so the plan is delivered only to the evaluator session.
-          // planGoal awaits the child's own terminal event before the raw kickoff; the owner keeps the user's own
-          // words and the distilled condition is armed from the plan read here.
+          // Same parented child as the verdict: it stays in the worker's session family and shows in the terminal.
+          // The wake guard drops the folded completion turn. planGoal awaits the child's own terminal event before
+          // the raw kickoff; the owner keeps the user's own words and the distilled condition is armed from the
+          // plan read here.
+          parentID: sessionID,
           agentID: EVALUATOR_AGENT_ID,
           title: EVALUATOR_AGENT_TITLE,
           model,
@@ -507,12 +511,11 @@ export function createHarness(deps: HarnessDeps) {
             if (!childActive) run.fail("planner prompt refused")
           },
         })
-        // The planner has no parent link (see above), so its completion is delivered only to the evaluator
-        // session — it does not ride into the owner as a subagent summary. The plan is consumed here from this
-        // child's own event stream; the goal bar and durable record carry the outcome too. The reused child
-        // stays navigable after it finishes. Both the command and prompt-hook callers await this function before
-        // delivering the user's raw kickoff, so delivery happens only here — after the evaluator child has
-        // finished and produced its report, never mid-plan.
+        // The planner is the parented, shared child (see above): its folded completion is dropped by the wake
+        // guard, and the plan is consumed here from the child's own event stream. The goal bar and durable record
+        // carry the outcome too. The reused child stays navigable after it finishes. Both the command and
+        // prompt-hook callers await this function before delivering the user's raw kickoff, so delivery happens
+        // only here — after the evaluator child has finished and produced its report, never mid-plan.
         return parsePlan(text)
       } catch (error) {
         log.warn("goal planner failed", { error: String(error) })
