@@ -8981,6 +8981,21 @@
       "activity": "claimed goal-loop-next-planning-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html-src-core-prompts-ts-test-evaluator-session-plan-test-ts-test-loop-test-ts-spec-md-docs-changelog-html — ready for work",
       "releasedAt": "2026-11-28T09:59:17Z",
       "releaseReason": "released"
+    },
+    "arm-time-planner-kicker": {
+      "agent": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "paths": "src/harness.ts,src/index.ts,src/hooks.ts,src/core/planner.ts,src/runtime/controller.ts,src/runtime/**,test/**,SPEC.md,docs/changelog.html",
+      "branch": "wt/arm-time-planner-kicker",
+      "worktree": "worktree/wt-arm-time-planner-kicker",
+      "status": "done",
+      "createdAt": "2026-11-28T10:42:58Z",
+      "activityAt": "2026-11-28T11:02:36Z",
+      "activity": "submitted arm-time-planner-kicker — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-28T10:42:58Z",
+      "submittedAt": "2026-11-28T11:02:36Z",
+      "mergedAt": "2026-11-28T11:06:06Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
