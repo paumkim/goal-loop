@@ -58,11 +58,10 @@ export async function spawnHostChild({
   agentID,
   title,
   model,
-  /** Parent for the created session. Harness children pass their working session so the evaluator and arm-time
-   * planner live in that session's family and appear in the terminal's subagents view. The event router drops the
-   * folded completion turn; the caller still reads text from the child's own event stream rather than from a queued
-   * report. The nested loop planner passes its evaluator session so its report lands there. Never omit this for an
-   * evaluator child: a parentless session becomes a top-level standalone session that is invisible in the TUI. */
+  /** Required parent for the created session. Every harness child lives inside another session's family so it
+   * appears in the terminal's subagents view; the judge and arm-time planner use their working session and the
+   * nested loop planner uses the evaluator session. There is no parentless path: a standalone session would be
+   * invisible in the TUI and would compete with the live session tree. */
   parentID,
   text: promptText,
   signal,
@@ -78,7 +77,7 @@ export async function spawnHostChild({
   agentID: string
   title: string
   model: ModelRef
-  parentID?: string
+  parentID: string
   text: string
   signal: AbortSignal
   observe: (run: ChildRun) => (() => void) | void
@@ -86,7 +85,7 @@ export async function spawnHostChild({
 }): Promise<{ text: string; id: string; failure: unknown; aborted: boolean }> {
   let id = cache.get(sessionID)
   if (!id) {
-    id = (await host.session.create({ location: host.location, ...(parentID ? { parentID } : {}), title, agent: agentID, model })).id
+    id = (await host.session.create({ location: host.location, parentID, title, agent: agentID, model })).id
     cache.set(sessionID, id)
   }
   noteInternal(id, internalAgent ?? agentID)

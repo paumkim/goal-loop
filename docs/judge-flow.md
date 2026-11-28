@@ -58,7 +58,7 @@ No synthetic wake is injected for a message reply: the message is delivered by p
 
 ## Invariants
 
-1. Exactly one `session.create` for a judge child in the whole codebase, in `spawnHostChild`, **with `parentID` set to the working session id**. No caller may omit it and no config/env may remove it.
+1. Exactly one `session.create` for a judge child in the whole codebase, in `spawnHostChild`. `parentID` is a required `string` parameter there and every call site passes the working or evaluator session id; there is no conditional spread and no parentless branch. TypeScript and a source-guard test both fail if the parent link is removed. No config/env may remove it.
 2. The judge child is never a top-level or headless session; it always lives in the worker's session family and is visible in the terminal.
 3. The judge child has no tools at any point (deny-all agent plus generate-hook stripping).
 4. A message request can never produce a goal verdict; a verdict request can never be delivered as a chat reply.
