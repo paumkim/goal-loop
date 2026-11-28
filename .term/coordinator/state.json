@@ -9152,11 +9152,13 @@
       "paths": "SPEC.md,SPEC-workstreams.md",
       "branch": "wt/spec-rotation-headroom",
       "worktree": "worktree/wt-spec-rotation-headroom",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-28T12:52:34Z",
       "activityAt": "2026-11-28T12:56:59Z",
       "activity": "submitted spec-rotation-headroom — awaiting merge",
-      "submittedAt": "2026-11-28T12:56:59Z"
+      "submittedAt": "2026-11-28T12:56:59Z",
+      "mergedAt": "2026-11-28T13:27:55Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
