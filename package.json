@@ -69,6 +69,7 @@
     "docs:once": "bun script/gate/docs-watch.ts once",
     "rearm": "bun script/diag/rearm.ts",
     "diag": "bun script/diag/diagnostics-summary.ts",
+    "tabs": "bun script/diag/tabs.ts",
     "check:dist": "bun script/gate/build.ts --check"
   },
   "dependencies": {
