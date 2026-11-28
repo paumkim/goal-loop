@@ -356,7 +356,7 @@ export default Plugin.define({
       EVALUATION_SETTLE_MS,
       sleep: abortableSleep,
     })
-    const { evaluatorChildren, plannerChildren, seenBackgroundResults, isPluginReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, planGoal, armedPlanScopes } = harness
+    const { evaluatorChildren, plannerChildren, seenBackgroundResults, isPluginReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, arm } = harness
 
     const evaluator = new Evaluator(
       {
@@ -845,19 +845,15 @@ export default Plugin.define({
               })
               return
             }
-            const planned = shouldPlan ? await planGoal(sessionID, raw) : undefined
-            if (planned) armedPlanScopes.set(sessionID, { condition: planned.condition, scope: planned.scope })
-            else armedPlanScopes.delete(sessionID)
-            await controller.command({
+            // One arm() for both command and prompt-hook paths: distil the body, then use that same text as the
+            // kickoff and the armed condition. The raw words only survive as a provenance line.
+            await arm({
               sessionID,
-              // Classify the user's own words; arm the planner's condition; keep the raw body as the kickoff so the
-              // parent sees the original instruction next to the planner's normal subagent report.
-              text: raw,
-              ...(planned ? { condition: planned.condition } : {}),
-              kickoffText: raw,
+              raw,
               delivery,
               loop,
-              planned: true,
+              admitted: false,
+              dispatch: async (input) => { await controller.command({ ...input }) },
               ...(prompt.files ? { files: prompt.files } : {}),
               ...(prompt.agents ? { agents: prompt.agents } : {}),
               ...(prompt.skills ? { skills: prompt.skills } : {}),
@@ -903,8 +899,7 @@ export default Plugin.define({
       background,
       agentIdFor,
       handleBareLoop,
-      planGoal,
-      armedPlanScopes,
+      arm,
       resetPending,
       isInjectedPrompt,
       plannerChildren,

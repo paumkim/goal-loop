@@ -135,8 +135,9 @@ describe("evaluator-session goal-loop auto-plan", () => {
     // The planner generation really ran before the parked verdict wait delivered its result.
     expect(prompts.map((p) => p.sessionID)).toEqual([creations[0]!.id, creations[1]!.id])
     expect(events.some((e) => e.type === "session.text.delta" && e.data.sessionID === creations[1]!.id)).toBe(true)
+    expect(prompts[1]!.text).toContain("<goal-loop-next>")
     expect(prompts[1]!.text).toContain("1 of 5 required activations")
-    expect(prompts[1]!.text).toContain("single plain-text condition line only")
+    expect(prompts[1]!.text).not.toContain("single plain-text condition line only")
   })
 
   test("the nested planner receives the achieved goal and the exact met verdict", async () => {
@@ -153,16 +154,17 @@ describe("evaluator-session goal-loop auto-plan", () => {
     expect(plannerPrompt).toContain("Completed iterations (oldest first):")
   })
 
-  test("a JSON planner reply is reduced to its condition before arming iteration 2", async () => {
-    const json = JSON.stringify({ condition: planned, scope: "code" })
-    const { h, prompts } = harness(verdict, true, {}, json)
+  test("a plain-line planner reply with a SCOPE tag is reduced to its condition before arming iteration 2", async () => {
+    const reply = `${planned}\nSCOPE: code`
+    const { h, prompts } = harness(verdict, true, {}, reply)
     const result = await h.nativeVerdict(SID, new AbortController().signal, 1, true)
     expect(result?.verdict).toBe("met")
-    // The loop arms the extracted condition, not the planner agent's JSON wrapper.
+    // The loop arms only the condition line, not the planner agent's scope tag.
     expect((result as { plannedCondition?: string } | undefined)?.plannedCondition).toBe(planned)
-    expect((result as { plannedCondition?: string } | undefined)?.plannedCondition).not.toContain('"condition"')
-    // The child still receives the plain-text override; only its reply contract is normalized here.
-    expect(prompts[1]!.text).toContain("single plain-text condition line only")
+    expect((result as { plannedCondition?: string } | undefined)?.plannedCondition).not.toContain("SCOPE:")
+    // The child gets the regular next-goal contract, with no separate plain-text override appended.
+    expect(prompts[1]!.text).toContain("<goal-loop-next>")
+    expect(prompts[1]!.text).not.toContain("single plain-text condition line only")
   })
 
   test("a dropped verdict stream re-subscribes and still auto-plans iteration 2", async () => {
