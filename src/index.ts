@@ -442,14 +442,15 @@ export default Plugin.define({
     /**
      * Wake delivery. A wake a host refused (the addressed session already ended) is retried on the next message
      * to the same owner, keyed by the address `goal_msg_read` drains. The attempt cap stops a vanished session
-     * being retried forever. A busy recipient gets `queue`, not silence: skipping it left the message sitting
-     * unread until an unrelated future request happened to surface the hint.
+     * being retried forever. Every real message is steered into the recipient's running turn: `queue` parked the
+     * nudge invisibly until that turn ended (often minutes later, or never), which is exactly the delay users
+     * saw. The durable inbox still holds the body and `goal_msg_read` drains it, so an immediate steer cannot
+     * lose or double-deliver the message. There is no need to probe whether the recipient is active first.
      */
     const MAX_MESSAGE_WAKE_ATTEMPTS = 3
     const pendingMessageWakes = new Map<string, { sessionID: string; attempts: number }>()
-    const deliverMessageWake = async (sessionID: string, address: string): Promise<"steer" | "queue" | undefined> => {
-      const active = controller.isExecuting(sessionID) || await controller.isActive(sessionID).catch(() => true)
-      const delivery = active ? "queue" : "steer"
+    const deliverMessageWake = async (sessionID: string, address: string): Promise<"steer" | undefined> => {
+      const delivery = "steer" as const
       try {
         await ctx.session.prompt({ sessionID, text: MESSAGE_WAKE_TEXT, delivery } as Parameters<typeof ctx.session.prompt>[0])
         pendingMessageWakes.delete(address)

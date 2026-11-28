@@ -701,15 +701,15 @@ describe("plugin setup", () => {
       }
       const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
       const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
-      // A parked session counts as busy work, so a message wake is queued instead of steered; once no
-      // standby record remains, the same message steers an idle session.
+      // Every message wake steers into the running turn, even while a standby record keeps the session
+      // counted as busy work. Delivery no longer waits for the turn to end.
       const wakeDelivery = async (): Promise<string | undefined> => {
         await read.execute({}, toolContext("ses_1"))
         const before = calls.prompts.length
         await send.execute({ to: "ses_1", text: "probe" }, toolContext("ses_other"))
         return calls.prompts.slice(before).find((p: any) => p.text === MESSAGE_WAKE_TEXT)?.delivery
       }
-      expect(await wakeDelivery()).toBe("queue")
+      expect(await wakeDelivery()).toBe("steer")
 
       // With the lock clear, only the head lease has its merge turn.
       writeFileSync(statePath, JSON.stringify({ leases, mergeLock: null }))
@@ -724,7 +724,7 @@ describe("plugin setup", () => {
       expect(wakes[0].text).toBe(mergeTurnWakeText("lease-a", bin))
       expect(storage.has(standbyKey("ses_1", "lease-a"))).toBe(false)
       expect(storage.has(standbyKey("ses_1", "lease-b"))).toBe(true)
-      expect(await wakeDelivery()).toBe("queue")
+      expect(await wakeDelivery()).toBe("steer")
 
       // Retire the remaining record: the session stops counting as standby work only on the last removal.
       writeFileSync(statePath, JSON.stringify({ leases: { ...leases, "lease-b": { status: "done" } }, mergeLock: null }))
@@ -3064,7 +3064,7 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     }
   })
 
-  test("a message queues a wake for a parent that is already executing instead of dropping it", async () => {
+  test("a message steers a wake into a parent that is already executing instead of dropping it", async () => {
     const { ctx, calls, sessionParents } = context(repository())
     sessionParents.set("ses_worker_A", "ses_parent_A")
     let live = true
@@ -3086,7 +3086,7 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       const wakes = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")
       expect(wakes).toHaveLength(1)
       expect(wakes[0].text).toBe(MESSAGE_WAKE_TEXT)
-      expect(wakes[0].delivery).toBe("queue")
+      expect(wakes[0].delivery).toBe("steer")
     } finally {
       live = false
       await dispose()
