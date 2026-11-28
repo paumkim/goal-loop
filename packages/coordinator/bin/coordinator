@@ -708,7 +708,75 @@ do_claim() {
 }
 
 do_heartbeat() {
-  printf 'heartbeat ok\n'
+  need_jq
+  ensure_state
+  read_config
+  local note="" slug=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --note) note="${2:-}"; shift 2 ;;
+      --note=*) note="${1#--note=}"; shift ;;
+      --slug) slug="${2:-}"; shift 2 ;;
+      --slug=*) slug="${1#--slug=}"; shift ;;
+      -h|--help)
+        printf 'usage: coordinator heartbeat [--note "<text>"] [--slug <lease>]\n'
+        printf '\n  Stamp the current time (and optionally what you are working on) on your live lease so\n'
+        printf '  coordinator peers can show active vs idle agents. Defaults to the wt/<slug> branch\n'
+        printf '  of the current directory; from the main checkout pass --slug <lease>.\n'
+        return 0 ;;
+      -*)
+        printf 'error: unknown heartbeat option: %s\n' "$1" >&2; return 2 ;;
+      *)
+        printf 'error: unexpected argument %s\n' "$1" >&2; return 2 ;;
+    esac
+  done
+  if [ -z "$slug" ]; then
+    local cur_branch
+    cur_branch=$(git -C "$ROOT" branch --show-current 2>/dev/null || printf '')
+    case "$cur_branch" in
+      wt/*) slug="${cur_branch#wt/}" ;;
+    esac
+  fi
+  case "$slug" in
+    wt/*) slug="${slug#wt/}" ;;
+  esac
+  if [ -z "$slug" ]; then
+    printf 'error: heartbeat needs --slug when the current directory is not a wt/<slug> worktree\n' >&2
+    return 1
+  fi
+  case "$note" in
+    *$'\n'*|*$'\t'*)
+      printf 'error: activity note may not contain newlines or tabs\n' >&2; return 1 ;;
+  esac
+  if [ "${#note}" -gt 200 ]; then
+    printf 'error: activity note is longer than 200 characters\n' >&2; return 1
+  fi
+
+  # Re-read under the state mutex: the lease may have been submitted or merged between parsing
+  # and the stamp. A done lease is no longer a room participant.
+  state_lock
+  release_heartbeat_lock() { state_unlock; trap - EXIT; }
+  trap 'release_heartbeat_lock' EXIT
+  local status
+  status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || true)
+  if [ -z "$status" ]; then
+    printf 'error: no lease for %s\n' "$slug" >&2
+    release_heartbeat_lock
+    return 1
+  fi
+  if [ "$status" = "done" ]; then
+    printf 'error: lease %s is done; nothing to heartbeat\n' "$slug" >&2
+    release_heartbeat_lock
+    return 1
+  fi
+  local ts
+  ts=$(now_iso)
+  state_write_filter --arg s "$slug" --arg note "$note" --arg ts "$ts" '
+    .leases[$s].activityAt = $ts
+    | if $note == "" then . else .leases[$s].activity = $note end
+  '
+  release_heartbeat_lock
+  printf 'heartbeat ok for %s\n' "$slug"
 }
 
 do_submit() {
@@ -2370,6 +2438,9 @@ do_peers() {
                  then { slug: $self, agent: ($L[$self].agent // ""),
                         session: ($L[$self].session // null),
                         status: ($L[$self].status // "claimed"),
+                        state: (if $L[$self].status == "submitted" then "idle" else "active" end),
+                        activity: ($L[$self].activity // null),
+                        activityAt: ($L[$self].activityAt // null),
                         turn: ($turns[$self] // null) }
                  else null end),
           peers: [ $live[]
@@ -2377,6 +2448,9 @@ do_peers() {
                    | { slug: .key, agent: (.value.agent // ""),
                        session: (.value.session // null),
                        status: (.value.status // "claimed"),
+                       state: (if .value.status == "submitted" then "idle" else "active" end),
+                       activity: (.value.activity // null),
+                       activityAt: (.value.activityAt // null),
                        paths: (.value.paths // ""),
                        worktree: (.value.worktree // ""),
                        turn: ($turns[.key] // null),
@@ -2385,6 +2459,8 @@ do_peers() {
           summary: { live: ($live | length),
                      claimed: ([$live[] | select(.value.status == "claimed")] | length),
                      submitted: ([$live[] | select(.value.status == "submitted")] | length),
+                     active: ([$live[] | select(.value.status != "submitted")] | length),
+                     idle: ([$live[] | select(.value.status == "submitted")] | length),
                      registered: ([$live[] | select(.value.session)] | length) }
         }
     ' "$STATE_FILE") || return 1
@@ -2395,16 +2471,16 @@ do_peers() {
   fi
 
   printf '%s' "$roster" | jq -r '
-    "room: \(.summary.live) live agent(s), \(.summary.registered) registered, merge \(if .mergeInProgress then "in progress" else "clear" end)",
+    "room: \(.summary.live) live agent(s), \(.summary.active) active, \(.summary.idle) idle, \(.summary.registered) registered, merge \(if .mergeInProgress then "in progress" else "clear" end)",
     (if .self then "  you: \(.self.slug) (\(.self.agent // "?"))\(if .self.session then " [\(.self.session)]" else " [no session — coordinator identify <id>]" end)" else "  you: main checkout (no lease)" end),
-    (.peers[] | "  \(.slug)\t\(.agent)\t\(.session // "-")\t\(.status)\t\(if .turn then "turn \(.turn)" else "-" end)\t\(.paths)")
+    (.peers[] | "  \(.slug)\t\(.agent)\t\(.session // "-")\t\(.state)\t\(if .turn then "turn \(.turn)" else "-" end)\t\(.activity // "-")\t\(.paths)")
   '
 }
 
 show_help() {
   printf 'usage: coordinator <claim|heartbeat|submit|release|merge-next|merge-done|merge-abort|merge-status|await-merge|migrate-worktree-dir|status|queue|doctor|identify|peers> [--help]\n'
   printf '  claim <task> --agent <you> --paths <scope> [--force]   claim a wt/<slug> lease (existing lease and overlapping live paths need --force)\n'
-  printf '  heartbeat                                           liveness check\n'
+  printf '  heartbeat [--note "<text>"] [--slug <lease>]          stamp the live lease activity time and optional "what I am working on" note (peers shows active vs idle)\n'
   printf '  submit [--force]                                    submit the current wt/<slug> claimed lease; commits are checked against the claimed paths and uncommitted files are refused (--force overrides both, logged to the lease)\n'
   printf '  release <slug> [--force]                            release a claimed lease that will never be submitted (idle or abandoned): done, worktree removed, dirty bytes saved to a ref, a branch with commits kept\n'
   printf '  merge-next [<slug>|--target <slug>] [--review] [--wait] [--wait-for-turn] [--force]\n'
@@ -2427,7 +2503,7 @@ main() {
     claim)
       shift; do_claim "$@" ;;
     heartbeat)
-      do_heartbeat ;;
+      shift; do_heartbeat "$@" ;;
     submit)
       shift; do_submit "$@" ;;
     release)

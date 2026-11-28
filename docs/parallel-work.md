@@ -76,6 +76,12 @@ live leases plus the merge lock, so it cannot drift from the allocator.
    from the main checkout), then peers can reply with the plugin's `goal_msg_send`.
    One session id per live lease: a duplicate is refused because two leases
    sharing an inbox cross-wire replies and hide a participant.
+   **Say what you are doing.** `coordinator heartbeat --note "<text>"` stamps the
+   time and note on your live lease (`--slug <lease>` from the main checkout);
+   a bare `heartbeat` refreshes the time and keeps the last note. `peers` shows
+   it per agent, so a collaborator can see both who is here and what each is
+   doing in one command. The roster header splits the room into **active**
+   (claimed — being worked) and **idle** (submitted — queued for merge).
 2. **Stay in your own room.** Each lease owns a worktree and a path scope. Read a
    peer's `paths` before touching a file they claimed; overlapping live claims are
    rejected at `claim` time. Never write into another agent's worktree, and never
