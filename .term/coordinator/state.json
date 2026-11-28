@@ -9077,12 +9077,15 @@
       "paths": "packages/coordinator/bin/coordinator,test/coordinator.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/coordinator-optional-check-gate",
       "worktree": "worktree/wt-coordinator-optional-check-gate",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-11-28T12:01:36Z",
-      "activityAt": "2026-11-28T12:01:36Z",
-      "activity": "claimed coordinator-optional-check-gate — ready for work",
+      "activityAt": "2026-11-28T12:06:42Z",
+      "activity": "submitted coordinator-optional-check-gate — awaiting merge",
       "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
-      "sessionAt": "2026-11-28T12:01:36Z"
+      "sessionAt": "2026-11-28T12:01:36Z",
+      "submittedAt": "2026-11-28T12:06:42Z",
+      "mergedAt": "2026-11-28T12:12:42Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
