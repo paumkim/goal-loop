@@ -1,0 +1,68 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { execFileSync, spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const SCRIPT = join(import.meta.dir, "..", "..", "packages", "coordinator", "bin", "coordinator")
+const GIT_ENV = {
+  ...process.env,
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@t",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@t",
+  GIT_EDITOR: "true",
+}
+const git = (dir: string, args: string[]) =>
+  execFileSync("git", ["-c", "commit.gpgsign=false", "-C", dir, ...args], {
+    env: { ...GIT_ENV, GIT_AUTHOR_DATE: "2026-11-02T10:00:00+00:00", GIT_COMMITTER_DATE: "2026-11-02T10:00:00+00:00" },
+    encoding: "utf8",
+  })
+const runAt = (cwd: string, args: string[]) => spawnSync(SCRIPT, args, { cwd, encoding: "utf8", env: GIT_ENV })
+
+let dir: string
+
+const setup = () => {
+  dir = mkdtempSync(join(tmpdir(), "coordinator-submit-scope-"))
+  git(dir, ["init", "-q", "-b", "dev"])
+  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  git(dir, ["add", "-A"])
+  git(dir, ["commit", "-q", "-m", "initial"])
+}
+
+afterEach(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true })
+})
+
+const leaseStatus = (slug: string) =>
+  JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8")).leases[slug].status as string
+
+describe("submit refuses dirt anywhere in the worktree, not just the caller's directory", () => {
+  test("submitting from a nested directory with a dirty file at the worktree root is refused", () => {
+    setup()
+    expect(runAt(dir, ["claim", "nested-dirty", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-nested-dirty")
+    const nested = join(wt, "sub", "deep")
+    mkdirSync(nested, { recursive: true })
+    writeFileSync(join(nested, "committed.txt"), "work\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "nested work"])
+
+    // The caller's cwd is clean; only the worktree root is dirty.
+    writeFileSync(join(wt, "root-dirty.txt"), "uncommitted\n")
+    const refused = runAt(nested, ["submit"])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain("uncommitted file(s)")
+    expect(leaseStatus("nested-dirty")).toBe("claimed")
+
+    // Once the root file is committed, a nested submit works (the scope check is root-wide, not cwd-only).
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "root work"])
+    const ok = runAt(nested, ["submit"])
+    expect(ok.status).toBe(0)
+    expect(ok.stdout).toContain("submitted wt/nested-dirty")
+    expect(leaseStatus("nested-dirty")).toBe("submitted")
+  })
+})
