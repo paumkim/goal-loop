@@ -8889,12 +8889,15 @@
       "paths": "src/index.ts,docs/parallel-work.md,test/plugin.test.ts,test/rubric-controller.test.ts",
       "branch": "wt/message-wake-steer",
       "worktree": "worktree/wt-message-wake-steer",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-11-28T07:59:49Z",
-      "activityAt": "2026-11-28T07:59:49Z",
-      "activity": "claimed message-wake-steer — ready for work",
+      "activityAt": "2026-11-28T08:07:19Z",
+      "activity": "submitted message-wake-steer — awaiting merge",
       "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
-      "sessionAt": "2026-11-28T07:59:49Z"
+      "sessionAt": "2026-11-28T07:59:49Z",
+      "submittedAt": "2026-11-28T08:07:19Z",
+      "mergedAt": "2026-11-28T08:17:52Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
