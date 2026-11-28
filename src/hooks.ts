@@ -32,7 +32,8 @@ interface HookDeps {
   readonly agentIdFor: (sessionID: string) => Promise<string>
   readonly handleBareLoop: (sessionID: string) => Promise<"update" | "status">
   readonly arm: (input: ArmInput) => Promise<{ text: string; status: string }>
-  readonly resetPending: Set<string>
+  /** sessionID -> handoff recap ("" for a plain /reset-context). Consumed once by the compaction hook. */
+  readonly resetPending: Map<string, string>
   readonly isInjectedPrompt: (event: { readonly prompt?: unknown; readonly metadata?: unknown }) => boolean
   readonly plannerChildren: Set<string>
   readonly evaluatorChildren: Set<string>
@@ -51,8 +52,13 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
     // labels a completed native compaction "Provider compaction", and that string is not overridable from a plugin.
     // Only a marked session is affected, once.
     await ctx.session.hook("compaction", (event) => {
-      if (!resetPending.delete(event.sessionID)) return
-      event.result = coldReplay as typeof event.result
+      const recap = resetPending.get(event.sessionID)
+      if (recap === undefined) return
+      resetPending.delete(event.sessionID)
+      // Per-session copy off the shared shape: the constant itself is never mutated, so a tool-supplied recap for
+      // one session cannot leak into a later plain reset. The recap is the only conversation carried forward.
+      const checkpoint = { ...coldReplay, summary: recap, metadata: { ...coldReplay.metadata, recent: "" } }
+      event.result = checkpoint as typeof event.result
     })
     // The hook is the resume signal for a genuine user prompt. Injected wakes (child completion reports and
     // synthetic continuations) can reach it too while the parent session is moving, so they are filtered below:
