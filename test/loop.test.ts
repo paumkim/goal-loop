@@ -1574,11 +1574,13 @@ describe("loop prompts", () => {
   })
 
   test("parseNextCondition rejects no-gap next output instead of arming it as a goal", () => {
-    for (const reply of ["next: none", "next:none", "Next: none", "NEXT: NONE", "next: n/a", "next:", "none", "no", "NO.", "no next", "no next condition", "no next goal", "no new gap", "next: no"]) {
+    for (const reply of ["next: none", "next:none", "Next: none", "NEXT: NONE", "next: n/a", "next:", "none", "no", "NO.", "no next", "no next condition", "no next goal", "no new gap", "next: no", "no new gaps remain", "No new gaps remain!", "no new gap left", "no, there is no next condition", "nothing else to do", "nothing left", "none left"]) {
       expect(Prompt.parseNextCondition(reply)).toBeUndefined()
     }
     expect(Prompt.parseNextCondition("next: add focused tests for malformed input")).toBe("add focused tests for malformed input")
+    // A concrete imperative that happens to start with "No" is still a real next condition.
     expect(Prompt.parseNextCondition("No stale line refs remain in the docs")).toBe("No stale line refs remain in the docs")
+    expect(Prompt.parseNextCondition("No flaky tests survive the new gate")).toBe("No flaky tests survive the new gate")
   })
 
   test("the verbatim met verdict in next-goal planning is length-capped", () => {
@@ -1723,6 +1725,18 @@ describe("/goal-loop idempotent arming", () => {
     expect(h.nextGoalRequests).toHaveLength(0)
     expect(record.loopIteration).toBe(2)
     expect(record.condition).not.toBe("no")
+    expect(record.condition).toStartWith("Deliver loop iteration 2 of 5: objective")
+  })
+
+  test("a sentence-shaped no-gap nested planner result is not armed as iteration 2", async () => {
+    await h.setLoop("objective")
+    h.verdicts.push({ ...met("v1 done"), plannedCondition: "No new gaps remain." })
+    h.summaries.push("s1")
+    await h.turn()
+    const record = h.controller.get(SID)!
+    expect(h.nextGoalRequests).toHaveLength(0)
+    expect(record.loopIteration).toBe(2)
+    expect(record.condition).not.toBe("No new gaps remain.")
     expect(record.condition).toStartWith("Deliver loop iteration 2 of 5: objective")
   })
 
