@@ -123,6 +123,18 @@ describe("changed-paths shared collector", () => {
       expect(paths).not.toContain("readme.md")
     })
 
+    test("an explicit CI push base sees changes even when HEAD is the integration tip", () => {
+      const base = git(["rev-parse", "HEAD"]).trim()
+      writeFileSync(join(dir, "src", "b.ts"), "export const b = 2\n")
+      git(["add", "-A"])
+      git(["commit", "-q", "-m", "second"])
+      // Default comparison is empty here: HEAD is dev, so the merge-base is HEAD itself.
+      expect(collectChangedPaths(dir)).not.toContain("src/b.ts")
+      // The push range is the only way a direct-push CI run can see the change.
+      expect(collectChangedPaths(dir, { base })).toContain("src/b.ts")
+      expect(() => collectChangedPaths(dir, { base: "does-not-exist" })).toThrow(/invalid change-set base/)
+    })
+
     test("bestEffort returns [] instead of throwing on failure", () => {
       rmSync(join(dir, ".git"), { recursive: true, force: true })
       expect(collectChangedPaths(dir, { bestEffort: true })).toEqual([])

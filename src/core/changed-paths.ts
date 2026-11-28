@@ -7,6 +7,8 @@ interface CollectChangedPathsOptions {
   readonly untrackedFiles?: "normal" | "all"
   /** Integration base refs to diff against, in preference order. */
   readonly baseRefs?: readonly string[]
+  /** Explicit diff base (e.g. a CI push range); takes precedence over the integration merge-base. */
+  readonly base?: string
   /** Return [] on any failure instead of throwing. */
   readonly bestEffort?: boolean
 }
@@ -161,9 +163,11 @@ export function collectChangedPaths(cwd = process.cwd(), options: CollectChanged
     if (options.untrackedFiles === "all") statusArgs.push("--untracked-files=all")
     const porcelain = git(statusArgs)
     if (porcelain) paths.push(...pathsOf(porcelain.split("\n"), "porcelain"))
-    const base = resolveIntegrationBase(git, options.baseRefs ?? DEFAULT_INTEGRATION_BASE_REFS)
+    const base = options.base ?? resolveIntegrationBase(git, options.baseRefs ?? DEFAULT_INTEGRATION_BASE_REFS)
     if (base) {
       const committed = git(["diff", "--name-only", "--diff-filter=ACMRD", `${base}..HEAD`])
+      // An explicit base that git cannot resolve must not silently turn the gate into a no-op.
+      if (committed === undefined && options.base) throw new Error(`invalid change-set base: ${base}`)
       if (committed?.trim()) paths.push(...pathsOf(committed.split("\n"), "name-only"))
     }
     return [...new Set(paths)].sort()

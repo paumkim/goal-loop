@@ -6,6 +6,18 @@ This directory holds project documentation.
 - User-facing guides, architecture notes, and maintenance/runbook docs.
 - Keep docs close to the behavior they describe and update them with code changes.
 
+## Groups
+
+| Group | Files | Purpose |
+| --- | --- | --- |
+| Published site | `index.html`, `install.html`, `architecture.html`, `runtime.html`, `config.html`, `core.html`, `changelog.html`, `styles.css`, `app.js`, `.nojekyll` | Generated from git history and source; `bun run docs:check` gates their freshness. |
+| Runbooks | `parallel-work.md`, `judge-flow.md`, `wiring-audit.md`, `todo-comment-triage.md`, `improvement-backlog.json` | Protocol and audit records; edited by hand alongside the behavior they describe. |
+| Index | `README.md` | This map. |
+
+Site pages are refreshed by `bun scripts/docs-watch.ts once`; runbooks are not generated, so they
+carry no stamps and are safe to edit directly. The canonical script catalog lives in
+`scripts/README.md`.
+
 ## Maintenance
 - Prefer small, factual docs over stale long-form prose.
 - When behavior, setup, or workflows change, update the relevant doc in the same change.

@@ -289,7 +289,7 @@ merge_status_json() {
       if [ "$age" -gt "$STALE_SECONDS" ]; then
         rec="stale merge lock held by $slug (pid $pid alive, age ${age}s > ${STALE_SECONDS}s) — merge-next will reclaim it; proceed with care"
       else
-        rec="merge in progress by $slug (pid $pid, age ${age}s) — wait with await-merge before claim/submit/merge-next"
+        rec="merge in progress by $slug (pid $pid, age ${age}s) — wait with await-merge before claim/submit/merge-next; submit now waits automatically and claim stays safe"
       fi
     else
       rec="stale lock held by dead pid $pid ($slug, age ${age}s) — merge-next will reclaim it; safe to retry"
@@ -299,6 +299,17 @@ merge_status_json() {
   fi
   jq -nc --argjson mip "$held" --argjson holder "$holder_json" --argjson age "$age" --arg rec "$rec" \
     '{mergeInProgress:$mip, holder:$holder, ageSeconds:$age, recommendation:$rec}'
+}
+
+# Automated replacement for the documented "run merge-status before claim/submit" step.
+# The commands that do not own the merge lock now report its state themselves; an agent can no
+# longer act blind because it forgot the manual check. This is a read-only advisory: claim is
+# deliberately still allowed during a merge, because a concurrent claim made in the stash window
+# is a supported race (test/coordinator-merge-safety.test.ts pins it).
+report_merge_status() {
+  local status
+  status=$(merge_status_json) || return 1
+  printf 'merge-status: %s\n' "$(printf '%s' "$status" | jq -r '.recommendation')"
 }
 
 do_merge_status() {
@@ -589,6 +600,9 @@ do_claim() {
   need_jq
   ensure_state
   read_config
+  # Automatic merge preflight (was a "remember to run merge-status" rule in AGENTS.md). Claim
+  # stays legal while a peer merges; the advisory is printed from the same read-only probe.
+  report_merge_status || exit 1
   local task="" agent="" paths="" force=0
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -700,9 +714,12 @@ do_claim() {
   fi
   ensure_node_modules "$wt_path"
 
-  local ts
+  local ts note
   ts=$(now_iso)
-  state_write_filter --arg slug "$slug" --arg agent "$agent" --arg paths "$paths" --arg branch "$branch" --arg worktree "$worktree" --arg ts "$ts" '.leases[$slug] = {agent: $agent, paths: $paths, branch: $branch, worktree: $worktree, status: "claimed", createdAt: $ts}'
+  # Automatic room heartbeat: peers can see a live claimant even when the agent never runs
+  # `coordinator heartbeat --note`. A later explicit heartbeat still overrides the note.
+  note="claimed $slug — ready for work"
+  state_write_filter --arg slug "$slug" --arg agent "$agent" --arg paths "$paths" --arg branch "$branch" --arg worktree "$worktree" --arg ts "$ts" --arg note "$note" '.leases[$slug] = {agent: $agent, paths: $paths, branch: $branch, worktree: $worktree, status: "claimed", createdAt: $ts, activityAt: $ts, activity: $note}'
   release_claim_lock
   printf 'claimed %s worktree %s\n' "$branch" "$worktree"
 }
@@ -798,6 +815,22 @@ do_submit() {
         printf 'error: unexpected argument %s\n' "$1" >&2; exit 1 ;;
     esac
   done
+  # Automatic merge preflight (was a "remember to run merge-status" rule in AGENTS.md). A live
+  # merge is drained through the existing lock-aware await path instead of racing this submit;
+  # a timeout is a hard error rather than a silent unchecked submit.
+  local merge_json merge_held
+  merge_json=$(merge_status_json) || exit 1
+  merge_held=$(printf '%s' "$merge_json" | jq -r '.mergeInProgress')
+  if [ "$merge_held" = "true" ]; then
+    printf 'submit: merge in progress; waiting for the lock to clear\n' >&2
+    do_await_merge --timeout 300 >/dev/null || {
+      printf 'error: submit aborted; merge lock did not clear in time\n' >&2
+      exit 1
+    }
+  else
+    printf 'merge-status: %s\n' "$(printf '%s' "$merge_json" | jq -r '.recommendation')"
+  fi
+
   local cur slug=""
   cur=$(git branch --show-current 2>/dev/null || printf '')
   if [ -n "$cur" ]; then
@@ -914,12 +947,15 @@ do_submit() {
     release_submit_lock
     exit 1
   fi
+  # Automatic room heartbeat: the queue entry is visible with a truthful note even if the agent
+  # never ran `coordinator heartbeat`. The note is set here, not left as a stale claim-time value.
+  local note="submitted $slug — awaiting merge"
   if [ "${#violations[@]}" -gt 0 ]; then
-    state_write_filter --arg slug "$slug" --arg branch "$branch" --arg worktree "$record_worktree" --arg ts "$ts" --argjson files "$files_json" \
-      '.leases[$slug].status = "submitted" | .leases[$slug].submittedAt = $ts | .leases[$slug].branch = $branch | .leases[$slug].worktree = $worktree | .leases[$slug].forcedScope = true | .leases[$slug].forcedScopeAt = $ts | .leases[$slug].forcedScopeFiles = $files'
+    state_write_filter --arg slug "$slug" --arg branch "$branch" --arg worktree "$record_worktree" --arg ts "$ts" --arg note "$note" --argjson files "$files_json" \
+      '.leases[$slug].status = "submitted" | .leases[$slug].submittedAt = $ts | .leases[$slug].branch = $branch | .leases[$slug].worktree = $worktree | .leases[$slug].activityAt = $ts | .leases[$slug].activity = $note | .leases[$slug].forcedScope = true | .leases[$slug].forcedScopeAt = $ts | .leases[$slug].forcedScopeFiles = $files'
   else
-    state_write_filter --arg slug "$slug" --arg branch "$branch" --arg worktree "$record_worktree" --arg ts "$ts" \
-      '.leases[$slug].status = "submitted" | .leases[$slug].submittedAt = $ts | .leases[$slug].branch = $branch | .leases[$slug].worktree = $worktree'
+    state_write_filter --arg slug "$slug" --arg branch "$branch" --arg worktree "$record_worktree" --arg ts "$ts" --arg note "$note" \
+      '.leases[$slug].status = "submitted" | .leases[$slug].submittedAt = $ts | .leases[$slug].branch = $branch | .leases[$slug].worktree = $worktree | .leases[$slug].activityAt = $ts | .leases[$slug].activity = $note'
   fi
   release_submit_lock
   printf 'submitted %s\n' "$branch"

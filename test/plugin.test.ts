@@ -534,6 +534,38 @@ describe("plugin setup", () => {
     }
   })
 
+  test("a completed coordinator claim registers the session without a manual identify call", async () => {
+    const directory = coordinatorRepository()
+    const { ctx, hooks } = context(directory)
+    const dispose = await (plugin as any).setup(ctx)
+    const realSpawn = Bun.spawn
+    const calls: string[][] = []
+    // The plugin resolves the installed coordinator binary; intercept the process boundary so the
+    // integration test pins that the hook drives the coordinator's own locked identify command.
+    ;(Bun as any).spawn = (argv: string[]) => {
+      calls.push(argv.map(String))
+      return { exited: Promise.resolve(0) }
+    }
+    try {
+      const hook = hooks["tool:execute.after"]!
+      const settle = async () => {
+        for (let i = 0; i < 10; i++) await new Promise<void>((resolve) => setTimeout(resolve, 10))
+      }
+      hook({ tool: "bash", sessionID: "ses_auto", status: "completed", result: { output: "claimed wt/auto worktree worktree/wt-auto\n" } })
+      await settle()
+      expect(calls).toHaveLength(1)
+      expect(calls[0]!.slice(1)).toEqual(["identify", "ses_auto", "--slug", "auto"])
+      // A failed claim and a shell result that merely mentions a claim must not register anyone.
+      hook({ tool: "bash", sessionID: "ses_auto", status: "error", error: "boom" })
+      hook({ tool: "bash", sessionID: "ses_auto", status: "completed", result: { output: "how to claim wt/other later" } })
+      await settle()
+      expect(calls).toHaveLength(1)
+    } finally {
+      ;(Bun as any).spawn = realSpawn
+      await dispose?.()
+    }
+  })
+
   test("goal_standby sends no merge wake for a lease that is already the merge head", async () => {
     const directory = coordinatorRepository()
     const { ctx, calls, storage } = context(directory)

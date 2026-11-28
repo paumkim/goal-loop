@@ -200,7 +200,8 @@ describe("coordinator room protocol", () => {
     const multiline = run(alpha, ["heartbeat", "--note", "line one\nline two"])
     expect(multiline.status).toBe(1)
     expect(multiline.stderr).toContain("may not contain newlines or tabs")
-    expect(state().leases.alpha.activity).toBeUndefined()
+    // A rejected note must not overwrite the automatic claim heartbeat.
+    expect(state().leases.alpha.activity).toBe("claimed alpha — ready for work")
 
     expect(run(dir, ["release", "alpha"]).status).toBe(0)
     const done = run(dir, ["heartbeat", "--note", "x", "--slug", "alpha"])

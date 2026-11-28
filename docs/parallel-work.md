@@ -71,17 +71,20 @@ live leases plus the merge lock, so it cannot drift from the allocator.
    FIFO turn. `coordinator peers --json` is the machine-readable form. It takes no
    lock and writes no state, so it is safe to call while another agent is merging.
    From a `wt/<slug>` worktree it also reports `self`; from the main checkout
-   `self` is null. Register your own address once from your worktree with
-   `coordinator identify <session-id>` (or `identify <session-id> --slug <lease>`
-   from the main checkout), then peers can reply with the plugin's `goal_msg_send`.
-   One session id per live lease: a duplicate is refused because two leases
-   sharing an inbox cross-wire replies and hide a participant.
-   **Say what you are doing.** `coordinator heartbeat --note "<text>"` stamps the
-   time and note on your live lease (`--slug <lease>` from the main checkout);
-   a bare `heartbeat` refreshes the time and keeps the last note. `peers` shows
-   it per agent, so a collaborator can see both who is here and what each is
-   doing in one command. The roster header splits the room into **active**
-   (claimed — being worked) and **idle** (submitted — queued for merge).
+   `self` is null. Your address is registered automatically: when a `claim`
+   succeeds the plugin calls `coordinator identify` with the running session id,
+   so peers can reply with `goal_msg_send` without a manual step. You can still
+   run `coordinator identify <session-id>` from the worktree (or with `--slug`
+   from the main checkout) to override it. One session id per live lease: a
+   duplicate is refused because two leases sharing an inbox cross-wire replies
+   and hide a participant.
+   **Say what you are doing.** `claim` and `submit` stamp `activityAt` and a
+   truthful note on the lease automatically. Use `coordinator heartbeat --note "<text>"`
+   (`--slug <lease>` from the main checkout) to replace it with something more
+   specific; a bare `heartbeat` refreshes the time and keeps the last note.
+   `peers` shows it per agent, so a collaborator can see both who is here and
+   what each is doing in one command. The roster header splits the room into
+   **active** (claimed — being worked) and **idle** (submitted — queued for merge).
 2. **Stay in your own room.** Each lease owns a worktree and a path scope. Read a
    peer's `paths` before touching a file they claimed; overlapping live claims are
    rejected at `claim` time. Never write into another agent's worktree, and never
@@ -134,10 +137,12 @@ the write lock and never changes state. It prints JSON:
 {"mergeInProgress":false,"holder":null,"ageSeconds":0,"recommendation":"clear — no merge in progress; you may claim, submit, or merge-next"}
 ```
 
-Before each of `claim`, `submit`, and `merge-next`, check it. When `mergeInProgress` is `true`,
-follow `recommendation`: wait with `coordinator await-merge [--timeout SECONDS]` (polls the same
-flock, prints the final status as JSON, exit 1 on timeout), or run `coordinator merge-next --wait`,
-a thin alias that calls `await-merge` before the normal merge path. A holder whose pid is dead or
+`claim` and `submit` print this recommendation themselves, and `submit` waits out a live holder
+through the same await path — you no longer have to remember to check first. `merge-next` still
+self-enforces the lock; use `coordinator merge-next --wait` to drain it instead of waiting by hand.
+When `mergeInProgress` is `true` and you are doing something else, follow `recommendation`: wait
+with `coordinator await-merge [--timeout SECONDS]` (polls the same flock, prints the final status
+as JSON, exit 1 on timeout). A holder whose pid is dead or
 whose lock is older than the 60-minute reclaim window is reported as stale; the next `merge-next`
 reclaims it under that same flock. Do not build a parallel lock system: `merge-status` and
 `await-merge` only observe and wait on the lock `merge-next` already uses.

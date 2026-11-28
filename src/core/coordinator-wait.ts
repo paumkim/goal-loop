@@ -106,7 +106,7 @@ export function isMergeTurn(state: CoordinatorState, slug: string): boolean {
  * flow's own signal: a worker that just submitted is the worker that has to stand by, whether or not it also
  * called `goal_standby`. Only the exact submit output counts — a transcript mention or a failed call does not.
  */
-export function standbySlugFromSubmitOutput(result: unknown): string | undefined {
+function coordinatorSlugFromOutput(result: unknown, pattern: RegExp): string | undefined {
   if (!result || typeof result !== "object") return undefined
   const { output, content } = result as { output?: unknown; content?: unknown }
   const text =
@@ -118,7 +118,21 @@ export function standbySlugFromSubmitOutput(result: unknown): string | undefined
             .filter((part): part is string => typeof part === "string")
             .join("\n")
         : ""
-  return /\bsubmitted wt\/([a-z0-9][a-z0-9-]*)\b/.exec(text)?.[1]
+  return pattern.exec(text)?.[1]
+}
+
+export function standbySlugFromSubmitOutput(result: unknown): string | undefined {
+  return coordinatorSlugFromOutput(result, /\bsubmitted wt\/([a-z0-9][a-z0-9-]*)\b/)
+}
+
+/**
+ * Recognize the coordinator's `claimed wt/<slug> worktree <path>` success line. The plugin uses it to
+ * register the running session on a fresh lease automatically, so `coordinator peers` has a messaging
+ * address even when the agent never remembers to run `coordinator identify`. Only the exact success line
+ * counts: a transcript mention of a claim must not write to the live lease state.
+ */
+export function claimedSlugFromClaimOutput(result: unknown): string | undefined {
+  return coordinatorSlugFromOutput(result, /\bclaimed wt\/([a-z0-9][a-z0-9-]*) worktree\b/)
 }
 
 /**

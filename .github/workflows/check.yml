@@ -20,6 +20,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Typecheck, test, compile
+        env:
+          # On a direct push HEAD is the integration ref, so the default merge-base change set is
+          # empty and a src/core change could bypass the invariant gate. Use the push range instead.
+          # PRs leave this empty; there the merge-base comparison is the right one.
+          GOAL_INVARIANT_BASE: ${{ github.event.before != '0000000000000000000000000000000000000000' && github.event.before || '' }}
         run: bun run check
       - name: Pack smoke test
         run: npm pack --dry-run
