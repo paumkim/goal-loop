@@ -9011,6 +9011,21 @@
       "submittedAt": "2026-11-28T11:20:54Z",
       "mergedAt": "2026-11-28T11:24:24Z",
       "mergedInto": "dev"
+    },
+    "judge-failure-docs-truth": {
+      "agent": "orchestrator",
+      "paths": "docs/runtime.html,docs/index.html,docs/install.html,docs/changelog.html",
+      "branch": "wt/judge-failure-docs-truth",
+      "worktree": "worktree/wt-judge-failure-docs-truth",
+      "status": "done",
+      "createdAt": "2026-11-28T11:28:26Z",
+      "activityAt": "2026-11-28T11:31:13Z",
+      "activity": "submitted judge-failure-docs-truth — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-28T11:28:26Z",
+      "submittedAt": "2026-11-28T11:31:13Z",
+      "mergedAt": "2026-11-28T11:34:42Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
