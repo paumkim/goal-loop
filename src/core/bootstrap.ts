@@ -84,6 +84,5 @@ export {
   ensureGoalRuntimeLayout,
   ensureWorkflowDocs,
   maintainerTemplate,
-  RUNTIME_GITIGNORE_RULES,
   specTemplate,
 } from "./workflow.ts"
