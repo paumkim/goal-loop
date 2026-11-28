@@ -9209,6 +9209,21 @@
       ],
       "mergedAt": "2026-11-28T14:40:30Z",
       "mergedInto": "dev"
+    },
+    "snowball-contract-fix": {
+      "agent": "orchestrator",
+      "paths": "src/core/prompts.ts,src/runtime/evaluator.ts,test/loop.test.ts,test/evaluator.test.ts,SPEC.md",
+      "branch": "wt/snowball-contract-fix",
+      "worktree": "worktree/wt-snowball-contract-fix",
+      "status": "done",
+      "createdAt": "2026-11-28T15:20:59Z",
+      "activityAt": "2026-11-28T15:21:08Z",
+      "activity": "submitted snowball-contract-fix — awaiting merge",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-28T15:20:59Z",
+      "submittedAt": "2026-11-28T15:21:08Z",
+      "mergedAt": "2026-11-28T15:25:10Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
