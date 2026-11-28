@@ -930,7 +930,8 @@ export function summarizeIndependently(input: LoopSummaryInput, transcript: stri
 const NEXT_GOAL_ASK = [
   `Reply with EXACTLY ONE of these, and nothing else:`,
   `1. A single goal condition for the next iteration: concrete, verifiable, imperative, under 300 characters, checkable from visible evidence (command output, files, tests, commits). One line, no quotes, no preamble.`,
-  `2. The exact token LOOP_COMPLETE — only when every item of the bounded completion condition below holds at current HEAD.`,
+  `2. The exact token NO_GAP — only when no concrete gap with work ABSENT at HEAD exists under the objective but the bounded completion condition below does not yet hold. One line, nothing else; the loop's required-count fallback owns the next step.`,
+  `3. The exact token LOOP_COMPLETE — only when every item of the bounded completion condition below holds at current HEAD.`,
   `You are the loop's defensive auditor, not just a planner. Audit in this order and arm the highest entry on which work is genuinely ABSENT at HEAD:`,
   `a. Failing, weakened or unwired gates (tests skipped, deleted or relaxed; checks detached from the build) — broken truth outranks all cosmetic work.`,
   `b. Stale or contradictory state (docs or SPEC vs the tree, artifacts older than their source, half-landed work, uncommitted leftovers).`,
@@ -941,7 +942,7 @@ const NEXT_GOAL_ASK = [
   `Carry forward any "next:" hint the evaluator attached to the latest met verdict — it is a first-class candidate, subject to the same ABSENT-at-HEAD audit. "next: none"/"Next: none" means no concrete hint and is never itself a next goal.`,
   COMPLETION_CONDITION,
   `Do not propose a near-duplicate of a completed condition (case/punctuation/whitespace/wording ignored). Do not restate the previous condition. Do not invent new objectives beyond the constant objective above.`,
-  `Pick concrete, finishable goals whose required work is ABSENT at HEAD; do not re-arm on speculative polish, speed or taste preferences. A green build with no absent-work gap is done — reply LOOP_COMPLETE, not another polish condition.`,
+  `Pick concrete, finishable goals whose required work is ABSENT at HEAD; do not re-arm on speculative polish, speed or taste preferences. A green build with no absent-work gap is done — reply LOOP_COMPLETE when the bounded completion condition holds, otherwise NO_GAP; never another polish condition.`,
 ]
 
 /**
@@ -954,8 +955,8 @@ const requiredCountAsk = (landed: number, maxLoops: number): string[] => [
   ``,
   `<required-count-override>`,
   `This is a counted /goal-loop: ${landed} of ${maxLoops} required activations have landed, so ${maxLoops - landed} more are owed.`,
-  `LOOP_COMPLETE is NOT accepted for this generation — the loop cannot close before the count. Reply with ONE concrete next condition for the next owed activation: one line, under 300 characters, checkable from visible evidence at CURRENT HEAD, and not a restatement of the objective or of any completed condition.`,
-  `If every feature gap is already closed, choose one concrete audit, verification or delivery step that produces fresh evidence for the constant objective. Do not reply LOOP_COMPLETE and do not address the user.`,
+  `LOOP_COMPLETE and NO_GAP are NOT accepted for this generation — the loop cannot close or defer before the count. Reply with ONE concrete next condition for the next owed activation: one line, under 300 characters, checkable from visible evidence at CURRENT HEAD, and not a restatement of the objective or of any completed condition.`,
+  `If every feature gap is already closed, choose one concrete audit, verification or delivery step that produces fresh evidence for the constant objective. Do not reply LOOP_COMPLETE or NO_GAP and do not address the user.`,
   `</required-count-override>`,
 ]
 
@@ -1034,10 +1035,12 @@ export function nextGoalIndependently(input: NextGoalInput): string {
 /** The only output that ends a loop early: nothing worth improving remains. */
 export const LOOP_COMPLETE = "LOOP_COMPLETE"
 
-/** True when the generator's reply means "nothing worth improving" (tolerates quotes/case). */
+/** True when the generator's reply means "nothing worth improving" (tolerates quotes/case and the `next:` carrier). */
 export function isLoopComplete(reply: string): boolean {
   const cleaned = reply.trim().replace(/^["'`]+|["'`]+$/g, "").trim()
-  return cleaned.toUpperCase() === LOOP_COMPLETE
+  // The evaluator's `next:` label is a carrier, not part of the sentinel. Without this strip a reply of
+  // `next: LOOP_COMPLETE` falls through parseNextCondition and is armed verbatim as iteration N+1.
+  return cleaned.replace(/^next\s*:\s*/i, "").trim().toUpperCase() === LOOP_COMPLETE
 }
 
 /** Exact no-gap sentinels, with the evaluator's optional `next:` label and trailing punctuation. */
@@ -1052,6 +1055,20 @@ const NO_GAP_TOKEN = /^(?:next\s*:\s*)?(?:none|no(?:\s+(?:next(?:\s+(?:condition
 const NO_GAP_DECLINE = /^(?:next\s*:\s*)?(?:no\s+new\s+gaps?\s+(?:remain|left|to\s+(?:do|address|fix))|no\s*,\s*(?:there\s+)?(?:is|are)?\s*no\s+(?:next\s+|further\s+)?(?:condition|goal|work|task|gap)s?|nothing\s+(?:else\s+)?(?:to\s+do|left)|none\s+left)(?:\s*[.!?])?$/i
 
 /**
+ * Explicit no-gap sentinel from the bounded next-goal contract: a single line that means "no concrete gap
+ * exists at HEAD" without claiming the whole completion condition holds. This is the convergent path — a model
+ * that follows the prompt emits this token, so no new English phrasing ever has to be added to the legacy
+ * whitelist above. Recognized case-insensitively, with an optional `next:` carrier and trailing punctuation.
+ */
+export const NO_GAP = "NO_GAP"
+const NO_GAP_SENTINEL = /^NO_GAP[.!?]?$/i
+
+export function isNoGapSentinel(reply: string): boolean {
+  const cleaned = reply.trim().replace(/^["'`]+|["'`]+$/g, "").trim().replace(/^next\s*:\s*/i, "").trim()
+  return NO_GAP_SENTINEL.test(cleaned)
+}
+
+/**
  * Normalize a generator reply into a usable condition, or return undefined when it is unusable.
  * Collapses newlines (the contract is one line), strips surrounding quotes/backticks, and enforces `maxChars`.
  */
@@ -1062,10 +1079,14 @@ export function parseNextCondition(reply: string, maxChars = 2_000): string | un
     .replace(/^["'`]+|["'`]+$/g, "")
     .replace(/\s+/g, " ")
     .trim()
-  // No-gap replies must not be armed as iteration N+1; the required-count fallback owns that step.
-  if (!cleaned || cleaned.length > maxChars || NO_GAP_TOKEN.test(cleaned) || NO_GAP_DECLINE.test(cleaned) || /^next\s*:\s*$/i.test(cleaned)) return undefined
-  // A planner echoing the evaluator's `next:` label still yields the imperative condition itself.
-  return cleaned.replace(/^next\s*:\s*/i, "").trim()
+  // The evaluator's `next:` label is a carrier, not part of the condition. Strip it BEFORE the length and
+  // no-gap checks: a max-length condition prefixed with `next: ` must not be rejected for a label that is
+  // discarded anyway, and `next:.` must not survive as the punctuation-only condition `.`.
+  const condition = cleaned.replace(/^next\s*:\s*/i, "").trim()
+  // No-gap replies must not be armed as iteration N+1; the required-count fallback owns that step. The explicit
+  // sentinel is authoritative; the two legacy regexes stay only as a fallback for models that ignore it.
+  if (!condition || condition.length > maxChars || isNoGapSentinel(cleaned) || NO_GAP_TOKEN.test(cleaned) || NO_GAP_DECLINE.test(cleaned) || /^next\s*:\s*$/i.test(cleaned) || /^[.!?]+$/.test(condition)) return undefined
+  return condition
 }
 
 export const REPAIR = `Your previous reply was not valid. ${OUTPUT}`
