@@ -70,9 +70,6 @@ export const plannerChildByEvaluator = new Map<string, string>()
 /** A transient host blip must not park an unattended goal: retry a few times with a short backoff, then fail closed. */
 const JUDGE_SPAWN_ATTEMPTS = 3
 const JUDGE_SPAWN_DELAY_MS = 400
-/** A verdict stream that drops mid-generation reconnects a few times, then settles fail-closed on what it has. */
-const VERDICT_RESUBSCRIBE_ATTEMPTS = 5
-
 export function createHarness(deps: HarnessDeps) {
   const { ctx, config, log, lifetime, probe, nestedHeadless, controller, background, emit, noteInternal, asEvaluatorError, settle, planScopeFor, EVALUATION_SUMMARY_CHARS, EVALUATION_SETTLE_MS, sleep } = deps
     // The harness owns one evaluator child per working session, shared by the verdict, loop steps and arm-time
@@ -168,7 +165,6 @@ export function createHarness(deps: HarnessDeps) {
           if (signal.aborted) onAbort()
           else signal.addEventListener("abort", onAbort, { once: true })
           let childActive = false
-          let resubscribes = 0
           void (async () => {
             // The event stream can drop mid-verdict (host RPC reconnect). A single for-await that falls off its
             // end used to settle on partial/empty text: the verdict still classified as `met`, but the auto-hook
@@ -211,12 +207,14 @@ export function createHarness(deps: HarnessDeps) {
                 // Stream dropped: re-subscribe until the child itself reports a terminal event.
               }
               if (run.signal.aborted) break
-              // No started/delta from this generation means there is no verdict in flight to recover; the
-              // bounded count keeps a bus that keeps closing from parking the goal until its hard timeout.
-              if (!childActive || ++resubscribes > VERDICT_RESUBSCRIBE_ATTEMPTS) break
+              // No started/delta from this generation means there is no verdict in flight to recover.
+              // Otherwise keep reconnecting until the child's own terminal event lands: a retry ceiling
+              // here would settle on partial text and drop a met verdict together with its planner report,
+              // just as the removed verdict timer did. Only caller abort ends a genuinely hung stream.
+              if (!childActive) break
               await sleep(500, run.signal).catch(() => undefined)
             }
-            // Only a real end-of-verdict (abort, no work in flight, or retry ceiling) settles without a terminal.
+            // Only a real end-of-verdict (abort or no work in flight) settles without a terminal.
             run.finish(run.text())
           })()
           return () => signal.removeEventListener("abort", onAbort)

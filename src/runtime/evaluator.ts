@@ -98,6 +98,9 @@ export class Evaluator implements EvaluatorPort {
    */
   async evaluate(request: EvaluationRequest): Promise<EvaluationResult> {
     const signal = request.signal
+    // The removed verdict budget used to reject here for an already-aborted caller. Keep that fail-fast
+    // contract at the port boundary: an interrupted session must not prompt a judge that cannot land.
+    if (signal.aborted) throw new EvaluationError("evaluation aborted before the verdict completed")
     // The harness's judge child is the only per-turn evaluator. An auxiliary generate call hit the
     // account-level free-tier gate (429), so it is no longer a verdict path. An unreadable/foreign/failed verdict
     // throws so the controller pauses the goal (no usable verdict to act on); a quota error is rethrown so the
@@ -109,10 +112,15 @@ export class Evaluator implements EvaluatorPort {
     }
     let result: EvaluationResult | undefined
     try {
-      result = await this.underBudget((s) => this.deps.nativeVerdict!(request.sessionID, s, request.turn, request.ownerInFlight), signal, "native verdict")
+      // The native verdict owns its own lifetime: the harness parks the wait on the judge child's
+      // terminal event, and on a `met` loop verdict it waits for the nested planner's summary before
+      // finishing. A timer here would cut that child flow off mid-plan and discard the met verdict, so
+      // only the caller's signal (user interrupt / session teardown) can end this wait. Other generation
+      // steps still use their own budgets; this one is deliberately event-driven.
+      result = await this.deps.nativeVerdict!(request.sessionID, signal, request.turn, request.ownerInFlight)
     } catch (error) {
-      // A timeout is a slow/hung judge, not an unreadable report: keep its named type so the controller
-      // takes the bounded-retry path instead of pausing the goal as it does for EvaluatorVerdictError.
+      // An aborted caller or a quota failure propagates unchanged. Every other failure is an unreadable
+      // report: fail closed with a diagnostic instead of a not_met that would re-arm against a broken judge.
       if (signal.aborted || isUsageLimitError(error) || error instanceof EvaluationTimeoutError) throw error
       throw new EvaluatorVerdictError(`no usable evaluator subagent verdict: ${truncate(errorMessage(error), 200)}`)
     }

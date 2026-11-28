@@ -12,7 +12,7 @@ const planned = "harden the parser against malformed input"
 
 type HostEvent = { readonly type: string; readonly data: Record<string, unknown> }
 
-function harness(verdictText: string, loopEnabled: boolean, overrides: Record<string, unknown> = {}, plannedText = planned, dropBeforeTerminal = false) {
+function harness(verdictText: string, loopEnabled: boolean, overrides: Record<string, unknown> = {}, plannedText = planned, drops = 0) {
   const events: HostEvent[] = []
   const waiting = new Set<() => void>()
   const push = (evt: HostEvent) => { events.push(evt); for (const wake of [...waiting]) wake(); waiting.clear() }
@@ -54,13 +54,14 @@ function harness(verdictText: string, loopEnabled: boolean, overrides: Record<st
     event: {
       subscribe: async function* (opts: { signal: AbortSignal }) {
         const call = ++subscribeCalls
-        // A simulated drop: the first stream delivers the verdict text but closes before the
-        // terminal. The harness must re-subscribe from that point, not settle on partial text.
-        let i = dropBeforeTerminal && call === 2 ? resumeFrom : 0
+        // Simulated drops: each stream delivers the verdict text but closes before the terminal.
+        // The harness must re-subscribe from that point, however many times the bus drops, and never
+        // settle on partial text while the child is still emitting.
+        let i = drops > 0 && call > 1 ? resumeFrom : 0
         while (!opts.signal.aborted) {
           if (i < events.length) {
             const evt = events[i++]!
-            if (dropBeforeTerminal && call === 1 && evt.type === "session.execution.succeeded" && evt.data.sessionID === evaluatorID) {
+            if (drops > 0 && call <= drops && evt.type === "session.execution.succeeded" && evt.data.sessionID === evaluatorID) {
               resumeFrom = i - 1
               return
             }
@@ -140,6 +141,15 @@ describe("evaluator-session goal-loop auto-plan", () => {
     expect(prompts[1]!.text).not.toContain("single plain-text condition line only")
   })
 
+  test("a verdict stream dropping past the old retry ceiling still waits for the terminal and planner", async () => {
+    const { h } = harness(verdict, true, {}, planned, 7)
+    const result = await h.nativeVerdict(SID, new AbortController().signal, 1, true)
+    expect(result?.verdict).toBe("met")
+    // Seven drops used to exceed the five-attempt ceiling: the wait settled on partial text and the
+    // nested planner report was lost. Both must still land because the child is still emitting.
+    expect((result as { plannedCondition?: string } | undefined)?.plannedCondition).toBe(planned)
+  })
+
   test("the nested planner receives the achieved goal and the exact met verdict", async () => {
     const exactVerdict = verdict.replace("Next: none", "Next: 1. harden malformed-input handling")
     const { h, prompts } = harness(exactVerdict, true)
@@ -171,7 +181,7 @@ describe("evaluator-session goal-loop auto-plan", () => {
   })
 
   test("a dropped verdict stream re-subscribes and still auto-plans iteration 2", async () => {
-    const { h, creations, subscribeCalls } = harness(verdict, true, {}, planned, true)
+    const { h, creations, subscribeCalls } = harness(verdict, true, {}, planned, 1)
     const result = await h.nativeVerdict(SID, new AbortController().signal, 1, true)
     // The verdict classifies as met on the dropped stream, but only a terminal event runs the auto-hook.
     expect(result?.verdict).toBe("met")
