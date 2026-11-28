@@ -413,6 +413,35 @@ describe("coordinator release", () => {
     expect(fails.some((c: { name: string }) => c.name === "live-lease-worktree")).toBe(true)
   })
 
+  test("doctor still fails on a live lease with a non-canonical worktree path", () => {
+    setup("true")
+    expect(run(dir, ["claim", "unsafe-live", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const stateFile = join(dir, ".term", "coordinator", "state.json")
+    const state = JSON.parse(readFileSync(stateFile, "utf8"))
+    state.leases["unsafe-live"].worktree = "worktrees/wt-unsafe-live"
+    writeFileSync(stateFile, JSON.stringify(state) + "\n")
+    const doc = run(dir, ["doctor", "--json"])
+    expect(doc.status).toBe(1)
+    const parsed = JSON.parse(doc.stdout)
+    expect(parsed.checks.some((c: { name: string }) => c.name === "unsafe-lease-worktree")).toBe(true)
+  })
+
+  test("doctor warns but stays green on a done lease with a historical non-canonical path", () => {
+    setup("true")
+    claimCommitSubmit("stale-done", { d: "y\n" }, "2026-11-02T10:00:00+00:00")
+    git(dir, ["worktree", "remove", join(dir, "worktree", "wt-stale-done")])
+    const stateFile = join(dir, ".term", "coordinator", "state.json")
+    const state = JSON.parse(readFileSync(stateFile, "utf8"))
+    state.leases["stale-done"].status = "done"
+    state.leases["stale-done"].worktree = "worktrees/wt-stale-done"
+    writeFileSync(stateFile, JSON.stringify(state) + "\n")
+    const doc = run(dir, ["doctor", "--json"])
+    expect(doc.status).toBe(0)
+    const parsed = JSON.parse(doc.stdout)
+    expect(parsed.ok).toBe(true)
+    expect(parsed.checks.some((c: { name: string; level: string }) => c.name === "legacy-lease-path" && c.level === "warn")).toBe(true)
+  })
+
   test("doctor --quick skips the spec-check probe but keeps every structural check", () => {
     setup("true")
     mkdirSync(join(dir, "scripts"), { recursive: true })

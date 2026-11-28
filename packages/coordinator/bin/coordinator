@@ -2283,7 +2283,15 @@ do_doctor() {
       continue
     fi
     if ! contained_worktree_rel "$slug" "$raw" wtrel; then
-      say_fail "unsafe-lease-worktree" "lease $slug records a worktree outside $WORKTREE_DIR/ (no path was touched)"
+      # Doctor never touches a path, and a done lease cannot be acted on: a historical
+      # non-canonical record is inert. Keep it visible as a warning instead of holding
+      # the whole health check red forever. Every command that would touch a worktree
+      # still refuses this path through contained_worktree_rel.
+      if [ "$lstatus" = "done" ]; then
+        say_warn "legacy-lease-path" "done lease $slug records a non-canonical worktree $raw (no path was touched)"
+      else
+        say_fail "unsafe-lease-worktree" "lease $slug records a worktree outside $WORKTREE_DIR/ (no path was touched)"
+      fi
       continue
     fi
     wtabs="$MAIN_ROOT/$wtrel"
