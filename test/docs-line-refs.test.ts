@@ -3,11 +3,11 @@
  * Phase-1 commit, so its ranges are asserted structurally: file exists, range in bounds, range
  * contains code; single-line refs must land on a non-empty line). SPEC.md refs keep that guard.
  *
- * docs/*.html cites `file · symbol` instead of file:line (re-anchored 2026-11-17): line citations
- * drifted semantically on every workstream — lines existed but pointed at the wrong constructs —
- * while the docs:check freshness gate only verifies stamps and the changelog, so the rot passed CI
- * invisibly. This test therefore forbids `file.ts[x]:N` citations in docs/*.html outright: if one
- * reappears, point it at a symbol instead of a line.
+ * docs/* cites `file · symbol` instead of file:line (HTML re-anchored 2026-11-17, Markdown 2026-11-28):
+ * line citations drifted semantically on every workstream — lines existed but pointed at the wrong
+ * constructs — while the docs:check freshness gate only verifies stamps and the changelog, so the rot
+ * passed CI invisibly. This test therefore forbids `file.ts[x]:N` citations anywhere under docs/
+ * outright: if one reappears, point it at a symbol instead of a line.
  *
  * Bare `:NNN` fragments without an attached `file.ts[x]` token cannot be attributed to a file and are
  * ignored by both scopes.
@@ -29,10 +29,10 @@ const resolve = (ref: string): string | undefined => {
   return undefined
 }
 
-const docHtml = readdirSync(join(ROOT, "docs"))
-  .filter((name) => name.endsWith(".html"))
+const docPages = readdirSync(join(ROOT, "docs"))
+  .filter((name) => /\.(html|md)$/.test(name))
   .map((name) => join("docs", name))
-const docFiles = [...docHtml, "SPEC.md"].sort()
+const docFiles = [...docPages, "SPEC.md"].sort()
 
 interface Ref {
   readonly where: string
@@ -62,7 +62,7 @@ const docsRefs = refs.filter((ref) => ref.where.startsWith("docs/"))
 const specRefs = refs.filter((ref) => ref.where === "SPEC.md")
 
 describe("docs line references", () => {
-  test("docs/*.html cite file · symbol, never file:line (SPEC.md keeps its frozen Appendix A refs)", () => {
+  test("docs/* cite file · symbol, never file:line (SPEC.md keeps its frozen Appendix A refs)", () => {
     // The line-ref class drifted semantically between workstreams while the freshness gate stayed green;
     // symbol citations cannot. Forbid it here so it cannot creep back in through edits.
     expect(docsRefs.map((ref) => `${ref.where}: ${ref.source}`)).toEqual([])
@@ -115,7 +115,7 @@ describe("docs line references", () => {
 })
 
 describe("docs path references", () => {
-  test("every source path cited in docs/*.html exists on disk", () => {
+  test("every source path cited in docs/* exists on disk", () => {
     // The docs re-anchor sweep (2026-11-17) moved line refs to symbols, but a symbol migration that
     // mistypes a path (or renames a module) leaves a citation pointing at nothing. Pin the contract:
     // any `src/...`/`packages/...` token ending in a source extension must resolve.
@@ -298,7 +298,7 @@ describe("docs inline-citation contract", () => {
     const componentPattern = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 
     const offenders: string[] = []
-    for (const file of docHtml) {
+    for (const file of docFiles.filter((path) => path.endsWith(".html"))) {
       const text = readFileSync(join(ROOT, file), "utf8")
       for (const codeMatch of text.matchAll(codePattern)) {
         const inner = codeMatch[1] as string

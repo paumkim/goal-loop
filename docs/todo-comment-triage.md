@@ -51,9 +51,9 @@ The 167 broad matches are all false positives or historical/definitional referen
 
 The word-boundary scans narrow this further: the 19 case-sensitive matches are 15 workstream-log
 lines plus the four definitional references above. The 26 case-insensitive matches add four
-`"todo"` status/tool-name literals (`src/prompter/backlog.ts:63`,
-`test/improvement-backlog.test.ts:76`, `test/intent-icons.test.ts:100`,
-`test/prompter-backlog.test.ts:75`) and two lowercase quoted `todo` lines in
+`"todo"` status/tool-name literals (`src/prompter/backlog.ts`,
+`test/improvement-backlog.test.ts`, `test/intent-icons.test.ts`,
+`test/prompter-backlog.test.ts`) and two lowercase quoted `todo` lines in
 `SPEC-workstreams.md`. None is a marker comment.
 
 Binary asset hits (`assets/goal-status.png`, `assets/goal-verifier.png`, `assets/goal-workflow.png`)
