@@ -3603,458 +3603,457 @@ var StatusDialogBody = (props) => {
       return view() === "overview";
     },
     get children() {
-      return [(() => {
-        var _el$25 = _$createElement3("box"), _el$26 = _$createElement3("box"), _el$27 = _$createElement3("text");
-        _$insertNode2(_el$25, _el$26);
-        _$setProp3(_el$25, "flexDirection", "column");
-        _$setProp3(_el$25, "gap", 0);
-        _$insert3(_el$25, () => stripRow(goal()), _el$26);
-        _$insertNode2(_el$26, _el$27);
-        _$setProp3(_el$26, "flexDirection", "row");
-        _$setProp3(_el$26, "gap", 2);
-        _$setProp3(_el$26, "alignItems", "flex-start");
-        _$setProp3(_el$26, "onMouseUp", (event) => {
-          if (event.button !== 0)
-            return;
-          event.stopPropagation();
-          copyCondition(goal().condition);
-        });
-        _$setProp3(_el$26, "onMouseOver", () => setConditionHovered(true));
-        _$setProp3(_el$26, "onMouseOut", () => setConditionHovered(false));
-        _$insert3(_el$26, () => label("goal"), _el$27);
-        _$setProp3(_el$27, "wrapMode", "word");
-        _$setProp3(_el$27, "flexGrow", 1);
-        _$insert3(_el$27, () => goal().condition);
-        _$insert3(_el$26, _$createComponent2(Affordance, {
+      var _el$25 = _$createElement3("box"), _el$26 = _$createElement3("box"), _el$27 = _$createElement3("text");
+      _$insertNode2(_el$25, _el$26);
+      _$setProp3(_el$25, "flexDirection", "column");
+      _$setProp3(_el$25, "gap", 0);
+      _$insert3(_el$25, () => stripRow(goal()), _el$26);
+      _$insertNode2(_el$26, _el$27);
+      _$setProp3(_el$26, "flexDirection", "row");
+      _$setProp3(_el$26, "gap", 2);
+      _$setProp3(_el$26, "alignItems", "flex-start");
+      _$setProp3(_el$26, "onMouseUp", (event) => {
+        if (event.button !== 0)
+          return;
+        event.stopPropagation();
+        copyCondition(goal().condition);
+      });
+      _$setProp3(_el$26, "onMouseOver", () => setConditionHovered(true));
+      _$setProp3(_el$26, "onMouseOut", () => setConditionHovered(false));
+      _$insert3(_el$26, () => label("goal"), _el$27);
+      _$setProp3(_el$27, "wrapMode", "word");
+      _$setProp3(_el$27, "flexGrow", 1);
+      _$insert3(_el$27, () => goal().condition);
+      _$insert3(_el$26, _$createComponent2(Affordance, {
+        get theme() {
+          return theme();
+        },
+        mono,
+        verb: "copy",
+        get hovered() {
+          return conditionHovered();
+        },
+        get ack() {
+          return rowAck("condition", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
+        }
+      }), null);
+      _$insert3(_el$25, _$createComponent2(Show2, {
+        get when() {
+          return goal().reason;
+        },
+        children: (reason) => _$createComponent2(Show2, {
+          get when() {
+            return props.onCopyReason;
+          },
+          get fallback() {
+            return field(goal().status === "active" ? "evaluator" : "reason", reason(), true);
+          },
+          get children() {
+            var _el$28 = _$createElement3("box"), _el$29 = _$createElement3("text");
+            _$insertNode2(_el$28, _el$29);
+            _$setProp3(_el$28, "flexDirection", "row");
+            _$setProp3(_el$28, "gap", 2);
+            _$setProp3(_el$28, "alignItems", "flex-start");
+            _$setProp3(_el$28, "onMouseUp", (event) => {
+              if (event.button !== 0)
+                return;
+              event.stopPropagation();
+              copyReason(reason());
+            });
+            _$setProp3(_el$28, "onMouseOver", () => setReasonHovered(true));
+            _$setProp3(_el$28, "onMouseOut", () => setReasonHovered(false));
+            _$insert3(_el$28, () => label(goal().status === "active" ? "evaluator" : "reason"), _el$29);
+            _$setProp3(_el$29, "wrapMode", "word");
+            _$setProp3(_el$29, "flexGrow", 1);
+            _$insert3(_el$29, reason);
+            _$insert3(_el$28, _$createComponent2(Affordance, {
+              get theme() {
+                return theme();
+              },
+              mono,
+              verb: "copy",
+              get hovered() {
+                return reasonHovered();
+              },
+              get ack() {
+                return rowAck("reason", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
+              }
+            }), null);
+            _$effect3((_$p) => _$setProp3(_el$29, "fg", theme().text.base, _$p));
+            return _el$28;
+          }
+        })
+      }), null);
+      _$insert3(_el$25, _$createComponent2(Show2, {
+        get when() {
+          return hint();
+        },
+        children: (h) => (() => {
+          var _el$30 = _$createElement3("box"), _el$31 = _$createElement3("text");
+          _$insertNode2(_el$30, _el$31);
+          _$setProp3(_el$30, "flexDirection", "row");
+          _$setProp3(_el$30, "gap", 2);
+          _$insert3(_el$30, () => label("hint"), _el$31);
+          _$setProp3(_el$31, "wrapMode", "word");
+          _$setProp3(_el$31, "flexGrow", 1);
+          _$insert3(_el$31, () => h().full);
+          _$effect3((_$p) => _$setProp3(_el$31, "fg", theme().text.muted, _$p));
+          return _el$30;
+        })()
+      }), null);
+      _$insert3(_el$25, _$createComponent2(Show2, {
+        get when() {
+          return remediation();
+        },
+        children: (fix) => _$createComponent2(FixRow, {
           get theme() {
             return theme();
           },
           mono,
-          verb: "copy",
-          get hovered() {
-            return conditionHovered();
-          },
-          get ack() {
-            return rowAck("condition", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
+          get fix() {
+            return fix();
           }
-        }), null);
-        _$insert3(_el$25, _$createComponent2(Show2, {
-          get when() {
-            return goal().reason;
-          },
-          children: (reason) => _$createComponent2(Show2, {
+        })
+      }), null);
+      _$insert3(_el$25, _$createComponent2(Show2, {
+        get when() {
+          return goal().lastVerify;
+        },
+        children: (verify) => {
+          const ok = () => verify().code === 0;
+          const glyph = () => ok() ? ascii ? "+" : "\u2713" : ascii ? "x" : "\u2717";
+          const outcome = () => ok() ? "exit 0" : verify().timedOut ? "timed out" : `exit ${verify().code ?? "unknown"}`;
+          const glyphColor = () => mono() ? theme().text.base : ok() ? theme().text.feedback.info.base : theme().text.feedback.warning.base;
+          const inner = () => (() => {
+            var _el$32 = _$createElement3("box"), _el$33 = _$createElement3("box"), _el$34 = _$createElement3("text"), _el$36 = _$createElement3("text"), _el$37 = _$createElement3("box"), _el$38 = _$createElement3("text"), _el$39 = _$createElement3("text");
+            _$insertNode2(_el$32, _el$33);
+            _$insertNode2(_el$32, _el$37);
+            _$setProp3(_el$32, "flexDirection", "column");
+            _$setProp3(_el$32, "flexGrow", 1);
+            _$insertNode2(_el$33, _el$34);
+            _$insertNode2(_el$33, _el$36);
+            _$setProp3(_el$33, "flexDirection", "row");
+            _$setProp3(_el$33, "gap", 1);
+            _$insertNode2(_el$34, _$createTextNode2(`$`));
+            _$setProp3(_el$34, "wrapMode", "none");
+            _$setProp3(_el$36, "wrapMode", "word");
+            _$setProp3(_el$36, "flexGrow", 1);
+            _$insert3(_el$36, () => verify().command);
+            _$insertNode2(_el$37, _el$38);
+            _$insertNode2(_el$37, _el$39);
+            _$setProp3(_el$37, "flexDirection", "row");
+            _$setProp3(_el$37, "gap", 1);
+            _$setProp3(_el$38, "wrapMode", "none");
+            _$insert3(_el$38, glyph);
+            _$setProp3(_el$39, "wrapMode", "none");
+            _$setProp3(_el$39, "flexShrink", 0);
+            _$insert3(_el$39, () => `${outcome()} \xB7 ${relativeTime(verify().at, props.nowMs())}`);
+            _$insert3(_el$32, _$createComponent2(Show2, {
+              get when() {
+                return verify().tail;
+              },
+              children: (t) => (() => {
+                var _el$40 = _$createElement3("text");
+                _$setProp3(_el$40, "wrapMode", "word");
+                _$insert3(_el$40, t);
+                _$effect3((_$p) => _$setProp3(_el$40, "fg", theme().text.faint, _$p));
+                return _el$40;
+              })()
+            }), null);
+            _$effect3((_p$) => {
+              var _v$10 = mono() ? theme().text.base : theme().text.faint, _v$11 = theme().text.base, _v$12 = glyphColor(), _v$13 = theme().text.muted;
+              _v$10 !== _p$.e && (_p$.e = _$setProp3(_el$34, "fg", _v$10, _p$.e));
+              _v$11 !== _p$.t && (_p$.t = _$setProp3(_el$36, "fg", _v$11, _p$.t));
+              _v$12 !== _p$.a && (_p$.a = _$setProp3(_el$38, "fg", _v$12, _p$.a));
+              _v$13 !== _p$.o && (_p$.o = _$setProp3(_el$39, "fg", _v$13, _p$.o));
+              return _p$;
+            }, {
+              e: undefined,
+              t: undefined,
+              a: undefined,
+              o: undefined
+            });
+            return _el$32;
+          })();
+          return _$createComponent2(Show2, {
             get when() {
-              return props.onCopyReason;
+              return props.onCopyVerify;
             },
             get fallback() {
-              return field(goal().status === "active" ? "evaluator" : "reason", reason(), true);
+              return (() => {
+                var _el$42 = _$createElement3("box");
+                _$setProp3(_el$42, "flexDirection", "row");
+                _$setProp3(_el$42, "gap", 2);
+                _$insert3(_el$42, () => label("verify"), null);
+                _$insert3(_el$42, inner, null);
+                return _el$42;
+              })();
             },
             get children() {
-              var _el$28 = _$createElement3("box"), _el$29 = _$createElement3("text");
-              _$insertNode2(_el$28, _el$29);
-              _$setProp3(_el$28, "flexDirection", "row");
-              _$setProp3(_el$28, "gap", 2);
-              _$setProp3(_el$28, "alignItems", "flex-start");
-              _$setProp3(_el$28, "onMouseUp", (event) => {
+              var _el$41 = _$createElement3("box");
+              _$setProp3(_el$41, "flexDirection", "row");
+              _$setProp3(_el$41, "gap", 2);
+              _$setProp3(_el$41, "onMouseUp", (event) => {
                 if (event.button !== 0)
                   return;
                 event.stopPropagation();
-                copyReason(reason());
+                copyVerify(verify().tail ?? "", verify().command);
               });
-              _$setProp3(_el$28, "onMouseOver", () => setReasonHovered(true));
-              _$setProp3(_el$28, "onMouseOut", () => setReasonHovered(false));
-              _$insert3(_el$28, () => label(goal().status === "active" ? "evaluator" : "reason"), _el$29);
-              _$setProp3(_el$29, "wrapMode", "word");
-              _$setProp3(_el$29, "flexGrow", 1);
-              _$insert3(_el$29, reason);
-              _$insert3(_el$28, _$createComponent2(Affordance, {
+              _$setProp3(_el$41, "onMouseOver", () => setVerifyHovered(true));
+              _$setProp3(_el$41, "onMouseOut", () => setVerifyHovered(false));
+              _$insert3(_el$41, () => label("verify"), null);
+              _$insert3(_el$41, inner, null);
+              _$insert3(_el$41, _$createComponent2(Affordance, {
                 get theme() {
                   return theme();
                 },
                 mono,
                 verb: "copy",
                 get hovered() {
-                  return reasonHovered();
+                  return verifyHovered();
                 },
                 get ack() {
-                  return rowAck("reason", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
+                  return rowAck("verify", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
                 }
               }), null);
-              _$effect3((_$p) => _$setProp3(_el$29, "fg", theme().text.base, _$p));
-              return _el$28;
+              return _el$41;
             }
-          })
-        }), null);
-        _$insert3(_el$25, _$createComponent2(Show2, {
-          get when() {
-            return hint();
-          },
-          children: (h) => (() => {
-            var _el$30 = _$createElement3("box"), _el$31 = _$createElement3("text");
-            _$insertNode2(_el$30, _el$31);
-            _$setProp3(_el$30, "flexDirection", "row");
-            _$setProp3(_el$30, "gap", 2);
-            _$insert3(_el$30, () => label("hint"), _el$31);
-            _$setProp3(_el$31, "wrapMode", "word");
-            _$setProp3(_el$31, "flexGrow", 1);
-            _$insert3(_el$31, () => h().full);
-            _$effect3((_$p) => _$setProp3(_el$31, "fg", theme().text.muted, _$p));
-            return _el$30;
-          })()
-        }), null);
-        _$insert3(_el$25, _$createComponent2(Show2, {
-          get when() {
-            return remediation();
-          },
-          children: (fix) => _$createComponent2(FixRow, {
-            get theme() {
-              return theme();
-            },
-            mono,
-            get fix() {
-              return fix();
-            }
-          })
-        }), null);
-        _$insert3(_el$25, _$createComponent2(Show2, {
-          get when() {
-            return goal().lastVerify;
-          },
-          children: (verify) => {
-            const ok = () => verify().code === 0;
-            const glyph = () => ok() ? ascii ? "+" : "\u2713" : ascii ? "x" : "\u2717";
-            const outcome = () => ok() ? "exit 0" : verify().timedOut ? "timed out" : `exit ${verify().code ?? "unknown"}`;
-            const glyphColor = () => mono() ? theme().text.base : ok() ? theme().text.feedback.info.base : theme().text.feedback.warning.base;
-            const inner = () => (() => {
-              var _el$32 = _$createElement3("box"), _el$33 = _$createElement3("box"), _el$34 = _$createElement3("text"), _el$36 = _$createElement3("text"), _el$37 = _$createElement3("box"), _el$38 = _$createElement3("text"), _el$39 = _$createElement3("text");
-              _$insertNode2(_el$32, _el$33);
-              _$insertNode2(_el$32, _el$37);
-              _$setProp3(_el$32, "flexDirection", "column");
-              _$setProp3(_el$32, "flexGrow", 1);
-              _$insertNode2(_el$33, _el$34);
-              _$insertNode2(_el$33, _el$36);
-              _$setProp3(_el$33, "flexDirection", "row");
-              _$setProp3(_el$33, "gap", 1);
-              _$insertNode2(_el$34, _$createTextNode2(`$`));
-              _$setProp3(_el$34, "wrapMode", "none");
-              _$setProp3(_el$36, "wrapMode", "word");
-              _$setProp3(_el$36, "flexGrow", 1);
-              _$insert3(_el$36, () => verify().command);
-              _$insertNode2(_el$37, _el$38);
-              _$insertNode2(_el$37, _el$39);
-              _$setProp3(_el$37, "flexDirection", "row");
-              _$setProp3(_el$37, "gap", 1);
-              _$setProp3(_el$38, "wrapMode", "none");
-              _$insert3(_el$38, glyph);
-              _$setProp3(_el$39, "wrapMode", "none");
-              _$setProp3(_el$39, "flexShrink", 0);
-              _$insert3(_el$39, () => `${outcome()} \xB7 ${relativeTime(verify().at, props.nowMs())}`);
-              _$insert3(_el$32, _$createComponent2(Show2, {
-                get when() {
-                  return verify().tail;
-                },
-                children: (t) => (() => {
-                  var _el$40 = _$createElement3("text");
-                  _$setProp3(_el$40, "wrapMode", "word");
-                  _$insert3(_el$40, t);
-                  _$effect3((_$p) => _$setProp3(_el$40, "fg", theme().text.faint, _$p));
-                  return _el$40;
-                })()
-              }), null);
-              _$effect3((_p$) => {
-                var _v$10 = mono() ? theme().text.base : theme().text.faint, _v$11 = theme().text.base, _v$12 = glyphColor(), _v$13 = theme().text.muted;
-                _v$10 !== _p$.e && (_p$.e = _$setProp3(_el$34, "fg", _v$10, _p$.e));
-                _v$11 !== _p$.t && (_p$.t = _$setProp3(_el$36, "fg", _v$11, _p$.t));
-                _v$12 !== _p$.a && (_p$.a = _$setProp3(_el$38, "fg", _v$12, _p$.a));
-                _v$13 !== _p$.o && (_p$.o = _$setProp3(_el$39, "fg", _v$13, _p$.o));
-                return _p$;
-              }, {
-                e: undefined,
-                t: undefined,
-                a: undefined,
-                o: undefined
-              });
-              return _el$32;
-            })();
-            return _$createComponent2(Show2, {
-              get when() {
-                return props.onCopyVerify;
-              },
-              get fallback() {
-                return (() => {
-                  var _el$42 = _$createElement3("box");
-                  _$setProp3(_el$42, "flexDirection", "row");
-                  _$setProp3(_el$42, "gap", 2);
-                  _$insert3(_el$42, () => label("verify"), null);
-                  _$insert3(_el$42, inner, null);
-                  return _el$42;
-                })();
-              },
-              get children() {
-                var _el$41 = _$createElement3("box");
-                _$setProp3(_el$41, "flexDirection", "row");
-                _$setProp3(_el$41, "gap", 2);
-                _$setProp3(_el$41, "onMouseUp", (event) => {
-                  if (event.button !== 0)
-                    return;
-                  event.stopPropagation();
-                  copyVerify(verify().tail ?? "", verify().command);
-                });
-                _$setProp3(_el$41, "onMouseOver", () => setVerifyHovered(true));
-                _$setProp3(_el$41, "onMouseOut", () => setVerifyHovered(false));
-                _$insert3(_el$41, () => label("verify"), null);
-                _$insert3(_el$41, inner, null);
-                _$insert3(_el$41, _$createComponent2(Affordance, {
-                  get theme() {
-                    return theme();
-                  },
-                  mono,
-                  verb: "copy",
-                  get hovered() {
-                    return verifyHovered();
-                  },
-                  get ack() {
-                    return rowAck("verify", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
-                  }
-                }), null);
-                return _el$41;
-              }
-            });
-          }
-        }), null);
-        _$insert3(_el$25, _$createComponent2(Show2, {
-          get when() {
-            return goal().spend;
-          },
-          children: (spend) => field("spend", formatSpend(spend()))
-        }), null);
-        _$insert3(_el$25, _$createComponent2(Show2, {
-          get when() {
-            return goal().contextSize !== undefined;
-          },
-          get children() {
+          });
+        }
+      }), null);
+      _$insert3(_el$25, _$createComponent2(Show2, {
+        get when() {
+          return goal().spend;
+        },
+        children: (spend) => field("spend", formatSpend(spend()))
+      }), null);
+      _$insert3(_el$25, _$createComponent2(Show2, {
+        get when() {
+          return goal().contextSize !== undefined;
+        },
+        get children() {
+          return (() => {
+            const meter = () => contextMeter(goal().contextSize, goal().compactAtTokens, CONTEXT_BAR_CELLS, ascii);
+            const hot = () => meter().hot;
+            const fg = () => mono() ? theme().text.base : hot() ? theme().text.feedback.warning.base : theme().text.feedback.info.base;
             return (() => {
-              const meter = () => contextMeter(goal().contextSize, goal().compactAtTokens, CONTEXT_BAR_CELLS, ascii);
-              const hot = () => meter().hot;
-              const fg = () => mono() ? theme().text.base : hot() ? theme().text.feedback.warning.base : theme().text.feedback.info.base;
-              return (() => {
-                var _el$43 = _$createElement3("box");
-                _$setProp3(_el$43, "flexDirection", "row");
-                _$setProp3(_el$43, "gap", 2);
-                _$insert3(_el$43, () => label("context"), null);
-                _$insert3(_el$43, _$createComponent2(Show2, {
-                  get when() {
-                    return goal().compactAtTokens !== undefined;
-                  },
-                  get fallback() {
-                    return (() => {
-                      var _el$46 = _$createElement3("box"), _el$47 = _$createElement3("text");
-                      _$insertNode2(_el$46, _el$47);
-                      _$setProp3(_el$46, "flexDirection", "row");
-                      _$setProp3(_el$46, "gap", 1);
-                      _$setProp3(_el$47, "wrapMode", "none");
-                      _$insert3(_el$47, () => `~${formatTokens(goal().contextSize)} tokens`);
-                      _$insert3(_el$46, _$createComponent2(Show2, {
-                        get when() {
-                          return compactMarkerNow();
-                        },
-                        children: (m) => (() => {
-                          var _el$48 = _$createElement3("text");
-                          _$setProp3(_el$48, "wrapMode", "none");
-                          _$setProp3(_el$48, "flexShrink", 0);
-                          _$insert3(_el$48, () => `\xB7 ${m().text}`);
-                          _$effect3((_$p) => _$setProp3(_el$48, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
-                          return _el$48;
-                        })()
-                      }), null);
-                      _$effect3((_$p) => _$setProp3(_el$47, "fg", theme().text.muted, _$p));
-                      return _el$46;
-                    })();
-                  },
-                  get children() {
-                    return [(() => {
-                      var _el$44 = _$createElement3("text");
-                      _$setProp3(_el$44, "wrapMode", "none");
-                      _$insert3(_el$44, () => meter().text);
-                      _$effect3((_$p) => _$setProp3(_el$44, "fg", fg(), _$p));
-                      return _el$44;
-                    })(), (() => {
-                      var _el$45 = _$createElement3("text");
-                      _$setProp3(_el$45, "wrapMode", "none");
-                      _$insert3(_el$45, () => `~${formatTokens(goal().contextSize)} of ${formatTokens(goal().compactAtTokens)} \xB7 ${meter().pct}%`);
-                      _$effect3((_$p) => _$setProp3(_el$45, "fg", mono() ? theme().text.muted : hot() ? theme().text.feedback.warning.base : theme().text.muted, _$p));
-                      return _el$45;
-                    })(), _$createComponent2(Show2, {
+              var _el$43 = _$createElement3("box");
+              _$setProp3(_el$43, "flexDirection", "row");
+              _$setProp3(_el$43, "gap", 2);
+              _$insert3(_el$43, () => label("context"), null);
+              _$insert3(_el$43, _$createComponent2(Show2, {
+                get when() {
+                  return goal().compactAtTokens !== undefined;
+                },
+                get fallback() {
+                  return (() => {
+                    var _el$46 = _$createElement3("box"), _el$47 = _$createElement3("text");
+                    _$insertNode2(_el$46, _el$47);
+                    _$setProp3(_el$46, "flexDirection", "row");
+                    _$setProp3(_el$46, "gap", 1);
+                    _$setProp3(_el$47, "wrapMode", "none");
+                    _$insert3(_el$47, () => `~${formatTokens(goal().contextSize)} tokens`);
+                    _$insert3(_el$46, _$createComponent2(Show2, {
                       get when() {
                         return compactMarkerNow();
                       },
                       children: (m) => (() => {
-                        var _el$49 = _$createElement3("text");
-                        _$setProp3(_el$49, "wrapMode", "none");
-                        _$setProp3(_el$49, "flexShrink", 0);
-                        _$insert3(_el$49, () => `\xB7 ${m().text}`);
-                        _$effect3((_$p) => _$setProp3(_el$49, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
-                        return _el$49;
+                        var _el$48 = _$createElement3("text");
+                        _$setProp3(_el$48, "wrapMode", "none");
+                        _$setProp3(_el$48, "flexShrink", 0);
+                        _$insert3(_el$48, () => `\xB7 ${m().text}`);
+                        _$effect3((_$p) => _$setProp3(_el$48, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
+                        return _el$48;
                       })()
-                    })];
-                  }
-                }), null);
-                return _el$43;
-              })();
-            })();
-          }
-        }), null);
-        _$effect3((_$p) => _$setProp3(_el$27, "fg", theme().text.base, _$p));
-        return _el$25;
-      })(), _$memo3(() => renderHistory(goal)), _$createComponent2(Show2, {
-        get when() {
-          return view() === "overview";
-        },
-        get children() {
-          return _$createComponent2(Show2, {
-            get when() {
-              return othersLive();
-            },
-            children: (rows) => (() => {
-              var _el$50 = _$createElement3("box"), _el$51 = _$createElement3("box"), _el$52 = _$createElement3("text");
-              _$insertNode2(_el$50, _el$51);
-              _$setProp3(_el$50, "flexDirection", "column");
-              _$insertNode2(_el$51, _el$52);
-              _$setProp3(_el$51, "flexDirection", "row");
-              _$setProp3(_el$51, "gap", 2);
-              _$insert3(_el$51, () => label("elsewhere"), _el$52);
-              _$setProp3(_el$52, "wrapMode", "word");
-              _$setProp3(_el$52, "flexGrow", 1);
-              _$insert3(_el$52, () => `${rows().length} other session${rows().length === 1 ? "" : "s"} holding live goals${props.onViewTranscript ? " \xB7 click a row to open its transcript" : ""}`);
-              _$insert3(_el$50, _$createComponent2(For2, {
-                get each() {
-                  return _$memo3(() => !!othersExpanded())() ? rows() : rows().slice(0, OTHERS_VISIBLE);
-                },
-                children: (other, index) => {
-                  const jump = props.onViewTranscript;
-                  const hovered = () => othersHovered() === other.sessionID;
-                  const digit = () => index() < FOREIGN_ROWS_VISIBLE ? index() + 1 : undefined;
-                  return (() => {
-                    var _el$55 = _$createElement3("box"), _el$56 = _$createElement3("text"), _el$57 = _$createElement3("text"), _el$58 = _$createElement3("text"), _el$59 = _$createElement3("text");
-                    _$insertNode2(_el$55, _el$56);
-                    _$insertNode2(_el$55, _el$57);
-                    _$insertNode2(_el$55, _el$58);
-                    _$insertNode2(_el$55, _el$59);
-                    _$setProp3(_el$55, "flexDirection", "row");
-                    _$setProp3(_el$55, "gap", 2);
-                    _$setProp3(_el$55, "onMouseUp", jump ? (event) => {
-                      if (event.button !== 0)
-                        return;
-                      event.stopPropagation();
-                      try {
-                        jump(other.sessionID);
-                      } catch {}
-                    } : undefined);
-                    _$setProp3(_el$55, "onMouseOver", jump ? () => setOthersHovered(other.sessionID) : undefined);
-                    _$setProp3(_el$55, "onMouseOut", jump ? () => setOthersHovered(null) : undefined);
-                    _$insert3(_el$55, (() => {
-                      var _c$5 = _$memo3(() => !!(jump && digit() !== undefined));
-                      return () => _c$5() ? (() => {
-                        var _el$60 = _$createElement3("text");
-                        _$setProp3(_el$60, "wrapMode", "none");
-                        _$setProp3(_el$60, "flexShrink", 0);
-                        _$setProp3(_el$60, "width", LABEL);
-                        _$insert3(_el$60, digit);
-                        _$effect3((_$p) => _$setProp3(_el$60, "fg", theme().text.faint, _$p));
-                        return _el$60;
-                      })() : label("");
-                    })(), _el$56);
-                    _$setProp3(_el$56, "wrapMode", "none");
-                    _$setProp3(_el$56, "flexShrink", 0);
-                    _$insert3(_el$56, (() => {
-                      var _c$6 = _$memo3(() => !!mono());
-                      return () => _c$6() ? other.status === "active" ? "*" : "|" : other.status === "active" ? "\u25CF" : "\u2016";
-                    })());
-                    _$setProp3(_el$57, "wrapMode", "none");
-                    _$setProp3(_el$57, "flexShrink", 0);
-                    _$setProp3(_el$57, "width", 12);
-                    _$insert3(_el$57, () => sessionTag(other.sessionID));
-                    _$setProp3(_el$58, "wrapMode", "none");
-                    _$setProp3(_el$58, "flexShrink", 0);
-                    _$setProp3(_el$58, "width", 7);
-                    _$insert3(_el$58, () => otherStateLabel(other));
-                    _$setProp3(_el$59, "wrapMode", "none");
-                    _$setProp3(_el$59, "flexGrow", 1);
-                    _$insert3(_el$59, () => truncate(other.condition.replace(/\s+/g, " ").trim(), OTHERS_CONDITION_MAX, ascii ? "..." : "\u2026"));
-                    _$insert3(_el$55, jump !== undefined ? _$createComponent2(Affordance, {
-                      get theme() {
-                        return theme();
-                      },
-                      mono,
-                      verb: ascii ? "-> transcript" : "\u2192 transcript",
-                      get hovered() {
-                        return hovered();
-                      },
-                      width: 13
-                    }) : null, null);
-                    _$effect3((_p$) => {
-                      var _v$14 = stateAccentColor(theme(), other.status, isRetryStuck(other), mono()), _v$15 = theme().text.muted, _v$16 = theme().text.faint, _v$17 = theme().text.muted;
-                      _v$14 !== _p$.e && (_p$.e = _$setProp3(_el$56, "fg", _v$14, _p$.e));
-                      _v$15 !== _p$.t && (_p$.t = _$setProp3(_el$57, "fg", _v$15, _p$.t));
-                      _v$16 !== _p$.a && (_p$.a = _$setProp3(_el$58, "fg", _v$16, _p$.a));
-                      _v$17 !== _p$.o && (_p$.o = _$setProp3(_el$59, "fg", _v$17, _p$.o));
-                      return _p$;
-                    }, {
-                      e: undefined,
-                      t: undefined,
-                      a: undefined,
-                      o: undefined
-                    });
-                    return _el$55;
+                    }), null);
+                    _$effect3((_$p) => _$setProp3(_el$47, "fg", theme().text.muted, _$p));
+                    return _el$46;
                   })();
-                }
-              }), null);
-              _$insert3(_el$50, _$createComponent2(Show2, {
-                get when() {
-                  return rows().length > OTHERS_VISIBLE;
                 },
                 get children() {
-                  var _el$53 = _$createElement3("box"), _el$54 = _$createElement3("text");
-                  _$insertNode2(_el$53, _el$54);
-                  _$setProp3(_el$53, "flexDirection", "row");
-                  _$setProp3(_el$53, "gap", 2);
-                  _$setProp3(_el$53, "onMouseUp", (event) => {
-                    if (event.button !== 0)
-                      return;
-                    event.stopPropagation();
-                    toggleOthersExpanded();
-                  });
-                  _$setProp3(_el$53, "onMouseOver", () => setFoldHovered(true));
-                  _$setProp3(_el$53, "onMouseOut", () => setFoldHovered(false));
-                  _$insert3(_el$53, () => label(""), _el$54);
-                  _$setProp3(_el$54, "wrapMode", "none");
-                  _$insert3(_el$54, (() => {
-                    var _c$4 = _$memo3(() => !!othersExpanded());
-                    return () => _c$4() ? `fold to ${FOREIGN_ROWS_VISIBLE}` : `+${rows().length - OTHERS_VISIBLE} more`;
-                  })());
-                  _$insert3(_el$53, _$createComponent2(Affordance, {
-                    get theme() {
-                      return theme();
+                  return [(() => {
+                    var _el$44 = _$createElement3("text");
+                    _$setProp3(_el$44, "wrapMode", "none");
+                    _$insert3(_el$44, () => meter().text);
+                    _$effect3((_$p) => _$setProp3(_el$44, "fg", fg(), _$p));
+                    return _el$44;
+                  })(), (() => {
+                    var _el$45 = _$createElement3("text");
+                    _$setProp3(_el$45, "wrapMode", "none");
+                    _$insert3(_el$45, () => `~${formatTokens(goal().contextSize)} of ${formatTokens(goal().compactAtTokens)} \xB7 ${meter().pct}%`);
+                    _$effect3((_$p) => _$setProp3(_el$45, "fg", mono() ? theme().text.muted : hot() ? theme().text.feedback.warning.base : theme().text.muted, _$p));
+                    return _el$45;
+                  })(), _$createComponent2(Show2, {
+                    get when() {
+                      return compactMarkerNow();
                     },
-                    mono,
-                    get verb() {
-                      return props.onToggleExpandedOthers ? "click \xB7 m" : "click";
-                    },
-                    get hovered() {
-                      return foldHovered();
-                    },
-                    width: 9
-                  }), null);
-                  _$effect3((_$p) => _$setProp3(_el$54, "fg", theme().text.muted, _$p));
-                  return _el$53;
+                    children: (m) => (() => {
+                      var _el$49 = _$createElement3("text");
+                      _$setProp3(_el$49, "wrapMode", "none");
+                      _$setProp3(_el$49, "flexShrink", 0);
+                      _$insert3(_el$49, () => `\xB7 ${m().text}`);
+                      _$effect3((_$p) => _$setProp3(_el$49, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
+                      return _el$49;
+                    })()
+                  })];
                 }
               }), null);
-              _$effect3((_$p) => _$setProp3(_el$52, "fg", theme().text.faint, _$p));
-              return _el$50;
-            })()
-          });
+              return _el$43;
+            })();
+          })();
         }
-      })];
+      }), null);
+      _$effect3((_$p) => _$setProp3(_el$27, "fg", theme().text.base, _$p));
+      return _el$25;
+    }
+  });
+  const renderElsewhere = () => _$createComponent2(Show2, {
+    get when() {
+      return view() === "overview";
+    },
+    get children() {
+      return _$createComponent2(Show2, {
+        get when() {
+          return othersLive();
+        },
+        children: (rows) => (() => {
+          var _el$50 = _$createElement3("box"), _el$51 = _$createElement3("box"), _el$52 = _$createElement3("text");
+          _$insertNode2(_el$50, _el$51);
+          _$setProp3(_el$50, "flexDirection", "column");
+          _$insertNode2(_el$51, _el$52);
+          _$setProp3(_el$51, "flexDirection", "row");
+          _$setProp3(_el$51, "gap", 2);
+          _$insert3(_el$51, () => label("elsewhere"), _el$52);
+          _$setProp3(_el$52, "wrapMode", "word");
+          _$setProp3(_el$52, "flexGrow", 1);
+          _$insert3(_el$52, () => `${rows().length} other session${rows().length === 1 ? "" : "s"} holding live goals${props.onViewTranscript ? " \xB7 click a row to open its transcript" : ""}`);
+          _$insert3(_el$50, _$createComponent2(For2, {
+            get each() {
+              return _$memo3(() => !!othersExpanded())() ? rows() : rows().slice(0, OTHERS_VISIBLE);
+            },
+            children: (other, index) => {
+              const jump = props.onViewTranscript;
+              const hovered = () => othersHovered() === other.sessionID;
+              const digit = () => index() < FOREIGN_ROWS_VISIBLE ? index() + 1 : undefined;
+              return (() => {
+                var _el$55 = _$createElement3("box"), _el$56 = _$createElement3("text"), _el$57 = _$createElement3("text"), _el$58 = _$createElement3("text"), _el$59 = _$createElement3("text");
+                _$insertNode2(_el$55, _el$56);
+                _$insertNode2(_el$55, _el$57);
+                _$insertNode2(_el$55, _el$58);
+                _$insertNode2(_el$55, _el$59);
+                _$setProp3(_el$55, "flexDirection", "row");
+                _$setProp3(_el$55, "gap", 2);
+                _$setProp3(_el$55, "onMouseUp", jump ? (event) => {
+                  if (event.button !== 0)
+                    return;
+                  event.stopPropagation();
+                  try {
+                    jump(other.sessionID);
+                  } catch {}
+                } : undefined);
+                _$setProp3(_el$55, "onMouseOver", jump ? () => setOthersHovered(other.sessionID) : undefined);
+                _$setProp3(_el$55, "onMouseOut", jump ? () => setOthersHovered(null) : undefined);
+                _$insert3(_el$55, (() => {
+                  var _c$5 = _$memo3(() => !!(jump && digit() !== undefined));
+                  return () => _c$5() ? (() => {
+                    var _el$60 = _$createElement3("text");
+                    _$setProp3(_el$60, "wrapMode", "none");
+                    _$setProp3(_el$60, "flexShrink", 0);
+                    _$setProp3(_el$60, "width", LABEL);
+                    _$insert3(_el$60, digit);
+                    _$effect3((_$p) => _$setProp3(_el$60, "fg", theme().text.faint, _$p));
+                    return _el$60;
+                  })() : label("");
+                })(), _el$56);
+                _$setProp3(_el$56, "wrapMode", "none");
+                _$setProp3(_el$56, "flexShrink", 0);
+                _$insert3(_el$56, (() => {
+                  var _c$6 = _$memo3(() => !!mono());
+                  return () => _c$6() ? other.status === "active" ? "*" : "|" : other.status === "active" ? "\u25CF" : "\u2016";
+                })());
+                _$setProp3(_el$57, "wrapMode", "none");
+                _$setProp3(_el$57, "flexShrink", 0);
+                _$setProp3(_el$57, "width", 12);
+                _$insert3(_el$57, () => sessionTag(other.sessionID));
+                _$setProp3(_el$58, "wrapMode", "none");
+                _$setProp3(_el$58, "flexShrink", 0);
+                _$setProp3(_el$58, "width", 7);
+                _$insert3(_el$58, () => otherStateLabel(other));
+                _$setProp3(_el$59, "wrapMode", "none");
+                _$setProp3(_el$59, "flexGrow", 1);
+                _$insert3(_el$59, () => truncate(other.condition.replace(/\s+/g, " ").trim(), OTHERS_CONDITION_MAX, ascii ? "..." : "\u2026"));
+                _$insert3(_el$55, jump !== undefined ? _$createComponent2(Affordance, {
+                  get theme() {
+                    return theme();
+                  },
+                  mono,
+                  verb: ascii ? "-> transcript" : "\u2192 transcript",
+                  get hovered() {
+                    return hovered();
+                  },
+                  width: 13
+                }) : null, null);
+                _$effect3((_p$) => {
+                  var _v$14 = stateAccentColor(theme(), other.status, isRetryStuck(other), mono()), _v$15 = theme().text.muted, _v$16 = theme().text.faint, _v$17 = theme().text.muted;
+                  _v$14 !== _p$.e && (_p$.e = _$setProp3(_el$56, "fg", _v$14, _p$.e));
+                  _v$15 !== _p$.t && (_p$.t = _$setProp3(_el$57, "fg", _v$15, _p$.t));
+                  _v$16 !== _p$.a && (_p$.a = _$setProp3(_el$58, "fg", _v$16, _p$.a));
+                  _v$17 !== _p$.o && (_p$.o = _$setProp3(_el$59, "fg", _v$17, _p$.o));
+                  return _p$;
+                }, {
+                  e: undefined,
+                  t: undefined,
+                  a: undefined,
+                  o: undefined
+                });
+                return _el$55;
+              })();
+            }
+          }), null);
+          _$insert3(_el$50, _$createComponent2(Show2, {
+            get when() {
+              return rows().length > OTHERS_VISIBLE;
+            },
+            get children() {
+              var _el$53 = _$createElement3("box"), _el$54 = _$createElement3("text");
+              _$insertNode2(_el$53, _el$54);
+              _$setProp3(_el$53, "flexDirection", "row");
+              _$setProp3(_el$53, "gap", 2);
+              _$setProp3(_el$53, "onMouseUp", (event) => {
+                if (event.button !== 0)
+                  return;
+                event.stopPropagation();
+                toggleOthersExpanded();
+              });
+              _$setProp3(_el$53, "onMouseOver", () => setFoldHovered(true));
+              _$setProp3(_el$53, "onMouseOut", () => setFoldHovered(false));
+              _$insert3(_el$53, () => label(""), _el$54);
+              _$setProp3(_el$54, "wrapMode", "none");
+              _$insert3(_el$54, (() => {
+                var _c$4 = _$memo3(() => !!othersExpanded());
+                return () => _c$4() ? `fold to ${FOREIGN_ROWS_VISIBLE}` : `+${rows().length - OTHERS_VISIBLE} more`;
+              })());
+              _$insert3(_el$53, _$createComponent2(Affordance, {
+                get theme() {
+                  return theme();
+                },
+                mono,
+                get verb() {
+                  return props.onToggleExpandedOthers ? "click \xB7 m" : "click";
+                },
+                get hovered() {
+                  return foldHovered();
+                },
+                width: 9
+              }), null);
+              _$effect3((_$p) => _$setProp3(_el$54, "fg", theme().text.muted, _$p));
+              return _el$53;
+            }
+          }), null);
+          _$effect3((_$p) => _$setProp3(_el$52, "fg", theme().text.faint, _$p));
+          return _el$50;
+        })()
+      });
     }
   });
   const renderLedger = (goal) => _$createComponent2(Show2, {
@@ -4082,7 +4081,7 @@ var StatusDialogBody = (props) => {
         get children() {
           return stripRow(goal());
         }
-      }), _$memo3(() => renderHistory(goal))];
+      })];
     }
   });
   const renderDossier = (goal) => _$createComponent2(Show2, {
@@ -4481,6 +4480,8 @@ var StatusDialogBody = (props) => {
         _$insert3(_el$96, () => renderOverview(goal), null);
         _$insert3(_el$96, () => renderLedger(goal), null);
         _$insert3(_el$96, () => renderDossier(goal), null);
+        _$insert3(_el$96, () => renderHistory(goal), null);
+        _$insert3(_el$96, renderElsewhere, null);
         return _el$96;
       })()
     }), null);
