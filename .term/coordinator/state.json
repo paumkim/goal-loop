@@ -8898,6 +8898,31 @@
       "submittedAt": "2026-11-28T08:07:19Z",
       "mergedAt": "2026-11-28T08:17:52Z",
       "mergedInto": "dev"
+    },
+    "message-wake-specs": {
+      "agent": "build",
+      "paths": "SPEC.md,docs/changelog.html,docs/parallel-work.md,docs/runtime.html,README.md,AGENTS.md",
+      "branch": "wt/message-wake-specs",
+      "worktree": "worktree/wt-message-wake-specs",
+      "status": "done",
+      "createdAt": "2026-11-28T08:20:59Z",
+      "activityAt": "2026-11-28T08:28:11Z",
+      "activity": "submitted message-wake-specs — awaiting merge",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-28T08:21:00Z",
+      "submittedAt": "2026-11-28T08:28:11Z",
+      "mergedAt": "2026-11-28T08:32:10Z",
+      "mergedInto": "dev"
+    },
+    "drop-headless-driver-guidance": {
+      "agent": "orchestrator",
+      "paths": "src/core/opencode-cli.ts,test/opencode-cli.test.ts,docs/core.html,SPEC.md,docs/changelog.html,.term/changelog-pending",
+      "branch": "wt/drop-headless-driver-guidance",
+      "worktree": "worktree/wt-drop-headless-driver-guidance",
+      "status": "claimed",
+      "createdAt": "2026-11-28T08:23:54Z",
+      "activityAt": "2026-11-28T08:23:54Z",
+      "activity": "claimed drop-headless-driver-guidance — ready for work"
     }
   },
   "mergeLock": null,
