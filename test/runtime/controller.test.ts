@@ -1495,7 +1495,12 @@ describe("context meter snapshot fields", () => {
     await withThreshold.set()
     expect(withThreshold.controller.snapshot(SID)?.compactAtTokens).toBe(150_000)
 
-    const without = harness()
+    // The default is enabled (60k); only an explicit 0 omits the threshold from the snapshot.
+    const withDefault = harness()
+    await withDefault.set()
+    expect(withDefault.controller.snapshot(SID)?.compactAtTokens).toBe(60_000)
+
+    const without = harness({ compactAtTokens: 0 })
     await without.set()
     expect(without.controller.snapshot(SID)?.compactAtTokens).toBeUndefined()
   })

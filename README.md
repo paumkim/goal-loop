@@ -125,7 +125,7 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 | `maxRetries` | `3` | Max retries for transient errors (`0` = unlimited with backoff) |
 | `maxConditionChars` | unlimited | Condition length cap (min 0) |
 | `systemReminder` | `false` | Put the goal condition in the system prompt |
-| `compactAtTokens` | `0` | Auto-compact session when context reaches token threshold (`0` = off) |
+| `compactAtTokens` | `60000` | Auto-compact session when context reaches token threshold (`0` = off; bounded byte estimate when usage is missing) |
 | `compactOnLoopIteration` | `true` | Request host compaction at each loop iteration boundary |
 | `update.channel` | `main` | Plugin update channel: `main` (newest stable tag) or `dev` (latest dev commit, may break) |
 | `update.mode` | `auto` | `auto` checks for updates on bare `/goal-loop`; `off` disables checks entirely |

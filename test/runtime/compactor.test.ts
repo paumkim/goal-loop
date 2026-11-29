@@ -112,6 +112,44 @@ function harness(options: Record<string, unknown> = { compactAtTokens: 260_000 }
 }
 
 describe("AutoCompactor.maybeCompact", () => {
+  test("auto-compaction is on by default (60k threshold)", () => {
+    expect(resolveConfig({}).compactAtTokens).toBe(60_000)
+  })
+
+  test("usage-less assistant rows compact through the byte fallback", async () => {
+    const h = harness({ compactAtTokens: 10 })
+    h.setContext([
+      { type: "assistant", text: "x".repeat(200) },
+      { type: "assistant", text: "y".repeat(200) },
+    ])
+    await h.compactor.maybeCompact(SID)
+    expect(h.compactCalls).toEqual([SID])
+    const notice = h.notices.find((n) => n.kind === "compact")
+    expect(notice?.message).toContain("tokens estimated")
+    expect(notice?.message).toContain("threshold 10")
+  })
+
+  test("one usage-less assistant row right after a landing still skips", async () => {
+    const h = harness({ compactAtTokens: 10 })
+    h.setContext([
+      assistant({ input: 1_000, cache: { read: 200_000 } }),
+      { type: "compaction", status: "completed" },
+      { type: "assistant", text: "x".repeat(200) },
+    ])
+    await h.compactor.maybeCompact(SID)
+    expect(h.compactCalls).toEqual([])
+  })
+
+  test("exact usage wins over a large byte payload", async () => {
+    const h = harness({ compactAtTokens: 10 })
+    h.setContext([
+      { type: "assistant", text: "x".repeat(200_000) },
+      assistant({ input: 1, cache: { read: 0, write: 0 } }),
+    ])
+    await h.compactor.maybeCompact(SID)
+    expect(h.compactCalls).toEqual([])
+  })
+
   test("over-threshold context compacts once and emits a compact notice", async () => {
     const h = harness()
     await h.compactor.maybeCompact(SID)
