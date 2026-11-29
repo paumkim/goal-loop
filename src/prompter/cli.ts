@@ -355,7 +355,7 @@ const main = async (): Promise<void> => {
       const config = loadConfig(repo)
       const state = loadState(config.stateFile ?? statePath(repo)).get(id)
       if (!state) throw new Error(`unknown task id: ${formatValue(id)}`)
-      const result = reject(state, config, repo, config.stateFile ?? statePath(repo), reason)
+      const result = reject(state, config, repo, config.stateFile ?? statePath(repo), { exists: existsSync, env: process.env }, reason)
       say(result.message)
       if (!result.ok) process.exitCode = 1
       return

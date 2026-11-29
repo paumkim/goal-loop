@@ -1,12 +1,12 @@
 /** Approval is the gate that decides a task really landed: every refusal guard is pinned here. */
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { approve, cleanupWorktree, reject, reviewLines } from "../../src/prompter/review.ts"
 import { DEFAULT_CONFIG } from "../../src/prompter/defaults.ts"
-import { loadState } from "../../src/prompter/state.ts"
+import { appendState, loadState } from "../../src/prompter/state.ts"
 import type { Config, TaskState, TaskStatus } from "../../src/prompter/types.ts"
 
 const git = (cwd: string, ...args: string[]): string => spawnSync("git", args, { cwd, encoding: "utf8" }).stdout.trim()
@@ -121,7 +121,7 @@ describe("approve", () => {
 describe("reject and cleanupWorktree", () => {
   test("reject records the reviewer reason and keeps the task for a retry", () => {
     const { repo, sha, config, stateFile } = tempRepo()
-    const result = reject(task(repo, sha), config, repo, stateFile, "needs a regression test")
+    const result = reject(task(repo, sha), config, repo, stateFile, deps, "needs a regression test")
     expect(result.ok).toBe(true)
     expect(result.message).toContain("rejected t1")
     const record = loadState(stateFile).get("t1")!
@@ -132,7 +132,18 @@ describe("reject and cleanupWorktree", () => {
 
   test("reject refuses a task outside review, and cleanup is a safe no-op", () => {
     const { repo, sha, config, stateFile } = tempRepo()
-    expect(reject(task(repo, sha, "merged"), config, repo, stateFile, "x").ok).toBe(false)
+    expect(reject(task(repo, sha, "merged"), config, repo, stateFile, deps, "x").ok).toBe(false)
     expect(cleanupWorktree(repo, task(repo, sha))).toEqual([])
+  })
+
+  test("reject honors the kill switch without touching state or backlog", () => {
+    const { repo, sha, config, stateFile } = tempRepo()
+    appendState(stateFile, task(repo, sha))
+    const backlogBefore = readFileSync(path.join(repo, config.backlog), "utf8")
+    const result = reject(task(repo, sha), config, repo, stateFile, { exists: () => false, env: { PROMPTER_STOP: "1" } }, "x")
+    expect(result.ok).toBe(false)
+    expect(result.message).toContain("kill switch: PROMPTER_STOP=1")
+    expect(loadState(stateFile).get("t1")?.status).toBe("in_review")
+    expect(readFileSync(path.join(repo, config.backlog), "utf8")).toBe(backlogBefore)
   })
 })
