@@ -283,10 +283,14 @@ const main = async (): Promise<void> => {
       }
       if (candidates.length === 0) { say("propose: no usable candidates"); return }
 
-      // Page over unfiled work only: a duplicate key must not consume a `--limit` slot, and equal
-      // severities keep ledger/file order via a stable sort, so repeated runs are predictable.
+      // One candidate per key before paging: appendCandidates already dedupes the write, so a duplicate
+      // in one batch would otherwise still consume a `--limit` slot and be echoed as a line that never
+      // lands. First occurrence wins, matching harvestLedger and appendCandidates; a stable severity
+      // sort then keeps ledger/file order as the tie-break.
+      const unique = new Map<string, IntakeCandidate>()
+      for (const candidate of candidates) if (!unique.has(candidate.key)) unique.set(candidate.key, candidate)
       const filed = existingKeys(current)
-      const ordered = candidates.filter((candidate) => !filed.has(candidate.key))
+      const ordered = [...unique.values()].filter((candidate) => !filed.has(candidate.key))
         .sort((a, b) => rankSeverity(a.severity) - rankSeverity(b.severity))
       if (ordered.length === 0) { say(`propose: nothing new (${candidates.length} candidate(s) already filed)`); return }
       const limit = parsed.limitFlag ?? 12
@@ -303,7 +307,7 @@ const main = async (): Promise<void> => {
       if (readFileSync(backlog, "utf8") !== current) throw new Error(`backlog changed while proposing; rerun: ${backlog}`)
       const result = appendCandidates(current, picked)
       writeFileSync(backlog, result.text, "utf8")
-      say(`propose: appended ${picked.length} line(s) to ${backlog}${pageNote}`)
+      say(`propose: appended ${result.added.length} line(s) to ${backlog}${pageNote}`)
       say(lines.join("\n"))
       return
     }
