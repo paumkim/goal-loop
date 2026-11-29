@@ -2468,7 +2468,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "cli-reject-bypasses-killswitch",
       "title": "prompter reject ignores the kill switch",
       "category": "safety",
@@ -2479,7 +2479,8 @@
       "improvement": "Check the kill switch in the reject path with the same helper approve uses, and refuse with a clear message. Add a CLI test that reject under an engaged switch leaves state and backlog unchanged.",
       "evidence": [
         "src/prompter/cli.ts approve goes through the review path that checks the kill switch.",
-        "src/prompter/cli.ts reject loads state and calls reject with no switch check."
+        "src/prompter/cli.ts reject loads state and calls reject with no switch check.",
+        "Fixed in workstream cli-reject-bypasses-killswitch (2026-11-29): reject now takes the same ReviewDeps as approve and refuses before any mutation when the kill switch is engaged; the CLI passes the live exists/env deps; a test pins that state and backlog are unchanged under PROMPTER_STOP."
       ],
       "dedupeKeys": [
         "reject-ignores-kill-switch"

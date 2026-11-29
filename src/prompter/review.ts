@@ -82,10 +82,13 @@ export const reject = (
   config: Config,
   repo: string,
   stateFile: string,
+  deps: ReviewDeps,
   reason: string,
 ): ReviewResult => {
   const notReviewable = requireInReview(state)
   if (notReviewable) return notReviewable
+  const stopped = killSwitch(config, repo, deps)
+  if (stopped) return { ok: false, message: `refusing to reject: ${stopped}` }
   const line = parseBacklog(readBacklog(repo, config)).find((l) => l.id === state.id)
   if (line) markBacklog(repo, config, line, "rejected", state.id, false)
   recordOutcome(stateFile, {
