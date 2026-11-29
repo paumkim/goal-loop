@@ -75,7 +75,7 @@ const goal = (): GoalSnapshot => ({
   reason: "docs build still fails on the arm64 runner",
   spend: { input: 1_480_000, output: 2_100, reasoning: 0, cacheRead: 739_000, cacheWrite: 0, cost: 0.9 },
   contextSize: 512_000,
-  compactAtTokens: 900_000,
+  contextLimit: 900_000,
   evaluating: false,
   waiting: false,
 })

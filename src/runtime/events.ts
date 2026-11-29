@@ -143,13 +143,6 @@ export function createRouter(input: { controller: GoalController; background: Ba
           }
         }
         guard(() => background.executionEnded(sessionID))
-        // Threshold auto-compaction bounds the context of a session the user keeps reusing — one that has
-        // armed a goal. A plain subagent child produces one report and is gone, so compacting its short-lived
-        // context is wasted work that fires on every report capture. hasRecord is the durable discriminator:
-        // it reads true for a goal-owning session and false for a subagent, including after a restart.
-        guard(async () => {
-          if (await controller.hasRecord(sessionID)) await compactor.maybeCompact(sessionID)
-        })
         // The owner's wake turn carries no new work. Drop this one succeeded without judging a second verdict;
         // the child's own succeeded above still routes normally and can drain a genuinely deferred evaluation.
         if (wakeRunning.delete(sessionID)) return

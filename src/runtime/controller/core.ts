@@ -206,9 +206,6 @@ export class GoalController {
 
   /** Builds a snapshot from a record the caller already holds. Freshness is the record's; runtime may be undefined (a foreign-snapshot read serves no runtime truth). */
   private snapshotRecord(record: GoalRecord, runtime: Runtime | undefined, spend?: UsageSnapshot, contextSize?: number, contextLimit?: number): GoalSnapshot {
-    // The auto-compact threshold is constant per session, so it rides every snapshot — cheap, and it lets
-    // the dialog render the context meter without knowing anything about the server's configuration.
-    const compactAtTokens = this.deps.config.compactAtTokens
     // Every outgoing snapshot must be strict JSON: the host rejects an explicit-undefined key ANYWHERE in
     // the payload with a SchemaError, which surfaced to clients as HTTP 500 on the goal/get RPC and as
     // silently dropped `changed` events. `= undefined` writes elsewhere in the state machine are cleaned at
@@ -229,7 +226,6 @@ export class GoalController {
       // field landed — never coerced. Only meaningful on a live record; terminal/paused records say false.
       queued: record.status === "active" ? (runtime?.awaitingExecution ?? false) : false,
       ...(spend ? { spend } : {}),
-      ...(typeof compactAtTokens === "number" && compactAtTokens > 0 ? { compactAtTokens } : {}),
       ...(contextSize !== undefined && Number.isFinite(contextSize) && contextSize >= 0 ? { contextSize } : {}),
       ...(contextLimit !== undefined && Number.isFinite(contextLimit) && contextLimit > 0 ? { contextLimit } : {}),
     }) as GoalSnapshot
@@ -1183,10 +1179,10 @@ export class GoalController {
   /**
    * Restores live goals after a restart, resetting turn count and spend baseline (Claude Code parity). The
    * goal's original `startedAt` is kept so the elapsed timer tracks from first arm across restores.
-   * Adopt-only by design: a restore never asks the host to compact. Compaction is strictly per session — it is
-   * requested for the specific session whose context crosses `compactAtTokens` (threshold path) or whose
-   * `/loop` arm boundary asks for one (arm-time path). A plugin (re)load must not compact every live
-   * goal session at once, and a restore cannot know which session needs a fresh context next.
+   * Adopt-only by design: a restore never asks the host to compact. Compaction is strictly per session — it
+   * is requested only for the specific session whose `/loop` arm boundary asks for one. A plugin (re)load
+   * must not compact every live goal session at once, and a restore cannot know which session needs a fresh
+   * context next.
    */
   async restore(options: { readonly resume?: boolean } = {}): Promise<number> {
     // Restore-time hygiene: prune terminal records past the explicit age/count cap before adopting live ones,

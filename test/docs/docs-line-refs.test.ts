@@ -141,8 +141,8 @@ describe("docs path references", () => {
  * leaves the docs teaching a wrong import. The path contract above pins that the cited *file* exists;
  * this pins that the cited *symbols* are real exports of it.
  *
- * Method-style listings are allowed for a class's own methods — e.g. `AutoCompactor` (`maybeCompact`,
- * `compactAtBoundary`) — because naming a class and its main methods on one line reads correctly.
+ * Method-style listings are allowed for a class's own methods — e.g. `AutoCompactor`
+ * (`compactAtBoundary`) — because naming a class and its main methods on one line reads correctly.
  * Those entries are listed in SYMBOL_EXPORT_ALLOWLIST below keyed by (module, symbol), and this test
  * additionally requires each allowlisted method to appear as a method definition in the module
  * (`  async name(` / `  name(`), so the allowlist is a documented exception that is still checked —
@@ -154,7 +154,6 @@ describe("docs path references", () => {
  */
 const SYMBOL_EXPORT_ALLOWLIST: ReadonlyArray<readonly [string, string]> = [
   // Methods of the exported class `AutoCompactor` (the class is what docs/core.html names and checks).
-  ["src/runtime/compactor.ts", "maybeCompact"],
   ["src/runtime/compactor.ts", "compactAtBoundary"],
 ]
 

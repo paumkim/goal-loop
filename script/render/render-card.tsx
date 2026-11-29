@@ -55,7 +55,6 @@ const base: GoalSnapshot = {
   history: verdicts(["met", "not_met", "met", "met", "not_met", "met", "met"], now),
   spend: { input: 1_480_000, output: 2_100, reasoning: 0, cacheRead: 739_000, cacheWrite: 0, cost: 0.9 },
   contextSize: 512_000,
-  compactAtTokens: 900_000,
   evaluating: false,
   waiting: false,
 }

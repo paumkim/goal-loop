@@ -58,8 +58,8 @@ interface CompactMarker {
 /**
  * The boundary-compaction bookkeeping the loop persists on the record, readable at a glance — the
  * compaction-landed indicator the HUD owes the user. Absent when no compact was requested at any
- * boundary (plain goals never reach the boundary-compaction path, and `compactAtTokens <= 0` disables
- * it). `landed` — the host compacted (landedAt is authoritative; kept until the next boundary arm
+ * boundary (plain goals never reach the boundary-compaction path). `landed` — the host compacted
+ * (landedAt is authoritative; kept until the next boundary arm
  * overwrites it). `missed ×N` — N measurable observations saw the pending request not land (at N >= COMPACT_MISS_RETRY
  * the failure-first remediation fires; this tag stays informational). `pending` — requested, no
  * observation yet. `unknown` — the landing can be ruled in or out neither: stalenessUnknown (repeated

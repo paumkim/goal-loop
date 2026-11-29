@@ -58,7 +58,6 @@ const DEFAULTS_TO_DOC_NAME: Record<keyof typeof DEFAULTS, string> = {
   checkinMinutes: "checkinMinutes",
   maxIdleCheckins: "maxIdleCheckins",
   maxRetries: "maxRetries",
-  compactAtTokens: "compactAtTokens",
   compactOnLoopIteration: "compactOnLoopIteration",
   updateChannel: "update.channel",
   updateMode: "update.mode",
@@ -203,7 +202,6 @@ describe("config defaults — documented vs code", () => {
     expect(resolved.maxIdleCheckins).toBe(DEFAULTS.maxIdleCheckins)
     expect(resolved.maxRetries).toBe(DEFAULTS.maxRetries)
     expect(resolved.maxConditionChars).toBe(DEFAULTS.maxConditionChars)
-    expect(resolved.compactAtTokens).toBe(DEFAULTS.compactAtTokens)
     expect(resolved.compactOnLoopIteration).toBe(DEFAULTS.compactOnLoopIteration)
     expect(resolved.update.channel).toBe(DEFAULTS.updateChannel)
     expect(resolved.update.mode).toBe(DEFAULTS.updateMode)

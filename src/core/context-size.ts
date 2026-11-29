@@ -68,55 +68,6 @@ export function estimateContextTokens(messages: readonly unknown[]): number | un
   return undefined
 }
 
-/** Rough characters per token for the fallback. Conservative: over-estimating compacts early (safe), under-estimating is bounded by the fallback floor. */
-const FALLBACK_CHARS_PER_TOKEN = 4
-
-/** Cap on post-compaction messages the fallback inspects, so an oversized payload cannot make the estimate unbounded. */
-const FALLBACK_SCAN_MESSAGES = 200
-
-/** Usage-less assistant rows required before the fallback is trusted; one row is the honest post-landing window. */
-const FALLBACK_MIN_UNKNOWN_ROWS = 2
-
-/** Approximate token count from the serialized post-compaction window, used only when no usage row exists. */
-function estimateContextBytes(messages: readonly unknown[]): number | undefined {
-  const boundary = lastCompactionIndex(messages)
-  if (boundary + 1 >= messages.length) return undefined
-  const window = messages.slice(Math.max(boundary + 1, messages.length - FALLBACK_SCAN_MESSAGES))
-  let chars = 0
-  for (const message of window) {
-    if (typeof message === "string") {
-      chars += message.length
-      continue
-    }
-    if (typeof message !== "object" || message === null) continue
-    try {
-      chars += JSON.stringify(message).length
-    } catch {
-      // A cyclic/exotic payload cannot be measured; skip it instead of failing the estimate.
-    }
-  }
-  return Math.round(chars / FALLBACK_CHARS_PER_TOKEN)
-}
-
-/**
- * Estimate for the threshold compactor: prefer the newest assistant row with real token usage; when the
- * post-compaction window has none, fall back to a bounded byte estimate after `FALLBACK_MIN_UNKNOWN_ROWS`
- * usage-less assistant rows. Returns undefined only when there is no post-compaction content to measure
- * at all (the honest window right after a landing), so a missing usage field cannot bypass compaction.
- */
-export function estimateContextTokensWithFallback(messages: readonly unknown[]): number | undefined {
-  const exact = estimateContextTokens(messages)
-  if (exact !== undefined) return exact
-  const boundary = lastCompactionIndex(messages)
-  let unknown = 0
-  for (let i = messages.length - 1; i > boundary; i--) {
-    const message = messages[i]
-    if (typeof message === "object" && message !== null && (message as Unknown).type === "assistant") unknown++
-  }
-  if (unknown < FALLBACK_MIN_UNKNOWN_ROWS) return undefined
-  return estimateContextBytes(messages)
-}
-
 /**
  * Shape of `Model.Info.limit` in OpenCode v2 (@opencode/schema/model.ts). `context` is the full window,
  * `input` (when reported) is the largest prompt the model accepts, `output` is reserved for the reply.

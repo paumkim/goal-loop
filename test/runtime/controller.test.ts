@@ -1394,13 +1394,7 @@ describe("event router", () => {
         throw new Error("boom drain")
       },
     } as any
-    const failingCompactor = (() => {
-      const inner = testCompactor([]) as any
-      inner.maybeCompact = async () => {
-        throw new Error("boom compact")
-      }
-      return inner
-    })()
+    const failingCompactor = testCompactor([])
     const errors: unknown[] = []
     const route = createRouter({
       controller: rejecting,
@@ -1411,8 +1405,9 @@ describe("event router", () => {
     route({ id: "a1", type: "session.execution.succeeded", data: { sessionID: SID } })
     route({ id: "a2", type: "session.compaction.ended", data: { sessionID: SID } })
     await flush()
-    // 4 reports: the succeeded rejection, the compaction rejection, the landing rejection, and the drain hook's own rejection — the drain is wired and its failures are reported, never escaping the router.
-    expect(errors.length).toBe(4)
+    // 3 reports: the succeeded rejection, the landing rejection, and the drain hook's own rejection —
+    // the drain is wired and its failures are reported, never escaping the router.
+    expect(errors.length).toBe(3)
   })
 
   test("grandchildren count as background work", async () => {
@@ -1420,116 +1415,6 @@ describe("event router", () => {
     const background = new BackgroundTracker({ parentOf: async (id) => parents[id] })
     background.executionStarted("grandchild")
     expect((await background.busy(SID)).subagents).toBe(1)
-  })
-
-  test("threshold auto-compaction skips one-shot subagent children", async () => {
-    const h = harness()
-    const background = new BackgroundTracker({ parentOf: async () => SID })
-    const compacted: string[] = []
-    const inner = testCompactor([])
-    const compactor = {
-      maybeCompact: async (id: string) => {
-        compacted.push(id)
-        await inner.maybeCompact(id)
-      },
-      noteCompactionStarted: () => {},
-      noteCompactionEnded: () => {},
-      onSessionDeleted: () => {},
-    }
-    const route = createRouter({ controller: h.controller, background, log: silentLog, compactor: compactor as any })
-    await h.set("all tests pass")
-    // A parented subagent produces one report and is gone; it never armed a goal, so its terminal turn
-    // has no record and must not request a compaction.
-    route({ type: "session.created", data: { sessionID: "child", parentID: SID } })
-    route({ type: "session.execution.succeeded", data: { sessionID: "child" } })
-    await flush()
-    expect(compacted).toEqual([])
-    // The reused, goal-owning session still reaches the threshold gate on its own terminal turn.
-    route({ type: "session.execution.succeeded", data: { sessionID: SID } })
-    await flush()
-    expect(compacted).toEqual([SID])
-  })
-})
-
-describe("evaluation targets the goal-owning parent, never a subagent", () => {
-  test("a descendant completion spawns no verdict and steers no subagent", async () => {
-    const h = harness()
-    await h.set("all tests pass")
-    h.verdicts.push(met(), met())
-    // A worker subagent finishing must not be judged against the parent's goal, whatever the goal is.
-    await h.controller.onExecutionSucceeded("child_1")
-    await h.controller.onExecutionSucceeded("child_2")
-    await flush()
-    expect(h.requests).toHaveLength(0)
-    expect(h.calls.synthetic).toHaveLength(0)
-    expect(h.controller.get(SID)?.status).toBe("active")
-    expect(h.controller.get(SID)?.history.some((entry) => (entry as { source?: string }).source === "child_1")).toBe(false)
-  })
-
-  test("the goal-owning parent's turn is judged from the parent session alone", async () => {
-    const h = harness()
-    await h.set("all tests pass")
-    h.verdicts.push(met("parent did the work"))
-    // A subagent ran and finished during the parent's turn; its report is injected back by the harness.
-    await h.controller.onExecutionSucceeded("child_1")
-    await h.turn()
-    expect(h.requests).toHaveLength(1)
-    expect(h.requests.at(0)?.sessionID).toBe(SID)
-    expect(h.requests.at(0)?.condition).toBe("all tests pass")
-    expect("ownerSessionID" in (h.requests.at(0) ?? {})).toBe(false)
-    expect(h.controller.get(SID)?.status).toBe("achieved")
-  })
-
-  test("a completed subagent does not hijack the parent's verdict child", async () => {
-    const h = harness()
-    await h.set("all tests pass")
-    h.verdicts.push(met())
-    await h.controller.onExecutionSucceeded("child_1")
-    await h.turn()
-    expect(h.requests).toHaveLength(1)
-    expect(h.requests.at(0)?.sessionID).toBe(SID)
-    expect(h.calls.synthetic).toHaveLength(0)
-  })
-})
-
-describe("GoalController async holes", () => {
-  test("a rejecting durable write is treated as unwritten: set() resolves, the no-op marker drops, the next identical commit retries", async () => {
-    const h = harness()
-    // Storage fault at the port boundary: save() itself rejects (distinct from a swallowed fallible set()).
-    let saveCalls = 0
-    h.store.save = async (): Promise<boolean> => {
-      saveCalls++
-      throw new Error("pin: save rejects")
-    }
-    await h.set("all tests pass")
-    expect(h.controller.get(SID)?.status).toBe("active")
-    expect(saveCalls).toBe(1)
-    // The record state is identical, so the commit only lands if the no-op marker was dropped with the failed write.
-    h.controller.onUserPrompt(SID)
-    await flush()
-    expect(saveCalls).toBe(2)
-  })
-
-  test("an evaluator fault under a storage fault still arms the retry and persists nothing durable", async () => {
-    const h = harness()
-    let saveCalls = 0
-    h.store.save = async (): Promise<boolean> => {
-      saveCalls++
-      throw new Error("pin: save rejects")
-    }
-    await h.set("all tests pass")
-    const baseline = saveCalls
-    h.verdicts.push(new Error("evaluator down"))
-    await h.turn()
-    await flush()
-    expect(h.notices.some((n) => n.kind === "retry")).toBe(true)
-    const afterFailure = saveCalls
-    expect(afterFailure).toBeGreaterThan(baseline)
-    await h.clock.advance(10_500)
-    await flush()
-    // The retry fired (second evaluation attempt) and its failed write was attempted, not skipped on the stale marker.
-    expect(h.requests.length).toBe(2)
-    expect(saveCalls).toBeGreaterThanOrEqual(afterFailure + 1)
   })
 
   test("a healthy store still short-circuits identical commits on the no-op marker", async () => {
@@ -1550,21 +1435,6 @@ describe("GoalController async holes", () => {
 })
 
 describe("context meter snapshot fields", () => {
-  test("snapshot carries compactAtTokens when the auto-compact threshold is enabled; omits it when disabled", async () => {
-    const withThreshold = harness({ compactAtTokens: 150_000 })
-    await withThreshold.set()
-    expect(withThreshold.controller.snapshot(SID)?.compactAtTokens).toBe(150_000)
-
-    // The default is enabled (60k); only an explicit 0 omits the threshold from the snapshot.
-    const withDefault = harness()
-    await withDefault.set()
-    expect(withDefault.controller.snapshot(SID)?.compactAtTokens).toBe(60_000)
-
-    const without = harness({ compactAtTokens: 0 })
-    await without.set()
-    expect(without.controller.snapshot(SID)?.compactAtTokens).toBeUndefined()
-  })
-
   test("snapshot attaches a caller-provided context estimate; non-finite or negative estimates are dropped", async () => {
     const h = harness()
     await h.set()

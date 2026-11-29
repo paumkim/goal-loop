@@ -496,13 +496,13 @@ export const HudCard = (props: {
           </box>
         )}
       </Show>
-      {/* context — the estimate against the selected model's usable window (OpenCode v2's inputWindow(model.limit)), falling back to the auto-compact threshold when the model window is unknown. Omitted when the server cannot estimate (same contract as the dialog's context row); dropped by the row plan under a viewport ceiling, after spend. */}
+      {/* context — the estimate against the selected model's usable window (OpenCode v2's inputWindow(model.limit)). Without a known window only the bare count paints. Omitted when the server cannot estimate (same contract as the dialog's context row); dropped by the row plan under a viewport ceiling, after spend. */}
       <Show when={plan().context && g().contextSize !== undefined}>
         {(() => {
           const size = () => g().contextSize as number
-          // Read against OpenCode's real model window when known; compactAtTokens is the plugin's own
-          // threshold and only a fallback, never the headline capacity.
-          const capacity = () => g().contextLimit ?? g().compactAtTokens
+          // Read against OpenCode's real model window. With no known window the bare count row below
+          // paints instead of inventing a capacity.
+          const capacity = () => g().contextLimit
           const meter = () => contextMeter(size(), capacity(), CONTEXT_BAR_CELLS, ascii())
           const hot = () => meter().hot
           const barFg = () => (mono() ? theme().text.base : hot() ? theme().text.feedback.warning.base : theme().text.feedback.info.base)

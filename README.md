@@ -125,7 +125,6 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 | `maxRetries` | `3` | Max retries for transient errors (`0` = unlimited with backoff) |
 | `maxConditionChars` | unlimited | Condition length cap (min 0) |
 | `systemReminder` | `false` | Put the goal condition in the system prompt |
-| `compactAtTokens` | `60000` | Auto-compact session when context reaches token threshold (`0` = off; bounded byte estimate when usage is missing) |
 | `compactOnLoopIteration` | `true` | Request host compaction at each loop iteration boundary |
 | `update.channel` | `main` | Plugin update channel: `main` (newest stable tag) or `dev` (latest dev commit, may break) |
 | `update.mode` | `auto` | `auto` checks for updates on bare `/loop`; `off` disables checks entirely |
@@ -141,7 +140,7 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 
 Many settings can be overridden via environment variables (the nested `update` group is option-only):
 
-`OPENCODE_GOAL_MODEL`, `OPENCODE_GOAL_MAX_TURNS`, `OPENCODE_GOAL_CHECKIN_MINUTES`, `OPENCODE_GOAL_COMMIT_BRANCH`, `OPENCODE_GOAL_REQUIRE_COMMIT`, `OPENCODE_GOAL_COORDINATOR`, `OPENCODE_GOAL_COMPACT_AT_TOKENS`, `OPENCODE_GOAL_COMPACT_ON_LOOP_ITERATION`, `OPENCODE_GOAL_MAX_LOOPS`, `OPENCODE_GOAL_MAX_LOOP_SUMMARY_TOKENS`, `OPENCODE_GOAL_MAX_RETRIES`, `OPENCODE_GOAL_VERIFY_COMMAND`, `OPENCODE_GOAL_VERIFY_TIMEOUT_MS`, `OPENCODE_GOAL_VERIFY_PROFILE`, `OPENCODE_GOAL_VERIFY_CONCURRENCY`, `OPENCODE_GOAL_LEARNING_LOG`, `OPENCODE_GOAL_LEARNING_LOG_PATH`, `OPENCODE_GOAL_MIRROR`, `OPENCODE_GOAL_LOG_FILE`, `OPENCODE_GOAL_PROBE`.
+`OPENCODE_GOAL_MODEL`, `OPENCODE_GOAL_MAX_TURNS`, `OPENCODE_GOAL_CHECKIN_MINUTES`, `OPENCODE_GOAL_COMMIT_BRANCH`, `OPENCODE_GOAL_REQUIRE_COMMIT`, `OPENCODE_GOAL_COORDINATOR`, `OPENCODE_GOAL_COMPACT_ON_LOOP_ITERATION`, `OPENCODE_GOAL_MAX_LOOPS`, `OPENCODE_GOAL_MAX_LOOP_SUMMARY_TOKENS`, `OPENCODE_GOAL_MAX_RETRIES`, `OPENCODE_GOAL_VERIFY_COMMAND`, `OPENCODE_GOAL_VERIFY_TIMEOUT_MS`, `OPENCODE_GOAL_VERIFY_PROFILE`, `OPENCODE_GOAL_VERIFY_CONCURRENCY`, `OPENCODE_GOAL_LEARNING_LOG`, `OPENCODE_GOAL_LEARNING_LOG_PATH`, `OPENCODE_GOAL_MIRROR`, `OPENCODE_GOAL_LOG_FILE`, `OPENCODE_GOAL_PROBE`.
 
 - `OPENCODE_GOAL_PROBE=1`: Read-only storage mode for scratch/probe instances to prevent mutating live records.
 - `OPENCODE_GOAL_LOG_FILE=<path>`: Mirror all internal plugin log lines to a JSONL file.

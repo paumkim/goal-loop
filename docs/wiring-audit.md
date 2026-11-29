@@ -31,7 +31,6 @@ and every OFF/ZERO branch is reachable. Representative evidence:
 | `systemReminder` | pushes the stable reminder into `event.system` | no push | `index.ts` |
 | `update.mode` | schedules the GitHub check | `!== "auto"` → status-only fallback | `index.ts` |
 | `compactOnLoopIteration` | requests a boundary compaction | `requested: false, reason: "disabled"` | `compactor.ts` |
-| `compactAtTokens` | carries the estimate into evidence | `<= 0` → omitted | `controller.ts` |
 | `learning.enabled` | resolves a journal path and writes/injects entries | `controller.ts` returns `undefined`, no file | `controller.ts` |
 | `maxTurns`, `stallTurns`, `maxRetries` | cap turns / stall / retries | `> 0` guard, `0` = unlimited/disabled | `controller.ts` |
 | `checkinMinutes`, `maxIdleCheckins` | schedule idle nudges | `0` disables | `controller.ts` |

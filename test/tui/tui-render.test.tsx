@@ -273,7 +273,7 @@ describe("StatusDialogBody", () => {
   })
 
   test("hot loop, ledger tab: the failure-first remediation rides the focus view — the one row it keeps", async () => {
-    const frame = await render(() => <StatusDialogBody goal={loopedGoal({ contextSize: 95_000, compactAtTokens: 150_000, loopCompact: { requestedAt: now, iteration: 3, misses: 2 } })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} view={() => "ledger"} />)
+    const frame = await render(() => <StatusDialogBody goal={loopedGoal({ contextSize: 95_000, loopCompact: { requestedAt: now, iteration: 3, misses: 2 } })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} view={() => "ledger"} />)
     expect(frame).toContain("fix")
     expect(frame).toContain("compact pending 2/4")
     expect(frame).toContain("evaluator.verifyCommand")
@@ -281,7 +281,7 @@ describe("StatusDialogBody", () => {
   })
 
   test("hot loop, overview tab: the remediation still rides the full dashboard (regression guard)", async () => {
-    const frame = await render(() => <StatusDialogBody goal={loopedGoal({ contextSize: 95_000, compactAtTokens: 150_000, loopCompact: { requestedAt: now, iteration: 3, misses: 2 } })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} />)
+    const frame = await render(() => <StatusDialogBody goal={loopedGoal({ contextSize: 95_000, loopCompact: { requestedAt: now, iteration: 3, misses: 2 } })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} />)
     expect(frame).toContain("fix")
     expect(frame).toContain("compact pending 2/4")
   })
@@ -465,22 +465,22 @@ describe("StatusDialogBody edge paths", () => {
 })
 
 describe("context meter row", () => {
-  test("renders the bar and the honest ratio against the auto-compact threshold", async () => {
-    const frame = await render(() => <StatusDialogBody goal={loopedGoal({ contextSize: 95_000, compactAtTokens: 150_000 })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} />)
+  test("renders the bar and the honest ratio against the model window", async () => {
+    const frame = await render(() => <StatusDialogBody goal={loopedGoal({ contextSize: 95_000, contextLimit: 150_000 })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} />)
     expect(frame).toContain("context")
     expect(frame).toContain("~95k of 150k")
     expect(frame).toContain("63%")
     expect(frame).toContain("█".repeat(10))
   })
 
-  test("the hot band (≥80% of threshold) renders the warning copy", async () => {
-    const frame = await render(() => <StatusDialogBody goal={loopedGoal({ contextSize: 140_000, compactAtTokens: 150_000 })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} />)
+  test("the hot band (≥80% of the window) renders the warning copy", async () => {
+    const frame = await render(() => <StatusDialogBody goal={loopedGoal({ contextSize: 140_000, contextLimit: 150_000 })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} />)
     expect(frame).toContain("93%")
     expect(frame).toContain("█".repeat(15))
   })
 
-  test("a snapshot without a threshold renders the bare estimate, no bar", async () => {
-    const frame = await render(() => <StatusDialogBody goal={loopedGoal({ contextSize: 95_000, compactAtTokens: undefined })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} />)
+  test("a snapshot without a model window renders the bare estimate, no bar", async () => {
+    const frame = await render(() => <StatusDialogBody goal={loopedGoal({ contextSize: 95_000 })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} />)
     expect(frame).toContain("~95k tokens")
     expect(frame).not.toContain("of 150k")
   })
@@ -493,23 +493,23 @@ describe("context meter row", () => {
 
 describe("HUD card context meter row", () => {
   test("a pending boundary compaction paints the compaction-landed indicator — `pending` on the dial", async () => {
-    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, compactAtTokens: 150_000, loopCompact: { requestedAt: now, iteration: 3, misses: 0 } })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
+    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, loopCompact: { requestedAt: now, iteration: 3, misses: 0 } })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
     expect(frame).toContain("· pending")
   })
 
   test("a landed compaction paints the acknowledged indicator — `landed ✓`", async () => {
-    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, compactAtTokens: 150_000, loopCompact: { requestedAt: now, iteration: 3, misses: 0, landedAt: now } })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
+    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, loopCompact: { requestedAt: now, iteration: 3, misses: 0, landedAt: now } })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
     expect(frame).toContain("· landed ✓")
   })
 
   test("a measurable non-drop paints the count — `missed ×1` — and the remediation does not fire at one miss", async () => {
-    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, compactAtTokens: 150_000, loopCompact: { requestedAt: now, iteration: 3, misses: 1 } })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
+    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, loopCompact: { requestedAt: now, iteration: 3, misses: 1 } })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
     expect(frame).toContain("· missed ×1")
     expect(frame).not.toContain("/compact")
   })
 
   test("no compaction was requested — no marker paints anywhere on the row", async () => {
-    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, compactAtTokens: 150_000 })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
+    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000 })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
     expect(frame).not.toContain("· pending")
     expect(frame).not.toContain("· landed")
     expect(frame).not.toContain("· missed")
@@ -517,38 +517,38 @@ describe("HUD card context meter row", () => {
   })
 
   test("the bare-estimate fallback paints the marker too — the indicator does not depend on the threshold", async () => {
-    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, compactAtTokens: undefined, loopCompact: { requestedAt: now, iteration: 3, misses: 2, unmeasurableTicks: 0 } })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
+    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, loopCompact: { requestedAt: now, iteration: 3, misses: 2, unmeasurableTicks: 0 } })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
     expect(frame).toContain("~95k tokens")
     expect(frame).toContain("· missed ×2")
   })
 
   test("the dialog's context row paints the same indicator — parity across the zoom levels", async () => {
-    const frame = await render(() => <StatusDialogBody goal={loopedGoal({ contextSize: 120_000, compactAtTokens: 150_000, loopCompact: { requestedAt: now, iteration: 3, misses: 0, landedAt: now } })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} />)
+    const frame = await render(() => <StatusDialogBody goal={loopedGoal({ contextSize: 120_000, loopCompact: { requestedAt: now, iteration: 3, misses: 0, landedAt: now } })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} />)
     expect(frame).toContain("· landed ✓")
   })
 
-  test("renders the bar and the honest ratio against the auto-compact threshold", async () => {
-    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, compactAtTokens: 150_000 })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
+  test("renders the bar and the honest ratio against the model window", async () => {
+    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, contextLimit: 150_000 })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
     expect(frame).toContain("context")
     expect(frame).toContain("~95k of 150k")
     expect(frame).toContain("63%")
     expect(frame).toContain("█".repeat(10))
   })
 
-  test("the hot band (≥80% of threshold) renders the warning copy", async () => {
-    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 140_000, compactAtTokens: 150_000 })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
+  test("the hot band (≥80% of the window) renders the warning copy", async () => {
+    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 140_000, contextLimit: 150_000 })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
     expect(frame).toContain("93%")
     expect(frame).toContain("█".repeat(15))
   })
 
   test("under mono the bar paints the ASCII glyph, never Unicode", async () => {
-    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, compactAtTokens: 150_000 })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} mono />)
+    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, contextLimit: 150_000 })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} mono />)
     expect(frame).toContain("#".repeat(10))
     expect(frame).not.toContain("█")
   })
 
-  test("a snapshot without a threshold renders the bare estimate, no bar", async () => {
-    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000, compactAtTokens: undefined })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
+  test("a snapshot without a model window renders the bare estimate, no bar", async () => {
+    const frame = await render(() => <HudCard goal={loopedGoal({ contextSize: 95_000 })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
     expect(frame).toContain("~95k tokens")
     expect(frame).not.toContain("of 150k")
   })
@@ -560,13 +560,13 @@ describe("HUD card context meter row", () => {
 
   test("under a ceiling the context row paints after spend and drops before the last-verdict row", async () => {
     // spend + hint + context + why available: full = 6 core + 4 = 10; at 8 the hint and spend rows have given way, context has not
-    const spendFirst = loopedGoal({ turns: 0, history: [], loopHistory: [], spend: { cost: 0.42, input: 120_000, output: 8_400, reasoning: 0, cacheRead: 30_000, cacheWrite: 0 }, contextSize: 95_000, compactAtTokens: 150_000 })
+    const spendFirst = loopedGoal({ turns: 0, history: [], loopHistory: [], spend: { cost: 0.42, input: 120_000, output: 8_400, reasoning: 0, cacheRead: 30_000, cacheWrite: 0 }, contextSize: 95_000 })
     expect(hudCardRows(spendFirst, false, 8)).toBe(8)
     const kept = await render(() => <HudCard goal={spendFirst} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} maxRows={8} />)
     expect(kept).toContain("context") // spend and hint dropped; context kept
     expect(kept).not.toContain("spend")
     // verdicts-bearing goal without spend: at a two-row-short ceiling the context and why rows give way, the last-verdict row stays
-    const lastFirst = loopedGoal({ contextSize: 95_000, compactAtTokens: 150_000, spend: undefined })
+    const lastFirst = loopedGoal({ contextSize: 95_000, spend: undefined })
     expect(hudCardRows(lastFirst, false, 7)).toBe(7)
     const lastKept = await render(() => <HudCard goal={lastFirst} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} maxRows={7} />)
     expect(lastKept).not.toContain("context")
@@ -622,7 +622,7 @@ describe("HUD card why row", () => {
 
   test("under a ceiling the why row drops after context and before the last-verdict row", async () => {
     // verdicts-bearing goal: 6 core + context 1 + why 1 + last 1 = 9; at 8 the context row has given way, at 7 the why row has too
-    const metered = loopedGoal({ contextSize: 95_000, compactAtTokens: 150_000, spend: undefined })
+    const metered = loopedGoal({ contextSize: 95_000, spend: undefined })
     const kept = await render(() => <HudCard goal={metered} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} maxRows={8} />)
     expect(kept).toContain("why")
     expect(kept).not.toContain("context")

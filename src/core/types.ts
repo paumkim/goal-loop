@@ -526,13 +526,10 @@ export interface GoalSnapshot extends GoalRecord {
    * event snapshots may not, and the TUI carries the last known value forward). Absent = unknown, never 0.
    */
   readonly contextSize?: number
-  /** The configured auto-compact threshold this estimate should be read against; absent when disabled (`compactAtTokens <= 0`). */
-  readonly compactAtTokens?: number
   /**
    * The selected model's usable context window in tokens — OpenCode v2's `inputWindow(model.limit)`:
    * `min(input, context)` when both are reported, else `input ?? context`. This is the capacity the
-   * context meter is read against; `compactAtTokens` remains the plugin's own compact threshold and is
-   * deliberately a different number. Absent when the model or its window is unknown — never fabricated.
+   * context meter is read against. Absent when the model or its window is unknown — never fabricated.
    */
   readonly contextLimit?: number
 }

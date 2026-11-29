@@ -984,8 +984,7 @@ function dossierHead(goal, isLoop, generatedAt) {
     turnsBits.push(`retries ${goal.retries}`);
   lines.push(`- ${turnsBits.join(" \xB7 ")}`);
   if (goal.contextSize !== undefined && Number.isFinite(goal.contextSize)) {
-    const threshold = goal.compactAtTokens !== undefined && goal.compactAtTokens > 0 ? ` of ~${formatTokens(goal.compactAtTokens)} auto-compact threshold` : "";
-    lines.push(`- Context (est.): ~${formatTokens(goal.contextSize)} tokens${threshold}`);
+    lines.push(`- Context (est.): ~${formatTokens(goal.contextSize)} tokens`);
   }
   if (goal.spend)
     lines.push(`- Spend (this goal): ${formatSpend(goal.spend)}`);
@@ -3943,7 +3942,7 @@ var StatusDialogBody = (props) => {
         },
         get children() {
           return (() => {
-            const capacity = () => goal().contextLimit ?? goal().compactAtTokens;
+            const capacity = () => goal().contextLimit;
             const meter = () => contextMeter(goal().contextSize, capacity(), CONTEXT_BAR_CELLS, ascii);
             const hot = () => meter().hot;
             const fg = () => mono() ? theme().text.base : hot() ? theme().text.feedback.warning.base : theme().text.feedback.info.base;
@@ -5076,7 +5075,7 @@ var HudCard = (props) => {
       get children() {
         return (() => {
           const size = () => g().contextSize;
-          const capacity = () => g().contextLimit ?? g().compactAtTokens;
+          const capacity = () => g().contextLimit;
           const meter = () => contextMeter(size(), capacity(), CONTEXT_BAR_CELLS, ascii());
           const hot = () => meter().hot;
           const barFg = () => mono() ? theme().text.base : hot() ? theme().text.feedback.warning.base : theme().text.feedback.info.base;
@@ -5793,8 +5792,6 @@ var isGoalSnapshot = (value) => {
   if (value.spend !== undefined && !isUsageSnapshot(value.spend))
     return false;
   if (value.contextSize !== undefined && !isFiniteNumber(value.contextSize))
-    return false;
-  if (value.compactAtTokens !== undefined && !isFiniteNumber(value.compactAtTokens))
     return false;
   if (value.loopEnabled !== undefined && !isBoolean(value.loopEnabled))
     return false;

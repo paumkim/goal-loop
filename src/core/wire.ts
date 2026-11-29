@@ -251,7 +251,6 @@ export const isGoalSnapshot = (value: unknown): value is GoalSnapshot => {
   if (value.queued !== undefined && !isBoolean(value.queued)) return false
   if (value.spend !== undefined && !isUsageSnapshot(value.spend)) return false
   if (value.contextSize !== undefined && !isFiniteNumber(value.contextSize)) return false
-  if (value.compactAtTokens !== undefined && !isFiniteNumber(value.compactAtTokens)) return false
   if (value.loopEnabled !== undefined && !isBoolean(value.loopEnabled)) return false
   if (value.loopIteration !== undefined && !isFiniteNumber(value.loopIteration)) return false
   if (value.loopObjective !== undefined && !isString(value.loopObjective)) return false
