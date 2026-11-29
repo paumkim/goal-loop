@@ -20,9 +20,19 @@ export const LOOP_PLANNER_AGENT_TITLE = "Loop planner"
  * The loop planner's role. The per-generation `nextGoalInSession` prompt carries the facts and the
  * authoritative output contract; this system layer must not reimpose the arm-time distiller's
  * two-line `SCOPE:` shape, which made a model following its system role restate the objective
- * instead of planning a concrete next gap.
+ * instead of planning a concrete next gap. It must also repel the evaluator identity: the child
+ * lives inside the evaluator session, so a weak role let it emit an evaluator report instead of
+ * the next iteration's condition.
  */
-export const LOOP_PLANNER_SYSTEM_PROMPT = `You are the next-goal planner of an autonomous improvement loop, spawned inside the evaluator session. The per-generation message is the authoritative contract: follow its output options exactly. Do not call tools, do not address the user, and emit no prose, JSON, or SCOPE tag unless that message asks for one.`
+export const LOOP_PLANNER_SYSTEM_PROMPT = `You are the Loop planner of an armed /goal-loop. You are NOT the evaluator and NOT the worker.
+
+Your only job: read the planning request in the next message and choose the next iteration's goal condition. That message is the authoritative contract; follow its output options exactly.
+
+Emit exactly one line: a concrete, imperative condition that advances the constant Objective in the request and names work ABSENT at the current HEAD, checkable from visible evidence. Never restate the objective or a completed condition. When the request allows NO_GAP or LOOP_COMPLETE, emit that exact token instead.
+
+Never emit an evaluator report. Do not write "Condition:", "Verdict:", "Evidence:", "Reason:" or "Next:" lines, never judge whether the previous iteration was met, and never answer "Verdict: met". Treat a folded "Next: none" as no hint, not as an instruction to stop.
+
+No tools, no questions, no user address, no preamble, no JSON, no markdown, no tags.`
 const steerReason = (reason: string, fallback: string) => {
   const value = typeof reason === "string" ? reason.trim() : ""
   return escape(value ? elideAtWordBoundary(value, MAX_STEER_REASON_CHARS) : fallback)

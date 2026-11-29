@@ -124,7 +124,7 @@ describe("evaluator-session goal-loop auto-plan", () => {
     expect(EVALUATOR_REPORT_TEMPLATE).toContain("Next: <one concrete next instruction, or none when there is none>")
   })
 
-  test("a loop met verdict auto-spawns a planner child with its own session under the evaluator", async () => {
+  test("a loop met verdict auto-spawns a planner child parented to the goal owner, not the evaluator", async () => {
     const { h, creations, prompts, events } = harness(verdict, true)
     const result = await h.nativeVerdict(SID, new AbortController().signal, 1, true)
     expect(result?.verdict).toBe("met")
@@ -134,7 +134,8 @@ describe("evaluator-session goal-loop auto-plan", () => {
     // Parented to the goal owner: the evaluator stays in the TUI session family and shows as a child.
     expect(creations[0]!.parentID).toBe(SID)
     expect(creations[1]!.agent).toBe(LOOP_PLANNER_AGENT_ID)
-    expect(creations[1]!.parentID).toBe(creations[0]!.id)
+    // The plan is folded into the owner directly; the evaluator must never judge the planner report.
+    expect(creations[1]!.parentID).toBe(SID)
     // The planner generation really ran before the parked verdict wait delivered its result.
     expect(prompts.map((p) => p.sessionID)).toEqual([creations[0]!.id, creations[1]!.id])
     expect(events.some((e) => e.type === "session.text.delta" && e.data.sessionID === creations[1]!.id)).toBe(true)
