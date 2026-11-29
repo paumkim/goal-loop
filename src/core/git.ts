@@ -181,7 +181,8 @@ export function resolveCommitPolicy(request: CommitRequest, directory: string, c
   if (!repository) return { required: false, branch: request.branch, mode: "direct", reason: "not a git repository" }
   const coordinatorOn = request.coordinator === undefined || request.coordinator === "auto" || request.coordinator === true
   if (coordinatorOn) {
-    const detected = detectCoordinator(repository.root, coordinatorBin)
+    // Coordinator state lives at the main checkout, not in a linked worktree's committed snapshot.
+    const detected = detectCoordinator(coordinatorRoot(repository), coordinatorBin)
     if (detected) {
       const target = detected.devBranch ?? (branchExists(repository.gitDir, request.branch) ? request.branch : undefined) ?? currentBranch(repository.gitDir) ?? request.branch
       return {
