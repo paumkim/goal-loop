@@ -9502,6 +9502,21 @@
       "submittedAt": "2026-11-29T12:33:02Z",
       "mergedAt": "2026-11-29T12:35:41Z",
       "mergedInto": "dev"
+    },
+    "abstention-rearm": {
+      "agent": "build-agent",
+      "paths": "src/runtime/controller/core.ts,src/runtime/controller/state.ts,src/runtime/controller/loop.ts,test/runtime/controller.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/abstention-rearm",
+      "worktree": "worktree/wt-abstention-rearm",
+      "status": "done",
+      "createdAt": "2026-11-29T13:02:37Z",
+      "activityAt": "2026-11-29T13:02:38Z",
+      "activity": "submitted abstention-rearm — awaiting merge",
+      "submittedAt": "2026-11-29T13:02:38Z",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T13:02:38Z",
+      "mergedAt": "2026-11-29T13:05:20Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
