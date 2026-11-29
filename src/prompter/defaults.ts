@@ -30,8 +30,10 @@ export const SUCCESS_STATUS = "achieved"
 
 export const BACKLOG_TEMPLATE = `# Autonomy Backlog
 
-Tasks here are picked up by \`prompter tick\`, one at a time, in file order.
-Write one unchecked item per unit of work. Add details that make "done" verifiable.
+Tasks here are picked up by \`prompter tick\`, one at a time, highest severity first
+(P1 > P2 > P3 > unranked > P4), then in file order. Write one unchecked item per unit of
+work. Add details that make "done" verifiable. Agents can file lines themselves with
+\`prompter propose\` (dry-run by default; \`--harvest\` promotes open improvement-ledger items). To rank a hand-written line the same way, append \`<!-- prompter-intake: key=local:<name> severity=P1 source=human -->\` to it.
 
 <!-- prompter: add, edit, or remove lines freely. Status markers are managed by prompter. -->
 

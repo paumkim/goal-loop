@@ -7,6 +7,7 @@ import { isRepoAllowed, loadConfig } from "./config.ts"
 import { BACKLOG_TEMPLATE, CONFIG_TEMPLATE, SUCCESS_STATUS } from "./defaults.ts"
 import { runTask } from "./driver.ts"
 import { addWorktree, aheadCount, branchExists, isRepo, tipAheadOf, trackedDirty } from "./git.ts"
+import { appendCandidates, existingKeys, harvestLedger, normaliseCandidate, rankSeverity, renderIntakeLine, type IntakeCandidate } from "./intake.ts"
 import { readPromptBodies, buildObjective } from "./objective.ts"
 import { approve, cleanupWorktree, reject, reviewLines } from "./review.ts"
 import { describeStop, killSwitch, newBudget, noteUsage, stopReason } from "./safety.ts"
@@ -21,6 +22,7 @@ const usage = (): string => `prompter — autonomous work loop with a human revi
 
 Usage:
   prompter init [repo]                 create AUTONOMY.md + config template (never overwrites)
+  prompter propose [repo] [--harvest] [--apply] [--limit=N]   file evidence-backed lines (dry-run; 0=all)
   prompter tick [repo]                 run one reviewed unit of work (budget + kill switch apply)
   prompter status [repo]               show backlog, state, and active limits
   prompter review [repo]               list tasks awaiting your decision
@@ -35,6 +37,7 @@ interface Parsed {
   readonly positional: string[]
   readonly flags: Set<string>
   readonly repoFlag?: string
+  readonly limitFlag?: number
 }
 
 export const parseArgs = (argv: string[]): Parsed => {
@@ -42,6 +45,7 @@ export const parseArgs = (argv: string[]): Parsed => {
   const positional: string[] = []
   const flags = new Set<string>()
   let repoFlag: string | undefined
+  let limitFlag: number | undefined
   for (let i = 0; i < rest.length; i++) {
     const token = rest[i] ?? ""
     if (token === "--repo") {
@@ -51,10 +55,16 @@ export const parseArgs = (argv: string[]): Parsed => {
       continue
     }
     if (token.startsWith("--repo=")) { repoFlag = token.slice(7); continue }
+    if (token.startsWith("--limit=")) {
+      const value = Number(token.slice(8))
+      if (!Number.isInteger(value) || value < 0) throw new Error("--limit requires a non-negative integer")
+      limitFlag = value
+      continue
+    }
     if (token.startsWith("--")) { flags.add(token); continue }
     positional.push(token)
   }
-  return { command, positional, flags, ...(repoFlag ? { repoFlag } : {}) }
+  return { command, positional, flags, ...(repoFlag ? { repoFlag } : {}), ...(limitFlag !== undefined ? { limitFlag } : {}) }
 }
 
 const resolveRepo = (parsed: Parsed): string => path.resolve(parsed.repoFlag ?? parsed.positional.at(-1) ?? process.cwd())
@@ -246,6 +256,55 @@ const main = async (): Promise<void> => {
       } else say(`kept   ${configFile}`)
       say(`state  ${statePath(repo)}`)
       say("next: edit AUTONOMY.md, then 'prompter tick'")
+      return
+    }
+    case "propose": {
+      const repo = resolveRepo(parsed)
+      const config = loadConfig(repo)
+      if (!isRepoAllowed(config, repo)) die(`repo ${repo} is not in allowedRepos: ${config.allowedRepos.join(", ")}`)
+      const backlog = path.resolve(repo, config.backlog)
+      const current = readBacklogText(repo, config)
+      let candidates: readonly IntakeCandidate[]
+      if (parsed.flags.has("--harvest")) {
+        const ledger = path.resolve(repo, "docs/improvement-backlog.json")
+        if (!existsSync(ledger)) throw new Error(`harvest source not found: ${ledger}`)
+        try { candidates = harvestLedger(readFileSync(ledger, "utf8")) }
+        catch (error) { throw new Error(`harvest source ${ledger}: ${errorMessage(error)}`) }
+      } else {
+        if (process.stdin.isTTY) throw new Error("prompter propose: pipe a JSON array of candidates on stdin, or use --harvest")
+        let raw: unknown
+        try { raw = JSON.parse(readFileSync(0, "utf8")) } catch (error) { throw new Error(`invalid candidate JSON: ${errorMessage(error)}`) }
+        const rows: unknown[] = Array.isArray(raw)
+          ? raw
+          : raw && typeof raw === "object" && Array.isArray((raw as { candidates?: unknown[] }).candidates)
+            ? (raw as { candidates: unknown[] }).candidates
+            : []
+        candidates = rows.map(normaliseCandidate).filter((candidate): candidate is IntakeCandidate => candidate !== undefined)
+      }
+      if (candidates.length === 0) { say("propose: no usable candidates"); return }
+
+      // Page over unfiled work only: a duplicate key must not consume a `--limit` slot, and equal
+      // severities keep ledger/file order via a stable sort, so repeated runs are predictable.
+      const filed = existingKeys(current)
+      const ordered = candidates.filter((candidate) => !filed.has(candidate.key))
+        .sort((a, b) => rankSeverity(a.severity) - rankSeverity(b.severity))
+      if (ordered.length === 0) { say(`propose: nothing new (${candidates.length} candidate(s) already filed)`); return }
+      const limit = parsed.limitFlag ?? 12
+      const picked = limit === 0 ? ordered : ordered.slice(0, limit)
+      const remaining = ordered.length - picked.length
+      const lines = picked.map(renderIntakeLine)
+      const pageNote = remaining > 0 ? `; ${remaining} left — re-run for the next page` : ""
+      if (!parsed.flags.has("--apply")) {
+        say(`propose: DRY RUN — ${picked.length} new line(s)${pageNote}`)
+        say(lines.join("\n"))
+        say(`add --apply to write them to ${backlog}`)
+        return
+      }
+      if (readFileSync(backlog, "utf8") !== current) throw new Error(`backlog changed while proposing; rerun: ${backlog}`)
+      const result = appendCandidates(current, picked)
+      writeFileSync(backlog, result.text, "utf8")
+      say(`propose: appended ${picked.length} line(s) to ${backlog}${pageNote}`)
+      say(lines.join("\n"))
       return
     }
     case "tick":

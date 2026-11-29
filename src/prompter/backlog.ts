@@ -1,4 +1,5 @@
-import { ACTIVE_TASK_STATUSES, type BacklogLine, type TaskMarker, type TaskState } from "./types.ts"
+import { INTAKE_MARKER, severityRank } from "./intake.ts"
+import { ACTIVE_TASK_STATUSES, type BacklogLine, type IntakeProvenance, type TaskMarker, type TaskState } from "./types.ts"
 import { shortId } from "./util.ts"
 
 const CHECKBOX = /^(\s*)([-*+]\s+\[)([ xX])(\]\s*)(.*)$/
@@ -16,25 +17,36 @@ export const parseBacklog = (text: string): BacklogLine[] => {
     const checked = (match[3] ?? " ").toLowerCase() === "x"
     const body = match[5] ?? ""
     const markerMatch = MARKER.exec(body)
-    const objective = (markerMatch ? body.replace(markerMatch[0], "") : body).trim()
+    const intakeMatch = INTAKE_MARKER.exec(body)
+    const objective = body.replace(MARKER, "").replace(INTAKE_MARKER, "").trim()
     if (!objective) continue
     const marker: TaskMarker | undefined = markerMatch
       ? { status: markerMatch[1] ?? "unknown", id: markerMatch[2] ?? "" }
       : undefined
+    const intake: IntakeProvenance | undefined = intakeMatch
+      ? { key: intakeMatch[1] ?? "", severity: intakeMatch[2] as IntakeProvenance["severity"], source: intakeMatch[3] ?? "" }
+      : undefined
     const id = marker?.id || shortId(objective)
-    out.push({ index: i, raw, indent, checked, objective, id, ...(marker ? { marker } : {}) })
+    out.push({ index: i, raw, indent, checked, objective, id, ...(marker ? { marker } : {}), ...(intake ? { intake } : {}) })
   }
   return out
 }
 
 /**
- * First eligible unchecked line in file order. Removing a marker is the documented retry signal, so a
- * *terminal* journal record (failed/rejected/interrupted/merged) must not disqualify a line whose marker was
- * removed — otherwise a failed or rejected task could never be retried and the loop would silently lose it.
- * Only live states still block selection (they cannot have a stale absence of a marker).
+ * Highest-priority eligible unchecked line, with file order as the tie-break. Agent-authored lines carry
+ * a severity so evidence-ranked work wins over the hand-written "do this someday" backlog. Removing a
+ * marker is the documented retry signal, so a *terminal* journal record (failed/rejected/interrupted/merged)
+ * must not disqualify a line whose marker was removed — otherwise a failed or rejected task could never be
+ * retried. Only live states still block selection (they cannot have a stale absence of a marker).
  */
-export const selectNextTask = (lines: readonly BacklogLine[], states: ReadonlyMap<string, TaskState>): BacklogLine | undefined =>
-  lines.find((line) => !line.checked && !line.marker && !ACTIVE_TASK_STATUSES.has(states.get(line.id)?.status ?? ""))
+export const selectNextTask = (lines: readonly BacklogLine[], states: ReadonlyMap<string, TaskState>): BacklogLine | undefined => {
+  let best: BacklogLine | undefined
+  for (const line of lines) {
+    if (line.checked || line.marker || ACTIVE_TASK_STATUSES.has(states.get(line.id)?.status ?? "")) continue
+    if (!best || severityRank(line) < severityRank(best)) best = line
+  }
+  return best
+}
 
 /** Render one line with an updated marker (and checkbox for terminal-done states). */
 const renderLine = (line: BacklogLine, status: string, id: string, done: boolean): string => {
@@ -43,9 +55,12 @@ const renderLine = (line: BacklogLine, status: string, id: string, done: boolean
   const indent = match[1] ?? ""
   const open = match[2] ?? "- ["
   const close = match[4] ?? "] "
-  const body = (match[5] ?? "").replace(MARKER, "").trim()
+  const rawBody = match[5] ?? ""
+  const intakeMatch = INTAKE_MARKER.exec(rawBody)
+  const body = rawBody.replace(MARKER, "").replace(INTAKE_MARKER, "").trim()
+  const intakeSuffix = intakeMatch ? ` ${intakeMatch[0]}` : ""
   const check = done ? "x" : " "
-  return `${indent}${open}${check}${close}${body} <!-- prompter: ${status} id=${id} -->`
+  return `${indent}${open}${check}${close}${body}${intakeSuffix} <!-- prompter: ${status} id=${id} -->`
 }
 
 /** Replace a single line's text in the full backlog. */
