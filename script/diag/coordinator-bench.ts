@@ -113,9 +113,12 @@ try {
     timings[name] = Math.round(median * 100) / 100;
     statuses[name] = lastStatus;
   }
-  ok = true;
+  // A benchmark whose commands all failed is not a green run: derive ok from the exit
+  // statuses collected above (a signal-killed spawn is recorded as -1).
+  ok = Object.values(statuses).every((s) => s === 0);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
 
 console.log(JSON.stringify({ coordinator, leases, runs, timings, statuses, ok }));
+process.exitCode = ok ? 0 : 1;
