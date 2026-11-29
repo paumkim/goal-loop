@@ -1,7 +1,12 @@
-/** Agent registration for the server plugin: the evaluator and the arm-time planner. */
+/** Agent registration for the server plugin: the evaluator, the arm-time planner and the loop planner. */
 import type { Plugin, Agent } from "@opencode/plugin"
 import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../core/evaluator-agent.ts"
 import { PLANNER_AGENT_ID, PLANNER_AGENT_TITLE, PLANNER_SYSTEM_PROMPT } from "../core/planner.ts"
+import {
+  LOOP_PLANNER_AGENT_ID,
+  LOOP_PLANNER_AGENT_TITLE,
+  LOOP_PLANNER_SYSTEM_PROMPT,
+} from "../core/prompts/planner.ts"
 
 /** The host brands display names; both names below are fixed plugin literals, not user input. */
 const asAgentName = (name: string) => name as Agent.Info["name"]
@@ -30,6 +35,17 @@ export async function registerAgents(ctx: Plugin.Context): Promise<void> {
       agent.mode = "subagent"
       agent.hidden = true
       agent.system = PLANNER_SYSTEM_PROMPT
+      agent.permissions = [{ action: "*", resource: "*", effect: "deny" }] as typeof agent.permissions
+    })
+    // Loop planner: a separate identity with the loop's one-line output contract. Reusing the arm-time
+    // distiller here made a compliant child restate the objective with a SCOPE tag, which the repeat guard
+    // rejected in favour of a delivery restatement instead of a real plan.
+    editor.update(LOOP_PLANNER_AGENT_ID, (agent) => {
+      agent.name = asAgentName(LOOP_PLANNER_AGENT_TITLE)
+      agent.description = "Plans the next concrete, verifiable iteration of an armed /goal-loop."
+      agent.mode = "subagent"
+      agent.hidden = true
+      agent.system = LOOP_PLANNER_SYSTEM_PROMPT
       agent.permissions = [{ action: "*", resource: "*", effect: "deny" }] as typeof agent.permissions
     })
   })

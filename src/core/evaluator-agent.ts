@@ -11,7 +11,7 @@ export const EVALUATOR_REPORT_TEMPLATE = [
   `Verdict: met | not_met | impossible`,
   `Evidence: <fresh tool output from this turn; write none when absent, never narration>`,
   `Reason: <one or two sentences>`,
-  `Next: <one concrete instruction to the parent when not_met; otherwise none>`,
+  `Next: <one concrete next instruction, or none when there is none>`,
 ].join("\n")
 
 export const GOAL_LOOP_REPORT_TEMPLATE = [

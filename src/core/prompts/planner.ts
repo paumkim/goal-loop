@@ -12,6 +12,17 @@ import type { BacklogSuggestion, CommitPolicy, LoopEntry } from "../types.ts"
 const MAX_STEER_REASON_CHARS = 400
 /** Keep an untrusted verbatim verdict from crowding out the next-goal instructions. */
 const MAX_LATEST_VERDICT_CHARS = 4_000
+
+/** Identity of the loop-only planner. Distinct from the arm-time distiller so the two contracts cannot collide. */
+export const LOOP_PLANNER_AGENT_ID = "loop-planner"
+export const LOOP_PLANNER_AGENT_TITLE = "Loop planner"
+/**
+ * The loop planner's role. The per-generation `nextGoalInSession` prompt carries the facts and the
+ * authoritative output contract; this system layer must not reimpose the arm-time distiller's
+ * two-line `SCOPE:` shape, which made a model following its system role restate the objective
+ * instead of planning a concrete next gap.
+ */
+export const LOOP_PLANNER_SYSTEM_PROMPT = `You are the next-goal planner of an autonomous improvement loop, spawned inside the evaluator session. The per-generation message is the authoritative contract: follow its output options exactly. Do not call tools, do not address the user, and emit no prose, JSON, or SCOPE tag unless that message asks for one.`
 const steerReason = (reason: string, fallback: string) => {
   const value = typeof reason === "string" ? reason.trim() : ""
   return escape(value ? elideAtWordBoundary(value, MAX_STEER_REASON_CHARS) : fallback)
@@ -168,6 +179,7 @@ export function loopContinuation(
     ``,
     ...AUDIT_AND_STOP,
     ``,
+    `Ignore any "Next: none" line in a folded verdict report: it is internal plumbing, not an instruction to stop or hand control back. The condition above is the only active goal.` ,
     `Work autonomously toward this condition under the same rules: a met result arms the next iteration; a not_met result keeps this one active.`,
     policy.required ? `Before you call it done, ${commitStatusSuffix(policy)}.` : ``,
     `</goal-loop>`,

@@ -2411,6 +2411,11 @@ export class GoalController {
             objective,
             history,
             latestSummary: entry.summary,
+            // The nested planner normally supplies these. When it is unavailable the fallback re-prompts
+            // the same evaluator child, so give it the just-achieved condition and verdict too — otherwise
+            // it plans from a summary alone and drifts into a restatement of the objective.
+            latestCondition: entry.condition,
+            latestVerdict: `Verdict: met\nReason: ${result.reason}`,
             signal: generate.signal,
             // The cap check above proved count < maxLoops. Give the in-session planner that exact context so it
             // generates the next owed condition instead of LOOP_COMPLETE (which would arm a fixed restatement).

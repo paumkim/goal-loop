@@ -86,6 +86,10 @@ export interface NextGoalRequest {
   readonly history: ReadonlyArray<LoopEntry>
   readonly latestSummary: string
   readonly signal: AbortSignal
+  /** Condition just achieved; the fallback planner gets the same anchor as the nested child. */
+  readonly latestCondition?: string
+  /** Exact met-verdict report (or the parts available to the controller) when the nested planner was unavailable. */
+  readonly latestVerdict?: string
   /** Optional backlog hint from docs/improvement-backlog.json (de-duplicated). */
   readonly backlogSuggestion?: BacklogSuggestion
   /** Recent learning journal entries (formatted) to apply in next iteration planning. */

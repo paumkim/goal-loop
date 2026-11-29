@@ -15,8 +15,9 @@ import type { PlannedGoal } from "../../core/planner.ts"
 import { ABSTENTION_REASON, evaluationAbstention } from "../../core/evaluation-gate.ts"
 import { errorMessage, isUsageLimitError } from "../../core/errors.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_AGENT_TITLE, isSubagentReport } from "../../core/evaluator-agent.ts"
-import { PLANNER_AGENT_ID, PLANNER_AGENT_TITLE, needsDistillation, parsePlanReply, planGoalRequest, provenanceLine } from "../../core/planner.ts"
+import { PLANNER_AGENT_ID, needsDistillation, parsePlanReply, planGoalRequest, provenanceLine } from "../../core/planner.ts"
 import { backgroundResultIDs, nativeEvaluationRequest, nextGoalInSession, stripGoalEvaluations } from "../../core/prompts.ts"
+import { LOOP_PLANNER_AGENT_ID, LOOP_PLANNER_AGENT_TITLE } from "../../core/prompts/planner.ts"
 import { currentTurnStart, hasParentReport, renderParentSummary, withoutSubagentReports } from "../../core/transcript.ts"
 import { abortRunHandler, spawnHostChild, type ChildEvent } from "../../host-child.ts"
 import { classifyJudgeText } from "../../core/judge-dispatch.ts"
@@ -92,7 +93,11 @@ export function createHarness(deps: HarnessDeps) {
       if (!message || typeof message !== "object") return false
       const m = message as Record<string, unknown>
       if (m.type !== "synthetic") return false
-      return isSubagentReport(m.metadata, EVALUATOR_AGENT_ID) || isSubagentReport(m.metadata, PLANNER_AGENT_ID)
+      return (
+        isSubagentReport(m.metadata, EVALUATOR_AGENT_ID) ||
+        isSubagentReport(m.metadata, PLANNER_AGENT_ID) ||
+        isSubagentReport(m.metadata, LOOP_PLANNER_AGENT_ID)
+      )
     }
     /** A harness-child completion is not fresh evidence for the judge's digest. `isPluginReport` catches the
      * agent-tagged synthetic shape; this catches a report by the child id registered with the background tracker.
@@ -293,8 +298,8 @@ export function createHarness(deps: HarnessDeps) {
           // The nested child lives inside the evaluator session window, not the worker's: its completion is
           // registered as internal plumbing and never becomes an extra worker turn.
           parentID: evaluatorSessionID,
-          agentID: PLANNER_AGENT_ID,
-          title: PLANNER_AGENT_TITLE,
+          agentID: LOOP_PLANNER_AGENT_ID,
+          title: LOOP_PLANNER_AGENT_TITLE,
           model,
           text: prompt,
           signal,

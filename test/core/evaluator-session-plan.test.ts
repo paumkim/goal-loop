@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 import { resolveConfig } from "../../src/core/config.ts"
 import { EVALUATOR_REPORT_TEMPLATE, GOAL_LOOP_REPORT_TEMPLATE } from "../../src/core/evaluator-agent.ts"
+import { LOOP_PLANNER_AGENT_ID } from "../../src/core/prompts/planner.ts"
 import { createHarness, evaluatorChildBySession, plannerChildByEvaluator } from "../../src/harness.ts"
 
 const SID = "ses_owner"
@@ -120,6 +121,7 @@ describe("evaluator-session goal-loop auto-plan", () => {
     expect(GOAL_LOOP_REPORT_TEMPLATE).toContain(EVALUATOR_REPORT_TEMPLATE)
     expect(EVALUATOR_REPORT_TEMPLATE).toContain("Verdict: met | not_met | impossible")
     expect(GOAL_LOOP_REPORT_TEMPLATE).toContain("auto-plans the next goal in this evaluator session")
+    expect(EVALUATOR_REPORT_TEMPLATE).toContain("Next: <one concrete next instruction, or none when there is none>")
   })
 
   test("a loop met verdict auto-spawns a planner child with its own session under the evaluator", async () => {
@@ -131,7 +133,7 @@ describe("evaluator-session goal-loop auto-plan", () => {
     expect(creations[0]!.agent).toBe("evaluator")
     // Parented to the goal owner: the evaluator stays in the TUI session family and shows as a child.
     expect(creations[0]!.parentID).toBe(SID)
-    expect(creations[1]!.agent).toBe("planner")
+    expect(creations[1]!.agent).toBe(LOOP_PLANNER_AGENT_ID)
     expect(creations[1]!.parentID).toBe(creations[0]!.id)
     // The planner generation really ran before the parked verdict wait delivered its result.
     expect(prompts.map((p) => p.sessionID)).toEqual([creations[0]!.id, creations[1]!.id])
@@ -188,7 +190,7 @@ describe("evaluator-session goal-loop auto-plan", () => {
     expect((result as { plannedCondition?: string } | undefined)?.plannedCondition).toBe(planned)
     expect(subscribeCalls()).toBeGreaterThanOrEqual(2)
     expect(creations).toHaveLength(2)
-    expect(creations[1]!.agent).toBe("planner")
+    expect(creations[1]!.agent).toBe(LOOP_PLANNER_AGENT_ID)
   })
 
   test("the final iteration closes without spawning a planner child", async () => {
