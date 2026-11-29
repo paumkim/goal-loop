@@ -4,6 +4,8 @@
  * `import.meta.main`, so these tests never shell out to npm or bun test.
  */
 import { describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { BUN_RED_ERROR, PACK_PROBE_ERROR, TEST_SUMMARY_ERROR, diagnose, formatFailures, formatOk, parseBunTestPassCount } from "../script/gate/spec-check.ts"
 
 describe("diagnose", () => {
@@ -54,6 +56,21 @@ describe("report formatting", () => {
     expect(PACK_PROBE_ERROR).toContain("npm pack --dry-run --json")
     expect(BUN_RED_ERROR).toContain("bun test")
     expect(TEST_SUMMARY_ERROR).toContain("bun test")
+  })
+})
+
+describe("the check gate runs the suite once", () => {
+  const pkg = JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")) as {
+    scripts: Record<string, string>
+  }
+
+  test("check does not spawn bun test directly — check:spec is the single probe", () => {
+    expect(pkg.scripts.check).not.toContain("bun test")
+    expect(pkg.scripts.check).toContain("bun run check:spec")
+  })
+
+  test("check:spec still runs the real suite so a red tree fails the gate", () => {
+    expect(pkg.scripts["check:spec"]).toBe("bun script/gate/spec-check.ts")
   })
 })
 
