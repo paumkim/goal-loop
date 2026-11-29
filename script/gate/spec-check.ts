@@ -9,6 +9,11 @@
  *   It fails when a probe cannot run, when the reporter summary is unparseable, or when
  *   `bun test` is red. It never writes anything.
  *
+ *   `bun run check` relies on this as its only test probe: the top-level check script does not
+ *   spawn `bun test` separately, so the suite runs once per gate instead of twice. On a red
+ *   suite the captured reporter output is replayed to stderr so a failing test is debuggable
+ *   from the gate alone.
+ *
  * What changed
  *   Counts are no longer stored in SPEC.md. A stored marker made every shipped-file or test
  *   change also edit SPEC.md, and parallel leases raced on that one line, forcing a re-count
@@ -114,6 +119,11 @@ function main(): void {
 
   const failures = diagnose({ files, testsGreen: run.status === 0, tests, bunLaunchError: launchError }, probeErrors);
   if (failures.length > 0) {
+    // `bun run check` no longer spawns a separate `bun test`, so this is the only place the
+    // reporter output exists. Replay it when the suite is the reason the gate failed.
+    if (out.trim() && failures.some((failure) => failure.includes("bun test"))) {
+      process.stderr.write(out);
+    }
     console.error(formatFailures(failures));
     process.exit(1);
   }
