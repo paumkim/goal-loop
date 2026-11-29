@@ -9280,6 +9280,21 @@
       "submittedAt": "2026-11-29T03:18:26Z",
       "mergedAt": "2026-11-29T03:22:27Z",
       "mergedInto": "dev"
+    },
+    "post-audit-fixes-tui": {
+      "agent": "orchestrator",
+      "paths": "src,test,script,packages/coordinator,docs,specs,.github,bin,dist,package.json,tsconfig.json,bunfig.toml,README.md,AGENTS.md,CONTRIBUTING.md,MAINTAINER.md,RELEASE-CHECKLIST.md,SPEC.md,tui.ts,rpc.ts,index.ts,install.sh,opencode.json.example",
+      "branch": "wt/post-audit-fixes-tui",
+      "worktree": "worktree/wt-post-audit-fixes-tui",
+      "status": "done",
+      "createdAt": "2026-11-29T04:06:39Z",
+      "activityAt": "2026-11-29T04:31:41Z",
+      "activity": "submitted post-audit-fixes-tui — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T04:06:39Z",
+      "submittedAt": "2026-11-29T04:31:41Z",
+      "mergedAt": "2026-11-29T04:37:10Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
