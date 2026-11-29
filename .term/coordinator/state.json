@@ -9830,15 +9830,18 @@
     },
     "legacy-loop-removal": {
       "agent": "build",
-      "paths": "src,test,docs,SPEC.md,specs,README.md,STRUCTURE.md,script,prompts,AGENTS.md",
+      "paths": "src,test,docs,SPEC.md,specs,dist,README.md,STRUCTURE.md,script,prompts,AGENTS.md",
       "branch": "wt/legacy-loop-removal",
       "worktree": "worktree/wt-legacy-loop-removal",
-      "status": "claimed",
-      "createdAt": "2026-11-29T20:34:24Z",
-      "activityAt": "2026-11-29T20:34:24Z",
-      "activity": "claimed legacy-loop-removal — ready for work",
+      "status": "done",
+      "createdAt": "2026-11-29T22:21:53Z",
+      "activityAt": "2026-11-29T22:21:53Z",
+      "activity": "submitted legacy-loop-removal — awaiting merge",
+      "submittedAt": "2026-11-29T22:21:53Z",
       "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
-      "sessionAt": "2026-11-29T20:34:24Z"
+      "sessionAt": "2026-11-29T22:21:53Z",
+      "mergedAt": "2026-11-29T22:46:52Z",
+      "mergedInto": "dev"
     },
     "coordinator-advancement-checklist": {
       "agent": "hy4-flash-free",
