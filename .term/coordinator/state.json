@@ -9627,6 +9627,33 @@
       ],
       "mergedAt": "2026-11-29T16:35:41Z",
       "mergedInto": "dev"
+    },
+    "retire-goal-loop-command": {
+      "agent": "build",
+      "paths": "src/**,script/**,test/**,docs/**,prompts/**,bin/**,packages/**,README.md,SPEC.md,STRUCTURE.md",
+      "branch": "wt/retire-goal-loop-command",
+      "worktree": "worktree/wt-retire-goal-loop-command",
+      "status": "claimed",
+      "createdAt": "2026-11-29T16:39:51Z",
+      "activityAt": "2026-11-29T16:39:51Z",
+      "activity": "claimed retire-goal-loop-command — ready for work",
+      "session": "ses_de30d3ab0ffeDElL5Zg6QAs54e",
+      "sessionAt": "2026-11-29T16:39:51Z"
+    },
+    "remove-subagent-report-wake": {
+      "agent": "build",
+      "paths": "src/plugin/hooks.ts,test/runtime/session-reports.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/remove-subagent-report-wake",
+      "worktree": "worktree/wt-remove-subagent-report-wake",
+      "status": "done",
+      "createdAt": "2026-11-29T16:46:58Z",
+      "activityAt": "2026-11-29T16:52:30Z",
+      "activity": "submitted remove-subagent-report-wake — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-29T16:46:58Z",
+      "submittedAt": "2026-11-29T16:52:30Z",
+      "mergedAt": "2026-11-29T16:55:16Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
