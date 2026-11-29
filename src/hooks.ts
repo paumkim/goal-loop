@@ -182,8 +182,11 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         // its own verdict. Host-injected child reports ride in like normal subagent work (deduped just below).
         kept = kept.filter((message) => !isPluginReport(message))
         // Host subagent completions are wake signals, not instructions. A session whose goal ended drops every
-        // one; a live session admits each report on first sight. A plain subagent session has no goal record at
-        // all — its children's reports are the evidence it must assemble for its own parent, so they stay.
+        // one; a live goal session admits each report on first sight. A plain parent session has no goal record
+        // at all — its children's reports are the evidence it must assemble, so they stay on *every* sight.
+        // The host wakes that parent once per report and the wake turn can present the same report again; a
+        // sight-based dedupe would strip the very prompt that turn was woken for, leaving no fresh user message
+        // to answer. The wake then ends with zero output and the report is silently lost.
         // subagent-one-trip folds several reports into one block: the dedupe key is every child id in the block,
         // so a later block carrying one more child is fresh instead of hiding behind the first child's id.
         const seenReports = seenBackgroundResults.get(event.sessionID) ?? new Set<string>()
@@ -191,15 +194,15 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         kept = kept.filter((message) => {
           const keys = backgroundReportKeys(message)
           if (keys.length === 0) return true
-          // Mark every key we see, even when we strip it: a report that rode a terminal session is stale forever,
-          // so re-arming a goal in the same session must not admit it as fresh (SPEC terminal-injection-dedupe).
-          // The key carries a body digest: a reused harness child emits a distinct report each generation, so a
-          // new summary is admitted once while an exact replay of an old one stays stripped.
+          // Mark every key we see: a report that rode a terminal session is stale forever, so re-arming a goal
+          // in the same session must not admit it as fresh (SPEC terminal-injection-dedupe). The key carries a
+          // body digest: a reused harness child emits a distinct report each generation, so a new summary is
+          // admitted once while an exact replay of an old one stays stripped in goal-owning sessions.
           const fresh = keys.some((key) => !seenReports.has(key))
           for (const key of keys) seenReports.add(key)
-          // Harness children are ordinary subagents of the worker: their completion reports ride in the parent
-          // transcript like any other delegated work. Only the freshness dedupe applies to them.
-          return (live || !hadGoal) && fresh
+          // Only goal-owning sessions dedupe. A parent with no goal keeps the report on the wake turn too: it
+          // is the evidence that turn exists to assemble, and stripping it silently loses the child's summary.
+          return !hadGoal || (live && fresh)
         })
         if (kept.length !== original.length) {
           // Never dispatch a request that does not end on a user turn: strict providers reject it ("The
