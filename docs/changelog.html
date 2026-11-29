@@ -78,6 +78,7 @@
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- behavior-change: drop-dead-controller-exports — behavior-preserving cleanup: the dead `runtime/controller/rpc.ts` re-export and the unused 11-constant re-export block in `controller/state.ts` are deleted, and seven module-private `src/core` exports are narrowed to file-local visibility. No runtime value or consumer import path changed; the `BacklogSuggestion` compatibility re-export in `runtime/ports.ts` stays. Verified with typecheck, full suite, spec/wiring/dist gates. -->
 <!-- changes:start -->
+<tr><td><code>2026-11-29 16:21 UTC</code></td><td>docs: neutralize retired-loop prose in the shared prompt</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 16:18 UTC</code></td><td>refactor(loop): remove the dead judge-driven loop state machine</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 16:17 UTC</code></td><td>refactor(loop): remove the dead judge-driven loop state machine</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 15:37 UTC</code></td><td>docs: fold changelog pending for coordinator-advancement-checklist</td><td>commit</td></tr>
@@ -107,7 +108,6 @@
 <tr><td><code>2026-11-29 02:01 UTC</code></td><td>fix(context): enable threshold compaction by default and fail closed on missing usage</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 01:53 UTC</code></td><td>coordinator wake recovery: durable merge obligation, re-wake and head sweep</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 01:21 UTC</code></td><td>docs: state canonical goal semantics and fix loop-planner attribution</td><td>commit</td></tr>
-<tr><td><code>2026-11-29 01:10 UTC</code></td><td>feat(reset-context): carry an optional handoff recap into the cold checkpoint</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
