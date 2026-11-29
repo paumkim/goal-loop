@@ -23,6 +23,14 @@ const propose = (dir: string, ...flags: string[]) => {
   return { exitCode: result.exitCode, stdoutText: String(result.stdout), stderrText: String(result.stderr) }
 }
 
+const proposeStdin = (dir: string, rows: unknown[], ...flags: string[]) => {
+  const result = Bun.spawnSync({
+    cmd: [process.execPath, CLI, "propose", ...flags, "--repo", dir],
+    stdin: new TextEncoder().encode(JSON.stringify(rows)),
+  })
+  return { exitCode: result.exitCode, stdoutText: String(result.stdout), stderrText: String(result.stderr) }
+}
+
 describe("prompter propose CLI", () => {
   test("harvest is dry-run by default and dedupes on a second run", () => {
     const dir = makeRepo()
@@ -64,6 +72,36 @@ describe("prompter propose CLI", () => {
       const second = propose(dir, "--harvest", "--limit=1", "--apply")
       expect(second.stdoutText).toContain("key=ledger:b")
       expect(second.stdoutText).not.toContain("1 left")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("duplicate keys in one stdin batch consume one slot and write one line", () => {
+    const dir = makeRepo()
+    try {
+      const rows = [
+        { key: "dup", objective: "first duplicate task", severity: "P3", source: "src/a" },
+        { key: "dup", objective: "second duplicate task", severity: "P1", source: "src/b" },
+        { key: "other", objective: "a distinct task", severity: "P4", source: "src/c" },
+      ]
+      const dry = proposeStdin(dir, rows, "--limit=2")
+      expect(dry.exitCode).toBe(0)
+      expect(dry.stdoutText).toContain("DRY RUN — 2 new line(s)")
+      expect(dry.stdoutText.match(/prompter-intake: key=dup/g) ?? []).toHaveLength(1)
+      expect(dry.stdoutText).toContain("key=other")
+
+      const applied = proposeStdin(dir, rows, "--limit=2", "--apply")
+      expect(applied.exitCode).toBe(0)
+      expect(applied.stdoutText).toContain("appended 2 line(s) to")
+      expect(applied.stdoutText.match(/prompter-intake: key=dup/g) ?? []).toHaveLength(1)
+      const text = readFileSync(join(dir, "AUTONOMY.md"), "utf8")
+      expect(text.match(/prompter-intake: key=dup/g) ?? []).toHaveLength(1)
+      expect(text).toContain("key=other")
+
+      const again = proposeStdin(dir, rows, "--apply")
+      expect(again.exitCode).toBe(0)
+      expect(again.stdoutText).toContain("nothing new")
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
