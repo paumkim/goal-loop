@@ -41,13 +41,15 @@ interface FakeOptions {
   readonly prompts?: Array<{ sessionID: string; text: string; delivery?: string }>
   /** Emit each event this many times with the same id, modelling a replayed terminal event. */
   readonly repeat?: number
+  /** Stable event-id prefix; distinct prefixes keep dedup assertions independent across tests. */
+  readonly eventID?: string
   /** Make the first storage.set throw once, modelling a transient write failure. */
   readonly failFirstSet?: boolean
 }
 
 /** Enough of a host context to load the plugin and deliver terminal events. */
 function fakeContext(reportText: string, eventTypes: readonly string[], options: FakeOptions = {}) {
-  const { parentID, prompts, repeat = 1, failFirstSet } = options
+  const { parentID, prompts, repeat = 1, eventID = "terminal", failFirstSet } = options
   const directory = mkdtempSync(join(tmpdir(), "goal-session-report-"))
   process.on("exit", () => rmSync(directory, { recursive: true, force: true }))
   const git = join(directory, ".git")
@@ -97,7 +99,7 @@ function fakeContext(reportText: string, eventTypes: readonly string[], options:
     event: {
       subscribe: async function* () {
         for (const [i, type] of eventTypes.entries()) {
-          for (let r = 0; r < repeat; r++) yield { id: `terminal-${i}`, type, data: { sessionID: "ses_worker" } }
+          for (let r = 0; r < repeat; r++) yield { id: `${eventID}-${i}`, type, data: { sessionID: "ses_worker" } }
         }
       },
     },
@@ -259,6 +261,7 @@ describe("automatic session reports in the plugin", () => {
       parentID: "ses_parent",
       prompts,
       repeat: 2,
+      eventID: "one-wake",
     })
     const dispose = await (plugin as any).setup(ctx)
     try {
@@ -270,6 +273,31 @@ describe("automatic session reports in the plugin", () => {
       expect(wakes[0]!.delivery).toBe("steer")
     } finally {
       await dispose()
+    }
+  })
+
+  test("two plugin instances seeing the same report steer only one wake", async () => {
+    // A host runs one plugin instance per working directory. All of them subscribe to the same event stream, so
+    // without a process-wide claim one subagent report wakes the owner once per instance (three times in the
+    // reported session). Same event id in both contexts is what makes them the same report.
+    const prompts: Array<{ sessionID: string; text: string; delivery?: string }> = []
+    const first = fakeContext("Shared report.", ["session.execution.succeeded"], {
+      parentID: "ses_parent", prompts, eventID: "dedup-regression",
+    })
+    const second = fakeContext("Shared report.", ["session.execution.succeeded"], {
+      parentID: "ses_parent", prompts, eventID: "dedup-regression",
+    })
+    const disposeFirst = await (plugin as any).setup(first.ctx)
+    const disposeSecond = await (plugin as any).setup(second.ctx)
+    try {
+      const captured = () => [first.map, second.map].every((map) =>
+        [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      await waitFor(captured)
+      await new Promise((r) => setTimeout(r, 40))
+      expect(prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT).map((p) => p.sessionID)).toEqual(["ses_parent"])
+    } finally {
+      await disposeSecond()
+      await disposeFirst()
     }
   })
 
@@ -292,6 +320,7 @@ describe("automatic session reports in the plugin", () => {
       parentID: "ses_parent",
       prompts,
       repeat: 2,
+      eventID: "transient-replay",
       failFirstSet: true,
     })
     const dispose = await (plugin as any).setup(ctx)
