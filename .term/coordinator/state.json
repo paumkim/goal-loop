@@ -9797,6 +9797,21 @@
       ],
       "mergedAt": "2026-11-29T19:58:13Z",
       "mergedInto": "dev"
+    },
+    "loop-raw-directive-cutover": {
+      "agent": "orchestrator",
+      "paths": "src,test,SPEC.md,docs,README.md,STRUCTURE.md",
+      "branch": "wt/loop-raw-directive-cutover",
+      "worktree": "worktree/wt-loop-raw-directive-cutover",
+      "status": "done",
+      "createdAt": "2026-11-29T19:59:17Z",
+      "activityAt": "2026-11-29T20:13:39Z",
+      "activity": "submitted loop-raw-directive-cutover — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T19:59:17Z",
+      "submittedAt": "2026-11-29T20:13:39Z",
+      "mergedAt": "2026-11-29T20:16:31Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
