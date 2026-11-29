@@ -9265,6 +9265,21 @@
       "sessionAt": "2026-11-28T16:19:38Z",
       "mergedAt": "2026-11-28T16:22:15Z",
       "mergedInto": "dev"
+    },
+    "session-tab-tools": {
+      "agent": "primary",
+      "paths": "script/diag/tabs.ts,script/README.md,AGENTS.md,docs/README.md,docs/changelog.html,docs/audits/full-audit-2026-11-28.md,package.json",
+      "branch": "wt/session-tab-tools",
+      "worktree": "worktree/wt-session-tab-tools",
+      "status": "done",
+      "createdAt": "2026-11-29T03:09:51Z",
+      "activityAt": "2026-11-29T03:18:26Z",
+      "activity": "submitted session-tab-tools — awaiting merge",
+      "session": "ses_e01980432ffeAH131lZh3cpOVz",
+      "sessionAt": "2026-11-29T03:09:52Z",
+      "submittedAt": "2026-11-29T03:18:26Z",
+      "mergedAt": "2026-11-29T03:22:27Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
