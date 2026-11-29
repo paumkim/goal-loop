@@ -141,7 +141,7 @@ interface AttestProbes {
   readonly sign?: SignProbe
 }
 
-export type Verdict = "held" | "regressed" | "unknown" | "was-not-clean"
+type Verdict = "held" | "regressed" | "unknown" | "was-not-clean"
 
 /** One re-probed appendix row: the seal-time answers, the fresh answers, and the verdict. */
 interface AttestationRowVerdict {

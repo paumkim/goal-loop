@@ -72,7 +72,7 @@ export function estimateContextTokens(messages: readonly unknown[]): number | un
  * Shape of `Model.Info.limit` in OpenCode v2 (@opencode/schema/model.ts). `context` is the full window,
  * `input` (when reported) is the largest prompt the model accepts, `output` is reserved for the reply.
  */
-export interface ModelLimit {
+interface ModelLimit {
   readonly context: number
   readonly input?: number
   readonly output?: number

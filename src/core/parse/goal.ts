@@ -1,6 +1,6 @@
 /** `/goal` parser only. Kept separate from the `/loop` parser so a change to one cannot touch the other. */
 
-export type GoalCommand =
+type GoalCommand =
   | { readonly type: "status" }
   | { readonly type: "clear" }
   | { readonly type: "set"; readonly condition: string }
