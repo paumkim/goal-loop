@@ -18,12 +18,18 @@ set -eu
 
 REPO="paumkim/goal-loop"
 REF="${GOAL_LOOP_REF:-main}"
-BIN_DIR="${GOAL_LOOP_BIN_DIR:-$HOME/.local/bin}"
 SOURCE="${GOAL_LOOP_SOURCE:-https://raw.githubusercontent.com/$REPO/$REF/bin/goal-loop.mjs}"
-TARGET="$BIN_DIR/goal-loop"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'goal-loop: %s\n' "$*" >&2; exit 1; }
+
+# Without HOME, `${GOAL_LOOP_BIN_DIR:-$HOME/.local/bin}` becomes /.local/bin —
+# a directory outside any user tree that this script would create as root.
+if [ -z "${GOAL_LOOP_BIN_DIR:-}" ] && [ -z "${HOME:-}" ]; then
+  die "HOME is empty and GOAL_LOOP_BIN_DIR is not set; set one to choose an install directory"
+fi
+BIN_DIR="${GOAL_LOOP_BIN_DIR:-$HOME/.local/bin}"
+TARGET="$BIN_DIR/goal-loop"
 
 # The CLI is a single dependency-free file that needs a JS runtime.
 RUNTIME=""
@@ -37,7 +43,8 @@ fi
 
 mkdir -p "$BIN_DIR"
 TMP="$TARGET.tmp.$$"
-trap 'rm -f "$TMP"' EXIT INT TERM
+BUN_TMP="$TMP.bun"
+trap 'rm -f "$TMP" "$BUN_TMP"' EXIT INT TERM
 
 case "$SOURCE" in
   http://*|https://*)
@@ -60,7 +67,7 @@ head -n 1 "$TMP" | grep -q '^#!' || die "$SOURCE is not the goal-loop CLI"
 
 # Point the shebang at a runtime that exists on this machine.
 if [ "$RUNTIME" = "bun" ]; then
-  sed '1s|.*|#!/usr/bin/env bun|' "$TMP" > "$TMP.bun" && mv "$TMP.bun" "$TMP"
+  sed '1s|.*|#!/usr/bin/env bun|' "$TMP" > "$BUN_TMP" && mv "$BUN_TMP" "$TMP"
 fi
 chmod 755 "$TMP"
 mv "$TMP" "$TARGET"
