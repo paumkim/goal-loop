@@ -35,7 +35,6 @@ function harness() {
     internalAgentOf: (id: string) => internal.get(id),
   }
   const compactor = {
-    maybeCompact: () => {},
     onSessionDeleted: () => {},
     noteCompactionStarted: () => {},
     noteCompactionEnded: () => {},

@@ -415,9 +415,9 @@ export default Plugin.define({
       verifier: createVerifier(),
       compactAtBoundary: (sessionID, opts) => compactor.compactAtBoundary(sessionID, opts),
       estimateContext: async (sessionID) => estimateContextTokens((await ctx.session.context({ sessionID })) as readonly unknown[]),
-      // The HUD meter must read against the same window OpenCode v2 compacts against, not the plugin's
-      // own compactAtTokens. Resolve the session's selected model in the host catalog and apply OpenCode's
-      // inputWindow(limit) rule. Best-effort: an unknown model/window simply leaves contextLimit absent.
+      // The HUD meter reads against the same model window OpenCode v2 compacts against. Resolve the
+      // session's selected model in the host catalog and apply OpenCode's inputWindow(limit) rule.
+      // Best-effort: an unknown model/window simply leaves contextLimit absent.
       contextLimit: async (sessionID) => {
         const ref = (await ctx.session.get({ sessionID })).model
         if (!ref) return undefined

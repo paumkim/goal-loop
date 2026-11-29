@@ -48,7 +48,6 @@ const DEFAULTS_TO_DOC_NAME: Record<keyof typeof DEFAULTS, string> = {
   checkinMinutes: "checkinMinutes",
   maxIdleCheckins: "maxIdleCheckins",
   maxRetries: "maxRetries",
-  compactAtTokens: "compactAtTokens",
   compactOnLoopIteration: "compactOnLoopIteration",
   updateChannel: "update.channel",
   updateMode: "update.mode",

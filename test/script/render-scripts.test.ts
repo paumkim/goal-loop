@@ -45,15 +45,16 @@ describe("render script smoke tests", () => {
     expect(result.stdout).not.toContain("◎")
   }, 30_000)
 
-  test("render-card.tsx --mono demotes the frame (asterisk marker, # bar) and keeps $0.90 whole at the clamp floor", () => {
+  test("render-card.tsx --mono demotes the frame (asterisk marker, bare count) and keeps $0.90 whole at the clamp floor", () => {
     const result = run("script/render/render-card.tsx", ["--mono"])
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("· mono")
     expect(result.stdout).toContain("* /goal")
-    expect(result.stdout).toContain("#########-------")
+    expect(result.stdout).toContain("~512k tokens")
     expect(result.stdout).toContain("$0.90")
     expect(result.stdout).not.toContain("✓")
+    expect(result.stdout).not.toContain("█")
   }, 30_000)
 
   test("render-dialog.tsx --mono paints the demoted mirrored header and ASCII copy ack", () => {

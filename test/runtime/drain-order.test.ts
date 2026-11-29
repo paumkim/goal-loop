@@ -34,7 +34,7 @@ describe("event router drain ordering", () => {
       } as any,
       log: { info() {}, warn() {}, error() {} } as any,
       compactor: {
-        maybeCompact: () => {}, onSessionDeleted: () => {}, noteCompactionStarted: () => {}, noteCompactionEnded: () => {},
+        onSessionDeleted: () => {}, noteCompactionStarted: () => {}, noteCompactionEnded: () => {},
       } as any,
     })
 

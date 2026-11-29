@@ -25,7 +25,7 @@ describe("boundary compaction cooldown after a slow busy probe", () => {
     let compacts = 0
     let probe = 0
     const compactor = new AutoCompactor({
-      config: resolveConfig({ compactAtTokens: 260_000 }),
+      config: resolveConfig({}),
       compact: async () => { compacts += 1 },
       context: async () => tokens,
       emitter: { changed: () => {}, notice: () => {} },

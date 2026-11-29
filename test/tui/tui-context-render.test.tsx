@@ -71,7 +71,7 @@ const compaction = () => ({ type: "compaction", status: "completed", reason: "au
 const postCompaction = [assistant(180_000, 5_000), compaction(), assistant(9_000, 500)]
 const freshSize = estimateContextTokens(postCompaction)
 
-const stale = loopedGoal({ contextSize: 185_000, compactAtTokens: 150_000, loopCompact: { requestedAt: now - 1000, iteration: 3, misses: 1 } })
+const stale = loopedGoal({ contextSize: 185_000, contextLimit: 150_000, loopCompact: { requestedAt: now - 1000, iteration: 3, misses: 1 } })
 // The `changed` snapshot right after the landing: no contextSize, loopCompact.landedAt set.
 const landed = (() => {
   const { contextSize: _drop, ...rest } = stale
@@ -113,11 +113,11 @@ describe("context size after a simulated compaction", () => {
   })
 
   test("card: the re-anchor count paints as one quiet ⟲ token on the now row — never a transcript line", async () => {
-    const anchored = loopedGoal({ reanchorCount: 2, contextSize: freshSize, compactAtTokens: 150_000 })
+    const anchored = loopedGoal({ reanchorCount: 2, contextSize: freshSize })
     const frame = await render(() => <HudCard goal={anchored} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
     expect(frame).toContain("⟲ 2")
     // Zero (or legacy absent) paints nothing.
-    const bare = await render(() => <HudCard goal={loopedGoal({ contextSize: freshSize, compactAtTokens: 150_000 })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
+    const bare = await render(() => <HudCard goal={loopedGoal({ contextSize: freshSize })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
     expect(bare).not.toContain("⟲")
   })
 
@@ -133,33 +133,36 @@ describe("context size after a simulated compaction", () => {
 describe("context meter capacity comes from the model window", () => {
   const size = 30_000
   const card = (overrides: Partial<GoalSnapshot>) =>
-    render(() => <HudCard goal={loopedGoal({ contextSize: size, compactAtTokens: 60_000, ...overrides })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
+    render(() => <HudCard goal={loopedGoal({ contextSize: size, ...overrides })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
   const dialog = (overrides: Partial<GoalSnapshot>) =>
-    render(() => <StatusDialogBody goal={loopedGoal({ contextSize: size, compactAtTokens: 60_000, ...overrides })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} />)
+    render(() => <StatusDialogBody goal={loopedGoal({ contextSize: size, ...overrides })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} />)
+  const contextRow = (frame: string) => frame.split("\n").find((row) => row.includes("context")) ?? ""
 
-  test("card: contextLimit is the denominator and the percentage, not the 60k compact threshold", async () => {
+  test("card: contextLimit is the denominator and the percentage", async () => {
     const frame = await card({ contextLimit: 150_000 })
     expect(frame).toContain("30k of 150k")
     expect(frame).toContain("20%")
-    expect(frame).not.toContain("of 60k")
   })
 
-  test("card: without a model window it falls back to compactAtTokens", async () => {
-    const frame = await card({})
-    expect(frame).toContain("30k of 60k")
-    expect(frame).toContain("50%")
+  test("card: without a model window no meter paints — only a bare ~30k tokens row", async () => {
+    const row = contextRow(await card({}))
+    expect(row).toContain("~30k tokens")
+    expect(row).not.toContain(" of ")
+    expect(row).not.toContain("%")
+    expect(row).not.toContain("█")
   })
 
   test("dialog: contextLimit is the denominator and the percentage", async () => {
     const frame = await dialog({ contextLimit: 150_000 })
     expect(frame).toContain("30k of 150k")
     expect(frame).toContain("20%")
-    expect(frame).not.toContain("of 60k")
   })
 
-  test("dialog: without a model window it falls back to compactAtTokens", async () => {
-    const frame = await dialog({})
-    expect(frame).toContain("30k of 60k")
-    expect(frame).toContain("50%")
+  test("dialog: without a model window no meter paints — only a bare ~30k tokens row", async () => {
+    const row = contextRow(await dialog({}))
+    expect(row).toContain("~30k tokens")
+    expect(row).not.toContain(" of ")
+    expect(row).not.toContain("%")
+    expect(row).not.toContain("█")
   })
 })

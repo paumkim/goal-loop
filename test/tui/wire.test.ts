@@ -300,22 +300,19 @@ describe("parseNotice", () => {
   })
 })
 
-describe("contextSize / compactAtTokens", () => {
-  test("pass through the snapshot parser unchanged", () => {
-    const parsed = parseGoalSnapshot({ ...snapshot(), contextSize: 95_000, compactAtTokens: 150_000 })
+describe("contextSize", () => {
+  test("passes through the snapshot parser unchanged", () => {
+    const parsed = parseGoalSnapshot({ ...snapshot(), contextSize: 95_000 })
     expect(parsed?.contextSize).toBe(95_000)
-    expect(parsed?.compactAtTokens).toBe(150_000)
   })
 
-  test("absent fields stay absent", () => {
+  test("an absent field stays absent", () => {
     const parsed = parseGoalSnapshot(snapshot())
     expect(parsed?.contextSize).toBeUndefined()
-    expect(parsed?.compactAtTokens).toBeUndefined()
   })
 
   test("non-numeric values are rejected", () => {
     expect(parseGoalSnapshot({ ...snapshot(), contextSize: "95k" })).toBeUndefined()
-    expect(parseGoalSnapshot({ ...snapshot(), compactAtTokens: true })).toBeUndefined()
   })
 })
 

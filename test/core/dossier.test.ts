@@ -72,7 +72,6 @@ const loopedGoal = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
   waiting: false,
   spend: spend(2.14),
   contextSize: 88_000,
-  compactAtTokens: 120_000,
   ...overrides,
 })
 

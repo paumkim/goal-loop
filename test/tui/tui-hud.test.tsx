@@ -930,7 +930,7 @@ describe("hudCardRows viewport ceiling (maxRows) — optional rows drop until th
 
 describe("hudCardRows context meter row", () => {
   const metered = () =>
-    loopedGoal({ turns: 0, history: [], loopHistory: [], spend: { cost: 0.42, input: 120_000, output: 8_400, reasoning: 0, cacheRead: 30_000, cacheWrite: 0 }, contextSize: 95_000, compactAtTokens: 150_000 })
+    loopedGoal({ turns: 0, history: [], loopHistory: [], spend: { cost: 0.42, input: 120_000, output: 8_400, reasoning: 0, cacheRead: 30_000, cacheWrite: 0 }, contextSize: 95_000 })
 
   test("grows by exactly one row when the snapshot carries a context estimate", () => {
     // hinted() shape (6 core + spend 1 + hint 1 + why 1 = 9) plus the context row = 10; without spend = 9
@@ -947,7 +947,7 @@ describe("hudCardRows context meter row", () => {
     expect(hudCardRows(goal, false, 7)).toBe(7) // hint, spend and context gone; why kept
     expect(hudCardRows(goal, false, 6)).toBe(6) // hint, spend, context and why gone: the irreducible core
     // a verdicts-bearing goal: why drops after context, before the last-verdict row
-    const withLast = loopedGoal({ contextSize: 95_000, compactAtTokens: 150_000, spend: undefined })
+    const withLast = loopedGoal({ contextSize: 95_000, spend: undefined })
     expect(hudCardRows(withLast)).toBe(9) // 6 core + context 1 + why 1 + last 1
     expect(hudCardRows(withLast, false, 7)).toBe(7) // context and why gone, last kept
     expect(cardRowPlan(withLast, false, 7)).toEqual({ rows: 7, hint: false, spend: false, context: false, why: false, last: true, remediation: false })
@@ -963,7 +963,7 @@ describe("hudCardRows why row", () => {
   })
 
   test("under a ceiling the why row drops after context and before the last-verdict row", () => {
-    const goal = loopedGoal({ contextSize: 95_000, compactAtTokens: 150_000, spend: undefined })
+    const goal = loopedGoal({ contextSize: 95_000, spend: undefined })
     // full: 6 core + context 1 + why 1 + last 1 = 9
     expect(hudCardRows(goal)).toBe(9)
     expect(hudCardRows(goal, false, 8)).toBe(8) // context gone, why and last kept

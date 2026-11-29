@@ -7,7 +7,7 @@
  * to a known, finite number the moment a post-compaction step exists.
  */
 import { describe, expect, test } from "bun:test"
-import { estimateContextTokens, estimateContextTokensWithFallback, inputWindow } from "../../src/core/context-size.ts"
+import { estimateContextTokens, inputWindow } from "../../src/core/context-size.ts"
 import { preserveCarriedFields } from "../../src/core/entries.ts"
 import type { GoalSnapshot, GoalStatus } from "../../src/core/types.ts"
 
@@ -63,40 +63,6 @@ describe("estimateContextTokens", () => {
   test("a non-array-ish payload entry is tolerated", () => {
     expect(estimateContextTokens([null, "junk", assistant(42)])).toBe(42)
     expect(estimateContextTokens([])).toBeUndefined()
-  })
-})
-
-describe("estimateContextTokensWithFallback", () => {
-  const tokenless = (text: string) => ({ type: "assistant", text })
-
-  test("the newest assistant usage still wins over a large byte payload", () => {
-    const payload = [tokenless("x".repeat(4_000)), assistant(1_000, 100)]
-    expect(estimateContextTokensWithFallback(payload)).toBe(1_100)
-  })
-
-  test("usage-less assistant rows fall back to a bounded byte estimate", () => {
-    const payload = [tokenless("x".repeat(400)), { type: "user", text: "y".repeat(400) }, tokenless("z".repeat(400))]
-    const estimate = estimateContextTokensWithFallback(payload)
-    expect(estimate).toBeDefined()
-    expect(Number.isFinite(estimate)).toBe(true)
-    expect(estimate as number).toBeGreaterThan(0)
-    expect(estimate as number).toBeLessThan(800)
-  })
-
-  test("one usage-less assistant row right after a landing stays unknown", () => {
-    expect(estimateContextTokensWithFallback([compaction(), tokenless("x".repeat(400))])).toBeUndefined()
-  })
-
-  test("the fallback never counts pre-compaction content", () => {
-    const payload = [assistant(180_000, 5_000), compaction(), tokenless("x".repeat(400)), tokenless("z".repeat(400))]
-    const estimate = estimateContextTokensWithFallback(payload) as number
-    expect(estimate).toBeGreaterThan(0)
-    expect(estimate).toBeLessThan(1_000)
-  })
-
-  test("an empty post-compaction window stays unknown", () => {
-    expect(estimateContextTokensWithFallback([])).toBeUndefined()
-    expect(estimateContextTokensWithFallback([assistant(180_000), compaction()])).toBeUndefined()
   })
 })
 

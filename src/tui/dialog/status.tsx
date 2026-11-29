@@ -698,11 +698,11 @@ export const StatusDialogBody = (props: {
             }}
           </Show>
           <Show when={goal().spend}>{(spend) => field("spend", formatSpend(spend()))}</Show>
-          {/* context estimate vs the selected model's usable window (OpenCode v2's inputWindow(model.limit)), falling back to the auto-compact threshold when unknown; omitted entirely when the server could not estimate */}
+          {/* context estimate vs the selected model's usable window (OpenCode v2's inputWindow(model.limit)); without a known window only the bare count paints; omitted entirely when the server could not estimate */}
           <Show when={goal().contextSize !== undefined}>
             {(() => {
-              // OpenCode's real model window is the headline capacity; compactAtTokens is only a fallback.
-              const capacity = () => goal().contextLimit ?? goal().compactAtTokens
+              // OpenCode's real model window is the only capacity; without one the bare count row paints.
+              const capacity = () => goal().contextLimit
               const meter = () => contextMeter(goal().contextSize as number, capacity(), CONTEXT_BAR_CELLS, ascii)
               const hot = () => meter().hot
               const fg = () => (mono() ? theme().text.base : hot() ? theme().text.feedback.warning.base : theme().text.feedback.info.base)

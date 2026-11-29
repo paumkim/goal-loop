@@ -392,11 +392,7 @@ function dossierHead(goal: GoalSnapshot, isLoop: boolean, generatedAt: string): 
   if (goal.retries > 0) turnsBits.push(`retries ${goal.retries}`)
   lines.push(`- ${turnsBits.join(" · ")}`)
   if (goal.contextSize !== undefined && Number.isFinite(goal.contextSize)) {
-    const threshold =
-      goal.compactAtTokens !== undefined && goal.compactAtTokens > 0
-        ? ` of ~${formatTokens(goal.compactAtTokens)} auto-compact threshold`
-        : ""
-    lines.push(`- Context (est.): ~${formatTokens(goal.contextSize)} tokens${threshold}`)
+    lines.push(`- Context (est.): ~${formatTokens(goal.contextSize)} tokens`)
   }
   if (goal.spend) lines.push(`- Spend (this goal): ${formatSpend(goal.spend)}`)
   if (isLoop) {

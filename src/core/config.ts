@@ -55,8 +55,6 @@ export interface GoalConfig {
   readonly maxConditionChars: number
   /** Adds a stable system reminder while a goal is live. Costs one prompt-cache miss when toggled. */
   readonly systemReminder: boolean
-  /** Auto-compact when the estimated model-visible context is at or above this many tokens. Reads the newest assistant usage; when none is available a bounded byte estimate is used instead so a missing usage field cannot bypass compaction. 0 disables. Env OPENCODE_GOAL_COMPACT_AT_TOKENS. */
-  readonly compactAtTokens: number
   /** Request a host compaction at every loop-iteration boundary so the next version arms with a fresh context. Env OPENCODE_GOAL_COMPACT_ON_LOOP_ITERATION. */
   readonly compactOnLoopIteration: boolean
   /** `/loop` iteration cap; counts completed iterations. */
@@ -91,9 +89,6 @@ export const DEFAULTS = {
   checkinMinutes: 30,
   maxIdleCheckins: 3,
   maxRetries: 3,
-  // Default on: context grows without bound (and the host eventually fails open) if compaction is opt-in.
-  // 0 remains the explicit opt-out for users who manage context themselves.
-  compactAtTokens: 60_000,
   compactOnLoopIteration: true,
   updateChannel: "main",
   updateMode: "auto",
@@ -250,7 +245,7 @@ function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<R
  * `update: { channel: "main"|"dev", mode: "auto"|"off" }` group is option-only (no env override) so the
  * CLI and the plugin always read the same source of truth from the config file. Env overrides:
  * OPENCODE_GOAL_MODEL, OPENCODE_GOAL_CHECKIN_MINUTES, OPENCODE_GOAL_MAX_TURNS, OPENCODE_GOAL_COMMIT_BRANCH,
- * OPENCODE_GOAL_REQUIRE_COMMIT, OPENCODE_GOAL_COORDINATOR, OPENCODE_GOAL_COMPACT_AT_TOKENS,
+ * OPENCODE_GOAL_REQUIRE_COMMIT, OPENCODE_GOAL_COORDINATOR,
  * OPENCODE_GOAL_COMPACT_ON_LOOP_ITERATION, OPENCODE_GOAL_MAX_LOOPS, OPENCODE_GOAL_MAX_LOOP_SUMMARY_TOKENS,
  * OPENCODE_GOAL_MAX_RETRIES, OPENCODE_GOAL_VERIFY_COMMAND, OPENCODE_GOAL_VERIFY_TIMEOUT_MS, OPENCODE_GOAL_VERIFY_PROFILE,
  * OPENCODE_GOAL_VERIFY_CONCURRENCY, OPENCODE_GOAL_LEARNING_LOG, OPENCODE_GOAL_LEARNING_LOG_PATH.
@@ -299,7 +294,6 @@ export function resolveConfig(
     maxRetries: int(env.OPENCODE_GOAL_MAX_RETRIES ?? options.maxRetries, DEFAULTS.maxRetries, 0),
     maxConditionChars: int(options.maxConditionChars, DEFAULTS.maxConditionChars, 0),
     systemReminder: bool(options.systemReminder, false),
-    compactAtTokens: int(env.OPENCODE_GOAL_COMPACT_AT_TOKENS ?? options.compactAtTokens, DEFAULTS.compactAtTokens, 0),
     compactOnLoopIteration: envBool(env.OPENCODE_GOAL_COMPACT_ON_LOOP_ITERATION, bool(options.compactOnLoopIteration, DEFAULTS.compactOnLoopIteration)),
     maxLoops: int(env.OPENCODE_GOAL_MAX_LOOPS ?? options.maxLoops, DEFAULTS.maxLoops, 1, 100),
     maxLoopSummaryTokens: int(env.OPENCODE_GOAL_MAX_LOOP_SUMMARY_TOKENS ?? options.maxLoopSummaryTokens, DEFAULTS.maxLoopSummaryTokens, 50, 4_000),
