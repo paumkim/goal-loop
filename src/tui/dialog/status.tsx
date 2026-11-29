@@ -698,17 +698,19 @@ export const StatusDialogBody = (props: {
             }}
           </Show>
           <Show when={goal().spend}>{(spend) => field("spend", formatSpend(spend()))}</Show>
-          {/* context estimate vs the auto-compact threshold — the dial the boundary compaction reads; omitted entirely when the server could not estimate */}
+          {/* context estimate vs the selected model's usable window (OpenCode v2's inputWindow(model.limit)), falling back to the auto-compact threshold when unknown; omitted entirely when the server could not estimate */}
           <Show when={goal().contextSize !== undefined}>
             {(() => {
-              const meter = () => contextMeter(goal().contextSize as number, goal().compactAtTokens, CONTEXT_BAR_CELLS, ascii)
+              // OpenCode's real model window is the headline capacity; compactAtTokens is only a fallback.
+              const capacity = () => goal().contextLimit ?? goal().compactAtTokens
+              const meter = () => contextMeter(goal().contextSize as number, capacity(), CONTEXT_BAR_CELLS, ascii)
               const hot = () => meter().hot
               const fg = () => (mono() ? theme().text.base : hot() ? theme().text.feedback.warning.base : theme().text.feedback.info.base)
               return (
                 <box flexDirection="row" gap={2}>
                   {label("context")}
                   <Show
-                    when={goal().compactAtTokens !== undefined}
+                    when={capacity() !== undefined}
                     fallback={
                       <box flexDirection="row" gap={1}>
                         <text wrapMode="none" fg={theme().text.muted}>{`~${formatTokens(goal().contextSize as number)} tokens`}</text>
@@ -718,7 +720,7 @@ export const StatusDialogBody = (props: {
                   >
                     <text wrapMode="none" fg={fg()}>{meter().text}</text>
                     <text wrapMode="none" fg={mono() ? theme().text.muted : hot() ? theme().text.feedback.warning.base : theme().text.muted}>
-                      {`~${formatTokens(goal().contextSize as number)} of ${formatTokens(goal().compactAtTokens as number)} · ${meter().pct}%`}
+                      {`~${formatTokens(goal().contextSize as number)} of ${formatTokens(capacity() as number)} · ${meter().pct}%`}
                     </text>
                     <Show when={compactMarkerNow()}>{(m) => <text wrapMode="none" flexShrink={0} fg={compactMarkerFg(theme(), m().tone, mono())}>{`· ${m().text}`}</text>}</Show>
                   </Show>

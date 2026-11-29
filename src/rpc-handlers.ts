@@ -5,11 +5,13 @@ import type { Logger } from "./runtime/ports.ts"
 
 /** Structural view of the controller surface the RPC handlers need (GoalController satisfies it). */
 export interface RpcGoalController {
-  peekSnapshot(sessionID: string, spend?: UsageSnapshot, contextSize?: number): Promise<GoalSnapshot | null>
+  peekSnapshot(sessionID: string, spend?: UsageSnapshot, contextSize?: number, contextLimit?: number): Promise<GoalSnapshot | null>
   peekList(): Promise<GoalSnapshot[]>
   spend(sessionID: string): Promise<UsageSnapshot | undefined>
   /** Absolute estimated prompt tokens; implementations without a context estimate simply omit it. */
   contextSize?(sessionID: string): Promise<number | undefined>
+  /** The selected model's usable context window; implementations without a model catalog simply omit it. */
+  contextLimit?(sessionID: string): Promise<number | undefined>
   status(sessionID: string): Promise<void>
   clear(sessionID: string): boolean
 }
@@ -36,7 +38,8 @@ export function createRpcHandlers(deps: { controller: RpcGoalController; log: Lo
       const spend = await controller.spend(sessionID).catch(() => undefined)
       // Optional so lightweight implementations of the controller surface keep working.
       const contextSize = await controller.contextSize?.(sessionID).catch(() => undefined)
-      return { goal: await controller.peekSnapshot(sessionID, spend, contextSize).catch(() => null) }
+      const contextLimit = await controller.contextLimit?.(sessionID).catch(() => undefined)
+      return { goal: await controller.peekSnapshot(sessionID, spend, contextSize, contextLimit).catch(() => null) }
     } catch (error) {
       warn("get", error)
       return { goal: null }

@@ -116,3 +116,28 @@ export function estimateContextTokensWithFallback(messages: readonly unknown[]):
   if (unknown < FALLBACK_MIN_UNKNOWN_ROWS) return undefined
   return estimateContextBytes(messages)
 }
+
+/**
+ * Shape of `Model.Info.limit` in OpenCode v2 (@opencode/schema/model.ts). `context` is the full window,
+ * `input` (when reported) is the largest prompt the model accepts, `output` is reserved for the reply.
+ */
+export interface ModelLimit {
+  readonly context: number
+  readonly input?: number
+  readonly output?: number
+}
+
+/**
+ * The largest prompt the model takes, mirroring OpenCode v2's `inputWindow(limit)` in
+ * `packages/core/src/session/compaction.ts`: when both `input` and `context` are reported the context
+ * window also holds the reply, so a catalog's `input > context` override cannot be used in full — the
+ * usable window is their minimum. An unknown `input` falls back to `context`; zero/unknown stays 0.
+ * This is the window OpenCode itself reads against for compaction, so the HUD meter must use the same
+ * number rather than the plugin's own compact threshold.
+ */
+export function inputWindow(limit: ModelLimit | undefined | null): number {
+  if (!limit) return 0
+  const context = num(limit.context) ?? 0
+  const input = num(limit.input) ?? 0
+  return input && context ? Math.min(input, context) : input || context
+}

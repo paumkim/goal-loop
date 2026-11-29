@@ -129,3 +129,37 @@ describe("context size after a simulated compaction", () => {
     expect(frame).not.toContain("unknown")
   })
 })
+
+describe("context meter capacity comes from the model window", () => {
+  const size = 30_000
+  const card = (overrides: Partial<GoalSnapshot>) =>
+    render(() => <HudCard goal={loopedGoal({ contextSize: size, compactAtTokens: 60_000, ...overrides })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />)
+  const dialog = (overrides: Partial<GoalSnapshot>) =>
+    render(() => <StatusDialogBody goal={loopedGoal({ contextSize: size, compactAtTokens: 60_000, ...overrides })} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} />)
+
+  test("card: contextLimit is the denominator and the percentage, not the 60k compact threshold", async () => {
+    const frame = await card({ contextLimit: 150_000 })
+    expect(frame).toContain("30k of 150k")
+    expect(frame).toContain("20%")
+    expect(frame).not.toContain("of 60k")
+  })
+
+  test("card: without a model window it falls back to compactAtTokens", async () => {
+    const frame = await card({})
+    expect(frame).toContain("30k of 60k")
+    expect(frame).toContain("50%")
+  })
+
+  test("dialog: contextLimit is the denominator and the percentage", async () => {
+    const frame = await dialog({ contextLimit: 150_000 })
+    expect(frame).toContain("30k of 150k")
+    expect(frame).toContain("20%")
+    expect(frame).not.toContain("of 60k")
+  })
+
+  test("dialog: without a model window it falls back to compactAtTokens", async () => {
+    const frame = await dialog({})
+    expect(frame).toContain("30k of 60k")
+    expect(frame).toContain("50%")
+  })
+})

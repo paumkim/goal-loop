@@ -4,7 +4,7 @@
  */
 import { join } from "node:path"
 import { abortableSleep } from "../core/abort-sleep.ts"
-import { estimateContextTokens } from "../core/context-size.ts"
+import { estimateContextTokens, inputWindow } from "../core/context-size.ts"
 import { Plugin } from "@opencode/plugin"
 import { createHarness, evaluatorChildBySession, plannerChildByEvaluator } from "../harness.ts"
 import { registerHooks } from "../hooks.ts"
@@ -415,6 +415,17 @@ export default Plugin.define({
       verifier: createVerifier(),
       compactAtBoundary: (sessionID, opts) => compactor.compactAtBoundary(sessionID, opts),
       estimateContext: async (sessionID) => estimateContextTokens((await ctx.session.context({ sessionID })) as readonly unknown[]),
+      // The HUD meter must read against the same window OpenCode v2 compacts against, not the plugin's
+      // own compactAtTokens. Resolve the session's selected model in the host catalog and apply OpenCode's
+      // inputWindow(limit) rule. Best-effort: an unknown model/window simply leaves contextLimit absent.
+      contextLimit: async (sessionID) => {
+        const ref = (await ctx.session.get({ sessionID })).model
+        if (!ref) return undefined
+        const { data: models } = await ctx.model.list()
+        const model = models.find((m) => m.providerID === ref.providerID && (m.id === ref.id || m.modelID === ref.id))
+        const window = inputWindow(model?.limit)
+        return window > 0 ? window : undefined
+      },
       context: async (sessionID) => (await ctx.session.context({ sessionID })) as readonly unknown[],
       clock: systemClock,
       log,
