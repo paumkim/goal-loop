@@ -37,7 +37,7 @@ async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<voi
 interface FakeOptions {
   /** parentID reported for the captured worker; undefined models a root session with no owner. */
   readonly parentID?: string
-  /** Records every ctx.session.prompt (used to assert the report wake). */
+  /** Records every ctx.session.prompt (used to assert that capture injects none). */
   readonly prompts?: Array<{ sessionID: string; text: string; delivery?: string }>
   /** Emit each event this many times with the same id, modelling a replayed terminal event. */
   readonly repeat?: number
@@ -255,37 +255,35 @@ describe("automatic session reports in the plugin", () => {
     }
   })
 
-  test("a captured report steers one wake into the owner, not the worker or the session itself", async () => {
+  test("a captured report injects no wake into the parent — the host already notifies it", async () => {
+    // The harness folds a finished child's <background-result> into the parent's next request. A second
+    // goal-loop wake duplicates that notification and shows up as a "new agent message" line per child.
     const prompts: Array<{ sessionID: string; text: string; delivery?: string }> = []
     const { ctx, map } = fakeContext("Built the parser.", ["session.execution.succeeded"], {
       parentID: "ses_parent",
       prompts,
       repeat: 2,
-      eventID: "one-wake",
+      eventID: "no-wake",
     })
     const dispose = await (plugin as any).setup(ctx)
     try {
       await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
       await new Promise((r) => setTimeout(r, 40))
-      const wakes = prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT)
-      expect(wakes).toHaveLength(1)
-      expect(wakes[0]!.sessionID).toBe("ses_parent")
-      expect(wakes[0]!.delivery).toBe("steer")
+      expect(prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT)).toHaveLength(0)
     } finally {
       await dispose()
     }
   })
 
-  test("two plugin instances seeing the same report steer only one wake", async () => {
-    // A host runs one plugin instance per working directory. All of them subscribe to the same event stream, so
-    // without a process-wide claim one subagent report wakes the owner once per instance (three times in the
-    // reported session). Same event id in both contexts is what makes them the same report.
+  test("two plugin instances seeing the same report inject no wake either", async () => {
+    // A host runs one plugin instance per working directory, all subscribed to the same event stream. With
+    // capture storage-only, a report must not wake the owner once per instance (three times in the report).
     const prompts: Array<{ sessionID: string; text: string; delivery?: string }> = []
     const first = fakeContext("Shared report.", ["session.execution.succeeded"], {
-      parentID: "ses_parent", prompts, eventID: "dedup-regression",
+      parentID: "ses_parent", prompts, eventID: "no-wake-multi",
     })
     const second = fakeContext("Shared report.", ["session.execution.succeeded"], {
-      parentID: "ses_parent", prompts, eventID: "dedup-regression",
+      parentID: "ses_parent", prompts, eventID: "no-wake-multi",
     })
     const disposeFirst = await (plugin as any).setup(first.ctx)
     const disposeSecond = await (plugin as any).setup(second.ctx)
@@ -294,7 +292,7 @@ describe("automatic session reports in the plugin", () => {
         [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
       await waitFor(captured)
       await new Promise((r) => setTimeout(r, 40))
-      expect(prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT).map((p) => p.sessionID)).toEqual(["ses_parent"])
+      expect(prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT)).toHaveLength(0)
     } finally {
       await disposeSecond()
       await disposeFirst()
@@ -330,8 +328,9 @@ describe("automatic session reports in the plugin", () => {
       const reports = [...map.entries()].filter(([key]) => key.startsWith(SESSION_REPORT_PREFIX))
       expect(reports).toHaveLength(1)
       expect((reports[0]![1] as { text: string }).text).toBe("Recovered report")
-      // The replay reached the new-report path (no stale dedup mark from the failed save), so the owner wakes.
-      expect(prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT).map((p) => p.sessionID)).toEqual(["ses_parent"])
+      // The replay reached the new-report path (no stale dedup mark from the failed save), but capture stays
+      // storage-only: the host owns the parent notification.
+      expect(prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT)).toHaveLength(0)
     } finally {
       await dispose()
     }
