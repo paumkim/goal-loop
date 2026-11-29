@@ -9633,12 +9633,20 @@
       "paths": "src/**,script/**,test/**,docs/**,prompts/**,bin/**,packages/**,README.md,SPEC.md,STRUCTURE.md",
       "branch": "wt/retire-goal-loop-command",
       "worktree": "worktree/wt-retire-goal-loop-command",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-11-29T16:39:51Z",
-      "activityAt": "2026-11-29T16:39:51Z",
-      "activity": "claimed retire-goal-loop-command — ready for work",
+      "activityAt": "2026-11-29T17:20:16Z",
+      "activity": "submitted retire-goal-loop-command — awaiting merge",
       "session": "ses_de30d3ab0ffeDElL5Zg6QAs54e",
-      "sessionAt": "2026-11-29T16:39:51Z"
+      "sessionAt": "2026-11-29T16:39:51Z",
+      "submittedAt": "2026-11-29T17:20:16Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-29T17:20:16Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-11-29T18:06:57Z",
+      "mergedInto": "dev"
     },
     "remove-subagent-report-wake": {
       "agent": "build",
@@ -9654,6 +9662,19 @@
       "submittedAt": "2026-11-29T16:52:30Z",
       "mergedAt": "2026-11-29T16:55:16Z",
       "mergedInto": "dev"
+    },
+    "session-reports-truncation-clarity": {
+      "agent": "build",
+      "paths": "src/plugin/hooks.ts,src/session-reports.ts,test/runtime/session-reports.test.ts",
+      "branch": "wt/session-reports-truncation-clarity",
+      "worktree": "worktree/wt-session-reports-truncation-clarity",
+      "status": "submitted",
+      "createdAt": "2026-11-29T17:48:59Z",
+      "activityAt": "2026-11-29T17:52:16Z",
+      "activity": "submitted session-reports-truncation-clarity — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T17:48:59Z",
+      "submittedAt": "2026-11-29T17:52:16Z"
     }
   },
   "mergeLock": null,
