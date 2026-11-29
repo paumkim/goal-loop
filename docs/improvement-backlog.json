@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-27T18:54:50Z",
+  "updatedAt": "2026-11-29T12:28:42Z",
   "description": "Persistent prioritized improvement backlog for goal-loop autonomous improvement loops. Items are de-duplicated by id and dedupeKeys; planners should select the highest-priority unblocked open item not already satisfied by completed conditions/history. Optional `todoFeed.enabled` opts a read-only, de-duplicated TODO/FIXME/HACK/XXX candidate feed into the planner hint; it defaults to off.",
   "todoFeed": {
     "enabled": false
@@ -960,7 +960,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "outcome-telemetry-memo-keys-raw-reason",
       "title": "normalizeReason memoizes the raw reason, so padded duplicates miss the cache",
       "category": "speed",
@@ -971,7 +971,8 @@
       "improvement": "Memoize on the trimmed string. Add a test asserting that two whitespace variants produce the same normalized key and one cache entry.",
       "evidence": [
         "src/core/outcome-telemetry.ts normalizeReason guards with asString(reason) then calls normalizeReasonMemo(reason).",
-        "The doc above the memo says it is keyed by the raw string and that blanks are rejected before the key."
+        "The doc above the memo says it is keyed by the raw string and that blanks are rejected before the key.",
+        "Fixed in workstream full-codebase-optimization (2026-11-29): normalizeReason passes the asString-trimmed value to the memo; a test clears normalizeReasonMemo and asserts padded and bare reasons share one entry."
       ],
       "dedupeKeys": [
         "normalize-reason-memo-key"
@@ -1520,7 +1521,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "backlog-suggestion-sync-read",
       "title": "Backlog suggestion reads the ledger synchronously on the advance path",
       "category": "speed",
@@ -1530,7 +1531,8 @@
       "finding": "src/runtime/controller.ts selectBacklogSuggestion reads docs/improvement-backlog.json with readFileSync during loop advance. The read is small but blocks the event loop on a path that also emits and commits, and the file will grow as this backlog grows.",
       "improvement": "Use the async read and await it on the advance path, or cache the parsed ledger per goal with an mtime check. Add a test that a large ledger does not block a concurrent event.",
       "evidence": [
-        "src/runtime/controller.ts selectBacklogSuggestion: readFileSync of docs/improvement-backlog.json."
+        "src/runtime/controller.ts selectBacklogSuggestion: readFileSync of docs/improvement-backlog.json.",
+        "Fixed in workstream full-codebase-optimization (2026-11-29): selectBacklogSuggestion is async with an injectable BacklogReader defaulting to node:fs/promises readFile, and the loop-advance caller awaits it; a test pins that a concurrent tick runs before the gated read settles."
       ],
       "dedupeKeys": [
         "backlog-sync-read"
@@ -1981,7 +1983,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "status-dossier-memo-per-tick",
       "title": "The dossier is rebuilt on every clock tick",
       "category": "speed",
@@ -1992,7 +1994,8 @@
       "improvement": "Split the memo so the dossier depends only on the goal, and pass the timestamp into the rendering layer that actually needs it. Add a test that a tick without a goal change does not rebuild the dossier.",
       "evidence": [
         "src/status-dialog.tsx: createMemo reading props.goal and props.nowMs.",
-        "TICK_MS drives nowMs every fifteen seconds."
+        "TICK_MS drives nowMs every fifteen seconds.",
+        "Fixed in workstream full-codebase-optimization (2026-11-29): the dossier createMemo reads only props.goal and samples props.nowMs through untrack, so a tick with an unchanged record cannot invalidate it; a test pins the generated stamp across a simulated 15s tick."
       ],
       "dedupeKeys": [
         "dossier-memo-clock-invalidation"

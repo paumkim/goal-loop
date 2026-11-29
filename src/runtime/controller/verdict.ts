@@ -3,7 +3,7 @@ import type { GoalRecord, LoopEntry } from "../../core/types.ts"
 import * as Prompt from "../../core/prompts.ts"
 import { inspectImprovementBacklog, normalizeDedupeKey, selectNextBacklogItem } from "../../core/improvement-backlog.ts"
 import { dedupeCandidates, triageTrackedFiles } from "../../core/todo-candidates.ts"
-import { readFileSync } from "node:fs"
+import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tokensOf } from "./state.ts"
 
@@ -66,15 +66,21 @@ export const ledgerOf = (record: GoalRecord): Set<string> => {
  * Load the repo's improvement backlog and select the highest-priority unblocked open item
  * for loop planning, de-duplicated against completed conditions/history. Returns undefined
  * when the ledger is missing, unreadable, invalid, or yields no selectable item (fallback).
+ * Async on purpose: the read runs off the event loop because this is called on the loop-advance
+ * path, which also emits and commits and must not stall on a growing ledger file.
  */
-export const selectBacklogSuggestion = (
+/** Reader seam: the default uses the thread pool so the loop-advance tick never blocks on the backlog read. */
+export type BacklogReader = (path: string) => Promise<string>
+
+export const selectBacklogSuggestion = async (
   directory: string,
   record: GoalRecord,
   history: ReadonlyArray<LoopEntry>,
-): Prompt.BacklogSuggestion | undefined => {
+  read: BacklogReader = (path) => readFile(path, "utf8"),
+): Promise<Prompt.BacklogSuggestion | undefined> => {
   let text: string
   try {
-    text = readFileSync(join(directory, "docs", "improvement-backlog.json"), "utf8")
+    text = await read(join(directory, "docs", "improvement-backlog.json"))
   } catch {
     return undefined
   }

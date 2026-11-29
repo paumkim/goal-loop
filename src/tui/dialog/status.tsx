@@ -4,7 +4,7 @@
  * content: state line, wrapped condition/evaluator/spend rows, and the history sections. Everything is
  * presentational, rendered from the live snapshot passed in by the caller; theme tokens only.
  */
-import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import type { JSX } from "@opentui/solid"
 import { TextAttributes, type InputRenderable, type ColorInput } from "@opentui/core"
 import { formatDurationCoarse, formatSpend, formatTokens, truncate } from "../../core/format.ts"
@@ -164,10 +164,14 @@ export const StatusDialogBody = (props: {
   )
   const ledger = () => view() === "ledger"
   const dossier = () => view() === "dossier"
-  // The dossier view's payload: the same document `goal.dossier.copy` writes, memoized on the goal snapshot (the clock rides along; the host re-renders on signal changes, never on the clock alone). Undefined while the goal is absent.
+  // The dossier view's payload: the same document `goal.dossier.copy` writes, memoized on the goal snapshot
+  // alone. The clock is sampled untracked at that moment: the 15s tick advances `nowMs`, but a tick with no
+  // goal change must not re-run the whole document build (head/outline/line split/match counting) for a
+  // byte-identical record. Relative time the view does need live is passed straight to LoopSection/HistoryBlock.
+  // Undefined while the goal is absent.
   const dossierText = createMemo(() => {
     const goal = props.goal
-    return goal ? buildLoopDossier(goal, props.nowMs()) : undefined
+    return goal ? buildLoopDossier(goal, untrack(() => props.nowMs())) : undefined
   })
   const dossierRows = createMemo(() => (dossierText() === undefined ? [] : dossierLines(dossierText()!)))
   // The dossier outline rail: one chip per `## ` section of the rendered document. Only painted when the host wires onCopyDossierSection.

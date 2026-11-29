@@ -66,15 +66,18 @@ function asString(value: unknown): string | undefined {
  * `normalizeReason` is pure and the journal tail it scans is dominated by repeated reasons and
  * conditions (the same handful of failure themes and armed conditions recur across entries). Each call
  * runs five regex passes, so the repeated values were being normalized over and over. A bounded memo keyed
- * by the raw string turns a repeat into one lookup. The guard rejects blanks before the key, and the cache
- * is bounded so a long session cannot grow it without limit.
+ * by the trimmed string turns a repeat into one lookup: the blank guard already trims, so keying on the raw
+ * value gave whitespace variants of the same reason two entries and defeated the cache on the exact repeat
+ * case it exists for. The cache is bounded so a long session cannot grow it without limit.
  */
 /** Bounded memo ceiling: journal tails repeat the same reasons, and a pure fold can recompute any evicted entry. */
 const REASON_MEMO_LIMIT = 2048
-const normalizeReasonMemo = memoizeBounded(normalizeReasonUncached, REASON_MEMO_LIMIT)
+/** Exposed for the cache-key contract test; normalization itself is unchanged. */
+export const normalizeReasonMemo = memoizeBounded(normalizeReasonUncached, REASON_MEMO_LIMIT)
 export function normalizeReason(reason: string | undefined): string {
-  if (!asString(reason)) return ""
-  return normalizeReasonMemo(reason)
+  const key = asString(reason)
+  if (!key) return ""
+  return normalizeReasonMemo(key)
 }
 
 /** The raw five-pass normalization, kept separate so `normalizeReason` is a thin cache lookup around it. */
