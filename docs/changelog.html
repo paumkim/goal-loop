@@ -62,6 +62,7 @@
 <!-- behavior-change: loop-planner-layering — the loop now spawns a dedicated loop-planner agent instead of reusing the arm-time distiller identity; its system prompt leaves the per-generation nextGoalInSession contract authoritative. Met reports may carry a concrete Next pointer, the loop continuation steer disarms a folded "Next: none", and the fallback planner receives the achieved condition and verdict. Verified with focused evaluator-session/plugin/loop/core suites and the full gate. -->
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- changes:start -->
+<tr><td><code>2026-11-29 00:05 UTC</code></td><td>fix(prompter): dedupe propose candidates before paging</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 23:34 UTC</code></td><td>feat(prompter): agent-authored intake with ranked backlog selection</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 23:06 UTC</code></td><td>fix(loop): give the loop its own planner agent and complete planning inputs</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 22:30 UTC</code></td><td>fix(audit): land review fixes and surface hidden workflow in the TUI</td><td>commit</td></tr>
@@ -91,7 +92,6 @@
 <tr><td><code>2026-11-28 02:36 UTC</code></td><td>docs: fold changelog pending for drop-headless-driver-guidance</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 02:33 UTC</code></td><td>docs(opencode-cli): drop headless driver guidance</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 02:28 UTC</code></td><td>docs: align spec and docs with immediate message wakes</td><td>commit</td></tr>
-<tr><td><code>2026-11-28 02:09 UTC</code></td><td>fix(messaging): steer agent-message wakes into the running turn</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
