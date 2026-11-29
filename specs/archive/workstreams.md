@@ -10861,3 +10861,59 @@ mechanism each subsystem already had.
 Regression tests: `test/coordinator-concurrency-audit.test.ts` pins all four coordinator interleavings (each
 fails before its fix), `test/controller.test.ts` pins the straggler drop, `test/plugin.test.ts` pins that no
 storage write lands after teardown. Full checks re-run green.
+
+### Retired judge-driven `/loop` acceptance criteria (Workstream B items 11–18)
+
+Preserved verbatim from `SPEC.md`; the judge-driven state machine was removed on 2026-11-29. Both `/loop` admission paths now call `startQueueLoop` (`packages/loop/`), and the live queue loop's cap is `maxLoops`.
+
+11. `/loop <objective>` sets the initial goal (v1) exactly like `/goal` (directive, evaluator,
+    commit rule, turn cap, stall guard, retries, restore-on-restart, `/loop clear` and the
+    `stop`/`off`/`reset`/`none`/`cancel` aliases). With no arguments it shows status. It activates the
+    loop only after the evaluator returns `met` — never on `not_met`, stall, pause, interrupt, retry or
+    failure paths. `/goal` behavior for non-looped goals is unchanged. The clear aliases are honored on
+    the raw-prompt `/loop[-N|=N]` path too (`src/index.ts` prompt hook): a line such as
+    `/loop clear` ends the loop instead of arming a loop whose objective is "clear".
+12. On the turn where the evaluator returns `met` for a looped goal, the controller: (a) summarizes the
+    achieved iteration into a compact machine-consumable block via the evaluator
+    (`maxLoopSummaryTokens`, default 400, env `OPENCODE_GOAL_MAX_LOOP_SUMMARY_TOKENS`, hard-capped at
+    `max(200, tokens) * 4` characters (an 800-char floor applies below 200 tokens)), (b) asks the evaluator to generate the next goal (v2…) from the summary,
+    the loop objective and the prior history, under a strict output contract (a single verifiable
+    condition, or exactly `LOOP_COMPLETE`), (c) arms the next goal immediately under the same `/goal`
+    rules. Goal v1 and each later iteration are kept as `loopHistory` in the persisted record — never
+    re-injected in full. Invariant: a met verdict advances the loop exactly once, and an armed
+    objective is never re-armed verbatim — the arm is persisted to storage before it is announced
+    (note, toast, arming steer), the achieved history and the armed iteration land in a single durable
+    write (recovering either the pre-arm or the armed state, never a half-advanced one), a loop step
+    whose iteration already advanced drops itself instead of re-firing the arm, a next-goal reply that
+    normalizes to an already-completed condition pauses the loop rather than re-arming it, a stale
+    loop step drops before the arming steer is dispatched, and a completion event delivered after a
+    plugin-dispatched steer or a failed turn is ignored until the next execution starts.
+13. Loop guards (all mandatory): `maxLoops` (default 5, env `OPENCODE_GOAL_MAX_LOOPS`; counts completed
+    iterations) ends the loop cleanly as *achieved-complete*; the per-iteration turn cap reuses
+    `maxTurns` (reset per iteration); evaluator failures exhaust `maxRetries` and pause as today; a hard
+    `impossible` verdict ends the loop as today; zero-tool-call iterations are recorded (`loopNotProgress`)
+    and never pause an armed loop (one notice, it keeps running; corrected 2026-11-18, Workstream XXXIX);
+    the summary/generation token budget is capped by
+    `maxLoopSummaryTokens` (a generation that yields an unusable or >2000-char condition ends the loop
+    cleanly, with a notice). Never an infinite silent loop.
+14. `LOOP_COMPLETE` ends the loop cleanly as *achieved-complete* (not an error, not infinite refinement).
+    The final toast uses kind `achieved` so it fires the normal attention flow once; each achieved
+    iteration fires a plain `loop` info toast (kind `loop`, no attention), e.g. `Loop 1 achieved ·
+    moving to v2`.
+15. State persists and restores across restart: `GoalRecord` gains optional `loopEnabled`,
+    `loopIteration`, `loopObjective`, `loopMaxLoops`, `loopHistory` (array of `{version, condition,
+    summary, reason, turns, toolCalls, endedAt}`) and `loopNotProgress`. `version` stays `1`; old
+    records without loop fields load unchanged (loop disabled). Schema is additive — no migration, no
+    corruption of existing saved goals.
+16. Loop history is in the RPC snapshot (`GoalSnapshot extends GoalRecord`), so the detail dialog shows
+    objective, current iteration and per-iteration verdicts/summaries; the prompt footer shows the loop
+    iteration; `/loop` palette actions mirror `/goal` (status, clear).
+17. Directive and prompts for looped goals mention the iteration number and inject prior-iteration
+    summaries as a compact block (`src/core/prompts.ts`: loop preamble in `directive`, the summarizer
+    rubric, the next-goal generator rubric with the `LOOP_COMPLETE` contract). Non-looped prompts are
+    byte-identical to before.
+18. `bun run check` (tsc, tests, compile) passes. New tests cover: met → summary → v2 armed;
+    `maxLoops` cap ends the loop; `LOOP_COMPLETE` ends the loop; impossible ends the loop; two
+    zero-tool iterations are recorded and never pause an armed loop (corrected 2026-11-18, Workstream XXXIX); restore keeps loop state; store round-trips loop
+    fields; prompt builders carry the contract.
+

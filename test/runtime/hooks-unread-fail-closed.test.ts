@@ -24,7 +24,6 @@ async function contextHook(messaging: unknown, address: (id: string) => Promise<
       commitForSession: () => ({ required: false, mode: "off" }),
       live: () => undefined,
       activeCondition: () => undefined,
-      consumeAnchor: () => undefined,
       consumeFinalReport: () => undefined,
       hasRecord: async () => false,
     } as any,

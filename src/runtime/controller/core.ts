@@ -333,8 +333,11 @@ export class GoalController {
    * Absolute estimated prompt tokens. Context estimates existed to confirm a boundary compaction landed;
    * with that API gone there is no estimator on this port, so no figure is available.
    */
-  async contextSize(_sessionID: string): Promise<number | undefined> {
-    return undefined
+  async contextSize(sessionID: string): Promise<number | undefined> {
+    if (!this.goals.has(sessionID)) return undefined
+    if (!this.deps.estimateContext) return undefined
+    const size = await this.bestEffort(this.deps.estimateContext(sessionID), "context estimate", { sessionID })
+    return size !== undefined && Number.isFinite(size) && size >= 0 ? size : undefined
   }
 
   /**
@@ -530,7 +533,7 @@ export class GoalController {
       return
     }
     const spend = await this.spend(sessionID)
-    const text = formatStatus(record, this.deps.clock.now(), spend, this.deps.config.maxLoops)
+    const text = formatStatus(record, this.deps.clock.now(), spend)
     const title = isLive(record.status) ? `Goal ${statusLabel(record.status)}` : record.status === "achieved" ? "No goal set \u00B7 last goal achieved" : "No goal set"
     this.notify(sessionID, "status", "info", title, text)
   }

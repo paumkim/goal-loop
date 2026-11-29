@@ -4,10 +4,10 @@
 
 ## Goal semantics (canonical)
 
-The two commands share one machine; read this once instead of re-deriving the distinction each session. Full contract: `SPEC.md` "Workstream B — `/loop` acceptance criteria" (items 11–14) and `docs/judge-flow.md`.
+`/goal` and `/loop` take different paths: `/goal` arms the evaluator-driven goal, while `/loop` starts the bounded queue loop in `packages/loop`. The judge contract for `/goal` is `docs/judge-flow.md`. Workstream B items 11–14 in `SPEC.md` are retired history, not current `/loop` behavior.
 
 - `/goal <condition>` arms a single goal. The evaluator judges the condition each turn; the goal ends on `met` / `impossible`, `/goal clear`, or a fatal error.
-- `/loop <objective>` arms that same goal with a post-`met` step: each achieved iteration is summarized, a dedicated **`loop-planner`** child proposes the next condition (one checkable line, or exactly `LOOP_COMPLETE`), and that condition arms immediately under the same `/goal` rules. The **evaluator never proposes the next goal** — it only judges. The loop ends on `maxLoops` (default 5), `LOOP_COMPLETE`, `impossible`, no new gap, or clear.
+- `/loop <objective>` starts a bounded queue loop in `packages/loop` through `startQueueLoop` (`src/plugin/goal-loop/queue-adapter.ts`): it resets `.term/loop/queue.jsonl`, queues the objective as goal 1 and dispatches it with `delivery: "queue"`. The worker marks each completed goal done with a short summary. There is no evaluator-proposed next condition; the loop closes at a hard `maxLoops` cap (default 5) or on clear. Both admission paths — the registered command and the raw `/loop[-N|=N]` prompt hook — take this path; neither arms a per-iteration goal.
 
 ## Commands
 
@@ -25,8 +25,8 @@ The two commands share one machine; read this once instead of re-deriving the di
 - `CONTRIBUTING.md` — dev, release and PR rules.
 - `specs/README.md` — authority map: which file owns each concern. `SPEC.md` is the live spec; `specs/archive/workstreams.md` is the historical archive.
 - `docs/README.md` — index of site pages, runbooks and audits. `script/README.md` — catalog of `script/gate`, `script/render`, `script/release` and `script/diag` automation.
-- `src/index.ts` — re-export entry; the wiring implementation is `src/plugin/setup.ts`. `/loop <objective>` arms summarized next iterations until `maxLoops` / `LOOP_COMPLETE` / no-progress.
-- `src/plugin/goal/` and `src/plugin/goal-loop/` — one folder per command: edit the command you mean to change. `src/plugin/commands.ts` only registers and delegates; `src/plugin/commands/shared.ts` is the arming kernel both commands call. `src/core/parse/goal.ts` and `src/core/parse/loop.ts` are the two parsers behind the `src/core/parse.ts` facade.
+- `src/index.ts` — re-export entry; the wiring implementation is `src/plugin/setup.ts`. `/loop <objective>` starts the queue loop in `packages/loop` through `src/plugin/goal-loop/queue-adapter.ts`.
+- `src/plugin/goal/` and `src/plugin/goal-loop/` — one folder per command: edit the command you mean to change. `src/plugin/commands.ts` only registers and delegates; `src/plugin/commands/shared.ts` is the `/goal` arming kernel; `/loop` starts the queue loop instead. `src/core/parse/goal.ts` and `src/core/parse/loop.ts` are the two parsers behind the `src/core/parse.ts` facade.
 - `src/core/*` — pure (fs reads only). `src/runtime/*` — stateful; `controller.ts` is the state machine.
 - `src/tui.tsx` → `dist/tui.js`; `src/rpc.ts` — shared client contract.
 - `bin/goal-loop.mjs` — CLI install/channel/update/status. `src/prompter/*` + `bin/prompter.mjs` — autonomous work loop.

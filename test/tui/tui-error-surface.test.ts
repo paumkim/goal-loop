@@ -23,10 +23,10 @@ describe("src/tui.tsx user-facing error surfaces", () => {
 
   test("routes every failed-action toast and both stack sites through the shared formatter", () => {
     expect(source).toContain('from "../tui-error.ts"')
-    // 13 action toasts go through toastError; the dialog catch and the render fallback call the
+    // 12 action toasts go through toastError; the dialog catch and the render fallback call the
     // formatter directly (one call is inside toastError itself, one in a doc comment).
     const toastCalls = source.match(/toastError\(/g)?.length ?? 0
-    expect(toastCalls).toBeGreaterThanOrEqual(13)
+    expect(toastCalls).toBeGreaterThanOrEqual(12)
     const formatterCalls = source.match(/userFacingError\(/g)?.length ?? 0
     expect(formatterCalls).toBeGreaterThanOrEqual(4)
     // The toastError helper is the one site not covered by an individual toast assertion.
@@ -47,7 +47,7 @@ describe("src/tui.tsx user-facing error surfaces", () => {
   test("every individual failed-action path is routed, not just counted in aggregate", () => {
     // One assertion per pre-fix failure site (file:line at the time of the audit):
     // 744 copy, 754 export, 776 verify, 799 reach, 822 sign, 840/852/876 attest,
-    // 889 review, 902 spend, 916 seal, 929 index, 951 clear.
+    // 889 review, 916 seal, 929 index, 951 clear.
     const titles = [
       "copy failed",
       "export failed",
@@ -56,7 +56,6 @@ describe("src/tui.tsx user-facing error surfaces", () => {
       "sign check failed",
       "attest failed",
       "review failed",
-      "spend report failed",
       "seal failed",
       "index failed",
       "clear failed",
@@ -64,7 +63,7 @@ describe("src/tui.tsx user-facing error surfaces", () => {
     for (const title of titles) {
       expect(source, `${title} is still a raw safeToast`).toMatch(new RegExp(`toastError\\("${title}", error`))
     }
-    // The one remaining "failed" safeToast is the notice-handler catch (line ~494), whose body is
+    // The one remaining "failed" safeToast is the notice-handler catch, whose body is
     // the fixed plain string "see logs" — an intentional error surface, not a raw error dump.
     expect(source).not.toMatch(/safeToast\(\{ title: "(?!goal plugin notice handler failed)[^"]*failed"/)
   })

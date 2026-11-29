@@ -4,7 +4,7 @@
  */
 import { join } from "node:path"
 import { abortableSleep } from "../core/abort-sleep.ts"
-import { inputWindow } from "../core/context-size.ts"
+import { estimateContextTokens, inputWindow } from "../core/context-size.ts"
 import { Plugin } from "@opencode/plugin"
 import { createHarness, evaluatorChildBySession } from "../harness.ts"
 import { registerHooks } from "../hooks.ts"
@@ -13,7 +13,6 @@ import { isNestedHeadless, resolveConfig } from "../core/config.ts"
 import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "../core/git.ts"
 import { parseBool } from "../core/parse.ts"
 import { withStandbyActivity } from "../core/coordinator-wait.ts"
-import { renderTranscript } from "../core/transcript.ts"
 import type { UsageSnapshot } from "../core/types.ts"
 import { createRpcHandlers } from "../rpc-handlers.ts"
 import { GoalRpc } from "../rpc.ts"
@@ -312,20 +311,6 @@ export default Plugin.define({
     const evaluator = new Evaluator(
       {
         nativeVerdict,
-        // Loop steps reuse the same evaluator subagent child. Its own context has no parent conversation, so embed
-        // the parent digest in the prompt (the rubric says "conversation above"). Every judge path clears the gate.
-        sessionGenerate: async (sessionID, prompt, signal) => {
-          const model = await sessionModel(sessionID, signal)
-          if (!model) throw new Error("inherited evaluator model unavailable: session has no active model")
-          const transcript = renderTranscript(await evaluatorContext(sessionID, signal), { maxChars: config.evaluator.maxTranscriptChars })
-          const { text } = await spawnEvaluator(
-            sessionID,
-            model,
-            `<conversation>\n${transcript}\n</conversation>\n\n${prompt}`,
-            signal,
-          )
-          return text
-        },
         modelGenerate: async (sessionID, model, prompt, signal) => {
           const { text } = await spawnEvaluator(sessionID, model, prompt, signal)
           return text
@@ -396,9 +381,8 @@ export default Plugin.define({
       parkStandby,
       coordinatorBin,
     })
-    // The compactor and the controller need each other: the compactor asks the controller (and the background
-    // tracker) whether the session has work in flight, and the controller emits compaction notices. The
-    // compactor is assigned before anything can call it, so the deferred closure is safe.
+    // The compactor tracks in-flight host compactions and emits lifecycle notices; the controller is independent.
+    // The compactor is assigned before the hooks can call it, so the deferred closure is safe.
     let compactor!: AutoCompactor
     const controller: GoalController = new GoalController({
       config,
@@ -424,21 +408,15 @@ export default Plugin.define({
         const window = inputWindow(model?.limit)
         return window > 0 ? window : undefined
       },
+      estimateContext: async (sessionID) => estimateContextTokens((await ctx.session.context({ sessionID })) as readonly unknown[]),
       context: async (sessionID) => (await ctx.session.context({ sessionID })) as readonly unknown[],
       clock: systemClock,
       log,
     })
     compactor = new AutoCompactor({
-      config,
-      compact: (sessionID, opts) => session.compact(sessionID, opts),
-      context: async (sessionID) => (await ctx.session.context({ sessionID })) as readonly unknown[],
       emitter,
       clock: systemClock,
       log,
-      isBusy: async (sessionID) => {
-        const work = await background.busy(sessionID).catch(() => ({ subagents: 0, shells: 0 }))
-        return work.subagents + work.shells > 0 || controller.isExecuting(sessionID)
-      },
     })
 
     // ---- RPC for clients (status line, dialogs, palette actions)

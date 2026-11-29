@@ -42,15 +42,10 @@ const goalAt = (directory: string): GoalSnapshot => ({
   retries: 0,
   checkins: 0,
   baseline: zero,
-  history: [{ turn: 1, verdict: "met", reason: "notes published", at: now - 1_000, toolCalls: 3 }],
-  loopHistory: [{ version: 1, condition: "notes", summary: "Published.", reason: "met", turns: 1, toolCalls: 3, endedAt: now - 1_000, sha: "a".repeat(40) }],
+  history: [{ turn: 1, verdict: "met", reason: "notes published", at: now - 1_000, toolCalls: 3, sha: "a".repeat(40) }],
   elapsedMs: 60_000,
   evaluating: false,
   waiting: false,
-  loopEnabled: true,
-  loopIteration: 1,
-  loopMaxLoops: 1,
-  loopNotProgress: 0,
 })
 
 const harness = (hostDirectory: string | undefined = process.cwd()) => {
@@ -125,7 +120,6 @@ describe("dossier actions resolve the goal session directory", () => {
     for (const run of [
       (a: ReturnType<typeof harness>["actions"]) => a.exportDossier("ses_dir_test", goal),
       (a: ReturnType<typeof harness>["actions"]) => a.reviewRecordAction("ses_dir_test", goal),
-      (a: ReturnType<typeof harness>["actions"]) => a.spendLedgerAction("ses_dir_test", goal),
       (a: ReturnType<typeof harness>["actions"]) => a.sealRecordAction("ses_dir_test", goal),
     ]) {
       const h = harness()
@@ -147,7 +141,6 @@ describe("dossier actions resolve the goal session directory", () => {
     const files = readdirSync(goalDir)
     expect(files.some((name) => name.startsWith("goal-dossier-"))).toBe(true)
     expect(files.some((name) => name.startsWith("goal-dossier-review-"))).toBe(true)
-    expect(files.some((name) => name.startsWith("goal-spend-ledger-"))).toBe(true)
     expect(files.some((name) => name.startsWith("goal-dossier-sealed-"))).toBe(true)
   })
 

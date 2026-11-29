@@ -157,8 +157,6 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         const condition = controller.activeCondition(event.sessionID)
         if (condition) event.system.push({ type: "text", text: systemReminder(condition, standingPolicy) })
       }
-      const anchor = controller.consumeAnchor(event.sessionID)
-      if (anchor) event.system.push({ type: "text", text: anchor })
       // A terminal verdict's child completion wakes the owner. Give that one turn a single purpose:
       // one final report folding in the verdict, then stop. Consumed here, so no later user turn gets it.
       if (workerRequest) {

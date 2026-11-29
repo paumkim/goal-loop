@@ -15,7 +15,7 @@ type KeymapDeps = Parameters<typeof registerGlobalKeymap>[0]
 type Command = { readonly id: string; readonly enabled: () => boolean }
 
 const goal = (condition: string): GoalSnapshot =>
-  ({ condition, status: "armed", loopEnabled: false }) as unknown as GoalSnapshot
+  ({ condition, status: "active" }) as unknown as GoalSnapshot
 
 const makeDeps = (overrides: Partial<KeymapDeps> = {}): KeymapDeps => ({
   addLayer: () => {},
@@ -37,7 +37,6 @@ const makeDeps = (overrides: Partial<KeymapDeps> = {}): KeymapDeps => ({
   sealRecordAction: () => {},
   attestSealedDossierAction: () => {},
   reviewRecordAction: () => {},
-  spendLedgerAction: () => {},
   dossierIndexAction: () => {},
   ...overrides,
 })

@@ -2,7 +2,7 @@
  * SPEC.md's intro (everything before `## Acceptance criteria`) quotes the shipped glyphs and the
  * context menu's size. Each was pinned once by tests only in the code's own suites, so the prose could
  * drift free of the renderer — and did: the breath wave was quoted as `· • ● •` (shipped `◦ ○ ◎ ○`), the
- * waiting ring as a small `○` (shipped large `◯`), the menu as "four fixed rows" (shipped six), and the
+ * waiting ring as a small `○` (shipped large `◯`), the menu as "six fixed rows" (shipped five), and the
  * terminal acknowledgment as `◎` (shipped `●`). This test reads the intro and pins it against the code
  * that renders those glyphs, so the drift cannot come back silently.
  */
@@ -32,7 +32,6 @@ const snapshot = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
   checkins: 0,
   baseline,
   history: [],
-  loopEnabled: false,
   elapsedMs: 1000 * 60 * 12,
   evaluating: false,
   waiting: false,
@@ -55,11 +54,12 @@ describe("SPEC.md intro quotes the shipped glyphs", () => {
     expect(intro).not.toContain("(`\u25CB`)")
   })
 
-  test("the context menu is described as six fixed rows and every shipped row text is quoted", () => {
-    const rows = contextMenuRows({ hasReason: true, hasSummary: true, hasDossier: true })
-    expect(rows.length).toBe(6)
-    expect(intro).toContain("six fixed rows")
+  test("the context menu is described as five fixed rows and every shipped row text is quoted", () => {
+    const rows = contextMenuRows({ hasReason: true, hasDossier: true })
+    expect(rows.length).toBe(5)
+    expect(intro).toContain("five fixed rows")
     expect(intro).not.toContain("four fixed rows")
+    expect(intro).not.toContain("six fixed rows")
     for (const row of rows) expect(intro).toContain(`\`${row.text}\``)
   })
 
@@ -67,7 +67,7 @@ describe("SPEC.md intro quotes the shipped glyphs", () => {
     const text = terminalPill(snapshot({ status: "achieved" }), 1000 * 60 * 12)!.text
     expect(text).toBe("\u25CF goal achieved \u00B7 12m \u00B7 4 turns")
     expect(intro).toContain(`\`${text}\``)
-    expect(intro).toContain("`\u25CF loop complete \u00B7 v")
+    expect(intro).not.toContain("`\u25CF loop complete \u00B7 v")
     expect(intro).not.toContain("\u25CE goal achieved")
   })
 })

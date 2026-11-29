@@ -66,11 +66,11 @@ describe("dossierLines — the structural contract", () => {
   })
 
   test("the two structural prefixes are lifted; everything else paints as written", () => {
-    expect(texts("# Goal loop dossier")).toEqual(["Goal loop dossier"])
-    expect(texts("## Objective")).toEqual(["Objective"])
-    expect(texts("### Iteration v2 — met")).toEqual(["Iteration v2 — met"])
+    expect(texts("# Goal dossier")).toEqual(["Goal dossier"])
+    expect(texts("## Condition")).toEqual(["Condition"])
+    expect(texts("### Turn 2 — met")).toEqual(["Turn 2 — met"])
     expect(texts("> quoted reason line")).toEqual(["quoted reason line"])
-    expect(texts("- Turns: 4 · Tool calls: 41")).toEqual(["Turns: 4 · Tool calls: 41"])
+    expect(texts("- 4 turns · 41 tools")).toEqual(["4 turns · 41 tools"])
     expect(texts("| turn | verdict |")).toEqual(["| turn | verdict |"])
     expect(texts("_Generated 2026-11-16…_")).toEqual(["_Generated 2026-11-16…_"]) // emphasis is paint-neutral body
   })
@@ -102,11 +102,11 @@ describe("dossierLines — the structural contract", () => {
 })
 
 describe("dossierLines — against the builder's real output", () => {
-  const markdown = buildLoopDossier(goal({ loopEnabled: true, loopIteration: 2, loopMaxLoops: 5, loopObjective: "make every iteration visible", loopHistory: [{ version: 1, condition: "add a bar", summary: "Added a bar.", reason: "met", turns: 9, toolCalls: 41, endedAt: 1_800_000_000_000 - 27 * 60_000 }] }), 1_800_000_000_000)
+  const markdown = buildLoopDossier(goal(), 1_800_000_000_000)
 
   test("the document's skeleton survives classification: title, sections, quote, table, bullets, fence-free", () => {
     const lines = dossierLines(markdown)
-    expect(lines[0]).toEqual({ kind: "title", text: "Goal loop dossier" })
+    expect(lines[0]).toEqual({ kind: "title", text: "Goal dossier" })
     expect(kinds(markdown)).toContain("section")
     expect(kinds(markdown)).toContain("quote")
     expect(kinds(markdown)).toContain("table")

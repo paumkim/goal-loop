@@ -445,7 +445,7 @@ describe("repeated failure diagnostic artifacts", () => {
 })
 
 describe("recognizeNoProgress (universal stuck detection)", () => {
-  const base = { tools: 1, retries: 0, stall: 0, loopNotProgress: 0 }
+  const base = { tools: 1, retries: 0, stall: 0 }
 
   test("alternating failure signatures are still recognized as stuck (diverse_failure)", () => {
     // Independent oracle: three not_met turns with different reasons used to evade escalation entirely.
@@ -476,14 +476,13 @@ describe("recognizeNoProgress (universal stuck detection)", () => {
     expect(working).toBeUndefined()
   })
 
-  test("retry, stall, and loop-inactivity signals are recognized from scalar state", () => {
+  test("retry and stall signals are recognized from scalar state", () => {
     const info = notMet("gap")
     expect(recognizeNoProgress({ info, history: [], ...base, retries: 3 })!.signals).toEqual(["retry_streak"])
     expect(recognizeNoProgress({ info, history: [], ...base, stall: 4 })!.signals).toEqual(["stall"])
-    expect(recognizeNoProgress({ info, history: [], ...base, loopNotProgress: 2 })!.signals).toEqual(["loop_not_progress"])
     // The count is the max across signals — an independent oracle for mixed state.
-    const mixed = recognizeNoProgress({ info, history: [], ...base, retries: 2, stall: 5, loopNotProgress: 3 })!
-    expect(mixed.signals).toEqual(["stall", "loop_not_progress"])
+    const mixed = recognizeNoProgress({ info, history: [], ...base, retries: 2, stall: 5 })!
+    expect(mixed.signals).toEqual(["stall"])
     expect(mixed.count).toBe(5)
   })
 

@@ -18,7 +18,7 @@ import {
   selectNewestSealedDossier,
 } from "../../src/core/dossier-attest.ts"
 import { sealRecord } from "../../src/core/dossier-seal.ts"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import type { GoalSnapshot, VerdictEntry } from "../../src/core/types.ts"
 
 const now = 1_800_000_000_000 // 2027-01-15T08:00:00Z
 const shaA = "a".repeat(40)
@@ -26,18 +26,15 @@ const shaB = "b".repeat(40)
 const shortA = shaA.slice(0, 7)
 const shortB = shaB.slice(0, 7)
 
-const entry = (version: number, sha: string | undefined): NonNullable<GoalSnapshot["loopHistory"]>[number] => ({
-  version,
-  condition: `objective pass ${version}`,
-  summary: `summary ${version}`,
-  reason: "met",
-  turns: 5,
-  toolCalls: 9,
-  endedAt: 1_700_000_000_000 + version * 1000,
+const entry = (turn: number, sha: string | undefined): VerdictEntry => ({
+  turn,
+  verdict: "met",
+  reason: `summary ${turn}`,
+  at: 1_700_000_000_000 + turn * 1000,
   ...(sha === undefined ? {} : { sha }),
 })
 
-const loopGoal = (loopHistory: GoalSnapshot["loopHistory"]): GoalSnapshot =>
+const mkGoal = (history: readonly VerdictEntry[]): GoalSnapshot =>
   ({
     version: 1,
     id: "goal_attest",
@@ -53,13 +50,7 @@ const loopGoal = (loopHistory: GoalSnapshot["loopHistory"]): GoalSnapshot =>
     retries: 0,
     checkins: 0,
     baseline: { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
-    history: [],
-    loopEnabled: true,
-    loopIteration: 2,
-    loopObjective: "make every loop iteration visible at a glance",
-    loopMaxLoops: 5,
-    loopHistory,
-    loopNotProgress: 0,
+    history,
     elapsedMs: 600_000,
     evaluating: false,
     waiting: false,
@@ -68,16 +59,16 @@ const loopGoal = (loopHistory: GoalSnapshot["loopHistory"]): GoalSnapshot =>
 const allYes = (_sha: string) => true
 const jailed = (answer: Record<string, boolean | "unknown">) => (sha: string) => answer[sha] ?? "unknown"
 
-/** A sealed document over shaA quoted at v1 and shaB quoted at v1-v2, with seal-time probes all-yes by default. */
+/** A sealed document over shaA quoted at turn 1 and shaB quoted at turns 1-2, with seal-time probes all-yes by default. */
 const sealedFixture = (shaProbes?: { verify?: Record<string, boolean | "unknown">; reach?: Record<string, boolean | "unknown">; sign?: Record<string, boolean | "unknown"> }) =>
-  sealRecord(loopGoal([entry(1, shaA), entry(1, shaB), entry(2, shaB)]), "/tmp/attest", now, {
+  sealRecord(mkGoal([entry(1, shaA), entry(1, shaB), entry(2, shaB)]), "/tmp/attest", now, {
     verify: shaProbes?.verify ? jailed(shaProbes.verify) : allYes,
     reach: shaProbes?.reach ? jailed(shaProbes.reach) : allYes,
     sign: shaProbes?.sign ? jailed(shaProbes.sign) : allYes,
   }).markdown
 
 describe("parseAttestationAppendix", () => {
-  test("reads a fresh sealed document: stamp, directory, rows, iterations, answers", () => {
+  test("reads a fresh sealed document: stamp, directory, rows, turns, answers", () => {
     const parsed = parseAttestationAppendix(sealedFixture())
     expect(parsed.kind).toBe("sealed")
     if (parsed.kind !== "sealed") return
@@ -91,12 +82,12 @@ describe("parseAttestationAppendix", () => {
   })
 
   test("a plain export (no appendix) is unsealed, never attested", () => {
-    const parsed = parseAttestationAppendix("# /loop record\n\nbookkeeping only\n")
+    const parsed = parseAttestationAppendix("# Goal record\n\nbookkeeping only\n")
     expect(parsed.kind).toBe("unsealed")
   })
 
   test("a GAP record (no quoted shas) parses as the empty truth, gap=true, zero rows", () => {
-    const gap = sealRecord(loopGoal([]), "/tmp/attest", now, {}).markdown
+    const gap = sealRecord(mkGoal([]), "/tmp/attest", now, {}).markdown
     const parsed = parseAttestationAppendix(gap)
     expect(parsed.kind).toBe("sealed")
     if (parsed.kind !== "sealed") return
@@ -115,10 +106,10 @@ describe("parseAttestationAppendix", () => {
       "",
       `_The bookkeeping above is the record's own and was not re-verified; the shas the record quotes were re-probed here, fresh, against \`/tmp/attest\`, at 2027-01-15T08:00:00.000Z: existence._`,
       "",
-      "| sha | iterations | exists | on this line | under seal |",
+      "| sha | turns | exists | on this line | under seal |",
       "| --- | --- | --- | --- | --- |",
-      `| ${shaA.slice(0, 7)} | v1 | maybe | yes | YES |`,
-      "| not-a-sha-cell-with-spaces | v1 | yes | yes | yes |",
+      `| ${shaA.slice(0, 7)} | 1 | maybe | yes | YES |`,
+      "| not-a-sha-cell-with-spaces | 1 | yes | yes | yes |",
       "",
     ].join("\n")
     const parsed = parseAttestationAppendix(doc)
@@ -209,7 +200,7 @@ describe("attestSealedDossier", () => {
   })
 
   test("the empty seal attests to zero shas — never a fabricated pass", () => {
-    const gap = sealRecord(loopGoal([]), "/tmp/attest", now, {}).markdown
+    const gap = sealRecord(mkGoal([]), "/tmp/attest", now, {}).markdown
     const result = attestSealedDossier(gap, "/tmp/attest", {})
     expect(result.kind).toBe("attested")
     if (result.kind !== "attested") return
@@ -354,8 +345,8 @@ describe("attestation regression: a tampered appendix repeating a sha", () => {
     "",
     "| sha | iterations | exists | on this line | under seal |",
     "| --- | --- | --- | --- | --- |",
-    `| ${shortB} | v1 | yes | yes | yes |`,
-    `| ${shortB} | v2 | yes | yes | yes |`,
+    `| ${shortB} | 1 | yes | yes | yes |`,
+    `| ${shortB} | 2 | yes | yes | yes |`,
     "",
   ].join("\n")
 

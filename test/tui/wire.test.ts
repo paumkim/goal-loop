@@ -33,18 +33,6 @@ const snapshot = (): GoalSnapshot => ({
   waiting: false,
 })
 
-const loopedSnapshot = (): GoalSnapshot => ({
-  ...snapshot(),
-  loopEnabled: true,
-  loopIteration: 2,
-  loopObjective: "ship it",
-  loopMaxLoops: 5,
-  loopNotProgress: 1,
-  loopHistory: [{ version: 1, condition: "v1 done", summary: "s", reason: "r", turns: 3, toolCalls: 7, endedAt: 800 }],
-  loopCompact: { requestedAt: 700, estimatedTokens: 1234, iteration: 2, misses: 2, landedAt: 750, unmeasurableTicks: 1, stalenessUnknown: true, unwillingWarned: true },
-  spend: { cost: 1, input: 2, output: 3, reasoning: 4, cacheRead: 5, cacheWrite: 6 },
-})
-
 const notice = (): Notice => ({ sessionID: "ses_test", kind: "achieved", level: "success", title: "Goal achieved", message: "done" })
 
 /** Deep-clone and break one named top-level field, so each rejection case is explicit. */
@@ -67,9 +55,12 @@ describe("isRecord", () => {
 })
 
 describe("parseGoalSnapshot", () => {
-  test("accepts a valid snapshot and one with the full loop read model", () => {
-    expect(parseGoalSnapshot(snapshot())?.sessionID).toBe("ses_test")
-    expect(parseGoalSnapshot(loopedSnapshot())?.loopIteration).toBe(2)
+  test("accepts a valid snapshot with spend and context meter fields", () => {
+    const parsed = parseGoalSnapshot({ ...snapshot(), spend: { cost: 1, input: 2, output: 3, reasoning: 4, cacheRead: 5, cacheWrite: 6 }, contextSize: 95_000, contextLimit: 150_000 })
+    expect(parsed?.sessionID).toBe("ses_test")
+    expect(parsed?.spend?.cost).toBe(1)
+    expect(parsed?.contextSize).toBe(95_000)
+    expect(parsed?.contextLimit).toBe(150_000)
   })
 
   test("accepts a persisted failureLabel and tolerates its absence", () => {
@@ -86,14 +77,8 @@ describe("parseGoalSnapshot", () => {
 
   test("accepts omitted optional fields (legacy records)", () => {
     expect(parseGoalSnapshot(snapshot())?.reason).toBeUndefined()
-    expect(parseGoalSnapshot(snapshot())?.loopHistory).toBeUndefined()
-  })
-
-  test("accepts an additive LoopEntry sha and rejects non-string values when present", () => {
-    const entry = (sha?: unknown) => [{ version: 1, condition: "c", summary: "s", reason: "r", turns: 1, toolCalls: 2, endedAt: 800, ...(sha === undefined ? {} : { sha }) }]
-    expect(parseGoalSnapshot({ ...snapshot(), loopHistory: entry("a".repeat(40)) })?.loopHistory?.[0]?.sha).toBe("a".repeat(40))
-    expect(parseGoalSnapshot({ ...snapshot(), loopHistory: entry(undefined) })?.loopHistory?.[0]?.sha).toBeUndefined()
-    expect(parseGoalSnapshot({ ...snapshot(), loopHistory: entry(91000) })).toBeUndefined()
+    expect(parseGoalSnapshot(snapshot())?.spend).toBeUndefined()
+    expect(parseGoalSnapshot(snapshot())?.contextSize).toBeUndefined()
   })
 
   test("accepts an additive VerdictEntry sha and rejects non-string values when present", () => {
@@ -101,23 +86,6 @@ describe("parseGoalSnapshot", () => {
     expect(parseGoalSnapshot({ ...snapshot(), history: verdict("b".repeat(40)) })?.history[0]?.sha).toBe("b".repeat(40))
     expect(parseGoalSnapshot({ ...snapshot(), history: verdict(undefined) })?.history[0]?.sha).toBeUndefined()
     expect(parseGoalSnapshot({ ...snapshot(), history: verdict(91000) })).toBeUndefined()
-  })
-
-  test("accepts an additive LoopEntry spend delta and rejects broken values when present", () => {
-    const spend = { cost: 0.42, input: 1000, output: 200, reasoning: 50, cacheRead: 800, cacheWrite: 10 }
-    const entry = (value?: unknown) => [{ version: 1, condition: "c", summary: "s", reason: "r", turns: 1, toolCalls: 2, endedAt: 800, ...(value === undefined ? {} : { spend: value }) }]
-    expect(parseGoalSnapshot({ ...snapshot(), loopHistory: entry(spend) })?.loopHistory?.[0]?.spend).toEqual(spend)
-    expect(parseGoalSnapshot({ ...snapshot(), loopHistory: entry(undefined) })?.loopHistory?.[0]?.spend).toBeUndefined()
-    expect(parseGoalSnapshot({ ...snapshot(), loopHistory: entry({ ...spend, cost: Number.NaN }) })).toBeUndefined()
-    expect(parseGoalSnapshot({ ...snapshot(), loopHistory: entry("0.42") })).toBeUndefined()
-  })
-
-  test("accepts an additive LoopEntry contextTokens and rejects broken values when present", () => {
-    const entry = (contextTokens?: unknown) => [{ version: 1, condition: "c", summary: "s", reason: "r", turns: 1, toolCalls: 2, endedAt: 800, ...(contextTokens === undefined ? {} : { contextTokens }) }]
-    expect(parseGoalSnapshot({ ...snapshot(), loopHistory: entry(91_000) })?.loopHistory?.[0]?.contextTokens).toBe(91_000)
-    expect(parseGoalSnapshot({ ...snapshot(), loopHistory: entry(undefined) })?.loopHistory?.[0]?.contextTokens).toBeUndefined()
-    expect(parseGoalSnapshot({ ...snapshot(), loopHistory: entry(Number.NaN) })).toBeUndefined()
-    expect(parseGoalSnapshot({ ...snapshot(), loopHistory: entry("91000") })).toBeUndefined()
   })
 
   test("accepts optional queued boolean and rejects malformed queued values", () => {
@@ -154,12 +122,7 @@ describe("parseGoalSnapshot", () => {
 
   test("rejects broken optional fields when present", () => {
     const cases: Array<[string, Record<string, unknown>]> = [
-      ["loopEnabled as string", broken((d) => void (d.loopEnabled = "yes"))],
-      ["loopIteration as string", broken((d) => void (d.loopIteration = "2"))],
-      ["loopObjective as number", broken((d) => void (d.loopObjective = 7))],
-      ["loopMaxLoops as string", broken((d) => void (d.loopMaxLoops = "5"))],
-      ["loopHistory with a broken entry", broken((d) => void (d.loopHistory = [{ version: 1, condition: "c", summary: "s", reason: "r", turns: 1 }]))],
-      ["loopCompact without misses", broken((d) => void (d.loopCompact = { requestedAt: 1, iteration: 1 }))],
+      ["contextSize as string", broken((d) => void (d.contextSize = "95k"))],
       ["spend with a string output", broken((d) => void (d.spend = { cost: 0, input: 0, output: "0", reasoning: 0, cacheRead: 0, cacheWrite: 0 }))],
       ["unknown reason type", broken((d) => void (d.reason = 42))],
       ["unknown pauseCause", broken((d) => void (d.pauseCause = "forever"))],
@@ -171,7 +134,7 @@ describe("parseGoalSnapshot", () => {
   })
 
   test("isGoalSnapshot agrees with parseGoalSnapshot", () => {
-    expect(isGoalSnapshot(loopedSnapshot())).toBe(true)
+    expect(isGoalSnapshot(snapshot())).toBe(true)
     expect(isGoalSnapshot(broken((d) => void (d.status = "nope")))).toBe(false)
   })
 })
@@ -373,39 +336,27 @@ describe("verification evidence on verdict entries", () => {
   })
 })
 
-describe("optional GoalSnapshot fields (historyDropped, loopHistoryDropped, completedConditions, completedConditionsDropped, lastVerify, waitingSince)", () => {
+describe("optional GoalSnapshot fields (historyDropped, lastVerify, waitingSince)", () => {
   test("accepts valid additive fields and tolerates their absence", () => {
     const lastVerify = { command: "bun run check", code: 0, at: 1_234 }
     const parsed = parseGoalSnapshot({
       ...snapshot(),
       historyDropped: 2,
-      loopHistoryDropped: 1,
-      completedConditions: ["step 1", "step 2"],
-      completedConditionsDropped: 3,
       lastVerify,
       waitingSince: 9_999,
     })
     expect(parsed?.historyDropped).toBe(2)
-    expect(parsed?.loopHistoryDropped).toBe(1)
-    expect(parsed?.completedConditions).toEqual(["step 1", "step 2"])
-    expect(parsed?.completedConditionsDropped).toBe(3)
     expect(parsed?.lastVerify).toEqual(lastVerify)
     expect(parsed?.waitingSince).toBe(9_999)
 
     const bare = parseGoalSnapshot(snapshot())
     expect(bare?.historyDropped).toBeUndefined()
-    expect(bare?.loopHistoryDropped).toBeUndefined()
-    expect(bare?.completedConditions).toBeUndefined()
-    expect(bare?.completedConditionsDropped).toBeUndefined()
     expect(bare?.lastVerify).toBeUndefined()
     expect(bare?.waitingSince).toBeUndefined()
   })
 
-  test("accepts boundary values for dropped counters, completedConditions, and lastVerify", () => {
+  test("accepts boundary values for dropped counters and lastVerify", () => {
     expect(parseGoalSnapshot({ ...snapshot(), historyDropped: 0 })?.historyDropped).toBe(0)
-    expect(parseGoalSnapshot({ ...snapshot(), loopHistoryDropped: 0 })?.loopHistoryDropped).toBe(0)
-    expect(parseGoalSnapshot({ ...snapshot(), completedConditionsDropped: 0 })?.completedConditionsDropped).toBe(0)
-    expect(parseGoalSnapshot({ ...snapshot(), completedConditions: [] })?.completedConditions).toEqual([])
     expect(parseGoalSnapshot({
       ...snapshot(),
       lastVerify: { command: "bun test", code: null, timedOut: true, tail: "timed out", at: 42 },
@@ -416,17 +367,11 @@ describe("optional GoalSnapshot fields (historyDropped, loopHistoryDropped, comp
     })?.lastVerify).toEqual({ command: "bun test", code: 1, timedOut: false, at: 42 })
   })
 
-  test("rejects malformed dropped counters, completedConditions, and waitingSince", () => {
+  test("rejects malformed dropped counters and waitingSince", () => {
     const cases: Array<[string, Record<string, unknown>]> = [
       ["historyDropped as string", { ...snapshot(), historyDropped: "2" }],
       ["historyDropped as NaN", { ...snapshot(), historyDropped: Number.NaN }],
       ["historyDropped negative", { ...snapshot(), historyDropped: -1 }],
-      ["loopHistoryDropped as string", { ...snapshot(), loopHistoryDropped: "1" }],
-      ["loopHistoryDropped negative", { ...snapshot(), loopHistoryDropped: -1 }],
-      ["completedConditions not array", { ...snapshot(), completedConditions: "step 1" }],
-      ["completedConditions with non-string", { ...snapshot(), completedConditions: ["step 1", 2] }],
-      ["completedConditionsDropped as string", { ...snapshot(), completedConditionsDropped: "3" }],
-      ["completedConditionsDropped negative", { ...snapshot(), completedConditionsDropped: -1 }],
       ["waitingSince as string", { ...snapshot(), waitingSince: "9999" }],
       ["waitingSince NaN", { ...snapshot(), waitingSince: Number.NaN }],
     ]
@@ -463,7 +408,7 @@ describe("stripUndefined (RPC payload strict-JSON hygiene)", () => {
         { turn: 1, verdict: "met", reason: "done", at: 5, toolCalls: undefined },
         { turn: 2, verdict: "not_met", reason: "close", at: 9 },
       ],
-      loopCompact: { requestedAt: 1, iteration: 1, misses: 2, unmeasurableTicks: undefined, stalenessUnknown: undefined, nested: { a: undefined, b: [1, undefined, { c: undefined, d: 4 }] } },
+      nested: { a: undefined, b: [1, undefined, { c: undefined, d: 4 }] },
     }
     const clean = stripUndefined(dirty) as Record<string, unknown>
     expect("endedAt" in clean).toBe(false)
@@ -473,8 +418,8 @@ describe("stripUndefined (RPC payload strict-JSON hygiene)", () => {
     expect(clean.baseline).toEqual({ cost: 0, input: 0, output: 0, reasoning: 0, cacheWrite: 2 })
     expect((clean.history as unknown[])[0]).toEqual({ turn: 1, verdict: "met", reason: "done", at: 5 })
     expect((clean.history as unknown[])[1]).toEqual({ turn: 2, verdict: "not_met", reason: "close", at: 9 })
-    expect("unmeasurableTicks" in (clean.loopCompact as Record<string, unknown>)).toBe(false)
-    expect((clean.loopCompact as Record<string, unknown>).nested).toEqual({ b: [1, undefined, { d: 4 }].map((v) => v) })
+    expect("a" in (clean.nested as Record<string, unknown>)).toBe(false)
+    expect((clean.nested as Record<string, unknown>).b).toEqual([1, undefined, { d: 4 }])
     expect(JSON.stringify(clean)).not.toContain("undefined")
   })
 
@@ -483,7 +428,7 @@ describe("stripUndefined (RPC payload strict-JSON hygiene)", () => {
       ...snapshot(),
       pauseCause: undefined,
       waitingSince: undefined,
-      loopCompact: { requestedAt: 3, iteration: 2, misses: 1, stalenessUnknown: undefined },
+      nested: { a: undefined, b: [1, 2] },
     }
     const clean = stripUndefined(dirty)
     expect(JSON.parse(JSON.stringify(clean))).toEqual(clean as Record<string, unknown>)

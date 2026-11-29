@@ -62,7 +62,6 @@ function base(overrides: Partial<LearningEntry> = {}): LearningEntry {
     sessionID: "ses_test",
     goalID: "goal_x",
     condition: "make tests pass",
-    loopEnabled: false,
     lesson: "armed",
     ...overrides,
   } as LearningEntry
@@ -153,7 +152,7 @@ describe("summarizeOutcomeTelemetry", () => {
     const inputs = [
       undefined, "", "   ", "MISSING verifier output (30s)",
       "see https://example.com/run/42 for sha abc1234567890def",
-      "flaky render snapshot mismatch", "the loop did not advance",
+      "flaky render snapshot mismatch", "the goal did not advance",
       "REPEAT reason with 12 hrs delay", "x".repeat(200),
     ]
     for (const input of inputs) {

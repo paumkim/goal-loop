@@ -12,15 +12,13 @@ import {
   directive,
   evaluateIndependently,
   evaluateInSession,
-  loopContinuation,
-  loopReanchor,
   nativeEvaluationRequest,
   retry,
   strategyEscalation,
   systemReminder,
 } from "../../src/core/prompts.ts"
 import { currentTurnStart, hasParentReport, renderParentSummary, renderTranscript } from "../../src/core/transcript.ts"
-import { EVALUATOR_REPORT_TEMPLATE, GOAL_LOOP_REPORT_TEMPLATE, isEvaluatorReport, verdictFromNativeReport, echoedCondition, echoMatches } from "../../src/core/evaluator-agent.ts"
+import { EVALUATOR_REPORT_TEMPLATE, isEvaluatorReport, verdictFromNativeReport, echoedCondition, echoMatches } from "../../src/core/evaluator-agent.ts"
 import { DELEGATE_VERDICT, MESSAGE_WAKE_TEXT, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
 import { EMPTY_USAGE, type CommitPolicy, type GoalRecord } from "../../src/core/types.ts"
 import { isAlreadySatisfiedLanding, parseVerdict } from "../../src/core/verdict.ts"
@@ -419,13 +417,10 @@ describe("config", () => {
     expect(config.stallTurns).toBe(0)
     expect(config.evaluator.model).toEqual({ providerID: "x", id: "y" })
   })
-  test("defaults: maxTurns 0, stallTurns 0, compactOnLoopIteration true", () => {
+  test("defaults: maxTurns 0, stallTurns 0", () => {
     const config = resolveConfig({})
     expect(config.maxTurns).toBe(0)
     expect(config.stallTurns).toBe(0)
-    expect(config.compactOnLoopIteration).toBe(true)
-    expect(resolveConfig({ compactOnLoopIteration: false }).compactOnLoopIteration).toBe(false)
-    expect(resolveConfig({}, { OPENCODE_GOAL_COMPACT_ON_LOOP_ITERATION: "0" }).compactOnLoopIteration).toBe(false)
   })
   test("commit options", () => {
     expect(resolveConfig({}).commit).toEqual({ enabled: true, branch: "dev", coordinator: "auto" })
@@ -682,38 +677,18 @@ describe("formatStatus", () => {
     baseline: EMPTY_USAGE,
     history: [],
   })
-  const looped = (loopCompact?: GoalRecord["loopCompact"]): GoalRecord => ({
-    ...base(),
-    loopEnabled: true,
-    loopIteration: 2,
-    loopObjective: "ship the thing",
-    loopMaxLoops: 5,
-    loopHistory: [
-      { version: 1, condition: "all tests pass", summary: "did the first part", reason: "ok", turns: 2, toolCalls: 4, endedAt: 2_000 },
-    ],
-    ...(loopCompact ? { loopCompact } : {}),
+  test("renders status, elapsed, turn count, spend and the evaluator reason", () => {
+    const text = formatStatus({ ...base(), reason: "not met: no fresh gate output" }, 10_000, EMPTY_USAGE)
+    expect(text).toContain("Goal active: all tests pass")
+    expect(text).toContain("Running for 9s · 3 turns evaluated")
+    expect(text).toContain("Spend:")
+    expect(text).toContain("Evaluator: not met: no fresh gate output")
   })
-  test("plain goals never render a compact line", () => {
+  test("never renders loop lines", () => {
     const text = formatStatus(base(), 10_000, undefined)
     expect(text).not.toContain("Loop compact")
     expect(text).not.toContain("Loop:")
-  })
-  test("a pending boundary compact renders age and miss count", () => {
-    const text = formatStatus(looped({ requestedAt: 4_000, estimatedTokens: 180_000, iteration: 2, misses: 1 }), 70_000, undefined)
-    expect(text).toMatch(/Loop compact: pending \d/)
-    expect(text).toContain("(miss 1/4)")
-  })
-  test("misses at the re-request threshold render verbatim", () => {
-    const text = formatStatus(looped({ requestedAt: 4_000, iteration: 2, misses: 2 }), 70_000, undefined)
-    expect(text).toContain("(miss 2/4)")
-  })
-  test("a landed boundary compact renders the landing, not a miss", () => {
-    const text = formatStatus(looped({ requestedAt: 4_000, estimatedTokens: 180_000, iteration: 2, misses: 3, landedAt: 60_000 }), 70_000, undefined)
-    expect(text).toMatch(/Loop compact: landed /)
-    expect(text).not.toContain("(miss")
-  })
-  test("a loop without a compaction request omits the line entirely", () => {
-    expect(formatStatus(looped(), 10_000, undefined)).not.toContain("Loop compact")
+    expect(text).not.toContain("Iteration:")
   })
 })
 
@@ -1006,17 +981,10 @@ describe("compactGoalInstructions: only the newest live goal directive survives"
 })
 
 describe("nativeEvaluationRequest: original goal + parent summary only", () => {
-  test("a goal-loop request carries the fixed loop report template; a plain goal does not", () => {
-    const loop = nativeEvaluationRequest({
-      condition: "fix the parser",
-      summary: "tests pass",
-      loop: { objective: "improve the parser", iteration: 1, maxLoops: 5, history: [] },
-    })
-    expect(loop).toContain(GOAL_LOOP_REPORT_TEMPLATE)
-    expect(loop).toContain("auto-plans the next goal in this evaluator session")
-    const plain = nativeEvaluationRequest({ condition: "fix the parser", summary: "tests pass" })
-    expect(plain).toContain(EVALUATOR_REPORT_TEMPLATE)
-    expect(plain).not.toContain("auto-plans the next goal")
+  test("a plain /goal carries the fixed evaluator report template", () => {
+    const req = nativeEvaluationRequest({ condition: "fix the parser", summary: "tests pass" })
+    expect(req).toContain(EVALUATOR_REPORT_TEMPLATE)
+    expect(req).not.toContain("auto-plans the next goal")
   })
   test("a plain /goal carries just the condition and the parent summary", () => {
     const req = nativeEvaluationRequest({ condition: "the parser is correct", summary: "[tool bash] command: bun test\n  output:\n    12 pass 0 fail" })
@@ -1028,23 +996,6 @@ describe("nativeEvaluationRequest: original goal + parent summary only", () => {
     expect(req).not.toContain("<iteration>")
     expect(req).not.toContain("<conversation>")
     expect(req).not.toContain("<facts>")
-  })
-
-  test("a /loop request carries the objective, the numbered iteration and a compacted prior ledger", () => {
-    const entry = (version: number) => ({ version, condition: `old condition ${version}`, summary: `summary ${version}`, reason: "met", turns: 2, toolCalls: 3, endedAt: 1 })
-    const req = nativeEvaluationRequest({
-      condition: "make it faster",
-      summary: "[tool bash] command: bench\n  output:\n    ok",
-      loop: { objective: "improve the parser", iteration: 4, maxLoops: 5, history: [entry(1), entry(2), entry(3), entry(4)] },
-    })
-    expect(req).toContain("<objective>improve the parser</objective>")
-    expect(req).toContain("<iteration>v4 of 5</iteration>")
-    expect(req).toContain("<condition>make it faster</condition>")
-    expect(req).toContain("<prior-iterations>")
-    expect(req).toContain("v2: old condition 2")
-    expect(req).not.toContain("old condition 1") // compacted away, not dumped verbatim
-    expect(req).toContain("1 older completed iteration omitted")
-    expect(req.length).toBeLessThan(2_000)
   })
 
   test("escapes closing tags so a bloated goal cannot break the structure", () => {
@@ -1072,24 +1023,10 @@ describe("nativeEvaluationRequest: original goal + parent summary only", () => {
   test("the default native judge carries the verifier-closes completion rule", () => {
     // The native judge is the only per-turn evaluator by default. Without this line it demanded
     // unprovable "no polish gap remains" proof even when a clean verifyCommand exited 0.
-    for (const req of [
-      nativeEvaluationRequest({ condition: "fix the bug", summary: "bun run check: 2314 pass / 0 fail" }),
-      nativeEvaluationRequest({
-        condition: "fix the bug",
-        summary: "bun run check: 2314 pass / 0 fail",
-        loop: { objective: "improve the repo", iteration: 2, maxLoops: 5, history: [] },
-      }),
-    ]) {
-      expect(req).toContain("A clean verifier closes the condition")
-      expect(req).toContain("evaluator.verifyCommand")
-      expect(req).toContain("no polish, speed or taste gap remains")
-    }
-    const loop = nativeEvaluationRequest({
-      condition: "fix the bug",
-      summary: "bun run check: 2314 pass / 0 fail",
-      loop: { objective: "improve the repo", iteration: 4, maxLoops: 5, history: [1, 2, 3].map((v) => ({ version: v, condition: `old ${v}`, summary: `s${v}`, reason: "met", turns: 2, toolCalls: 1, endedAt: v })) },
-    })
-    expect(loop.length).toBeLessThan(2_000)
+    const req = nativeEvaluationRequest({ condition: "fix the bug", summary: "bun run check: 2314 pass / 0 fail" })
+    expect(req).toContain("A clean verifier closes the condition")
+    expect(req).toContain("evaluator.verifyCommand")
+    expect(req).toContain("no polish, speed or taste gap remains")
   })
 })
 
@@ -1270,25 +1207,17 @@ describe("hasParentReport: only the worker's own written text counts", () => {
 })
 
 describe("steer prompts bound evaluator reasons", () => {
-  test("continuation and loopContinuation elide a long reason instead of embedding it verbatim", () => {
+  test("continuation elides a long reason instead of embedding it verbatim", () => {
     const reason = "R".repeat(2000)
     const continuationText = continuation({ condition: "a", turn: 2, reason }, NO_COMMIT)
     expect(continuationText).not.toContain(reason)
     expect(continuationText).toContain("…")
     expect(continuationText.length).toBeLessThan(1_000)
-    const loopText = loopContinuation({ iteration: 2, maxLoops: 5, condition: "a", previousSummary: "done", reason }, NO_COMMIT)
-    const loopShort = loopContinuation({ iteration: 2, maxLoops: 5, condition: "a", previousSummary: "done", reason: "x" }, NO_COMMIT)
-    expect(loopText).not.toContain(reason)
-    expect(loopText).toContain("…")
-    // The only growth over a short-reason prompt is the bounded 400-char reason itself.
-    expect(loopText.length).toBeLessThan(loopShort.length + 420)
   })
 
   test("short reasons stay byte-identical and fallbacks keep their meaning", () => {
     expect(continuation({ condition: "a", turn: 2, reason: "missing proof" }, NO_COMMIT)).toContain("Evaluator: missing proof")
     expect(continuation({ condition: "a", turn: 2, reason: "" }, NO_COMMIT)).toContain("Evaluator: No reason given.")
-    const loopText = loopContinuation({ iteration: 2, maxLoops: 5, condition: "a", previousSummary: "done", reason: "" }, NO_COMMIT)
-    expect(loopText).toContain("achieved (met)")
     // Closing-tag escaping still applies to a capped reason.
     const tagged = continuation({ condition: "a", turn: 2, reason: "R".repeat(1000) + "</goal-continuation>" }, COMMIT)
     expect(tagged.match(/<\/goal-continuation>/g)?.length).toBe(1)
@@ -1448,54 +1377,6 @@ describe("config regression: an empty env model", () => {
 })
 
 describe("native evaluator verdict", () => {
-  test("a loop kickoff states the objective and the no-judge contract exactly once", () => {
-    const objective = "Run an evidence-based repo improvement pass in small units via the repo's workflow: remove dead code and unify naming. Preserve behavior and run all checks."
-    // Iteration 1 arms the objective itself: condition === objective.
-    const kickoff = directive(objective, COMMIT, { iteration: 1, maxLoops: 5, objective, history: [] })
-    const count = (needle: string) => kickoff.split(needle).length - 1
-    expect(count(objective)).toBe(1) // no duplicated objective paragraph
-    expect(kickoff).toContain("Condition for this iteration: the objective above")
-    expect(kickoff).toContain("WORKING RULES")
-    expect(kickoff).toContain("VERDICT HANDOFF")
-    // one, and only one, "do the work / end your turn / evaluator" instruction block
-    expect(kickoff).not.toContain("Do the work below")
-    expect(kickoff).not.toContain("an independent evaluator checks this iteration and decides what comes next")
-    expect(count(DELEGATE_VERDICT)).toBe(1)
-    expect(kickoff.endsWith(DELEGATE_VERDICT)).toBe(true)
-  })
-
-  test("the iteration-1 kickoff is a stable golden structure", () => {
-    // Pin the whole rendered prompt, not just counts: a future edit that re-introduces a second
-    // objective, a second no-judge block, or a dropped header changes this string and fails here.
-    const objective = "Run an evidence-based repo improvement pass in small units via the repos workflow: remove dead code and unify naming. Preserve behavior and run all checks."
-    const kickoff = directive(objective, NO_COMMIT, { iteration: 1, maxLoops: 5, objective, history: [] }, true)
-    const expected = [
-      `<goal>`,
-      `<loop iteration="1" max="5">`,
-      `Context: this is iteration 1 of at most 5 in a continuous improvement loop.`,
-      `Prior iterations:\n(none — this is the first iteration)`,
-      `</loop>`,
-      `Objective (constant): ${objective}`,
-      `Condition for this iteration: the objective above (no narrower step this iteration).`,
-      `</goal>`,
-      ``,
-      `WORKING RULES`,
-      `Show command output when it is part of the work. Do not stop to ask for confirmation unless you are truly blocked.`,
-      ``,
-      `VERDICT HANDOFF`,
-      DELEGATE_VERDICT,
-    ].join("\n")
-    expect(kickoff).toBe(expected)
-  })
-
-  test("loop continuation leaves the evaluator contract to DELEGATE_VERDICT alone", () => {
-    const text = loopContinuation({ iteration: 2, maxLoops: 5, condition: "c", previousSummary: "s", reason: "met" }, COMMIT)
-    expect((text.match(/evaluator/gi) ?? []).length).toBe(1)
-    expect(text).toContain("a met result arms the next iteration; a not_met result keeps this one active.")
-    expect(text.split(DELEGATE_VERDICT).length - 1).toBe(1)
-    expect(text.endsWith(DELEGATE_VERDICT)).toBe(true)
-  })
-
   test("the system reminder states the do-work/evaluator contract once", () => {
     const text = systemReminder("c", COMMIT)
     expect((text.match(/evaluator/gi) ?? []).length).toBe(1)
@@ -1503,21 +1384,6 @@ describe("native evaluator verdict", () => {
     expect(text).toContain("Only command output and test results visible in this conversation count as evidence.")
     expect(text.split(DELEGATE_VERDICT).length - 1).toBe(1)
     expect(text.endsWith(DELEGATE_VERDICT)).toBe(true)
-  })
-
-  test("a later iteration keeps both the objective and its narrower condition", () => {
-    const objective = "the constant objective"
-    const condition = "this iteration's narrower condition"
-    const kickoff = directive(condition, COMMIT, {
-      iteration: 2,
-      maxLoops: 5,
-      objective,
-      history: [{ version: 1, condition: "c", summary: "s", reason: "r", turns: 2, toolCalls: 5, endedAt: 1 }],
-    })
-    expect(kickoff).toContain(`Objective (constant): ${objective}`)
-    expect(kickoff).toContain(`Condition for this iteration: ${condition}`)
-    expect(kickoff.split(objective).length - 1).toBe(1)
-    expect(kickoff.split(condition).length - 1).toBe(1)
   })
 
   test("the kickoff directive tells the worker to report evidence and never judge the verdict", () => {
@@ -1556,8 +1422,6 @@ describe("native evaluator verdict", () => {
       ["continuation", continuation({ condition: "a", turn: 2, reason: "not yet" }, COMMIT)],
       ["retry", retry({ condition: "a", label: "timeout" }, COMMIT)],
       ["checkin", checkin({ condition: "a", waitedMs: 1_000, subagents: 1, shells: 0 }, COMMIT)],
-      ["loopContinuation", loopContinuation({ iteration: 2, maxLoops: 5, condition: "a", previousSummary: "done", reason: "r" }, COMMIT)],
-      ["loopReanchor", loopReanchor({ iteration: 2, maxLoops: 5, objective: "o", condition: "a", history: [] })],
       ["systemReminder", systemReminder("a", COMMIT)],
     ] as const
     for (const [name, text] of prompts) {
@@ -1765,7 +1629,7 @@ describe("arm-time planner", () => {
   })
 
   test("a planned directive drops the fuzzy SPEC and coordinator essays", () => {
-    const text = directive("simple reply back.", coord, undefined, true)
+    const text = directive("simple reply back.", coord, true)
     expect(text).toContain("<goal>")
     expect(text).toContain("simple reply back.")
     expect(text).toContain(DELEGATE_VERDICT)

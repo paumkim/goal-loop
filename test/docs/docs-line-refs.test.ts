@@ -61,8 +61,16 @@ const refs = collectRefs()
 const docsRefs = refs.filter((ref) => ref.where.startsWith("docs/"))
 const specRefs = refs.filter((ref) => ref.where === "SPEC.md")
 
+/**
+ * One ref points at a prompt that the legacy-loop removal deleted (`loopReanchor` in
+ * prompts/planner.ts). It stays as dated Appendix A history; every other SPEC ref is re-synced and must
+ * stay structurally valid. Keep this list at exactly that one retired target.
+ */
+const SPEC_RETIRED_REF_ALLOWLIST: ReadonlySet<string> = new Set(["src/core/prompts/planner.ts:219"])
+const liveSpecRefs = specRefs.filter((ref) => !SPEC_RETIRED_REF_ALLOWLIST.has(`${ref.file}:${ref.start}`))
+
 describe("docs line references", () => {
-  test("docs/* cite file · symbol, never file:line (SPEC.md keeps its frozen Appendix A refs)", () => {
+  test("docs/* cite file · symbol, never file:line (SPEC.md keeps its historical refs)", () => {
     // The line-ref class drifted semantically between workstreams while the freshness gate stayed green;
     // symbol citations cannot. Forbid it here so it cannot creep back in through edits.
     expect(docsRefs.map((ref) => `${ref.where}: ${ref.source}`)).toEqual([])
@@ -77,7 +85,7 @@ describe("docs line references", () => {
 
   test("every cited SPEC.md range is ordered and in bounds", () => {
     const out: string[] = []
-    for (const ref of specRefs) {
+    for (const ref of liveSpecRefs) {
       const resolved = resolve(ref.file)
       if (!resolved) continue // reported by the exists test
       if (ref.start < 1) out.push(`${ref.where}: ${ref.source} -> line numbers start at 1`)
@@ -90,7 +98,7 @@ describe("docs line references", () => {
 
   test("every single-line SPEC.md ref lands on a non-empty line", () => {
     const out: string[] = []
-    for (const ref of specRefs) {
+    for (const ref of liveSpecRefs) {
       if (ref.start !== ref.end) continue // ranges handled below
       const resolved = resolve(ref.file)
       if (!resolved) continue
@@ -102,7 +110,7 @@ describe("docs line references", () => {
 
   test("every ranged SPEC.md ref covers at least one non-empty line", () => {
     const out: string[] = []
-    for (const ref of specRefs) {
+    for (const ref of liveSpecRefs) {
       if (ref.start === ref.end) continue
       const resolved = resolve(ref.file)
       if (!resolved) continue
@@ -142,7 +150,7 @@ describe("docs path references", () => {
  * this pins that the cited *symbols* are real exports of it.
  *
  * Method-style listings are allowed for a class's own methods — e.g. `AutoCompactor`
- * (`compactAtBoundary`) — because naming a class and its main methods on one line reads correctly.
+ * (`noteCompactionStarted`) — because naming a class and its main methods on one line reads correctly.
  * Those entries are listed in SYMBOL_EXPORT_ALLOWLIST below keyed by (module, symbol), and this test
  * additionally requires each allowlisted method to appear as a method definition in the module
  * (`  async name(` / `  name(`), so the allowlist is a documented exception that is still checked —
@@ -154,7 +162,9 @@ describe("docs path references", () => {
  */
 const SYMBOL_EXPORT_ALLOWLIST: ReadonlyArray<readonly [string, string]> = [
   // Methods of the exported class `AutoCompactor` (the class is what docs/core.html names and checks).
-  ["src/runtime/compactor.ts", "compactAtBoundary"],
+  ["src/runtime/compactor.ts", "noteCompactionStarted"],
+  ["src/runtime/compactor.ts", "noteCompactionEnded"],
+  ["src/runtime/compactor.ts", "onSessionDeleted"],
 ]
 
 describe("docs symbol-export contract", () => {

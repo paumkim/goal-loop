@@ -40,9 +40,6 @@ const goal = (history: VerdictEntry[], historyDropped?: number): GoalSnapshot =>
   baseline: zero,
   history,
   ...(historyDropped !== undefined ? { historyDropped } : {}),
-  loopEnabled: false,
-  loopNotProgress: 0,
-  loopObjective: "objective",
   elapsedMs: 1000 * 60 * 30,
   evaluating: false,
   waiting: false,
@@ -123,13 +120,13 @@ describe("sealed-dossier attestation names the retention caps", () => {
   test("a trimmed record says the dropped shas are not re-probed, never implied held", () => {
     const lines = attestationAppendix(goal(verdicts(1, 3), 2), verification, reach, sign, now, "/tmp/dir")
     const doc = lines.join("\n")
-    expect(doc).toContain("2 earlier verdicts dropped by the retention caps")
+    expect(doc).toContain("2 earlier verdicts dropped by the retention cap")
     expect(doc).toContain("not re-probed here and are never implied held")
   })
 
   test("an untrimmed record carries no retention note", () => {
     const lines = attestationAppendix(goal(verdicts(1, 3)), verification, reach, sign, now, "/tmp/dir")
     const doc = lines.join("\n")
-    expect(doc).not.toContain("retention caps")
+    expect(doc).not.toContain("retention cap")
   })
 })

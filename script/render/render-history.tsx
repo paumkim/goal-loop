@@ -1,20 +1,20 @@
 /**
- * Headless render check for the goal-history components (`src/tui-history.tsx`). Mounts the components
+ * Headless render check for the goal-history component (`src/tui-history.tsx`). Mounts HistoryBlock
  * in @opentui's test renderer with a fixed-size frame and prints the captured character grid, so the
- * rail / bar / now row / verdict trail / history block can be eyeballed without a live TUI. Not shipped
+ * verdict trail / why ledger / history block can be eyeballed without a live TUI. Not shipped
  * (script/ is not in package.json `files`).
  *
  *   bun --preload @opentui/solid/preload script/render/render-history.tsx [width] [height] [--empty]
  * Width defaults to 112 (the dialog's realistic inner width); 96 clips the fullest rail row.
  *
- * Modes: default prints all three frames (looped goal, non-looped goal with verdicts, fresh
- * non-looped goal); --empty prints the looped frame with an empty history.
+ * Modes: default prints four plain-goal frames over HistoryBlock (a full verdict trail, a paused
+ * snapshot, an achieved snapshot, and a fresh goal); --empty prints the empty-history frame.
  * --mono prints every frame under reduced color: the smoke arm for the NO_COLOR / TERM=dumb
  * contract — glyphs demote to ASCII (verified by the smoke test) and no frame may regress.
  */
 import { testRender } from "@opentui/solid"
 import type { JSX } from "@opentui/solid"
-import { HistoryBlock, LoopSection, type HistoryTheme } from "../../src/tui-history.tsx"
+import { HistoryBlock, type HistoryTheme } from "../../src/tui-history.tsx"
 import { positiveFinite as checkPositiveFinite } from "./positive-finite.ts"
 import { PALETTE } from "./render-theme.ts"
 import { monoFlag } from "./render-fixtures.ts"
@@ -49,7 +49,7 @@ const verdicts: Verdict[] = ["not_met", "not_met", "met", "not_met", "met", "not
 const baseline = { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
 const spend = { cost: 0.42, input: 182_000, output: 21_400, reasoning: 3_100, cacheRead: 96_000, cacheWrite: 0 }
 
-const loopedGoal: GoalSnapshot = {
+const baseGoal: GoalSnapshot = {
   version: 1,
   id: "goal_demo",
   sessionID: "ses_demo",
@@ -68,23 +68,14 @@ const loopedGoal: GoalSnapshot = {
     ...verdicts.map((verdict, index) => ({ turn: index + 1, verdict, reason: verdict === "met" ? "done" : "not yet", at: now - 1000 * 60 * (42 - index), toolCalls: verdict === "met" ? 3 : 2, spend: { ...spend, cost: 0.1 } })),
     { turn: 3, verdict: "not_met" as Verdict, reason: "still not", at: now - 1000 * 10 },
   ],
-  loopEnabled: true,
-  loopIteration: 3,
-  loopObjective: "ship the /loop observability pass: every iteration of the loop is visible at a glance in the /goal dialog",
-  loopMaxLoops: 5,
-  loopHistory: empty ? [] : [
-    { version: 1, condition: "add a progress bar to the loop section", summary: "Added an 18-cell block progress bar under the loop header; filled cells use feedback.info, empty cells text.faint. Caption reads 'vN of at most M · K complete'.", reason: "met", turns: 9, toolCalls: 41, endedAt: now - 1000 * 60 * 27, sha: "a1b2c3d4e5f60718293a4b5c6d7e8f9001122334", spend: { ...spend, cost: 0.25 } },
-    { version: 2, condition: "render the per-turn evaluator verdict trail", summary: "Trail renders up to the 24 newest verdicts as check/cross/slash glyphs, oldest first, with a 'shown of total' caption. Left-truncates long trails; section omitted when empty.", reason: "met", turns: 6, toolCalls: 23, endedAt: now - 1000 * 60 * 12, sha: "b2c3d4e5f60718293a4b5c6d7e8f900112233445", spend: { ...spend, cost: 0.5 } },
-  ],
-  loopNotProgress: 0,
   elapsedMs: 1000 * 60 * 12,
   evaluating: false,
   waiting: false,
   spend,
 }
 
-const nonLoopedGoal: GoalSnapshot = {
-  ...loopedGoal,
+const plainGoal: GoalSnapshot = {
+  ...baseGoal,
   id: "goal_plain",
   condition: "the release notes describe the new verifier gate",
   reason: "Evaluator: docs build still fails on the config page",
@@ -94,16 +85,10 @@ const nonLoopedGoal: GoalSnapshot = {
     const tail = ["not_met", "not_met", "not_met", "not_met"].map((verdict, index) => ({ turn: verdicts.length + index + 1, verdict: verdict as Verdict, reason: "still not", at: now - 1000 * 60 * (4 - index) }))
     return [...base, ...tail]
   })(),
-  loopEnabled: undefined,
-  loopIteration: undefined,
-  loopObjective: undefined,
-  loopMaxLoops: undefined,
-  loopHistory: undefined,
-  loopNotProgress: undefined,
 }
 
 const pausedGoal: GoalSnapshot = {
-  ...loopedGoal,
+  ...baseGoal,
   id: "goal_paused",
   status: "paused",
   reason: "Paused after 3 consecutive turns without tool use; resume with /goal to continue.",
@@ -111,17 +96,17 @@ const pausedGoal: GoalSnapshot = {
   retries: 2,
 }
 
-const completeGoal: GoalSnapshot = {
-  ...loopedGoal,
-  id: "goal_complete",
+const achievedGoal: GoalSnapshot = {
+  ...baseGoal,
+  id: "goal_achieved",
   status: "achieved",
-  reason: "Loop complete after 2 iterations",
+  reason: "Condition met — the verifier gate closed it",
   turns: 3,
   elapsedMs: 1000 * 60 * 39,
 }
 
 const freshGoal: GoalSnapshot = {
-  ...nonLoopedGoal,
+  ...plainGoal,
   id: "goal_fresh",
   reason: undefined,
   turns: 0,
@@ -130,13 +115,12 @@ const freshGoal: GoalSnapshot = {
 }
 
 const frames: Array<[string, () => JSX.Element]> = empty
-  ? [["loop · empty history", () => <LoopSection goal={loopedGoal} theme={theme} mono={mono} elapsedMs={() => 1000 * 60 * 12 + 1000 * 37} />]]
+  ? [["plain · empty history", () => <HistoryBlock goal={baseGoal} theme={theme} mono={mono} elapsedMs={() => 1000 * 60 * 12 + 1000 * 37} />]]
   : [
-      ["looped · 2 completed iterations, 30 verdicts", () => <LoopSection goal={loopedGoal} theme={theme} mono={mono} elapsedMs={() => 1000 * 60 * 12 + 1000 * 37} />],
-      ["looped · paused (stall/retries diagnostics)", () => <LoopSection goal={pausedGoal} theme={theme} mono={mono} elapsedMs={() => 1000 * 60 * 12} />],
-      ["looped · complete (final tally row)", () => <LoopSection goal={completeGoal} theme={theme} mono={mono} elapsedMs={() => 1000 * 60 * 39} />],
-      ["non-looped · 34 verdicts, trailing streak", () => <HistoryBlock goal={nonLoopedGoal} theme={theme} mono={mono} elapsedMs={() => 1000 * 60 * 41} />],
-      ["non-looped · fresh, no verdicts yet", () => <HistoryBlock goal={freshGoal} theme={theme} mono={mono} elapsedMs={() => 1000 * 60 * 2} />],
+      ["plain · 34 verdicts, trailing streak", () => <HistoryBlock goal={plainGoal} theme={theme} mono={mono} elapsedMs={() => 1000 * 60 * 41} />],
+      ["plain · paused snapshot", () => <HistoryBlock goal={pausedGoal} theme={theme} mono={mono} elapsedMs={() => 1000 * 60 * 12} />],
+      ["plain · achieved snapshot", () => <HistoryBlock goal={achievedGoal} theme={theme} mono={mono} elapsedMs={() => 1000 * 60 * 39} />],
+      ["plain · fresh, no verdicts yet", () => <HistoryBlock goal={freshGoal} theme={theme} mono={mono} elapsedMs={() => 1000 * 60 * 2} />],
     ]
 
 for (const [name, renderFrame] of frames) {

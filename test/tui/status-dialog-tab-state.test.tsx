@@ -42,15 +42,7 @@ const goal = (): GoalSnapshot => ({
   retries: 0,
   checkins: 0,
   baseline: { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
-  history: [{ turn: 1, verdict: "met", reason: "done", at: now - 1000 * 60 * 2 }],
-  loopEnabled: true,
-  loopIteration: 3,
-  loopObjective: "ship the release notes",
-  loopMaxLoops: 5,
-  loopHistory: [
-    { version: 1, condition: "add a progress bar", summary: "Added an 18-cell block progress bar.", reason: "met", turns: 9, toolCalls: 41, endedAt: now - 1000 * 60 * 27 },
-    { version: 2, condition: "render the trail", summary: "Trail renders up to 24 verdicts.", reason: "met", turns: 6, toolCalls: 23, endedAt: now - 1000 * 60 * 12 },
-  ],
+  history: [{ turn: 1, verdict: "met", reason: "the ledger reason survives a tab flip", at: now - 1000 * 60 * 2 }],
   elapsedMs: 1000 * 60 * 12,
   evaluating: false,
   waiting: false,
@@ -66,7 +58,7 @@ const findIn = (frame: string, needle: string): { x: number; y: number } | undef
 }
 
 describe("status dialog history instance survives overview → ledger → overview", () => {
-  test("a summary copy acknowledgment is still painted after a there-and-back tab flip", async () => {
+  test("a verdict-reason copy acknowledgment is still painted after a there-and-back tab flip", async () => {
     const [view, setView] = createSignal<"overview" | "ledger" | "dossier">("overview")
     const node = (): JSX.Element => (
       <StatusDialogBody
@@ -76,12 +68,12 @@ describe("status dialog history instance survives overview → ledger → overvi
         elapsedMs={() => 1000 * 60 * 12}
         nowMs={() => now}
         view={view}
-        onCopySummary={() => {}}
+        onCopyReason={() => {}}
       />
     )
     const setup = await testRender(node, { width: 112, height: 44 })
     await setup.renderOnce()
-    const at = findIn(setup.captureCharFrame(), "Added an 18-cell block progress bar.")
+    const at = findIn(setup.captureCharFrame(), "the ledger reason survives a tab flip")
     expect(at).toBeDefined()
     await setup.mockMouse.click(at!.x + 4, at!.y)
     await setup.renderOnce()
@@ -122,7 +114,7 @@ describe("dossier document is memoized on the goal, not the clock tick", () => {
     setClock(t0 + 15_000)
     await setup.renderOnce()
     expect(setup.captureCharFrame()).toContain(generatedAt)
-    expect(setup.captureCharFrame()).toContain("Goal loop dossier")
+    expect(setup.captureCharFrame()).toContain("Goal dossier")
     await setup.renderer.destroy()
   })
 })

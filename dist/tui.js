@@ -1,10 +1,10 @@
 // @bun
 // src/tui/app.tsx
-import { createElement as _$createElement5, setProp as _$setProp5, insert as _$insert5, effect as _$effect5, mergeProps as _$mergeProps, createComponent as _$createComponent4, memo as _$memo5, insertNode as _$insertNode4, createTextNode as _$createTextNode4, use as _$use2 } from "@opentui/solid";
+import { createElement as _$createElement5, setProp as _$setProp5, insert as _$insert5, effect as _$effect5, mergeProps as _$mergeProps, createComponent as _$createComponent4, insertNode as _$insertNode4, createTextNode as _$createTextNode4, use as _$use2, memo as _$memo5 } from "@opentui/solid";
 import { Plugin } from "@opencode/plugin/tui";
 import { TextAttributes as TextAttributes5 } from "@opentui/core";
 import { useTerminalDimensions as useTerminalDimensions2 } from "@opentui/solid";
-import { createMemo as createMemo3, createSignal as createSignal4, createEffect as createEffect2, onCleanup as onCleanup3, Show as Show4, ErrorBoundary } from "solid-js";
+import { createMemo as createMemo2, createSignal as createSignal4, createEffect as createEffect2, onCleanup as onCleanup3, Show as Show4, ErrorBoundary } from "solid-js";
 
 // node_modules/ansi-regex/index.js
 function ansiRegex({ onlyFirst = false } = {}) {
@@ -160,30 +160,6 @@ function stringWidth(string, options = {}) {
   }
   return width;
 }
-
-// src/core/types.ts
-var PLANNING_SNAPSHOT_PREFIX = "planning-";
-var planningSnapshotId = (sessionID) => `${PLANNING_SNAPSHOT_PREFIX}${sessionID}`;
-var isPlanningSnapshot = (goal, sessionID) => goal?.id === planningSnapshotId(sessionID);
-var LIVE_STATUSES = new Set(["active", "paused"]);
-var isLive = (status) => LIVE_STATUSES.has(status);
-var VERIFY_CHECK_TYPES = new Set([
-  "typecheck",
-  "tests",
-  "lint",
-  "build",
-  "smoke",
-  "custom",
-  "goal-declared"
-]);
-var VERIFY_EVIDENCE_MODES = new Set(["command", "artifact", "either"]);
-var VERIFY_CHECK_SOURCES = new Set(["configured", "legacy", "goal-declared"]);
-var VERIFY_RUN_STATES = new Set(["executed", "artifact", "reused", "skipped"]);
-var COMPACT_MISS_CAP = 4;
-var MAX_LOOP_HISTORY_ENTRIES = 50;
-var completedIterationCount = (goal) => (goal.loopHistoryDropped ?? 0) + (goal.loopHistory?.length ?? 0);
-var totalVerdictCount = (goal) => (goal.historyDropped ?? 0) + (goal.history?.length ?? 0);
-var TERMINAL_RECORD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 // src/core/format.ts
 var TEXT_MEMO_LIMIT = 4096;
@@ -388,26 +364,11 @@ import { writeFileSync } from "fs";
 import { join } from "path";
 
 // src/core/history.ts
-var BAR_CELLS = 18;
 var LABEL = 10;
 var BAR_FILLED = "\u2588";
 var BAR_EMPTY = "\u2591";
 var BAR_FILLED_ASCII = "#";
 var BAR_EMPTY_ASCII = "-";
-function renderBar(done, max, cells = BAR_CELLS, ascii = false) {
-  const width = Math.max(1, Math.floor(cells));
-  const safeMax = typeof max === "number" && Number.isFinite(max) && max > 0 ? max : 0;
-  const safeDone = nonNegative(done);
-  const filled = safeMax === 0 || safeDone <= 0 ? 0 : Math.min(width, Math.max(1, Math.round(safeDone / safeMax * width)));
-  const filledGlyph = ascii ? BAR_FILLED_ASCII : BAR_FILLED;
-  const emptyGlyph = ascii ? BAR_EMPTY_ASCII : BAR_EMPTY;
-  return { filled, text: filledGlyph.repeat(filled) + emptyGlyph.repeat(width - filled) };
-}
-function barCaption(current, max, done) {
-  const safeDone = nonNegative(done);
-  const v = Number.isFinite(current) && current >= 1 ? Math.floor(current) : 1;
-  return typeof max === "number" && Number.isFinite(max) && max > 0 ? `v${v} of at most ${Math.floor(max)} \xB7 ${safeDone} complete` : `v${v} \xB7 ${safeDone} complete`;
-}
 var VERDICT_MET_ASCII = "+";
 var VERDICT_IMPOSSIBLE_ASCII = "!";
 var VERDICT_NOT_MET_ASCII = "x";
@@ -425,16 +386,6 @@ function verdictEntryGlyph(entry, ascii = false) {
   if (entry.verdict === "met" && entry.toolCalls === 0)
     return ascii ? "." : "\u25CB";
   return verdictGlyph(entry.verdict, ascii);
-}
-function iterationDurations(entries, setAt) {
-  const out = [];
-  let previous = setAt;
-  for (const entry of entries) {
-    const span = Number.isFinite(entry.endedAt) ? entry.endedAt - previous : 0;
-    out.push(Math.max(0, span));
-    previous = Number.isFinite(entry.endedAt) ? entry.endedAt : previous;
-  }
-  return out;
 }
 function trailWindow(history, limit = 24) {
   const total = history.length;
@@ -457,78 +408,6 @@ function verdictCounts(history) {
 }
 function lastVerdict(history) {
   return history.length === 0 ? undefined : history[history.length - 1];
-}
-var PIP_FILLED = "\u25CF";
-var PIP_EMPTY = "\u25CB";
-var PIP_FILLED_ASCII = "#";
-var PIP_EMPTY_ASCII = "-";
-var PIP_CELLS = 8;
-function renderPips(done, max, ascii = false) {
-  if (typeof max !== "number" || !Number.isFinite(max))
-    return "";
-  const cap = Math.floor(max);
-  if (cap < 1)
-    return "";
-  const filled = Math.min(Math.max(0, Math.floor(Number.isFinite(done) ? done : 0)), cap);
-  const filledGlyph = ascii ? PIP_FILLED_ASCII : PIP_FILLED;
-  const emptyGlyph = ascii ? PIP_EMPTY_ASCII : PIP_EMPTY;
-  if (cap <= PIP_CELLS)
-    return filledGlyph.repeat(filled) + emptyGlyph.repeat(cap - filled);
-  const cells = filled === 0 ? 0 : Math.min(PIP_CELLS, Math.max(1, Math.round(filled / cap * PIP_CELLS)));
-  return filledGlyph.repeat(cells) + emptyGlyph.repeat(PIP_CELLS - cells);
-}
-function paceEstimate(durations, max) {
-  if (durations.length === 0)
-    return;
-  if (typeof max !== "number" || !Number.isFinite(max) || max <= 0)
-    return;
-  const left = Math.floor(max) - durations.length;
-  if (left <= 0)
-    return;
-  const perIteration = durations.reduce((sum, span) => sum + span, 0) / durations.length;
-  return { perIteration, remaining: perIteration * left };
-}
-function iterationVerdictMix(history, entries, setAt) {
-  const counts = entries.map(() => ({ met: 0, not_met: 0, impossible: 0, total: 0 }));
-  const ended = entries.map((entry) => entry.endedAt);
-  let window = 0;
-  const span = entries.length;
-  let previous = Number.NEGATIVE_INFINITY;
-  let monotone = ended.every((end) => Number.isFinite(end));
-  for (const verdict of history) {
-    const at = verdict.at;
-    if (at < previous) {
-      monotone = false;
-      break;
-    }
-    previous = at;
-    if (at <= setAt)
-      continue;
-    while (window < span) {
-      const end = ended[window];
-      if (end === undefined || at <= end)
-        break;
-      window += 1;
-    }
-    if (window >= span)
-      break;
-    const bucket = counts[window];
-    if (!bucket)
-      continue;
-    if (verdict.verdict === "met")
-      bucket.met += 1;
-    else if (verdict.verdict === "impossible")
-      bucket.impossible += 1;
-    else
-      bucket.not_met += 1;
-    bucket.total += 1;
-  }
-  const out = monotone ? counts.map((bucket) => bucket.total === 0 ? undefined : bucket) : entries.map((entry, index) => {
-    const from = index === 0 ? setAt : entries[index - 1].endedAt;
-    const slice = history.filter((verdict) => verdict.at > from && verdict.at <= entry.endedAt);
-    return slice.length === 0 ? undefined : verdictCounts(slice);
-  });
-  return out;
 }
 function verdictStreak(history) {
   const last = history[history.length - 1];
@@ -557,90 +436,10 @@ function relativeTime(endedAt, nowMs) {
   const days = Math.floor(hours / 24);
   return `${days}d ${hours % 24}h ago`;
 }
-function pauseDiagnostics(stall, retries) {
-  const clean = (value) => Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
-  return `stall ${clean(stall)} \xB7 retries ${clean(retries)}`;
-}
-function loopTotals(entries, setAt) {
-  let turns = 0;
-  let tools = 0;
-  let lastEnded = 0;
-  let spendTotal = 0;
-  let spendMeasured = 0;
-  for (const entry of entries) {
-    turns += Number.isFinite(entry.turns) ? entry.turns : 0;
-    tools += Number.isFinite(entry.toolCalls) ? entry.toolCalls : 0;
-    const cost = entry.spend?.cost;
-    if (cost !== undefined && Number.isFinite(cost) && cost >= 0) {
-      spendTotal += cost;
-      spendMeasured += 1;
-    }
-    if (Number.isFinite(entry.endedAt) && entry.endedAt > lastEnded)
-      lastEnded = entry.endedAt;
-  }
-  const spanMs = entries.length === 0 ? 0 : Math.max(0, lastEnded - setAt);
-  const base = { iterations: entries.length, turns, tools, spanMs };
-  return spendMeasured === 0 ? base : { ...base, spend: { total: spendTotal, measured: spendMeasured } };
-}
-function localTime(ms) {
-  if (!Number.isFinite(ms))
-    return "--:--";
-  const date = new Date(ms);
-  if (Number.isNaN(date.getTime()))
-    return "--:--";
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-}
-function currentIterationVerdict(history, entries, setAt) {
-  const last = entries.length > 0 ? entries[entries.length - 1] : undefined;
-  const from = last && Number.isFinite(last.endedAt) ? last.endedAt : setAt;
-  if (history.length === 0)
-    return;
-  const entry = history[history.length - 1];
-  return entry.at > from ? entry : undefined;
-}
 function turnsSinceVerdict(turns, verdictTurn) {
   if (!Number.isFinite(turns) || !Number.isFinite(verdictTurn))
     return 0;
   return Math.max(0, Math.floor(turns) - Math.floor(verdictTurn));
-}
-function durationShares(durations) {
-  const total = durations.reduce((sum, span) => sum + Math.max(0, Number.isFinite(span) ? span : 0), 0);
-  if (total <= 0)
-    return durations.map(() => 0);
-  return durations.map((span) => Math.round(Math.max(0, Number.isFinite(span) ? span : 0) / total * 100));
-}
-var SPARK_GLYPHS = ["\u2581", "\u2582", "\u2583", "\u2584", "\u2585", "\u2586", "\u2587", "\u2588"];
-var SPARK_GLYPHS_ASCII = [".", ":", "-", "=", "+", "*", "#", "@"];
-var SPARK_GAP_ASCII = " ";
-var SPARK_TRUNC_ASCII = ">";
-var SPARK_MAX_CELLS = 16;
-function contextSparkline(entries, ascii = false) {
-  const estimates = entries.map((entry) => typeof entry.contextTokens === "number" && Number.isFinite(entry.contextTokens) && entry.contextTokens >= 0 ? entry.contextTokens : undefined);
-  const present = estimates.filter((value) => value !== undefined);
-  if (present.length === 0)
-    return;
-  const peak = Math.max(...present);
-  let latest = 0;
-  for (let index = estimates.length - 1;index >= 0; index -= 1) {
-    const value = estimates[index];
-    if (value !== undefined) {
-      latest = value;
-      break;
-    }
-  }
-  const window = estimates.slice(-SPARK_MAX_CELLS);
-  const truncated = window.length < estimates.length;
-  const ramp = ascii ? SPARK_GLYPHS_ASCII : SPARK_GLYPHS;
-  const gap = ascii ? SPARK_GAP_ASCII : "\xB7";
-  const truncatedMarker = ascii ? SPARK_TRUNC_ASCII : "\u2026";
-  const bars = window.map((value) => {
-    if (value === undefined)
-      return gap;
-    if (peak === 0)
-      return ramp[0];
-    return ramp[Math.min(7, Math.floor(value / peak * 8))];
-  }).join("");
-  return { bars: (truncated ? truncatedMarker : "") + bars, peak, latest, shown: present.length, truncated };
 }
 var CONTEXT_BAR_CELLS = 16;
 var CONTEXT_HOT_RATIO = 0.8;
@@ -667,7 +466,6 @@ function contextMeter(size, capacity, cells = CONTEXT_BAR_CELLS, ascii = false) 
 // src/core/dossier.ts
 var GAP = "\u2014";
 var recordStatusCell = (status, positive, negative) => status === positive ? "yes" : status === negative ? "no" : "unknown";
-var iterationList = (iterations) => iterations.map((v) => `v${v}`).join(", ");
 var conditionCellOf = (condition) => {
   const flat = (condition ?? "").replace(/\s+/g, " ").trim();
   return flat.length > 200 ? `${flat.slice(0, 200)}\u2026` : flat || GAP;
@@ -745,20 +543,6 @@ var quote = (text) => {
   return lines.map((line) => line.trim().length === 0 ? ">" : `> ${line}`);
 };
 var spendCell = (spend) => spend && Number.isFinite(spend.cost) && spend.cost > 0 ? formatCost(spend.cost) : GAP;
-var iterationLines = (entry, spanMs) => {
-  const lines = [
-    `### Iteration v${entry.version} \u2014 met`,
-    "",
-    `- Ended: ${isoOf(entry.endedAt)}${spanMs > 0 ? ` (wall span ${formatDuration(spanMs)})` : ""}`,
-    `- Turns: ${entry.turns} \xB7 Tool calls: ${entry.toolCalls ?? GAP}`,
-    `- Commit: ${shortSha(entry.sha)}`,
-    `- Context at arm: ${entry.contextTokens !== undefined && Number.isFinite(entry.contextTokens) ? `~${formatTokens(entry.contextTokens)} tokens` : GAP}`,
-    `- Spend: ${entry.spend ? formatSpend(entry.spend) : GAP}`
-  ];
-  lines.push(`- Summary:`, "", ...quote(entry.summary), "");
-  lines.push(`- Evaluator reason:`, "", ...quote(entry.reason));
-  return lines;
-};
 var verifyCell = (entry) => {
   const m = entry.verification;
   if (m) {
@@ -869,40 +653,6 @@ ${entry.verify.tail}`));
   }
   return lines;
 };
-var reanchorLines = (goal) => {
-  const count = goal.reanchorCount;
-  if (typeof count !== "number" || !Number.isFinite(count) || count <= 0) {
-    return ["No post-compaction re-anchors on this record. (The record keeps only the count; a re-anchor re-states the objective through the system prompt after a boundary compaction so the loop does not drift.)"];
-  }
-  return [
-    `- Re-anchors armed: ${count}`,
-    "- What is recorded: the count alone. Which turns were re-anchored and what the re-anchored prompt said are not logged anywhere; nothing here was re-verified."
-  ];
-};
-var boundaryCompactLines = (goal, nowMs) => {
-  const compact = goal.loopCompact;
-  if (!compact) {
-    return [
-      "No boundary-compaction request on this record. (The record keeps only the latest request; earlier ones are not logged anywhere.)"
-    ];
-  }
-  const lines = [
-    `- Latest request: ${isoOf(compact.requestedAt)} for iteration ${compact.iteration} (${formatDuration(Math.max(0, nowMs - compact.requestedAt))} ago)`,
-    `- Context at request: ${compact.estimatedTokens !== undefined && Number.isFinite(compact.estimatedTokens) ? `~${formatTokens(compact.estimatedTokens)} tokens` : "unknown (unestimable arm)"}`
-  ];
-  if (compact.landedAt) {
-    lines.push(`- Outcome: landed at ${isoOf(compact.landedAt)} (${formatDuration(Math.max(0, nowMs - compact.landedAt))} ago)`);
-  } else {
-    lines.push(`- Outcome: pending \xB7 miss ${compact.misses}/${COMPACT_MISS_CAP}`);
-  }
-  if (compact.unmeasurableTicks !== undefined && compact.unmeasurableTicks > 0)
-    lines.push(`- Unestimable arms in a row: ${compact.unmeasurableTicks} (never a miss; a landing cannot be ruled out)`);
-  if (compact.stalenessUnknown)
-    lines.push(`- Landing unresolvable: repeated unmeasurable arms; this request is never suspended.`);
-  if (compact.unwillingWarned)
-    lines.push(`- Host-unwilling warning fired: two measurable arms without a landing.`);
-  return lines;
-};
 var verifyLines = (goal) => {
   const matrix = goal.lastVerification;
   if (matrix) {
@@ -958,15 +708,15 @@ var verifyLines = (goal) => {
   }
   return lines;
 };
-function dossierHead(goal, isLoop, generatedAt) {
+function dossierHead(goal, generatedAt) {
   const lines = [];
-  lines.push(isLoop ? "# Goal loop dossier" : "# Goal dossier");
+  lines.push("# Goal dossier");
   lines.push("");
   lines.push(`_Generated ${generatedAt} from the goal-loop plugin's record. Everything below is the record's own bookkeeping; a measurement it does not carry renders as ${GAP}, never estimated. The session id is omitted on purpose._`);
   lines.push("");
-  lines.push(isLoop ? "## Objective" : "## Condition");
+  lines.push("## Condition");
   lines.push("");
-  lines.push(...quote(isLoop ? goal.loopObjective ?? goal.condition : goal.condition));
+  lines.push(...quote(goal.condition));
   lines.push("");
   lines.push("## Status");
   lines.push("");
@@ -988,40 +738,11 @@ function dossierHead(goal, isLoop, generatedAt) {
   }
   if (goal.spend)
     lines.push(`- Spend (this goal): ${formatSpend(goal.spend)}`);
-  if (isLoop) {
-    const iteration = goal.loopIteration ?? 1;
-    const max = goal.loopMaxLoops !== undefined && goal.loopMaxLoops > 0 ? ` of at most ${goal.loopMaxLoops}` : "";
-    lines.push(`- Iteration: ${iteration}${max}`);
-    if (goal.loopNotProgress !== undefined && goal.loopNotProgress > 0)
-      lines.push(`- Consecutive zero-tool iterations: ${goal.loopNotProgress}`);
-  }
   if (goal.reason) {
     lines.push(`- Reason:`);
     lines.push(...quote(goal.reason));
   }
   lines.push("");
-  return lines;
-}
-function dossierIterations(goal, isLoop) {
-  const lines = [];
-  const entries = goal.loopHistory ?? [];
-  const dropped = goal.loopHistoryDropped ?? 0;
-  if (isLoop || entries.length > 0) {
-    lines.push(dropped > 0 ? `## Completed iterations (${entries.length} most recent of ${entries.length + dropped})` : `## Completed iterations (${entries.length})`);
-    if (dropped > 0)
-      lines.push(`_${dropped} earlier iteration record${dropped === 1 ? "" : "s"} dropped by the loop-history retention cap; the rows and totals below cover the retained iterations only \u2014 the dropped ones are not $0.00, they are unknown._`);
-    lines.push("");
-    if (entries.length === 0) {
-      lines.push("None yet \u2014 this loop has not landed an iteration.");
-      lines.push("");
-    } else {
-      const spans = iterationDurations(entries, goal.setAt);
-      entries.forEach((entry, index) => {
-        lines.push(...iterationLines(entry, spans[index] ?? 0));
-        lines.push("");
-      });
-    }
-  }
   return lines;
 }
 function dossierVerdictTrail(goal) {
@@ -1051,49 +772,45 @@ function dossierVerdictTrail(goal) {
   }
   return lines;
 }
-function dossierTail(goal, nowMs) {
+function dossierTail(goal) {
   const lines = [];
-  const entries = goal.loopHistory ?? [];
-  lines.push("## Boundary compaction");
-  lines.push("");
-  lines.push(...boundaryCompactLines(goal, nowMs));
-  lines.push("");
-  lines.push("## Re-anchor");
-  lines.push("");
-  lines.push(...reanchorLines(goal));
-  lines.push("");
   lines.push("## Verify gate");
   lines.push("");
   lines.push(...verifyLines(goal));
-  lines.push("");
-  const totals = loopTotals(entries, goal.setAt);
-  lines.push("## Totals");
-  lines.push("");
-  lines.push(`- Iterations complete: ${totals.iterations}`);
-  lines.push(`- Turns: ${totals.turns} \xB7 Tool calls: ${totals.tools}`);
-  if (totals.spanMs > 0)
-    lines.push(`- Wall span (first iteration \u2192 last landing): ${formatDuration(totals.spanMs)}`);
-  if (totals.spend) {
-    const partial = totals.spend.measured < totals.iterations ? ` (${totals.spend.measured} of ${totals.iterations} iterations measured)` : "";
-    lines.push(`- Spend across iterations: ${formatCost(totals.spend.total)}${partial}`);
-  } else if (entries.length > 0) {
-    lines.push("- Spend across iterations: no iteration carried a measurement");
-  }
   lines.push("");
   lines.push("---");
   lines.push("_goal-loop dossier \xB7 source: plugin record \xB7 nothing above was re-verified; it is the record's own bookkeeping._");
   return lines;
 }
 function buildLoopDossier(goal, nowMs) {
-  const isLoop = Boolean(goal.loopEnabled);
   return [
-    ...dossierHead(goal, isLoop, isoOf(nowMs)),
-    ...dossierIterations(goal, isLoop),
+    ...dossierHead(goal, isoOf(nowMs)),
     ...dossierVerdictTrail(goal),
-    ...dossierTail(goal, nowMs)
+    ...dossierTail(goal)
   ].join(`
 `);
 }
+
+// src/core/types.ts
+var PLANNING_SNAPSHOT_PREFIX = "planning-";
+var planningSnapshotId = (sessionID) => `${PLANNING_SNAPSHOT_PREFIX}${sessionID}`;
+var isPlanningSnapshot = (goal, sessionID) => goal?.id === planningSnapshotId(sessionID);
+var LIVE_STATUSES = new Set(["active", "paused"]);
+var isLive = (status) => LIVE_STATUSES.has(status);
+var VERIFY_CHECK_TYPES = new Set([
+  "typecheck",
+  "tests",
+  "lint",
+  "build",
+  "smoke",
+  "custom",
+  "goal-declared"
+]);
+var VERIFY_EVIDENCE_MODES = new Set(["command", "artifact", "either"]);
+var VERIFY_CHECK_SOURCES = new Set(["configured", "legacy", "goal-declared"]);
+var VERIFY_RUN_STATES = new Set(["executed", "artifact", "reused", "skipped"]);
+var totalVerdictCount = (goal) => (goal.historyDropped ?? 0) + (goal.history?.length ?? 0);
+var TERMINAL_RECORD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 // src/core/errors.ts
 function formatValue(value) {
@@ -1141,7 +858,7 @@ function userFacingError(error, maxLength = USER_ERROR_MAX_LENGTH) {
 
 // src/tui/dialog/status.tsx
 import { createElement as _$createElement3, setProp as _$setProp3, insertNode as _$insertNode2, createTextNode as _$createTextNode2, insert as _$insert3, effect as _$effect3, memo as _$memo3, createComponent as _$createComponent2, use as _$use } from "@opentui/solid";
-import { For as For2, Show as Show2, createEffect, createMemo as createMemo2, createSignal as createSignal2, onCleanup as onCleanup2, untrack } from "solid-js";
+import { For as For2, Show as Show2, createEffect, createMemo, createSignal as createSignal2, onCleanup as onCleanup2, untrack } from "solid-js";
 import { TextAttributes as TextAttributes3 } from "@opentui/core";
 
 // src/core/find.ts
@@ -1202,30 +919,10 @@ var matchLabel = (count) => {
   return `${n} ${n === 1 ? "match" : "matches"}`;
 };
 
-// src/core/constants.ts
-var COMPACT_MISS_RETRY = 2;
-
 // src/hud/index.ts
 var RETRY_HOT_THRESHOLD = 3;
 var isRetryStuck = (goal) => goal.retries >= RETRY_HOT_THRESHOLD;
 var currentTurnCount = (goal) => Math.max(totalVerdictCount(goal), nonNegative(goal.turns));
-var isCompactHot = (goal) => {
-  const pending = goal.loopCompact;
-  return Boolean(pending && pending.landedAt === undefined && pending.misses >= COMPACT_MISS_RETRY);
-};
-var compactMarker = (compact, ascii = false) => {
-  if (!compact)
-    return;
-  if (compact.landedAt !== undefined)
-    return { text: ascii ? "landed" : "landed \u2713", tone: "landed" };
-  if (compact.stalenessUnknown === true)
-    return { text: "unknown", tone: "unknown" };
-  if (compact.misses >= 1)
-    return { text: ascii ? `missed x${compact.misses}` : `missed \xD7${compact.misses}`, tone: "missed" };
-  if ((compact.unmeasurableTicks ?? 0) > 0)
-    return { text: "unmeasurable", tone: "unknown" };
-  return { text: "pending", tone: "pending" };
-};
 var waitingOnSubagents = (goal) => goal.status === "active" && goal.evaluating !== true && (goal.waitingSubagents ?? 0) > 0;
 var activityWord = (goal) => {
   if (goal.evaluating)
@@ -1239,16 +936,6 @@ var activityWord = (goal) => {
   return isRetryStuck(goal) ? "stuck" : "active";
 };
 var stateWord = (goal) => goal.status === "paused" ? "paused" : activityWord(goal);
-var compactMarkerFg = (theme, tone, mono) => {
-  if (mono)
-    return theme.text.muted;
-  const fb = theme.text.feedback;
-  if (tone === "landed")
-    return (fb.success ?? fb.info).base;
-  if (tone === "missed")
-    return fb.warning.base;
-  return theme.text.faint;
-};
 var workflowRows = (goal, ascii = false) => {
   const rows = [];
   const pending = goal.pendingEvaluation;
@@ -1263,10 +950,6 @@ var workflowRows = (goal, ascii = false) => {
   }
   if (goal.queued) {
     rows.push({ label: "steer", text: "wake queued in the host inbox", tone: "info" });
-  }
-  const compact = goal.loopCompact;
-  if (compact && compact.misses > 0) {
-    rows.push({ label: "compact", text: `${compact.misses} ${ascii ? "misses" : "miss\xD7"} \xB7 iteration ${compact.iteration}`, tone: "warning" });
   }
   const verification = goal.lastVerification;
   if (verification) {
@@ -1295,14 +978,12 @@ var fitLadder = (rungs, budget, ellipsis = "\u2026") => {
 };
 var CONTEXT_MENU_COPY_CONDITION = "copy-condition";
 var CONTEXT_MENU_COPY_REASON = "copy-reason";
-var CONTEXT_MENU_COPY_SUMMARY = "copy-summary";
 var CONTEXT_MENU_COPY_DOSSIER = "copy-dossier";
 var CONTEXT_MENU_SAVE_DOSSIER = "save-dossier";
 var CONTEXT_MENU_CLEAR = "clear";
 var contextMenuRows = (args) => [
   { id: CONTEXT_MENU_COPY_CONDITION, text: "copy condition", enabled: true, danger: false },
   { id: CONTEXT_MENU_COPY_REASON, text: "copy evaluator reason", enabled: args.hasReason, danger: false },
-  { id: CONTEXT_MENU_COPY_SUMMARY, text: "copy latest summary", enabled: args.hasSummary, danger: false },
   { id: CONTEXT_MENU_COPY_DOSSIER, text: "copy dossier", enabled: args.hasDossier, danger: false },
   { id: CONTEXT_MENU_SAVE_DOSSIER, text: "save dossier file", enabled: args.hasDossier, danger: false },
   { id: CONTEXT_MENU_CLEAR, text: "clear goal", enabled: true, danger: true }
@@ -1328,19 +1009,8 @@ var pillModel = (goal, elapsed, ascii = false, budget = Number.POSITIVE_INFINITY
   const count = currentTurnCount(goal);
   const turns = count > 0 ? ` \xB7 ${count} turn${count === 1 ? "" : "s"} evaluated` : "";
   const retrying = isRetryStuck(goal) ? ` \xB7 retry ${goal.retries}` : "";
-  const tone = goal.status === "paused" ? "paused" : isRetryStuck(goal) ? "retrying" : isCompactHot(goal) ? "hot" : goal.evaluating ? "evaluating" : goal.waiting ? "waiting" : "armed";
+  const tone = goal.status === "paused" ? "paused" : isRetryStuck(goal) ? "retrying" : goal.evaluating ? "evaluating" : goal.waiting ? "waiting" : "armed";
   const glyph = stateGlyph(goal, ascii, phase);
-  if (goal.loopEnabled) {
-    const cap = typeof goal.loopMaxLoops === "number" && goal.loopMaxLoops > 0 ? `/${goal.loopMaxLoops}` : "";
-    const pips = renderPips(completedIterationCount(goal), goal.loopMaxLoops, ascii);
-    const pending = goal.loopCompact && !goal.loopCompact.landedAt ? goal.loopCompact : undefined;
-    const compacting = pending ? ` \xB7 compact pending${pending.misses > 0 ? ` (${pending.misses}/${COMPACT_MISS_CAP})` : ""}` : "";
-    const core = `${glyph} loop \xB7 v${goal.loopIteration ?? 1}${cap}`;
-    const head = ` \xB7 ${state} \xB7 ${formatDurationCoarse(elapsed)}`;
-    const pipSeg = pips ? ` ${pips}` : "";
-    const text = fitLadder([`${core}${pipSeg}${head}${turns}${compacting}${retrying}`, `${core}${pipSeg}${head}${turns}${compacting}`, `${core}${pipSeg}${head}${turns}`, `${core}${pipSeg}${head}`, `${core}${head}`], budget, ascii ? "..." : "\u2026");
-    return { text, tone };
-  }
   const core = `${glyph} goal ${state} \xB7 ${formatDurationCoarse(elapsed)}`;
   const text = fitLadder([`${core}${turns}${retrying}`, `${core}${turns}`, core], budget, ascii ? "..." : "\u2026");
   return { text, tone };
@@ -1352,24 +1022,16 @@ var staleRecentlyTerminalSessionIDs = (entries, nowMs, minAgeMs = STALE_LIVE_ENT
 var expiredTerminalSessionIDs = (entries, nowMs, keep, windowMs = RECENT_TERMINAL_WINDOW_MS) => Object.entries(entries).filter(([sessionID]) => sessionID !== keep).filter(([, entry]) => entry?.goal != null && !isLive(entry.goal.status)).filter(([, entry]) => entry?.terminalAt !== undefined && nowMs - entry.terminalAt > windowMs).map(([sessionID]) => sessionID);
 var TERMINAL_ACK_MS = 45000;
 var ACK_FLASH_MS = 1700;
-var LANDING_ACK_MS = 3000;
-var LANDING_SUFFIX = " \xB7 landed \u2713";
-var LANDING_SUFFIX_ASCII = " \xB7 landed +";
-var landingSuffix = (ascii = false) => ascii ? LANDING_SUFFIX_ASCII : LANDING_SUFFIX;
-var pillMotionNeeded = (args) => args.working === true || args.evaluating === true || args.hot === true || args.flashing === true || args.landing === true;
+var pillMotionNeeded = (args) => args.working === true || args.evaluating === true || args.flashing === true;
 var terminalPill = (goal, elapsed, ascii = false, budget) => {
   const tone = goal.status === "achieved" ? "achieved" : goal.status === "impossible" ? "impossible" : goal.status === "failed" ? "failed" : undefined;
   if (!tone)
     return;
   const glyph = terminalGlyph(goal.status, ascii);
-  const word = goal.status === "achieved" ? goal.loopEnabled ? "complete" : "achieved" : goal.status;
+  const word = goal.status === "achieved" ? "achieved" : goal.status;
   const turns = goal.turns > 0 ? ` \xB7 ${goal.turns} turn${goal.turns === 1 ? "" : "s"}` : "";
   const span = `${formatDurationCoarse(elapsed)}${turns}`;
-  const text = goal.loopEnabled ? (() => {
-    const cap = typeof goal.loopMaxLoops === "number" && goal.loopMaxLoops > 0 ? `/${goal.loopMaxLoops}` : "";
-    const iteration = Math.max(1, goal.loopIteration ?? completedIterationCount(goal) + 1);
-    return `${glyph} loop ${word} \xB7 v${iteration}${cap} \xB7 ${span}`;
-  })() : `${glyph} goal ${word} \xB7 ${span}`;
+  const text = `${glyph} goal ${word} \xB7 ${span}`;
   if (budget !== undefined && Number.isFinite(budget)) {
     const cap = Math.max(1, Math.floor(budget));
     if (cellWidth(text) > cap)
@@ -1493,13 +1155,6 @@ var remediationFor = (goal) => {
   }
   if (isRetryStuck(goal)) {
     return { tone: "warning", text: `${goal.retries} failed turns in a row \xB7 check provider quota or settings \xB7 else /goal clear` };
-  }
-  const pending = goal.loopCompact && goal.loopCompact.landedAt === undefined ? goal.loopCompact : undefined;
-  if (pending && pending.misses >= COMPACT_MISS_RETRY) {
-    return {
-      tone: "warning",
-      text: `compact pending ${pending.misses}/${COMPACT_MISS_CAP} \xB7 send a message for a safe point \xB7 else set evaluator.verifyCommand`
-    };
   }
   const streak = verdictStreak(goal.history ?? []);
   const streakIsLowerBound = (goal.historyDropped ?? 0) > 0 && streak.count >= (goal.history?.length ?? 0);
@@ -1670,17 +1325,17 @@ import { execFileSync } from "child_process";
 function recordShaMentions(goal) {
   const mentions = [];
   const index = new Map;
-  for (const entry of goal.loopHistory ?? []) {
+  for (const entry of goal.history ?? []) {
     const sha = typeof entry.sha === "string" ? entry.sha.trim() : "";
     if (!sha)
       continue;
     const at = index.get(sha);
     if (at !== undefined) {
-      mentions[at].iterations.push(entry.version);
+      mentions[at].iterations.push(entry.turn);
       continue;
     }
     index.set(sha, mentions.length);
-    mentions.push({ sha, iterations: [entry.version] });
+    mentions.push({ sha, iterations: [entry.turn] });
   }
   return mentions;
 }
@@ -1726,7 +1381,7 @@ function renderRecordReport(goal, input, format, nowMs, directory) {
     "| --- | --- | --- |"
   ];
   for (const check of input.checks) {
-    lines.push(`| ${check.shortSha} | ${iterationList(check.iterations)} | ${statusCell(check.status)} |`);
+    lines.push(`| ${check.shortSha} | ${check.iterations.join(", ")} | ${statusCell(check.status)} |`);
   }
   if (input.checks.length === 0)
     lines.push("| \u2014 | \u2014 | \u2014 |");
@@ -1791,7 +1446,7 @@ function verifyRecord(goal, probe) {
 }
 function verifyReportMarkdown(goal, verification, nowMs, directory) {
   return renderRecordReport(goal, verification, {
-    title: "# /loop record verification",
+    title: "# Goal record verification",
     columnHeader: "resolves",
     countsLine: `- Present: ${verification.present} \xB7 missing: ${verification.missing} \xB7 unknown: ${verification.unknown}`,
     footer: "Existence is not ancestry: a sha that resolves here may still belong to a rewritten history elsewhere. A sha that does not resolve is an unresolvable receipt, not proof of misconduct \u2014 the record says what HEAD was, this report says what the repository still holds. Unknown means git could not answer (no binary, not a repository, timed out) \u2014 never counted as missing. Existence is checked at the directory named above, at generation time, and says nothing about the working tree's cleanliness.",
@@ -1858,7 +1513,7 @@ function reachRecord(goal, probe) {
 }
 function reachReportMarkdown(goal, reach, nowMs, directory) {
   return renderRecordReport(goal, reach, {
-    title: "# /loop record ancestry",
+    title: "# Goal record ancestry",
     columnHeader: "on this line",
     countsLine: `- On this line (ancestor of HEAD): ${reach.ancestors} \xB7 not on this line: ${reach.unreached} \xB7 unknown: ${reach.unknown}`,
     footer: "Not on this line is not misconduct: the sha may live on another branch, may have been rebased away, or this record may predate the merge that carried it. Existence is not ancestry, and ancestry is not content \u2014 a sha that belongs to this history may still carry a tree you have not read, and a sha that resolves here may still belong elsewhere. This report asks one question, per sha, of the repository at the directory named above, at generation time, and says nothing about which ref the work landed on, signatures, the working tree's cleanliness, or the content of any commit. Unknown means git could not answer (no binary, not a repository, unparseable sha, timed out) \u2014 never counted as \u201Cno\u201D.",
@@ -1926,7 +1581,7 @@ function signRecord(goal, probe) {
 }
 function signReportMarkdown(goal, sign, nowMs, directory) {
   return renderRecordReport(goal, sign, {
-    title: "# /loop record signatures",
+    title: "# Goal record signatures",
     columnHeader: "under seal",
     countsLine: `- Under seal (git verified): ${sign.verified} \xB7 not under seal: ${sign.unverified} \xB7 unknown: ${sign.unknown}`,
     footer: "A signature attests integrity only as strongly as the key and the trust configured at the probed directory \u2014 git decides by its own rules. `verified` means git's configured rules accepted the commit's signature, nothing more, nothing less. Anything else \u2014 an unsigned commit, an expired or untrusted key, a bad signature \u2014 is `not under seal`, never proof of forgery; most commits are unsigned, and git's thresholds differ across machines and time. An unresolvable object has no signature to judge and reads `unknown`, never `not under seal`. Unknown means git could not answer (no binary, not a repository, unparseable sha, timed out) \u2014 never counted as \u201Cno\u201D. Existence is not ancestry, ancestry is not content, content is not intent \u2014 the EC and ED reports are the other halves, and none substitutes for another. This report asks one question, per sha, of the repository at the directory named above, at generation time \u2014 it says nothing about the key's origin, the author's intent, the commit's content, or the working tree's cleanliness.",
@@ -1999,15 +1654,9 @@ function attestationAppendix(_goal, verification, reach, sign, nowMs, directory)
     `_The bookkeeping above is the record's own and was not re-verified; it renders what the record holds, nothing more. The shas the record quotes were re-probed here, fresh, against \`${directory}\`, at ${stamp}: existence (the object store), ancestry (this line), and the seal (git's signature check). \`unknown\` means git could not answer and is never counted as a pass or a fail. No question substitutes for another._`,
     ""
   ];
-  const droppedLoop = _goal.loopHistoryDropped ?? 0;
   const droppedVerdicts = _goal.historyDropped ?? 0;
-  if (droppedLoop > 0 || droppedVerdicts > 0) {
-    const bits = [];
-    if (droppedLoop > 0)
-      bits.push(`${droppedLoop} earlier iteration record${droppedLoop === 1 ? "" : "s"}`);
-    if (droppedVerdicts > 0)
-      bits.push(`${droppedVerdicts} earlier verdict${droppedVerdicts === 1 ? "" : "s"}`);
-    lines.push(`_${bits.join(" and ")} dropped by the retention caps; the shas they quoted are not re-probed here and are never implied held._`, "");
+  if (droppedVerdicts > 0) {
+    lines.push(`_${droppedVerdicts} earlier verdict${droppedVerdicts === 1 ? "" : "s"} dropped by the retention cap; the shas they quoted are not re-probed here and are never implied held._`, "");
   }
   if (verification.unique === 0) {
     lines.push("The record quotes no sha \u2014 there is nothing to seal. An unshaded record cannot be re-probed, and none is claimed.", "");
@@ -2015,12 +1664,12 @@ function attestationAppendix(_goal, verification, reach, sign, nowMs, directory)
   }
   const reachStatus = new Map(reach.checks.map((c) => [c.sha, c.status]));
   const signStatus = new Map(sign.checks.map((c) => [c.sha, c.status]));
-  lines.push("| sha | iterations | exists | on this line | under seal |", "| --- | --- | --- | --- | --- |");
+  lines.push("| sha | turns | exists | on this line | under seal |", "| --- | --- | --- | --- | --- |");
   for (const check of verification.checks) {
-    lines.push(`| ${check.shortSha} | ${iterationList(check.iterations)} | ${verifyCell2(check.status)} | ${reachCell(reachStatus.get(check.sha) ?? "unknown")} | ${signCell(signStatus.get(check.sha) ?? "unknown")} |`);
+    lines.push(`| ${check.shortSha} | ${check.iterations.join(", ")} | ${verifyCell2(check.status)} | ${reachCell(reachStatus.get(check.sha) ?? "unknown")} | ${signCell(signStatus.get(check.sha) ?? "unknown")} |`);
   }
   const clean = cleanShaCount(verification, reach, sign);
-  lines.push("", `- Existence: ${verification.present} of ${verification.unique} shas resolve (${verification.unknown} unknown \u2014 never counted as present)`, `- Ancestry: ${reach.ancestors} of ${reach.unique} shas on this line (${reach.unknown} unknown)`, `- Seal: ${sign.verified} of ${sign.unique} shas under seal (${sign.unverified} not under seal \u2014 not an accusation; ${sign.unknown} unknown)`, `- All three: ${clean} of ${verification.unique} shas clean (present \xB7 on this line \xB7 under seal)`, "", "A clean row is the strongest thing this appendix can say: the object resolves, it belongs to this line, and git verified a signature on it at seal time. Anything short of that is not an accusation \u2014 existence is not ancestry, ancestry is not the seal, and most commits are unsigned. The loop that produced this record may be running right now; this file is a snapshot of its receipts at the moment it was written, and the stamp above travels with it.", "");
+  lines.push("", `- Existence: ${verification.present} of ${verification.unique} shas resolve (${verification.unknown} unknown \u2014 never counted as present)`, `- Ancestry: ${reach.ancestors} of ${reach.unique} shas on this line (${reach.unknown} unknown)`, `- Seal: ${sign.verified} of ${sign.unique} shas under seal (${sign.unverified} not under seal \u2014 not an accusation; ${sign.unknown} unknown)`, `- All three: ${clean} of ${verification.unique} shas clean (present \xB7 on this line \xB7 under seal)`, "", "A clean row is the strongest thing this appendix can say: the object resolves, it belongs to this line, and git verified a signature on it at seal time. Anything short of that is not an accusation \u2014 existence is not ancestry, ancestry is not the seal, and most commits are unsigned. The goal that produced this record may be running right now; this file is a snapshot of its receipts at the moment it was written, and the stamp above travels with it.", "");
   return lines;
 }
 function sealRecord(goal, directory, nowMs, probes = {}) {
@@ -2080,43 +1729,9 @@ function sealAckSegment(seal, ascii) {
 }
 
 // src/tui/history/index.tsx
-import { createElement as _$createElement2, setProp as _$setProp2, insert as _$insert2, effect as _$effect2, memo as _$memo2, insertNode as _$insertNode, createComponent as _$createComponent, createTextNode as _$createTextNode } from "@opentui/solid";
+import { createElement as _$createElement2, setProp as _$setProp2, insert as _$insert2, effect as _$effect2, createComponent as _$createComponent, insertNode as _$insertNode, memo as _$memo2, createTextNode as _$createTextNode } from "@opentui/solid";
 import { TextAttributes as TextAttributes2 } from "@opentui/core";
-import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
-
-// src/core/attestation.ts
-var quoteSha = (sha) => {
-  if (typeof sha !== "string")
-    return;
-  const trimmed = sha.trim();
-  return trimmed.length > 0 ? trimmed.slice(0, 7) : undefined;
-};
-function iterationAttestation(entry, durationMs) {
-  const turns = nonNegative(entry.turns);
-  const tools = nonNegative(entry.toolCalls);
-  const parts = [`v${entry.version} \xB7 met`, `${turns} turn${turns === 1 ? "" : "s"}`, `${tools} tool${tools === 1 ? "" : "s"}`];
-  if (Number.isFinite(durationMs) && durationMs > 0)
-    parts.push(formatDuration(durationMs));
-  if (tools === 0)
-    parts.push("already satisfied at HEAD");
-  const sha = quoteSha(entry.sha);
-  if (sha)
-    parts.push(sha);
-  const cost = entry.spend?.cost;
-  if (cost !== undefined && Number.isFinite(cost) && cost > 0)
-    parts.push(formatCost(cost));
-  return parts.join(" \xB7 ");
-}
-function finalTallyLine(status, totals) {
-  const iterations = nonNegative(totals.iterations);
-  const turns = nonNegative(totals.turns);
-  const tools = nonNegative(totals.tools);
-  let line = `loop ${status} \xB7 ${iterations} iteration${iterations === 1 ? "" : "s"} \xB7 ${turns} turn${turns === 1 ? "" : "s"} \xB7 ${tools} tool${tools === 1 ? "" : "s"} \xB7 ${formatDurationCoarse(nonNegative(totals.spanMs))} wall`;
-  if (totals.spend) {
-    line += totals.spend.measured === iterations ? ` \xB7 ${formatCost(totals.spend.total)}` : ` \xB7 ${formatCost(totals.spend.total)} across ${totals.spend.measured}/${iterations} measured`;
-  }
-  return line;
-}
+import { For, Show, createSignal, onCleanup } from "solid-js";
 
 // src/affordance.tsx
 import { createElement as _$createElement, setProp as _$setProp, memo as _$memo, insert as _$insert, effect as _$effect } from "@opentui/solid";
@@ -2157,10 +1772,8 @@ var TOAST_COPY_MS = 3000;
 
 // src/tui/history/index.tsx
 var verdictRowKey = (entry, index) => `${entry.at}:${index}`;
-var SUMMARY_MAX = 400;
 var WHY_LIMIT = 3;
 var WHY_REASON_MAX = 400;
-var RAIL_VISIBLE = 4;
 var label = (theme, text) => (() => {
   var _el$ = _$createElement2("text");
   _$setProp2(_el$, "flexShrink", 0);
@@ -2169,592 +1782,6 @@ var label = (theme, text) => (() => {
   _$effect2((_$p) => _$setProp2(_el$, "fg", theme.text.faint, _$p));
   return _el$;
 })();
-var RailSummary = (props) => {
-  const ascii = () => props.ascii?.() === true || motionDisabled(process.env);
-  const [hovered, setHovered] = createSignal(false);
-  const copy = () => {
-    if (!props.onCopy)
-      return;
-    try {
-      props.onCopy(props.text);
-    } catch {}
-  };
-  return (() => {
-    var _el$2 = _$createElement2("box"), _el$3 = _$createElement2("text"), _el$4 = _$createElement2("text");
-    _$insertNode(_el$2, _el$3);
-    _$insertNode(_el$2, _el$4);
-    _$setProp2(_el$2, "flexDirection", "row");
-    _$setProp2(_el$2, "gap", 2);
-    _$setProp2(_el$2, "onMouseOver", () => setHovered(true));
-    _$setProp2(_el$2, "onMouseOut", () => setHovered(false));
-    _$setProp2(_el$3, "flexShrink", 0);
-    _$setProp2(_el$3, "width", LABEL);
-    _$insert2(_el$3, () => ascii() ? "|" : "\u2502");
-    _$setProp2(_el$4, "wrapMode", "word");
-    _$setProp2(_el$4, "flexGrow", 1);
-    _$insert2(_el$4, () => `${ascii() ? "|" : "\u2502"} ${truncate(props.text, SUMMARY_MAX, ascii() ? "..." : "\u2026")}`);
-    _$insert2(_el$2, (() => {
-      var _c$ = _$memo2(() => !!props.onCopy);
-      return () => _c$() ? _$createComponent(Affordance, {
-        get theme() {
-          return props.theme;
-        },
-        get mono() {
-          return props.mono ?? (() => false);
-        },
-        verb: "copy",
-        get hovered() {
-          return hovered();
-        },
-        get ack() {
-          return _$memo2(() => !!props.copied?.())() ? ascii() ? "+ copied" : "\u2713 copied" : null;
-        }
-      }) : null;
-    })(), null);
-    _$effect2((_p$) => {
-      var _v$ = props.onCopy ? (event) => {
-        if (event.button !== 0)
-          return;
-        event.stopPropagation();
-        copy();
-      } : undefined, _v$2 = props.theme.text.faint, _v$3 = props.theme.text.faint;
-      _v$ !== _p$.e && (_p$.e = _$setProp2(_el$2, "onMouseUp", _v$, _p$.e));
-      _v$2 !== _p$.t && (_p$.t = _$setProp2(_el$3, "fg", _v$2, _p$.t));
-      _v$3 !== _p$.a && (_p$.a = _$setProp2(_el$4, "fg", _v$3, _p$.a));
-      return _p$;
-    }, {
-      e: undefined,
-      t: undefined,
-      a: undefined
-    });
-    return _el$2;
-  })();
-};
-var LoopSection = (props) => {
-  const theme = () => props.theme;
-  const mono = () => props.mono === true;
-  const ascii = () => motionDisabled(process.env) || mono();
-  const [copiedVersion, setCopiedVersion] = createSignal(null);
-  let copiedTimer;
-  onCleanup(() => {
-    if (copiedTimer)
-      clearTimeout(copiedTimer);
-  });
-  const copySummary = (summary, version) => {
-    if (!props.onCopySummary)
-      return;
-    try {
-      props.onCopySummary(summary, version);
-      setCopiedVersion(version);
-      if (copiedTimer)
-        clearTimeout(copiedTimer);
-      copiedTimer = setTimeout(() => setCopiedVersion(null), COPY_ACK_MS);
-    } catch {}
-  };
-  const history = () => props.goal.loopHistory ?? [];
-  const done = () => completedIterationCount(props.goal);
-  const retained = () => history().length;
-  const dropped = () => props.goal.loopHistoryDropped ?? 0;
-  const [localShowAll, setLocalShowAll] = createSignal(false);
-  const showAll = () => props.expanded?.() ?? localShowAll();
-  const toggleShowAll = () => {
-    if (props.onToggleExpanded) {
-      props.onToggleExpanded();
-      return;
-    }
-    setLocalShowAll((v) => !v);
-  };
-  const [attestHover, setAttestHover] = createSignal(null);
-  const [railFoldHovered, setRailFoldHovered] = createSignal(false);
-  const [attestCopied, setAttestCopied] = createSignal(null);
-  const [tallyHover, setTallyHover] = createSignal(false);
-  const [tallyCopied, setTallyCopied] = createSignal(false);
-  let quoteTimer;
-  onCleanup(() => {
-    if (quoteTimer)
-      clearTimeout(quoteTimer);
-  });
-  const ackQuote = (arm) => {
-    arm();
-    if (quoteTimer)
-      clearTimeout(quoteTimer);
-    quoteTimer = setTimeout(() => {
-      setAttestCopied(null);
-      setTallyCopied(false);
-    }, COPY_ACK_MS);
-  };
-  const copyAttestation = (entry, durationMs) => {
-    if (!props.onCopyAttestation)
-      return;
-    try {
-      props.onCopyAttestation(iterationAttestation(entry, durationMs));
-      ackQuote(() => setAttestCopied(entry.version));
-    } catch {}
-  };
-  const copyTally = (line) => {
-    if (!props.onCopyTally)
-      return;
-    try {
-      props.onCopyTally(line);
-      ackQuote(() => setTallyCopied(true));
-    } catch {}
-  };
-  const hiddenCount = () => showAll() ? 0 : Math.max(0, retained() - RAIL_VISIBLE);
-  const visibleHistory = () => showAll() ? history() : history().slice(-RAIL_VISIBLE);
-  const railOffset = () => Math.max(0, retained() - visibleHistory().length);
-  const max = () => props.goal.loopMaxLoops;
-  const current = () => Math.max(1, props.goal.loopIteration ?? done() + 1);
-  const bar = () => renderBar(done(), max(), BAR_CELLS, ascii());
-  const filledBarText = () => bar().text.slice(0, bar().filled);
-  const emptyBarText = () => bar().text.slice(bar().filled);
-  const durations = () => iterationDurations(history(), props.goal.setAt);
-  const shares = () => durationShares(durations());
-  const shareSuffix = (index) => shares()[index] === undefined ? "" : ` \xB7 ${shares()[index]}% of wall`;
-  const pace = () => paceEstimate(durations(), max());
-  const mixes = createMemo(() => iterationVerdictMix(props.goal.history ?? [], history(), props.goal.setAt));
-  const spark = () => contextSparkline(history(), ascii());
-  const mixSuffix = (index) => {
-    const mix = mixes()[index];
-    if (!mix)
-      return "";
-    return ascii() ? ` \xB7 ${mix.met}+ ${mix.not_met}x${mix.impossible > 0 ? ` ${mix.impossible}!` : ""}` : ` \xB7 ${mix.met}\u2713 ${mix.not_met}\u2717${mix.impossible > 0 ? ` ${mix.impossible}\u2298` : ""}`;
-  };
-  const endedSuffix = (entry) => ` \xB7 ended ${relativeTime(entry.endedAt, nowMs())} at ${localTime(entry.endedAt)}`;
-  const paused = () => props.goal.status === "paused";
-  const stateWord = () => {
-    const s = props.goal.status;
-    if (s === "paused")
-      return "paused";
-    if (s !== "active")
-      return s;
-    return activityWord(props.goal);
-  };
-  const nowMs = () => props.nowMs?.() ?? Date.now();
-  const iterVerdict = () => currentIterationVerdict(props.goal.history ?? [], history(), props.goal.setAt);
-  const turnsSince = () => {
-    const v = iterVerdict();
-    return v ? turnsSinceVerdict(props.goal.turns, v.turn) : 0;
-  };
-  const streakSuffix = () => {
-    const s = verdictStreak(props.goal.history ?? []);
-    return s.count >= 2 && s.verdict ? ` \xB7 ${s.count}x ${s.verdict.replace("_", " ")} in a row` : "";
-  };
-  const lastVerdictSuffix = () => {
-    const entry = iterVerdict();
-    if (!entry)
-      return "";
-    const since = turnsSince();
-    return `   last ${verdictEntryGlyph(entry, ascii())} ${since === 0 ? "this turn" : `${since} turn${since === 1 ? "" : "s"} since`}`;
-  };
-  const isTerminal = () => props.goal.status === "achieved" || props.goal.status === "impossible" || props.goal.status === "cleared" || props.goal.status === "failed";
-  const capReached = () => {
-    const limit = max();
-    return typeof limit === "number" && Number.isFinite(limit) && done() >= limit;
-  };
-  const livePace = () => isTerminal() ? undefined : pace();
-  const finished = () => history().length > 0 && (isTerminal() || capReached());
-  const totals = () => loopTotals(history(), props.goal.setAt);
-  const finalGlyph = () => ascii() ? props.goal.status === "achieved" ? "+" : props.goal.status === "impossible" ? "!" : "x" : props.goal.status === "achieved" ? "\u2713" : props.goal.status === "impossible" ? "\u2298" : "\u2717";
-  const finalColor = () => mono() ? props.goal.status === "achieved" || props.goal.status === "impossible" ? theme().text.base : theme().text.faint : props.goal.status === "achieved" ? theme().text.feedback.info.base : props.goal.status === "impossible" ? theme().text.feedback.warning.base : theme().text.faint;
-  const nowColor = () => {
-    const s = props.goal.status;
-    if (mono())
-      return s === "paused" || s === "impossible" || s === "active" ? theme().text.base : theme().text.faint;
-    if (s === "paused" || s === "impossible")
-      return theme().text.feedback.warning.base;
-    if (s === "active")
-      return isRetryStuck(props.goal) ? theme().text.feedback.warning.base : theme().text.feedback.info.base;
-    return theme().text.faint;
-  };
-  return (() => {
-    var _el$5 = _$createElement2("box"), _el$6 = _$createElement2("box"), _el$7 = _$createElement2("text"), _el$8 = _$createElement2("box"), _el$1 = _$createElement2("box"), _el$10 = _$createElement2("text");
-    _$insertNode(_el$5, _el$6);
-    _$insertNode(_el$5, _el$1);
-    _$setProp2(_el$5, "flexDirection", "column");
-    _$setProp2(_el$5, "gap", 0);
-    _$insertNode(_el$6, _el$7);
-    _$insertNode(_el$6, _el$8);
-    _$setProp2(_el$6, "flexDirection", "row");
-    _$setProp2(_el$6, "gap", 2);
-    _$insert2(_el$6, () => label(theme(), "loop"), _el$7);
-    _$setProp2(_el$7, "wrapMode", "none");
-    _$insert2(_el$7, () => barCaption(current(), max(), done()));
-    _$setProp2(_el$8, "flexDirection", "row");
-    _$setProp2(_el$8, "flexShrink", 0);
-    _$insert2(_el$8, _$createComponent(Show, {
-      get when() {
-        return bar().filled > 0;
-      },
-      get children() {
-        var _el$9 = _$createElement2("text");
-        _$setProp2(_el$9, "wrapMode", "none");
-        _$insert2(_el$9, filledBarText);
-        _$effect2((_$p) => _$setProp2(_el$9, "fg", mono() ? theme().text.base : theme().text.feedback.info.base, _$p));
-        return _el$9;
-      }
-    }), null);
-    _$insert2(_el$8, _$createComponent(Show, {
-      get when() {
-        return BAR_CELLS - bar().filled > 0;
-      },
-      get children() {
-        var _el$0 = _$createElement2("text");
-        _$setProp2(_el$0, "wrapMode", "none");
-        _$insert2(_el$0, emptyBarText);
-        _$effect2((_$p) => _$setProp2(_el$0, "fg", theme().text.faint, _$p));
-        return _el$0;
-      }
-    }), null);
-    _$insert2(_el$5, _$createComponent(Show, {
-      get when() {
-        return livePace();
-      },
-      children: (estimate) => (() => {
-        var _el$23 = _$createElement2("box"), _el$24 = _$createElement2("text");
-        _$insertNode(_el$23, _el$24);
-        _$setProp2(_el$23, "flexDirection", "row");
-        _$setProp2(_el$23, "gap", 2);
-        _$insert2(_el$23, () => label(theme(), "pace"), _el$24);
-        _$setProp2(_el$24, "wrapMode", "none");
-        _$insert2(_el$24, () => `~${formatDurationCoarse(estimate().perIteration)}/iteration \xB7 ~${formatDurationCoarse(estimate().remaining)} left at this pace`);
-        _$effect2((_$p) => _$setProp2(_el$24, "fg", theme().text.faint, _$p));
-        return _el$23;
-      })()
-    }), _el$1);
-    _$insertNode(_el$1, _el$10);
-    _$setProp2(_el$1, "flexDirection", "row");
-    _$setProp2(_el$1, "gap", 2);
-    _$insert2(_el$1, () => label(theme(), "objective"), _el$10);
-    _$setProp2(_el$10, "wrapMode", "word");
-    _$setProp2(_el$10, "flexGrow", 1);
-    _$insert2(_el$10, () => props.goal.loopObjective ?? "?");
-    _$insert2(_el$5, _$createComponent(Show, {
-      get when() {
-        return props.goal.loopCompact;
-      },
-      children: (compact) => {
-        const c = compact();
-        const pending = () => c.landedAt === undefined;
-        const age = () => formatDuration(nowMs() - (c.landedAt ?? c.requestedAt));
-        return (() => {
-          var _el$25 = _$createElement2("box"), _el$26 = _$createElement2("text");
-          _$insertNode(_el$25, _el$26);
-          _$setProp2(_el$25, "flexDirection", "row");
-          _$setProp2(_el$25, "gap", 2);
-          _$insert2(_el$25, () => label(theme(), "compact"), _el$26);
-          _$setProp2(_el$26, "wrapMode", "none");
-          _$insert2(_el$26, (() => {
-            var _c$4 = _$memo2(() => !!pending());
-            return () => _c$4() ? `pending ${age()} \xB7 miss ${c.misses}/${COMPACT_MISS_CAP}${c.estimatedTokens !== undefined ? ` \xB7 ~${formatTokens(c.estimatedTokens)} at request` : ""}` : `landed ${age()} ago`;
-          })());
-          _$effect2((_$p) => _$setProp2(_el$26, "fg", mono() ? theme().text.base : pending() ? theme().text.feedback.warning.base : theme().text.feedback.info.base, _$p));
-          return _el$25;
-        })();
-      }
-    }), null);
-    _$insert2(_el$5, _$createComponent(Show, {
-      get when() {
-        return spark();
-      },
-      children: (s) => (() => {
-        var _el$27 = _$createElement2("box"), _el$28 = _$createElement2("text"), _el$29 = _$createElement2("text");
-        _$insertNode(_el$27, _el$28);
-        _$insertNode(_el$27, _el$29);
-        _$setProp2(_el$27, "flexDirection", "row");
-        _$setProp2(_el$27, "gap", 2);
-        _$insert2(_el$27, () => label(theme(), "context"), _el$28);
-        _$setProp2(_el$28, "wrapMode", "none");
-        _$setProp2(_el$28, "flexShrink", 0);
-        _$insert2(_el$28, () => s().bars);
-        _$setProp2(_el$29, "wrapMode", "none");
-        _$insert2(_el$29, () => `~${formatTokens(s().peak)} peak \xB7 arm sizes, oldest${ascii() ? "->" : "\u2192"}newest`);
-        _$effect2((_p$) => {
-          var _v$19 = theme().text.base, _v$20 = theme().text.faint;
-          _v$19 !== _p$.e && (_p$.e = _$setProp2(_el$28, "fg", _v$19, _p$.e));
-          _v$20 !== _p$.t && (_p$.t = _$setProp2(_el$29, "fg", _v$20, _p$.t));
-          return _p$;
-        }, {
-          e: undefined,
-          t: undefined
-        });
-        return _el$27;
-      })()
-    }), null);
-    _$insert2(_el$5, _$createComponent(Show, {
-      get when() {
-        return dropped() > 0;
-      },
-      get children() {
-        var _el$11 = _$createElement2("box"), _el$12 = _$createElement2("text"), _el$13 = _$createElement2("text");
-        _$insertNode(_el$11, _el$12);
-        _$insertNode(_el$11, _el$13);
-        _$setProp2(_el$11, "flexDirection", "row");
-        _$setProp2(_el$11, "gap", 2);
-        _$setProp2(_el$12, "flexShrink", 0);
-        _$setProp2(_el$12, "width", LABEL);
-        _$insert2(_el$12, () => ascii() ? "..." : "\u2026");
-        _$setProp2(_el$13, "wrapMode", "none");
-        _$insert2(_el$13, () => `${dropped()} older iteration${dropped() === 1 ? "" : "s"} dropped from the record (retention cap)`);
-        _$effect2((_p$) => {
-          var _v$4 = theme().text.faint, _v$5 = theme().text.faint;
-          _v$4 !== _p$.e && (_p$.e = _$setProp2(_el$12, "fg", _v$4, _p$.e));
-          _v$5 !== _p$.t && (_p$.t = _$setProp2(_el$13, "fg", _v$5, _p$.t));
-          return _p$;
-        }, {
-          e: undefined,
-          t: undefined
-        });
-        return _el$11;
-      }
-    }), null);
-    _$insert2(_el$5, _$createComponent(Show, {
-      get when() {
-        return retained() > RAIL_VISIBLE;
-      },
-      get children() {
-        var _el$14 = _$createElement2("box"), _el$15 = _$createElement2("text"), _el$16 = _$createElement2("text");
-        _$insertNode(_el$14, _el$15);
-        _$insertNode(_el$14, _el$16);
-        _$setProp2(_el$14, "flexDirection", "row");
-        _$setProp2(_el$14, "gap", 2);
-        _$setProp2(_el$14, "onMouseUp", (event) => {
-          if (event.button !== 0)
-            return;
-          event.stopPropagation();
-          toggleShowAll();
-        });
-        _$setProp2(_el$14, "onMouseOver", () => setRailFoldHovered(true));
-        _$setProp2(_el$14, "onMouseOut", () => setRailFoldHovered(false));
-        _$setProp2(_el$15, "flexShrink", 0);
-        _$setProp2(_el$15, "width", LABEL);
-        _$insert2(_el$15, () => ascii() ? "..." : "\u2026");
-        _$setProp2(_el$16, "wrapMode", "none");
-        _$insert2(_el$16, (() => {
-          var _c$2 = _$memo2(() => !!showAll());
-          return () => _c$2() ? "show recent only" : `${hiddenCount()} older iteration${hiddenCount() === 1 ? "" : "s"} \xB7 click or press x`;
-        })());
-        _$insert2(_el$14, _$createComponent(Affordance, {
-          get theme() {
-            return theme();
-          },
-          mono,
-          verb: "click \xB7 x",
-          get hovered() {
-            return railFoldHovered();
-          },
-          width: 9
-        }), null);
-        _$effect2((_p$) => {
-          var _v$6 = theme().text.faint, _v$7 = theme().text.faint;
-          _v$6 !== _p$.e && (_p$.e = _$setProp2(_el$15, "fg", _v$6, _p$.e));
-          _v$7 !== _p$.t && (_p$.t = _$setProp2(_el$16, "fg", _v$7, _p$.t));
-          return _p$;
-        }, {
-          e: undefined,
-          t: undefined
-        });
-        return _el$14;
-      }
-    }), null);
-    _$insert2(_el$5, _$createComponent(For, {
-      get each() {
-        return visibleHistory();
-      },
-      children: (entry, index) => {
-        const fullIndex = () => railOffset() + index();
-        const zeroTools = entry.toolCalls === 0;
-        const rowColor = zeroTools ? mono() ? theme().text.base : theme().text.muted : theme().text.base;
-        const attestDuration = durations()[fullIndex()] ?? 0;
-        const attestInteractive = props.onCopyAttestation !== undefined;
-        const attestHovered = attestHover() === entry.version;
-        return (() => {
-          var _el$30 = _$createElement2("box"), _el$31 = _$createElement2("box"), _el$32 = _$createElement2("text"), _el$33 = _$createElement2("text");
-          _$insertNode(_el$30, _el$31);
-          _$setProp2(_el$30, "flexDirection", "column");
-          _$insertNode(_el$31, _el$32);
-          _$insertNode(_el$31, _el$33);
-          _$setProp2(_el$31, "flexDirection", "row");
-          _$setProp2(_el$31, "gap", 2);
-          _$setProp2(_el$31, "onMouseUp", attestInteractive ? (event) => {
-            if (event.button !== 0)
-              return;
-            event.stopPropagation();
-            copyAttestation(entry, attestDuration);
-          } : undefined);
-          _$setProp2(_el$31, "onMouseOver", attestInteractive ? () => setAttestHover(entry.version) : undefined);
-          _$setProp2(_el$31, "onMouseOut", attestInteractive ? () => setAttestHover(null) : undefined);
-          _$insert2(_el$31, () => label(theme(), `v${entry.version}`), _el$32);
-          _$setProp2(_el$32, "wrapMode", "none");
-          _$setProp2(_el$32, "flexShrink", 0);
-          _$insert2(_el$32, () => zeroTools ? ascii() ? "." : "\u25CB" : ascii() ? "+" : "\u2713");
-          _$setProp2(_el$33, "wrapMode", "word");
-          _$setProp2(_el$33, "flexGrow", 1);
-          _$setProp2(_el$33, "fg", rowColor);
-          _$insert2(_el$33, () => `met \xB7 ${entry.turns} turn${entry.turns === 1 ? "" : "s"} \xB7 ${entry.toolCalls} tool${entry.toolCalls === 1 ? "" : "s"} \xB7 ${formatDuration(attestDuration)}${zeroTools ? " \xB7 no tools \xB7 already satisfied at HEAD" : ""}${mixSuffix(fullIndex())}${endedSuffix(entry)}${shareSuffix(fullIndex())}${shaSuffix(entry)}${spendSuffix(entry)}`);
-          _$insert2(_el$31, attestInteractive ? _$createComponent(Affordance, {
-            get theme() {
-              return theme();
-            },
-            mono,
-            verb: "copy",
-            hovered: attestHovered,
-            get ack() {
-              return _$memo2(() => attestCopied() === entry.version)() ? ascii() ? "+ copied" : "\u2713 copied" : null;
-            }
-          }) : null, null);
-          _$insert2(_el$30, _$createComponent(Show, {
-            get when() {
-              return entry.summary.trim().length > 0;
-            },
-            get children() {
-              return _$createComponent(RailSummary, {
-                get theme() {
-                  return theme();
-                },
-                get text() {
-                  return entry.summary;
-                },
-                get onCopy() {
-                  return props.onCopySummary ? (text) => copySummary(text, entry.version) : undefined;
-                },
-                copied: () => copiedVersion() === entry.version,
-                ascii,
-                mono
-              });
-            }
-          }), null);
-          _$effect2((_$p) => _$setProp2(_el$32, "fg", verdictEntryAccentColor(theme(), {
-            verdict: "met",
-            toolCalls: entry.toolCalls
-          }, mono()), _$p));
-          return _el$30;
-        })();
-      }
-    }), null);
-    _$insert2(_el$5, _$createComponent(Show, {
-      get when() {
-        return !finished();
-      },
-      get children() {
-        var _el$17 = _$createElement2("box"), _el$18 = _$createElement2("text"), _el$19 = _$createElement2("text");
-        _$insertNode(_el$17, _el$18);
-        _$insertNode(_el$17, _el$19);
-        _$setProp2(_el$17, "flexDirection", "row");
-        _$setProp2(_el$17, "gap", 2);
-        _$insert2(_el$17, () => label(theme(), "now"), _el$18);
-        _$setProp2(_el$18, "wrapMode", "none");
-        _$setProp2(_el$18, "flexShrink", 0);
-        _$insert2(_el$18, () => goalGlyph(ascii()));
-        _$setProp2(_el$19, "wrapMode", "word");
-        _$setProp2(_el$19, "flexGrow", 1);
-        _$insert2(_el$19, () => `v${current()} \xB7 ${stateWord()} \xB7 ${props.goal.turns} turn${props.goal.turns === 1 ? "" : "s"}${paused() ? ` \xB7 ${pauseDiagnostics(props.goal.stall, props.goal.retries)}` : ""} \xB7 ${formatDurationCoarse(props.elapsedMs())} elapsed${streakSuffix()}${lastVerdictSuffix()}`);
-        _$effect2((_p$) => {
-          var _v$8 = nowColor(), _v$9 = TextAttributes2.BOLD, _v$0 = theme().text.base;
-          _v$8 !== _p$.e && (_p$.e = _$setProp2(_el$18, "fg", _v$8, _p$.e));
-          _v$9 !== _p$.t && (_p$.t = _$setProp2(_el$18, "attributes", _v$9, _p$.t));
-          _v$0 !== _p$.a && (_p$.a = _$setProp2(_el$19, "fg", _v$0, _p$.a));
-          return _p$;
-        }, {
-          e: undefined,
-          t: undefined,
-          a: undefined
-        });
-        return _el$17;
-      }
-    }), null);
-    _$insert2(_el$5, _$createComponent(Show, {
-      get when() {
-        return finished();
-      },
-      get children() {
-        var _el$20 = _$createElement2("box"), _el$21 = _$createElement2("text"), _el$22 = _$createElement2("text");
-        _$insertNode(_el$20, _el$21);
-        _$insertNode(_el$20, _el$22);
-        _$setProp2(_el$20, "flexDirection", "row");
-        _$setProp2(_el$20, "gap", 2);
-        _$insert2(_el$20, () => label(theme(), "final"), _el$21);
-        _$setProp2(_el$21, "wrapMode", "none");
-        _$setProp2(_el$21, "flexShrink", 0);
-        _$insert2(_el$21, finalGlyph);
-        _$setProp2(_el$22, "wrapMode", "word");
-        _$setProp2(_el$22, "flexGrow", 1);
-        _$insert2(_el$22, () => finalTallyLine(props.goal.status, totals()));
-        _$insert2(_el$20, (() => {
-          var _c$3 = _$memo2(() => !!props.onCopyTally);
-          return () => _c$3() ? _$createComponent(Affordance, {
-            get theme() {
-              return theme();
-            },
-            mono,
-            verb: "copy",
-            get hovered() {
-              return tallyHover();
-            },
-            get ack() {
-              return _$memo2(() => !!tallyCopied())() ? ascii() ? "+ copied" : "\u2713 copied" : null;
-            }
-          }) : null;
-        })(), null);
-        _$effect2((_p$) => {
-          var _v$1 = props.onCopyTally ? (event) => {
-            if (event.button !== 0)
-              return;
-            event.stopPropagation();
-            copyTally(finalTallyLine(props.goal.status, totals()));
-          } : undefined, _v$10 = props.onCopyTally ? () => setTallyHover(true) : undefined, _v$11 = props.onCopyTally ? () => setTallyHover(false) : undefined, _v$12 = finalColor(), _v$13 = TextAttributes2.BOLD, _v$14 = theme().text.base;
-          _v$1 !== _p$.e && (_p$.e = _$setProp2(_el$20, "onMouseUp", _v$1, _p$.e));
-          _v$10 !== _p$.t && (_p$.t = _$setProp2(_el$20, "onMouseOver", _v$10, _p$.t));
-          _v$11 !== _p$.a && (_p$.a = _$setProp2(_el$20, "onMouseOut", _v$11, _p$.a));
-          _v$12 !== _p$.o && (_p$.o = _$setProp2(_el$21, "fg", _v$12, _p$.o));
-          _v$13 !== _p$.i && (_p$.i = _$setProp2(_el$21, "attributes", _v$13, _p$.i));
-          _v$14 !== _p$.n && (_p$.n = _$setProp2(_el$22, "fg", _v$14, _p$.n));
-          return _p$;
-        }, {
-          e: undefined,
-          t: undefined,
-          a: undefined,
-          o: undefined,
-          i: undefined,
-          n: undefined
-        });
-        return _el$20;
-      }
-    }), null);
-    _$insert2(_el$5, _$createComponent(VerdictTrail, {
-      get theme() {
-        return theme();
-      },
-      get history() {
-        return props.goal.history ?? [];
-      },
-      get mono() {
-        return mono();
-      },
-      ascii,
-      get onCopyReason() {
-        return props.onCopyReason;
-      },
-      nowMs,
-      get dropped() {
-        return props.goal.historyDropped;
-      }
-    }), null);
-    _$effect2((_p$) => {
-      var _v$15 = props.marginTop, _v$16 = theme().text.base, _v$17 = TextAttributes2.BOLD, _v$18 = theme().text.base;
-      _v$15 !== _p$.e && (_p$.e = _$setProp2(_el$5, "marginTop", _v$15, _p$.e));
-      _v$16 !== _p$.t && (_p$.t = _$setProp2(_el$7, "fg", _v$16, _p$.t));
-      _v$17 !== _p$.a && (_p$.a = _$setProp2(_el$7, "attributes", _v$17, _p$.a));
-      _v$18 !== _p$.o && (_p$.o = _$setProp2(_el$10, "fg", _v$18, _p$.o));
-      return _p$;
-    }, {
-      e: undefined,
-      t: undefined,
-      a: undefined,
-      o: undefined
-    });
-    return _el$5;
-  })();
-};
 var spendSuffix = (entry) => entry.spend && entry.spend.cost > 0 ? ` \xB7 ${formatCost(entry.spend.cost)}` : "";
 var shaSuffix = (entry) => entry.sha ? ` \xB7 ${entry.sha.slice(0, 7)}` : "";
 var WhyLedger = (props) => {
@@ -2795,33 +1822,33 @@ var WhyLedger = (props) => {
           const key = verdictRowKey(entry, index());
           const interactive = props.onCopyReason !== undefined;
           return (() => {
-            var _el$34 = _$createElement2("box"), _el$35 = _$createElement2("box"), _el$36 = _$createElement2("text"), _el$37 = _$createElement2("text"), _el$38 = _$createElement2("box"), _el$39 = _$createElement2("box"), _el$40 = _$createElement2("text");
-            _$insertNode(_el$34, _el$35);
-            _$insertNode(_el$34, _el$39);
-            _$setProp2(_el$34, "flexDirection", "column");
-            _$setProp2(_el$34, "gap", 0);
-            _$setProp2(_el$34, "onMouseUp", interactive ? (event) => {
+            var _el$2 = _$createElement2("box"), _el$3 = _$createElement2("box"), _el$4 = _$createElement2("text"), _el$5 = _$createElement2("text"), _el$6 = _$createElement2("box"), _el$7 = _$createElement2("box"), _el$8 = _$createElement2("text");
+            _$insertNode(_el$2, _el$3);
+            _$insertNode(_el$2, _el$7);
+            _$setProp2(_el$2, "flexDirection", "column");
+            _$setProp2(_el$2, "gap", 0);
+            _$setProp2(_el$2, "onMouseUp", interactive ? (event) => {
               if (event.button !== 0)
                 return;
               event.stopPropagation();
               copy(entry, key);
             } : undefined);
-            _$setProp2(_el$34, "onMouseOver", interactive ? () => setHovered(key) : undefined);
-            _$setProp2(_el$34, "onMouseOut", interactive ? () => setHovered(null) : undefined);
-            _$insertNode(_el$35, _el$36);
-            _$insertNode(_el$35, _el$37);
-            _$insertNode(_el$35, _el$38);
-            _$setProp2(_el$35, "flexDirection", "row");
-            _$setProp2(_el$35, "gap", 2);
-            _$insert2(_el$35, () => label(theme(), index() === 0 ? "why" : ""), _el$36);
-            _$setProp2(_el$36, "wrapMode", "none");
-            _$setProp2(_el$36, "flexShrink", 0);
-            _$insert2(_el$36, () => verdictEntryGlyph(entry, ascii()));
-            _$setProp2(_el$37, "wrapMode", "none");
-            _$setProp2(_el$37, "flexShrink", 0);
-            _$insert2(_el$37, () => furniture(entry));
-            _$setProp2(_el$38, "flexGrow", 1);
-            _$insert2(_el$35, interactive ? _$createComponent(Affordance, {
+            _$setProp2(_el$2, "onMouseOver", interactive ? () => setHovered(key) : undefined);
+            _$setProp2(_el$2, "onMouseOut", interactive ? () => setHovered(null) : undefined);
+            _$insertNode(_el$3, _el$4);
+            _$insertNode(_el$3, _el$5);
+            _$insertNode(_el$3, _el$6);
+            _$setProp2(_el$3, "flexDirection", "row");
+            _$setProp2(_el$3, "gap", 2);
+            _$insert2(_el$3, () => label(theme(), index() === 0 ? "why" : ""), _el$4);
+            _$setProp2(_el$4, "wrapMode", "none");
+            _$setProp2(_el$4, "flexShrink", 0);
+            _$insert2(_el$4, () => verdictEntryGlyph(entry, ascii()));
+            _$setProp2(_el$5, "wrapMode", "none");
+            _$setProp2(_el$5, "flexShrink", 0);
+            _$insert2(_el$5, () => furniture(entry));
+            _$setProp2(_el$6, "flexGrow", 1);
+            _$insert2(_el$3, interactive ? _$createComponent(Affordance, {
               get theme() {
                 return theme();
               },
@@ -2834,19 +1861,19 @@ var WhyLedger = (props) => {
                 return _$memo2(() => copied() === key)() ? ascii() ? "+ copied" : "\u2713 copied" : null;
               }
             }) : null, null);
-            _$insertNode(_el$39, _el$40);
-            _$setProp2(_el$39, "flexDirection", "row");
-            _$setProp2(_el$39, "gap", 2);
-            _$insert2(_el$39, () => label(theme(), ""), _el$40);
-            _$setProp2(_el$40, "wrapMode", "word");
-            _$setProp2(_el$40, "flexGrow", 1);
-            _$insert2(_el$40, () => truncate(entry.reason, WHY_REASON_MAX, ascii() ? "..." : "\u2026"));
+            _$insertNode(_el$7, _el$8);
+            _$setProp2(_el$7, "flexDirection", "row");
+            _$setProp2(_el$7, "gap", 2);
+            _$insert2(_el$7, () => label(theme(), ""), _el$8);
+            _$setProp2(_el$8, "wrapMode", "word");
+            _$setProp2(_el$8, "flexGrow", 1);
+            _$insert2(_el$8, () => truncate(entry.reason, WHY_REASON_MAX, ascii() ? "..." : "\u2026"));
             _$effect2((_p$) => {
-              var _v$21 = verdictEntryAccentColor(theme(), entry, mono()), _v$22 = TextAttributes2.BOLD, _v$23 = theme().text.muted, _v$24 = theme().text.base;
-              _v$21 !== _p$.e && (_p$.e = _$setProp2(_el$36, "fg", _v$21, _p$.e));
-              _v$22 !== _p$.t && (_p$.t = _$setProp2(_el$36, "attributes", _v$22, _p$.t));
-              _v$23 !== _p$.a && (_p$.a = _$setProp2(_el$37, "fg", _v$23, _p$.a));
-              _v$24 !== _p$.o && (_p$.o = _$setProp2(_el$40, "fg", _v$24, _p$.o));
+              var _v$ = verdictEntryAccentColor(theme(), entry, mono()), _v$2 = TextAttributes2.BOLD, _v$3 = theme().text.muted, _v$4 = theme().text.base;
+              _v$ !== _p$.e && (_p$.e = _$setProp2(_el$4, "fg", _v$, _p$.e));
+              _v$2 !== _p$.t && (_p$.t = _$setProp2(_el$4, "attributes", _v$2, _p$.t));
+              _v$3 !== _p$.a && (_p$.a = _$setProp2(_el$5, "fg", _v$3, _p$.a));
+              _v$4 !== _p$.o && (_p$.o = _$setProp2(_el$8, "fg", _v$4, _p$.o));
               return _p$;
             }, {
               e: undefined,
@@ -2854,7 +1881,7 @@ var WhyLedger = (props) => {
               a: undefined,
               o: undefined
             });
-            return _el$34;
+            return _el$2;
           })();
         }
       });
@@ -2891,57 +1918,57 @@ var VerdictTrail = (props) => {
       return trail().shown.length > 0;
     },
     get children() {
-      var _el$41 = _$createElement2("box"), _el$42 = _$createElement2("box"), _el$43 = _$createElement2("box"), _el$44 = _$createElement2("text"), _el$45 = _$createTextNode(` `), _el$46 = _$createTextNode(` of `), _el$47 = _$createTextNode(` verdict`);
-      _$insertNode(_el$41, _el$42);
-      _$setProp2(_el$41, "flexDirection", "column");
-      _$setProp2(_el$41, "gap", 0);
-      _$insertNode(_el$42, _el$43);
-      _$insertNode(_el$42, _el$44);
-      _$setProp2(_el$42, "flexDirection", "row");
-      _$setProp2(_el$42, "gap", 2);
-      _$insert2(_el$42, () => label(props.theme, "trail"), _el$43);
-      _$setProp2(_el$43, "flexDirection", "row");
-      _$setProp2(_el$43, "flexShrink", 0);
-      _$insert2(_el$43, _$createComponent(For, {
+      var _el$9 = _$createElement2("box"), _el$0 = _$createElement2("box"), _el$1 = _$createElement2("box"), _el$10 = _$createElement2("text"), _el$11 = _$createTextNode(` `), _el$12 = _$createTextNode(` of `), _el$13 = _$createTextNode(` verdict`);
+      _$insertNode(_el$9, _el$0);
+      _$setProp2(_el$9, "flexDirection", "column");
+      _$setProp2(_el$9, "gap", 0);
+      _$insertNode(_el$0, _el$1);
+      _$insertNode(_el$0, _el$10);
+      _$setProp2(_el$0, "flexDirection", "row");
+      _$setProp2(_el$0, "gap", 2);
+      _$insert2(_el$0, () => label(props.theme, "trail"), _el$1);
+      _$setProp2(_el$1, "flexDirection", "row");
+      _$setProp2(_el$1, "flexShrink", 0);
+      _$insert2(_el$1, _$createComponent(For, {
         get each() {
           return trail().shown;
         },
         children: (entry) => {
           const copyable = interactive() && copyHint(entry);
           return (() => {
-            var _el$48 = _$createElement2("box"), _el$49 = _$createElement2("text");
-            _$insertNode(_el$48, _el$49);
-            _$setProp2(_el$48, "flexDirection", "row");
-            _$setProp2(_el$48, "onMouseUp", copyable ? (event) => {
+            var _el$14 = _$createElement2("box"), _el$15 = _$createElement2("text");
+            _$insertNode(_el$14, _el$15);
+            _$setProp2(_el$14, "flexDirection", "row");
+            _$setProp2(_el$14, "onMouseUp", copyable ? (event) => {
               if (event.button !== 0)
                 return;
               event.stopPropagation();
               copyAt(entry);
             } : undefined);
-            _$setProp2(_el$49, "wrapMode", "none");
-            _$insert2(_el$49, () => verdictEntryGlyph(entry, ascii()));
-            _$effect2((_$p) => _$setProp2(_el$49, "fg", verdictEntryAccentColor(props.theme, entry, mono()), _$p));
-            return _el$48;
+            _$setProp2(_el$15, "wrapMode", "none");
+            _$insert2(_el$15, () => verdictEntryGlyph(entry, ascii()));
+            _$effect2((_$p) => _$setProp2(_el$15, "fg", verdictEntryAccentColor(props.theme, entry, mono()), _$p));
+            return _el$14;
           })();
         }
       }));
-      _$insertNode(_el$44, _el$45);
-      _$insertNode(_el$44, _el$46);
-      _$insertNode(_el$44, _el$47);
-      _$setProp2(_el$44, "wrapMode", "none");
-      _$setProp2(_el$44, "flexShrink", 0);
-      _$insert2(_el$44, () => trail().shown.length, _el$46);
-      _$insert2(_el$44, total, _el$47);
-      _$insert2(_el$44, () => total() === 1 ? "" : "s", null);
-      _$insert2(_el$44, (() => {
-        var _c$5 = _$memo2(() => dropped() > 0);
-        return () => _c$5() ? ` \xB7 ${dropped()} older dropped (retention cap)` : "";
+      _$insertNode(_el$10, _el$11);
+      _$insertNode(_el$10, _el$12);
+      _$insertNode(_el$10, _el$13);
+      _$setProp2(_el$10, "wrapMode", "none");
+      _$setProp2(_el$10, "flexShrink", 0);
+      _$insert2(_el$10, () => trail().shown.length, _el$12);
+      _$insert2(_el$10, total, _el$13);
+      _$insert2(_el$10, () => total() === 1 ? "" : "s", null);
+      _$insert2(_el$10, (() => {
+        var _c$ = _$memo2(() => dropped() > 0);
+        return () => _c$() ? ` \xB7 ${dropped()} older dropped (retention cap)` : "";
       })(), null);
-      _$insert2(_el$44, () => {
+      _$insert2(_el$10, () => {
         const t = copiedTurn();
         return t === null ? "" : ascii() ? ` \xB7 turn ${t} \xB7 + copied` : ` \xB7 turn ${t} \xB7 \u2713 copied`;
       }, null);
-      _$insert2(_el$41, _$createComponent(WhyLedger, {
+      _$insert2(_el$9, _$createComponent(WhyLedger, {
         get theme() {
           return props.theme;
         },
@@ -2961,8 +1988,8 @@ var VerdictTrail = (props) => {
           return props.nowMs;
         }
       }), null);
-      _$effect2((_$p) => _$setProp2(_el$44, "fg", props.theme.text.muted, _$p));
-      return _el$41;
+      _$effect2((_$p) => _$setProp2(_el$10, "fg", props.theme.text.muted, _$p));
+      return _el$9;
     }
   });
 };
@@ -2991,56 +2018,56 @@ var HistoryBlock = (props) => {
     return parts.join(" \xB7 ");
   };
   return (() => {
-    var _el$50 = _$createElement2("box"), _el$51 = _$createElement2("box");
-    _$insertNode(_el$50, _el$51);
-    _$setProp2(_el$50, "flexDirection", "column");
-    _$setProp2(_el$50, "gap", 0);
-    _$setProp2(_el$51, "flexDirection", "row");
-    _$setProp2(_el$51, "gap", 2);
-    _$insert2(_el$51, () => label(theme(), "history"), null);
-    _$insert2(_el$51, _$createComponent(Show, {
+    var _el$16 = _$createElement2("box"), _el$17 = _$createElement2("box");
+    _$insertNode(_el$16, _el$17);
+    _$setProp2(_el$16, "flexDirection", "column");
+    _$setProp2(_el$16, "gap", 0);
+    _$setProp2(_el$17, "flexDirection", "row");
+    _$setProp2(_el$17, "gap", 2);
+    _$insert2(_el$17, () => label(theme(), "history"), null);
+    _$insert2(_el$17, _$createComponent(Show, {
       get when() {
         return last();
       },
       get fallback() {
         return (() => {
-          var _el$52 = _$createElement2("text"), _el$53 = _$createTextNode(`no verdicts yet \xB7 `), _el$54 = _$createTextNode(` elapsed`);
-          _$insertNode(_el$52, _el$53);
-          _$insertNode(_el$52, _el$54);
-          _$setProp2(_el$52, "wrapMode", "none");
-          _$insert2(_el$52, elapsed, _el$54);
-          _$effect2((_$p) => _$setProp2(_el$52, "fg", theme().text.faint, _$p));
-          return _el$52;
+          var _el$18 = _$createElement2("text"), _el$19 = _$createTextNode(`no verdicts yet \xB7 `), _el$20 = _$createTextNode(` elapsed`);
+          _$insertNode(_el$18, _el$19);
+          _$insertNode(_el$18, _el$20);
+          _$setProp2(_el$18, "wrapMode", "none");
+          _$insert2(_el$18, elapsed, _el$20);
+          _$effect2((_$p) => _$setProp2(_el$18, "fg", theme().text.faint, _$p));
+          return _el$18;
         })();
       },
       children: (entry) => (() => {
-        var _el$55 = _$createElement2("box"), _el$56 = _$createElement2("text"), _el$57 = _$createElement2("text");
-        _$insertNode(_el$55, _el$56);
-        _$insertNode(_el$55, _el$57);
-        _$setProp2(_el$55, "flexDirection", "row");
-        _$setProp2(_el$55, "gap", 2);
-        _$setProp2(_el$55, "flexGrow", 1);
-        _$setProp2(_el$56, "wrapMode", "none");
-        _$setProp2(_el$56, "flexShrink", 0);
-        _$insert2(_el$56, () => verdictEntryGlyph(entry(), ascii()));
-        _$setProp2(_el$57, "wrapMode", "word");
-        _$setProp2(_el$57, "flexGrow", 1);
-        _$insert2(_el$57, () => `last ${entry().verdict.replace("_", " ")} (turn ${entry().turn}) \xB7 ${props.goal.turns} turn${props.goal.turns === 1 ? "" : "s"} \xB7 ${countsText()} \xB7 ${elapsed()} elapsed${streakSuffix()}`);
+        var _el$21 = _$createElement2("box"), _el$22 = _$createElement2("text"), _el$23 = _$createElement2("text");
+        _$insertNode(_el$21, _el$22);
+        _$insertNode(_el$21, _el$23);
+        _$setProp2(_el$21, "flexDirection", "row");
+        _$setProp2(_el$21, "gap", 2);
+        _$setProp2(_el$21, "flexGrow", 1);
+        _$setProp2(_el$22, "wrapMode", "none");
+        _$setProp2(_el$22, "flexShrink", 0);
+        _$insert2(_el$22, () => verdictEntryGlyph(entry(), ascii()));
+        _$setProp2(_el$23, "wrapMode", "word");
+        _$setProp2(_el$23, "flexGrow", 1);
+        _$insert2(_el$23, () => `last ${entry().verdict.replace("_", " ")} (turn ${entry().turn}) \xB7 ${props.goal.turns} turn${props.goal.turns === 1 ? "" : "s"} \xB7 ${countsText()} \xB7 ${elapsed()} elapsed${streakSuffix()}`);
         _$effect2((_p$) => {
-          var _v$25 = verdictEntryAccentColor(theme(), entry(), mono()), _v$26 = TextAttributes2.BOLD, _v$27 = theme().text.base;
-          _v$25 !== _p$.e && (_p$.e = _$setProp2(_el$56, "fg", _v$25, _p$.e));
-          _v$26 !== _p$.t && (_p$.t = _$setProp2(_el$56, "attributes", _v$26, _p$.t));
-          _v$27 !== _p$.a && (_p$.a = _$setProp2(_el$57, "fg", _v$27, _p$.a));
+          var _v$5 = verdictEntryAccentColor(theme(), entry(), mono()), _v$6 = TextAttributes2.BOLD, _v$7 = theme().text.base;
+          _v$5 !== _p$.e && (_p$.e = _$setProp2(_el$22, "fg", _v$5, _p$.e));
+          _v$6 !== _p$.t && (_p$.t = _$setProp2(_el$22, "attributes", _v$6, _p$.t));
+          _v$7 !== _p$.a && (_p$.a = _$setProp2(_el$23, "fg", _v$7, _p$.a));
           return _p$;
         }, {
           e: undefined,
           t: undefined,
           a: undefined
         });
-        return _el$55;
+        return _el$21;
       })()
     }), null);
-    _$insert2(_el$50, _$createComponent(VerdictTrail, {
+    _$insert2(_el$16, _$createComponent(VerdictTrail, {
       get theme() {
         return theme();
       },
@@ -3059,8 +2086,8 @@ var HistoryBlock = (props) => {
         return props.goal.historyDropped;
       }
     }), null);
-    _$effect2((_$p) => _$setProp2(_el$50, "marginTop", props.marginTop, _$p));
-    return _el$50;
+    _$effect2((_$p) => _$setProp2(_el$16, "marginTop", props.marginTop, _$p));
+    return _el$16;
   })();
 };
 
@@ -3135,12 +2162,12 @@ var StatusDialogBody = (props) => {
   })();
   const ledger = () => view() === "ledger";
   const dossier = () => view() === "dossier";
-  const dossierText = createMemo2(() => {
+  const dossierText = createMemo(() => {
     const goal = props.goal;
     return goal ? buildLoopDossier(goal, untrack(() => props.nowMs())) : undefined;
   });
-  const dossierRows = createMemo2(() => dossierText() === undefined ? [] : dossierLines(dossierText()));
-  const outline = createMemo2(() => dossierText() === undefined ? [] : dossierOutline(dossierText()));
+  const dossierRows = createMemo(() => dossierText() === undefined ? [] : dossierLines(dossierText()));
+  const outline = createMemo(() => dossierText() === undefined ? [] : dossierOutline(dossierText()));
   const [findOpen, setFindOpen] = createSignal2(false);
   const [findQuery, setFindQuery] = createSignal2("");
   const [findRef, setFindRef] = createSignal2(undefined);
@@ -3150,8 +2177,8 @@ var StatusDialogBody = (props) => {
     if (findOpen())
       props.onFindOpenChange?.(false);
   });
-  const findLineMatch = createMemo2(() => findMatches(dossierRows().map((line) => line.text), findQueryNow()));
-  const findCount = createMemo2(() => countMatches(dossierRows().map((line) => line.text), findQueryNow()));
+  const findLineMatch = createMemo(() => findMatches(dossierRows().map((line) => line.text), findQueryNow()));
+  const findCount = createMemo(() => countMatches(dossierRows().map((line) => line.text), findQueryNow()));
   createEffect(() => {
     if (findOpen())
       findRef()?.focus();
@@ -3162,12 +2189,6 @@ var StatusDialogBody = (props) => {
       setFindQuery("");
     }
   });
-  const loopPosition = (goal) => {
-    if (!goal.loopEnabled || !isLive(goal.status))
-      return "";
-    const cap = typeof goal.loopMaxLoops === "number" && goal.loopMaxLoops > 0 ? `/${goal.loopMaxLoops}` : "";
-    return ` \xB7 v${goal.loopIteration ?? 1}${cap}`;
-  };
   const label = (text) => (() => {
     var _el$7 = _$createElement3("text");
     _$setProp3(_el$7, "flexShrink", 0);
@@ -3199,10 +2220,7 @@ var StatusDialogBody = (props) => {
     const label = props.sessionLabel?.(sessionID) ?? sessionID;
     return truncate(label, OTHERS_TAG_MAX);
   };
-  const otherStateLabel = (other) => {
-    const raw = other.loopEnabled ? `v${other.loopIteration ?? 1}${typeof other.loopMaxLoops === "number" && other.loopMaxLoops > 0 ? `/${other.loopMaxLoops}` : ""}` : other.status;
-    return truncate(raw, OTHERS_STATE_MAX);
-  };
+  const otherStateLabel = (other) => truncate(other.status, OTHERS_STATE_MAX);
   const othersLive = () => {
     const rows = foreignLiveRows(props.others, g()?.sessionID);
     return rows.length > 0 ? rows : undefined;
@@ -3286,7 +2304,6 @@ var StatusDialogBody = (props) => {
   const [sealDossierHovered, setSealDossierHovered] = createSignal2(false);
   const [othersHovered, setOthersHovered] = createSignal2(null);
   const [localOthersExpanded, setLocalOthersExpanded] = createSignal2(false);
-  const compactMarkerNow = () => compactMarker(g()?.loopCompact, ascii);
   const [foldHovered, setFoldHovered] = createSignal2(false);
   const [findHovered, setFindHovered] = createSignal2(false);
   const [closeHovered, setCloseHovered] = createSignal2(false);
@@ -3538,7 +2555,6 @@ var StatusDialogBody = (props) => {
     _$insert3(_el$22, () => formatDurationCoarse(props.elapsedMs()), _el$23);
     _$insert3(_el$22, () => goalSnap.turns, _el$24);
     _$insert3(_el$22, () => goalSnap.turns === 1 ? "" : "s", null);
-    _$insert3(_el$22, () => loopPosition(goalSnap), null);
     _$insert3(_el$22, (() => {
       var _c$3 = _$memo3(() => !!(goalSnap.evaluating || goalSnap.waiting || goalSnap.queued || isRetryStuck(goalSnap)));
       return () => _c$3() ? ` \xB7 ${activityWord(goalSnap)}` : "";
@@ -3565,76 +2581,27 @@ var StatusDialogBody = (props) => {
       return !dossier();
     },
     get children() {
-      return [_$createComponent2(Show2, {
-        get when() {
-          return goal().loopEnabled;
+      return _$createComponent2(HistoryBlock, {
+        get goal() {
+          return goal();
         },
-        get children() {
-          return _$createComponent2(LoopSection, {
-            get goal() {
-              return goal();
-            },
-            get theme() {
-              return theme();
-            },
-            get elapsedMs() {
-              return props.elapsedMs;
-            },
-            get nowMs() {
-              return props.nowMs;
-            },
-            get mono() {
-              return mono();
-            },
-            get onCopySummary() {
-              return props.onCopySummary;
-            },
-            get onCopyReason() {
-              return props.onCopyReason;
-            },
-            get onCopyAttestation() {
-              return props.onCopyAttestation;
-            },
-            get onCopyTally() {
-              return props.onCopyTally;
-            },
-            get expanded() {
-              return props.expanded;
-            },
-            get onToggleExpanded() {
-              return props.onToggleExpanded;
-            },
-            marginTop: -1
-          });
-        }
-      }), _$createComponent2(Show2, {
-        get when() {
-          return !goal().loopEnabled;
+        get theme() {
+          return theme();
         },
-        get children() {
-          return _$createComponent2(HistoryBlock, {
-            get goal() {
-              return goal();
-            },
-            get theme() {
-              return theme();
-            },
-            get elapsedMs() {
-              return props.elapsedMs;
-            },
-            get nowMs() {
-              return props.nowMs;
-            },
-            get mono() {
-              return mono();
-            },
-            get onCopyReason() {
-              return props.onCopyReason;
-            },
-            marginTop: -1
-          });
-        }
-      })];
+        get elapsedMs() {
+          return props.elapsedMs;
+        },
+        get nowMs() {
+          return props.nowMs;
+        },
+        get mono() {
+          return mono();
+        },
+        get onCopyReason() {
+          return props.onCopyReason;
+        },
+        marginTop: -1
+      });
     }
   });
   const trailRows = () => (props.trail?.() ?? []).slice(-3).reverse();
@@ -3963,19 +2930,6 @@ var StatusDialogBody = (props) => {
                     _$setProp3(_el$53, "gap", 1);
                     _$setProp3(_el$54, "wrapMode", "none");
                     _$insert3(_el$54, () => `~${formatTokens(goal().contextSize)} tokens`);
-                    _$insert3(_el$53, _$createComponent2(Show2, {
-                      get when() {
-                        return compactMarkerNow();
-                      },
-                      children: (m) => (() => {
-                        var _el$55 = _$createElement3("text");
-                        _$setProp3(_el$55, "wrapMode", "none");
-                        _$setProp3(_el$55, "flexShrink", 0);
-                        _$insert3(_el$55, () => `\xB7 ${m().text}`);
-                        _$effect3((_$p) => _$setProp3(_el$55, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
-                        return _el$55;
-                      })()
-                    }), null);
                     _$effect3((_$p) => _$setProp3(_el$54, "fg", theme().text.muted, _$p));
                     return _el$53;
                   })();
@@ -3993,19 +2947,7 @@ var StatusDialogBody = (props) => {
                     _$insert3(_el$52, () => `~${formatTokens(goal().contextSize)} of ${formatTokens(capacity())} \xB7 ${meter().pct}%`);
                     _$effect3((_$p) => _$setProp3(_el$52, "fg", mono() ? theme().text.muted : hot() ? theme().text.feedback.warning.base : theme().text.muted, _$p));
                     return _el$52;
-                  })(), _$createComponent2(Show2, {
-                    get when() {
-                      return compactMarkerNow();
-                    },
-                    children: (m) => (() => {
-                      var _el$56 = _$createElement3("text");
-                      _$setProp3(_el$56, "wrapMode", "none");
-                      _$setProp3(_el$56, "flexShrink", 0);
-                      _$insert3(_el$56, () => `\xB7 ${m().text}`);
-                      _$effect3((_$p) => _$setProp3(_el$56, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
-                      return _el$56;
-                    })()
-                  })];
+                  })()];
                 }
               }), null);
               return _el$50;
@@ -4027,28 +2969,28 @@ var StatusDialogBody = (props) => {
           return props.noticeOthersStale?.();
         },
         get children() {
-          var _el$57 = _$createElement3("text");
-          _$insertNode2(_el$57, _$createTextNode2(`elsewhere unavailable - last known other sessions shown`));
-          _$setProp3(_el$57, "wrapMode", "word");
-          _$effect3((_$p) => _$setProp3(_el$57, "fg", theme().text.faint, _$p));
-          return _el$57;
+          var _el$55 = _$createElement3("text");
+          _$insertNode2(_el$55, _$createTextNode2(`elsewhere unavailable - last known other sessions shown`));
+          _$setProp3(_el$55, "wrapMode", "word");
+          _$effect3((_$p) => _$setProp3(_el$55, "fg", theme().text.faint, _$p));
+          return _el$55;
         }
       }), _$createComponent2(Show2, {
         get when() {
           return othersLive();
         },
         children: (rows) => (() => {
-          var _el$59 = _$createElement3("box"), _el$60 = _$createElement3("box"), _el$61 = _$createElement3("text");
-          _$insertNode2(_el$59, _el$60);
-          _$setProp3(_el$59, "flexDirection", "column");
-          _$insertNode2(_el$60, _el$61);
-          _$setProp3(_el$60, "flexDirection", "row");
-          _$setProp3(_el$60, "gap", 2);
-          _$insert3(_el$60, () => label("elsewhere"), _el$61);
-          _$setProp3(_el$61, "wrapMode", "word");
-          _$setProp3(_el$61, "flexGrow", 1);
-          _$insert3(_el$61, () => `${rows().length} other session${rows().length === 1 ? "" : "s"} holding live goals${props.onViewTranscript ? " \xB7 click a row to open its transcript" : ""}`);
-          _$insert3(_el$59, _$createComponent2(For2, {
+          var _el$57 = _$createElement3("box"), _el$58 = _$createElement3("box"), _el$59 = _$createElement3("text");
+          _$insertNode2(_el$57, _el$58);
+          _$setProp3(_el$57, "flexDirection", "column");
+          _$insertNode2(_el$58, _el$59);
+          _$setProp3(_el$58, "flexDirection", "row");
+          _$setProp3(_el$58, "gap", 2);
+          _$insert3(_el$58, () => label("elsewhere"), _el$59);
+          _$setProp3(_el$59, "wrapMode", "word");
+          _$setProp3(_el$59, "flexGrow", 1);
+          _$insert3(_el$59, () => `${rows().length} other session${rows().length === 1 ? "" : "s"} holding live goals${props.onViewTranscript ? " \xB7 click a row to open its transcript" : ""}`);
+          _$insert3(_el$57, _$createComponent2(For2, {
             get each() {
               return _$memo3(() => !!othersExpanded())() ? rows() : rows().slice(0, OTHERS_VISIBLE);
             },
@@ -4057,14 +2999,14 @@ var StatusDialogBody = (props) => {
               const hovered = () => othersHovered() === other.sessionID;
               const digit = () => index() < FOREIGN_ROWS_VISIBLE ? index() + 1 : undefined;
               return (() => {
-                var _el$64 = _$createElement3("box"), _el$65 = _$createElement3("text"), _el$66 = _$createElement3("text"), _el$67 = _$createElement3("text"), _el$68 = _$createElement3("text");
-                _$insertNode2(_el$64, _el$65);
-                _$insertNode2(_el$64, _el$66);
-                _$insertNode2(_el$64, _el$67);
-                _$insertNode2(_el$64, _el$68);
-                _$setProp3(_el$64, "flexDirection", "row");
-                _$setProp3(_el$64, "gap", 2);
-                _$setProp3(_el$64, "onMouseUp", jump ? (event) => {
+                var _el$62 = _$createElement3("box"), _el$63 = _$createElement3("text"), _el$64 = _$createElement3("text"), _el$65 = _$createElement3("text"), _el$66 = _$createElement3("text");
+                _$insertNode2(_el$62, _el$63);
+                _$insertNode2(_el$62, _el$64);
+                _$insertNode2(_el$62, _el$65);
+                _$insertNode2(_el$62, _el$66);
+                _$setProp3(_el$62, "flexDirection", "row");
+                _$setProp3(_el$62, "gap", 2);
+                _$setProp3(_el$62, "onMouseUp", jump ? (event) => {
                   if (event.button !== 0)
                     return;
                   event.stopPropagation();
@@ -4072,38 +3014,38 @@ var StatusDialogBody = (props) => {
                     jump(other.sessionID);
                   } catch {}
                 } : undefined);
-                _$setProp3(_el$64, "onMouseOver", jump ? () => setOthersHovered(other.sessionID) : undefined);
-                _$setProp3(_el$64, "onMouseOut", jump ? () => setOthersHovered(null) : undefined);
-                _$insert3(_el$64, (() => {
+                _$setProp3(_el$62, "onMouseOver", jump ? () => setOthersHovered(other.sessionID) : undefined);
+                _$setProp3(_el$62, "onMouseOut", jump ? () => setOthersHovered(null) : undefined);
+                _$insert3(_el$62, (() => {
                   var _c$5 = _$memo3(() => !!(jump && digit() !== undefined));
                   return () => _c$5() ? (() => {
-                    var _el$69 = _$createElement3("text");
-                    _$setProp3(_el$69, "wrapMode", "none");
-                    _$setProp3(_el$69, "flexShrink", 0);
-                    _$setProp3(_el$69, "width", LABEL);
-                    _$insert3(_el$69, digit);
-                    _$effect3((_$p) => _$setProp3(_el$69, "fg", theme().text.faint, _$p));
-                    return _el$69;
+                    var _el$67 = _$createElement3("text");
+                    _$setProp3(_el$67, "wrapMode", "none");
+                    _$setProp3(_el$67, "flexShrink", 0);
+                    _$setProp3(_el$67, "width", LABEL);
+                    _$insert3(_el$67, digit);
+                    _$effect3((_$p) => _$setProp3(_el$67, "fg", theme().text.faint, _$p));
+                    return _el$67;
                   })() : label("");
-                })(), _el$65);
-                _$setProp3(_el$65, "wrapMode", "none");
-                _$setProp3(_el$65, "flexShrink", 0);
-                _$insert3(_el$65, (() => {
+                })(), _el$63);
+                _$setProp3(_el$63, "wrapMode", "none");
+                _$setProp3(_el$63, "flexShrink", 0);
+                _$insert3(_el$63, (() => {
                   var _c$6 = _$memo3(() => !!mono());
                   return () => _c$6() ? other.status === "active" ? "*" : "|" : other.status === "active" ? "\u25CF" : "\u2016";
                 })());
+                _$setProp3(_el$64, "wrapMode", "none");
+                _$setProp3(_el$64, "flexShrink", 0);
+                _$setProp3(_el$64, "width", 12);
+                _$insert3(_el$64, () => sessionTag(other.sessionID));
+                _$setProp3(_el$65, "wrapMode", "none");
+                _$setProp3(_el$65, "flexShrink", 0);
+                _$setProp3(_el$65, "width", 7);
+                _$insert3(_el$65, () => otherStateLabel(other));
                 _$setProp3(_el$66, "wrapMode", "none");
-                _$setProp3(_el$66, "flexShrink", 0);
-                _$setProp3(_el$66, "width", 12);
-                _$insert3(_el$66, () => sessionTag(other.sessionID));
-                _$setProp3(_el$67, "wrapMode", "none");
-                _$setProp3(_el$67, "flexShrink", 0);
-                _$setProp3(_el$67, "width", 7);
-                _$insert3(_el$67, () => otherStateLabel(other));
-                _$setProp3(_el$68, "wrapMode", "none");
-                _$setProp3(_el$68, "flexGrow", 1);
-                _$insert3(_el$68, () => truncate(other.condition.replace(/\s+/g, " ").trim(), OTHERS_CONDITION_MAX, ascii ? "..." : "\u2026"));
-                _$insert3(_el$64, jump !== undefined ? _$createComponent2(Affordance, {
+                _$setProp3(_el$66, "flexGrow", 1);
+                _$insert3(_el$66, () => truncate(other.condition.replace(/\s+/g, " ").trim(), OTHERS_CONDITION_MAX, ascii ? "..." : "\u2026"));
+                _$insert3(_el$62, jump !== undefined ? _$createComponent2(Affordance, {
                   get theme() {
                     return theme();
                   },
@@ -4116,10 +3058,10 @@ var StatusDialogBody = (props) => {
                 }) : null, null);
                 _$effect3((_p$) => {
                   var _v$16 = stateAccentColor(theme(), other.status, isRetryStuck(other), mono()), _v$17 = theme().text.muted, _v$18 = theme().text.faint, _v$19 = theme().text.muted;
-                  _v$16 !== _p$.e && (_p$.e = _$setProp3(_el$65, "fg", _v$16, _p$.e));
-                  _v$17 !== _p$.t && (_p$.t = _$setProp3(_el$66, "fg", _v$17, _p$.t));
-                  _v$18 !== _p$.a && (_p$.a = _$setProp3(_el$67, "fg", _v$18, _p$.a));
-                  _v$19 !== _p$.o && (_p$.o = _$setProp3(_el$68, "fg", _v$19, _p$.o));
+                  _v$16 !== _p$.e && (_p$.e = _$setProp3(_el$63, "fg", _v$16, _p$.e));
+                  _v$17 !== _p$.t && (_p$.t = _$setProp3(_el$64, "fg", _v$17, _p$.t));
+                  _v$18 !== _p$.a && (_p$.a = _$setProp3(_el$65, "fg", _v$18, _p$.a));
+                  _v$19 !== _p$.o && (_p$.o = _$setProp3(_el$66, "fg", _v$19, _p$.o));
                   return _p$;
                 }, {
                   e: undefined,
@@ -4127,34 +3069,34 @@ var StatusDialogBody = (props) => {
                   a: undefined,
                   o: undefined
                 });
-                return _el$64;
+                return _el$62;
               })();
             }
           }), null);
-          _$insert3(_el$59, _$createComponent2(Show2, {
+          _$insert3(_el$57, _$createComponent2(Show2, {
             get when() {
               return rows().length > OTHERS_VISIBLE;
             },
             get children() {
-              var _el$62 = _$createElement3("box"), _el$63 = _$createElement3("text");
-              _$insertNode2(_el$62, _el$63);
-              _$setProp3(_el$62, "flexDirection", "row");
-              _$setProp3(_el$62, "gap", 2);
-              _$setProp3(_el$62, "onMouseUp", (event) => {
+              var _el$60 = _$createElement3("box"), _el$61 = _$createElement3("text");
+              _$insertNode2(_el$60, _el$61);
+              _$setProp3(_el$60, "flexDirection", "row");
+              _$setProp3(_el$60, "gap", 2);
+              _$setProp3(_el$60, "onMouseUp", (event) => {
                 if (event.button !== 0)
                   return;
                 event.stopPropagation();
                 toggleOthersExpanded();
               });
-              _$setProp3(_el$62, "onMouseOver", () => setFoldHovered(true));
-              _$setProp3(_el$62, "onMouseOut", () => setFoldHovered(false));
-              _$insert3(_el$62, () => label(""), _el$63);
-              _$setProp3(_el$63, "wrapMode", "none");
-              _$insert3(_el$63, (() => {
+              _$setProp3(_el$60, "onMouseOver", () => setFoldHovered(true));
+              _$setProp3(_el$60, "onMouseOut", () => setFoldHovered(false));
+              _$insert3(_el$60, () => label(""), _el$61);
+              _$setProp3(_el$61, "wrapMode", "none");
+              _$insert3(_el$61, (() => {
                 var _c$4 = _$memo3(() => !!othersExpanded());
                 return () => _c$4() ? `fold to ${FOREIGN_ROWS_VISIBLE}` : `+${rows().length - OTHERS_VISIBLE} more`;
               })());
-              _$insert3(_el$62, _$createComponent2(Affordance, {
+              _$insert3(_el$60, _$createComponent2(Affordance, {
                 get theme() {
                   return theme();
                 },
@@ -4167,12 +3109,12 @@ var StatusDialogBody = (props) => {
                 },
                 width: 9
               }), null);
-              _$effect3((_$p) => _$setProp3(_el$63, "fg", theme().text.muted, _$p));
-              return _el$62;
+              _$effect3((_$p) => _$setProp3(_el$61, "fg", theme().text.muted, _$p));
+              return _el$60;
             }
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$61, "fg", theme().text.faint, _$p));
-          return _el$59;
+          _$effect3((_$p) => _$setProp3(_el$59, "fg", theme().text.faint, _$p));
+          return _el$57;
         })()
       })];
     }
@@ -4210,32 +3152,32 @@ var StatusDialogBody = (props) => {
       return dossier();
     },
     get children() {
-      var _el$70 = _$createElement3("box"), _el$71 = _$createElement3("box"), _el$72 = _$createElement3("text"), _el$79 = _$createElement3("box"), _el$81 = _$createElement3("box");
-      _$insertNode2(_el$70, _el$71);
-      _$insertNode2(_el$70, _el$79);
-      _$setProp3(_el$70, "flexDirection", "column");
-      _$setProp3(_el$70, "gap", 1);
-      _$insert3(_el$70, () => stripRow(goal()), _el$71);
-      _$insert3(_el$70, (() => {
+      var _el$68 = _$createElement3("box"), _el$69 = _$createElement3("box"), _el$70 = _$createElement3("text"), _el$77 = _$createElement3("box"), _el$79 = _$createElement3("box");
+      _$insertNode2(_el$68, _el$69);
+      _$insertNode2(_el$68, _el$77);
+      _$setProp3(_el$68, "flexDirection", "column");
+      _$setProp3(_el$68, "gap", 1);
+      _$insert3(_el$68, () => stripRow(goal()), _el$69);
+      _$insert3(_el$68, (() => {
         var _c$7 = _$memo3(() => !!props.onCopyDossier);
         return () => _c$7() ? (() => {
-          var _el$82 = _$createElement3("box"), _el$83 = _$createElement3("text");
-          _$insertNode2(_el$82, _el$83);
-          _$setProp3(_el$82, "flexDirection", "row");
-          _$setProp3(_el$82, "gap", 2);
-          _$setProp3(_el$82, "onMouseUp", (event) => {
+          var _el$80 = _$createElement3("box"), _el$81 = _$createElement3("text");
+          _$insertNode2(_el$80, _el$81);
+          _$setProp3(_el$80, "flexDirection", "row");
+          _$setProp3(_el$80, "gap", 2);
+          _$setProp3(_el$80, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             copyDossier();
           });
-          _$setProp3(_el$82, "onMouseOver", () => setDossierHovered(true));
-          _$setProp3(_el$82, "onMouseOut", () => setDossierHovered(false));
-          _$insert3(_el$82, () => label("dossier"), _el$83);
-          _$insertNode2(_el$83, _$createTextNode2(`the whole record as markdown`));
-          _$setProp3(_el$83, "wrapMode", "word");
-          _$setProp3(_el$83, "flexGrow", 1);
-          _$insert3(_el$82, _$createComponent2(Affordance, {
+          _$setProp3(_el$80, "onMouseOver", () => setDossierHovered(true));
+          _$setProp3(_el$80, "onMouseOut", () => setDossierHovered(false));
+          _$insert3(_el$80, () => label("dossier"), _el$81);
+          _$insertNode2(_el$81, _$createTextNode2(`the whole record as markdown`));
+          _$setProp3(_el$81, "wrapMode", "word");
+          _$setProp3(_el$81, "flexGrow", 1);
+          _$insert3(_el$80, _$createComponent2(Affordance, {
             get theme() {
               return theme();
             },
@@ -4248,41 +3190,41 @@ var StatusDialogBody = (props) => {
               return rowAck("dossier", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
             }
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$83, "fg", theme().text.base, _$p));
-          return _el$82;
+          _$effect3((_$p) => _$setProp3(_el$81, "fg", theme().text.base, _$p));
+          return _el$80;
         })() : (() => {
-          var _el$85 = _$createElement3("box"), _el$86 = _$createElement3("text");
-          _$insertNode2(_el$85, _el$86);
-          _$setProp3(_el$85, "flexDirection", "row");
-          _$setProp3(_el$85, "gap", 2);
-          _$insert3(_el$85, () => label("dossier"), _el$86);
-          _$insertNode2(_el$86, _$createTextNode2(`the whole record as markdown`));
-          _$setProp3(_el$86, "wrapMode", "word");
-          _$setProp3(_el$86, "flexGrow", 1);
-          _$effect3((_$p) => _$setProp3(_el$86, "fg", theme().text.muted, _$p));
-          return _el$85;
+          var _el$83 = _$createElement3("box"), _el$84 = _$createElement3("text");
+          _$insertNode2(_el$83, _el$84);
+          _$setProp3(_el$83, "flexDirection", "row");
+          _$setProp3(_el$83, "gap", 2);
+          _$insert3(_el$83, () => label("dossier"), _el$84);
+          _$insertNode2(_el$84, _$createTextNode2(`the whole record as markdown`));
+          _$setProp3(_el$84, "wrapMode", "word");
+          _$setProp3(_el$84, "flexGrow", 1);
+          _$effect3((_$p) => _$setProp3(_el$84, "fg", theme().text.muted, _$p));
+          return _el$83;
         })();
-      })(), _el$71);
-      _$insert3(_el$70, (() => {
+      })(), _el$69);
+      _$insert3(_el$68, (() => {
         var _c$8 = _$memo3(() => !!props.onSaveDossier);
         return () => _c$8() ? (() => {
-          var _el$88 = _$createElement3("box"), _el$89 = _$createElement3("text");
-          _$insertNode2(_el$88, _el$89);
-          _$setProp3(_el$88, "flexDirection", "row");
-          _$setProp3(_el$88, "gap", 2);
-          _$setProp3(_el$88, "onMouseUp", (event) => {
+          var _el$86 = _$createElement3("box"), _el$87 = _$createElement3("text");
+          _$insertNode2(_el$86, _el$87);
+          _$setProp3(_el$86, "flexDirection", "row");
+          _$setProp3(_el$86, "gap", 2);
+          _$setProp3(_el$86, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             saveDossier();
           });
-          _$setProp3(_el$88, "onMouseOver", () => setSaveHovered(true));
-          _$setProp3(_el$88, "onMouseOut", () => setSaveHovered(false));
-          _$insert3(_el$88, () => label("save"), _el$89);
-          _$insertNode2(_el$89, _$createTextNode2(`the whole record as a file`));
-          _$setProp3(_el$89, "wrapMode", "word");
-          _$setProp3(_el$89, "flexGrow", 1);
-          _$insert3(_el$88, _$createComponent2(Affordance, {
+          _$setProp3(_el$86, "onMouseOver", () => setSaveHovered(true));
+          _$setProp3(_el$86, "onMouseOut", () => setSaveHovered(false));
+          _$insert3(_el$86, () => label("save"), _el$87);
+          _$insertNode2(_el$87, _$createTextNode2(`the whole record as a file`));
+          _$setProp3(_el$87, "wrapMode", "word");
+          _$setProp3(_el$87, "flexGrow", 1);
+          _$insert3(_el$86, _$createComponent2(Affordance, {
             get theme() {
               return theme();
             },
@@ -4295,31 +3237,31 @@ var StatusDialogBody = (props) => {
               return rowAck("save", copied(), failed(), ascii ? "+ saved" : "\u2713 saved");
             }
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$89, "fg", theme().text.base, _$p));
-          return _el$88;
+          _$effect3((_$p) => _$setProp3(_el$87, "fg", theme().text.base, _$p));
+          return _el$86;
         })() : null;
-      })(), _el$71);
-      _$insert3(_el$70, (() => {
+      })(), _el$69);
+      _$insert3(_el$68, (() => {
         var _c$9 = _$memo3(() => !!props.onVerifyDossier);
         return () => _c$9() ? (() => {
-          var _el$91 = _$createElement3("box"), _el$92 = _$createElement3("text");
-          _$insertNode2(_el$91, _el$92);
-          _$setProp3(_el$91, "flexDirection", "row");
-          _$setProp3(_el$91, "gap", 2);
-          _$setProp3(_el$91, "zIndex", 1);
-          _$setProp3(_el$91, "onMouseUp", (event) => {
+          var _el$89 = _$createElement3("box"), _el$90 = _$createElement3("text");
+          _$insertNode2(_el$89, _el$90);
+          _$setProp3(_el$89, "flexDirection", "row");
+          _$setProp3(_el$89, "gap", 2);
+          _$setProp3(_el$89, "zIndex", 1);
+          _$setProp3(_el$89, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             verifyDossier();
           });
-          _$setProp3(_el$91, "onMouseOver", () => setVerifyDossierHovered(true));
-          _$setProp3(_el$91, "onMouseOut", () => setVerifyDossierHovered(false));
-          _$insert3(_el$91, () => label("verify"), _el$92);
-          _$setProp3(_el$92, "wrapMode", "word");
-          _$setProp3(_el$92, "flexGrow", 1);
-          _$insert3(_el$92, () => `the shas the record quotes, checked${verifySuffix()}`);
-          _$insert3(_el$91, _$createComponent2(Affordance, {
+          _$setProp3(_el$89, "onMouseOver", () => setVerifyDossierHovered(true));
+          _$setProp3(_el$89, "onMouseOut", () => setVerifyDossierHovered(false));
+          _$insert3(_el$89, () => label("verify"), _el$90);
+          _$setProp3(_el$90, "wrapMode", "word");
+          _$setProp3(_el$90, "flexGrow", 1);
+          _$insert3(_el$90, () => `the shas the record quotes, checked${verifySuffix()}`);
+          _$insert3(_el$89, _$createComponent2(Affordance, {
             get theme() {
               return theme();
             },
@@ -4330,31 +3272,31 @@ var StatusDialogBody = (props) => {
             },
             width: 6
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$92, "fg", theme().text.base, _$p));
-          return _el$91;
+          _$effect3((_$p) => _$setProp3(_el$90, "fg", theme().text.base, _$p));
+          return _el$89;
         })() : null;
-      })(), _el$71);
-      _$insert3(_el$70, (() => {
+      })(), _el$69);
+      _$insert3(_el$68, (() => {
         var _c$0 = _$memo3(() => !!props.onReachDossier);
         return () => _c$0() ? (() => {
-          var _el$93 = _$createElement3("box"), _el$94 = _$createElement3("text");
-          _$insertNode2(_el$93, _el$94);
-          _$setProp3(_el$93, "flexDirection", "row");
-          _$setProp3(_el$93, "gap", 2);
-          _$setProp3(_el$93, "zIndex", 1);
-          _$setProp3(_el$93, "onMouseUp", (event) => {
+          var _el$91 = _$createElement3("box"), _el$92 = _$createElement3("text");
+          _$insertNode2(_el$91, _el$92);
+          _$setProp3(_el$91, "flexDirection", "row");
+          _$setProp3(_el$91, "gap", 2);
+          _$setProp3(_el$91, "zIndex", 1);
+          _$setProp3(_el$91, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             reachDossier();
           });
-          _$setProp3(_el$93, "onMouseOver", () => setReachDossierHovered(true));
-          _$setProp3(_el$93, "onMouseOut", () => setReachDossierHovered(false));
-          _$insert3(_el$93, () => label("reach"), _el$94);
-          _$setProp3(_el$94, "wrapMode", "word");
-          _$setProp3(_el$94, "flexGrow", 1);
-          _$insert3(_el$94, () => `the shas the record quotes, on this line${reachSuffix()}`);
-          _$insert3(_el$93, _$createComponent2(Affordance, {
+          _$setProp3(_el$91, "onMouseOver", () => setReachDossierHovered(true));
+          _$setProp3(_el$91, "onMouseOut", () => setReachDossierHovered(false));
+          _$insert3(_el$91, () => label("reach"), _el$92);
+          _$setProp3(_el$92, "wrapMode", "word");
+          _$setProp3(_el$92, "flexGrow", 1);
+          _$insert3(_el$92, () => `the shas the record quotes, on this line${reachSuffix()}`);
+          _$insert3(_el$91, _$createComponent2(Affordance, {
             get theme() {
               return theme();
             },
@@ -4365,31 +3307,31 @@ var StatusDialogBody = (props) => {
             },
             width: 6
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$94, "fg", theme().text.base, _$p));
-          return _el$93;
+          _$effect3((_$p) => _$setProp3(_el$92, "fg", theme().text.base, _$p));
+          return _el$91;
         })() : null;
-      })(), _el$71);
-      _$insert3(_el$70, (() => {
+      })(), _el$69);
+      _$insert3(_el$68, (() => {
         var _c$1 = _$memo3(() => !!props.onSignDossier);
         return () => _c$1() ? (() => {
-          var _el$95 = _$createElement3("box"), _el$96 = _$createElement3("text");
-          _$insertNode2(_el$95, _el$96);
-          _$setProp3(_el$95, "flexDirection", "row");
-          _$setProp3(_el$95, "gap", 2);
-          _$setProp3(_el$95, "zIndex", 1);
-          _$setProp3(_el$95, "onMouseUp", (event) => {
+          var _el$93 = _$createElement3("box"), _el$94 = _$createElement3("text");
+          _$insertNode2(_el$93, _el$94);
+          _$setProp3(_el$93, "flexDirection", "row");
+          _$setProp3(_el$93, "gap", 2);
+          _$setProp3(_el$93, "zIndex", 1);
+          _$setProp3(_el$93, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             signDossier();
           });
-          _$setProp3(_el$95, "onMouseOver", () => setSignDossierHovered(true));
-          _$setProp3(_el$95, "onMouseOut", () => setSignDossierHovered(false));
-          _$insert3(_el$95, () => label("sign"), _el$96);
-          _$setProp3(_el$96, "wrapMode", "word");
-          _$setProp3(_el$96, "flexGrow", 1);
-          _$insert3(_el$96, () => `the shas the record quotes, signed${signSuffix()}`);
-          _$insert3(_el$95, _$createComponent2(Affordance, {
+          _$setProp3(_el$93, "onMouseOver", () => setSignDossierHovered(true));
+          _$setProp3(_el$93, "onMouseOut", () => setSignDossierHovered(false));
+          _$insert3(_el$93, () => label("sign"), _el$94);
+          _$setProp3(_el$94, "wrapMode", "word");
+          _$setProp3(_el$94, "flexGrow", 1);
+          _$insert3(_el$94, () => `the shas the record quotes, signed${signSuffix()}`);
+          _$insert3(_el$93, _$createComponent2(Affordance, {
             get theme() {
               return theme();
             },
@@ -4400,31 +3342,31 @@ var StatusDialogBody = (props) => {
             },
             width: 6
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$96, "fg", theme().text.base, _$p));
-          return _el$95;
+          _$effect3((_$p) => _$setProp3(_el$94, "fg", theme().text.base, _$p));
+          return _el$93;
         })() : null;
-      })(), _el$71);
-      _$insert3(_el$70, (() => {
+      })(), _el$69);
+      _$insert3(_el$68, (() => {
         var _c$10 = _$memo3(() => !!props.onSealDossier);
         return () => _c$10() ? (() => {
-          var _el$97 = _$createElement3("box"), _el$98 = _$createElement3("text");
-          _$insertNode2(_el$97, _el$98);
-          _$setProp3(_el$97, "flexDirection", "row");
-          _$setProp3(_el$97, "gap", 2);
-          _$setProp3(_el$97, "zIndex", 1);
-          _$setProp3(_el$97, "onMouseUp", (event) => {
+          var _el$95 = _$createElement3("box"), _el$96 = _$createElement3("text");
+          _$insertNode2(_el$95, _el$96);
+          _$setProp3(_el$95, "flexDirection", "row");
+          _$setProp3(_el$95, "gap", 2);
+          _$setProp3(_el$95, "zIndex", 1);
+          _$setProp3(_el$95, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             sealDossier();
           });
-          _$setProp3(_el$97, "onMouseOver", () => setSealDossierHovered(true));
-          _$setProp3(_el$97, "onMouseOut", () => setSealDossierHovered(false));
-          _$insert3(_el$97, () => label("seal"), _el$98);
-          _$setProp3(_el$98, "wrapMode", "word");
-          _$setProp3(_el$98, "flexGrow", 1);
-          _$insert3(_el$98, () => `the record, sealed into a file${sealSuffix()}`);
-          _$insert3(_el$97, _$createComponent2(Affordance, {
+          _$setProp3(_el$95, "onMouseOver", () => setSealDossierHovered(true));
+          _$setProp3(_el$95, "onMouseOut", () => setSealDossierHovered(false));
+          _$insert3(_el$95, () => label("seal"), _el$96);
+          _$setProp3(_el$96, "wrapMode", "word");
+          _$setProp3(_el$96, "flexGrow", 1);
+          _$insert3(_el$96, () => `the record, sealed into a file${sealSuffix()}`);
+          _$insert3(_el$95, _$createComponent2(Affordance, {
             get theme() {
               return theme();
             },
@@ -4435,63 +3377,63 @@ var StatusDialogBody = (props) => {
             },
             width: 6
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$98, "fg", theme().text.base, _$p));
-          return _el$97;
+          _$effect3((_$p) => _$setProp3(_el$96, "fg", theme().text.base, _$p));
+          return _el$95;
         })() : null;
-      })(), _el$71);
-      _$insertNode2(_el$71, _el$72);
-      _$setProp3(_el$71, "flexDirection", "row");
-      _$setProp3(_el$71, "gap", 2);
-      _$setProp3(_el$71, "zIndex", 1);
-      _$setProp3(_el$71, "onMouseUp", (event) => {
+      })(), _el$69);
+      _$insertNode2(_el$69, _el$70);
+      _$setProp3(_el$69, "flexDirection", "row");
+      _$setProp3(_el$69, "gap", 2);
+      _$setProp3(_el$69, "zIndex", 1);
+      _$setProp3(_el$69, "onMouseUp", (event) => {
         if (event.button !== 0)
           return;
         event.stopPropagation();
         toggleFind();
       });
-      _$setProp3(_el$71, "onMouseOver", () => setFindHovered(true));
-      _$setProp3(_el$71, "onMouseOut", () => setFindHovered(false));
-      _$insert3(_el$71, () => label("find"), _el$72);
-      _$setProp3(_el$72, "wrapMode", "word");
-      _$setProp3(_el$72, "flexGrow", 1);
-      _$insert3(_el$72, () => findOpen() ? "hide find" : "find in the record");
-      _$insert3(_el$70, _$createComponent2(Show2, {
+      _$setProp3(_el$69, "onMouseOver", () => setFindHovered(true));
+      _$setProp3(_el$69, "onMouseOut", () => setFindHovered(false));
+      _$insert3(_el$69, () => label("find"), _el$70);
+      _$setProp3(_el$70, "wrapMode", "word");
+      _$setProp3(_el$70, "flexGrow", 1);
+      _$insert3(_el$70, () => findOpen() ? "hide find" : "find in the record");
+      _$insert3(_el$68, _$createComponent2(Show2, {
         get when() {
           return findOpen();
         },
         get children() {
-          var _el$73 = _$createElement3("box"), _el$74 = _$createElement3("input"), _el$75 = _$createElement3("text"), _el$76 = _$createElement3("box"), _el$77 = _$createElement3("text");
-          _$insertNode2(_el$73, _el$74);
-          _$insertNode2(_el$73, _el$75);
-          _$insertNode2(_el$73, _el$76);
-          _$setProp3(_el$73, "flexDirection", "row");
-          _$setProp3(_el$73, "gap", 2);
-          _$insert3(_el$73, () => label("query"), _el$74);
-          _$use((el) => setFindRef(el), _el$74);
-          _$setProp3(_el$74, "flexGrow", 1);
-          _$setProp3(_el$74, "placeholder", "type to find...");
-          _$setProp3(_el$74, "onInput", (value) => setFindQuery(value));
-          _$setProp3(_el$75, "wrapMode", "none");
-          _$setProp3(_el$75, "flexShrink", 0);
-          _$insert3(_el$75, () => matchLabel(findCount()));
-          _$insertNode2(_el$76, _el$77);
-          _$setProp3(_el$76, "flexDirection", "row");
-          _$setProp3(_el$76, "onMouseUp", (event) => {
+          var _el$71 = _$createElement3("box"), _el$72 = _$createElement3("input"), _el$73 = _$createElement3("text"), _el$74 = _$createElement3("box"), _el$75 = _$createElement3("text");
+          _$insertNode2(_el$71, _el$72);
+          _$insertNode2(_el$71, _el$73);
+          _$insertNode2(_el$71, _el$74);
+          _$setProp3(_el$71, "flexDirection", "row");
+          _$setProp3(_el$71, "gap", 2);
+          _$insert3(_el$71, () => label("query"), _el$72);
+          _$use((el) => setFindRef(el), _el$72);
+          _$setProp3(_el$72, "flexGrow", 1);
+          _$setProp3(_el$72, "placeholder", "type to find...");
+          _$setProp3(_el$72, "onInput", (value) => setFindQuery(value));
+          _$setProp3(_el$73, "wrapMode", "none");
+          _$setProp3(_el$73, "flexShrink", 0);
+          _$insert3(_el$73, () => matchLabel(findCount()));
+          _$insertNode2(_el$74, _el$75);
+          _$setProp3(_el$74, "flexDirection", "row");
+          _$setProp3(_el$74, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             closeFind();
           });
-          _$setProp3(_el$76, "onMouseOver", () => setCloseHovered(true));
-          _$setProp3(_el$76, "onMouseOut", () => setCloseHovered(false));
-          _$insertNode2(_el$77, _$createTextNode2(`close`));
-          _$setProp3(_el$77, "wrapMode", "none");
+          _$setProp3(_el$74, "onMouseOver", () => setCloseHovered(true));
+          _$setProp3(_el$74, "onMouseOut", () => setCloseHovered(false));
+          _$insertNode2(_el$75, _$createTextNode2(`close`));
+          _$setProp3(_el$75, "wrapMode", "none");
           _$effect3((_p$) => {
             var _v$20 = findCount() > 0 ? theme().text.base : theme().text.faint, _v$21 = findCount() > 0 ? TextAttributes3.BOLD : undefined, _v$22 = closeHovered() ? theme().text.base : theme().text.muted, _v$23 = closeHovered() && mono() ? TextAttributes3.BOLD : undefined;
-            _v$20 !== _p$.e && (_p$.e = _$setProp3(_el$75, "fg", _v$20, _p$.e));
-            _v$21 !== _p$.t && (_p$.t = _$setProp3(_el$75, "attributes", _v$21, _p$.t));
-            _v$22 !== _p$.a && (_p$.a = _$setProp3(_el$77, "fg", _v$22, _p$.a));
-            _v$23 !== _p$.o && (_p$.o = _$setProp3(_el$77, "attributes", _v$23, _p$.o));
+            _v$20 !== _p$.e && (_p$.e = _$setProp3(_el$73, "fg", _v$20, _p$.e));
+            _v$21 !== _p$.t && (_p$.t = _$setProp3(_el$73, "attributes", _v$21, _p$.t));
+            _v$22 !== _p$.a && (_p$.a = _$setProp3(_el$75, "fg", _v$22, _p$.a));
+            _v$23 !== _p$.o && (_p$.o = _$setProp3(_el$75, "attributes", _v$23, _p$.o));
             return _p$;
           }, {
             e: undefined,
@@ -4499,114 +3441,114 @@ var StatusDialogBody = (props) => {
             a: undefined,
             o: undefined
           });
-          return _el$73;
+          return _el$71;
         }
-      }), _el$79);
-      _$insertNode2(_el$79, _el$81);
-      _$setProp3(_el$79, "flexDirection", "row");
-      _$setProp3(_el$79, "gap", 2);
-      _$insert3(_el$79, _$createComponent2(Show2, {
+      }), _el$77);
+      _$insertNode2(_el$77, _el$79);
+      _$setProp3(_el$77, "flexDirection", "row");
+      _$setProp3(_el$77, "gap", 2);
+      _$insert3(_el$77, _$createComponent2(Show2, {
         get when() {
           return props.onCopyDossierSection;
         },
         get children() {
-          var _el$80 = _$createElement3("box");
-          _$setProp3(_el$80, "flexDirection", "column");
-          _$setProp3(_el$80, "gap", 0);
-          _$setProp3(_el$80, "flexShrink", 0);
-          _$setProp3(_el$80, "width", 14);
-          _$insert3(_el$80, _$createComponent2(For2, {
+          var _el$78 = _$createElement3("box");
+          _$setProp3(_el$78, "flexDirection", "column");
+          _$setProp3(_el$78, "gap", 0);
+          _$setProp3(_el$78, "flexShrink", 0);
+          _$setProp3(_el$78, "width", 14);
+          _$insert3(_el$78, _$createComponent2(For2, {
             get each() {
               return outline();
             },
             children: (entry) => {
               const ack = () => rowAck(`section:${entry.id}`, copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
               return (() => {
-                var _el$99 = _$createElement3("box"), _el$100 = _$createElement3("text");
-                _$insertNode2(_el$99, _el$100);
-                _$setProp3(_el$99, "flexDirection", "row");
-                _$setProp3(_el$99, "gap", 1);
-                _$setProp3(_el$99, "flexShrink", 0);
-                _$setProp3(_el$99, "width", 14);
-                _$setProp3(_el$99, "onMouseUp", (event) => {
+                var _el$97 = _$createElement3("box"), _el$98 = _$createElement3("text");
+                _$insertNode2(_el$97, _el$98);
+                _$setProp3(_el$97, "flexDirection", "row");
+                _$setProp3(_el$97, "gap", 1);
+                _$setProp3(_el$97, "flexShrink", 0);
+                _$setProp3(_el$97, "width", 14);
+                _$setProp3(_el$97, "onMouseUp", (event) => {
                   if (event.button !== 0)
                     return;
                   event.stopPropagation();
                   copySection(entry);
                 });
-                _$setProp3(_el$100, "wrapMode", "none");
-                _$insert3(_el$100, () => ack() ?? entry.label);
+                _$setProp3(_el$98, "wrapMode", "none");
+                _$insert3(_el$98, () => ack() ?? entry.label);
                 _$effect3((_p$) => {
                   var _v$24 = ack() !== null ? theme().text.base : theme().text.faint, _v$25 = ack() !== null ? TextAttributes3.BOLD : undefined;
-                  _v$24 !== _p$.e && (_p$.e = _$setProp3(_el$100, "fg", _v$24, _p$.e));
-                  _v$25 !== _p$.t && (_p$.t = _$setProp3(_el$100, "attributes", _v$25, _p$.t));
+                  _v$24 !== _p$.e && (_p$.e = _$setProp3(_el$98, "fg", _v$24, _p$.e));
+                  _v$25 !== _p$.t && (_p$.t = _$setProp3(_el$98, "attributes", _v$25, _p$.t));
                   return _p$;
                 }, {
                   e: undefined,
                   t: undefined
                 });
-                return _el$99;
+                return _el$97;
               })();
             }
           }));
-          return _el$80;
+          return _el$78;
         }
-      }), _el$81);
-      _$setProp3(_el$81, "flexDirection", "column");
-      _$setProp3(_el$81, "gap", 0);
-      _$insert3(_el$81, _$createComponent2(For2, {
+      }), _el$79);
+      _$setProp3(_el$79, "flexDirection", "column");
+      _$setProp3(_el$79, "gap", 0);
+      _$insert3(_el$79, _$createComponent2(For2, {
         get each() {
           return dossierRows();
         },
         children: (line, i) => dossierRow(line, i())
       }));
-      _$effect3((_$p) => _$setProp3(_el$72, "fg", findOpen() || findHovered() ? theme().text.base : theme().text.faint, _$p));
-      return _el$70;
+      _$effect3((_$p) => _$setProp3(_el$70, "fg", findOpen() || findHovered() ? theme().text.base : theme().text.faint, _$p));
+      return _el$68;
     }
   });
   return (() => {
-    var _el$101 = _$createElement3("box");
-    _$setProp3(_el$101, "flexDirection", "column");
-    _$setProp3(_el$101, "gap", 0);
-    _$insert3(_el$101, _$createComponent2(Show2, {
+    var _el$99 = _$createElement3("box");
+    _$setProp3(_el$99, "flexDirection", "column");
+    _$setProp3(_el$99, "gap", 0);
+    _$insert3(_el$99, _$createComponent2(Show2, {
       get when() {
         return props.noticeStale?.();
       },
       get children() {
-        var _el$102 = _$createElement3("text");
-        _$insertNode2(_el$102, _$createTextNode2(`snapshot unavailable - showing last known state`));
-        _$setProp3(_el$102, "wrapMode", "word");
-        _$effect3((_$p) => _$setProp3(_el$102, "fg", theme().text.faint, _$p));
-        return _el$102;
+        var _el$100 = _$createElement3("text");
+        _$insertNode2(_el$100, _$createTextNode2(`snapshot unavailable - showing last known state`));
+        _$setProp3(_el$100, "wrapMode", "word");
+        _$effect3((_$p) => _$setProp3(_el$100, "fg", theme().text.faint, _$p));
+        return _el$100;
       }
     }), null);
-    _$insert3(_el$101, _$createComponent2(Show2, {
+    _$insert3(_el$99, _$createComponent2(Show2, {
       get when() {
         return g();
       },
       get fallback() {
         return (() => {
-          var _el$104 = _$createElement3("text");
-          _$setProp3(_el$104, "wrapMode", "word");
-          _$insert3(_el$104, () => props.fallback);
-          _$effect3((_$p) => _$setProp3(_el$104, "fg", theme().text.base, _$p));
-          return _el$104;
+          var _el$102 = _$createElement3("text");
+          _$setProp3(_el$102, "wrapMode", "word");
+          _$insert3(_el$102, () => props.fallback);
+          _$effect3((_$p) => _$setProp3(_el$102, "fg", theme().text.base, _$p));
+          return _el$102;
         })();
       },
       children: (goal) => (() => {
-        var _el$105 = _$createElement3("box");
-        _$setProp3(_el$105, "flexDirection", "column");
-        _$setProp3(_el$105, "gap", 1);
-        _$setProp3(_el$105, "paddingRight", 1);
-        _$insert3(_el$105, () => renderOverview(goal), null);
-        _$insert3(_el$105, () => renderLedger(goal), null);
-        _$insert3(_el$105, () => renderDossier(goal), null);
-        _$insert3(_el$105, () => renderHistory(goal), null);
-        _$insert3(_el$105, renderElsewhere, null);
-        return _el$105;
+        var _el$103 = _$createElement3("box");
+        _$setProp3(_el$103, "flexDirection", "column");
+        _$setProp3(_el$103, "gap", 1);
+        _$setProp3(_el$103, "paddingRight", 1);
+        _$insert3(_el$103, () => renderOverview(goal), null);
+        _$insert3(_el$103, () => renderLedger(goal), null);
+        _$insert3(_el$103, () => renderDossier(goal), null);
+        _$insert3(_el$103, () => renderHistory(goal), null);
+        _$insert3(_el$103, renderElsewhere, null);
+        return _el$103;
       })()
     }), null);
-    return _el$101;
+    return _el$99;
   })();
 };
 
@@ -4616,7 +3558,7 @@ import { TextAttributes as TextAttributes4 } from "@opentui/core";
 import { createSignal as createSignal3, Show as Show3 } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
 var stateWord2 = (goal) => goal.status === "active" ? activityWord(goal) : goal.status;
-var CONTEXT_MENU_ROWS = 6;
+var CONTEXT_MENU_ROWS = 5;
 var CARD_VERTICAL_PADDING = 2;
 var CARD_WIDTH_MIN = 52;
 var CARD_WIDTH_MAX = 88;
@@ -4897,16 +3839,8 @@ var HudCard = (props) => {
   const conditionCells = () => conditionWidth(width());
   const [conditionHovered, setConditionHovered] = createSignal3(false);
   const [whyHovered, setWhyHovered] = createSignal3(false);
-  const looped = () => Boolean(g().loopEnabled);
-  const cap = () => {
-    const max = g().loopMaxLoops;
-    return typeof max === "number" && max > 0 ? `/${max}` : "";
-  };
-  const iteration = () => Math.max(1, g().loopIteration ?? completedIterationCount(g()) + 1);
-  const pips = () => looped() ? renderPips(completedIterationCount(g()), g().loopMaxLoops, mono()) : "";
-  const title = () => looped() ? `${goalGlyph(ascii())} /loop \xB7 v${iteration()}${cap()}` : `${goalGlyph(ascii())} /goal`;
+  const title = () => `${goalGlyph(ascii())} /goal`;
   const borderColor = () => borderAccentColor(theme(), g().status, {
-    hot: isCompactHot(g()),
     stuck: isRetryStuck(g())
   }, mono());
   const turns = () => g().turns;
@@ -4920,7 +3854,6 @@ var HudCard = (props) => {
   const plan = () => cardRowPlan(g(), props.contextOpen === true, props.maxRows ?? Number.POSITIVE_INFINITY, width());
   const remediation = () => remediationFor(g());
   const hint = () => plan().hint ? evaluatorHint(g()) : undefined;
-  const latestSummary = () => g().loopHistory?.at(-1)?.summary;
   const copyCondition = () => {
     try {
       props.onCopyCondition(g().condition);
@@ -4933,11 +3866,11 @@ var HudCard = (props) => {
     } catch {}
   };
   return (() => {
-    var _el$9 = _$createElement4("box"), _el$0 = _$createElement4("box"), _el$1 = _$createElement4("text"), _el$10 = _$createElement4("box"), _el$11 = _$createElement4("text"), _el$13 = _$createElement4("text"), _el$14 = _$createElement4("box"), _el$15 = _$createElement4("text"), _el$17 = _$createElement4("text"), _el$18 = _$createElement4("text"), _el$20 = _$createElement4("box"), _el$21 = _$createElement4("box");
+    var _el$9 = _$createElement4("box"), _el$0 = _$createElement4("box"), _el$1 = _$createElement4("text"), _el$10 = _$createElement4("box"), _el$11 = _$createElement4("text"), _el$13 = _$createElement4("text"), _el$14 = _$createElement4("box"), _el$15 = _$createElement4("text"), _el$17 = _$createElement4("text"), _el$18 = _$createElement4("text"), _el$19 = _$createElement4("box"), _el$20 = _$createElement4("box");
     _$insertNode3(_el$9, _el$0);
     _$insertNode3(_el$9, _el$10);
     _$insertNode3(_el$9, _el$14);
-    _$insertNode3(_el$9, _el$20);
+    _$insertNode3(_el$9, _el$19);
     _$setProp4(_el$9, "flexDirection", "column");
     _$setProp4(_el$9, "flexShrink", 0);
     _$setProp4(_el$9, "border", ["left"]);
@@ -5002,42 +3935,26 @@ var HudCard = (props) => {
     _$setProp4(_el$17, "wrapMode", "none");
     _$insert4(_el$17, () => stateWord2(g()));
     _$setProp4(_el$18, "wrapMode", "none");
-    _$insert4(_el$18, () => `${looped() ? `v${iteration()}${cap()}${pips() ? ` ${pips()}` : ""} \xB7 ` : ""}${turns()} turn${turns() === 1 ? "" : "s"} \xB7 ${formatDurationCoarse(props.elapsedMs())}`);
-    _$insert4(_el$14, _$createComponent3(Show3, {
-      get when() {
-        return _$memo4(() => !!looped())() && (g().reanchorCount ?? 0) > 0;
-      },
-      get children() {
-        var _el$19 = _$createElement4("text");
-        _$setProp4(_el$19, "wrapMode", "none");
-        _$setProp4(_el$19, "flexShrink", 0);
-        _$insert4(_el$19, (() => {
-          var _c$ = _$memo4(() => !!ascii());
-          return () => _c$() ? ` \xB7 re-anchor ${g().reanchorCount}` : ` \xB7 \u27F2 ${g().reanchorCount}`;
-        })());
-        _$effect4((_$p) => _$setProp4(_el$19, "fg", theme().text.faint, _$p));
-        return _el$19;
-      }
-    }), null);
+    _$insert4(_el$18, () => `${turns()} turn${turns() === 1 ? "" : "s"} \xB7 ${formatDurationCoarse(props.elapsedMs())}`);
     _$insert4(_el$14, _$createComponent3(Show3, {
       get when() {
         return flowBadge(g(), ascii());
       },
       children: (badge) => (() => {
-        var _el$23 = _$createElement4("text");
-        _$setProp4(_el$23, "wrapMode", "none");
-        _$setProp4(_el$23, "flexShrink", 0);
-        _$insert4(_el$23, () => ` \xB7 ${badge()}`);
+        var _el$22 = _$createElement4("text");
+        _$setProp4(_el$22, "wrapMode", "none");
+        _$setProp4(_el$22, "flexShrink", 0);
+        _$insert4(_el$22, () => ` \xB7 ${badge()}`);
         _$effect4((_p$) => {
           var _v$19 = mono() ? theme().text.base : theme().text.feedback.info.base, _v$20 = mono() ? undefined : TextAttributes4.BOLD;
-          _v$19 !== _p$.e && (_p$.e = _$setProp4(_el$23, "fg", _v$19, _p$.e));
-          _v$20 !== _p$.t && (_p$.t = _$setProp4(_el$23, "attributes", _v$20, _p$.t));
+          _v$19 !== _p$.e && (_p$.e = _$setProp4(_el$22, "fg", _v$19, _p$.e));
+          _v$20 !== _p$.t && (_p$.t = _$setProp4(_el$22, "attributes", _v$20, _p$.t));
           return _p$;
         }, {
           e: undefined,
           t: undefined
         });
-        return _el$23;
+        return _el$22;
       })()
     }), null);
     _$insert4(_el$9, _$createComponent3(Show3, {
@@ -5045,29 +3962,29 @@ var HudCard = (props) => {
         return _$memo4(() => !!plan().spend)() ? g().spend : undefined;
       },
       children: (spend) => (() => {
-        var _el$24 = _$createElement4("box"), _el$25 = _$createElement4("text"), _el$27 = _$createElement4("text");
-        _$insertNode3(_el$24, _el$25);
-        _$insertNode3(_el$24, _el$27);
-        _$setProp4(_el$24, "flexDirection", "row");
-        _$setProp4(_el$24, "gap", 1);
-        _$insertNode3(_el$25, _$createTextNode3(`spend`));
-        _$setProp4(_el$25, "wrapMode", "none");
-        _$setProp4(_el$25, "flexShrink", 0);
-        _$setProp4(_el$25, "width", LABEL);
-        _$setProp4(_el$27, "wrapMode", "none");
-        _$insert4(_el$27, () => formatSpend(spend(), spendWidth(width())));
+        var _el$23 = _$createElement4("box"), _el$24 = _$createElement4("text"), _el$26 = _$createElement4("text");
+        _$insertNode3(_el$23, _el$24);
+        _$insertNode3(_el$23, _el$26);
+        _$setProp4(_el$23, "flexDirection", "row");
+        _$setProp4(_el$23, "gap", 1);
+        _$insertNode3(_el$24, _$createTextNode3(`spend`));
+        _$setProp4(_el$24, "wrapMode", "none");
+        _$setProp4(_el$24, "flexShrink", 0);
+        _$setProp4(_el$24, "width", LABEL);
+        _$setProp4(_el$26, "wrapMode", "none");
+        _$insert4(_el$26, () => formatSpend(spend(), spendWidth(width())));
         _$effect4((_p$) => {
           var _v$21 = theme().text.faint, _v$22 = theme().text.muted;
-          _v$21 !== _p$.e && (_p$.e = _$setProp4(_el$25, "fg", _v$21, _p$.e));
-          _v$22 !== _p$.t && (_p$.t = _$setProp4(_el$27, "fg", _v$22, _p$.t));
+          _v$21 !== _p$.e && (_p$.e = _$setProp4(_el$24, "fg", _v$21, _p$.e));
+          _v$22 !== _p$.t && (_p$.t = _$setProp4(_el$26, "fg", _v$22, _p$.t));
           return _p$;
         }, {
           e: undefined,
           t: undefined
         });
-        return _el$24;
+        return _el$23;
       })()
-    }), _el$20);
+    }), _el$19);
     _$insert4(_el$9, _$createComponent3(Show3, {
       get when() {
         return _$memo4(() => !!plan().context)() && g().contextSize !== undefined;
@@ -5080,150 +3997,123 @@ var HudCard = (props) => {
           const hot = () => meter().hot;
           const barFg = () => mono() ? theme().text.base : hot() ? theme().text.feedback.warning.base : theme().text.feedback.info.base;
           const trailFg = () => mono() ? theme().text.muted : hot() ? theme().text.feedback.warning.base : theme().text.muted;
-          const marker = () => compactMarker(g().loopCompact, ascii());
           return _$createComponent3(Show3, {
             get when() {
               return capacity() !== undefined;
             },
             get fallback() {
               return (() => {
-                var _el$33 = _$createElement4("box"), _el$34 = _$createElement4("text"), _el$36 = _$createElement4("text");
-                _$insertNode3(_el$33, _el$34);
-                _$insertNode3(_el$33, _el$36);
-                _$setProp4(_el$33, "flexDirection", "row");
-                _$setProp4(_el$33, "gap", 1);
-                _$insertNode3(_el$34, _$createTextNode3(`context`));
-                _$setProp4(_el$34, "wrapMode", "none");
-                _$setProp4(_el$34, "flexShrink", 0);
-                _$setProp4(_el$34, "width", LABEL);
-                _$setProp4(_el$36, "wrapMode", "none");
-                _$insert4(_el$36, () => `~${formatTokens(size())} tokens`);
-                _$insert4(_el$33, _$createComponent3(Show3, {
-                  get when() {
-                    return marker();
-                  },
-                  children: (m) => (() => {
-                    var _el$37 = _$createElement4("text");
-                    _$setProp4(_el$37, "wrapMode", "none");
-                    _$setProp4(_el$37, "flexShrink", 0);
-                    _$insert4(_el$37, () => `\xB7 ${m().text}`);
-                    _$effect4((_$p) => _$setProp4(_el$37, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
-                    return _el$37;
-                  })()
-                }), null);
+                var _el$32 = _$createElement4("box"), _el$33 = _$createElement4("text"), _el$35 = _$createElement4("text");
+                _$insertNode3(_el$32, _el$33);
+                _$insertNode3(_el$32, _el$35);
+                _$setProp4(_el$32, "flexDirection", "row");
+                _$setProp4(_el$32, "gap", 1);
+                _$insertNode3(_el$33, _$createTextNode3(`context`));
+                _$setProp4(_el$33, "wrapMode", "none");
+                _$setProp4(_el$33, "flexShrink", 0);
+                _$setProp4(_el$33, "width", LABEL);
+                _$setProp4(_el$35, "wrapMode", "none");
+                _$insert4(_el$35, () => `~${formatTokens(size())} tokens`);
                 _$effect4((_p$) => {
                   var _v$26 = theme().text.faint, _v$27 = theme().text.muted;
-                  _v$26 !== _p$.e && (_p$.e = _$setProp4(_el$34, "fg", _v$26, _p$.e));
-                  _v$27 !== _p$.t && (_p$.t = _$setProp4(_el$36, "fg", _v$27, _p$.t));
+                  _v$26 !== _p$.e && (_p$.e = _$setProp4(_el$33, "fg", _v$26, _p$.e));
+                  _v$27 !== _p$.t && (_p$.t = _$setProp4(_el$35, "fg", _v$27, _p$.t));
                   return _p$;
                 }, {
                   e: undefined,
                   t: undefined
                 });
-                return _el$33;
+                return _el$32;
               })();
             },
             get children() {
-              var _el$28 = _$createElement4("box"), _el$29 = _$createElement4("text"), _el$31 = _$createElement4("text"), _el$32 = _$createElement4("text");
-              _$insertNode3(_el$28, _el$29);
-              _$insertNode3(_el$28, _el$31);
-              _$insertNode3(_el$28, _el$32);
-              _$setProp4(_el$28, "flexDirection", "row");
-              _$setProp4(_el$28, "gap", 1);
-              _$insertNode3(_el$29, _$createTextNode3(`context`));
-              _$setProp4(_el$29, "wrapMode", "none");
-              _$setProp4(_el$29, "flexShrink", 0);
-              _$setProp4(_el$29, "width", LABEL);
+              var _el$27 = _$createElement4("box"), _el$28 = _$createElement4("text"), _el$30 = _$createElement4("text"), _el$31 = _$createElement4("text");
+              _$insertNode3(_el$27, _el$28);
+              _$insertNode3(_el$27, _el$30);
+              _$insertNode3(_el$27, _el$31);
+              _$setProp4(_el$27, "flexDirection", "row");
+              _$setProp4(_el$27, "gap", 1);
+              _$insertNode3(_el$28, _$createTextNode3(`context`));
+              _$setProp4(_el$28, "wrapMode", "none");
+              _$setProp4(_el$28, "flexShrink", 0);
+              _$setProp4(_el$28, "width", LABEL);
+              _$setProp4(_el$30, "wrapMode", "none");
+              _$setProp4(_el$30, "flexShrink", 0);
+              _$insert4(_el$30, () => meter().text);
               _$setProp4(_el$31, "wrapMode", "none");
-              _$setProp4(_el$31, "flexShrink", 0);
-              _$insert4(_el$31, () => meter().text);
-              _$setProp4(_el$32, "wrapMode", "none");
-              _$insert4(_el$32, () => `~${formatTokens(size())} of ${formatTokens(capacity())} \xB7 ${meter().pct}%`);
-              _$insert4(_el$28, _$createComponent3(Show3, {
-                get when() {
-                  return marker();
-                },
-                children: (m) => (() => {
-                  var _el$38 = _$createElement4("text");
-                  _$setProp4(_el$38, "wrapMode", "none");
-                  _$setProp4(_el$38, "flexShrink", 0);
-                  _$insert4(_el$38, () => `\xB7 ${m().text}`);
-                  _$effect4((_$p) => _$setProp4(_el$38, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
-                  return _el$38;
-                })()
-              }), null);
+              _$insert4(_el$31, () => `~${formatTokens(size())} of ${formatTokens(capacity())} \xB7 ${meter().pct}%`);
               _$effect4((_p$) => {
                 var _v$23 = theme().text.faint, _v$24 = barFg(), _v$25 = trailFg();
-                _v$23 !== _p$.e && (_p$.e = _$setProp4(_el$29, "fg", _v$23, _p$.e));
-                _v$24 !== _p$.t && (_p$.t = _$setProp4(_el$31, "fg", _v$24, _p$.t));
-                _v$25 !== _p$.a && (_p$.a = _$setProp4(_el$32, "fg", _v$25, _p$.a));
+                _v$23 !== _p$.e && (_p$.e = _$setProp4(_el$28, "fg", _v$23, _p$.e));
+                _v$24 !== _p$.t && (_p$.t = _$setProp4(_el$30, "fg", _v$24, _p$.t));
+                _v$25 !== _p$.a && (_p$.a = _$setProp4(_el$31, "fg", _v$25, _p$.a));
                 return _p$;
               }, {
                 e: undefined,
                 t: undefined,
                 a: undefined
               });
-              return _el$28;
+              return _el$27;
             }
           });
         })();
       }
-    }), _el$20);
+    }), _el$19);
     _$insert4(_el$9, _$createComponent3(Show3, {
       get when() {
         return hint();
       },
       children: (h) => (() => {
-        var _el$39 = _$createElement4("box"), _el$40 = _$createElement4("text"), _el$42 = _$createElement4("text");
-        _$insertNode3(_el$39, _el$40);
-        _$insertNode3(_el$39, _el$42);
-        _$setProp4(_el$39, "flexDirection", "row");
-        _$setProp4(_el$39, "gap", 1);
-        _$insertNode3(_el$40, _$createTextNode3(`hint`));
-        _$setProp4(_el$40, "wrapMode", "none");
-        _$setProp4(_el$40, "flexShrink", 0);
-        _$setProp4(_el$40, "width", LABEL);
-        _$setProp4(_el$42, "wrapMode", "none");
-        _$setProp4(_el$42, "flexGrow", 1);
-        _$insert4(_el$42, () => h().card);
+        var _el$36 = _$createElement4("box"), _el$37 = _$createElement4("text"), _el$39 = _$createElement4("text");
+        _$insertNode3(_el$36, _el$37);
+        _$insertNode3(_el$36, _el$39);
+        _$setProp4(_el$36, "flexDirection", "row");
+        _$setProp4(_el$36, "gap", 1);
+        _$insertNode3(_el$37, _$createTextNode3(`hint`));
+        _$setProp4(_el$37, "wrapMode", "none");
+        _$setProp4(_el$37, "flexShrink", 0);
+        _$setProp4(_el$37, "width", LABEL);
+        _$setProp4(_el$39, "wrapMode", "none");
+        _$setProp4(_el$39, "flexGrow", 1);
+        _$insert4(_el$39, () => h().card);
         _$effect4((_p$) => {
           var _v$28 = theme().text.faint, _v$29 = theme().text.muted;
-          _v$28 !== _p$.e && (_p$.e = _$setProp4(_el$40, "fg", _v$28, _p$.e));
-          _v$29 !== _p$.t && (_p$.t = _$setProp4(_el$42, "fg", _v$29, _p$.t));
+          _v$28 !== _p$.e && (_p$.e = _$setProp4(_el$37, "fg", _v$28, _p$.e));
+          _v$29 !== _p$.t && (_p$.t = _$setProp4(_el$39, "fg", _v$29, _p$.t));
           return _p$;
         }, {
           e: undefined,
           t: undefined
         });
-        return _el$39;
+        return _el$36;
       })()
-    }), _el$20);
+    }), _el$19);
     _$insert4(_el$9, _$createComponent3(Show3, {
       get when() {
         return _$memo4(() => !!plan().last)() && last();
       },
       children: (entry) => (() => {
-        var _el$43 = _$createElement4("box"), _el$44 = _$createElement4("text"), _el$46 = _$createElement4("text"), _el$47 = _$createElement4("text");
-        _$insertNode3(_el$43, _el$44);
-        _$insertNode3(_el$43, _el$46);
-        _$insertNode3(_el$43, _el$47);
-        _$setProp4(_el$43, "flexDirection", "row");
-        _$setProp4(_el$43, "gap", 1);
-        _$insertNode3(_el$44, _$createTextNode3(`last`));
+        var _el$40 = _$createElement4("box"), _el$41 = _$createElement4("text"), _el$43 = _$createElement4("text"), _el$44 = _$createElement4("text");
+        _$insertNode3(_el$40, _el$41);
+        _$insertNode3(_el$40, _el$43);
+        _$insertNode3(_el$40, _el$44);
+        _$setProp4(_el$40, "flexDirection", "row");
+        _$setProp4(_el$40, "gap", 1);
+        _$insertNode3(_el$41, _$createTextNode3(`last`));
+        _$setProp4(_el$41, "wrapMode", "none");
+        _$setProp4(_el$41, "flexShrink", 0);
+        _$setProp4(_el$41, "width", LABEL);
+        _$setProp4(_el$43, "wrapMode", "none");
+        _$setProp4(_el$43, "flexShrink", 0);
+        _$insert4(_el$43, () => verdictEntryGlyph(entry(), ascii()));
         _$setProp4(_el$44, "wrapMode", "none");
-        _$setProp4(_el$44, "flexShrink", 0);
-        _$setProp4(_el$44, "width", LABEL);
-        _$setProp4(_el$46, "wrapMode", "none");
-        _$setProp4(_el$46, "flexShrink", 0);
-        _$insert4(_el$46, () => verdictEntryGlyph(entry(), ascii()));
-        _$setProp4(_el$47, "wrapMode", "none");
-        _$insert4(_el$47, () => `${entry().verdict.replace("_", " ")}${turnsSince() === 0 ? " \xB7 this turn" : ` \xB7 ${turnsSince()} turn${turnsSince() === 1 ? "" : "s"} since`}`);
+        _$insert4(_el$44, () => `${entry().verdict.replace("_", " ")}${turnsSince() === 0 ? " \xB7 this turn" : ` \xB7 ${turnsSince()} turn${turnsSince() === 1 ? "" : "s"} since`}`);
         _$effect4((_p$) => {
           var _v$30 = theme().text.faint, _v$31 = verdictEntryAccentColor(theme(), entry(), mono()), _v$32 = TextAttributes4.BOLD, _v$33 = theme().text.muted;
-          _v$30 !== _p$.e && (_p$.e = _$setProp4(_el$44, "fg", _v$30, _p$.e));
-          _v$31 !== _p$.t && (_p$.t = _$setProp4(_el$46, "fg", _v$31, _p$.t));
-          _v$32 !== _p$.a && (_p$.a = _$setProp4(_el$46, "attributes", _v$32, _p$.a));
-          _v$33 !== _p$.o && (_p$.o = _$setProp4(_el$47, "fg", _v$33, _p$.o));
+          _v$30 !== _p$.e && (_p$.e = _$setProp4(_el$41, "fg", _v$30, _p$.e));
+          _v$31 !== _p$.t && (_p$.t = _$setProp4(_el$43, "fg", _v$31, _p$.t));
+          _v$32 !== _p$.a && (_p$.a = _$setProp4(_el$43, "attributes", _v$32, _p$.a));
+          _v$33 !== _p$.o && (_p$.o = _$setProp4(_el$44, "fg", _v$33, _p$.o));
           return _p$;
         }, {
           e: undefined,
@@ -5231,9 +4121,9 @@ var HudCard = (props) => {
           a: undefined,
           o: undefined
         });
-        return _el$43;
+        return _el$40;
       })()
-    }), _el$20);
+    }), _el$19);
     _$insert4(_el$9, _$createComponent3(Show3, {
       get when() {
         return _$memo4(() => !!plan().why)() && whyReason();
@@ -5242,21 +4132,21 @@ var HudCard = (props) => {
         return (() => {
           const copyable = () => Boolean(props.onCopyReason);
           return (() => {
-            var _el$48 = _$createElement4("box"), _el$49 = _$createElement4("text"), _el$51 = _$createElement4("text");
-            _$insertNode3(_el$48, _el$49);
-            _$insertNode3(_el$48, _el$51);
-            _$setProp4(_el$48, "flexDirection", "row");
-            _$setProp4(_el$48, "gap", 1);
-            _$insertNode3(_el$49, _$createTextNode3(`why`));
-            _$setProp4(_el$49, "wrapMode", "none");
-            _$setProp4(_el$49, "flexShrink", 0);
-            _$setProp4(_el$49, "width", LABEL);
-            _$setProp4(_el$51, "wrapMode", "none");
-            _$setProp4(_el$51, "flexGrow", 1);
-            _$insert4(_el$51, () => truncate(whyReason(), conditionCells(), ascii() ? "..." : "\u2026"));
-            _$insert4(_el$48, (() => {
-              var _c$2 = _$memo4(() => !!copyable());
-              return () => _c$2() ? _$createComponent3(Affordance, {
+            var _el$45 = _$createElement4("box"), _el$46 = _$createElement4("text"), _el$48 = _$createElement4("text");
+            _$insertNode3(_el$45, _el$46);
+            _$insertNode3(_el$45, _el$48);
+            _$setProp4(_el$45, "flexDirection", "row");
+            _$setProp4(_el$45, "gap", 1);
+            _$insertNode3(_el$46, _$createTextNode3(`why`));
+            _$setProp4(_el$46, "wrapMode", "none");
+            _$setProp4(_el$46, "flexShrink", 0);
+            _$setProp4(_el$46, "width", LABEL);
+            _$setProp4(_el$48, "wrapMode", "none");
+            _$setProp4(_el$48, "flexGrow", 1);
+            _$insert4(_el$48, () => truncate(whyReason(), conditionCells(), ascii() ? "..." : "\u2026"));
+            _$insert4(_el$45, (() => {
+              var _c$ = _$memo4(() => !!copyable());
+              return () => _c$() ? _$createComponent3(Affordance, {
                 get theme() {
                   return theme();
                 },
@@ -5274,11 +4164,11 @@ var HudCard = (props) => {
                 event.stopPropagation();
                 props.onCopyReason?.(whyReason());
               } : undefined, _v$35 = copyable() ? () => setWhyHovered(true) : undefined, _v$36 = copyable() ? () => setWhyHovered(false) : undefined, _v$37 = theme().text.faint, _v$38 = theme().text.muted;
-              _v$34 !== _p$.e && (_p$.e = _$setProp4(_el$48, "onMouseUp", _v$34, _p$.e));
-              _v$35 !== _p$.t && (_p$.t = _$setProp4(_el$48, "onMouseOver", _v$35, _p$.t));
-              _v$36 !== _p$.a && (_p$.a = _$setProp4(_el$48, "onMouseOut", _v$36, _p$.a));
-              _v$37 !== _p$.o && (_p$.o = _$setProp4(_el$49, "fg", _v$37, _p$.o));
-              _v$38 !== _p$.i && (_p$.i = _$setProp4(_el$51, "fg", _v$38, _p$.i));
+              _v$34 !== _p$.e && (_p$.e = _$setProp4(_el$45, "onMouseUp", _v$34, _p$.e));
+              _v$35 !== _p$.t && (_p$.t = _$setProp4(_el$45, "onMouseOver", _v$35, _p$.t));
+              _v$36 !== _p$.a && (_p$.a = _$setProp4(_el$45, "onMouseOut", _v$36, _p$.a));
+              _v$37 !== _p$.o && (_p$.o = _$setProp4(_el$46, "fg", _v$37, _p$.o));
+              _v$38 !== _p$.i && (_p$.i = _$setProp4(_el$48, "fg", _v$38, _p$.i));
               return _p$;
             }, {
               e: undefined,
@@ -5287,45 +4177,45 @@ var HudCard = (props) => {
               o: undefined,
               i: undefined
             });
-            return _el$48;
+            return _el$45;
           })();
         })();
       }
-    }), _el$20);
+    }), _el$19);
     _$insert4(_el$9, _$createComponent3(Show3, {
       get when() {
         return _$memo4(() => !!plan().remediation)() && remediation();
       },
       children: (fix) => (() => {
-        var _el$52 = _$createElement4("box"), _el$53 = _$createElement4("text"), _el$55 = _$createElement4("text");
-        _$insertNode3(_el$52, _el$53);
-        _$insertNode3(_el$52, _el$55);
-        _$setProp4(_el$52, "flexDirection", "row");
-        _$setProp4(_el$52, "gap", 1);
-        _$insertNode3(_el$53, _$createTextNode3(`fix`));
-        _$setProp4(_el$53, "wrapMode", "none");
-        _$setProp4(_el$53, "flexShrink", 0);
-        _$setProp4(_el$53, "width", LABEL);
-        _$setProp4(_el$55, "wrapMode", "word");
-        _$setProp4(_el$55, "flexGrow", 1);
-        _$insert4(_el$55, () => fix().text);
+        var _el$49 = _$createElement4("box"), _el$50 = _$createElement4("text"), _el$52 = _$createElement4("text");
+        _$insertNode3(_el$49, _el$50);
+        _$insertNode3(_el$49, _el$52);
+        _$setProp4(_el$49, "flexDirection", "row");
+        _$setProp4(_el$49, "gap", 1);
+        _$insertNode3(_el$50, _$createTextNode3(`fix`));
+        _$setProp4(_el$50, "wrapMode", "none");
+        _$setProp4(_el$50, "flexShrink", 0);
+        _$setProp4(_el$50, "width", LABEL);
+        _$setProp4(_el$52, "wrapMode", "word");
+        _$setProp4(_el$52, "flexGrow", 1);
+        _$insert4(_el$52, () => fix().text);
         _$effect4((_p$) => {
           var _v$39 = fixAccentColor(theme(), fix().tone === "error" ? "error" : "warning", mono()), _v$40 = fixAccentColor(theme(), fix().tone === "error" ? "error" : "warning", mono());
-          _v$39 !== _p$.e && (_p$.e = _$setProp4(_el$53, "fg", _v$39, _p$.e));
-          _v$40 !== _p$.t && (_p$.t = _$setProp4(_el$55, "fg", _v$40, _p$.t));
+          _v$39 !== _p$.e && (_p$.e = _$setProp4(_el$50, "fg", _v$39, _p$.e));
+          _v$40 !== _p$.t && (_p$.t = _$setProp4(_el$52, "fg", _v$40, _p$.t));
           return _p$;
         }, {
           e: undefined,
           t: undefined
         });
-        return _el$52;
+        return _el$49;
       })()
-    }), _el$20);
-    _$insertNode3(_el$20, _el$21);
-    _$setProp4(_el$20, "flexDirection", "row");
-    _$setProp4(_el$20, "gap", 1);
-    _$setProp4(_el$20, "marginTop", 0);
-    _$insert4(_el$20, _$createComponent3(HudButton, {
+    }), _el$19);
+    _$insertNode3(_el$19, _el$20);
+    _$setProp4(_el$19, "flexDirection", "row");
+    _$setProp4(_el$19, "gap", 1);
+    _$setProp4(_el$19, "marginTop", 0);
+    _$insert4(_el$19, _$createComponent3(HudButton, {
       get theme() {
         return theme();
       },
@@ -5337,8 +4227,8 @@ var HudCard = (props) => {
       get onPress() {
         return props.onDetails;
       }
-    }), _el$21);
-    _$insert4(_el$20, _$createComponent3(Show3, {
+    }), _el$20);
+    _$insert4(_el$19, _$createComponent3(Show3, {
       get when() {
         return props.onTogglePin;
       },
@@ -5356,8 +4246,8 @@ var HudCard = (props) => {
           onPress: () => props.onTogglePin?.()
         });
       }
-    }), _el$21);
-    _$insert4(_el$20, _$createComponent3(HudButton, {
+    }), _el$20);
+    _$insert4(_el$19, _$createComponent3(HudButton, {
       get theme() {
         return theme();
       },
@@ -5368,9 +4258,9 @@ var HudCard = (props) => {
       get onPress() {
         return props.onClear;
       }
-    }), _el$21);
-    _$setProp4(_el$21, "flexGrow", 1);
-    _$insert4(_el$20, _$createComponent3(HudButton, {
+    }), _el$20);
+    _$setProp4(_el$20, "flexGrow", 1);
+    _$insert4(_el$19, _$createComponent3(HudButton, {
       get theme() {
         return theme();
       },
@@ -5388,12 +4278,11 @@ var HudCard = (props) => {
         return props.contextOpen;
       },
       get children() {
-        var _el$22 = _$createElement4("box");
-        _$setProp4(_el$22, "flexDirection", "column");
-        _$setProp4(_el$22, "marginTop", 0);
-        _$insert4(_el$22, () => (props.menuRows ?? (() => contextMenuRows({
+        var _el$21 = _$createElement4("box");
+        _$setProp4(_el$21, "flexDirection", "column");
+        _$setProp4(_el$21, "marginTop", 0);
+        _$insert4(_el$21, () => (props.menuRows ?? (() => contextMenuRows({
           hasReason: Boolean(g().reason && props.onCopyReason),
-          hasSummary: Boolean(latestSummary() && props.onCopySummary),
           hasDossier: Boolean(props.onCopyDossier && props.onSaveDossier)
         })))().map((row, index) => {
           const gutter = index === 0 ? "menu" : "";
@@ -5444,32 +4333,6 @@ var HudCard = (props) => {
                     const r = g().reason;
                     if (r)
                       props.onCopyReason?.(r);
-                  });
-                }
-              });
-            case CONTEXT_MENU_COPY_SUMMARY:
-              return _$createComponent3(HudMenuRow, {
-                get theme() {
-                  return theme();
-                },
-                get mono() {
-                  return mono();
-                },
-                gutter,
-                get text() {
-                  return row.text;
-                },
-                get enabled() {
-                  return row.enabled;
-                },
-                get selected() {
-                  return selected();
-                },
-                get onPress() {
-                  return menuAction(() => {
-                    const s = latestSummary();
-                    if (s)
-                      props.onCopySummary?.(s);
                   });
                 }
               });
@@ -5544,7 +4407,7 @@ var HudCard = (props) => {
               });
           }
         }));
-        return _el$22;
+        return _el$21;
       }
     }), null);
     _$effect4((_p$) => {
@@ -5677,9 +4540,8 @@ function preserveCarriedFields(previous, next) {
   if (next === null)
     return next;
   const sameRecord = previous !== null && previous !== undefined && previous.id === next.id ? previous : undefined;
-  const landed = compactionJustLanded(sameRecord, next);
   let merged = next;
-  if (merged.contextSize === undefined && !landed) {
+  if (merged.contextSize === undefined) {
     const carried = sameRecord?.contextSize;
     if (typeof carried === "number" && Number.isFinite(carried) && carried >= 0)
       merged = { ...merged, contextSize: carried };
@@ -5690,12 +4552,6 @@ function preserveCarriedFields(previous, next) {
       merged = { ...merged, spend: carried };
   }
   return merged;
-}
-function compactionJustLanded(previous, next) {
-  const landed = next.loopCompact?.landedAt;
-  if (landed === undefined)
-    return false;
-  return previous?.loopCompact?.landedAt !== landed;
 }
 var applySnapshot = (entries, sessionID, goal, nowMs, keep, cap = ENTRY_CAP) => {
   const existing = entries[sessionID];
@@ -5752,8 +4608,6 @@ var isLastVerification = (value) => isVerdictVerificationMatrix(value) && isFini
 var PENDING_EVALUATION_PHASES = new Set(["evaluate", "continue"]);
 var isPendingEvaluation = (value) => isRecord(value) && isFiniteNumber(value.turn) && isFiniteNumber(value.tools) && isString(value.condition) && isString(value.phase) && PENDING_EVALUATION_PHASES.has(value.phase) && isFiniteNumber(value.at);
 var isVerdictEntry = (value) => isRecord(value) && isFiniteNumber(value.turn) && isVerdict(value.verdict) && isString(value.reason) && isFiniteNumber(value.at) && (value.toolCalls === undefined || isFiniteNumber(value.toolCalls)) && (value.spend === undefined || isUsageSnapshot(value.spend)) && (value.sha === undefined || isString(value.sha)) && (value.verify === undefined || isVerdictVerify(value.verify)) && (value.verification === undefined || isVerdictVerificationMatrix(value.verification));
-var isLoopEntry = (value) => isRecord(value) && isFiniteNumber(value.version) && isString(value.condition) && isString(value.summary) && isString(value.reason) && isFiniteNumber(value.turns) && isFiniteNumber(value.toolCalls) && isFiniteNumber(value.endedAt) && (value.contextTokens === undefined || isFiniteNumber(value.contextTokens)) && (value.sha === undefined || typeof value.sha === "string") && (value.spend === undefined || isUsageSnapshot(value.spend));
-var isLoopCompact = (value) => isRecord(value) && isFiniteNumber(value.requestedAt) && isFiniteNumber(value.iteration) && isFiniteNumber(value.misses) && (value.estimatedTokens === undefined || isFiniteNumber(value.estimatedTokens)) && (value.landedAt === undefined || isFiniteNumber(value.landedAt)) && (value.unmeasurableTicks === undefined || isFiniteNumber(value.unmeasurableTicks)) && (value.stalenessUnknown === undefined || isBoolean(value.stalenessUnknown)) && (value.unwillingWarned === undefined || isBoolean(value.unwillingWarned));
 var isLastVerify = (value) => isRecord(value) && isString(value.command) && (value.code === null || isFiniteNumber(value.code)) && isFiniteNumber(value.at) && (value.timedOut === undefined || isBoolean(value.timedOut)) && (value.tail === undefined || isString(value.tail));
 var isVerdictVerify = (value) => isRecord(value) && isString(value.command) && (value.code === null || isFiniteNumber(value.code)) && (value.timedOut === undefined || isBoolean(value.timedOut)) && (value.tail === undefined || isString(value.tail));
 var isGoalSnapshot = (value) => {
@@ -5793,29 +4647,7 @@ var isGoalSnapshot = (value) => {
     return false;
   if (value.contextSize !== undefined && !isFiniteNumber(value.contextSize))
     return false;
-  if (value.loopEnabled !== undefined && !isBoolean(value.loopEnabled))
-    return false;
-  if (value.loopIteration !== undefined && !isFiniteNumber(value.loopIteration))
-    return false;
-  if (value.loopObjective !== undefined && !isString(value.loopObjective))
-    return false;
-  if (value.loopMaxLoops !== undefined && !isFiniteNumber(value.loopMaxLoops))
-    return false;
-  if (value.loopNotProgress !== undefined && !isFiniteNumber(value.loopNotProgress))
-    return false;
   if (value.historyDropped !== undefined && (!isFiniteNumber(value.historyDropped) || value.historyDropped < 0))
-    return false;
-  if (value.loopHistory !== undefined && (!Array.isArray(value.loopHistory) || !value.loopHistory.every(isLoopEntry)))
-    return false;
-  if (value.loopHistoryDropped !== undefined && (!isFiniteNumber(value.loopHistoryDropped) || value.loopHistoryDropped < 0))
-    return false;
-  if (value.completedConditions !== undefined && (!Array.isArray(value.completedConditions) || !value.completedConditions.every(isString)))
-    return false;
-  if (value.completedConditionsDropped !== undefined && (!isFiniteNumber(value.completedConditionsDropped) || value.completedConditionsDropped < 0))
-    return false;
-  if (value.loopCompact !== undefined && !isLoopCompact(value.loopCompact))
-    return false;
-  if (value.reanchorCount !== undefined && (!isFiniteNumber(value.reanchorCount) || value.reanchorCount < 0))
     return false;
   if (value.lastVerify !== undefined && !isLastVerify(value.lastVerify))
     return false;
@@ -6048,7 +4880,7 @@ function buildReview(goal, directory, nowMs, probes = {}) {
   } else {
     appendix.push("| sha | quoted at | exists | on this line | under seal | verdict |", "| --- | --- | --- | --- | --- | --- |");
     for (const row of rows) {
-      appendix.push(`| ${row.shortSha} | ${iterationList(row.iterations)} | ${row.exists} | ${row.onThisLine} | ${row.underSeal} | ${row.verdict} |`);
+      appendix.push(`| ${row.shortSha} | ${row.iterations.join(", ")} | ${row.exists} | ${row.onThisLine} | ${row.underSeal} | ${row.verdict} |`);
     }
     appendix.push("", `- Existence: ${verification.present} of ${verification.unique} shas resolve (${verification.unknown} unknown \u2014 never counted as present)`, `- Ancestry: ${reach.ancestors} of ${reach.unique} shas on this line (${reach.unknown} unknown)`, `- Seal: ${sign.verified} of ${sign.unique} shas under seal (${sign.unverified} not under seal \u2014 not an accusation; ${sign.unknown} unknown)`, `- All three: ${clean} of ${verification.unique} shas clean (present \xB7 on this line \xB7 under seal) \xB7 ${gaps} with gaps \xB7 ${unknown} unverifiable`, "", "A clean row is the strongest thing this review can say: the object resolves, it belongs to this line, and git verified a signature on it at generation time. Anything short of that is not an accusation \u2014 existence is not ancestry, ancestry is not the seal, and most commits are unsigned. This file is a snapshot of the record's receipts at the moment it was written, and the stamp above travels with it. For a re-check weeks later, `goal.dossier.attest` answers whether what a sealed copy attests still holds.", "");
   }
@@ -6086,136 +4918,10 @@ function reviewSummaryLine(review) {
   return `review written: ${review.clean} of ${review.unique} shas clean on all three questions`;
 }
 
-// src/core/spend-ledger.ts
-import { resolve as resolve4 } from "path";
-var spendLedgerName = (nowMs, attempt = 0) => artifactName("spend-ledger", nowMs, attempt);
-var measuredSpend = (entry) => {
-  const spend = entry.spend;
-  if (!spend)
-    return;
-  const fields = [spend.cost, spend.input, spend.output, spend.reasoning, spend.cacheRead, spend.cacheWrite];
-  if (!fields.every((n) => Number.isFinite(n) && n >= 0))
-    return;
-  return spend;
-};
-var count = (n) => n !== undefined && Number.isFinite(n) ? String(Math.round(n)) : GAP;
-var costCell = (spend) => spend ? formatCost(spend.cost) : GAP;
-var toolsCell = (entry) => Number.isFinite(entry.toolCalls) ? String(entry.toolCalls) : GAP;
-var totalsOf = (entries) => {
-  let measured = 0;
-  let turns = 0;
-  let tools = 0;
-  let cost = 0;
-  let input = 0;
-  let output = 0;
-  let reasoning = 0;
-  let cacheRead = 0;
-  let cacheWrite = 0;
-  for (const entry of entries) {
-    turns += Number.isFinite(entry.turns) ? entry.turns : 0;
-    tools += Number.isFinite(entry.toolCalls) ? entry.toolCalls : 0;
-    const spend = measuredSpend(entry);
-    if (!spend)
-      continue;
-    measured += 1;
-    cost += spend.cost;
-    input += spend.input;
-    output += spend.output;
-    reasoning += spend.reasoning;
-    cacheRead += spend.cacheRead;
-    cacheWrite += spend.cacheWrite;
-  }
-  if (measured === 0)
-    return { iterations: entries.length, measured, turns, tools };
-  return { iterations: entries.length, measured, turns, tools, cost, input, output, reasoning, cacheRead, cacheWrite };
-};
-function buildSpendLedger(goal, nowMs) {
-  const entries = goal.loopHistory ?? [];
-  const dropped = goal.loopHistoryDropped ?? 0;
-  const isLoop = Boolean(goal.loopEnabled);
-  const totals = totalsOf(entries);
-  const stamp = isoOf(nowMs);
-  const lines = [];
-  lines.push(isLoop ? "# Goal loop spend ledger" : "# Goal spend ledger");
-  lines.push("");
-  lines.push(`_Generated ${stamp} from the goal-loop plugin's record. Every figure below is the record's own measurement \u2014 the usage delta the harness attributed to each landed iteration (arm \u2192 advance). A measurement the record does not carry renders as ${GAP}, never estimated. The session id is omitted on purpose._`);
-  lines.push("");
-  lines.push(isLoop ? "## Objective" : "## Condition");
-  lines.push("");
-  lines.push(...quote(isLoop ? goal.loopObjective ?? goal.condition : goal.condition));
-  lines.push("");
-  lines.push(dropped > 0 ? `## Per-iteration spend (${entries.length} most recent of ${entries.length + dropped} landed iterations)` : `## Per-iteration spend (${entries.length} landed iteration${entries.length === 1 ? "" : "s"})`);
-  if (dropped > 0)
-    lines.push(`_${dropped} earlier iteration record${dropped === 1 ? "" : "s"} dropped by the loop-history retention cap (${MAX_LOOP_HISTORY_ENTRIES} kept); the rows and totals below cover the retained iterations only \u2014 the dropped ones are not $0.00, they are unknown._`);
-  lines.push("");
-  if (entries.length === 0) {
-    lines.push("None \u2014 this record has not landed an iteration, so there is nothing to attribute. No figures are claimed.");
-    lines.push("");
-  } else {
-    lines.push("| iteration | ended | spend | in | out | reasoning | cache read | cache write | tools | sha |", "| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |");
-    for (const entry of entries) {
-      const spend = measuredSpend(entry);
-      lines.push(`| v${entry.version} | ${isoOf(entry.endedAt)} | ${costCell(spend)} | ${count(spend?.input)} | ${count(spend?.output)} | ${count(spend?.reasoning)} | ${count(spend?.cacheRead)} | ${count(spend?.cacheWrite)} | ${toolsCell(entry)} | ${shortSha(entry.sha)} |`);
-    }
-    lines.push("");
-  }
-  lines.push("## Totals");
-  lines.push("");
-  lines.push(`- Iterations recorded: ${totals.iterations}${dropped > 0 ? ` (+ ${dropped} dropped by the retention cap; totals cover the retained iterations only)` : ""}`);
-  lines.push(`- Turns: ${totals.turns} \xB7 Tool calls: ${totals.tools}`);
-  if (totals.measured === 0) {
-    lines.push("- Spend across iterations: no iteration carried a measurement");
-    lines.push(`- In tokens: ${GAP} \xB7 Out tokens: ${GAP} \xB7 Reasoning tokens: ${GAP}`);
-    lines.push(`- Cache read: ${GAP} \xB7 Cache write: ${GAP}`);
-  } else {
-    const partial = totals.measured < totals.iterations ? ` (${totals.measured} of ${totals.iterations} iterations measured \u2014 the unmeasured iterations are not $0.00; they are unknown)` : "";
-    lines.push(`- Spend across measured iterations: ${formatCost(totals.cost ?? 0)}${partial}`);
-    lines.push(`- In tokens: ${count(totals.input)} \xB7 Out tokens: ${count(totals.output)} \xB7 Reasoning tokens: ${count(totals.reasoning)}`);
-    lines.push(`- Cache read: ${count(totals.cacheRead)} \xB7 Cache write: ${count(totals.cacheWrite)}`);
-    if (totals.measured < totals.iterations) {
-      lines.push(`- Token totals sum the ${totals.measured} measured iterations only; adding the ${totals.iterations - totals.measured} unmeasured ones would be inventing numbers.`);
-    }
-  }
-  lines.push("");
-  lines.push("---");
-  lines.push("_goal-loop spend ledger \xB7 source: plugin record \xB7 the figures are the record's own measurements; cost is the host's reported usage delta, not a re-price; nothing was estimated, sampled, probed, or re-verified; an iteration counts as measured only when its full usage snapshot is present and finite; a measurement the record does not carry renders as " + GAP + "._");
-  return {
-    markdown: lines.join(`
-`),
-    iterations: totals.iterations,
-    measured: totals.measured,
-    ...totals.cost !== undefined ? { spendTotal: totals.cost } : {}
-  };
-}
-function exportSpendLedger(goal, nowMs, dir) {
-  const targetDir = resolve4(dir);
-  const ledger = buildSpendLedger(goal, nowMs);
-  const bytes = Buffer.byteLength(ledger.markdown, "utf8");
-  const { path, attempts } = uniquePath(targetDir, (attempt) => spendLedgerName(nowMs, attempt), ledger.markdown, "spend ledger", MAX_EXPORT_ATTEMPTS);
-  return {
-    path,
-    bytes,
-    attempts,
-    iterations: ledger.iterations,
-    measured: ledger.measured,
-    ...ledger.spendTotal !== undefined ? { spendTotal: ledger.spendTotal } : {}
-  };
-}
-function spendSummaryLine(result) {
-  if (result.iterations === 0)
-    return "no landed iterations to report";
-  if (result.measured === 0)
-    return `spend ledger written: no iteration carried a measurement (0 of ${result.iterations})`;
-  const spend = formatCost(result.spendTotal ?? 0);
-  if (result.measured < result.iterations)
-    return `spend ledger written: ${spend} across ${result.measured} of ${result.iterations} measured iterations`;
-  return `spend ledger written: ${spend} across ${result.iterations} iteration${result.iterations === 1 ? "" : "s"}`;
-}
-
 // src/core/dossier-index.ts
 import { createHash } from "crypto";
 import { closeSync, openSync, readSync, readdirSync } from "fs";
-import { join as join3, resolve as resolve5 } from "path";
+import { join as join3, resolve as resolve4 } from "path";
 var dossierIndexName = (nowMs, attempt = 0) => artifactName("dossier-index", nowMs, attempt);
 var STAMP = String.raw`\d{8}-\d{6}(?:-[1-9]\d*)?`;
 var KIND_PATTERNS = [
@@ -6252,7 +4958,7 @@ function hashFile(path) {
   return { bytes, sha256: hash.digest("hex") };
 }
 function scanDossierArtifacts(dir) {
-  const targetDir = resolve5(dir);
+  const targetDir = resolve4(dir);
   const candidates = [];
   for (const item of readdirSync(targetDir, { withFileTypes: true })) {
     if (!item.isFile())
@@ -6312,7 +5018,7 @@ function buildDossierIndex(entries, nowMs, skipped = 0) {
   };
 }
 function exportDossierIndex(nowMs, dir) {
-  const targetDir = resolve5(dir);
+  const targetDir = resolve4(dir);
   const scan = scanDossierArtifacts(targetDir);
   const built = buildDossierIndex(scan.entries, nowMs, scan.skipped);
   const bytes = Buffer.byteLength(built.markdown, "utf8");
@@ -6399,7 +5105,7 @@ function parseAttestationAppendix(markdown) {
 }
 var { verifyCell: verifyCell4, reachCell: reachCell3, signCell: signCell3 } = recordCellHelpers();
 var shasAsGoal = (rows) => ({
-  loopHistory: rows.flatMap((row, index) => row.iterations.length > 0 ? row.iterations.map((version) => ({ version, sha: row.sha })) : [{ version: index + 1, sha: row.sha }])
+  history: rows.flatMap((row) => row.iterations.length > 0 ? row.iterations.map((turn) => ({ turn, sha: row.sha })) : [{ turn: 1, sha: row.sha }])
 });
 function attestSealedDossier(markdown, directory, probes = {}) {
   const parsed = parseAttestationAppendix(markdown);
@@ -6659,19 +5365,6 @@ function createDossierActions(deps) {
       toastError("review failed", error, sessionID);
     }
   };
-  const spendLedgerAction = (sessionID, goal) => {
-    if (!goal || !sessionID)
-      return;
-    try {
-      const result = exportSpendLedger(goal, Date.now(), directoryFor(goal));
-      const summary = spendSummaryLine(result);
-      const title = result.iterations === 0 ? "nothing to report" : result.measured < result.iterations ? "spend ledger written (partial)" : "spend ledger written";
-      const variant = result.iterations === 0 || result.measured < result.iterations ? "warning" : "success";
-      safeToast({ title, message: `${result.path} \xB7 ${summary}`, variant, duration: TOAST_ACTION_MS, sessionID });
-    } catch (error) {
-      toastError("spend report failed", error, sessionID);
-    }
-  };
   const sealRecordAction = (sessionID, goal) => {
     if (!goal || !sessionID)
       return;
@@ -6699,7 +5392,7 @@ function createDossierActions(deps) {
       toastError("index failed", error, sessionID);
     }
   };
-  return { exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, attestSealedDossierAction, reviewRecordAction, spendLedgerAction, sealRecordAction, dossierIndexAction };
+  return { exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, attestSealedDossierAction, reviewRecordAction, sealRecordAction, dossierIndexAction };
 }
 
 // src/core/dialog-keys.ts
@@ -6904,7 +5597,7 @@ var dialogStatusCommands = (deps) => {
 };
 // src/tui-keymap.ts
 function registerGlobalKeymap(deps) {
-  const { addLayer, live, currentSession, entries, statusDialogOpen, setContextOpen, setHudSession, togglePin, copyToClipboard, requestStatus, requestClearGoal, runDossierAction, exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, sealRecordAction, attestSealedDossierAction, reviewRecordAction, spendLedgerAction, dossierIndexAction } = deps;
+  const { addLayer, live, currentSession, entries, statusDialogOpen, setContextOpen, setHudSession, togglePin, copyToClipboard, requestStatus, requestClearGoal, runDossierAction, exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, sealRecordAction, attestSealedDossierAction, reviewRecordAction, dossierIndexAction } = deps;
   const hasLiveSession = () => Boolean(live(currentSession()));
   const hasCurrentGoal = () => Boolean(live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal);
   addLayer(() => ({
@@ -6925,14 +5618,6 @@ function registerGlobalKeymap(deps) {
         palette: true,
         enabled: hasLiveSession,
         run: () => requestClearGoal(currentSession())
-      },
-      {
-        id: "goal.loop.status",
-        title: "Goal loop: show status",
-        group: "Goal",
-        palette: true,
-        enabled: () => Boolean(live(currentSession())?.loopEnabled),
-        run: () => requestStatus()
       },
       {
         id: "goal.hud.toggle",
@@ -6991,24 +5676,8 @@ function registerGlobalKeymap(deps) {
         }
       },
       {
-        id: "goal.summary.copy",
-        title: "Goal: copy latest loop summary",
-        group: "Goal",
-        palette: true,
-        enabled: () => Boolean((live(currentSession()) ?? entries()[currentSession() ?? ""]?.goal)?.loopHistory?.at(-1)?.summary),
-        run: () => {
-          safeRun(() => {
-            const sessionID = currentSession();
-            const goal = live(sessionID) ?? entries()[sessionID ?? ""]?.goal;
-            const summary = goal?.loopHistory?.at(-1)?.summary;
-            if (summary && sessionID)
-              copyToClipboard(summary, sessionID, "summary");
-          });
-        }
-      },
-      {
         id: "goal.dossier.copy",
-        title: "Goal: copy loop dossier (markdown)",
+        title: "Goal: copy dossier (markdown)",
         group: "Goal",
         palette: true,
         enabled: hasCurrentGoal,
@@ -7023,7 +5692,7 @@ function registerGlobalKeymap(deps) {
       },
       {
         id: "goal.dossier.export",
-        title: "Goal: export loop dossier (markdown file)",
+        title: "Goal: export dossier (markdown file)",
         group: "Goal",
         palette: true,
         enabled: hasCurrentGoal,
@@ -7082,14 +5751,6 @@ function registerGlobalKeymap(deps) {
         run: () => runDossierAction(reviewRecordAction)
       },
       {
-        id: "goal.dossier.spend",
-        title: "Goal: export the spend ledger (markdown report)",
-        group: "Goal",
-        palette: true,
-        enabled: hasCurrentGoal,
-        run: () => runDossierAction(spendLedgerAction)
-      },
-      {
         id: "goal.dossier.index",
         title: "Goal: index the exported dossier artifacts (markdown)",
         group: "Goal",
@@ -7100,14 +5761,6 @@ function registerGlobalKeymap(deps) {
             dossierIndexAction(currentSession());
           });
         }
-      },
-      {
-        id: "goal.loop.clear",
-        title: "Goal loop: clear",
-        group: "Goal",
-        palette: true,
-        enabled: () => Boolean(live(currentSession())?.loopEnabled),
-        run: () => requestClearGoal(currentSession())
       }
     ]
   }));
@@ -7558,7 +6211,6 @@ var app_default = Plugin.define({
     };
     const [statusDialogSession, setStatusDialogSession] = createSignal4(undefined);
     const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal4(false);
-    const [iterationsExpanded, setIterationsExpanded] = createSignal4(false);
     const [dialogView, setDialogView] = createSignal4("overview");
     const [dialogNoticeStale, setDialogNoticeStale] = createSignal4(false);
     const [statusFindOpen, setStatusFindOpen] = createSignal4(false);
@@ -7580,9 +6232,6 @@ var app_default = Plugin.define({
         nowMs: () => now(),
         onCopyCondition: (condition) => copyToClipboard(condition, sessionID),
         onCopyReason: (reason) => copyToClipboard(reason, sessionID, "reason"),
-        onCopySummary: (summary) => copyToClipboard(summary, sessionID, "summary"),
-        onCopyAttestation: (line) => copyToClipboard(line, sessionID, "attestation"),
-        onCopyTally: (line) => copyToClipboard(line, sessionID, "tally"),
         onCopyVerify: (tail) => copyToClipboard(tail, sessionID, "verify"),
         onCopyDossier: () => {
           const g = entries()[sessionID]?.goal;
@@ -7619,8 +6268,6 @@ var app_default = Plugin.define({
           } catch {}
         },
         mono: reducedColor,
-        expanded: () => iterationsExpanded(),
-        onToggleExpanded: () => setIterationsExpanded((v) => !v),
         view: () => dialogView(),
         onViewChange: (v) => setDialogView(v),
         expandedOthers: () => foreignMoreExpanded(),
@@ -7664,23 +6311,10 @@ var app_default = Plugin.define({
       setStatusEscHovered(false);
       setContextOpen(false);
       setHudSession(undefined);
-      setIterationsExpanded(false);
       setDialogNoticeStale(false);
       setDialogOthersStale(false);
       refresh(sessionID).then((fresh) => setDialogNoticeStale(!fresh)).catch(() => setDialogNoticeStale(true));
       refreshOthers();
-      const looped = () => {
-        const g = entries()[sessionID]?.goal;
-        return Boolean(g && isLive(g.status) && g.loopEnabled);
-      };
-      const loopPosition = () => {
-        const g = entries()[sessionID]?.goal;
-        if (!g?.loopEnabled)
-          return "";
-        const iteration = g.loopIteration ?? 1;
-        const cap = typeof g.loopMaxLoops === "number" && g.loopMaxLoops > 0 ? `/${g.loopMaxLoops}` : "";
-        return ` \xB7 v${iteration}${cap}`;
-      };
       context.ui.dialog.show(() => _$createComponent4(ErrorBoundary, {
         fallback: (error) => {
           logUiError("dialog render failed", error);
@@ -7726,10 +6360,6 @@ var app_default = Plugin.define({
                 _$setProp5(_el$2, "gap", 2);
                 _$insertNode4(_el$3, _el$4);
                 _$insert5(_el$3, () => goalGlyph(motionDisabled(process.env)), _el$4);
-                _$insert5(_el$3, (() => {
-                  var _c$ = _$memo5(() => !!looped());
-                  return () => _c$() ? ` \xB7 loop${loopPosition()}` : "";
-                })(), null);
                 _$insertNode4(_el$5, _el$6);
                 _$setProp5(_el$5, "flexShrink", 0);
                 _$setProp5(_el$5, "paddingLeft", 1);
@@ -7820,17 +6450,6 @@ var app_default = Plugin.define({
     };
     const [terminalAcks, setTerminalAcks] = createSignal4({});
     const [flashing, setFlashing] = createSignal4(new Set);
-    const [landing, setLanding] = createSignal4(new Set);
-    const noteLanding = (sessionID) => {
-      setLanding((previous) => new Set(previous).add(sessionID));
-      timers.noteTerminal(LANDING_ACK_MS, () => setLanding((previous) => {
-        if (!previous.has(sessionID))
-          return previous;
-        const next = new Set(previous);
-        next.delete(sessionID);
-        return next;
-      }));
-    };
     const releaseCompletion = (sessionID) => {
       try {
         if (getHudSession() === sessionID)
@@ -7886,13 +6505,6 @@ var app_default = Plugin.define({
         next.delete(sessionID);
         return next;
       });
-      setLanding((previous) => {
-        if (!previous.has(sessionID))
-          return previous;
-        const next = new Set(previous);
-        next.delete(sessionID);
-        return next;
-      });
     };
     const refresh = makeGoalRefresh({
       get: (sessionID) => rpc.get({
@@ -7936,10 +6548,6 @@ var app_default = Plugin.define({
         } else if (goal && isLive(goal.status)) {
           dropTerminal(sessionID);
         }
-        const previousCompact = previous?.loopCompact;
-        const wasPending = previousCompact !== undefined && previousCompact.landedAt === undefined;
-        if (!unchanged && goal && goal.loopCompact?.landedAt !== undefined && wasPending)
-          noteLanding(sessionID);
       } catch {}
       if (planningInFlight)
         return;
@@ -8167,13 +6775,11 @@ var app_default = Plugin.define({
         const goal = sessionID ? entries()[sessionID]?.goal : undefined;
         return contextMenuRows({
           hasReason: Boolean(goal?.reason) && wiring.copy,
-          hasSummary: Boolean(goal?.loopHistory?.at(-1)?.summary) && wiring.copy,
           hasDossier: Boolean(goal) && wiring.copy && wiring.dossier
         });
       } catch {
         return contextMenuRows({
           hasReason: false,
-          hasSummary: false,
           hasDossier: false
         });
       }
@@ -8196,12 +6802,6 @@ var app_default = Plugin.define({
             if (goal?.reason)
               copyToClipboard(goal.reason, sessionID, "reason");
             break;
-          case CONTEXT_MENU_COPY_SUMMARY: {
-            const summary = goal?.loopHistory?.at(-1)?.summary;
-            if (summary)
-              copyToClipboard(summary, sessionID, "summary");
-            break;
-          }
           case CONTEXT_MENU_COPY_DOSSIER:
             if (goal)
               copyToClipboard(buildLoopDossier(goal, Date.now()), sessionID, "dossier");
@@ -8235,7 +6835,7 @@ var app_default = Plugin.define({
       },
       summary: {
         title: "summary copied",
-        message: "the iteration summary is on the clipboard"
+        message: "the summary is on the clipboard"
       },
       verify: {
         title: "verify tail copied",
@@ -8243,19 +6843,11 @@ var app_default = Plugin.define({
       },
       dossier: {
         title: "dossier copied",
-        message: "the loop dossier markdown is on the clipboard"
+        message: "the goal dossier markdown is on the clipboard"
       },
       section: {
         title: "section copied",
         message: "the quoted dossier section is on the clipboard"
-      },
-      attestation: {
-        title: "attestation copied",
-        message: "the iteration attestation line is on the clipboard"
-      },
-      tally: {
-        title: "tally copied",
-        message: "the loop final tally line is on the clipboard"
       }
     };
     const copyToClipboard = (text, sessionID, what = "condition") => {
@@ -8280,7 +6872,6 @@ var app_default = Plugin.define({
       signRecordAction,
       attestSealedDossierAction,
       reviewRecordAction,
-      spendLedgerAction,
       sealRecordAction,
       dossierIndexAction
     } = createDossierActions({
@@ -8299,8 +6890,7 @@ var app_default = Plugin.define({
       if (!sessionID)
         return;
       try {
-        const g = live(sessionID) ?? entries()[sessionID]?.goal;
-        const message = g?.loopEnabled ? `Clear the armed loop (iteration ${g.loopIteration ?? 1}${typeof g.loopMaxLoops === "number" && g.loopMaxLoops > 0 ? ` of at most ${g.loopMaxLoops}` : ""}) and its full history? This cannot be undone.` : "Clear the armed goal and its history? This cannot be undone.";
+        const message = "Clear the armed goal and its history? This cannot be undone.";
         context.ui.dialog.confirm({
           title: "Clear goal",
           message,
@@ -8334,7 +6924,7 @@ var app_default = Plugin.define({
       append: "session.composer.top",
       render: (props) => {
         const [hovered, setHovered] = createSignal4(false);
-        const goal = createMemo3(() => {
+        const goal = createMemo2(() => {
           try {
             return live(props.sessionID);
           } catch {
@@ -8359,7 +6949,6 @@ var app_default = Plugin.define({
             return 0;
           }
         };
-        const landingNow = () => props.sessionID !== undefined && landing().has(props.sessionID);
         const pillIntent = () => pillActivityIntent(activeIntent(), goal());
         const badgeCells = () => {
           const intent = pillIntent();
@@ -8368,8 +6957,7 @@ var app_default = Plugin.define({
         const pill = () => {
           try {
             const g = goal();
-            const landingSfx = () => landingSuffix(motionDisabled(process.env));
-            const budget = Math.max(8, mountWidthOr() - 1 - (landingNow() ? cellWidth(landingSfx()) : 0) - 2 - badgeCells());
+            const budget = Math.max(8, mountWidthOr() - 1 - 2 - badgeCells());
             if (g)
               return pillModel(g, elapsed(), motionDisabled(process.env), budget, motionOk ? breathPhase() : undefined);
             const t = terminal();
@@ -8384,8 +6972,7 @@ var app_default = Plugin.define({
           const model = pill();
           if (!model)
             return "";
-          const landed = landingNow() ? landingSuffix(motionDisabled(process.env)) : "";
-          const base = model.text + landed;
+          const base = model.text;
           if (!pinnedNow())
             return base;
           const g = goal();
@@ -8439,9 +7026,7 @@ var app_default = Plugin.define({
           const g = goal();
           return {
             evaluating: g?.evaluating === true,
-            hot: g !== undefined && isCompactHot(g),
-            flashing: props.sessionID !== undefined && flashing().has(props.sessionID),
-            landing: landingNow()
+            flashing: props.sessionID !== undefined && flashing().has(props.sessionID)
           };
         };
         const animated = () => pillMotionNeeded({
@@ -8459,18 +7044,15 @@ var app_default = Plugin.define({
         const transientNow = () => pillMotionNeeded(motionFlags());
         const pillAttrs = () => {
           const hoverBold = hovered() ? TextAttributes5.BOLD : 0;
-          const g = goal();
-          const peak = motionOk ? breathCrest(breathPhase()) && transientNow() : g?.evaluating === true || g !== undefined && isCompactHot(g);
+          const peak = motionOk ? breathCrest(breathPhase()) && transientNow() : motionFlags().evaluating;
           const attrs = hoverBold | (peak ? TextAttributes5.BOLD : 0);
           return attrs === 0 ? undefined : attrs;
         };
         const color = () => {
           if (reducedColor)
             return context.theme.text.muted;
-          if (landingNow())
-            return context.theme.text.feedback.info.base;
           const tone = pill()?.tone;
-          if (tone === "paused" || tone === "hot" || tone === "retrying" || tone === "impossible")
+          if (tone === "paused" || tone === "retrying" || tone === "impossible")
             return context.theme.text.feedback.warning.base;
           if (tone === "failed")
             return context.theme.text.feedback.error?.base ?? context.theme.text.feedback.warning.base;
@@ -8630,7 +7212,6 @@ var app_default = Plugin.define({
                             setContextIndex(0);
                           },
                           onCopyReason: (reason) => copyToClipboard(reason, props.sessionID, "reason"),
-                          onCopySummary: (summary) => copyToClipboard(summary, props.sessionID, "summary"),
                           onCopyDossier: () => {
                             const g = entries()[props.sessionID]?.goal;
                             if (g)
@@ -8728,7 +7309,7 @@ var app_default = Plugin.define({
         findOpen: statusFindOpen,
         session: statusDialogSession,
         togglePin,
-        toggleExpanded: () => setIterationsExpanded((v) => !v),
+        toggleExpanded: () => {},
         condition: () => {
           const sessionID = statusDialogSession();
           return sessionID ? entries()[sessionID]?.goal?.condition : undefined;
@@ -8793,7 +7374,6 @@ var app_default = Plugin.define({
       sealRecordAction,
       attestSealedDossierAction: (sessionID) => attestSealedDossierAction(sessionID, sessionID ? entries()[sessionID]?.goal : undefined),
       reviewRecordAction,
-      spendLedgerAction,
       dossierIndexAction
     });
     return () => {
@@ -8801,7 +7381,6 @@ var app_default = Plugin.define({
       pumpController.abort();
       setTerminalAcks({});
       setFlashing(new Set);
-      setLanding(new Set);
       setStatusDialogOpen(false);
       setStatusDialogSession(undefined);
       setStatusFindOpen(false);

@@ -1,6 +1,6 @@
 /**
- * Headless tests for the HUD: pure model helpers in src/core/hud.ts (pill label/tone, hot
- * compaction detection, failure-first-class remediation) and the compact card in
+ * Headless tests for the HUD: pure model helpers in src/core/hud.ts (pill label/tone,
+ * failure-first-class remediation) and the compact card in
  * src/hud-card.tsx, including real mouse clicks via the test renderer's mock mouse.
  * Card clicks are hit-test assertions: the callbacks must fire at the cell the label occupies.
  */
@@ -9,12 +9,10 @@ import { testRender } from "@opentui/solid"
 import { RGBA, TextAttributes } from "@opentui/core"
 import type { JSX } from "@opentui/solid"
 import { HudCard, hudCardRows, cardRowPlan, CARD_VERTICAL_PADDING, cardWidth, pinBudget, footerCopyLabel, footerPinLabel, footerButtonCells, dialogFooterTier, DIALOG_FOOTER_FULL_HINT, DIALOG_FOOTER_SHORT_HINT, type HudCardTheme } from "../../src/hud-card.tsx"
-import { isCompactHot, compactMarker, pillModel, currentTurnCount, breathGlyph, breathCrest, BREATH_PERIOD_MS, BREATH_PHASE_MS, BREATH_REST, landingSuffix, hudArmEnabled, remediationFor, pinSuffix, motionDisabled, terminalPill, TERMINAL_ACK_MS, ACK_FLASH_MS, LANDING_ACK_MS, LANDING_SUFFIX, pillMotionNeeded, stateAccentColor, borderAccentColor, verdictAccentColor, verdictEntryAccentColor, achievedAckAccentColor, fixAccentColor, evaluatorHint, EVALUATOR_HINT_CARD, EVALUATOR_HINT_FULL, contextMenuRows, nextMenuIndex, CONTEXT_MENU_CLEAR, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs, expiredTerminalSessionIDs, STALE_LIVE_ENTRY_MS, RECENT_TERMINAL_WINDOW_MS } from "../../src/core/hud.ts"
+import { pillModel, currentTurnCount, breathGlyph, breathCrest, BREATH_PERIOD_MS, BREATH_PHASE_MS, BREATH_REST, hudArmEnabled, remediationFor, pinSuffix, motionDisabled, terminalPill, TERMINAL_ACK_MS, ACK_FLASH_MS, pillMotionNeeded, stateAccentColor, borderAccentColor, verdictAccentColor, verdictEntryAccentColor, achievedAckAccentColor, fixAccentColor, evaluatorHint, EVALUATOR_HINT_CARD, EVALUATOR_HINT_FULL, contextMenuRows, nextMenuIndex, CONTEXT_MENU_CLEAR, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs, expiredTerminalSessionIDs, STALE_LIVE_ENTRY_MS, RECENT_TERMINAL_WINDOW_MS } from "../../src/core/hud.ts"
 import stringWidth from "string-width"
 import { GOAL_GLYPH, goalGlyph } from "../../src/core/format.ts"
-import { LoopSection, type HistoryTheme } from "../../src/tui-history.tsx"
-import { iterationAttestation, finalTallyLine } from "../../src/core/attestation.ts"
-import { iterationDurations, loopTotals, renderPips } from "../../src/core/history.ts"
+import { HistoryBlock } from "../../src/tui-history.tsx"
 import type { GoalSnapshot, Verdict } from "../../src/core/types.ts"
 
 const theme: HudCardTheme = {
@@ -37,7 +35,7 @@ const baseline = { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cac
 const verdicts = (list: Verdict[]): GoalSnapshot["history"] =>
   list.map((verdict, index) => ({ turn: index + 1, verdict, reason: verdict === "met" ? "done" : "not yet", at: now - 1000 * 60 * (list.length - index) }))
 
-const loopedGoal = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
+const plainGoal = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
   version: 1,
   id: "goal_hud",
   sessionID: "ses_hud",
@@ -53,15 +51,6 @@ const loopedGoal = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
   checkins: 0,
   baseline,
   history: verdicts(["met", "not_met", "met"]),
-  loopEnabled: true,
-  loopIteration: 3,
-  loopObjective: "world-class mouse-first goal TUI",
-  loopMaxLoops: 5,
-  loopHistory: [
-    { version: 1, condition: "add a progress bar", summary: "Added the bar.", reason: "met", turns: 9, toolCalls: 41, endedAt: now - 1000 * 60 * 27 },
-    { version: 2, condition: "render the trail", summary: "Trail renders.", reason: "met", turns: 6, toolCalls: 23, endedAt: now - 1000 * 60 * 12 },
-  ],
-  loopNotProgress: 0,
   elapsedMs: 1000 * 60 * 12,
   evaluating: false,
   waiting: false,
@@ -86,10 +75,10 @@ const find = (frame: string, needle: string): { x: number; y: number } | undefin
 }
 
 describe("pillModel", () => {
-  test("armed looped goal renders vN/M, pips and the armed tone", () => {
-    const pill = pillModel(loopedGoal(), 1000 * 60 * 12)
-    expect(pill.text).toContain("loop · v3/5")
-    expect(pill.text).toContain("●●")
+  test("an armed goal renders its state, elapsed and evaluated count with the armed tone", () => {
+    const pill = pillModel(plainGoal(), 1000 * 60 * 12)
+    expect(pill.text).toContain("goal active")
+    expect(pill.text).toContain("12m")
     // The label counts completed evaluations on the verdict trail, not the turn currently being run.
     expect(pill.text).toContain("4 turns evaluated")
     expect(pill.tone).toBe("armed")
@@ -97,27 +86,26 @@ describe("pillModel", () => {
 
   test("the pill counts completed evaluations from the verdict trail, not the re-dispatch counter", () => {
     // A fresh arm has nothing evaluated yet; there is no count to paint.
-    const fresh = loopedGoal({ turns: 0, history: [] })
+    const fresh = plainGoal({ turns: 0, history: [] })
     expect(currentTurnCount(fresh)).toBe(0)
     expect(pillModel(fresh, 0).text).not.toContain("turn")
 
     // Each landed verdict is one evaluated turn. `turns` may be one ahead while the next turn runs,
     // but the trail is authoritative and moves exactly when a verdict lands.
-    const afterFirst = loopedGoal({ turns: 1, history: verdicts(["not_met"]) })
+    const afterFirst = plainGoal({ turns: 1, history: verdicts(["not_met"]) })
     expect(currentTurnCount(afterFirst)).toBe(1)
     expect(pillModel(afterFirst, 0).text).toContain("1 turn evaluated")
 
-    const afterSecond = loopedGoal({ turns: 2, history: verdicts(["not_met", "not_met"]) })
+    const afterSecond = plainGoal({ turns: 2, history: verdicts(["not_met", "not_met"]) })
     expect(currentTurnCount(afterSecond)).toBe(2)
     expect(pillModel(afterSecond, 0).text).toContain("2 turns evaluated")
   })
 
-  test("a re-armed goal shows the long verdict trail, not the stale one-turn counter", () => {
+  test("a long verdict trail wins over a stale one-turn counter", () => {
     // Regression for the live pill reading "1 turn" while the detail card read "14x not_met in a row".
-    // A loop advance resets `turns` to 0 but keeps the verdict trail; a snapshot from that moment still
-    // holds all 14 evaluations, and that is the number the user needs at a glance.
+    // A snapshot with a long trail and a stale `turns` counter still reports all 14 evaluations.
     const fourteen = verdicts(Array.from({ length: 14 }, (): Verdict => "not_met"))
-    const stuck = loopedGoal({ turns: 0, history: fourteen, loopIteration: 1, loopMaxLoops: 100 })
+    const stuck = plainGoal({ turns: 0, history: fourteen })
     expect(currentTurnCount(stuck)).toBe(14)
     const text = pillModel(stuck, 1000 * 60 * 4 * 43).text
     expect(text).toContain("14 turns evaluated")
@@ -126,140 +114,95 @@ describe("pillModel", () => {
 
   test("a non-finite legacy turns counter falls back to the verdict trail, never NaN", () => {
     for (const turns of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
-      expect(currentTurnCount(loopedGoal({ turns, history: verdicts(["not_met", "not_met"]) }))).toBe(2)
-      expect(currentTurnCount(loopedGoal({ turns, history: [] }))).toBe(0)
+      expect(currentTurnCount(plainGoal({ turns, history: verdicts(["not_met", "not_met"]) }))).toBe(2)
+      expect(currentTurnCount(plainGoal({ turns, history: [] }))).toBe(0)
     }
   })
 
   test("the evaluated count stays stable across an in-flight turn, pause, and terminal settle", () => {
     // A turn in flight is not evaluated yet: one landed verdict stays one.
-    const inFlight = loopedGoal({ turns: 1, history: verdicts(["not_met"]), evaluating: true })
+    const inFlight = plainGoal({ turns: 1, history: verdicts(["not_met"]), evaluating: true })
     expect(currentTurnCount(inFlight)).toBe(1)
     expect(pillModel(inFlight, 0).text).toContain("1 turn evaluated")
 
     // Paused and terminal goals read the same trail — no backwards jump when the goal settles.
-    const paused = loopedGoal({ turns: 2, history: verdicts(["not_met", "not_met"]), status: "paused" })
+    const paused = plainGoal({ turns: 2, history: verdicts(["not_met", "not_met"]), status: "paused" })
     expect(currentTurnCount(paused)).toBe(2)
     expect(pillModel(paused, 0).text).toContain("2 turns evaluated")
 
-    const done = loopedGoal({ turns: 2, history: verdicts(["not_met", "met"]), status: "achieved" })
+    const done = plainGoal({ turns: 2, history: verdicts(["not_met", "met"]), status: "achieved" })
     expect(currentTurnCount(done)).toBe(2)
     expect(terminalPill(done, 0)!.text).toContain("2 turns")
   })
 
   test("an armed goal whose kickoff is in flight paints 'queued', not 'active'", () => {
-    const pill = pillModel(loopedGoal({ queued: true }), 1000 * 60 * 12)
+    const pill = pillModel(plainGoal({ queued: true }), 1000 * 60 * 12)
     expect(pill.text).toContain("queued")
     expect(pill.text).not.toContain("active")
     expect(pill.tone).toBe("armed")
   })
 
-  test("a budget walks the degradation ladder — retry drops first, then compact, then turns, then pips — and never exceeds the cells given", () => {
-    const distress = loopedGoal({ loopIteration: 5, loopMaxLoops: 5, turns: 123, retries: 12, loopCompact: { requestedAt: now - 60_000, iteration: 3, misses: 4 } })
+  test("a budget drops retry first, then the evaluated count, then truncates the core", () => {
+    const distress = plainGoal({ turns: 123, retries: 12 })
     const full = pillModel(distress, 1000 * 60 * 45)
     expect(stringWidth(full.text)).toBeLessThanOrEqual(Number.POSITIVE_INFINITY)
-    // 80 cells: retry is dropped; the evaluated count and compact survive.
-    const dropRetry = pillModel(distress, 1000 * 60 * 45, false, 80)
+    // A tight budget drops retry first; the evaluated count survives.
+    const dropRetry = pillModel(distress, 1000 * 60 * 45, false, 45)
     expect(dropRetry.text).not.toContain("retry")
-    expect(dropRetry.text).toContain("compact pending")
     expect(dropRetry.text).toContain("turns evaluated")
-    expect(stringWidth(dropRetry.text)).toBeLessThanOrEqual(80)
-    // 55 cells: retry and compact both go; the evaluated count survives.
-    const dropCompact = pillModel(distress, 1000 * 60 * 45, false, 55)
-    expect(dropCompact.text).not.toContain("compact")
-    expect(dropCompact.text).not.toContain("retry")
-    expect(dropCompact.text).toContain("turns evaluated")
-    expect(stringWidth(dropCompact.text)).toBeLessThanOrEqual(55)
-    // 33 cells: turns go too; the state core + pips remain.
-    const dropTurns = pillModel(distress, 1000 * 60 * 45, false, 33)
+    expect(stringWidth(dropRetry.text)).toBeLessThanOrEqual(45)
+    // 25 cells: retry and the evaluated count are both gone; the state core remains.
+    const dropTurns = pillModel(distress, 1000 * 60 * 45, false, 25)
     expect(dropTurns.text).not.toContain("turns")
-    expect(stringWidth(dropTurns.text)).toBeLessThanOrEqual(33)
+    expect(dropTurns.text).not.toContain("retry")
+    expect(stringWidth(dropTurns.text)).toBeLessThanOrEqual(25)
     // An absurdly small budget hard-truncates the core with an ellipsis instead of painting wide.
     const tiny = pillModel(distress, 1000 * 60 * 45, false, 8)
     expect(stringWidth(tiny.text)).toBeLessThanOrEqual(8)
     expect(tiny.text.endsWith("…")).toBe(true)
   })
 
-  test("a budget on a non-loop goal drops retry, then turns, before truncating the core", () => {
-    const plain = loopedGoal({ loopEnabled: false, loopHistory: [], turns: 321, retries: 7 }) as unknown as GoalSnapshot
-    const dropRetry = pillModel(plain, 1000 * 60 * 41, false, 40)
-    expect(dropRetry.text).not.toContain("retry")
-    expect(dropRetry.text).toContain("turns evaluated")
-    const dropTurns = pillModel(plain, 1000 * 60 * 41, false, 25)
-    expect(dropTurns.text).not.toContain("retry")
-    expect(dropTurns.text).not.toContain("turns")
-    expect(stringWidth(dropTurns.text)).toBeLessThanOrEqual(25)
-  })
-
-  test("ascii mode demotes the pips and leaves the rest of the label untouched", () => {
-    const pill = pillModel(loopedGoal(), 1000 * 60 * 12, true)
-    expect(pill.text).toContain("##")
+  test("ascii mode demotes the state glyph and leaves the rest of the label untouched", () => {
+    const pill = pillModel(plainGoal(), 1000 * 60 * 12, true)
+    expect(pill.text.startsWith("* goal active")).toBe(true)
     expect(pill.text).not.toContain("●")
     expect(pill.text).not.toContain("○")
-    expect(pill.text).toContain("loop · v3/5")
     expect(pill.tone).toBe("armed")
   })
 
   test("evaluating goal renders the checking state and evaluating tone", () => {
-    const pill = pillModel(loopedGoal({ evaluating: true }), 1000 * 60 * 12)
+    const pill = pillModel(plainGoal({ evaluating: true }), 1000 * 60 * 12)
     expect(pill.text).toContain("checking")
     expect(pill.tone).toBe("evaluating")
   })
 
   test("paused goal renders the paused tone", () => {
-    expect(pillModel(loopedGoal({ status: "paused" }), 0).tone).toBe("paused")
-  })
-
-  test("hot compaction overrides the tone to hot and shows the miss counter", () => {
-    const pill = pillModel(loopedGoal({ loopCompact: { requestedAt: now - 60_000, iteration: 3, misses: 2 } }), 1000 * 60 * 12)
-    expect(pill.tone).toBe("hot")
-    expect(pill.text).toContain("compact pending (2/4)")
-  })
-
-  test("one miss is not hot yet", () => {
-    expect(pillModel(loopedGoal({ loopCompact: { requestedAt: now - 60_000, iteration: 3, misses: 1 } }), 0).tone).toBe("armed")
-  })
-
-  test("non-looped goal renders the plain pill", () => {
-    const { loopEnabled: _a, loopIteration: _b, loopObjective: _c, loopMaxLoops: _d, loopHistory: _e, loopNotProgress: _f, ...plain } = loopedGoal()
-    const pill = pillModel(plain as GoalSnapshot, 1000 * 60 * 41)
-    expect(pill.text).toContain("goal active")
-    expect(pill.text).not.toContain("loop")
+    expect(pillModel(plainGoal({ status: "paused" }), 0).tone).toBe("paused")
   })
 
   test("a goal stuck at 3 failed turns renders the stuck word with the retry counter and the retrying tone", () => {
-    const pill = pillModel(loopedGoal({ retries: 3 }), 1000 * 60 * 12)
+    const pill = pillModel(plainGoal({ retries: 3 }), 1000 * 60 * 12)
     expect(pill.text).toContain("stuck")
     expect(pill.text).toContain("· retry 3")
     expect(pill.tone).toBe("retrying")
   })
 
   test("two retries are not stuck yet", () => {
-    const pill = pillModel(loopedGoal({ retries: 2 }), 1000 * 60 * 12)
+    const pill = pillModel(plainGoal({ retries: 2 }), 1000 * 60 * 12)
     expect(pill.text).not.toContain("retry")
     expect(pill.tone).toBe("armed")
   })
 
-  test("paused outranks a stuck retry loop (the pause IS the rate-limit story)", () => {
-    const pill = pillModel(loopedGoal({ retries: 5, status: "paused" }), 1000 * 60 * 12)
+  test("paused outranks a stuck retry (the pause IS the rate-limit story)", () => {
+    const pill = pillModel(plainGoal({ retries: 5, status: "paused" }), 1000 * 60 * 12)
     expect(pill.tone).toBe("paused")
     expect(pill.text).toContain("· retry 5")
-  })
-  test("a large cap keeps the vX/Y position and a bounded pip visual — the indicator never drops out", () => {
-    for (const cap of [9, 50, 99, 100, 1000]) {
-      const pill = pillModel(loopedGoal({ loopMaxLoops: cap }), 1000 * 60 * 12)
-      expect(pill.text).toContain(`loop · v3/${cap}`)
-      expect(pill.text).toContain(` ${renderPips(2, cap)} `) // loopedGoal() completed 2 iterations; visual bounded, never absent
-    }
-  })
-  test("the small-cap pip row is unchanged by the compression", () => {
-    expect(pillModel(loopedGoal(), 1000 * 60 * 12).text).toContain("loop · v3/5 ●●○○○")
   })
 })
 
 describe("the breath — the ambient dot (workstream XII)", () => {
   const working = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot =>
-    loopedGoal({ loopEnabled: false, loopHistory: undefined, loopMaxLoops: undefined, turns: 3, ...overrides }) as unknown as GoalSnapshot
+    plainGoal({ turns: 3, ...overrides })
 
   test("four 600ms phases make a 2.4s period — about a quarter-minute per cycle, never a heartbeat", () => {
     expect(BREATH_PERIOD_MS).toBe(2_400)
@@ -333,94 +276,38 @@ describe("the breath — the ambient dot (workstream XII)", () => {
   })
 })
 
-describe("compactMarker", () => {
-  test("absent when no compact was ever requested", () => {
-    expect(compactMarker(undefined)).toBeUndefined()
-    expect(compactMarker(undefined, true)).toBeUndefined()
-  })
-  test("pending while the request is armed and no observation has landed", () => {
-    expect(compactMarker({ requestedAt: now, iteration: 3, misses: 0 })).toEqual({ text: "pending", tone: "pending" })
-    expect(compactMarker({ requestedAt: now, iteration: 3, misses: 0, unmeasurableTicks: 0 })).toEqual({ text: "pending", tone: "pending" })
-  })
-  test("missed carries the count — and demotes to ASCII in the ascii arm", () => {
-    expect(compactMarker({ requestedAt: now, iteration: 3, misses: 1 })).toEqual({ text: "missed ×1", tone: "missed" })
-    expect(compactMarker({ requestedAt: now, iteration: 3, misses: 3 })).toEqual({ text: "missed ×3", tone: "missed" })
-    expect(compactMarker({ requestedAt: now, iteration: 3, misses: 3 }, true)).toEqual({ text: "missed x3", tone: "missed" })
-  })
-  test("a landing beats any miss count — landedAt is authoritative", () => {
-    expect(compactMarker({ requestedAt: now, iteration: 3, misses: 4, landedAt: now })).toEqual({ text: "landed ✓", tone: "landed" })
-    expect(compactMarker({ requestedAt: now, iteration: 3, misses: 0, landedAt: now }, true)).toEqual({ text: "landed", tone: "landed" })
-  })
-  test("stalenessUnknown outranks the tick count — the landing can be ruled in or out neither", () => {
-    expect(compactMarker({ requestedAt: now, iteration: 3, misses: 0, stalenessUnknown: true, unmeasurableTicks: 4 })).toEqual({ text: "unknown", tone: "unknown" })
-    expect(compactMarker({ requestedAt: now, iteration: 3, misses: 1, stalenessUnknown: true })).toEqual({ text: "unknown", tone: "unknown" })
-  })
-  test("unmeasurable ticks alone carry the unknown tone — never a miss", () => {
-    expect(compactMarker({ requestedAt: now, iteration: 3, misses: 0, unmeasurableTicks: 2 })).toEqual({ text: "unmeasurable", tone: "unknown" })
-    expect(compactMarker({ requestedAt: now, iteration: 3, misses: 0, unmeasurableTicks: 1 }, true)).toEqual({ text: "unmeasurable", tone: "unknown" })
-  })
-  test("the ascii arm never spends a glyph", () => {
-    for (const c of [
-      { requestedAt: now, iteration: 3, misses: 0 } as const,
-      { requestedAt: now, iteration: 3, misses: 2 } as const,
-      { requestedAt: now, iteration: 3, misses: 0, landedAt: now } as const,
-      { requestedAt: now, iteration: 3, misses: 0, stalenessUnknown: true } as const,
-    ]) {
-      const m = compactMarker(c, true)!
-      expect(m.text).toMatch(/^[a-z0-9 ]+$/)
-    }
-  })
-})
-
-describe("isCompactHot", () => {
-  test("pending with >=2 misses is hot; landed or low misses are not", () => {
-    expect(isCompactHot(loopedGoal({ loopCompact: { requestedAt: now, iteration: 3, misses: 2 } }))).toBe(true)
-    expect(isCompactHot(loopedGoal({ loopCompact: { requestedAt: now, iteration: 3, misses: 4 } }))).toBe(true)
-    expect(isCompactHot(loopedGoal({ loopCompact: { requestedAt: now, landedAt: now, iteration: 3, misses: 3 } }))).toBe(false)
-    expect(isCompactHot(loopedGoal({ loopCompact: { requestedAt: now, iteration: 3, misses: 1 } }))).toBe(false)
-    expect(isCompactHot(loopedGoal())).toBe(false)
-  })
-})
-
 describe("remediationFor", () => {
   test("failed goal renders an error remediation with the reset hint", () => {
-    const fix = remediationFor(loopedGoal({ status: "failed", reason: "provider exploded" }))
+    const fix = remediationFor(plainGoal({ status: "failed", reason: "provider exploded" }))
     expect(fix?.tone).toBe("error")
     expect(fix?.text).toContain("/goal clear")
   })
 
   test("an impossible verdict renders a rephrase-or-clear remediation", () => {
-    const fix = remediationFor(loopedGoal({ status: "impossible", reason: "no feasible path" }))
+    const fix = remediationFor(plainGoal({ status: "impossible", reason: "no feasible path" }))
     expect(fix?.tone).toBe("warning")
     expect(fix?.text).toContain("rephrase")
     expect(fix?.text).toContain("/goal clear")
   })
 
-  test("hot compaction renders the /compact hint and the verifyCommand suggestion", () => {
-    const fix = remediationFor(loopedGoal({ loopCompact: { requestedAt: now - 60_000, estimatedTokens: 182_000, iteration: 3, misses: 2 } }))
-    expect(fix?.tone).toBe("warning")
-    expect(fix?.text).toContain("compact pending 2/4")
-    expect(fix?.text).toContain("evaluator.verifyCommand")
-  })
-
   test("a 3x not_met streak renders the verifyCommand suggestion", () => {
-    const fix = remediationFor(loopedGoal({ history: verdicts(["met", "not_met", "not_met", "not_met"]) }))
+    const fix = remediationFor(plainGoal({ history: verdicts(["met", "not_met", "not_met", "not_met"]) }))
     expect(fix?.tone).toBe("warning")
     expect(fix?.text).toContain("3x not_met in a row")
     expect(fix?.text).toContain("evaluator.verifyCommand")
   })
 
   test("nominal goal renders no remediation", () => {
-    expect(remediationFor(loopedGoal())).toBeUndefined()
+    expect(remediationFor(plainGoal())).toBeUndefined()
   })
 
-  test("an unrecoverable failure outranks a hot compaction", () => {
-    const fix = remediationFor(loopedGoal({ status: "failed", loopCompact: { requestedAt: now, iteration: 3, misses: 3 } }))
+  test("an unrecoverable failure outranks a verdict streak", () => {
+    const fix = remediationFor(plainGoal({ status: "failed", history: verdicts(["not_met", "not_met", "not_met"]) }))
     expect(fix?.tone).toBe("error")
   })
 
   test("3 failed turns in a row render the check-provider remediation", () => {
-    const fix = remediationFor(loopedGoal({ retries: 4 }))
+    const fix = remediationFor(plainGoal({ retries: 4 }))
     expect(fix?.tone).toBe("warning")
     expect(fix?.text).toContain("4 failed turns in a row")
     expect(fix?.text).toContain("provider")
@@ -428,23 +315,23 @@ describe("remediationFor", () => {
   })
 
   test("two failed turns are not remediation-worthy yet", () => {
-    expect(remediationFor(loopedGoal({ retries: 2 }))).toBeUndefined()
+    expect(remediationFor(plainGoal({ retries: 2 }))).toBeUndefined()
   })
 
   test("an impossible verdict outranks a stuck retry loop", () => {
-    const fix = remediationFor(loopedGoal({ status: "impossible", retries: 5 }))
+    const fix = remediationFor(plainGoal({ status: "impossible", retries: 5 }))
     expect(fix?.text).toContain("rephrase")
   })
 
-  test("a stuck retry loop outranks a hot compaction", () => {
-    const fix = remediationFor(loopedGoal({ retries: 3, loopCompact: { requestedAt: now, iteration: 3, misses: 3 } }))
+  test("a stuck retry outranks a verdict streak", () => {
+    const fix = remediationFor(plainGoal({ retries: 3, history: verdicts(["not_met", "not_met", "not_met"]) }))
     expect(fix?.text).toContain("failed turns")
   })
 })
 
 describe("remediationFor paused", () => {
   test("a cap-paused goal gets the cap remedy, never a resume hint", () => {
-    const fix = remediationFor(loopedGoal({ status: "paused", pauseCause: "cap" }))
+    const fix = remediationFor(plainGoal({ status: "paused", pauseCause: "cap" }))
     expect(fix?.tone).toBe("warning")
     expect(fix?.text).toContain("turn cap reached")
     expect(fix?.text).toContain("will not extend it")
@@ -452,7 +339,7 @@ describe("remediationFor paused", () => {
   })
 
   test("a stall-paused goal gets the nudge remedy with the stall count", () => {
-    const fix = remediationFor(loopedGoal({ status: "paused", pauseCause: "stall", stall: 4 }))
+    const fix = remediationFor(plainGoal({ status: "paused", pauseCause: "stall", stall: 4 }))
     expect(fix?.tone).toBe("warning")
     expect(fix?.text).toContain("no tool use for 4 turns")
     expect(fix?.text).toContain("send a message to resume")
@@ -460,19 +347,19 @@ describe("remediationFor paused", () => {
 
   test("a non-finite stall counter renders 0 turns, never NaN/Infinity", () => {
     for (const stall of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
-      const fix = remediationFor(loopedGoal({ status: "paused", pauseCause: "stall", stall }))
+      const fix = remediationFor(plainGoal({ status: "paused", pauseCause: "stall", stall }))
       expect(fix?.text).toContain("no tool use for 0 turns")
       expect(fix?.text).not.toMatch(/NaN|Infinity/)
     }
   })
 
   test("a user-interrupted pause gets the resume remedy", () => {
-    const fix = remediationFor(loopedGoal({ status: "paused", pauseCause: "user" }))
+    const fix = remediationFor(plainGoal({ status: "paused", pauseCause: "user" }))
     expect(fix?.text).toBe("interrupted · send a message to resume")
   })
 
   test("a usage-limit pause names the separate-model escape hatch and the resume remedy", () => {
-    const fix = remediationFor(loopedGoal({ status: "paused", pauseCause: "usage_limit" }))
+    const fix = remediationFor(plainGoal({ status: "paused", pauseCause: "usage_limit" }))
     expect(fix?.tone).toBe("warning")
     expect(fix?.text).toContain("free usage limit")
     expect(fix?.text).toContain("evaluator.model")
@@ -480,25 +367,25 @@ describe("remediationFor paused", () => {
   })
 
   test("a paused record persisted before pauseCause falls back to the generic remedy", () => {
-    const fix = remediationFor(loopedGoal({ status: "paused" }))
+    const fix = remediationFor(plainGoal({ status: "paused" }))
     expect(fix?.text).toBe("paused · send a message to resume, or /goal clear")
   })
 
   test("a paused goal outranks a stuck retry loop", () => {
-    const fix = remediationFor(loopedGoal({ status: "paused", pauseCause: "user", retries: 6 }))
+    const fix = remediationFor(plainGoal({ status: "paused", pauseCause: "user", retries: 6 }))
     expect(fix?.text).toContain("interrupted")
   })
 })
 
 describe("remediationFor failed", () => {
   test("a failed goal with a classifier label names the cause, not just the state", () => {
-    const fix = remediationFor(loopedGoal({ status: "failed", failureLabel: "authentication failure" }))
+    const fix = remediationFor(plainGoal({ status: "failed", failureLabel: "authentication failure" }))
     expect(fix?.tone).toBe("error")
     expect(fix?.text).toBe("authentication failure - /goal clear to reset")
   })
 
   test("a failed record persisted before failureLabel falls back to the generic remedy", () => {
-    const fix = remediationFor(loopedGoal({ status: "failed" }))
+    const fix = remediationFor(plainGoal({ status: "failed" }))
     expect(fix?.text).toBe("goal failed - /goal clear to reset")
   })
 })
@@ -549,7 +436,7 @@ describe("pinBudget", () => {
     // then the badge text node and the trailing " ▾" the accordion paints. Before the caret and badge
     // were reserved in pinBudget the row measured width+1 (or more with a badge), clipping the caret.
     const width = 80
-    const goal = loopedGoal({ condition: "keep the terminal tui display beautiful and legible across every history view", turns: 31 })
+    const goal = plainGoal({ condition: "keep the terminal tui display beautiful and legible across every history view", turns: 31 })
     // No badge: the pin still paints, truncated with an ellipsis, and the caret keeps its margin.
     const state = pillModel(goal, 2_520_000, false, Math.max(8, width - 1 - 2), 2).text
     const pinned = state + pinSuffix(goal.condition, pinBudget(width, state), false)
@@ -567,32 +454,21 @@ describe("pinBudget", () => {
 describe("pillMotionNeeded", () => {
   test("a live goal that is working always breathes — presence, not an alarm", () => {
     expect(pillMotionNeeded({ working: true })).toBe(true)
-    expect(pillMotionNeeded({ working: true, evaluating: false, hot: false })).toBe(true)
+    expect(pillMotionNeeded({ working: true, evaluating: false })).toBe(true)
   })
 
   test("all quiet is static — a waiting, paused or stuck goal never breathes", () => {
     expect(pillMotionNeeded({})).toBe(false)
-    expect(pillMotionNeeded({ working: false, evaluating: false, hot: false, flashing: false, landing: false })).toBe(false)
+    expect(pillMotionNeeded({ working: false, evaluating: false, flashing: false })).toBe(false)
   })
 
   test("the just-achieved flash alone drives the breath — the flash rides the same cadence as the evaluating swell", () => {
     expect(pillMotionNeeded({ flashing: true })).toBe(true)
   })
 
-  test("the just-landed window alone drives the breath — a landing is worth catching even when nothing else moves", () => {
-    expect(pillMotionNeeded({ landing: true })).toBe(true)
-    expect(pillMotionNeeded({ evaluating: false, hot: false, flashing: false, landing: true })).toBe(true)
-  })
-
-  test("the landing acknowledgment is a bounded window longer than the met flash, with a compact suffix", () => {
-    expect(LANDING_ACK_MS).toBeGreaterThan(ACK_FLASH_MS)
-    expect(LANDING_ACK_MS).toBeLessThan(TERMINAL_ACK_MS)
-    expect(LANDING_SUFFIX).toBe(" · landed ✓")
-  })
-
-  test("evaluating and a hot compaction drive the breath independently", () => {
+  test("evaluation and the completion flash drive the breath independently", () => {
     expect(pillMotionNeeded({ evaluating: true })).toBe(true)
-    expect(pillMotionNeeded({ hot: true })).toBe(true)
+    expect(pillMotionNeeded({ flashing: true })).toBe(true)
   })
 
   test("the flash window is a short, deliberate burst — sensible and bounded", () => {
@@ -603,31 +479,25 @@ describe("pillMotionNeeded", () => {
 
 describe("terminalPill", () => {
   test("a finished single goal renders the acknowledgment with frozen elapsed and turns", () => {
-    const model = terminalPill(loopedGoal({ status: "achieved", loopEnabled: false, loopHistory: undefined, loopMaxLoops: undefined, turns: 4, elapsedMs: 1000 * 60 * 12 }), 1000 * 60 * 12)
+    const model = terminalPill(plainGoal({ status: "achieved", turns: 4, elapsedMs: 1000 * 60 * 12 }), 1000 * 60 * 12)
     expect(model?.tone).toBe("achieved")
     expect(model?.text).toBe(`● goal achieved · 12m · 4 turns`)
   })
 
-  test("a finished loop renders the completion grammar with iteration and cap", () => {
-    const model = terminalPill(loopedGoal({ status: "achieved", loopIteration: 5, loopMaxLoops: 5, turns: 31, elapsedMs: 1000 * 60 * 48 }), 1000 * 60 * 48)
-    expect(model?.tone).toBe("achieved")
-    expect(model?.text).toBe(`● loop complete · v5/5 · 48m · 31 turns`)
-  })
-
-  test("an impossible verdict renders in the same grammar", () => {
-    const model = terminalPill(loopedGoal({ status: "impossible", loopIteration: 3, turns: 9, elapsedMs: 1000 * 60 * 30 }), 1000 * 60 * 30)
+  test("an impossible verdict renders in the same goal grammar", () => {
+    const model = terminalPill(plainGoal({ status: "impossible", turns: 9, elapsedMs: 1000 * 60 * 30 }), 1000 * 60 * 30)
     expect(model?.tone).toBe("impossible")
-    expect(model?.text).toBe(`◌ loop impossible · v3/5 · 30m · 9 turns`)
+    expect(model?.text).toBe(`◌ goal impossible · 30m · 9 turns`)
   })
 
   test("a failed goal renders the failure tone and zero-turn goals omit the turns segment", () => {
-    const model = terminalPill(loopedGoal({ status: "failed", loopEnabled: false, loopHistory: undefined, loopMaxLoops: undefined, turns: 0, elapsedMs: 1000 * 60 * 2 }), 1000 * 60 * 2)
+    const model = terminalPill(plainGoal({ status: "failed", turns: 0, elapsedMs: 1000 * 60 * 2 }), 1000 * 60 * 2)
     expect(model?.tone).toBe("failed")
     expect(model?.text).toBe(`✗ goal failed · 2m`)
   })
 
   test("a width budget caps the acknowledgment — it never paints past the cells it is given", () => {
-    const wide = loopedGoal({ status: "achieved", loopIteration: 12, loopMaxLoops: 20, turns: 142, elapsedMs: 1000 * 60 * 60 * 30 })
+    const wide = plainGoal({ status: "achieved", turns: 142, elapsedMs: 1000 * 60 * 60 * 30 })
     const unicode = terminalPill(wide, 1000 * 60 * 60 * 30, false, 24)
     expect(unicode?.text.endsWith("\u2026")).toBe(true)
     expect(stringWidth(unicode?.text ?? "")).toBeLessThanOrEqual(24)
@@ -639,9 +509,9 @@ describe("terminalPill", () => {
   })
 
   test("live and deliberately cleared goals render no acknowledgment", () => {
-    expect(terminalPill(loopedGoal({ status: "active" }), 0)).toBeUndefined()
-    expect(terminalPill(loopedGoal({ status: "paused" }), 0)).toBeUndefined()
-    expect(terminalPill(loopedGoal({ status: "cleared" }), 0)).toBeUndefined()
+    expect(terminalPill(plainGoal({ status: "active" }), 0)).toBeUndefined()
+    expect(terminalPill(plainGoal({ status: "paused" }), 0)).toBeUndefined()
+    expect(terminalPill(plainGoal({ status: "cleared" }), 0)).toBeUndefined()
   })
 
   test("the acknowledgment window lasts 45s — long enough to notice, never furniture", () => {
@@ -739,9 +609,9 @@ describe("accent mappers (reduced color)", () => {
 })
 
 describe("evaluatorHint", () => {
-  const fresh = () => loopedGoal({ turns: 0, history: [], loopIteration: 1, loopHistory: [], reason: undefined, spend: undefined })
+  const fresh = () => plainGoal({ turns: 0, history: [], reason: undefined, spend: undefined })
 
-  test("a freshly armed goal teaches — looped and plain alike", () => {
+  test("a freshly armed goal teaches", () => {
     const hint = evaluatorHint(fresh())
     expect(hint).not.toBeNull()
     expect(hint?.card).toBe(EVALUATOR_HINT_CARD)
@@ -751,34 +621,34 @@ describe("evaluatorHint", () => {
   })
 
   test("gone forever after the first turn, the first verdict, or a pause — and when remediation owns the moment", () => {
-    expect(evaluatorHint(loopedGoal({ turns: 0, history: [], loopCompact: { requestedAt: now, iteration: 3, misses: 2 } }))).toBeNull()
-    expect(evaluatorHint(loopedGoal({ turns: 1, history: [] }))).toBeNull()
-    expect(evaluatorHint(loopedGoal({ turns: 0, history: [{ turn: 1, verdict: "not_met", reason: "no", at: now }] }))).toBeNull()
-    expect(evaluatorHint(loopedGoal({ turns: 0, history: [], status: "paused", pauseCause: "cap" }))).toBeNull()
-    expect(evaluatorHint(loopedGoal({ turns: 0, history: [], status: "achieved" }))).toBeNull()
-    expect(evaluatorHint(loopedGoal({ turns: 0, history: [], status: "failed" }))).toBeNull()
+    expect(evaluatorHint(plainGoal({ turns: 0, history: [], retries: 4 }))).toBeNull()
+    expect(evaluatorHint(plainGoal({ turns: 1, history: [] }))).toBeNull()
+    expect(evaluatorHint(plainGoal({ turns: 0, history: [{ turn: 1, verdict: "not_met", reason: "no", at: now }] }))).toBeNull()
+    expect(evaluatorHint(plainGoal({ turns: 0, history: [], status: "paused", pauseCause: "cap" }))).toBeNull()
+    expect(evaluatorHint(plainGoal({ turns: 0, history: [], status: "achieved" }))).toBeNull()
+    expect(evaluatorHint(plainGoal({ turns: 0, history: [], status: "failed" }))).toBeNull()
   })
 
   test("hudCardRows grows one row for the teaching hint while the goal is fresh", () => {
     expect(hudCardRows(fresh())).toBe(7)
     // After the first turn lands, the hint is gone and the card relaxes to its pre-hint size.
-    expect(hudCardRows(loopedGoal({ turns: 1, history: [{ turn: 1, verdict: "not_met", reason: "no", at: now }] }))).toBe(8)
+    expect(hudCardRows(plainGoal({ turns: 1, history: [{ turn: 1, verdict: "not_met", reason: "no", at: now }] }))).toBe(8)
   })
 })
 
 describe("hudCardRows", () => {
   test("grows by exactly one row when the snapshot carries a spend estimate", () => {
     const spend = { cost: 0.42, input: 120_000, output: 8_400, reasoning: 0, cacheRead: 30_000, cacheWrite: 0 }
-    expect(hudCardRows(loopedGoal({ spend }))).toBe(9)
-    const { history: _h, spend: _s, ...bare } = loopedGoal({ spend })
+    expect(hudCardRows(plainGoal({ spend }))).toBe(9)
+    const { history: _h, spend: _s, ...bare } = plainGoal({ spend })
     expect(hudCardRows(bare as unknown as GoalSnapshot)).toBe(7)
   })
 
   test("grows by one row for the last-verdict line and one for the remediation", () => {
-    expect(hudCardRows(loopedGoal())).toBe(8)
-    expect(hudCardRows(loopedGoal({ loopCompact: { requestedAt: now, iteration: 3, misses: 2 } }))).toBe(10)
-    expect(hudCardRows(loopedGoal({ status: "paused", pauseCause: "cap" }))).toBe(10)
-    const { history: _h, ...noHistory } = loopedGoal()
+    expect(hudCardRows(plainGoal())).toBe(8)
+    expect(hudCardRows(plainGoal({ retries: 4 }))).toBe(10)
+    expect(hudCardRows(plainGoal({ status: "paused", pauseCause: "cap" }))).toBe(10)
+    const { history: _h, ...noHistory } = plainGoal()
     expect(hudCardRows(noHistory as GoalSnapshot)).toBe(7)
   })
 })
@@ -797,14 +667,9 @@ describe("footerButtonCells / dialogFooterTier", () => {
     }
   })
 
-  test("chrome glyphs demote to ASCII under reduced color (goal marker, landing suffix, copy ack)", () => {
+  test("chrome glyphs demote to ASCII under reduced color (goal marker, copy ack)", () => {
     expect(goalGlyph(false)).toBe(GOAL_GLYPH)
     expect(goalGlyph(true)).toBe("*")
-    expect(landingSuffix(false)).toBe(LANDING_SUFFIX)
-    expect(landingSuffix(true)).toBe(" · landed +")
-    // the pill budget math subtracts the landing suffix in CELLS (stringWidth) on either surface — the arms must agree
-    expect(landingSuffix(true).length).toBe(LANDING_SUFFIX.length)
-    expect(stringWidth(landingSuffix(true))).toBe(stringWidth(LANDING_SUFFIX))
     expect(footerCopyLabel(true, true, true)).toBe("+ copied")
     expect(footerCopyLabel(true, true, false)).toBe("✓ copied")
     // both acknowledgment labels measure the same cells — the tier arithmetic is state-independent
@@ -812,17 +677,17 @@ describe("footerButtonCells / dialogFooterTier", () => {
   })
 
   test("the breath and acknowledgment glyphs demote to ASCII under reduced color, never a broken glyph", () => {
-    const achieved = loopedGoal({ status: "achieved", loopEnabled: false, loopHistory: undefined, loopMaxLoops: undefined, turns: 4, elapsedMs: 1000 * 60 * 12 })
+    const achieved = plainGoal({ status: "achieved", turns: 4, elapsedMs: 1000 * 60 * 12 })
     expect(terminalPill(achieved, 1000 * 60 * 12, true)?.text.startsWith("+ goal achieved")).toBe(true)
     expect(terminalPill(achieved, 1000 * 60 * 12, false)?.text.startsWith("● goal achieved")).toBe(true)
-    const impossible = loopedGoal({ status: "impossible", loopEnabled: false, loopHistory: undefined, loopMaxLoops: undefined })
+    const impossible = plainGoal({ status: "impossible" })
     expect(terminalPill(impossible, 1000 * 60 * 12, true)?.text.startsWith("? goal impossible")).toBe(true)
-    const failed = loopedGoal({ status: "failed", loopEnabled: false, loopHistory: undefined, loopMaxLoops: undefined, turns: 0 })
+    const failed = plainGoal({ status: "failed", turns: 0 })
     expect(terminalPill(failed, 1000 * 60 * 12, true)?.text.startsWith("x goal failed")).toBe(true)
-    const looped = loopedGoal({ status: "active" })
-    expect(pillModel(looped, 1000 * 60 * 12, true).text.startsWith("* loop · v3/5")).toBe(true)
-    expect(pillModel(looped, 1000 * 60 * 12, false).text.startsWith("\u25CB loop · v3/5")).toBe(true)
-    expect(pillModel(looped, 1000 * 60 * 12, false, Number.POSITIVE_INFINITY, 2).text.startsWith("\u25CE loop · v3/5")).toBe(true)
+    const active = plainGoal({ status: "active" })
+    expect(pillModel(active, 1000 * 60 * 12, true).text.startsWith("* goal active")).toBe(true)
+    expect(pillModel(active, 1000 * 60 * 12, false).text.startsWith("\u25CB goal active")).toBe(true)
+    expect(pillModel(active, 1000 * 60 * 12, false, Number.POSITIVE_INFINITY, 2).text.startsWith("\u25CE goal active")).toBe(true)
   })
 
   test("the compact band prices in BOTH ClampedColumn paddings (width−2) — the audit's A1 frame-accounting fix", () => {
@@ -875,19 +740,19 @@ describe("dialog footer hints", () => {
 describe("hudCardRows viewport ceiling (maxRows) — optional rows drop until the core fits", () => {
   // hint-only goal: freshly armed, one spend estimate, no verdicts, no remediation (evaluatorHint yields to remediation)
   const hinted = () =>
-    loopedGoal({ turns: 0, history: [], loopHistory: [], spend: { cost: 0.42, input: 120_000, output: 8_400, reasoning: 0, cacheRead: 30_000, cacheWrite: 0 } })
-  // remediation-only goal: hot compaction (hint yields to remediation by rule), no spend, no verdicts
+    plainGoal({ turns: 0, history: [], spend: { cost: 0.42, input: 120_000, output: 8_400, reasoning: 0, cacheRead: 30_000, cacheWrite: 0 } })
+  // remediation-only goal: a stuck retry (hint yields to remediation by rule), no spend, no verdicts
   const hot = () =>
-    loopedGoal({ turns: 0, history: [], loopHistory: [], loopCompact: { requestedAt: now, iteration: 1, misses: 2 } })
+    plainGoal({ turns: 0, history: [], retries: 4 })
 
   test("a one-line remediation costs one row, not the flat two it reserved before", () => {
     // 'goal failed — /goal clear to reset' is 34 cells — one row at the 49-cell remediation width
-    const failed = loopedGoal({ status: "failed", history: undefined as unknown as GoalSnapshot["history"] })
+    const failed = plainGoal({ status: "failed", history: undefined as unknown as GoalSnapshot["history"] })
     expect(hudCardRows(failed)).toBe(8)
   })
 
   test("a long failureLabel costs the rows it actually wraps to, not a flat two", () => {
-    const failed = loopedGoal({ status: "failed", failureLabel: "x".repeat(100), history: undefined as unknown as GoalSnapshot["history"] })
+    const failed = plainGoal({ status: "failed", failureLabel: "x".repeat(100), history: undefined as unknown as GoalSnapshot["history"] })
     expect(hudCardRows(failed)).toBe(10) // 6 core (2 padding + 4) + why 1 + 3 wrapped remediation rows
   })
 
@@ -902,19 +767,19 @@ describe("hudCardRows viewport ceiling (maxRows) — optional rows drop until th
   })
 
   test("under a ceiling the remediation drops only after hint, spend and last", () => {
-    const goal = hot() // 6 core + why 1 + remediation 2 = 9 (hot compaction wraps to two rows at 49 cells)
+    const goal = hot() // 6 core + why 1 + remediation 2 = 9 (the retry remedy wraps to two rows at 49 cells)
     expect(hudCardRows(goal)).toBe(9)
     expect(hudCardRows(goal, false, 8)).toBe(8) // why gone, remediation kept
     expect(hudCardRows(goal, false, 6)).toBe(6) // remediation gone: the irreducible core remains
   })
 
   test("the last-verdict row drops after spend; the menu never drops", () => {
-    const paused = loopedGoal({ status: "paused", pauseCause: "cap", spend: { cost: 1, input: 1, output: 1, reasoning: 0, cacheRead: 0, cacheWrite: 0 } })
+    const paused = plainGoal({ status: "paused", pauseCause: "cap", spend: { cost: 1, input: 1, output: 1, reasoning: 0, cacheRead: 0, cacheWrite: 0 } })
     // 6 core + spend 1 + why 1 + last 1 + remediation('turn cap…' 79 cells → 2 rows) = 11
     expect(hudCardRows(paused)).toBe(11)
     expect(hudCardRows(paused, false, 9)).toBe(9) // spend and why gone
     expect(hudCardRows(paused, false, 6)).toBe(6) // spend, why, last and remediation gone: the irreducible core
-    expect(hudCardRows(paused, true, 2)).toBe(12) // menu rows never drop; remediation gone: 6 core + menu 6
+    expect(hudCardRows(paused, true, 2)).toBe(11) // menu rows never drop; remediation gone: 6 core + menu 5
   })
 
   test("cardRowPlan and hudCardRows agree — the painted rows are the anchored rows", () => {
@@ -930,7 +795,7 @@ describe("hudCardRows viewport ceiling (maxRows) — optional rows drop until th
 
 describe("hudCardRows context meter row", () => {
   const metered = () =>
-    loopedGoal({ turns: 0, history: [], loopHistory: [], spend: { cost: 0.42, input: 120_000, output: 8_400, reasoning: 0, cacheRead: 30_000, cacheWrite: 0 }, contextSize: 95_000 })
+    plainGoal({ turns: 0, history: [], spend: { cost: 0.42, input: 120_000, output: 8_400, reasoning: 0, cacheRead: 30_000, cacheWrite: 0 }, contextSize: 95_000 })
 
   test("grows by exactly one row when the snapshot carries a context estimate", () => {
     // hinted() shape (6 core + spend 1 + hint 1 + why 1 = 9) plus the context row = 10; without spend = 9
@@ -947,7 +812,7 @@ describe("hudCardRows context meter row", () => {
     expect(hudCardRows(goal, false, 7)).toBe(7) // hint, spend and context gone; why kept
     expect(hudCardRows(goal, false, 6)).toBe(6) // hint, spend, context and why gone: the irreducible core
     // a verdicts-bearing goal: why drops after context, before the last-verdict row
-    const withLast = loopedGoal({ contextSize: 95_000, spend: undefined })
+    const withLast = plainGoal({ contextSize: 95_000, spend: undefined })
     expect(hudCardRows(withLast)).toBe(9) // 6 core + context 1 + why 1 + last 1
     expect(hudCardRows(withLast, false, 7)).toBe(7) // context and why gone, last kept
     expect(cardRowPlan(withLast, false, 7)).toEqual({ rows: 7, hint: false, spend: false, context: false, why: false, last: true, remediation: false })
@@ -956,14 +821,14 @@ describe("hudCardRows context meter row", () => {
 
 describe("hudCardRows why row", () => {
   test("grows by exactly one row when the snapshot carries an evaluator reason", () => {
-    expect(hudCardRows(loopedGoal())).toBe(8) // 6 core + why 1 + last 1
-    const { reason: _r, ...noReason } = loopedGoal()
+    expect(hudCardRows(plainGoal())).toBe(8) // 6 core + why 1 + last 1
+    const { reason: _r, ...noReason } = plainGoal()
     expect(hudCardRows(noReason as GoalSnapshot)).toBe(7) // last kept
-    expect(hudCardRows(loopedGoal({ reason: "   " }))).toBe(7) // whitespace-only reason paints no row
+    expect(hudCardRows(plainGoal({ reason: "   " }))).toBe(7) // whitespace-only reason paints no row
   })
 
   test("under a ceiling the why row drops after context and before the last-verdict row", () => {
-    const goal = loopedGoal({ contextSize: 95_000, spend: undefined })
+    const goal = plainGoal({ contextSize: 95_000, spend: undefined })
     // full: 6 core + context 1 + why 1 + last 1 = 9
     expect(hudCardRows(goal)).toBe(9)
     expect(hudCardRows(goal, false, 8)).toBe(8) // context gone, why and last kept
@@ -975,7 +840,7 @@ describe("hudCardRows why row", () => {
 describe("cardRowPlan under a ceiling (render)", () => {
   // fresh goal with one spend estimate: hint + spend both painted by default
   const hinted = () =>
-    loopedGoal({ turns: 0, history: [], loopHistory: [], spend: { cost: 0.42, input: 120_000, output: 8_400, reasoning: 0, cacheRead: 30_000, cacheWrite: 0 } })
+    plainGoal({ turns: 0, history: [], spend: { cost: 0.42, input: 120_000, output: 8_400, reasoning: 0, cacheRead: 30_000, cacheWrite: 0 } })
 
   test("under a ceiling the teaching hint gives way to the rows below it", async () => {
     const { frame } = await render(() => (
@@ -997,26 +862,26 @@ describe("cardRowPlan under a ceiling (render)", () => {
   })
 
   test("a brutal ceiling drops the remediation — the actions row and esc always survive", async () => {
-    const hot = loopedGoal({ turns: 0, history: [], loopHistory: [], loopCompact: { requestedAt: now, iteration: 1, misses: 2 } })
+    const hot = plainGoal({ turns: 0, history: [], retries: 4 })
     const { frame } = await render(() => (
       <HudCard goal={hot} theme={theme} elapsedMs={() => 1000 * 60 * 3} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} maxRows={6} />
     ), 80, 12)
-    expect(frame).not.toContain("compact pending") // remediation (last rung) gave way
+    expect(frame).not.toContain("failed turns in a row") // remediation (last rung) gave way
     expect(frame).toContain("esc") // the dismiss affordance never drops
   })
 
   test("a ceiling with one row to spare keeps the remediation", async () => {
-    const hot = loopedGoal({ turns: 0, history: [], loopHistory: [], loopCompact: { requestedAt: now, iteration: 1, misses: 2 } })
+    const hot = plainGoal({ turns: 0, history: [], retries: 4 })
     const { frame } = await render(() => (
       <HudCard goal={hot} theme={theme} elapsedMs={() => 1000 * 60 * 3} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} maxRows={8} />
     ), 80, 12)
-    expect(frame).toContain("compact pending")
+    expect(frame).toContain("failed turns in a row")
     expect(frame).toContain("esc")
   })
 
   test("under mono the last-verdict row paints the ASCII glyph, not Unicode", async () => {
     const { frame } = await render(() => (
-      <HudCard goal={loopedGoal({ turns: 3 })} theme={theme} elapsedMs={() => 1000 * 60 * 3} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} mono />
+      <HudCard goal={plainGoal({ turns: 3 })} theme={theme} elapsedMs={() => 1000 * 60 * 3} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} mono />
     ), 80, 12)
     expect(frame).toContain("+")
     expect(frame).not.toContain("✓")
@@ -1033,28 +898,28 @@ describe("cardRowPlan under a ceiling (render)", () => {
 })
 
 describe("contextMenuRows + nextMenuIndex (the keyboard arm's pure model)", () => {
-  test("the six rows paint in a fixed order; the payload rows follow their wiring, the clear row is the only danger and always last", () => {
-    const rows = contextMenuRows({ hasReason: false, hasSummary: false, hasDossier: false })
-    expect(rows.map((row) => row.id)).toEqual(["copy-condition", "copy-reason", "copy-summary", "copy-dossier", "save-dossier", "clear"])
-    expect(rows.map((row) => row.enabled)).toEqual([true, false, false, false, false, true])
-    expect(rows.map((row) => row.danger)).toEqual([false, false, false, false, false, true])
-    const wired = contextMenuRows({ hasReason: true, hasSummary: true, hasDossier: true })
-    expect(wired.map((row) => row.enabled)).toEqual([true, true, true, true, true, true])
-    expect(wired[5]!.id).toBe(CONTEXT_MENU_CLEAR) // the host's destructive row is always last
-    const dossierOnly = contextMenuRows({ hasReason: false, hasSummary: false, hasDossier: true })
-    expect(dossierOnly.map((row) => row.enabled)).toEqual([true, false, false, true, true, true])
+  test("the five rows paint in a fixed order; the payload rows follow their wiring, the clear row is the only danger and always last", () => {
+    const rows = contextMenuRows({ hasReason: false, hasDossier: false })
+    expect(rows.map((row) => row.id)).toEqual(["copy-condition", "copy-reason", "copy-dossier", "save-dossier", "clear"])
+    expect(rows.map((row) => row.enabled)).toEqual([true, false, false, false, true])
+    expect(rows.map((row) => row.danger)).toEqual([false, false, false, false, true])
+    const wired = contextMenuRows({ hasReason: true, hasDossier: true })
+    expect(wired.map((row) => row.enabled)).toEqual([true, true, true, true, true])
+    expect(wired[4]!.id).toBe(CONTEXT_MENU_CLEAR) // the host's destructive row is always last
+    const dossierOnly = contextMenuRows({ hasReason: false, hasDossier: true })
+    expect(dossierOnly.map((row) => row.enabled)).toEqual([true, false, true, true, true])
   })
 
   test("arrow selection wraps at both ends and skips disabled rows", () => {
-    const rows = contextMenuRows({ hasReason: false, hasSummary: false, hasDossier: false }) // 0 and 5 enabled
-    expect(nextMenuIndex(0, 1, rows)).toBe(5) // straight past the four disabled rows
-    expect(nextMenuIndex(5, 1, rows)).toBe(0) // wraps to the top
-    expect(nextMenuIndex(0, -1, rows)).toBe(5) // backwards past the guard rail
-    expect(nextMenuIndex(5, -1, rows)).toBe(0)
-    const partial = contextMenuRows({ hasReason: false, hasSummary: false, hasDossier: true }) // 0, 3, 4, 5 enabled
-    expect(nextMenuIndex(2, 1, partial)).toBe(3) // the first dossier row follows the summary row
-    expect(nextMenuIndex(4, 1, partial)).toBe(5) // save dossier -> clear
-    const wired = contextMenuRows({ hasReason: true, hasSummary: true, hasDossier: true })
+    const rows = contextMenuRows({ hasReason: false, hasDossier: false }) // 0 and 4 enabled
+    expect(nextMenuIndex(0, 1, rows)).toBe(4) // straight past the three disabled rows
+    expect(nextMenuIndex(4, 1, rows)).toBe(0) // wraps to the top
+    expect(nextMenuIndex(0, -1, rows)).toBe(4) // backwards past the guard rail
+    expect(nextMenuIndex(4, -1, rows)).toBe(0)
+    const partial = contextMenuRows({ hasReason: false, hasDossier: true }) // 0, 2, 3, 4 enabled
+    expect(nextMenuIndex(1, 1, partial)).toBe(2) // the first dossier row follows the reason row
+    expect(nextMenuIndex(3, 1, partial)).toBe(4) // save dossier -> clear
+    const wired = contextMenuRows({ hasReason: true, hasDossier: true })
     expect(nextMenuIndex(0, 1, wired)).toBe(1) // no rows skipped when everything is wired
     expect(nextMenuIndex(2, 1, wired)).toBe(3)
   })
@@ -1066,9 +931,9 @@ describe("contextMenuRows + nextMenuIndex (the keyboard arm's pure model)", () =
     expect(nextMenuIndex(1, 2, rows)).toBe(0)
     expect(nextMenuIndex(1, -2, rows)).toBe(0)
     expect(nextMenuIndex(0, 3, rows)).toBe(0) // reduced to one step, forward past the inert row
-    const six = contextMenuRows({ hasReason: false, hasSummary: false, hasDossier: false }) // 0 and 5 live
-    expect(nextMenuIndex(0, 6, six)).toBe(5) // a full lap reduces to a single step
-    expect(nextMenuIndex(5, 12, six)).toBe(0)
+    const five = contextMenuRows({ hasReason: false, hasDossier: false }) // 0 and 4 live
+    expect(nextMenuIndex(0, 5, five)).toBe(4) // a full lap reduces to a single step
+    expect(nextMenuIndex(4, 10, five)).toBe(0)
   })
   test("delta 0 is a no-move, not a silent advance", () => {
     const rows = [{ enabled: true }, { enabled: true }]
@@ -1076,7 +941,7 @@ describe("contextMenuRows + nextMenuIndex (the keyboard arm's pure model)", () =
     expect(nextMenuIndex(3, 0, rows)).toBe(1) // the resting index still normalizes
   })
   test("property: any non-zero delta lands in range on an enabled row whenever one exists", () => {
-    for (let n = 1; n <= 6; n += 1) {
+    for (let n = 1; n <= 5; n += 1) {
       for (let mask = 0; mask < 1 << n; mask += 1) {
         const rows = Array.from({ length: n }, (_, i) => ({ enabled: ((mask >> i) & 1) === 1 }))
         if (!rows.some((row) => row.enabled)) continue
@@ -1100,11 +965,11 @@ describe("contextMenuRows + nextMenuIndex (the keyboard arm's pure model)", () =
 })
 
 describe("hudCardRows with the context menu", () => {
-  test("the menu adds exactly six rows to the absolute-mount anchor; the default stays unchanged", () => {
-    const base = hudCardRows(loopedGoal())
-    expect(hudCardRows(loopedGoal(), true)).toBe(base + 6)
-    expect(hudCardRows(loopedGoal(), false)).toBe(base)
-    expect(hudCardRows(loopedGoal())).toBe(base)
+  test("the menu adds exactly five rows to the absolute-mount anchor; the default stays unchanged", () => {
+    const base = hudCardRows(plainGoal())
+    expect(hudCardRows(plainGoal(), true)).toBe(base + 5)
+    expect(hudCardRows(plainGoal(), false)).toBe(base)
+    expect(hudCardRows(plainGoal())).toBe(base)
   })
 })
 
@@ -1123,13 +988,12 @@ describe("footerCopyLabel", () => {
 describe("HudCard", () => {
   test("armed state renders condition, now row, last verdict and both actions", async () => {
     const { frame, setup } = await render(() => (
-      <HudCard goal={loopedGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
+      <HudCard goal={plainGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
     ))
     expect(frame).toContain("condition")
     expect(frame).toContain("make every loop iter")
     expect(frame).toContain("now")
     expect(frame).toContain("active")
-    expect(frame).toContain("v3/5")
     expect(frame).toContain("last")
     expect(frame).toContain("met")
     expect(frame).toContain("[details]")
@@ -1138,18 +1002,8 @@ describe("HudCard", () => {
     expect(frame).not.toContain("fix")
     await setup.renderer.destroy()
   })
-  test("a large loop cap keeps vX/Y and a bounded pip row on the card (no cap-dependent dropout)", async () => {
-    const goal = loopedGoal({ loopMaxLoops: 100 })
-    const { frame, setup } = await render(() => (
-      <HudCard goal={goal} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
-    ))
-    expect(frame).toContain("v3/100")
-    expect(frame).toContain("v3/100 ●○○○○○○○")
-    await setup.renderer.destroy()
-  })
-
   test("stuck-retrying state renders the stuck word and the retry remediation", async () => {
-    const goal = loopedGoal({ retries: 4 })
+    const goal = plainGoal({ retries: 4 })
     const { frame, setup } = await render(() => (
       <HudCard goal={goal} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
     ))
@@ -1159,19 +1013,19 @@ describe("HudCard", () => {
     await setup.renderer.destroy()
   })
 
-  test("hot state renders the exact remediation, never a vague warning", async () => {
-    const goal = loopedGoal({ loopCompact: { requestedAt: now - 1000 * 60 * 3, estimatedTokens: 182_000, iteration: 3, misses: 2 } })
+  test("a stuck retry renders the exact remediation, never a vague warning", async () => {
+    const goal = plainGoal({ retries: 4 })
     const { frame, setup } = await render(() => (
       <HudCard goal={goal} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
     ))
     expect(frame).toContain("fix")
-    expect(frame).toContain("2/4")
-    expect(frame).toContain("evaluator.verifyCommand")
+    expect(frame).toContain("4 failed turns in a row")
+    expect(frame).toContain("check provider quota")
     await setup.renderer.destroy()
   })
 
   test("a snapshot with spend renders the spend row with tokens and cost", async () => {
-    const goal = loopedGoal({ spend: { cost: 0.42, input: 120_000, output: 8_400, reasoning: 0, cacheRead: 30_000, cacheWrite: 0 } })
+    const goal = plainGoal({ spend: { cost: 0.42, input: 120_000, output: 8_400, reasoning: 0, cacheRead: 30_000, cacheWrite: 0 } })
     const { frame, setup } = await render(() => (
       <HudCard goal={goal} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
     ))
@@ -1185,13 +1039,13 @@ describe("HudCard", () => {
   test("the spend row never clips its cost at the clamp-floor width — cached drops, the cost stays whole", async () => {
     const spend = { cost: 0.9, input: 1_480_000, output: 2_100, reasoning: 0, cacheRead: 739_000, cacheWrite: 0 }
     const narrow = await render(() => (
-      <HudCard goal={loopedGoal({ spend })} theme={theme} elapsedMs={() => 1000 * 60 * 42} nowMs={() => now} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} width={52} />
+      <HudCard goal={plainGoal({ spend })} theme={theme} elapsedMs={() => 1000 * 60 * 42} nowMs={() => now} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} width={52} />
     ), 52, 12)
     expect(narrow.frame).toContain("2.22M in")
     expect(narrow.frame).toContain("$0.90")
     expect(narrow.frame).not.toContain("cached")
     const wide = await render(() => (
-      <HudCard goal={loopedGoal({ spend })} theme={theme} elapsedMs={() => 1000 * 60 * 42} nowMs={() => now} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
+      <HudCard goal={plainGoal({ spend })} theme={theme} elapsedMs={() => 1000 * 60 * 42} nowMs={() => now} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
     ), 80, 12)
     expect(wide.frame).toContain("739k cached")
     expect(wide.frame).toContain("$0.90")
@@ -1199,14 +1053,14 @@ describe("HudCard", () => {
 
   test("a snapshot without spend renders no spend row — the row is a promise, not a placeholder", async () => {
     const { frame, setup } = await render(() => (
-      <HudCard goal={loopedGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
+      <HudCard goal={plainGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
     ))
     expect(frame).not.toContain("spend")
     await setup.renderer.destroy()
   })
 
   test("failed state renders the reset remediation", async () => {
-    const goal = loopedGoal({ status: "failed", reason: "provider exploded" })
+    const goal = plainGoal({ status: "failed", reason: "provider exploded" })
     const { frame, setup } = await render(() => (
       <HudCard goal={goal} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
     ))
@@ -1218,7 +1072,7 @@ describe("HudCard", () => {
   })
 
   test("achieved terminal goal renders a truthful now row, never a live-looking one", async () => {
-    const goal = loopedGoal({ status: "achieved", turns: 9, reason: "all checks pass" })
+    const goal = plainGoal({ status: "achieved", turns: 9, reason: "all checks pass" })
     const { frame, setup } = await render(() => (
       <HudCard goal={goal} theme={theme} elapsedMs={() => 1000 * 60 * 38} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
     ))
@@ -1229,7 +1083,7 @@ describe("HudCard", () => {
 
   test("clicking the condition row copies the full condition", async () => {
     let copied: string | undefined
-    const goal = loopedGoal()
+    const goal = plainGoal()
     const { frame, setup } = await render(() => (
       <HudCard goal={goal} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={(c) => { copied = c }} />
     ))
@@ -1244,7 +1098,7 @@ describe("HudCard", () => {
   test("clicking [details], [clear goal] and [esc] fires the wired callbacks", async () => {
     const fired: string[] = []
     const { frame, setup } = await render(() => (
-      <HudCard goal={loopedGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => fired.push("close")} onDetails={() => fired.push("details")} onClear={() => fired.push("clear")} onCopyCondition={() => {}} />
+      <HudCard goal={plainGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => fired.push("close")} onDetails={() => fired.push("details")} onClear={() => fired.push("clear")} onCopyCondition={() => {}} />
     ))
     const details = find(frame, "[details]")
     const clear = find(frame, "[clear goal]")
@@ -1261,7 +1115,7 @@ describe("HudCard", () => {
   test("unpinned card renders [pin]; clicking it fires onTogglePin", async () => {
     const fired: string[] = []
     const { frame, setup } = await render(() => (
-      <HudCard goal={loopedGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} pinned={false} onTogglePin={() => fired.push("pin")} />
+      <HudCard goal={plainGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} pinned={false} onTogglePin={() => fired.push("pin")} />
     ))
     expect(frame).toContain("[pin]")
     expect(frame).not.toContain("[unpin]")
@@ -1276,7 +1130,7 @@ describe("HudCard", () => {
   test("pinned card renders [unpin]; clicking it fires onTogglePin", async () => {
     const fired: string[] = []
     const { frame, setup } = await render(() => (
-      <HudCard goal={loopedGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} pinned={true} onTogglePin={() => fired.push("unpin")} />
+      <HudCard goal={plainGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} pinned={true} onTogglePin={() => fired.push("unpin")} />
     ))
     expect(frame).toContain("[unpin]")
     const unpin = find(frame, "[unpin]")
@@ -1289,53 +1143,10 @@ describe("HudCard", () => {
 
   test("without onTogglePin the card renders no pin button (back-compat)", async () => {
     const { frame, setup } = await render(() => (
-      <HudCard goal={loopedGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
+      <HudCard goal={plainGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
     ))
     expect(frame).not.toContain("[pin]")
     expect(frame).not.toContain("[unpin]")
-    await setup.renderer.destroy()
-  })
-})
-
-describe("zero-tool iterations in the ledger", () => {
-  const historyTheme: HistoryTheme = theme
-
-  test("a zero-tool met iteration renders the already-satisfied-at-HEAD row", async () => {
-    const goal = loopedGoal({
-      loopHistory: [{ version: 1, condition: "c", summary: " looked around ", reason: "met", turns: 2, toolCalls: 0, endedAt: now - 1000 * 60 * 5 }],
-      loopIteration: 2,
-    })
-    const setup = await testRender(() => <LoopSection goal={goal} theme={historyTheme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} />, { width: 112, height: 24 })
-    await setup.renderOnce()
-    const frame = setup.captureCharFrame()
-    expect(frame).toContain("no tools · already satisfied at HEAD")
-    expect(frame).toContain("○")
-    expect(frame).not.toContain("inspection only")
-    await setup.renderer.destroy()
-  })
-
-  test("a work-produced iteration keeps the check glyph and no inspection tag", async () => {
-    const goal = loopedGoal()
-    const setup = await testRender(() => <LoopSection goal={goal} theme={historyTheme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} />, { width: 112, height: 24 })
-    await setup.renderOnce()
-    const frame = setup.captureCharFrame()
-    expect(frame).toContain("✓")
-    expect(frame).not.toContain("inspection only")
-    expect(frame).not.toContain("already satisfied at HEAD")
-    await setup.renderer.destroy()
-  })
-
-  test("mono drops the hue but keeps the hollow glyph and the satisfied-at-HEAD tag", async () => {
-    const goal = loopedGoal({
-      loopHistory: [{ version: 1, condition: "c", summary: " already done ", reason: "met", turns: 2, toolCalls: 0, endedAt: now - 1000 * 60 * 5 }],
-      loopIteration: 2,
-    })
-    const setup = await testRender(() => <LoopSection goal={goal} theme={historyTheme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} mono />, { width: 112, height: 24 })
-    await setup.renderOnce()
-    const frame = setup.captureCharFrame()
-    expect(frame).toContain("no tools · already satisfied at HEAD")
-    expect(frame).toContain(".")   // ASCII ink-density glyph in the mono arm
-    expect(frame).not.toContain("○")
     await setup.renderer.destroy()
   })
 })
@@ -1349,75 +1160,9 @@ describe("hudArmEnabled", () => {
   })
 })
 
-describe("per-iteration spend attribution in the rail", () => {
-  const historyTheme: HistoryTheme = theme
-
-  test("a completed iteration paints its arm-to-advance cost in the row", async () => {
-    const goal = loopedGoal({
-      loopHistory: [{ version: 1, condition: "c", summary: "s", reason: "met", turns: 3, toolCalls: 7, endedAt: now - 1000 * 60 * 5, spend: { cost: 0.42, input: 1200, output: 300, reasoning: 0, cacheRead: 0, cacheWrite: 0 } }],
-      loopIteration: 2,
-    })
-    const setup = await testRender(() => <LoopSection goal={goal} theme={historyTheme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} />, { width: 112, height: 24 })
-    await setup.renderOnce()
-    const frame = setup.captureCharFrame()
-    expect(frame).toContain("$0.42")
-    await setup.renderer.destroy()
-  })
-
-  test("an iteration without spend paints no cost tag", async () => {
-    const goal = loopedGoal()
-    const setup = await testRender(() => <LoopSection goal={goal} theme={historyTheme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} />, { width: 112, height: 24 })
-    await setup.renderOnce()
-    const frame = setup.captureCharFrame()
-    expect(frame).not.toContain("$")
-    await setup.renderer.destroy()
-  })
-})
-
-describe("zero-work met verdicts across the card, trail and why ledger", () => {
-  const historyTheme: HistoryTheme = theme
-  const withHistory = (list: GoalSnapshot["history"]) => loopedGoal({ history: list })
-
-  test("a zero-tool met turn paints the hollow glyph in the trail and the why ledger", async () => {
-    const goal = withHistory([
-      { turn: 1, verdict: "not_met", reason: "not yet", at: now - 1000 * 60 * 9, toolCalls: 4 },
-      { turn: 2, verdict: "met", reason: "already held at HEAD", at: now - 1000 * 60 * 3, toolCalls: 0 },
-    ])
-    const setup = await testRender(() => <LoopSection goal={goal} theme={historyTheme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} />, { width: 112, height: 24 })
-    await setup.renderOnce()
-    const frame = setup.captureCharFrame()
-    expect(frame).toContain("○")
-    expect(frame).toContain("trail")
-    expect(frame).toContain("already held at HEAD")
-    await setup.renderer.destroy()
-  })
-
-  test("a worked met turn keeps the check and no hollow glyph paints", async () => {
-    const goal = withHistory([
-      { turn: 1, verdict: "met", reason: "shipped", at: now - 1000 * 60 * 3, toolCalls: 7 },
-    ])
-    const setup = await testRender(() => <LoopSection goal={goal} theme={historyTheme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} />, { width: 112, height: 24 })
-    await setup.renderOnce()
-    const frame = setup.captureCharFrame()
-    expect(frame).toContain("✓")
-    expect(frame).not.toContain("○")
-    await setup.renderer.destroy()
-  })
-
-  test("under mono the trail drops the hue and keeps the hollow satisfied-at-HEAD glyph as shape", async () => {
-    const goal = withHistory([
-      { turn: 1, verdict: "met", reason: "already held at HEAD", at: now - 1000 * 60 * 3, toolCalls: 0 },
-    ])
-    const setup = await testRender(() => <LoopSection goal={goal} theme={historyTheme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} mono />, { width: 112, height: 24 })
-    await setup.renderOnce()
-    const frame = setup.captureCharFrame()
-    expect(frame).toContain(".")
-    expect(frame).not.toContain("○")
-    await setup.renderer.destroy()
-  })
-
+describe("zero-work met verdicts in the card", () => {
   test("the card's last-verdict row paints the hollow glyph for a zero-tool met landing", async () => {
-    const goal = loopedGoal({ history: [{ turn: 1, verdict: "met", reason: "already held at HEAD", at: now - 1000 * 60 * 3, toolCalls: 0 }] })
+    const goal = plainGoal({ history: [{ turn: 1, verdict: "met", reason: "already held at HEAD", at: now - 1000 * 60 * 3, toolCalls: 0 }] })
     const { frame, setup } = await render(() => (
       <HudCard goal={goal} theme={theme} elapsedMs={() => 1000 * 60 * 3} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />
     ), 80, 12)
@@ -1440,7 +1185,7 @@ describe("cardWidth — the fluid card", () => {
   })
 
   test("hudCardRows threads the measured width — a long remediation wraps into fewer rows on a wide card than on a narrow one", () => {
-    const hot = loopedGoal({ loopCompact: { requestedAt: now - 1000 * 60 * 3, iteration: 3, estimatedTokens: 148_000, misses: 2, unmeasurableTicks: 0 } })
+    const hot = plainGoal({ retries: 4, failureLabel: "x".repeat(100) })
     const narrow = hudCardRows(hot, false, Number.POSITIVE_INFINITY, 52)
     const wide = hudCardRows(hot, false, Number.POSITIVE_INFINITY, 88)
     expect(narrow).toBeGreaterThan(wide)
@@ -1449,12 +1194,12 @@ describe("cardWidth — the fluid card", () => {
   test("on a 120-column terminal the condition row shows past the 42-cell default budget", async () => {
     const marker = "x".repeat(60)
     const condition = marker + "y".repeat(20)
-    const wide = await testRender(() => <HudCard goal={loopedGoal({ condition })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />, { width: 120, height: 24 })
+    const wide = await testRender(() => <HudCard goal={plainGoal({ condition })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />, { width: 120, height: 24 })
     await wide.renderOnce()
     const wideFrame = wide.captureCharFrame()
     expect(wideFrame).toContain(marker)          // 88-cell card → 65-cell budget: all 60 x's fit
     await wide.renderer.destroy()
-    const fixed = await testRender(() => <HudCard goal={loopedGoal({ condition })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} width={64} />, { width: 120, height: 24 })
+    const fixed = await testRender(() => <HudCard goal={plainGoal({ condition })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} width={64} />, { width: 120, height: 24 })
     await fixed.renderOnce()
     const fixedFrame = fixed.captureCharFrame()
     expect(fixedFrame).toContain("x".repeat(38) + "…")   // explicit override keeps the 64-cell budget: truncates (25-cell furniture incl. the always-mounted affordance cell)
@@ -1466,13 +1211,13 @@ describe("per-turn spend in the why ledger", () => {
   const spend = (cost: number) => ({ cost, input: 100, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0 })
 
   test("each verdict row paints its own turn's cost beside the timing furniture", async () => {
-    const goal = loopedGoal({
+    const goal = plainGoal({
       history: [
         { turn: 1, verdict: "not_met", reason: "not yet", at: now - 1000 * 60 * 9, toolCalls: 4, spend: spend(0.31) },
         { turn: 2, verdict: "met", reason: "already held at HEAD", at: now - 1000 * 60 * 3, toolCalls: 0, spend: spend(0.42) },
       ],
     })
-    const setup = await testRender(() => <LoopSection goal={goal} theme={theme as unknown as HistoryTheme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} />, { width: 112, height: 24 })
+    const setup = await testRender(() => <HistoryBlock goal={goal} theme={theme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} />, { width: 112, height: 24 })
     await setup.renderOnce()
     const frame = setup.captureCharFrame()
     expect(frame).toContain("$0.31")
@@ -1481,13 +1226,13 @@ describe("per-turn spend in the why ledger", () => {
   })
 
   test("the reason column aligns across rows despite verdict and turn-width variance", async () => {
-    const goal = loopedGoal({
+    const goal = plainGoal({
       history: [
         { turn: 3, verdict: "met", reason: "short-verdict-row", at: now - 1000 * 60 * 9, toolCalls: 4 },
         { turn: 29, verdict: "not_met", reason: "wide-not-met-row", at: now - 1000 * 60 * 3, toolCalls: 0 },
       ],
     })
-    const setup = await testRender(() => <LoopSection goal={goal} theme={theme as unknown as HistoryTheme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} />, { width: 112, height: 24 })
+    const setup = await testRender(() => <HistoryBlock goal={goal} theme={theme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} />, { width: 112, height: 24 })
     await setup.renderOnce()
     const lines = setup.captureCharFrame().split("\n")
     const a = lines.findIndex((l) => l.includes("short-verdict-row"))
@@ -1499,7 +1244,7 @@ describe("per-turn spend in the why ledger", () => {
   })
 
   test("a verdict from a record without spend paints no cost at all", async () => {
-    const setup = await testRender(() => <LoopSection goal={loopedGoal()} theme={theme as unknown as HistoryTheme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} />, { width: 112, height: 24 })
+    const setup = await testRender(() => <HistoryBlock goal={plainGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 2} nowMs={() => now} />, { width: 112, height: 24 })
     await setup.renderOnce()
     const frame = setup.captureCharFrame()
     expect(frame).not.toContain("$")
@@ -1510,7 +1255,7 @@ describe("per-turn spend in the why ledger", () => {
 describe("HudCard context menu — keyboard selection paints like hover", () => {
   test("a controlled menuSelected paints exactly that row bold; leaving the menu unwired defaults the first row", async () => {
     const { setup } = await render(() => (
-      <HudCard goal={loopedGoal({ reason: "evaluator stuck" })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} onCopyReason={() => {}} contextOpen={true} menuSelected={() => 1} />
+      <HudCard goal={plainGoal({ reason: "evaluator stuck" })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} onCopyReason={() => {}} contextOpen={true} menuSelected={() => 1} />
     ))
     const spans = setup.captureSpans().lines.flatMap((line) => line.spans)
     const byText = (needle: string) => spans.find((span) => span.text === needle)
@@ -1519,14 +1264,14 @@ describe("HudCard context menu — keyboard selection paints like hover", () => 
     // Color arm: the selected row paints base; the resting rows keep their resting hues (muted / faint) — never an underline.
     expect((reasonRow!.fg as RGBA).equals(RGBA.fromHex("#e8e8e8"))).toBe(true)
     expect((byText("copy condition")!.fg as RGBA).equals(RGBA.fromHex("#a0a0a0"))).toBe(true)
-    expect((byText("copy latest summary")!.fg as RGBA).equals(RGBA.fromHex("#6f6f6f"))).toBe(true) // disabled row stays faint — inert never lights up
+    expect((byText("copy dossier")!.fg as RGBA).equals(RGBA.fromHex("#6f6f6f"))).toBe(true) // disabled row stays faint — inert never lights up
     expect((reasonRow!.attributes & TextAttributes.UNDERLINE) === 0).toBe(true)
     await setup.renderer.destroy()
   })
 
   test("the clear row paints bold under the selection, hue stays the danger contract (mono keeps the word)", async () => {
     const { setup } = await render(() => (
-      <HudCard goal={loopedGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} mono={true} contextOpen={true} menuSelected={() => 5} />
+      <HudCard goal={plainGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} mono={true} contextOpen={true} menuSelected={() => 4} />
     ), 80, 18)
     const spans = setup.captureSpans().lines.flatMap((line) => line.spans)
     const clearRow = spans.find((span) => span.text === "clear goal")
@@ -1536,92 +1281,9 @@ describe("HudCard context menu — keyboard selection paints like hover", () => 
   })
 })
 
-describe("quotable tallies (EA): the rail row and the final tally copy one left click", () => {
-  const historyTheme: HistoryTheme = theme
-  const tallyGoal = (): GoalSnapshot => loopedGoal({
-    status: "achieved",
-    loopIteration: 2,
-    loopMaxLoops: 5,
-    loopHistory: [
-      { version: 1, condition: "c1", summary: "s1", reason: "met", turns: 9, toolCalls: 41, endedAt: now - 1000 * 60 * 27, sha: "a1b2c3d4e5f607182930", spend: { cost: 4.2, input: 100, output: 50, reasoning: 0, cacheRead: 0, cacheWrite: 0 } },
-      { version: 2, condition: "c2", summary: "s2", reason: "met", turns: 6, toolCalls: 23, endedAt: now - 1000 * 60 * 12, sha: "f6e5d4c3b2a19087", spend: { cost: 0.42, input: 100, output: 50, reasoning: 0, cacheRead: 0, cacheWrite: 0 } },
-    ],
-  })
-
-  const renderWired = async (goal: GoalSnapshot, mono = false) => {
-    const copied: string[] = []
-    const setup = await testRender(() => (
-      <LoopSection goal={goal} theme={historyTheme} elapsedMs={() => 1000 * 60 * 47} nowMs={() => now} mono={mono} onCopyAttestation={(line) => copied.push(line)} onCopyTally={(line) => copied.push(line)} />
-    ), { width: 112, height: 30 })
-    await setup.renderOnce()
-    return { copied, setup }
-  }
-
-  test("clicking a rail row copies that iteration's attestation line verbatim", async () => {
-    const goal = tallyGoal()
-    const { copied, setup } = await renderWired(goal)
-    const frame = setup.captureCharFrame()
-    const target = find(frame, "met · 9 turns")
-    expect(target).toBeDefined()
-    await setup.mockMouse.click(target!.x + 2, target!.y)
-    await setup.renderOnce()
-    const durations = iterationDurations(goal.loopHistory!, goal.setAt)
-    expect(copied).toEqual([iterationAttestation(goal.loopHistory![0]!, durations[0]!)])
-    expect(copied[0]).toBe("v1 · met · 9 turns · 41 tools · 15m 00s · a1b2c3d · $4.20")
-    await setup.renderer.destroy()
-  })
-
-  test("clicking the v2 rail row copies the newer attestation, not the older", async () => {
-    const goal = tallyGoal()
-    const { copied, setup } = await renderWired(goal)
-    const frame = setup.captureCharFrame()
-    const target = find(frame, "met · 6 turns")
-    expect(target).toBeDefined()
-    await setup.mockMouse.click(target!.x + 2, target!.y)
-    await setup.renderOnce()
-    expect(copied).toEqual(["v2 · met · 6 turns · 23 tools · 15m 00s · f6e5d4c · $0.42"])
-    await setup.renderer.destroy()
-  })
-
-  test("clicking the final tally copies loop voice: status, counts, wall, cost", async () => {
-    const goal = tallyGoal()
-    const { copied, setup } = await renderWired(goal)
-    const frame = setup.captureCharFrame()
-    const target = find(frame, "loop achieved")
-    expect(target).toBeDefined()
-    await setup.mockMouse.click(target!.x + 2, target!.y)
-    await setup.renderOnce()
-    expect(copied).toEqual([finalTallyLine("achieved", loopTotals(goal.loopHistory!, goal.setAt))])
-    expect(copied[0]).toBe("loop achieved · 2 iterations · 15 turns · 64 tools · 30m wall · $4.62")
-    await setup.renderer.destroy()
-  })
-
-  test("the copied acknowledgment rides the clicked row for the beat", async () => {
-    const goal = tallyGoal()
-    const { setup } = await renderWired(goal)
-    const frame = setup.captureCharFrame()
-    const target = find(frame, "met · 6 turns")
-    await setup.mockMouse.click(target!.x + 2, target!.y)
-    await setup.renderOnce()
-    expect(setup.captureCharFrame()).toContain("✓ copied")
-    await setup.renderer.destroy()
-  })
-
-  test("unwired, the rail and the tally paint exactly as before — no handlers, no ack", async () => {
-    const goal = tallyGoal()
-    const { frame, setup } = await render(() => (
-      <LoopSection goal={goal} theme={historyTheme} elapsedMs={() => 1000 * 60 * 47} nowMs={() => now} />
-    ), 112, 30)
-    expect(frame).toContain("met · 9 turns")
-    expect(frame).toContain("loop achieved")
-    expect(frame).not.toContain("✓ copied")
-    await setup.renderer.destroy()
-  })
-})
-
 describe("staleUnprovenSessionIDs", () => {
   const liveEntry = (overrides: Partial<GoalSnapshot> = {}, receivedAt: number | undefined = now) =>
-    ({ goal: loopedGoal(overrides), receivedAt })
+    ({ goal: plainGoal(overrides), receivedAt })
   test("returns sessions whose live snapshot is older than the floor", () => {
     const entries = {
       ses_1: liveEntry({}, now - STALE_LIVE_ENTRY_MS),
@@ -1641,7 +1303,7 @@ describe("staleUnprovenSessionIDs", () => {
     expect(staleUnprovenSessionIDs(entries, now)).toEqual([])
   })
   test("a missing receivedAt counts as infinitely stale", () => {
-    const entries = { ses_untimed: { goal: loopedGoal() } }
+    const entries = { ses_untimed: { goal: plainGoal() } }
     expect(staleUnprovenSessionIDs(entries, now)).toEqual(["ses_untimed"])
   })
   test("includes a stale null-goal entry — the changed stream may have missed the arm", () => {
@@ -1664,7 +1326,7 @@ describe("staleUnprovenSessionIDs", () => {
 
 describe("staleRecentlyTerminalSessionIDs", () => {
   const terminalEntry = (overrides: Partial<GoalSnapshot> = {}, receivedAt: number | undefined = now - STALE_LIVE_ENTRY_MS - 1, terminalAt: number | undefined = now - 1000) =>
-    ({ goal: loopedGoal({ ...overrides, status: "achieved" }), receivedAt, terminalAt })
+    ({ goal: plainGoal({ ...overrides, status: "achieved" }), receivedAt, terminalAt })
   test("selects a stale terminal entry inside the recent-terminal window", () => {
     const entries = { ses_done: terminalEntry() }
     expect(staleRecentlyTerminalSessionIDs(entries, now)).toEqual(["ses_done"])
@@ -1678,7 +1340,7 @@ describe("staleRecentlyTerminalSessionIDs", () => {
     expect(staleRecentlyTerminalSessionIDs(entries, now)).toEqual([])
   })
   test("an entry without a terminalAt stamp is never selected", () => {
-    const entries = { ses_unstamped: { goal: loopedGoal({ status: "achieved" }), receivedAt: now - STALE_LIVE_ENTRY_MS - 1 } }
+    const entries = { ses_unstamped: { goal: plainGoal({ status: "achieved" }), receivedAt: now - STALE_LIVE_ENTRY_MS - 1 } }
     expect(staleRecentlyTerminalSessionIDs(entries, now)).toEqual([])
   })
   test("null entries are never selected (the unproven predicate owns them), even with a stray stamp", () => {
@@ -1689,7 +1351,7 @@ describe("staleRecentlyTerminalSessionIDs", () => {
   })
   test("live entries are never selected, even with a stray stamp", () => {
     const entries = {
-      ses_live: { goal: loopedGoal({ status: "active" }), receivedAt: now - STALE_LIVE_ENTRY_MS - 1, terminalAt: now - 1000 },
+      ses_live: { goal: plainGoal({ status: "active" }), receivedAt: now - STALE_LIVE_ENTRY_MS - 1, terminalAt: now - 1000 },
     }
     expect(staleRecentlyTerminalSessionIDs(entries, now)).toEqual([])
   })
@@ -1706,7 +1368,7 @@ describe("staleRecentlyTerminalSessionIDs", () => {
 
 describe("expiredTerminalSessionIDs", () => {
   const terminalEntry = (overrides: Partial<GoalSnapshot> = {}, receivedAt: number | undefined = now - 20 * 60_000, terminalAt: number | undefined = now - 11 * 60_000) =>
-    ({ goal: loopedGoal({ status: "achieved", ...overrides }), receivedAt, ...(terminalAt !== undefined ? { terminalAt } : {}) })
+    ({ goal: plainGoal({ status: "achieved", ...overrides }), receivedAt, ...(terminalAt !== undefined ? { terminalAt } : {}) })
 
   test("a terminal entry past the window is expired", () => {
     const entries = { ses_done: terminalEntry() }
@@ -1731,13 +1393,13 @@ describe("expiredTerminalSessionIDs", () => {
   test("null entries and live entries are never expired", () => {
     const entries = {
       ses_null: { goal: null, receivedAt: now - 20 * 60_000, terminalAt: now - 11 * 60_000 },
-      ses_live: { goal: loopedGoal({ status: "active" }), receivedAt: now - 20 * 60_000, terminalAt: now - 11 * 60_000 },
+      ses_live: { goal: plainGoal({ status: "active" }), receivedAt: now - 20 * 60_000, terminalAt: now - 11 * 60_000 },
     }
     expect(expiredTerminalSessionIDs(entries, now)).toEqual([])
   })
 
   test("an entry without a terminalAt stamp is never expired on a guess", () => {
-    const entries = { ses_unstamped: { goal: loopedGoal({ status: "achieved" }), receivedAt: now - 20 * 60_000 } }
+    const entries = { ses_unstamped: { goal: plainGoal({ status: "achieved" }), receivedAt: now - 20 * 60_000 } }
     expect(expiredTerminalSessionIDs(entries, now)).toEqual([])
   })
 })
@@ -1746,7 +1408,7 @@ describe("card breathing room — the core plan reserves the padding rows", () =
   test("CARD_VERTICAL_PADDING is two rows and every plan pays for it", () => {
     expect(CARD_VERTICAL_PADDING).toBe(2)
     // the irreducible core (title + condition + now + actions) is four rows; the padding lifts it to six.
-    const { history: _h, reason: _r, spend: _s, contextSize: _c, ...bare } = loopedGoal()
+    const { history: _h, reason: _r, spend: _s, contextSize: _c, ...bare } = plainGoal()
     expect(cardRowPlan(bare as unknown as GoalSnapshot).rows).toBe(6)
   })
 })

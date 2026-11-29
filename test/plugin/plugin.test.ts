@@ -8,8 +8,6 @@ import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../../src/core/eval
 import { standbyKey } from "../../src/core/coordinator-wait.ts"
 import { mergeTurnWakeText, MESSAGE_WAKE_TEXT, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
 import { PLANNER_AGENT_ID } from "../../src/core/planner.ts"
-import { LOOP_PLANNER_AGENT_ID } from "../../src/core/prompts/planner.ts"
-import { LOOP_PLANNER_SYSTEM_PROMPT } from "../../src/core/prompts/planner.ts"
 
 /** A throwaway git repository with a `dev` branch. */
 function repository(): string {
@@ -784,7 +782,7 @@ describe("the standing coordinator activation rule", () => {
     const { ctx, hooks } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      for (const agent of [EVALUATOR_AGENT_ID, PLANNER_AGENT_ID, LOOP_PLANNER_AGENT_ID]) {
+      for (const agent of [EVALUATOR_AGENT_ID, PLANNER_AGENT_ID]) {
         const event = {
           sessionID: `ses_${agent}`,
           agent,
@@ -1586,26 +1584,6 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     }
   })
 
-  test("setup registers a distinct loop planner whose system prompt is not the arm-time distiller", async () => {
-    const { ctx, calls } = context(repository())
-    const dispose = await (plugin as any).setup(ctx)
-    try {
-      const loopPlanner = calls.agents.find((agent: any) => agent.id === LOOP_PLANNER_AGENT_ID)
-      expect(loopPlanner).toBeDefined()
-      expect(loopPlanner.name).toBe("Loop planner")
-      expect(loopPlanner.hidden).toBe(true)
-      expect(loopPlanner.system).toBe(LOOP_PLANNER_SYSTEM_PROMPT)
-      expect(loopPlanner.system).not.toContain("SCOPE: trivial or code")
-      expect(loopPlanner.system).not.toContain("exactly two lines")
-      expect(loopPlanner.system).toContain("NOT the evaluator")
-      expect(loopPlanner.system).toContain("Never emit an evaluator report")
-      expect(loopPlanner.system).toContain("Never restate the objective")
-      expect(loopPlanner.permissions).toEqual([{ action: "*", resource: "*", effect: "deny" }])
-    } finally {
-      await dispose?.()
-    }
-  })
-
   test("a judge child echoing a stale condition fails closed instead of ruling the goal met", async () => {
     const directory = repository()
     const { ctx, calls, storage } = context(directory)
@@ -1775,7 +1753,7 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     }
   })
 
-  test("harness children share one session.create helper; the met auto-plan folds into the owner", () => {
+  test("harness children share one session.create helper; the arm-time planner folds into the owner", () => {
     const root = join(import.meta.dir, "..", "..")
     const read = (path: string) => readFileSync(join(root, path), "utf8")
     const host = read("src/plugin/setup.ts")
@@ -1785,16 +1763,14 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     const events = read("src/runtime/events.ts")
     const stripComments = (src: string) => src.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n")
     const code = stripComments(harness) + stripComments(hooks) + stripComments(child) + stripComments(host)
-    // One session.create in the shared helper; the evaluator and the met auto-plan planner are both parented
-    // to the goal owner, so the plan folds into the owner and the evaluator never judges the planner's report.
-    // A future regression to a parentless evaluator child fails this pin.
+    // One session.create in the shared helper; the evaluator and the arm-time planner are both parented
+    // to the goal owner. A future regression to a parentless evaluator child fails this pin.
     expect(code.match(/session\.create\(/g) ?? []).toHaveLength(1)
     expect(code.match(/parentID: sessionID/g) ?? []).toHaveLength(2)
-    expect(code).toContain("parentID: ownerSessionID")
     // Every harness child creator carries a parent: if a future change drops one, the count drifts and the
     // evaluator becomes a top-level session that no longer shows in the terminal's subagents view.
-    expect(harness.match(/spawnHostChild\(\{/g) ?? []).toHaveLength(3)
-    expect(harness.match(/parentID:/g) ?? []).toHaveLength(3)
+    expect(harness.match(/spawnHostChild\(\{/g) ?? []).toHaveLength(2)
+    expect(harness.match(/parentID:/g) ?? []).toHaveLength(2)
     // The shared creator requires a parent at compile time and has no conditional / parentless branch, so a
     // standalone judge child cannot be introduced by omitting the field.
     expect(child).toContain("parentID: string")
@@ -1818,9 +1794,8 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code).toContain("agentID: EVALUATOR_AGENT_ID")
     expect(code).toContain("noteInternal(id, internalAgent ?? agentID)")
     expect(code).toContain("internalAgent: PLANNER_AGENT_ID")
-    // The event router must drop the loop planner's folded completion in both sessions, or a new judge
-    // spawns over the planner's summary instead of the arm consuming it directly.
-    expect(events).toContain("internalAgent === LOOP_PLANNER_AGENT_ID")
+    // The event router drops evaluator child completions so a stale report cannot decide a new verdict.
+    expect(events).toContain("internalAgent === EVALUATOR_AGENT_ID")
     expect(code).toContain("evaluatorContext(sessionID, signal)")
     const judgeBody = code.slice(code.indexOf("const spawnEvaluator ="), code.indexOf("const evaluatorContext ="))
     expect(judgeBody).not.toContain("session.synthetic")
@@ -1830,13 +1805,12 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code.match(/resume: false/g) ?? []).toHaveLength(0)
     expect(code).toContain("isSubagentReport(m.metadata, EVALUATOR_AGENT_ID)")
     expect(code).toContain("isSubagentReport(m.metadata, PLANNER_AGENT_ID)")
-    // One arm() in the shared command kernel distils the raw body; that one text is both the kickoff and the
-    // armed condition, and the requester's own words survive only as a provenance line. The raw /loop
-    // directive keeps its own arm() in the loop command's folder, so both surfaces are pinned where they live.
+    // One arm() in the shared command kernel distils the raw /goal body; that one text is both the kickoff
+    // and the armed condition, and the requester's own words survive only as a provenance line.
     expect(read("src/plugin/commands/shared.ts")).toContain("await arm({")
     expect(harness).toContain("condition: text,")
     expect(harness).toContain("provenanceLine(text, input.raw)")
-    // The raw /loop directive now starts the queue loop too, so neither admission path arms the judge machine.
+    // The raw /loop directive starts the live queue loop, so it never arms the /goal machine.
     expect(read("src/plugin/goal-loop/raw-directive.ts")).toContain("startQueueLoop({")
     expect(read("src/plugin/goal-loop/raw-directive.ts")).not.toContain("arm({")
     expect(read("opencode.json.example")).not.toContain("subagent_depth")

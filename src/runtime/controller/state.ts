@@ -34,6 +34,8 @@ export interface ControllerDeps {
   readonly verifier?: VerifierPort
   /** The selected model's usable context window in tokens (OpenCode v2's `inputWindow(model.limit)`), or undefined when unknown. Feeds the HUD context meter. */
   readonly contextLimit?: (sessionID: string) => Promise<number | undefined>
+  /** Estimated model-visible tokens for the HUD context meter (best-effort). */
+  readonly estimateContext?: (sessionID: string) => Promise<number | undefined>
   /** Session context/messages for scoped transcript/artifact evidence checks (best-effort). */
   readonly context?: (sessionID: string) => Promise<readonly unknown[]>
   readonly clock: Clock

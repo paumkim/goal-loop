@@ -1345,7 +1345,7 @@ export default Plugin.define({
           const hoverBold = hovered() ? TextAttributes.BOLD : 0
           // Reduced motion: no phase ever advances, so weight goes permanently to evaluating —
           // the mono contract keeps weight as a first-class channel.
-          const peak = motionOk ? breathCrest(breathPhase()) && transientNow() : g?.evaluating === true
+          const peak = motionOk ? breathCrest(breathPhase()) && transientNow() : motionFlags().evaluating
           const attrs = hoverBold | (peak ? TextAttributes.BOLD : 0)
           return attrs === 0 ? undefined : attrs
         }

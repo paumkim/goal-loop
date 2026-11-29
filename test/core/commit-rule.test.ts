@@ -6,7 +6,6 @@ import {
   DELEGATE_VERDICT,
   evaluateIndependently,
   evaluateInSession,
-  nextGoalInSession,
   retry,
   systemReminder,
 } from "../../src/core/prompts.ts"
@@ -99,10 +98,6 @@ describe("commit rule sentences (byte-identical)", () => {
       expect(text).toContain("a bare submit output is only merge-ready")
     }
     expect(evaluateInSession("c", input, direct)).not.toContain("Landing rule (coordinator)")
-    // The bounded completion condition used by the loop planner agrees with the judge rubric.
-    const planner = nextGoalInSession({ objective: "o", history: [], latestSummary: "s" })
-    expect(planner).toContain("submitted-but-unmerged lease is not completion")
-    expect(planner).toContain("done at HEAD with its worktree removed")
   })
 
   test("coordinator flow tells the agent to drain the merge queue and verify done", () => {

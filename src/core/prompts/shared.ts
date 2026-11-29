@@ -42,19 +42,19 @@ export const commitRuleSentence = (policy: CommitPolicy, kind: "suffix" | "promp
   }
 }
 
-/** Newest completed iterations injected into a loop prompt by default; older ones live on the record's bounded ledger. */
+/** Newest evaluated turns injected into a prompt by default; older ones live on the record's bounded ledger. */
 const HISTORY_INJECT_LIMIT = 10
 /** Post-compaction re-anchors carry a tighter window: the model's context was just rebuilt, so the newest few iterations are all it needs to avoid re-doing work. */
 export const REANCHOR_HISTORY_INJECT_LIMIT = 3
 
-/** Compact one-line-per-iteration block; the only loop state a prompt ever carries. */
+/** Compact one-line-per-verdict block; the only evaluated-turn history a prompt ever carries. */
 export const historyBlock = (history: ReadonlyArray<{ readonly condition: string; readonly summary: string }>, limit: number = HISTORY_INJECT_LIMIT): string => {
-  if (history.length === 0) return "(none — this is the first iteration)"
-  // Inject only the most recent iterations; older ones already shaped the objective and would just grow the prompt.
+  if (history.length === 0) return "(none yet)"
+  // Inject only the most recent verdicts; older ones already shaped the goal and would just grow the prompt.
   const kept = history.slice(-limit)
   const omitted = history.length - kept.length
-  const lines = kept.map((entry) => `- v${entry.version}: ${escape(truncate(stripReasoningControl(entry.condition), 100))} — ${escape(truncate(stripReasoningControl(entry.summary), 160))}`)
-  if (omitted > 0) lines.unshift(`(${omitted} older completed iteration${omitted === 1 ? "" : "s"} omitted — the bounded ledger rides the record)`)
+  const lines = kept.map((entry) => `- ${escape(truncate(stripReasoningControl(entry.condition), 100))} — ${escape(truncate(stripReasoningControl(entry.summary), 160))}`)
+  if (omitted > 0) lines.unshift(`(${omitted} older evaluated turn${omitted === 1 ? "" : "s"} omitted — the bounded ledger rides the record)`)
   return lines.join("\n")
 }
 

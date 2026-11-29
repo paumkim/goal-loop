@@ -46,7 +46,7 @@ const CONFIG_FIELDS = [
   "mode", "model", "inheritModel", "maxTranscriptChars", "maxOutputTokens", "timeoutMs",
   "verifyCommand", "verifyTimeoutMs", "verifyChecks", "verifyProfile", "verifyConcurrency", "consensus",
   "maxTurns", "stallTurns", "checkinMinutes", "maxIdleCheckins", "maxRetries", "maxConditionChars",
-  "systemReminder", "compactOnLoopIteration", "maxLoops", "maxLoopSummaryTokens",
+  "systemReminder", "maxLoops",
   "learning", "update", "commit",
 ] as const
 
@@ -65,9 +65,8 @@ pattern("commit-enabled-off", "src/core/git.ts", /if \(!request\.enabled\) retur
 
 // ---- 2. every toggle's OFF branch is reachable --------------------------------------------------------
 pattern("maxTurns-zero-disables", "src/runtime/controller/core.ts", /config\.maxTurns > 0/, 2)
-pattern("stallTurns-zero-disables", "src/runtime/controller/core.ts", /config\.stallTurns > 0/, 2)
+pattern("stallTurns-zero-disables", "src/runtime/controller/core.ts", /config\.stallTurns > 0/)
 pattern("maxRetries-zero-disables", "src/runtime/controller/core.ts", /config\.maxRetries > 0/, 2)
-pattern("compact-on-loop-off", "src/runtime/compactor.ts", /if \(!config\.compactOnLoopIteration\) return \{ requested: false, reason: "disabled" \}/)
 pattern("system-reminder-on", "src/hooks.ts", /if \(config\.systemReminder\)/)
 pattern("consensus-two-branch", "src/runtime/evaluator.ts", /this\.config\.consensus !== 2/)
 

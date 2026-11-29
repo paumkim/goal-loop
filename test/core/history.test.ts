@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { BAR_CELLS, CONTEXT_BAR_CELLS, PIP_CELLS, SPARK_MAX_CELLS, contextMeter, contextSparkline, barCaption, currentIterationVerdict, durationShares, iterationDurations, iterationVerdictMix, lastVerdict, localTime, loopTotals, paceEstimate, pauseDiagnostics, relativeTime, renderBar, renderPips, trailWindow, turnsSinceVerdict, verdictCounts, verdictEntryGlyph, verdictGlyph, verdictStreak } from "../../src/core/history.ts"
-import type { LoopEntry, VerdictEntry } from "../../src/core/types.ts"
+import { BAR_CELLS, CONTEXT_BAR_CELLS, PIP_CELLS, SPARK_MAX_CELLS, contextMeter, contextSparkline, barCaption, durationShares, lastVerdict, localTime, paceEstimate, pauseDiagnostics, relativeTime, renderBar, renderPips, trailWindow, turnsSinceVerdict, verdictCounts, verdictEntryGlyph, verdictGlyph, verdictStreak } from "../../src/core/history.ts"
+import type { VerdictEntry } from "../../src/core/types.ts"
 import { nonNegative } from "../../src/core/format.ts"
 
 describe("nonNegative", () => {
@@ -9,16 +9,6 @@ describe("nonNegative", () => {
     const cases = [0, -0, 1, -1, 0.5, -0.5, Number.MAX_VALUE, Number.MIN_VALUE, NaN, Infinity, -Infinity]
     for (const n of cases) expect(nonNegative(n)).toBe(oracle(n))
   })
-})
-
-const entry = (version: number, endedAt: number, toolCalls = 0, turns = 1): LoopEntry => ({
-  version,
-  condition: `cond ${version}`,
-  summary: `summary ${version}`,
-  reason: "met",
-  turns,
-  toolCalls,
-  endedAt,
 })
 
 const verdict = (turn: number, verdict: VerdictEntry["verdict"]): VerdictEntry => ({ turn, verdict, reason: "", at: turn * 1000 })
@@ -68,10 +58,9 @@ describe("barCaption", () => {
     expect(barCaption(3, 5, 2)).toBe("v3 of at most 5 · 2 complete")
   })
 
-  test("the dialog caption names every cap the loop-position repro used to render", () => {
-    // Re-pointed from the deleted scripts/repro-loop-cap.tsx: its dialog frame asserted `v3 of at most
-    // <cap>` at caps 5, 50, 99, 100 and 1000. The exact same string comes from barCaption, now pinned
-    // here on the underlying function instead of through a headless render of a manual-only script.
+  test("the caption holds at every cap from small to four digits", () => {
+    // Previously pinned through a headless render of a manual-only script; the exact same string now
+    // comes from barCaption directly, pinned here on the underlying function.
     for (const cap of [5, 50, 99, 100, 1000]) {
       expect(barCaption(3, cap, 2)).toBe(`v3 of at most ${cap} · 2 complete`)
     }
@@ -99,24 +88,6 @@ describe("verdictGlyph", () => {
     expect(verdictGlyph("met", true)).toBe("+")
     expect(verdictGlyph("not_met", true)).toBe("x")
     expect(verdictGlyph("impossible", true)).toBe("!")
-  })
-})
-
-describe("iterationDurations", () => {
-  test("v1 anchors at setAt, later iterations at the previous endedAt", () => {
-    const setAt = 1_000
-    const entries = [entry(1, 11_000), entry(2, 21_000), entry(3, 31_000)]
-    expect(iterationDurations(entries, setAt)).toEqual([10_000, 10_000, 10_000])
-  })
-
-  test("negative spans clamp to zero and the anchor does not move backwards", () => {
-    const setAt = 1_000
-    const entries = [entry(1, 500), entry(2, 4_000)]
-    expect(iterationDurations(entries, setAt)).toEqual([0, 3_500])
-  })
-
-  test("empty history yields no durations", () => {
-    expect(iterationDurations([], 1_000)).toEqual([])
   })
 })
 
@@ -234,63 +205,6 @@ describe("paceEstimate", () => {
   })
 })
 
-describe("iterationVerdictMix", () => {
-  const setAt = 1_000
-  const entries = [entry(1, 11_000), entry(2, 21_000)]
-
-  test("assigns verdicts to their (from, to] windows, first anchored at setAt", () => {
-    const history = [{ ...verdict(1, "not_met"), at: 5_000 }, { ...verdict(2, "met"), at: 9_000 }, { ...verdict(3, "not_met"), at: 10_000 }, { ...verdict(4, "met"), at: 20_000 }]
-    const mixes = iterationVerdictMix(history, entries, setAt)
-    expect(mixes[0]).toEqual({ met: 1, not_met: 2, impossible: 0, total: 3 })
-    expect(mixes[1]).toEqual({ met: 1, not_met: 0, impossible: 0, total: 1 })
-  })
-
-  test("boundary verdict at exactly endedAt belongs to that iteration", () => {
-    const history = [{ ...verdict(1, "met"), at: 11_000 }]
-    expect(iterationVerdictMix(history, entries, setAt)[0]?.met).toBe(1)
-  })
-
-  test("iterations with no verdicts yield undefined", () => {
-    const history = [{ ...verdict(1, "met"), at: 9_000 }]
-    const mixes = iterationVerdictMix(history, entries, setAt)
-    expect(mixes[0]?.total).toBe(1)
-    expect(mixes[1]).toBeUndefined()
-  })
-
-  test("deterministic across calls — memoization is the caller's concern (LoopSection createMemo)", () => {
-    const history = [{ ...verdict(1, "met"), at: 9_000 }]
-    const first = iterationVerdictMix(history, entries, setAt)
-    const second = iterationVerdictMix(history, entries, setAt)
-    expect(second).toEqual(first)
-    const freshHistory = [{ ...verdict(1, "met"), at: 9_000 }]
-    expect(iterationVerdictMix(freshHistory, entries, setAt)).toEqual(first)
-  })
-
-  test("scans the history once — O(h + n), not O(h × n)", () => {
-    const H = 400
-    const windows = 40
-    let reads = 0
-    const history = Array.from({ length: H }, (_, index) => {
-      const verdictEntry = { turn: index + 1, verdict: "met" as const, reason: "r", at: 0 }
-      Object.defineProperty(verdictEntry, "at", {
-        get() { reads += 1; return 2_000 + index * 10 },
-        enumerable: true,
-      })
-      return verdictEntry
-    })
-    const manyEntries = Array.from({ length: windows }, (_, index) => entry(index + 1, 10_000 + index * 10_000))
-    iterationVerdictMix(history, manyEntries, setAt)
-    expect(reads).toBeLessThanOrEqual(H + 4)
-  })
-
-  test("a non-monotone history falls back to filter semantics", () => {
-    const history = [{ ...verdict(1, "met"), at: 9_000 }, { ...verdict(2, "not_met"), at: 4_000 }, { ...verdict(3, "met"), at: 12_000 }]
-    const mixes = iterationVerdictMix(history, entries, setAt)
-    expect(mixes[0]).toEqual({ met: 1, not_met: 1, impossible: 0, total: 2 })
-    expect(mixes[1]).toEqual({ met: 1, not_met: 0, impossible: 0, total: 1 })
-  })
-})
-
 describe("verdictStreak", () => {
   test("counts the trailing run of identical verdicts", () => {
     const history = [verdict(1, "met"), verdict(2, "not_met"), verdict(3, "not_met"), verdict(4, "not_met")]
@@ -342,62 +256,6 @@ describe("pauseDiagnostics", () => {
   })
 })
 
-describe("loopTotals", () => {
-  const setAt = 1_000
-
-  test("aggregates turns, tools and span from setAt to last endedAt", () => {
-    const entries = [entry(1, 11_000, 10, 3), entry(2, 31_000, 20, 4)]
-    expect(loopTotals(entries, setAt)).toEqual({ iterations: 2, turns: 7, tools: 30, spanMs: 30_000 })
-  })
-
-  test("empty history yields zeros and span 0", () => {
-    expect(loopTotals([], setAt)).toEqual({ iterations: 0, turns: 0, tools: 0, spanMs: 0 })
-  })
-
-  test("last endedAt out of order cannot shrink the span below zero", () => {
-    const entries = [entry(1, 500), entry(2, 2_000)]
-    expect(loopTotals(entries, setAt).spanMs).toBe(1_000)
-  })
-
-  test("non-finite entry fields degrade to zero", () => {
-    const entries = [{ ...entry(1, Number.NaN), turns: Number.NaN, toolCalls: Number.NaN }]
-    expect(loopTotals(entries, setAt)).toEqual({ iterations: 1, turns: 0, tools: 0, spanMs: 0 })
-  })
-  test("measured per-iteration spend sums into the tally with the measured count", () => {
-    const usage = { input: 100, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
-    const entries = [
-      { ...entry(1, 11_000, 10, 3), spend: { ...usage, cost: 0.25 } },
-      { ...entry(2, 31_000, 20, 4), spend: { ...usage, cost: 0.5 } },
-    ]
-    expect(loopTotals(entries, setAt)).toEqual({ iterations: 2, turns: 7, tools: 30, spanMs: 30_000, spend: { total: 0.75, measured: 2 } })
-  })
-
-  test("a partially measured loop reports the partial count — unmeasured iterations are excluded, never read as $0", () => {
-    const usage = { input: 100, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
-    const entries = [
-      { ...entry(1, 11_000, 10, 3), spend: { ...usage, cost: 0.5 } },
-      entry(2, 31_000, 20, 4),
-    ]
-    expect(loopTotals(entries, setAt).spend).toEqual({ total: 0.5, measured: 1 })
-  })
-
-  test("no measurable spend anywhere leaves the spend key off the totals", () => {
-    const entries = [entry(1, 11_000, 10, 3)]
-    expect(loopTotals(entries, setAt)).toEqual({ iterations: 1, turns: 3, tools: 10, spanMs: 10_000 })
-    expect("spend" in loopTotals(entries, setAt)).toBe(false)
-  })
-
-  test("a non-finite or negative cost does not poison the sum", () => {
-    const usage = { input: 100, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
-    const entries = [
-      { ...entry(1, 11_000, 10, 3), spend: { ...usage, cost: Number.NaN } },
-      { ...entry(2, 21_000, 10, 2), spend: { ...usage, cost: -1 } },
-      { ...entry(3, 31_000, 10, 2), spend: { ...usage, cost: 0.25 } },
-    ]
-    expect(loopTotals(entries, setAt).spend).toEqual({ total: 0.25, measured: 1 })
-  })
-})
-
 describe("localTime", () => {
   test("formats HH:MM zero-padded in local time", () => {
     const ms = new Date(2026, 10, 15, 9, 5).getTime()
@@ -407,34 +265,6 @@ describe("localTime", () => {
   test("non-finite input yields --:--", () => {
     expect(localTime(Number.NaN)).toBe("--:--")
     expect(localTime(Number.POSITIVE_INFINITY)).toBe("--:--")
-  })
-})
-
-describe("currentIterationVerdict", () => {
-  const setAt = 1_000
-  const entries = [entry(1, 11_000), entry(2, 21_000)]
-
-  test("returns the newest verdict inside the current iteration window", () => {
-    const history = [
-      { ...verdict(8, "met"), at: 9_000 },
-      { ...verdict(9, "not_met"), at: 15_000 },
-      { ...verdict(10, "not_met"), at: 25_000 },
-    ]
-    expect(currentIterationVerdict(history, entries, setAt)?.turn).toBe(10)
-  })
-
-  test("window opens at setAt for a loop that has completed nothing", () => {
-    const history = [{ ...verdict(1, "not_met"), at: 5_000 }]
-    expect(currentIterationVerdict(history, [], setAt)?.turn).toBe(1)
-  })
-
-  test("verdicts at or before the last iteration's endedAt belong to the previous iteration", () => {
-    const history = [{ ...verdict(3, "met"), at: 21_000 }]
-    expect(currentIterationVerdict(history, entries, setAt)).toBeUndefined()
-  })
-
-  test("empty history yields undefined", () => {
-    expect(currentIterationVerdict([], entries, setAt)).toBeUndefined()
   })
 })
 
@@ -603,34 +433,6 @@ describe("verdictEntryGlyph", () => {
   test("not_met and impossible keep the verdict glyph even at zero tools", () => {
     expect(verdictEntryGlyph({ verdict: "not_met", toolCalls: 0 })).toBe("✗")
     expect(verdictEntryGlyph({ verdict: "impossible", toolCalls: 0 })).toBe("⊘")
-  })
-})
-
-describe("iterationVerdictMix regression: non-finite endedAt", () => {
-  const setAt = 1_000
-
-  test("a non-finite endedAt falls back to filter semantics — no verdict painted into the wrong iteration", () => {
-    const nanEntries = [entry(1, Number.NaN), entry(2, 21_000)]
-    const history = [{ ...verdict(1, "met"), at: 15_000 }]
-    // The monotone sweep used to bucket this into iteration 2 (at <= NaN is false); the filter read buckets it nowhere.
-    expect(iterationVerdictMix(history, nanEntries, setAt)).toEqual([undefined, undefined])
-  })
-
-  test("an infinite endedAt is a never-closing window under filter semantics", () => {
-    const infiniteEntries = [entry(1, Number.POSITIVE_INFINITY), entry(2, Number.POSITIVE_INFINITY)]
-    const mixes = iterationVerdictMix([{ ...verdict(1, "met"), at: 5_000 }], infiniteEntries, setAt)
-    expect(mixes[0]).toEqual({ met: 1, not_met: 0, impossible: 0, total: 1 })
-    expect(mixes[1]).toBeUndefined()
-  })
-})
-
-describe("currentIterationVerdict regression: non-finite last endedAt", () => {
-  const setAt = 1_000
-
-  test("falls back to setAt as the window edge instead of hiding the live verdict", () => {
-    const entries = [entry(1, Number.NaN)]
-    const history = [{ ...verdict(7, "not_met"), at: 5_000 }]
-    expect(currentIterationVerdict(history, entries, setAt)?.turn).toBe(7)
   })
 })
 

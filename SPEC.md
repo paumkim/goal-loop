@@ -25,8 +25,7 @@ agent: `evaluatorChildren`, `pluginEvaluatorIDs`, `spawnEvaluator`, `evaluatorGe
 arm-time planner's replayed scope field is `armPlanScope`. A worker-delegated report is a "native evaluator
 report" and a plugin-spawned child is an "evaluator child"; the opt-in `consensus: 2` second vote is the
 "second evaluator child". `subagent` is the delegation mechanism, `delegate` the verb, `task` only the host
-tool name. `turn` is one worker attempt; `iteration` / persisted `loopIteration` is one loop cycle; `resume`
-is post-restart recovery only. `checkin*` (code) / "check-in" (prose) is the idle nudge, unrelated to evaluation.
+tool name. `turn` is one worker attempt; `resume` is post-restart recovery only. `checkin*` (code) / "check-in" (prose) is the idle nudge, unrelated to evaluation.
 <!-- naming:end -->
 
 Status: current as of v1.2.0. The goal TUI renders natively in three zoom levels. (a) An ambient pill:
@@ -37,32 +36,29 @@ left bar);
 left click toggles the card, right click opens the detail view; when the condition is pinned (card `pin` button
 or `p` in the dialog) the pill appends the condition truncated to the remaining width so it stays visible while
 the conversation scrolls; a slow breathing dot marks a live, working goal — it swells through `◦ ○ ◎ ○` on a
-2.4s cycle while the loop is alive, rests hollow (`◯`) when waiting, bars-static (`‖`) when paused and solid
-(`●`) when a stuck-retrying loop is executing nothing, and never runs when reduced motion is requested
+2.4s cycle while the goal is alive, rests hollow (`◯`) when waiting, bars-static (`‖`) when paused and solid
+(`●`) when a stuck-retrying goal executes nothing, and never runs when reduced motion is requested
 (NO_COLOR, TERM=dumb), where the resting face and weight carry the state (see Workstream XII); (b) A compact HUD card: a composer-grammar card painted above the jump row (absolute box, 1-cell left accent border, theme tokens only) with the condition (click
 to copy), the state row (live or terminal), the spend row when the server can estimate it (same
 `formatSpend` grammar and the same omit-when-unknown contract as the detail view's spend row — tokens in
-flow plus outflow plus cost), the last verdict, failure-first-class remediation when the loop is hot or failed,
+flow plus outflow plus cost), the last verdict, failure-first-class remediation when the goal is stuck, failed or paused,
 and — for a freshly armed goal, before the first turn lands — one teaching line (`hint  the evaluator reads
 only the transcript`): the evaluator never runs commands or reads files, so the condition must be provable from
 the conversation; the row disappears forever after turn 1. The card also answers right-click: anywhere on it
-toggles an in-card context menu (six fixed rows, appended below the permanent actions row so the absolute-mount
+toggles an in-card context menu (five fixed rows, appended below the permanent actions row so the absolute-mount
 anchor grows with it — `hudCardRows(goal, contextOpen)`): `copy condition`, `copy evaluator reason` (inert and
-faint when the snapshot carries no `reason`), `copy latest summary` (inert when no `loopHistory` entry exists),
-`copy dossier` and `save dossier file` (both inert until the record carries a dossier), and `clear goal`
-(warning tone). Menu rows share the button hover grammar (raised background, weight under
+faint when the snapshot carries no `reason`), `copy dossier` and `save dossier file` (both inert until the record
+carries a dossier), and `clear goal` (warning tone). Menu rows share the button hover grammar (raised background, weight under
 mono); inert rows never light up and swallow the click; any action collapses the menu; Esc or another
 right-click toggles it shut. (c) The `/goal` detail view: a
 
 host dialog (`ui.dialog.show` chrome: backdrop, Esc dismissal, xlarge centered sizing) with wrapped fields, a
 clickable condition row, the same remediation block, the same teaching line (`hint  the evaluator reads only the
-transcript — it cannot run commands; prove the condition with visible output`) while the goal is fresh, two more
-one-click copy affordances (each carries an always-mounted faint `copy` cell that brightens on hover, like the condition row — the text itself never changes on hover): the `evaluator`/`reason` row
-copies the raw evaluator text, and an
-iteration summary line in the loop rail copies that iteration's full (untruncated) summary — the two texts a user
-most wants verbatim when pasting into a follow-up prompt; both are omitted (rendered plain) when the caller does
-not wire the callbacks. Copying from inside the dialog acknowledges in place — host toasts do not render above
-the modal, so each row (condition, evaluator/reason, summary) flips its always-mounted affordance cell to `✓ copied` for ~1.6s and nothing else on the row changes — the same grammar as the footer's copy button (the host clipboard/OSC52 call still fires; the
+transcript — it cannot run commands; prove the condition with visible output`) while the goal is fresh, one more
+one-click copy affordance (each carries an always-mounted faint `copy` cell that brightens on hover, like the condition row — the text itself never changes on hover): the `evaluator`/`reason` row
+copies the raw evaluator text — the text a user most wants verbatim when pasting into a follow-up prompt; it is
+omitted (rendered plain) when the caller does not wire the callback. Copying from inside the dialog acknowledges in place — host toasts do not render above
+the modal, so each row (condition, evaluator/reason) flips its always-mounted affordance cell to `✓ copied` for ~1.6s and nothing else on the row changes — the same grammar as the footer's copy button (the host clipboard/OSC52 call still fires; the
 host toast, where visible, still fires). Clickable `copy condition` / `pin condition` / `clear
 goal` footer buttons (`p` toggles the pin, `c` copies the condition — host toasts do not render above the
 modal, so the copy button acknowledges with a transient `✓ copied` label instead). The pin button keeps its
@@ -82,16 +78,14 @@ feedback.warning, `failed` in feedback.error (falling back to warning where the 
 prompt size: a 16-cell bar against the selected model's usable window (`contextLimit`, OpenCode v2's
 `inputWindow(model.limit)`; the row shows only the bare `~N tokens` estimate when the window is unknown),
 `~N of M · P%` where P is unclamped — the warning tone at ≥80% of the window, so the dial is visible before the
-loop runs hot. The estimate rides only the `get` RPC (like `spend`); `changed` event snapshots carry the last
-known value forward (`preserveCarriedFields` in `src/core/entries.ts`) instead of flickering the row to unknown — the same carry-forward covers `spend`, so the card's spend row and the dialog's `spend` row no longer vanish on every background `changed` event; spend is cumulative-since-baseline and monotone within a goal run, so the carried figure is a lower bound, never a lie, and a pending→landed `loopCompact.landedAt` flip invalidates only the context total, never spend. The final-spend re-save at `finish` (`src/runtime/controller.ts`) emits one extra `changed` snapshot carrying the settled spend vs baseline: terminal goals are never re-pulled by the TUI's stale-chrome guard, so that event is the only push an open card/dialog gets with the settled figure. An amber shimmer marks
-the ambient pill while a boundary compaction request is running hot (≥2 misses) in addition to its amber tone —
-a bold flip on a slow tick, never while idle, and off entirely under reduced motion. Every hard cap on rendered text (the pill's appended condition, the card's 42-cell condition, rail summaries, history lines) truncates by terminal cells between graphemes — CJK costs 2 cells, an emoji 2, a combining mark 0 — never by code unit, so a boundary never leaks half an emoji or splits a flag; the ellipsis always fits the budget and never leaves a dangling space. The same first-class
+goal runs hot. The estimate rides only the `get` RPC (like `spend`); `changed` event snapshots carry the last
+known value forward (`preserveCarriedFields` in `src/core/entries.ts`) instead of flickering the row to unknown — the same carry-forward covers `spend`, so the card's spend row and the dialog's `spend` row no longer vanish on every background `changed` event; spend is cumulative-since-baseline and monotone within a goal run, so the carried figure is a lower bound, never a lie, The final-spend re-save at `finish` (`src/runtime/controller.ts`) emits one extra `changed` snapshot carrying the settled spend vs baseline: terminal goals are never re-pulled by the TUI's stale-chrome guard, so that event is the only push an open card/dialog gets with the settled figure. Under reduced motion the pill paints its static resting face and weight carries state; no phase advances. Every hard cap on rendered text (the pill's appended condition, the card's 42-cell condition, rail summaries, history lines) truncates by terminal cells between graphemes — CJK costs 2 cells, an emoji 2, a combining mark 0 — never by code unit, so a boundary never leaks half an emoji or splits a flag; the ellipsis always fits the budget and never leaves a dangling space. The same first-class
 treatment covers a goal whose turns all keep failing: `retries` (automatic turns retried since the last success)
 reaching 3 swaps the ambient pill's state word `active` → `stuck` and appends `· retry N` in the same amber
 warning family; the HUD card mirrors it (the `now` row reads `stuck` in amber and the card border joins the
-amber family, exactly like a hot compaction), and the `fix` row names
+amber family), and the `fix` row names
 the exact exits (`check provider quota or settings · else /goal clear`) on the card and in the dialog — a
-stuck-retrying goal outranks a hot compaction in the remediation order, because nothing executes at all.
+stuck-retrying goal is first in the remediation order, because nothing executes at all.
 A paused goal is the same class of screen: the record carries a machine-readable `pauseCause` (`cap` /
 `stall` / `user`, set at the pause site, cleared on resume and on finish; records persisted before the
 field existed restore without it), and the `fix` row names the exact exit — `turn cap reached · /goal
@@ -100,17 +94,17 @@ a message to resume, or /goal clear` for the stall guard, `interrupted · send a
 user abort; legacy paused records without a cause fall back to `paused · send a message to resume, or
 /goal clear`. A failed goal gets the same treatment: the record carries the classifier's short `failureLabel` (set only at the fatal-failure site, additive and absent on legacy records), and the `fix` row names the cause — `authentication failure — /goal clear to reset` — instead of a bare state word; legacy failed records fall back to `goal failed — /goal clear to reset`. A paused goal outranks a stuck retry loop in the remediation order. Only a real user prompt resumes it: the prompt hook filters harness-owned child prompts and injected wakes (`isInjectedPrompt` in `src/index.ts`), so a child completion report or synthetic steer arriving while the parent session is moving cannot silently resume a paused goal or reset its stall/retry counters. When a goal goes live→terminal (achieved / impossible / failed, never
 `cleared`) the pill would otherwise blink out; instead it acknowledges the outcome for 45s
-(`● goal achieved · 12m · 4 turns`, or `● loop complete · v5/5 · …` for loops), holding the same click
+(`● goal achieved · 12m · 4 turns`), holding the same click
 wiring (left click card, right click dialog) and the card renders the terminal state truthfully (state word,
 title row and remediation row all reflect the outcome). `cleared` stays silent — a deliberate reset is not
 an announcement. State transitions also surface as host toasts; outcome toasts
-(`achieved` / `impossible` / `failed` / `Loop complete`) open with the story — turns, wall time, and
-completed iterations for loops (`34 turns · 12m 05s · 4 iterations · <reason>`). The
+(`achieved` / `impossible` / `failed`) open with the story — turns, wall time and the reason
+(`34 turns · 12m 05s · <reason>`). The
 exceptions to "host-owned layout" are the two absolute boxes (pill, card) of the slot claim; toasts, dialog
 chrome and sizing stay the host's.
 Hovered chrome never changes. Every click-to-copy/clickable row the plugin paints — the HUD card's
 condition and why rows, the dialog's condition/evaluator/verify/dossier/save/sweep rows, the dossier's
-elsewhere and fold rows, and the history rail's summary/attestation/tally rows — carries an always-mounted
+elsewhere and fold rows, and the history rail's verdict rows — carries an always-mounted
 affordance cell (idle faint, fixed width; brightens on hover, weight under mono). Hovering never mounts,
 unmounts or resizes anything, and no text on a hovered row changes attributes, so nothing rewraps, nothing
 reflows and rows never flicker under the mouse; a click flips the cell to `✓ copied` for ~1.6s and nothing
@@ -129,8 +123,7 @@ This file is the acceptance spec for the plugin as it ships today. The how and w
    (`src/core/parse.ts`, `src/core/types.ts` `CLEAR_ALIASES`).
 2. After every turn an evaluator answers `met` / `not_met` / `impossible`. `not_met` starts the next turn
    with a synthetic steer prompt; `met` / `impossible` end the goal. The turn cap (default 0 = off) and the
-   stall guard (default 0 = off; turns without tool use) are opt-in plain-goal stops; an armed `/loop`
-   never pauses at either — it emits a one-time notice and keeps running. Fatal errors can also end the goal
+   stall guard (default 0 = off; turns without tool use) are opt-in plain-goal stops; the live queue loop owns its own `maxLoops` cap. Fatal errors can also end the goal
    (`src/runtime/controller.ts`).
 3. Finished work must be committed before the goal counts as met, inside a git repository, on branch `dev`
    by default; coordinator repositories use the `wt/<slug>` + submit flow. Outside a git repository the rule
@@ -161,10 +154,10 @@ This file is the acceptance spec for the plugin as it ships today. The how and w
    positioning (`src/tui.tsx`).
 9. The body renders from the live `GoalSnapshot` (not only the status notice text): status line
    (state · elapsed · turns), the condition wrapped, the evaluator/reason line when present, spend,
-   and — for looped goals — the loop section (objective, iteration, per-iteration history). A scrollable
+    A scrollable
    `scrollbox` (word wrap, visible scrollbar, `stickyScroll={false}`) handles long content; page keys,
    home/end and the scrollbar all work; the dialog never forks host behavior.
-10. Footer indicator shows loop state when a loop is active (`◎ loop · vN · …`), deriving from the same
+10. The footer keeps the goal's terminal acknowledgment (`● goal achieved · …`), deriving from the same
     snapshot fields as the normal indicator.
 
 ## Workstream B — `/loop` acceptance criteria
@@ -174,59 +167,8 @@ This file is the acceptance spec for the plugin as it ships today. The how and w
 > queues the objective as goal 1 and dispatches it with `delivery: "queue"`. The loop closes at a hard
 > `maxLoops` cap and has no evaluator-proposed next condition, so the snowball verdict loop is gone.
 > The raw `/loop[-N|=N]` prompt hook takes the same path; it no longer calls `arm()` either.
-> Items 11–18 below describe the retired judge-driven state machine and are preserved as history only.
+> Items 11–18 are preserved verbatim in `specs/archive/workstreams.md`; no judge-driven code remains.
 > The CLI equivalent is `loop start "<objective>" --parent <ses_id> [--max-loops N]`.
-
-11. `/loop <objective>` sets the initial goal (v1) exactly like `/goal` (directive, evaluator,
-    commit rule, turn cap, stall guard, retries, restore-on-restart, `/loop clear` and the
-    `stop`/`off`/`reset`/`none`/`cancel` aliases). With no arguments it shows status. It activates the
-    loop only after the evaluator returns `met` — never on `not_met`, stall, pause, interrupt, retry or
-    failure paths. `/goal` behavior for non-looped goals is unchanged. The clear aliases are honored on
-    the raw-prompt `/loop[-N|=N]` path too (`src/index.ts` prompt hook): a line such as
-    `/loop clear` ends the loop instead of arming a loop whose objective is "clear".
-12. On the turn where the evaluator returns `met` for a looped goal, the controller: (a) summarizes the
-    achieved iteration into a compact machine-consumable block via the evaluator
-    (`maxLoopSummaryTokens`, default 400, env `OPENCODE_GOAL_MAX_LOOP_SUMMARY_TOKENS`, hard-capped at
-    `max(200, tokens) * 4` characters (an 800-char floor applies below 200 tokens)), (b) asks the evaluator to generate the next goal (v2…) from the summary,
-    the loop objective and the prior history, under a strict output contract (a single verifiable
-    condition, or exactly `LOOP_COMPLETE`), (c) arms the next goal immediately under the same `/goal`
-    rules. Goal v1 and each later iteration are kept as `loopHistory` in the persisted record — never
-    re-injected in full. Invariant: a met verdict advances the loop exactly once, and an armed
-    objective is never re-armed verbatim — the arm is persisted to storage before it is announced
-    (note, toast, arming steer), the achieved history and the armed iteration land in a single durable
-    write (recovering either the pre-arm or the armed state, never a half-advanced one), a loop step
-    whose iteration already advanced drops itself instead of re-firing the arm, a next-goal reply that
-    normalizes to an already-completed condition pauses the loop rather than re-arming it, a stale
-    loop step drops before the arming steer is dispatched, and a completion event delivered after a
-    plugin-dispatched steer or a failed turn is ignored until the next execution starts.
-13. Loop guards (all mandatory): `maxLoops` (default 5, env `OPENCODE_GOAL_MAX_LOOPS`; counts completed
-    iterations) ends the loop cleanly as *achieved-complete*; the per-iteration turn cap reuses
-    `maxTurns` (reset per iteration); evaluator failures exhaust `maxRetries` and pause as today; a hard
-    `impossible` verdict ends the loop as today; zero-tool-call iterations are recorded (`loopNotProgress`)
-    and never pause an armed loop (one notice, it keeps running; corrected 2026-11-18, Workstream XXXIX);
-    the summary/generation token budget is capped by
-    `maxLoopSummaryTokens` (a generation that yields an unusable or >2000-char condition ends the loop
-    cleanly, with a notice). Never an infinite silent loop.
-14. `LOOP_COMPLETE` ends the loop cleanly as *achieved-complete* (not an error, not infinite refinement).
-    The final toast uses kind `achieved` so it fires the normal attention flow once; each achieved
-    iteration fires a plain `loop` info toast (kind `loop`, no attention), e.g. `Loop 1 achieved ·
-    moving to v2`.
-15. State persists and restores across restart: `GoalRecord` gains optional `loopEnabled`,
-    `loopIteration`, `loopObjective`, `loopMaxLoops`, `loopHistory` (array of `{version, condition,
-    summary, reason, turns, toolCalls, endedAt}`) and `loopNotProgress`. `version` stays `1`; old
-    records without loop fields load unchanged (loop disabled). Schema is additive — no migration, no
-    corruption of existing saved goals.
-16. Loop history is in the RPC snapshot (`GoalSnapshot extends GoalRecord`), so the detail dialog shows
-    objective, current iteration and per-iteration verdicts/summaries; the prompt footer shows the loop
-    iteration; `/loop` palette actions mirror `/goal` (status, clear).
-17. Directive and prompts for looped goals mention the iteration number and inject prior-iteration
-    summaries as a compact block (`src/core/prompts.ts`: loop preamble in `directive`, the summarizer
-    rubric, the next-goal generator rubric with the `LOOP_COMPLETE` contract). Non-looped prompts are
-    byte-identical to before.
-18. `bun run check` (tsc, tests, compile) passes. New tests cover: met → summary → v2 armed;
-    `maxLoops` cap ends the loop; `LOOP_COMPLETE` ends the loop; impossible ends the loop; two
-    zero-tool iterations are recorded and never pause an armed loop (corrected 2026-11-18, Workstream XXXIX); restore keeps loop state; store round-trips loop
-    fields; prompt builders carry the contract.
 
 ## Out of scope
 
@@ -1411,12 +1353,12 @@ finding names the workstream that resolves it. Line numbers refer to the tree at
   `onUserPrompt`, `evaluationFailed`, `handleFailure` (intentional fire-and-forget there, results superseded by the next commit) — but the
   set path is the one place a lost write silently un-sets the goal. Proposed fix: `await this.commit(record)` in `set()`.
   Resolution: Workstream AI — set() awaits the initial commit; pin test added.
-- **A-9 (medium) — `src/runtime/store.ts:63-66`, `src/runtime/controller/core.ts:3020-3027` — `finish()` re-saves the record via
+- **A-9 (medium) — `src/runtime/store.ts:63-66`, `src/runtime/controller/core.ts:2312-2322` — `finish()` re-saves the record via
   `store.save` directly, bypassing `commit()`'s no-op cache.** The final spend snapshot is written with the pre-`final` serialized string
   still in `lastCommit`; correctness survives (the next identical `commit()` re-saves), but the cache invariant "lastCommit mirrors the
   durable state" is broken. Proposed fix: route the final save through `commit()` (set `record.final` then `await this.commit(record)`).
   Resolution: Workstream AK — snapshot re-save routes through commit; no-op cache invariant restored.
-- **A-10 (low) — `src/runtime/controller/core.ts:3018-3027` — final spend snapshot is fire-and-forget with no retry.** If the snapshot save
+- **A-10 (low) — `src/runtime/controller/core.ts:2312-2322` — final spend snapshot is fire-and-forget with no retry.** If the snapshot save
   fails it is only logged; the record on disk lacks `final` and `/goal` history loses spend. Acceptable: the error is logged and the
   snapshot is best-effort — waived with reason (spend snapshot is informational, not load-bearing for loop correctness).
 - **A-11 (low) — `src/tui.tsx` — `entries()` map is never pruned.** Sessions that go terminal (or are deleted) stay in the map for the
@@ -1485,7 +1427,7 @@ finding names the workstream that resolves it. Line numbers refer to the tree at
 - **A-27 (low) — `src/core/config.ts` — `maxRetries` is dead surface.** Retained "for compatibility", gates nothing, advertised in config
   docs. Proposed fix: keep the key parsing (backward compat) but flag in docs as inert, or remove with a SPEC/docs note; never silently drop.
   Resolution: Workstream AR — parsing retained, docs flag inert on all surfaces; superseded mentions noted as design history.
-  [SUPERSEDED 2026-11-23: `maxRetries` gates again — `src/runtime/controller/core.ts:2677,2700` settle the goal as
+  [SUPERSEDED 2026-11-23: `maxRetries` gates again — `src/runtime/controller/core.ts:1975,1998` settle the goal as
   `failed` when the cap is reached, `config.ts` and `docs/config.html` describe it as active, and
   `test/runtime/controller.test.ts:591,688` pin that behavior. `docs/runtime.html` now matches.]
 - **A-28 (low) — `src/tui.tsx:goalsEqual` — JSON.stringify comparison of the whole snapshot on every `put`.** O(record size); fine at 20
@@ -2058,6 +2000,9 @@ The standby watcher used to delete a parked record before sending the merge-turn
 ### Follow-up (remove-plugin-threshold-compaction) — the plugin no longer runs its own token-threshold compaction (2026-11-29). `compactAtTokens` (default 60000), its `OPENCODE_GOAL_COMPACT_AT_TOKENS` override, `AutoCompactor.maybeCompact`, the per-turn trigger in `src/runtime/events.ts`, `estimateContextTokensWithFallback` and the byte-fallback helpers are all removed, along with `GoalSnapshot.compactAtTokens` and the TUI's capacity fallback. The host's own `compaction.auto` / `compaction.buffer` owns context-window compaction; goal-loop only requests a compaction at a `/loop` iteration boundary (`compactAtBoundary`, `compactOnLoopIteration`), which is unchanged. The meter keeps its host-measured numerator (`contextSize`) and its model-window capacity (`contextLimit`); with no known window it paints only the bare `~N tokens` count. This supersedes the `context-governance-threshold` and `compact-reused-sessions-only` notes and item 91's "compactAtTokens stays opt-in". Verification: focused compactor, context-size, config-defaults, controller, TUI and docs suites plus full `bun run check`.
 <!-- workstream:remove-plugin-threshold-compaction:end -->
 <!-- workstream:drop-dead-controller-exports:start -->### Follow-up (drop-dead-controller-exports) — behavior-preserving cleanup: deleted `src/runtime/controller/rpc.ts` (a six-line `GoalController` re-export with zero importers) and the unused 11-constant re-export block in `src/runtime/controller/state.ts`; narrowed seven module-private exports in `src/core` to file-local visibility (`BoundedMemo`, `GoalCommand`, `GoalLoopDirective`, `ModelLimit`, `IdentifySpawn`, `identifyArgs`, dossier-attest `Verdict`). No runtime value or consumer import path changed; the deliberate compatibility re-export in `src/runtime/ports.ts` stays. Verification: `bun run typecheck`, full suite, `check:spec`, `check:wiring`, `check:dist`. <!-- workstream:drop-dead-controller-exports:end -->
+<!-- workstream:legacy-loop-removal:start -->
+### Follow-up (legacy-loop-removal) — the dead judge-driven `/loop` state machine is gone from `src/` (2026-11-29). Both admission paths (`src/plugin/goal-loop/command.ts`, `raw-directive.ts`) call `startQueueLoop`; the evaluator-driven loop had no live caller. Removed: `GoalController.loopAdvance` and its loop branches, `Evaluator.nextGoal`/`summarize`, the `nextGoal*`/`parseNextCondition`/`loopContinuation`/`loopReanchor` prompt contracts and `LOOP_PLANNER` agent, every `GoalRecord.loop*` field and its HUD/TUI/dossier consumers, the nested loop-planner child, the boundary-compaction API (`compactAtBoundary` and the re-anchor constants), and config `compactOnLoopIteration`/`maxLoopSummaryTokens`. `/goal` arming, the arm-time planner, the verdict/verifier path, `contextSize`/`contextLimit`, the `/goal` dossier, `maxLoops` and `NoticeKind: "loop"` are unchanged; `packages/loop/` is untouched. Workstream B items 11–18 rotated into `specs/archive/workstreams.md` verbatim. Verification: focused runtime/core/TUI/plugin suites plus full `bun run check`.
+<!-- workstream:legacy-loop-removal:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. Follow-up (wake-turn-double-eval-guard): the host injects a child's completion into the owner before the child's `execution.succeeded` reaches the router, so the wake turn can already be in flight when the suppression stamp is set; the router now tracks in-flight owner executions and marks an already-running wake as `wakeRunning` at the child's terminal event, so a late event can no longer let that turn's `succeeded` spawn a second judge for the same verdict. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped, including when the owner starts before the child's terminal event.
 ## Historical workstreams

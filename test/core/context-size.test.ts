@@ -8,8 +8,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { estimateContextTokens, inputWindow } from "../../src/core/context-size.ts"
-import { preserveCarriedFields } from "../../src/core/entries.ts"
-import type { GoalSnapshot, GoalStatus } from "../../src/core/types.ts"
+
 
 const assistant = (input: number, cacheRead = 0, cacheWrite = 0) => ({
   type: "assistant",
@@ -17,9 +16,6 @@ const assistant = (input: number, cacheRead = 0, cacheWrite = 0) => ({
 })
 
 const compaction = () => ({ type: "compaction", status: "completed", reason: "auto", summary: "lossy summary" })
-
-const snap = (status: GoalStatus): GoalSnapshot =>
-  ({ version: 1, status, sessionID: "ses", condition: "c", setAt: 0, startedAt: 0, turns: 0, stall: 0, retries: 0, checkins: 0, baseline: { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }, history: [], elapsedMs: 0 }) as unknown as GoalSnapshot
 
 describe("estimateContextTokens", () => {
   test("returns the last assistant's input + cache read/write when no compaction is present", () => {
@@ -63,27 +59,6 @@ describe("estimateContextTokens", () => {
   test("a non-array-ish payload entry is tolerated", () => {
     expect(estimateContextTokens([null, "junk", assistant(42)])).toBe(42)
     expect(estimateContextTokens([])).toBeUndefined()
-  })
-})
-
-describe("after a simulated compaction", () => {
-  test("the cached pre-compaction total no longer paints; a finite post-compaction count does", () => {
-    const stale = { ...snap("active"), contextSize: 185_000 } as GoalSnapshot
-    const landed = {
-      ...snap("active"),
-      loopCompact: { requestedAt: 1, iteration: 2, misses: 0, landedAt: 2 },
-    } as unknown as GoalSnapshot
-    // The landing flip drops the stale total — nothing paints as current until the server sends a count.
-    const afterLanding = preserveCarriedFields(stale, landed)
-    expect(afterLanding?.contextSize).toBeUndefined()
-    // The server then re-derives the count from the post-compaction window: known and finite.
-    const post = estimateContextTokens([assistant(180_000, 5_000), compaction(), assistant(9_000, 500)])
-    expect(post).toBeDefined()
-    expect(Number.isFinite(post)).toBe(true)
-    expect(post as number).toBeLessThan(185_000)
-    // And the fresh count flows through the snapshot unchanged.
-    const fresh = preserveCarriedFields(afterLanding, { ...landed, contextSize: post } as GoalSnapshot)
-    expect(fresh?.contextSize).toBe(9_500)
   })
 })
 

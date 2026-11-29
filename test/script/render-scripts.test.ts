@@ -29,7 +29,7 @@ describe("render script smoke tests", () => {
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("fixed scrollbox configuration")
-    expect(result.stdout).toContain("/goal · loop")
+    expect(result.stdout).toContain("/goal")
     expect(gridChars(result.stdout)).toBeGreaterThan(200)
   }, 30_000)
 
@@ -38,7 +38,7 @@ describe("render script smoke tests", () => {
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("· mono ===")
-    expect(result.stdout).toContain("#######-----------")
+    expect(result.stdout).toContain("verdicts")
     expect(result.stdout).toContain("+x+")
     expect(result.stdout).not.toContain("✓")
     expect(result.stdout).not.toContain("█")
@@ -61,7 +61,7 @@ describe("render script smoke tests", () => {
     const result = run("script/render/render-dialog.tsx", ["--mono", "--copied"])
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain("* /goal · loop")
+    expect(result.stdout).toContain("* /goal")
     expect(result.stdout).toContain("[+ copied]")
     expect(result.stdout).not.toContain("✓")
     expect(result.stdout).not.toContain("◎")
@@ -136,7 +136,7 @@ describe("render script smoke tests", () => {
     const result = run("script/render/render-card.tsx")
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain("=== card · active loop")
+    expect(result.stdout).toContain("=== card · active goal")
     expect(result.stdout).toContain("=== card · achieved ===")
     expect(result.stdout).toContain("=== card · width 52")
     // the CT contract: the dollar figure stays whole at the 52-cell clamp floor
@@ -163,10 +163,10 @@ describe("render script smoke tests", () => {
     const result = run("script/render/render-card.tsx")
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
-    // running-hot arm: the compact remedy names the pending count and the verifyCommand escape hatch
-    expect(result.stdout).toContain("=== card · running hot (compaction pending 2/4)")
-    expect(result.stdout).toContain("compact pending 2/4")
-    expect(result.stdout).toContain("evaluator.verifyCommand")
+    // not_met streak arm: the remedy names the streak count and the verifyCommand escape hatch
+    expect(result.stdout).toContain("=== card · not_met streak (verify gate reminder)")
+    expect(result.stdout).toContain("3x not_met in a row")
+    expect(result.stdout).toContain("verifyCommand")
     // stuck arm: the state word flips and the remedy names the retry count and the clear path
     expect(result.stdout).toContain("=== card · stuck on retries (3 failed turns)")
     expect(result.stdout).toContain("stuck 31 turns")
@@ -195,15 +195,14 @@ describe("render script smoke tests", () => {
     expect(gridChars(result.stdout)).toBeGreaterThan(200)
   }, 30_000)
 
-  test("render-history.tsx exits 0 and prints all five frames", () => {
+  test("render-history.tsx exits 0 and prints all four plain-goal frames", () => {
     const result = run("script/render/render-history.tsx")
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain("=== looped · 2 completed iterations, 30 verdicts ===")
-    expect(result.stdout).toContain("=== looped · paused (stall/retries diagnostics) ===")
-    expect(result.stdout).toContain("=== looped · complete (final tally row) ===")
-    expect(result.stdout).toContain("=== non-looped · 34 verdicts, trailing streak ===")
-    expect(result.stdout).toContain("=== non-looped · fresh, no verdicts yet ===")
+    expect(result.stdout).toContain("=== plain · 34 verdicts, trailing streak ===")
+    expect(result.stdout).toContain("=== plain · paused snapshot ===")
+    expect(result.stdout).toContain("=== plain · achieved snapshot ===")
+    expect(result.stdout).toContain("=== plain · fresh, no verdicts yet ===")
     expect(gridChars(result.stdout)).toBeGreaterThan(200)
   }, 30_000)
 
@@ -211,8 +210,8 @@ describe("render script smoke tests", () => {
     const result = run("script/render/render-history.tsx", ["--empty"])
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain("=== loop · empty history ===")
-    expect(gridChars(result.stdout)).toBeGreaterThan(100)
+    expect(result.stdout).toContain("=== plain · empty history ===")
+    expect(gridChars(result.stdout)).toBeGreaterThan(40)
   }, 30_000)
 
   test("render-slot.tsx exits 0 and shows the pill suppressed under the open card, painted with it closed", () => {

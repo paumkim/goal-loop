@@ -10,7 +10,7 @@
  * footer tier boundaries can be eyeballed (80 = short hint + compact labels, ~100 = short hint + noun
  * labels, >= ~140 = full key hint). --pinned paints the pin button flipped, --copied paints the copy
  * button acknowledged, --mono prints under reduced color (NO_COLOR set) with ASCII glyphs.
- * --pileup renders a stress frame: a massive goal (long condition/reason/objective) with many live goals in
+ * --pileup renders a stress frame: a massive goal (long condition/reason) with many live goals in
  * elsewhere (expanded) so alignment and consistency under pile-up can be eyeballed headlessly.
  * --height pins the frame height (default 46, 80 under --pileup), so tall-frame scrollbox layout can be
  * inspected headlessly. --bench=N renders N frames and prints avg/min/max ms per frame; 0 (default) skips it.
@@ -84,7 +84,7 @@ const baseGoal: GoalSnapshot = {
   status: achieved ? "achieved" : "paused",
   reason: achieved
     ? undefined
-    : "Loop paused: two consecutive iterations without tool use. Send a message to resume, or /loop clear.",
+    : "Paused after 2 consecutive turns without tool use. Send a message to resume, or /goal clear.",
   setAt: now - 1000 * 60 * 40,
   startedAt: now - 1000 * 60 * 40,
   turns: 1,
@@ -93,43 +93,6 @@ const baseGoal: GoalSnapshot = {
   checkins: 0,
   baseline: { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
   history: verdicts.map((verdict, index) => ({ turn: index + 1, verdict, reason: verdict === "met" ? "done" : "not yet", at: now - 1000 * 60 * (40 - index) })),
-  loopEnabled: true,
-  loopIteration: 4,
-  loopObjective: "keep improving the terminal tui display of this current plugin how it shows the goal histories be creative",
-  loopMaxLoops: 5,
-  loopHistory: [
-    {
-      version: 1,
-      condition: "creative rework of the /goal detail dialog history display",
-      summary:
-        "Achieved: creative rework of the /goal detail dialog's history display, merged to dev (wt/goal-history-tui, commits 842acd4 + d184815; dev HEAD 5e71c89). New in src/tui-history.tsx + pure helpers src/core/history.ts: progress caption (v3 of at most 5 · 2 complete) with 18-cell block bar (no zero-divide), iteration rail with per-iteration wall time and verdict mix, summaries wrapped on a │-prefixed faint line indented under the rail.",
-      reason: "met",
-      turns: 1,
-      toolCalls: 2,
-      endedAt: now - 1000 * 60 * 21,
-    },
-    {
-      version: 2,
-      condition: "non-looped goals render the verdict trail and a compact history block",
-      summary:
-        "Iteration achieved (evaluator: met): non-looped goals now render a compact history block in the /goal dialog — bold last-verdict glyph (info/faint/warning) + last <verdict> (turn N) · <turns> evaluated turns · counts · elapsed; fresh goals degrade to no verdicts yet; shared verdict trail below it.",
-      reason: "met",
-      turns: 1,
-      toolCalls: 0,
-      endedAt: now - 1000 * 60 * 8,
-    },
-    {
-      version: 3,
-      condition: "loop rail rows gain relative ended <ago> timestamps and the paused now row shows stall/retries diagnostics",
-      summary:
-        "Iteration achieved (evaluator: met): loop rail rows now show relative ended <ago> timestamps and the paused now row shows stall/retries diagnostics from the snapshot; new pure helpers relativeTime and pauseDiagnostics with unit tests; script/render/render-history.tsx prints four frames; rail rows updated in LoopSection with a reactive nowMs() getter wired to the dialog minute-resolution signal; docs freshness gate passed after the refresh commit.",
-      reason: "met",
-      turns: 1,
-      toolCalls: 0,
-      endedAt: now - 1000 * 20,
-    },
-  ],
-  loopNotProgress: 0,
   elapsedMs: 1000 * 120,
   evaluating: false,
   waiting: false,
@@ -152,9 +115,6 @@ const pileupOthers: GoalSnapshot[] = Array.from({ length: 12 }, (_, i) => ({
   checkins: 0,
   baseline: { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
   history: [],
-  loopEnabled: i % 2 === 0,
-  loopIteration: i % 2 === 0 ? i + 1 : undefined,
-  loopMaxLoops: i % 2 === 0 ? 10 : undefined,
   elapsedMs: 1000 * 60 * (i + 1),
   evaluating: false,
   waiting: false,
@@ -169,9 +129,6 @@ const goal: GoalSnapshot = pileup
       reason:
         "Last evaluator said: " +
         "this is a detailed reason that explains what is still missing and what needs to be done next in great detail so the row must stay consistent while the text wraps across many lines. ".repeat(3),
-      loopObjective:
-        "A very long objective that also wraps and takes up space: " +
-        "keep improving everything about the detail dialog so it remains consistent and readable when content piles up. ".repeat(4),
       turns: 15,
     }
   : baseGoal
@@ -191,7 +148,7 @@ const setup = await testRender(
     <box width={width} height={height} flexDirection="column" paddingLeft={1} paddingRight={1} paddingBottom={0} paddingTop={0} gap={1}>
       <box flexDirection="row" justifyContent="space-between" gap={2} flexShrink={0}>
         <text attributes={TextAttributes.BOLD} fg={theme.text.base}>
-          {goalGlyph(motionDisabled(process.env))} /goal · loop
+          {goalGlyph(motionDisabled(process.env))} /goal
         </text>
         <text fg={theme.text.muted} flexShrink={0}>
           esc
@@ -213,9 +170,6 @@ const setup = await testRender(
           mono={mono}
           onCopyCondition={() => {}}
           onCopyReason={() => {}}
-          onCopySummary={() => {}}
-          onCopyAttestation={() => {}}
-          onCopyTally={() => {}}
           onCopyVerify={() => {}}
           onViewTranscript={() => {}}
           others={others}

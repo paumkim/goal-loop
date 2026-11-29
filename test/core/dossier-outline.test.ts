@@ -10,39 +10,29 @@ import { dossierOutline, DOSSIER_OUTLINE_LABEL_MAX } from "../../src/core/dossie
 import stringWidth from "string-width"
 
 const DOC = [
-  "# Goal loop dossier",
+  "# Goal dossier",
   "",
   "_provenance line_",
   "",
-  "## Objective",
+  "## Condition",
   "",
-  "> world-class mouse-first goal TUI",
+  "> make every iteration visible at a glance",
   "",
   "## Status",
   "",
   "- Status: active",
   "",
-  "## Completed iterations (1)",
+  "## Verdict trail (2 evaluated turns)",
   "",
-  "### Iteration v1 — met",
+  "### Turn 1 — met",
   "",
   "- Turns: 9",
   "",
-  "## Verdict trail (2 evaluated turns)",
-  "",
   "| turn | verdict |",
-  "",
-  "## Boundary compaction",
-  "",
-  "No boundary-compaction request on this record.",
   "",
   "## Verify gate",
   "",
   "No verify gate result on this record.",
-  "",
-  "## Totals",
-  "",
-  "- Iterations complete: 1",
   "",
   "---",
   "_footer_",
@@ -89,16 +79,16 @@ describe("dossierOutline", () => {
   })
 
   test("the `# ` title never opens a section", () => {
-    const outline = dossierOutline(["# Goal loop dossier", "", "body"].join("\n"))
+    const outline = dossierOutline(["# Goal dossier", "", "body"].join("\n"))
     expect(outline).toEqual([])
   })
 
-  test("`### ` headings never open a section — `### Iteration vN` stays inside its parent", () => {
+  test("`### ` headings never open a section — they stay inside their parent", () => {
     const outline = dossierOutline(DOC)
     expect(outline.every((entry) => !entry.title.startsWith("#"))).toBe(true)
-    expect(outline.map((entry) => entry.title)).not.toContain("Iteration v1 — met")
-    const iterations = outline.find((entry) => entry.label === "iterations")!
-    expect(iterations.raw).toContain("### Iteration v1 — met")
+    expect(outline.map((entry) => entry.title)).not.toContain("Turn 1 — met")
+    const verdicts = outline.find((entry) => entry.label === "verdicts")!
+    expect(verdicts.raw).toContain("### Turn 1 — met")
   })
 
   test("`> ## ` and `- ## ` never open a section — only flush-left `## ` does", () => {
@@ -115,17 +105,9 @@ describe("dossierOutline", () => {
     expect(outline.map((entry) => entry.title)).toEqual(["Real"])
   })
 
-  test("a loop document outlines objective → status → iterations → verdicts → compaction → verify → totals, in order", () => {
+  test("a goal dossier outlines condition → status → verdicts → verify, in order", () => {
     const outline = dossierOutline(DOC)
-    expect(outline.map((entry) => entry.label)).toEqual([
-      "objective",
-      "status",
-      "iterations",
-      "verdicts",
-      "compaction",
-      "verify",
-      "totals",
-    ])
+    expect(outline.map((entry) => entry.label)).toEqual(["condition", "status", "verdicts", "verify"])
   })
 
   test("sections partition the document from the first `## ` to EOF — raws rejoin byte-for-byte", () => {
@@ -144,7 +126,7 @@ describe("dossierOutline", () => {
     const outline = dossierOutline(DOC)
     const status = outline.find((entry) => entry.id === "status")!
     expect(status.raw.startsWith("## Status\n")).toBe(true)
-    expect(status.raw).not.toContain("## Completed iterations")
+    expect(status.raw).not.toContain("## Verdict trail")
   })
 
   test("ids de-dupe identical headings with -2, -3…", () => {
@@ -185,10 +167,9 @@ describe("dossierOutline", () => {
     expect(dossierOutline(cr)).toEqual(dossierOutline(DOC))
   })
 
-  test("known headings tolerate the trailing `(…)` suffix — `Completed iterations (2)` labels as `iterations`", () => {
+  test("known headings tolerate the trailing `(…)` suffix — `Verdict trail (2 evaluated turns)` labels as `verdicts`", () => {
     const outline = dossierOutline(DOC)
-    expect(outline.map((entry) => entry.id)).toContain("completed-iterations-1")
-    expect(outline.find((entry) => entry.id === "completed-iterations-1")!.label).toBe("iterations")
+    expect(outline.map((entry) => entry.id)).toContain("condition")
     expect(outline.find((entry) => entry.id === "verdict-trail-2-evaluated-turns")!.label).toBe("verdicts")
   })
 })
@@ -196,14 +177,14 @@ describe("dossierOutline", () => {
 const now = 1_800_000_000_000
 const zero: UsageSnapshot = { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
 
-const loopedGoal = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
+const dossierGoal = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
   version: 1,
   id: "goal-outline",
   sessionID: "ses_outline",
   directory: "/tmp/outline",
-  condition: "make every loop iteration visible at a glance",
+  condition: "make every iteration visible at a glance",
   status: "active",
-  reason: "not met: the trail still hides iteration 2",
+  reason: "not met: the trail still hides turn 2",
   setAt: now - 1000 * 60 * 90,
   startedAt: now - 1000 * 60 * 90,
   turns: 2,
@@ -215,22 +196,6 @@ const loopedGoal = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
     { turn: 1, verdict: "not_met", reason: "trail done, snapshots missing", at: now - 1000 * 60 * 60, toolCalls: 9 },
     { turn: 2, verdict: "met", reason: "all snapshots green", at: now - 1000 * 60 * 5, toolCalls: 4 },
   ],
-  loopEnabled: true,
-  loopIteration: 2,
-  loopObjective: "world-class mouse-first goal TUI",
-  loopMaxLoops: 5,
-  loopHistory: [
-    {
-      version: 1,
-      condition: "add a progress bar",
-      summary: "Added the bar and the caption.",
-      reason: "met: bar renders at 80 columns",
-      turns: 9,
-      toolCalls: 41,
-      endedAt: now - 1000 * 60 * 60,
-    },
-  ],
-  loopNotProgress: 0,
   elapsedMs: 1000 * 60 * 90,
   evaluating: false,
   waiting: false,
@@ -238,19 +203,10 @@ const loopedGoal = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
 })
 
 describe("dossierOutline on a real buildLoopDossier document", () => {
-  test("the loop dossier outlines exactly the seven expected sections, and reconstruction holds", () => {
-    const doc = buildLoopDossier(loopedGoal(), now)
+  test("the goal dossier outlines exactly the four expected sections, and reconstruction holds", () => {
+    const doc = buildLoopDossier(dossierGoal(), now)
     const outline = dossierOutline(doc)
-    expect(outline.map((entry) => entry.label)).toEqual([
-      "objective",
-      "status",
-      "iterations",
-      "verdicts",
-      "compaction",
-      "re-anchor",
-      "verify",
-      "totals",
-    ])
+    expect(outline.map((entry) => entry.label)).toEqual(["condition", "status", "verdicts", "verify"])
     const lines = doc.split("\n")
     const first = lines.findIndex((line) => line.startsWith("## "))
     expect(outline.map((entry) => entry.raw).join("\n")).toBe(lines.slice(first).join("\n"))
@@ -258,7 +214,7 @@ describe("dossierOutline on a real buildLoopDossier document", () => {
   })
 
   test("an empty verify section (no verifyCommand record) is still outlined", () => {
-    const doc = buildLoopDossier(loopedGoal(), now) // no lastVerify on the fixture
+    const doc = buildLoopDossier(dossierGoal(), now) // no lastVerify on the fixture
     expect(doc).toContain("No verify gate result on this record.")
     const outline = dossierOutline(doc)
     const verify = outline.find((entry) => entry.label === "verify")
@@ -267,9 +223,8 @@ describe("dossierOutline on a real buildLoopDossier document", () => {
     expect(verify!.raw).toContain("No verify gate result on this record.")
   })
 
-  test("a plain goal's dossier outlines condition first, with no iterations section", () => {
-    const { loopEnabled: _a, loopIteration: _b, loopObjective: _c, loopMaxLoops: _d, loopHistory: _e, loopNotProgress: _f, ...rest } = loopedGoal()
-    const doc = buildLoopDossier({ ...rest, id: "goal-plain-outline" }, now)
+  test("the dossier outlines condition first, with no iterations section", () => {
+    const doc = buildLoopDossier({ ...dossierGoal(), id: "goal-plain-outline" }, now)
     const outline = dossierOutline(doc)
     expect(outline[0]!.label).toBe("condition")
     expect(outline.map((entry) => entry.label)).not.toContain("iterations")

@@ -4,13 +4,15 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { resolveConfig } from "../../src/core/config.ts"
 import { finalReportDirective } from "../../src/core/prompts.ts"
+import { EVALUATOR_AGENT_ID } from "../../src/core/evaluator-agent.ts"
+import { PLANNER_AGENT_ID } from "../../src/core/planner.ts"
 import { isUsageLimitError } from "../../src/core/errors.ts"
 import type { CommitPolicy, GoalSnapshot, Notice, UsageSnapshot } from "../../src/core/types.ts"
 import { BackgroundTracker } from "../../src/runtime/background.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
 import { createRouter } from "../../src/runtime/events.ts"
 import { AutoCompactor } from "../../src/runtime/compactor.ts"
-import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, LoopSummaryRequest, NextGoalRequest, StoragePort } from "../../src/runtime/ports.ts"
+import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, StoragePort } from "../../src/runtime/ports.ts"
 import { EvaluationTimeoutError, EvaluatorVerdictError } from "../../src/runtime/evaluator.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
 import { MAX_IN_MEMORY_TERMINAL_GOAL_ENTRIES, MAX_TERMINAL_RECORD_ENTRIES, type GoalRecord, type GoalStatus } from "../../src/core/types.ts"
@@ -61,9 +63,6 @@ class MemoryStorage implements StoragePort {
 const silentLog = { info() {}, warn() {}, error() {} }
 const testCompactor = (notices: Notice[]) =>
   new AutoCompactor({
-    config: resolveConfig({}),
-    compact: async () => {},
-    context: async () => [],
     emitter: { changed: () => {}, notice: (n) => void notices.push(n) },
     clock: new FakeClock() as Clock,
     log: silentLog,
@@ -618,7 +617,7 @@ describe("GoalController", () => {
     expect(h.calls.synthetic).toHaveLength(0)
 
     // Background work drains and a slow judge starts. The check-in from the deferral must be disarmed so it
-    // cannot fire mid-evaluation and wake the parent before the verdict (and any loop arm after it) lands.
+    // cannot fire mid-evaluation and wake the parent before the verdict and its continuation land.
     h.setWork({ subagents: 0, shells: 0 })
     let deliver!: (result: EvaluationResult) => void
     const gated = new Promise<EvaluationResult>((resolve) => { deliver = resolve })
@@ -1109,15 +1108,6 @@ describe("GoalController", () => {
     expect(h.controller.consumeFinalReport(SID)).toBeUndefined()
   })
 
-  test("a loop's terminal verdict carries the landed iteration count into the final report", async () => {
-    const h = harness({ maxLoops: 1 })
-    await h.controller.command({ sessionID: SID, text: "deliver once", delivery: "steer", loop: true })
-    h.verdicts.push(met("delivered"))
-    await h.turn()
-    expect(h.controller.get(SID)!.status).toBe("achieved")
-    expect(h.controller.consumeFinalReport(SID)).toMatchObject({ status: "achieved", iterations: 1 })
-  })
-
   test("the final-report directive asks for one report and forbids a separate acknowledgment", () => {
     const text = finalReportDirective("achieved", "all checks green", 5)
     expect(text).toContain("after 5 iterations")
@@ -1257,20 +1247,20 @@ describe("background tracker", () => {
     tracker.executionStarted(id)
   }
 
-  test("goal-loop's own judge and planner children do not count as delegated workers", async () => {
+  test("the evaluator and arm-time /goal planner children do not count as delegated workers", async () => {
     const tracker = new BackgroundTracker({ parentOf: async () => SID })
     startChild(tracker, "judge")
     startChild(tracker, "planner")
     startChild(tracker, "worker")
-    // Before registration every running descendant is a subagent, judge and planner included.
+    // Before registration every running descendant is a subagent, the evaluator and planner included.
     expect(await tracker.busy(SID)).toEqual({ subagents: 3, shells: 0 })
 
     // The plugin registers each internal child by id with its agent identity (the judge recognizes itself).
-    tracker.noteInternal("judge", "evaluator")
-    tracker.noteInternal("planner", "planner")
+    tracker.noteInternal("judge", EVALUATOR_AGENT_ID)
+    tracker.noteInternal("planner", PLANNER_AGENT_ID)
     expect(await tracker.busy(SID)).toEqual({ subagents: 1, shells: 0 })
-    expect(tracker.internalAgentOf("judge")).toBe("evaluator")
-    expect(tracker.internalAgentOf("planner")).toBe("planner")
+    expect(tracker.internalAgentOf("judge")).toBe(EVALUATOR_AGENT_ID)
+    expect(tracker.internalAgentOf("planner")).toBe(PLANNER_AGENT_ID)
     expect(tracker.internalAgentOf("worker")).toBeUndefined()
 
     // A failed busy check would still fail closed; only the real worker keeps the verdict deferred.
@@ -1282,7 +1272,7 @@ describe("background tracker", () => {
     const tracker = new BackgroundTracker({ parentOf: async () => SID })
     startChild(tracker, "judge")
     tracker.noteInternal("judge", "evaluator")
-    tracker.noteInternal("judge", "evaluator") // same reused child on a later verdict / loop step
+    tracker.noteInternal("judge", EVALUATOR_AGENT_ID) // same reused child on a later verdict
     expect(await tracker.busy(SID)).toEqual({ subagents: 0, shells: 0 })
 
     tracker.sessionDeleted("judge")
@@ -1387,9 +1377,6 @@ describe("event router", () => {
       onExecutionSucceeded: async () => {
         throw new Error("boom succeeded")
       },
-      onCompactionLanded: async () => {
-        throw new Error("boom landing")
-      },
       onBackgroundDrained: async () => {
         throw new Error("boom drain")
       },
@@ -1405,9 +1392,9 @@ describe("event router", () => {
     route({ id: "a1", type: "session.execution.succeeded", data: { sessionID: SID } })
     route({ id: "a2", type: "session.compaction.ended", data: { sessionID: SID } })
     await flush()
-    // 3 reports: the succeeded rejection, the landing rejection, and the drain hook's own rejection —
-    // the drain is wired and its failures are reported, never escaping the router.
-    expect(errors.length).toBe(3)
+    // 2 reports: the succeeded rejection and the drain hook's own rejection — the drain is wired and its
+    // failures are reported, never escaping the router. Compaction landing is compactor-lifecycle only now.
+    expect(errors.length).toBe(2)
   })
 
   test("grandchildren count as background work", async () => {
@@ -1739,7 +1726,7 @@ describe("an interrupted evaluation resumes after restart (CXVI)", () => {
     expect((storage.data.get(KEY(SID)) as GoalRecord).pendingEvaluation).toBeUndefined()
   })
 
-  test("a marker whose condition changed by a loop re-arm is cleared", async () => {
+  test("a marker whose condition no longer matches the record is cleared", async () => {
     const storage = new MemoryStorage()
     const first = harness({}, storage)
     await first.set("old condition")
@@ -1863,7 +1850,7 @@ describe("RPC payload strict-JSON hygiene (host JSONValue gate)", () => {
     }
   }
 
-  test("emitted and read-back snapshots stay strict JSON across pause/resume/finish and loop advance", async () => {
+  test("emitted and read-back snapshots stay strict JSON across pause/resume/finish", async () => {
     const h = harness({ stallTurns: 1 })
     await h.set()
     // A pause (pauseCause set) and a resume (pauseCause cleared via the record's own state machine):
@@ -2683,244 +2670,71 @@ describe("repeated failure-signature escalation", () => {
   })
 })
 
-describe("parallel mixed /goal and /loop sessions", () => {
-  function parallelHarness(options: Record<string, unknown> = {}, storage = new MemoryStorage()) {
-    const clock = new FakeClock()
-    const calls = { prompts: [] as any[], synthetic: [] as any[] }
-    const verdictQueues = new Map<string, Array<EvaluationResult | Error | (() => Promise<EvaluationResult>)>>()
-    const summaryQueues = new Map<string, string[]>()
-    const nextGoalQueues = new Map<string, string[]>()
-    const notices: Notice[] = []
-    const changes: Array<{ sessionID: string; goal: GoalSnapshot | null }> = []
-    const logs: Array<{ level: string; message: string; extra?: unknown }> = []
-    const log = {
-      info: (message: string, extra?: unknown) => void logs.push({ level: "info", message, extra }),
-      warn: (message: string, extra?: unknown) => void logs.push({ level: "warn", message, extra }),
-      error: (message: string, extra?: unknown) => void logs.push({ level: "error", message, extra }),
-    }
-    const background = new BackgroundTracker({ parentOf: async () => undefined })
-    const store = new GoalStore(storage, (e) => {
-      throw e
-    })
-    const controller = new GoalController({
-      config: resolveConfig(options),
-      directory: DIR,
-      commit: { required: false, branch: "dev", reason: "test" },
-      clock,
-      store,
-      log,
-      newId: (() => {
-        let n = 0
-        return () => `goal_${++n}`
-      })(),
-      session: {
-        prompt: async (input) => void calls.prompts.push(input),
-        synthetic: async (input) => void calls.synthetic.push(input),
-        usage: async () => ({ cost: 1, input: 100, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0 }),
-        compact: async () => {},
-      },
-      evaluator: {
-        evaluate: async (request: EvaluationRequest) => {
-          const queue = verdictQueues.get(request.sessionID) ?? []
-          const next = queue.shift()
-          if (!next) throw new Error(`no verdict queued for ${request.sessionID} turn ${request.turn}`)
-          if (next instanceof Error) throw next
-          return typeof next === "function" ? next() : next
-        },
-        summarize: async (request: LoopSummaryRequest) => {
-          const queue = summaryQueues.get(request.sessionID) ?? []
-          const next = queue.shift()
-          if (next === undefined) throw new Error(`no summary queued for ${request.sessionID}`)
-          return next
-        },
-        nextGoal: async (request: NextGoalRequest) => {
-          const queue = nextGoalQueues.get(request.sessionID) ?? []
-          const next = queue.shift()
-          if (next === undefined) throw new Error(`no next goal queued for ${request.sessionID}`)
-          return next
-        },
-      },
-      background,
-      emitter: {
-        changed: (sessionID, goal) => void changes.push({ sessionID, goal }),
-        notice: (n) => void notices.push(n),
-      },
-    })
-    const compactor = new AutoCompactor({
-      config: resolveConfig(options),
-      compact: async () => {},
-      context: async () => [],
-      emitter: { changed: () => {}, notice: (n) => void notices.push(n) },
-      clock,
-      log,
-    })
-    const route = createRouter({ controller, background, log, compactor })
-    let eid = 0
-    const ev = (type: string, data: any) => route({ id: `e${++eid}`, type, data })
-    const pushVerdict = (sessionID: string, ...items: Array<EvaluationResult | Error | (() => Promise<EvaluationResult>)>) => {
-      const queue = verdictQueues.get(sessionID) ?? []
-      queue.push(...items)
-      verdictQueues.set(sessionID, queue)
-    }
-    const pushSummary = (sessionID: string, ...items: string[]) => {
-      const queue = summaryQueues.get(sessionID) ?? []
-      queue.push(...items)
-      summaryQueues.set(sessionID, queue)
-    }
-    const pushNext = (sessionID: string, ...items: string[]) => {
-      const queue = nextGoalQueues.get(sessionID) ?? []
-      queue.push(...items)
-      nextGoalQueues.set(sessionID, queue)
-    }
-    const turn = async (sessionID: string, tools = 1) => {
-      controller.onExecutionStarted(sessionID)
-      for (let i = 0; i < tools; i++) controller.onToolCalled(sessionID)
-      await controller.onExecutionSucceeded(sessionID)
-      await flush()
-    }
-    return { clock, calls, notices, changes, logs, controller, background, route, ev, pushVerdict, pushSummary, pushNext, turn }
-  }
-
-  test("parallel plain goal and goal-loop: interleaved completions apply verdicts to correct sessions and loop re-arms on met", async () => {
-    const h = parallelHarness()
-    await h.controller.command({ sessionID: "ses_goal", text: "all tests pass", delivery: "steer" })
-    await h.controller.command({ sessionID: "ses_loop", text: "improve the repo", delivery: "steer", loop: true })
-    await flush()
-
-    h.pushVerdict("ses_goal", { verdict: "not_met", reason: "goal still failing" })
-    h.pushVerdict("ses_loop", { verdict: "met", reason: "iteration 1 complete" })
-    h.pushSummary("ses_loop", "summary v1")
-    h.pushNext("ses_loop", "ship v2 improvement")
-
-    // Near-simultaneous completions routed through the real event router (including background drains).
-    h.ev("session.execution.started", { sessionID: "ses_goal" })
-    h.ev("session.tool.called", { sessionID: "ses_goal" })
-    h.ev("session.execution.started", { sessionID: "ses_loop" })
-    h.ev("session.tool.called", { sessionID: "ses_loop" })
-    h.ev("session.execution.succeeded", { sessionID: "ses_goal" })
-    h.ev("session.execution.succeeded", { sessionID: "ses_loop" })
+/**
+ * Plain /goal assertions that used to live in test/runtime/loop.test.ts. The loop fixtures around them
+ * are gone with the judge-driven state machine; the underlying controller behavior is not.
+ */
+describe("plain /goal regression coverage ported from the removed loop suite", () => {
+  test("an epoch-invalidated in-flight evaluation emits changed(evaluating:false)", async () => {
+    const h = harness()
+    await h.set("all tests pass")
+    let release!: (value: EvaluationResult) => void
+    const gate = new Promise<EvaluationResult>((resolve) => { release = resolve })
+    h.verdicts.push(() => gate)
+    const turning = h.turn()
     await flush()
     await flush()
-
-    const goal = h.controller.get("ses_goal")!
-    const loop = h.controller.get("ses_loop")!
-    expect(goal.status).toBe("active")
-    expect(goal.turns).toBe(1)
-    expect(goal.verdict).toBe("not_met")
-    expect(loop.status).toBe("active")
-    expect(loop.loopEnabled).toBe(true)
-    expect(loop.loopIteration).toBe(2)
-    expect(loop.condition).toBe("ship v2 improvement")
-    expect(loop.loopHistory).toHaveLength(1)
-
-    expect(h.notices.some((n) => n.sessionID === "ses_loop" && n.kind === "loop")).toBe(true)
-    expect(h.calls.synthetic.some((s) => String(s.description).includes("goal · turn 2") && String(s.text).includes("goal still failing"))).toBe(true)
-    expect(h.calls.synthetic.some((s) => String(s.description).includes("arming v2"))).toBe(true)
-    expect(h.logs.filter((l) => l.level === "error")).toHaveLength(0)
+    expect(h.changes.some((c) => c?.evaluating === true)).toBe(true)
+    h.controller.onUserPrompt(SID) // supersedes the in-flight evaluation: epoch++, abort, flag flip
+    expect(h.changes.findLast((c) => c?.evaluating === false)).toBeDefined()
+    release(notMet("late verdict"))
+    await turning // the stale verdict is discarded cleanly, nothing throws
   })
 
-  test("slow evaluation in one session does not stall or stale the other session", async () => {
-    const h = parallelHarness()
-    await h.controller.command({ sessionID: "ses_goal", text: "goal condition", delivery: "steer" })
-    await h.controller.command({ sessionID: "ses_loop", text: "loop objective", delivery: "steer", loop: true })
-    await flush()
-
-    let resolveGoal: ((v: EvaluationResult) => void) | undefined
-    h.pushVerdict("ses_goal", () => new Promise<EvaluationResult>((resolve) => { resolveGoal = resolve }))
-    h.pushVerdict("ses_loop", { verdict: "met", reason: "loop met" })
-    h.pushSummary("ses_loop", "loop summary")
-    h.pushNext("ses_loop", "loop v2")
-
-    h.ev("session.execution.started", { sessionID: "ses_goal" })
-    h.ev("session.tool.called", { sessionID: "ses_goal" })
-    h.ev("session.execution.succeeded", { sessionID: "ses_goal" })
-    await flush()
-
-    await h.turn("ses_loop")
-    expect(h.controller.get("ses_loop")!.loopIteration).toBe(2)
-    expect(resolveGoal).toBeDefined()
-
-    resolveGoal!({ verdict: "not_met", reason: "goal pending" })
-    await flush()
-    await flush()
-
-    expect(h.controller.get("ses_goal")!.turns).toBe(1)
-    expect(h.controller.get("ses_goal")!.verdict).toBe("not_met")
-    expect(h.logs.some((l) => l.level === "warn" && String(l.message).includes("stale"))).toBe(false)
+  test("an execution interrupted while a turn defers on background work emits changed(waiting:false)", async () => {
+    const h = harness()
+    await h.set("all tests pass")
+    h.verdicts.push(notMet())
+    h.setWork({ subagents: 1, shells: 0 })
+    await h.turn(0) // evaluation deferred; firstDefer emits waiting:true
+    expect(h.changes.some((c) => c?.waiting === true)).toBe(true)
+    h.controller.onExecutionInterrupted(SID, "superseded")
+    expect(h.changes.findLast((c) => c?.waiting === false)).toBeDefined()
   })
 
-  test("cross-session background-drain events during in-flight evaluations do not drop verdicts or loop re-arm", async () => {
-    const h = parallelHarness()
-    await h.controller.command({ sessionID: "ses_goal", text: "goal condition", delivery: "steer" })
-    await h.controller.command({ sessionID: "ses_loop", text: "loop objective", delivery: "steer", loop: true })
-    await flush()
+  test("spend falls back to the stored record for sessions this instance never adopted", async () => {
+    const storage = new MemoryStorage()
+    const first = harness({}, storage)
+    await first.set("all tests pass")
+    await first.controller.dispose()
 
-    let resolveGoal: ((v: EvaluationResult) => void) | undefined
-    let resolveLoop: ((v: EvaluationResult) => void) | undefined
-    h.pushVerdict("ses_goal", () => new Promise<EvaluationResult>((resolve) => { resolveGoal = resolve }))
-    h.pushVerdict("ses_loop", () => new Promise<EvaluationResult>((resolve) => { resolveLoop = resolve }))
-
-    h.ev("session.execution.started", { sessionID: "ses_goal" })
-    h.ev("session.tool.called", { sessionID: "ses_goal" })
-    h.ev("session.execution.started", { sessionID: "ses_loop" })
-    h.ev("session.tool.called", { sessionID: "ses_loop" })
-    h.ev("session.execution.succeeded", { sessionID: "ses_goal" })
-    h.ev("session.execution.succeeded", { sessionID: "ses_loop" })
-    await flush()
-    await flush()
-    expect(resolveGoal).toBeDefined()
-    expect(resolveLoop).toBeDefined()
-
-    for (let i = 0; i < 5; i++) {
-      h.ev("shell.updated", { info: { id: `sh_${i}`, status: "running", metadata: { sessionID: "other" } } })
-      h.ev("shell.exited", { id: `sh_${i}` })
-    }
-    await flush()
-
-    h.pushSummary("ses_loop", "summary")
-    h.pushNext("ses_loop", "v2")
-    resolveLoop!({ verdict: "met", reason: "loop done" })
-    await flush()
-    await flush()
-    expect(h.controller.get("ses_loop")!.loopIteration).toBe(2)
-
-    resolveGoal!({ verdict: "not_met", reason: "goal not yet" })
-    await flush()
-    await flush()
-    expect(h.controller.get("ses_goal")!.turns).toBe(1)
-    expect(h.controller.get("ses_goal")!.verdict).toBe("not_met")
-    expect(h.logs.filter((l) => l.level === "error")).toHaveLength(0)
+    const second = harness({}, storage)
+    expect(second.controller.get(SID)).toBeUndefined()
+    const spend = await second.controller.spend(SID)
+    expect(spend).toBeDefined()
+    // Current usage (input 100) minus the arm-time baseline (input 100): a zero diff, not undefined.
+    expect(spend!.input).toBe(0)
   })
 
-  test("background work owned by one session does not block or hide the other session's evaluation", async () => {
-    const h = parallelHarness()
-    await h.controller.command({ sessionID: "ses_loop", text: "loop objective", delivery: "steer", loop: true })
-    await h.controller.command({ sessionID: "ses_goal", text: "goal condition", delivery: "steer" })
-    await flush()
+  test("list() falls back to a storage restore when memory is empty", async () => {
+    const storage = new MemoryStorage()
+    const first = harness({}, storage)
+    await first.set("all tests pass")
+    await first.controller.dispose()
 
-    h.ev("shell.created", { info: { id: "sh_loop", status: "running", metadata: { sessionID: "ses_loop" } } })
-    await flush()
+    const second = harness({}, storage)
+    expect(second.controller.list()).toEqual([])
+    expect(await second.controller.restore()).toBe(1)
+    expect(second.controller.list().map((s) => s.sessionID)).toEqual([SID])
+  })
 
-    h.pushVerdict("ses_goal", { verdict: "not_met", reason: "goal progressed" })
-    await h.turn("ses_goal")
-    expect(h.controller.get("ses_goal")!.turns).toBe(1)
-    expect(h.controller.get("ses_goal")!.verdict).toBe("not_met")
-
-    h.ev("session.execution.started", { sessionID: "ses_loop" })
-    h.ev("session.tool.called", { sessionID: "ses_loop" })
-    h.ev("session.execution.succeeded", { sessionID: "ses_loop" })
-    await flush()
-    expect(h.controller.get("ses_loop")!.turns).toBe(0)
-    expect(h.controller.snapshot("ses_loop")?.waiting).toBe(true)
-
-    h.pushVerdict("ses_loop", { verdict: "met", reason: "loop v1" })
-    h.pushSummary("ses_loop", "sum")
-    h.pushNext("ses_loop", "loop v2")
-    h.ev("shell.exited", { id: "sh_loop" })
-    await flush()
-    await flush()
-
-    expect(h.controller.get("ses_loop")!.loopIteration).toBe(2)
-    expect(h.controller.get("ses_loop")!.condition).toBe("loop v2")
+  test("a cleared record never reports queued, even with a dispatch in flight", async () => {
+    const h = harness()
+    await h.set("all tests pass")
+    h.verdicts.push(notMet("not yet"))
+    await h.turn()
+    expect(h.controller.snapshot(SID)?.queued).toBe(true)
+    h.controller.clear(SID)
+    expect(h.controller.snapshot(SID)?.queued).toBe(false)
   })
 })
