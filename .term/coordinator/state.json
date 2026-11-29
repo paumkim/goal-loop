@@ -9872,6 +9872,21 @@
       "submittedAt": "2026-11-29T23:14:17Z",
       "mergedAt": "2026-11-29T23:16:54Z",
       "mergedInto": "dev"
+    },
+    "doctor-json-tsv-framing": {
+      "agent": "orchestrator",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/doctor-json-tsv-framing",
+      "worktree": "worktree/wt-doctor-json-tsv-framing",
+      "status": "done",
+      "createdAt": "2026-11-29T23:19:33Z",
+      "activityAt": "2026-11-29T23:23:20Z",
+      "activity": "submitted doctor-json-tsv-framing — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T23:19:33Z",
+      "submittedAt": "2026-11-29T23:23:20Z",
+      "mergedAt": "2026-11-29T23:25:56Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
