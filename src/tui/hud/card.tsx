@@ -9,9 +9,9 @@
  * Layout (the composer mount's width, left bar in the state accent; one blank padding row above the
  * title and one below the actions row, so the text never sits flush with the card's top/bottom edges):
  *   ▎
- *   ▎ ◎ /loop · v3/5
+ *   ▎ ◎ /goal
  *   ▎ condition  ship the release notes…        (copy)
- *   ▎ now        active · v3/5 ○○○○● · 4 turns · 12m
+ *   ▎ now        active · 4 turns · 12m
  *   ▎ spend      $0.42 · 182k in · 21k out
  *   ▎ context    ████████░░░░░░░░ ~95k of 150k · 63%  (when the server can estimate)
  *   ▎ last       ✓ met · this turn
@@ -25,9 +25,9 @@ import { createSignal, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
 import type { JSX } from "@opentui/solid"
 import { cellWidth, formatDurationCoarse, formatSpend, formatTokens, goalGlyph, truncate, wrapLines } from "../../core/format.ts"
-import { LABEL, lastVerdict, renderPips, turnsSinceVerdict, verdictEntryGlyph, contextMeter, CONTEXT_BAR_CELLS } from "../../core/history.ts"
-import { isCompactHot, isRetryStuck, remediationFor, PIN_PREFIX, borderAccentColor, fixAccentColor, stateAccentColor, verdictEntryAccentColor, evaluatorHint, motionDisabled, compactMarker, compactMarkerFg, activityWord, flowBadge, contextMenuRows, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_SUMMARY, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type ContextMenuRow } from "../../hud/index.ts"
-import { completedIterationCount, type GoalSnapshot } from "../../core/types.ts"
+import { LABEL, lastVerdict, turnsSinceVerdict, verdictEntryGlyph, contextMeter, CONTEXT_BAR_CELLS } from "../../core/history.ts"
+import { isRetryStuck, remediationFor, PIN_PREFIX, borderAccentColor, fixAccentColor, stateAccentColor, verdictEntryAccentColor, evaluatorHint, motionDisabled, activityWord, flowBadge, contextMenuRows, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type ContextMenuRow } from "../../hud/index.ts"
+import type { GoalSnapshot } from "../../core/types.ts"
 import { Affordance } from "../../affordance.tsx"
 
 /** Structural subset of the host theme the card paints with; anything ColorInput-typed fits. Extra tokens degrade to sensible defaults. */
@@ -54,7 +54,7 @@ export interface HudCardTheme {
 const stateWord = (goal: GoalSnapshot): string =>
   goal.status === "active" ? activityWord(goal) : goal.status
 /** Rows the context menu occupies (one per action row, fixed so the mount anchor never shifts mid-toggle). */
-const CONTEXT_MENU_ROWS = 6
+const CONTEXT_MENU_ROWS = 5
 
 /**
  * Vertical breathing room inside the card, in whole rows: one blank row above the title row and one
@@ -113,7 +113,7 @@ interface CardRowPlan {
  * viewport ceiling the mount computes (mirror of ClampedColumn's `height - 1`) — the plan drops whole
  * optional rows in a fixed, least-essential-first order: the teaching hint, then spend, then the context
  * meter, then the why row, then the last verdict, then the remediation. The context menu and the actions row never drop, so under a brutal
- * ceiling with the menu open (5 core rows + 6 menu rows > maxRows) the anchor still exceeds the ceiling;
+ * ceiling with the menu open (5 core rows + 5 menu rows > maxRows) the anchor still exceeds the ceiling;
  * rows are deliberately left unclamped in that pathological case — the absolute box is anchored
  * bottom-up at the dismiss affordance, so terminal-edge clipping eats the title row, never Esc.
  * Below maxRows = 9 the card always keeps enough rows to stay dismissible.
@@ -342,8 +342,6 @@ export const HudCard = (props: {
   menuRows?: () => readonly ContextMenuRow[]
   /** Wired by the host; absent callback renders the reason row inert. */
   onCopyReason?: (reason: string) => void
-  /** Wired by the host; absent callback renders the summary row inert. */
-  onCopySummary?: (summary: string) => void
   /** Wired by the host; absent callback renders both dossier rows inert (never a trap — the host wires both or neither). */
   onCopyDossier?: () => void
   /** Wired by the host; absent callback renders both dossier rows inert. Writes the record as a file through the host (`goal.dossier.export` path) — one O_EXCL write, one receipt. */
@@ -362,17 +360,9 @@ export const HudCard = (props: {
   const conditionCells = () => conditionWidth(width())
   const [conditionHovered, setConditionHovered] = createSignal(false)
   const [whyHovered, setWhyHovered] = createSignal(false)
-  const looped = () => Boolean(g().loopEnabled)
-  const cap = () => {
-    const max = g().loopMaxLoops
-    return typeof max === "number" && max > 0 ? `/${max}` : ""
-  }
-  const iteration = () => Math.max(1, g().loopIteration ?? completedIterationCount(g()) + 1)
-  const pips = () => (looped() ? renderPips(completedIterationCount(g()), g().loopMaxLoops, mono()) : "")
-  const title = () =>
-    looped() ? `${goalGlyph(ascii())} /loop · v${iteration()}${cap()}` : `${goalGlyph(ascii())} /goal`
-  // A stuck-retrying goal joins the amber family, mirroring a hot compaction: the card border is the one accent the eye scans first. Under mono the border override or faint — chrome never carries the signal.
-  const borderColor = () => borderAccentColor(theme(), g().status, { hot: isCompactHot(g()), stuck: isRetryStuck(g()) }, mono())
+  const title = () => `${goalGlyph(ascii())} /goal`
+  // A stuck-retrying goal joins the amber family: the card border is the one accent the eye scans first. Under mono the border override or faint — chrome never carries the signal.
+  const borderColor = () => borderAccentColor(theme(), g().status, { stuck: isRetryStuck(g()) }, mono())
   const turns = () => g().turns
   // A stuck-retrying active goal reads amber everywhere the pill does — word and accent stay coherent. Mono: `base` for any live/terminal word, faint for a cleared record.
   const stateColor = () => stateAccentColor(theme(), g().status, isRetryStuck(g()), mono())
@@ -390,7 +380,6 @@ export const HudCard = (props: {
   const remediation = () => remediationFor(g())
   // A freshly armed goal teaches one thing: the evaluator reads only the transcript. Gone after turn 1.
   const hint = () => (plan().hint ? evaluatorHint(g()) : undefined)
-  const latestSummary = () => g().loopHistory?.at(-1)?.summary
   const copyCondition = () => {
     try {
       props.onCopyCondition(g().condition)
@@ -433,7 +422,7 @@ export const HudCard = (props: {
         }
       }}
     >
-      {/* title row — the state glyph and the loop position, bold, left aligned; the card is framed by the hanging bar, not by a border */}
+      {/* title row — the state glyph and the command name, bold, left aligned; the card is framed by the hanging bar, not by a border */}
       <box flexDirection="row" height={1} flexShrink={0} gap={1}>
         <text wrapMode="none" flexShrink={0} fg={stateColor()} attributes={TextAttributes.BOLD}>
           {title()}
@@ -459,7 +448,7 @@ export const HudCard = (props: {
         </text>
         <Affordance theme={theme()} mono={mono} verb="copy" hovered={conditionHovered()} />
       </box>
-      {/* now — state, turns, elapsed, pips */}
+      {/* now — state, turns, elapsed */}
       <box flexDirection="row" gap={1}>
         <text wrapMode="none" flexShrink={0} width={LABEL} fg={theme().text.faint}>
           now
@@ -468,13 +457,9 @@ export const HudCard = (props: {
           {stateWord(g())}
         </text>
         <text wrapMode="none" fg={theme().text.muted}>
-          {`${looped() ? `v${iteration()}${cap()}${pips() ? ` ${pips()}` : ""} · ` : ""}${turns()} turn${turns() === 1 ? "" : "s"} · ${formatDurationCoarse(props.elapsedMs())}`}
+          {`${turns()} turn${turns() === 1 ? "" : "s"} · ${formatDurationCoarse(props.elapsedMs())}`}
         </text>
-        {/* re-anchors — the count, not the notice: one quiet glyph+number instead of a transcript line per landing. looped goals only; absent at zero and on legacy records. */}
-        <Show when={looped() && (g().reanchorCount ?? 0) > 0}>
-          <text wrapMode="none" flexShrink={0} fg={theme().text.faint}>{ascii() ? ` · re-anchor ${g().reanchorCount}` : ` · ⟲ ${g().reanchorCount}`}</text>
-        </Show>
-        {/* Hidden workflow, made visible inline: judge phase, delegated children, queued steer, compact backoff,
+        {/* Hidden workflow, made visible inline: judge phase, delegated children, queued steer,
             verification receipt. In-flow on the `now` row so the card's row count and anchor stay unchanged;
             absent for ordinary goals, so every pinned frame is byte-identical. */}
         <Show when={flowBadge(g(), ascii())}>{(badge) => (
@@ -483,7 +468,7 @@ export const HudCard = (props: {
           </text>
         )}</Show>
       </box>
-      {/* spend — what this loop is costing, from the session usage RPC; omitted when the server cannot estimate (same contract as the dialog's spend row), and by the row plan under a viewport ceiling */}
+      {/* spend — what this goal is costing, from the session usage RPC; omitted when the server cannot estimate (same contract as the dialog's spend row), and by the row plan under a viewport ceiling */}
       <Show when={plan().spend ? g().spend : undefined}>
         {(spend) => (
           <box flexDirection="row" gap={1}>
@@ -507,10 +492,6 @@ export const HudCard = (props: {
           const hot = () => meter().hot
           const barFg = () => (mono() ? theme().text.base : hot() ? theme().text.feedback.warning.base : theme().text.feedback.info.base)
           const trailFg = () => (mono() ? theme().text.muted : hot() ? theme().text.feedback.warning.base : theme().text.muted)
-          // The boundary-compaction outcome of the latest request this goal made, at a glance — the
-          // compaction-landed indicator. Informational; at misses >= 2 the failure-first remediation rides
-          // the same card. mono keeps the words, drops the hue; ascii demotions already live in the text.
-          const marker = () => compactMarker(g().loopCompact, ascii())
           return (
             <Show
               when={capacity() !== undefined}
@@ -520,7 +501,6 @@ export const HudCard = (props: {
                     context
                   </text>
                   <text wrapMode="none" fg={theme().text.muted}>{`~${formatTokens(size())} tokens`}</text>
-                  <Show when={marker()}>{(m) => <text wrapMode="none" flexShrink={0} fg={compactMarkerFg(theme(), m().tone, mono())}>{`· ${m().text}`}</text>}</Show>
                 </box>
               }
             >
@@ -530,7 +510,6 @@ export const HudCard = (props: {
                 </text>
                 <text wrapMode="none" flexShrink={0} fg={barFg()}>{meter().text}</text>
                 <text wrapMode="none" fg={trailFg()}>{`~${formatTokens(size())} of ${formatTokens(capacity() as number)} · ${meter().pct}%`}</text>
-                <Show when={marker()}>{(m) => <text wrapMode="none" flexShrink={0} fg={compactMarkerFg(theme(), m().tone, mono())}>{`· ${m().text}`}</text>}</Show>
               </box>
             </Show>
           )
@@ -614,7 +593,7 @@ export const HudCard = (props: {
       {/* context menu — right-click the card; power copies without leaving the hand. In-flow so the mount anchor grows with it (hudCardRows 6 extra). Rows fixed in number and position; inert rows render faint and do nothing. */}
       <Show when={props.contextOpen}>
         <box flexDirection="column" marginTop={0}>
-          {(props.menuRows ?? (() => contextMenuRows({ hasReason: Boolean(g().reason && props.onCopyReason), hasSummary: Boolean(latestSummary() && props.onCopySummary), hasDossier: Boolean(props.onCopyDossier && props.onSaveDossier) })))().map((row, index) => {
+          {(props.menuRows ?? (() => contextMenuRows({ hasReason: Boolean(g().reason && props.onCopyReason), hasDossier: Boolean(props.onCopyDossier && props.onSaveDossier) })))().map((row, index) => {
             const gutter = index === 0 ? "menu" : ""
             const selected = () => (props.menuSelected?.() ?? 0) === index
             switch (row.id) {
@@ -622,8 +601,6 @@ export const HudCard = (props: {
                 return <HudMenuRow theme={theme()} mono={mono()} gutter={gutter} text={row.text} enabled={row.enabled} selected={selected()} onPress={menuAction(copyCondition)} />
               case CONTEXT_MENU_COPY_REASON:
                 return <HudMenuRow theme={theme()} mono={mono()} gutter={gutter} text={row.text} enabled={row.enabled} selected={selected()} onPress={menuAction(() => { const r = g().reason; if (r) props.onCopyReason?.(r) })} />
-              case CONTEXT_MENU_COPY_SUMMARY:
-                return <HudMenuRow theme={theme()} mono={mono()} gutter={gutter} text={row.text} enabled={row.enabled} selected={selected()} onPress={menuAction(() => { const s = latestSummary(); if (s) props.onCopySummary?.(s) })} />
               case CONTEXT_MENU_COPY_DOSSIER:
                 return <HudMenuRow theme={theme()} mono={mono()} gutter={gutter} text={row.text} enabled={row.enabled} selected={selected()} onPress={menuAction(() => props.onCopyDossier?.())} />
               case CONTEXT_MENU_SAVE_DOSSIER:

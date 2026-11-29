@@ -1,9 +1,8 @@
-import { BOUNDARY_DROP_FACTOR, BOUNDARY_MIN_TOKENS, COMPACT_MISS_RETRY } from "../../core/constants.ts"
 import { MAX_BUSY_RETRIES } from "../../core/config.ts"
 import { classifyChangeRisk, collectChangeSetPaths, formatStrictGateNotice, STRICT_GATE_NOTICE_TITLE } from "../../core/change-risk.ts"
 import { classifyFailure, errorMessage, isNotFoundError, isUsageLimitError } from "../../core/errors.ts"
 import { ABSTENTION_REASON, evaluationAbstention } from "../../core/evaluation-gate.ts"
-import { diffUsage, elideAtWordBoundary, formatDuration, formatStatus, normalizeConditionText as normalizeCondition, outcomeStory, statusLabel, stripControls, truncate } from "../../core/format.ts"
+import { diffUsage, formatDuration, formatStatus, outcomeStory, statusLabel, stripControls, truncate } from "../../core/format.ts"
 import { parseGoalCommand } from "../../core/parse.ts"
 import { isAlreadySatisfiedLanding } from "../../core/verdict.ts"
 import * as Prompt from "../../core/prompts.ts"
@@ -17,9 +16,7 @@ import {
   type GoalRecord,
   type GoalSnapshot,
   type GoalStatus,
-  type LoopEntry,
-  COMPACT_MISS_CAP, boundLoopHistory, boundVerdictHistory, boundCompletedConditions, completedIterationCount, planningSnapshotId,
-  type LoopCompactState,
+  boundVerdictHistory, planningSnapshotId,
   type Notice,
   type NoticeKind,
   type NoticeLevel, type PauseCause, // may not become its own line: docs cite controller.ts:68 for the epoch field
@@ -30,9 +27,8 @@ import {
 } from "../../core/types.ts"
 import type { BackgroundWork, Delivery, EvaluationResult, PromptAttachments } from "../ports.ts"
 import { EvaluatorVerdictError } from "../evaluator.ts"
-import type { BoundaryCompactResult } from "../compactor.ts"
 import { isAbsolute, join } from "node:path"
-import { appendLearningEntry, buildGoalArmedLearningEntry, buildGoalTerminalLearningEntry, buildLoopIterationLearningEntry, buildSessionOutcomeLearningEntry, buildTurnVerdictLearningEntry, readLearningEntriesTail, readLoggedTerminalGoalIDs, type LearningEntry } from "../../core/learning-log.ts"
+import { appendLearningEntry, buildGoalArmedLearningEntry, buildGoalTerminalLearningEntry, buildSessionOutcomeLearningEntry, buildTurnVerdictLearningEntry, readLearningEntriesTail, readLoggedTerminalGoalIDs, type LearningEntry } from "../../core/learning-log.ts"
 import { formatLearningsForPrompt } from "../../core/outcome-telemetry.ts"
 import { FAILURE_SIGNATURE_REPEAT_THRESHOLD, failureEscalationReason, persistFailureDiagnosticArtifact, recognizeNoProgress, strategyForRepeat } from "../../core/failure-signature.ts"
 import { resolveProjectRoot } from "../../core/git.ts"
@@ -40,13 +36,9 @@ import { isWindowsDrivePathOnPosix } from "../../core/wire.ts"
 import { sameDirectory } from "../store.ts"
 import { stripUndefined } from "../../core/wire.ts"
 // Concern modules: shared helpers/constants, each with exactly one owner.
-import { COMPACT_MISS_NOTICE, REANCHOR_MIN_INTERVAL_MS, SUMMARY_CHARS_PER_TOKEN } from "./compaction.ts"
 import { ABSTENTION_RETRY_MS, backoffMs, clampedVerifyConcurrency, CONTINUE_RETRY_MS, MAX_ABSTENTION_RETRIES, MAX_CHECKIN_BACKOFF_FACTOR, PAUSE_RETRY_MS, RETRY_BASE_MS, REEVALUATE_BASE_MS } from "./loop.ts"
-import { completedLedgerHit, ledgerOf, PRODUCING_CONDITION, selectBacklogSuggestion } from "./verdict.ts"
+import { PRODUCING_CONDITION } from "./verdict.ts"
 import type { ApplicableVerifyCheck, ControllerDeps, InterruptReason, Runtime } from "./state.ts"
-
-// Keep the historical public export available through the facade's single re-export point.
-export { COMPACT_MISS_NOTICE } from "./compaction.ts"
 
 /**
  * The /goal state machine. Event-driven, one record per session:
@@ -55,7 +47,7 @@ export { COMPACT_MISS_NOTICE } from "./compaction.ts"
  *                                         --met/impossible--> terminal
  *   active --interrupt | explicit opt-in cap (maxTurns/stallTurns)--> paused --user prompt--> active
  *   active --fatal provider error--> failed       any --clear--> cleared
- *   retryable failures are retried forever with capped backoff; the loop never pauses on its own.
+ *   retryable failures are retried forever with capped backoff.
  *
  * Async work is guarded by an epoch per session: whenever the world moves on (a new execution starts, the user
  * prompts, the goal is cleared or replaced), stale evaluations and timers drop their results instead of racing.
@@ -77,7 +69,6 @@ export class GoalController {
   private readonly newId: () => string
   /** sessionID -> serialized record as of the last store write; lets commit() skip no-op saves and emissions. */
   private readonly lastCommit = new Map<string, string>()
-  private readonly lastReanchorAt = new Map<string, number>()
   private disposed = false
   /** True only while dispose() drains its own awaited writes; a hot-reloaded instance may finish those, but nothing else. */
   private draining = false
@@ -306,86 +297,11 @@ export class GoalController {
     return this.running.has(sessionID) || (runtime?.awaitingExecution ?? false)
   }
 
-  /**
-   * Shared drop heuristic: true when the estimated context has dropped at least 10% from what it was when the
-   * boundary request was made (or below an absolute floor when no estimate was recorded). An unknown/unestimable
-   * size is not a drop. Used by the arm-time settle; the ended event is authoritative and needs no estimate.
-   * Heuristic, not proof: a landed compaction whose context restores large history is invisible to this test,
-   * which is why the ended-event path is preferred.
-   */
-  private contextDropped(pending: LoopCompactState, size: number | undefined): boolean {
-    return size !== undefined && (pending.estimatedTokens === undefined ? size < BOUNDARY_MIN_TOKENS : size <= Math.max(BOUNDARY_MIN_TOKENS, Math.floor(pending.estimatedTokens * BOUNDARY_DROP_FACTOR)))
-  }
-
-  /** Reset a pending boundary request to its just-landed form: bookkeeping cleared, misses reset, fresh requests re-enabled. */
-  private landPending(record: GoalRecord, pending: LoopCompactState, freshContextSize?: number): void {
-    // Bookkeeping cleared for a fresh boundary: absence, never explicit undefined keys (the host rejects them).
-    const landed: LoopCompactState = {
-      ...pending,
-      landedAt: this.deps.clock.now(),
-      misses: 0,
-    }
-    delete landed.unmeasurableTicks
-    delete landed.stalenessUnknown
-    delete landed.unwillingWarned
-    record.loopCompact = landed
-    // The cached context figure described the pre-compaction context the host just replaced. Replace it
-    // with the fresh post-landing estimate when the caller has one, else drop it — the meter renders
-    // nothing until the next evaluation measures the new context instead of painting a lie.
-    const runtime = this.runtimes.get(record.sessionID)
-    if (!runtime?.figures) return
-    const figures = runtime.figures
-    // The model window is unaffected by compaction — only the measured size half is dropped/replaced.
-    const keptLimit = figures.contextLimit !== undefined ? { contextLimit: figures.contextLimit } : {}
-    runtime.figures =
-      freshContextSize !== undefined && Number.isFinite(freshContextSize) && freshContextSize >= 0
-        ? { ...figures, contextSize: freshContextSize }
-        : { ...(figures.spend !== undefined ? { spend: figures.spend } : {}), ...keptLimit }
-  }
-
-  /**
-   * The host reported a compaction ended for the session. An ended event is authoritative — it means the host
-   * compacted, so any pending boundary-compaction request is recorded as landed (misses reset, fresh requests
-   * re-enabled, one success notice), regardless of what the size estimate says. The landing also re-anchors
-   * a live loop immediately: the re-stated ground truth rides the SYSTEM part of the next model request
-   * (one-shot injection via the `context` hook), never the transcript. A landing is never silent. Plain
-   * goals are re-anchored nowhere: they carry no loop ground truth to restore, and plain (non-loop) records
-   * never arm boundary requests at all.
-   */
-  async onCompactionLanded(sessionID: string): Promise<void> {
-    const record = this.goals.get(sessionID)
-    // Terminal records are inert: a landed compaction must not land boundary state, re-commit the
-    // finished record, or re-state ground truth for a goal that already reached met/cleared/... —
-    // the model-bound re-anchor would tell it to keep working on a finished goal.
-    if (record && !isLive(record.status)) return
-    const pending = record?.loopCompact
-    if (record && pending && !pending.landedAt) {
-      this.landPending(record, pending)
-      try {
-        await this.commit(record)
-      } catch (error) {
-        this.deps.log.warn("compaction-landed record failed to persist", { sessionID, error: errorMessage(error) })
-      }
-      this.deps.log.info("compaction landed via the compaction-ended event", { sessionID })
-      this.notify(sessionID, "compact", "success", "Compaction landed", "The host compacted the session (compaction-ended event); loop boundary state reset.")
-    }
-    // The await above can span a `session.deleted` event: the record would have been removed from the
-    // map and storage, and re-anchoring now would re-create it. Only continue for the adopted record.
-    if (this.goals.get(sessionID) !== record) return
-    // A landed compaction replaces history with a lossy summary; a live loop re-states its ground truth
-    // so the armed condition, the objective and the completed iterations survive the cut. Queued
-    // (resume: false): never wakes the session, never interrupts an in-flight turn — the arm/continuation
-    // steers that keep the loop moving carry it into the model's view.
-    if (record && record.loopEnabled && record.status === "active") this.reanchor(record)
-  }
-
   /** Final-usage snapshots in flight; dispose() awaits them so the last record write is durable before flush. */
   private readonly pendingUsage = new Set<Promise<void>>()
   /** Fire-and-forget terminal-record prunes kicked off by `finish()`; awaited by `dispose()` so flush sees their removals. */
   private readonly pendingPrunes = new Set<Promise<void>>()
 
-  /** Re-anchor texts awaiting the next model request; one-shot, volatile (a restart drops a pending one — the next landing re-arms it). */
-  private readonly pendingAnchors = new Map<string, string>()
   /**
    * One-shot final-report directive armed when a terminal verdict settles. The context hook injects it into
    * the SYSTEM part on the wake that follows the verdict, so that turn produces one consolidated report
@@ -394,12 +310,6 @@ export class GoalController {
   private readonly pendingFinalReports = new Map<string, { status: string; reason: string; iterations?: number }>()
 
   /**
-   * The re-anchor the host never sees as a message: after a landed compaction the ground truth is
-   * one-shot-injected into the SYSTEM part on the next model request (via the `context` hook in the
-   * plugin's wiring), so the transcript stays clean and the model still gets the full re-statement.
-   * Consumed on read — the text fires exactly once. Volatile by design.
-   */
-  /**
    * Take the one-shot final-report directive for a session whose goal just ended. Returns undefined on a
    * second read, so the instruction reaches exactly one model generation — never a later user turn.
    */
@@ -407,44 +317,6 @@ export class GoalController {
     const value = this.pendingFinalReports.get(sessionID)
     if (value) this.pendingFinalReports.delete(sessionID)
     return value
-  }
-
-  consumeAnchor(sessionID: string): string | undefined {
-    const text = this.pendingAnchors.get(sessionID)
-    if (text !== undefined) this.pendingAnchors.delete(sessionID)
-    // A re-anchor armed while the loop was live must never ride a model request after the goal
-    // reached a terminal status: the text tells the model to keep working on a finished goal.
-    // finish() drops pending anchors, but a landing that armed one before the finish (or a record
-    // evicted outside finish's reach) must fail closed here too.
-    const record = this.goals.get(sessionID)
-    if (!record || record.status !== "active") return undefined
-    return text
-  }
-
-  /** Arm the post-compaction ground-truth re-anchor; fire-and-forget. Coalesced: at most one per session per {@link REANCHOR_MIN_INTERVAL_MS}. */
-  private reanchor(record: GoalRecord) {
-    // Never arm (or commit) for a record that is no longer the adopted one — deleted mid-flight above.
-    if (this.goals.get(record.sessionID) !== record) return
-    const now = this.deps.clock.now()
-    const last = this.lastReanchorAt.get(record.sessionID)
-    if (last !== undefined && now - last < REANCHOR_MIN_INTERVAL_MS) {
-      this.deps.log.info("loop re-anchor coalesced: one was armed recently", { sessionID: record.sessionID })
-      return
-    }
-    this.lastReanchorAt.set(record.sessionID, now)
-    this.pendingAnchors.set(
-      record.sessionID,
-      Prompt.loopReanchor({
-        iteration: record.loopIteration ?? 1,
-        maxLoops: record.loopMaxLoops ?? this.deps.config.maxLoops,
-        objective: record.loopObjective ?? record.condition,
-        condition: record.condition,
-        history: record.loopHistory ?? [],
-      }),
-    )
-    // The card counts these; the transcript does not. One quiet number instead of one notice per landing.
-    record.reanchorCount = (record.reanchorCount ?? 0) + 1
-    void this.commit(record).catch((error) => this.deps.log.warn("re-anchor record update failed", { sessionID: record.sessionID, error: errorMessage(error) }))
   }
 
   async spend(sessionID: string): Promise<UsageSnapshot | undefined> {
@@ -458,14 +330,11 @@ export class GoalController {
   }
 
   /**
-   * Absolute estimated prompt tokens; undefined when unestimable. Pure passthrough — never estimated on the hot path.
-   * Memory-gated on purpose: a foreign session must not trigger the expensive context estimate (a host round-trip per poll).
+   * Absolute estimated prompt tokens. Context estimates existed to confirm a boundary compaction landed;
+   * with that API gone there is no estimator on this port, so no figure is available.
    */
-  async contextSize(sessionID: string): Promise<number | undefined> {
-    if (!this.goals.has(sessionID)) return undefined
-    if (!this.deps.estimateContext) return undefined
-    const size = await this.bestEffort(this.deps.estimateContext(sessionID), "context estimate", { sessionID })
-    return size !== undefined && Number.isFinite(size) && size >= 0 ? size : undefined
+  async contextSize(_sessionID: string): Promise<number | undefined> {
+    return undefined
   }
 
   /**
@@ -482,8 +351,8 @@ export class GoalController {
 
   // ---------------------------------------------------------------- commands
 
-  /** Entry point for `/goal <args>` and `/loop <args>`. */
-  async command(input: { sessionID: string; text: string; delivery: Delivery; loop?: boolean; planned?: boolean; condition?: string; provenance?: string } & PromptAttachments): Promise<void> {
+  /** Entry point for `/goal <args>`. */
+  async command(input: { sessionID: string; text: string; delivery: Delivery; planned?: boolean; condition?: string; provenance?: string } & PromptAttachments): Promise<void> {
     const parsed = parseGoalCommand(input.text, this.deps.config.maxConditionChars)
     switch (parsed.type) {
       case "status":
@@ -492,95 +361,26 @@ export class GoalController {
         this.clear(input.sessionID)
         return
       case "invalid":
-        this.notify(input.sessionID, "error", "error", `${input.loop ? "Loop" : "Goal"} not set`, parsed.message)
+        this.notify(input.sessionID, "error", "error", "Goal not set", parsed.message)
         return
       case "set":
-        return this.set({ ...input, condition: input.condition ?? parsed.condition, ...(input.loop ? { loop: true } : {}), ...(input.planned ? { planned: true } : {}) })
+        return this.set({ ...input, condition: input.condition ?? parsed.condition, ...(input.planned ? { planned: true } : {}) })
     }
   }
 
   /**
-   * Create, persist and announce a goal/loop record. Shared by the command path (`set()`, which then asks the host
-   * to admit a synthetic directive message) and the prompt-hook path (`armFromPrompt()`, where the host admits the
-   * user's own directive-carrying prompt as the kickoff, so no synthetic message is sent). Returns the record.
+   * Create, persist and announce a goal record. Shared only by the command path (`set()`), which then asks the
+   * host to admit a synthetic directive message. Returns the record.
    */
-  private async arm(input: { sessionID: string; condition: string; loop: boolean; maxLoops?: number }): Promise<GoalRecord> {
+  private async arm(input: { sessionID: string; condition: string }): Promise<GoalRecord> {
     const { sessionID, condition } = input
-    // A new /goal or /loop supersedes any final-report directive left by a previous terminal verdict.
+    // A new /goal supersedes any final-report directive left by a previous terminal verdict.
     this.pendingFinalReports.delete(sessionID)
-    // Capture BEFORE finishing/replacing: this object may be the in-memory copy of the persisted completed-condition
-    // ledger that finish() is about to write through — after goals.set() below it is gone.
-    const inMemoryPrior = this.goals.get(sessionID)
     const previous = this.live(sessionID)
     if (previous) this.finish(previous, "cleared", "Replaced by a new goal.")
     const now = this.deps.clock.now()
     const measured = await this.bestEffort(this.deps.session.usage(sessionID), "usage", { sessionID })
     const baseline = measured ?? EMPTY_USAGE
-    const loop = input.loop
-    // Per-run override only: this never touches config.maxLoops, so a later /loop-<N> applies to that run alone.
-    const maxLoops = input.maxLoops ?? this.deps.config.maxLoops
-    if (loop) {
-      // Workstream XLV — the arming-side no-new-gap gate. The planner re-arm boundary in loopAdvance has run the
-      // anti-repeat and near-duplicate gates against the record's persisted completedConditions ledger since XXXVII;
-      // the initial /loop arm did not, so re-issuing an objective this session already completed could spend
-      // iteration 1 on duplicate work. Collect the ledger from the record being replaced (in memory, the freshest
-      // copy) and from durable storage (cross-restart; restore() only adopts live records, terminal ones stay here),
-      // run the same exact-repeat / containment >= NEAR_DUP_CONTAINMENT / Jaccard >= NEAR_DUP_JACCARD test, and on a hit do NOT arm: persist a
-      // terminal record carrying the ledger forward (nothing the prior runs recorded is lost), notify and log with
-      // the explicit "no new gap" reason, and end as achieved without spending an iteration.
-      const durable = await this.deps.store.load(sessionID).catch(() => {
-        this.deps.log.warn("no-new-gap gate: prior record unreadable; arming with the in-memory ledger only", { sessionID })
-        return undefined
-      })
-      const ledger = new Set<string>()
-      let dropped = 0
-      const seen = new Set<string>()
-      for (const source of [inMemoryPrior, durable]) {
-        if (!source || seen.has(source.id)) continue
-        seen.add(source.id)
-        dropped += source.completedConditionsDropped ?? 0
-        for (const entry of ledgerOf(source)) ledger.add(entry)
-      }
-      const hit = completedLedgerHit(condition, ledger)
-      if (hit !== undefined) {
-        const capped = boundCompletedConditions([...ledger])
-        const totalDropped = dropped + capped.dropped
-        const refusalReason = `no new gap: the proposed objective near-duplicates the already-completed "${truncate(normalizeCondition(hit), 140)}" recorded for this session; the loop was not armed.`
-        const refusal: GoalRecord = {
-          version: 1,
-          id: this.newId(),
-          sessionID,
-          directory: this.directoryFor(sessionID),
-          condition,
-          status: "achieved",
-          setAt: now,
-          startedAt: now,
-          endedAt: now,
-          reason: refusalReason,
-          turns: 0,
-          stall: 0,
-          retries: 0,
-          checkins: 0,
-          baseline,
-          history: [],
-          loopEnabled: true,
-          loopIteration: 1,
-          loopObjective: condition,
-          loopMaxLoops: maxLoops,
-          loopHistory: [],
-          loopNotProgress: 1,
-          completedConditions: capped.retained,
-          ...(totalDropped > 0 ? { completedConditionsDropped: totalDropped } : {}),
-        }
-        this.goals.set(sessionID, refusal)
-        this.reset(sessionID)
-        await this.commit(refusal)
-        this.evictTerminalGoalsBeyondRetention()
-        this.notify(sessionID, "loop", "warning", "Loop not armed: no new gap", refusalReason)
-        this.deps.log.warn("loop arm refused: no new gap", { sessionID, matched: truncate(normalizeCondition(hit), 120) })
-        return refusal
-      }
-    }
     const record: GoalRecord = {
       version: 1,
       id: this.newId(),
@@ -596,34 +396,22 @@ export class GoalController {
       checkins: 0,
       baseline,
       history: [],
-      ...(loop
-        ? { loopEnabled: true, loopIteration: 1, loopObjective: condition, loopMaxLoops: maxLoops, loopHistory: [], loopNotProgress: 0 }
-        : {}),
     }
     this.goals.set(sessionID, record)
     this.reset(sessionID)
     const armRuntime = this.runtimes.get(sessionID)
-    if (armRuntime && measured) {
-      if (loop) armRuntime.armUsage = measured
-      armRuntime.turnUsage = measured
-    }
+    if (armRuntime && measured) armRuntime.turnUsage = measured
     // Await the initial write: a crash between arm() returning and the record landing would silently un-set the goal.
     await this.commit(record)
     if (record.status === "active") this.writeLearningGoalArmed(record)
     this.surfaceChangeRiskStrictGate(sessionID, this.directoryFor(sessionID))
-    const loopLabel = loop ? "Loop" : "Goal"
-    const detail = loop ? `iteration="1" max="${maxLoops}" · ${condition}` : condition
-    this.notify(sessionID, "set", "info", previous ? `${loopLabel} replaced` : `${loopLabel} set`, detail)
+    this.notify(sessionID, "set", "info", previous ? "Goal replaced" : "Goal set", condition)
     return record
   }
 
-  async set(input: { sessionID: string; condition: string; delivery: Delivery; loop?: boolean; maxLoops?: number; planned?: boolean; provenance?: string } & PromptAttachments): Promise<void> {
+  async set(input: { sessionID: string; condition: string; delivery: Delivery; planned?: boolean; provenance?: string } & PromptAttachments): Promise<void> {
     const { sessionID, condition } = input
-    const loop = input.loop === true
-    const maxLoops = input.maxLoops ?? this.deps.config.maxLoops
-    const record = await this.arm({ sessionID, condition, loop, ...(input.maxLoops !== undefined ? { maxLoops: input.maxLoops } : {}) })
-    if (record.status !== "active") return // Workstream XLV: the arming-side no-new-gap gate refused; the notice already told the user why.
-    const loopLabel = loop ? "Loop" : "Goal"
+    const record = await this.arm({ sessionID, condition })
     try {
       await this.deps.session.prompt({
         sessionID,
@@ -631,12 +419,7 @@ export class GoalController {
         // ride only as a leading provenance line. No synthetic raw-body kickoff can compete with the condition.
         text: [
           input.provenance,
-          Prompt.directive(
-            condition,
-            this.commitForSession(sessionID),
-            loop ? { iteration: 1, maxLoops, objective: condition, history: [] } : undefined,
-            input.planned === true,
-          ),
+          Prompt.directive(condition, this.commitForSession(sessionID), input.planned === true),
         ].filter(Boolean).join("\n"),
         delivery: input.delivery,
         ...(input.files?.length ? { files: input.files } : {}),
@@ -644,7 +427,7 @@ export class GoalController {
         ...(input.skills?.length ? { skills: input.skills } : {}),
       })
     } catch (error) {
-      if (this.goals.get(sessionID) === record) this.finish(record, "failed", `Could not start the ${loopLabel.toLowerCase()}: ${errorMessage(error)}`)
+      if (this.goals.get(sessionID) === record) this.finish(record, "failed", `Could not start the goal: ${errorMessage(error)}`)
       throw error
     }
   }
@@ -723,16 +506,6 @@ export class GoalController {
   /** Report an objective that exceeds the configured condition limit. Called before the directive is rewritten; nothing is armed and the prompt is left untouched. */
   noteConditionTooLong(sessionID: string, length: number, limit: number): void {
     this.notify(sessionID, "error", "error", "Loop not set", `Goal condition is ${length} characters; the limit is ${limit}.`)
-  }
-
-  /**
-   * Arm a loop from a raw user prompt that carried the `/loop[-N|=N]` directive (the unknown-slash-command
-   * path). The host admits the rewritten prompt as the kickoff message, so unlike `set()` this does not ask the host
-   * to send a synthetic directive — it only creates the record. `maxLoops` is a per-run cap; config.maxLoops is untouched.
-   */
-  async armFromPrompt(input: { sessionID: string; condition: string; maxLoops?: number; invalidCount?: string }): Promise<GoalRecord> {
-    if (input.invalidCount !== undefined) this.noteInvalidLoopCount(input.sessionID, input.invalidCount)
-    return this.arm({ sessionID: input.sessionID, condition: input.condition, loop: true, ...(input.maxLoops !== undefined ? { maxLoops: input.maxLoops } : {}) })
   }
 
   clear(sessionID: string): boolean {
@@ -817,8 +590,6 @@ export class GoalController {
     if (!this.goals.has(sessionID)) return
     const runtime = this.runtime(sessionID)
     runtime.toolCalls++
-    // Counted eagerly so a turn whose evaluation is later superseded or dropped still counts as work for the loop.
-    runtime.iterationToolCalls++
     // A tool call is a heartbeat too: even if the execution-started event was missed (restart/reconnect), the
     // pill flips back to `active` immediately. syncWaitingPaint dedupes a turn's many calls into one event.
     runtime.heartbeating = true
@@ -834,10 +605,9 @@ export class GoalController {
     record.checkins = 0
     runtime.lastCheckinAt = undefined
     if (record.status === "paused") {
-      // Turn-cap freeze (plain goals only): a message does not extend the cap, so resume would re-pause
-      // after one turn. An armed /loop resumes on a message even past the cap.
-      // Stay paused; the user must clear or set a new goal (a restart resets the turn counter).
-      if (!record.loopEnabled && this.deps.config.maxTurns > 0 && record.turns >= this.deps.config.maxTurns) {
+      // A message does not extend the turn cap, so resuming would re-pause after one turn. Stay paused;
+      // the user must clear or set a new goal (a restart resets the turn counter).
+      if (this.deps.config.maxTurns > 0 && record.turns >= this.deps.config.maxTurns) {
         this.clearDeferred(runtime, record)
         // One courtesy warning per freeze; later prompts in the same pause stay silent.
         if (!runtime.capFreezeNotified) {
@@ -854,8 +624,6 @@ export class GoalController {
       delete record.pauseCause
       record.stall = 0
       record.retries = 0
-      // A resumed /loop starts the not-progress count fresh, so a benign zero-tool iteration cannot instantly re-pause it.
-      if (record.loopEnabled) record.loopNotProgress = 0
       this.notify(sessionID, "resumed", "info", "Goal resumed", record.condition)
     } else {
       this.clearDeferred(runtime, record)
@@ -898,9 +666,9 @@ export class GoalController {
     // The marker is cleared by the next execution.started, exactly like the failure/interrupt paths.
     runtime.dropStragglerSucceeded = true
     const epoch = ++runtime.epoch
-    // This direct bump bypasses invalidate(), so a pending loop-advance retry marker would fall one epoch
-    // behind and the next wake's invalidate() would erase it, stranding a met verdict on `active`.
-    if (runtime.loopRecovery?.epoch === epoch - 1) runtime.loopRecovery.epoch = epoch
+    // This direct bump bypasses invalidate(), so a pending verdict-recovery marker would fall one epoch
+    // behind and the next wake's invalidate() would erase it, stranding a computed verdict.
+    if (runtime.verdictRecovery?.epoch === epoch - 1) runtime.verdictRecovery.epoch = epoch
     const tools = continuationWorked && mark !== undefined ? runtime.toolCalls - mark : runtime.toolCalls
     runtime.toolCalls = 0
     await this.resolveBackgroundAndEvaluate(record, runtime, epoch, tools)
@@ -919,7 +687,6 @@ export class GoalController {
     }
     if (!work) {
       runtime.carriedToolCalls += tools
-      runtime.iterationDeferred = true
       this.ensureDeferredState(record, runtime)
       this.scheduleBusyRetry(record, runtime)
       return
@@ -987,7 +754,6 @@ export class GoalController {
       return
     }
     if (!work) {
-      runtime.iterationDeferred = true
       this.ensureDeferredState(record, runtime)
       this.scheduleBusyRetry(record, runtime)
       return
@@ -995,7 +761,6 @@ export class GoalController {
     runtime.busyRetries = undefined
     if (work.subagents + work.shells > 0) {
       // Still busy: keep deferred state and arm a normal check-in schedule.
-      runtime.iterationDeferred = true
       this.ensureDeferredState(record, runtime)
       this.defer(record, runtime, work, 0)
       return
@@ -1015,7 +780,6 @@ export class GoalController {
     if (!stillOurs || this.disposed) return
     // The record is still active but this attempt's epoch is stale (superseded by another event).
     // Preserve carried work and schedule a recovery pass so the turn is not permanently skipped.
-    runtime.iterationDeferred = true
     this.ensureDeferredState(record, runtime)
     const delay = RETRY_BASE_MS
     this.schedule(runtime, delay, () => {
@@ -1026,37 +790,6 @@ export class GoalController {
   }
 
 
-  /** If a loop-advance step was superseded but the same active iteration still needs advancing, retry it so progress is not lost. */
-  private recoverLoopAdvanceIfActive(
-    record: GoalRecord,
-    runtime: Runtime,
-    iteration: number,
-    result: EvaluationResult,
-    turn: number,
-    phase: string,
-  ): void {
-    const sessionID = record.sessionID
-    const stillActive = !this.disposed && this.goals.get(sessionID) === record && record.status === "active"
-    this.deps.log.warn("goal evaluation step dropped as stale", {
-      sessionID,
-      phase,
-      iteration,
-      runtimeEpoch: runtime.epoch,
-      active: stillActive,
-      willRecover: stillActive && record.loopIteration === iteration,
-    })
-    if (!stillActive) return
-    // Iteration already advanced/finished by another path: nothing to recover for this step.
-    if ((record.loopIteration ?? 1) !== iteration) return
-    this.scheduleLoopRecovery(runtime, RETRY_BASE_MS, () => {
-      if (this.disposed) return
-      if (this.goals.get(sessionID) !== record || record.status !== "active") return
-      if ((record.loopIteration ?? 1) !== iteration) return
-      void this.loopAdvance(record, runtime, ++runtime.epoch, result, turn).catch((error) => {
-        this.deps.log.error("loop advance recovery failed", { sessionID, iteration, error: errorMessage(error) })
-      })
-    })
-  }
   private logStaleDrop(record: GoalRecord, runtime: Runtime, epoch: number, phase: string): void {
     this.deps.log.warn("goal evaluation step dropped as stale", {
       sessionID: record.sessionID,
@@ -1108,8 +841,6 @@ export class GoalController {
     // Finished goals are not kept in memory after a restart, so always drop the stored record.
     void this.deps.store.remove(sessionID)
     this.lastCommit.delete(sessionID)
-    this.lastReanchorAt.delete(sessionID)
-    this.pendingAnchors.delete(sessionID)
     // A deleted session's location must not outlive it (a reused ID would otherwise inherit a stale directory).
     this.directories.delete(sessionID)
     this.commitPolicies.delete(sessionID)
@@ -1179,10 +910,8 @@ export class GoalController {
   /**
    * Restores live goals after a restart, resetting turn count and spend baseline (Claude Code parity). The
    * goal's original `startedAt` is kept so the elapsed timer tracks from first arm across restores.
-   * Adopt-only by design: a restore never asks the host to compact. Compaction is strictly per session — it
-   * is requested only for the specific session whose `/loop` arm boundary asks for one. A plugin (re)load
-   * must not compact every live goal session at once, and a restore cannot know which session needs a fresh
-   * context next.
+   * Adopt-only by design: a restore never asks the host to compact. Compaction is strictly per session, so a
+   * plugin (re)load must not compact every live goal session at once.
    */
   async restore(options: { readonly resume?: boolean } = {}): Promise<number> {
     // Restore-time hygiene: prune terminal records past the explicit age/count cap before adopting live ones,
@@ -1285,9 +1014,9 @@ export class GoalController {
   private async evaluate(record: GoalRecord, runtime: Runtime, epoch: number, tools: number, ownerInFlight: boolean): Promise<void> {
     const { clock, session } = this.deps
     // A check-in armed while the turn was deferred on background work must not survive into evaluation: when it
-    // fires mid-judge it sends a "still waiting" steer that wakes the parent before the verdict lands (and before
-    // the loop planner that follows it has armed the next iteration). Disarm it on every evaluation path — turn
-    // end, busy-check fallback, background drain, restore — so no stale wake timer outlives the deferral.
+    // fires mid-judge it sends a "still waiting" steer that wakes the parent before the verdict lands. Disarm it
+    // on every evaluation path — turn end, busy-check fallback, background drain, restore — so no stale wake
+    // timer outlives the deferral.
     this.disarmEvaluationTimer(runtime)
     const sessionID = record.sessionID
     // No verdict may settle a goal while its background work is still in flight. The turn-end gate can be
@@ -1303,7 +1032,6 @@ export class GoalController {
     }
     if (!work) {
       runtime.carriedToolCalls += tools
-      runtime.iterationDeferred = true
       this.ensureDeferredState(record, runtime)
       this.scheduleBusyRetry(record, runtime)
       return
@@ -1379,10 +1107,10 @@ export class GoalController {
     }
     if (this.stale(record, runtime, epoch)) {
       this.logStaleDrop(record, runtime, epoch, "after evaluation verdict")
-      // An injected wake (a child report or the loop planner parking this wait) bumps the epoch while the
-      // judge is running. The verdict is already in hand: dropping it stranded met loops on `active` with
-      // their previous not_met forever. Park a guarded re-land for a plumbing-only wake, but GATE it first
-      // so a zero-tool downgrade or a failed verification cannot be bypassed by the wake.
+      // An injected wake (a child report) bumps the epoch while the judge is running. The verdict is already
+      // in hand: dropping it stranded the goal on `active` with its previous not_met forever. Park a guarded
+      // re-land for a plumbing-only wake, but GATE it first so a zero-tool downgrade or a failed verification
+      // cannot be bypassed by the wake.
       const gatedEarly = await this.gateCandidateVerdict(record, runtime, epoch, tools, turn, result)
       this.recoverStaleVerdict(record, runtime, tools, turn, stall, gatedEarly.result, turnSpend, record.directory, gatedEarly.matrix)
       return
@@ -1442,10 +1170,9 @@ export class GoalController {
       return
     }
 
-    // iterationToolCalls is maintained eagerly in onToolCalled; this evaluation only reads it (loop arming).
     const verdictEntry = this.landVerdict(record, tools, turn, stall, result, turnSpend, gated.matrix)
 
-    await this.dispatchPostVerdict(record, runtime, epoch, tools, turn, stall, result, verdictEntry)
+    await this.dispatchPostVerdict(record, tools, turn, stall, result, verdictEntry)
   }
 
   /**
@@ -1466,8 +1193,8 @@ export class GoalController {
     record.retries = 0
     record.verdict = result.verdict
     record.reason = result.reason || undefined
-    // The why ledger stamps the same HEAD sha the loop rail stamps at advance — the verdict lands on a
-    // commit the reader can inspect. Outside a repository (or on read failure) the sha stays absent.
+    // Stamp the HEAD sha the verdict lands on so the why ledger points at a commit the reader can inspect.
+    // Outside a repository (or on read failure) the sha stays absent.
     const shaAtEvaluation = currentHead(this.directoryFor(record.sessionID))
     // Legacy single-check evidence remains for compatibility; matrix evidence records every required check.
     const verifyEvidence = verificationMatrix && record.lastVerify
@@ -1494,9 +1221,9 @@ export class GoalController {
 
   /**
    * The judge can finish after an injected wake bumped the epoch. Every other stale-drop site schedules
-   * recovery; this one used to discard the verdict, leaving a met loop `active` with its prior not_met
-   * and no next-goal arm. If the record is still ours, active and has not landed this turn already,
-   * re-land the verdict we already computed under a fresh epoch and dispatch from it.
+   * recovery; this one used to discard the verdict, leaving the goal `active` with its prior not_met.
+   * If the record is still ours, active and has not landed this turn already, re-land the verdict we
+   * already computed under a fresh epoch and dispatch from it.
    */
   private recoverStaleVerdict(
     record: GoalRecord,
@@ -1513,8 +1240,8 @@ export class GoalController {
     // A real supersession (new user turn, directory move) must win. Defer the re-land by one retry
     // window: a newer turn gets to produce its own verdict first, and the guards below drop this
     // recovery if it did. A plumbing wake has no newer verdict, so the parked met is re-landed.
-    if (record.turns >= turn || record.directory !== directory || runtime.loopRecovery !== undefined) return
-    this.scheduleLoopRecovery(runtime, RETRY_BASE_MS, () => {
+    if (record.turns >= turn || record.directory !== directory || runtime.verdictRecovery !== undefined) return
+    this.scheduleVerdictRecovery(runtime, RETRY_BASE_MS, () => {
       if (this.disposed || this.goals.get(record.sessionID) !== record || record.status !== "active") return
       if (record.turns >= turn || record.directory !== directory) return
       if (runtime.evaluating) return
@@ -1522,7 +1249,8 @@ export class GoalController {
       void this.commit(record)
       const verdictEntry = this.landVerdict(record, tools, turn, stall, result, turnSpend, verificationMatrix)
       this.deps.log.info("recovered stale evaluation verdict", { sessionID: record.sessionID, turn, verdict: result.verdict })
-      void this.dispatchPostVerdict(record, runtime, ++runtime.epoch, tools, turn, stall, result, verdictEntry)
+      ++runtime.epoch
+      void this.dispatchPostVerdict(record, tools, turn, stall, result, verdictEntry)
         .catch((error) => this.deps.log.error("stale verdict recovery failed", { sessionID: record.sessionID, error: errorMessage(error) }))
     })
   }
@@ -1551,7 +1279,7 @@ export class GoalController {
     // the evaluator judges from the full visible conversation, so a 0-tool-call reporting turn is legitimate.
     // An already-satisfied landing that names a concrete `next:` gap is the sanctioned forward-pointer path
     // (core/verdict.ts · applyForwardPointerGate), not state inspection posing as work — exempt it from the
-    // zero-tool downgrade so it can proceed to the verifier matrix and loop advance. A bare already-satisfied
+    // zero-tool downgrade so it can proceed to the verifier matrix. A bare already-satisfied
     // claim without a pointer is still rejected upstream by the forward-pointer gate.
     // The guard is for a fresh goal's very first evaluation: this runs before the verdict is pushed, so
     // an empty history means no prior verdicts. A restored/evaluated goal keeps its counter now, but the
@@ -1582,8 +1310,6 @@ export class GoalController {
   /** Settle the durable verdict and dispatch its terminal, guard or continuation step. */
   private async dispatchPostVerdict(
     record: GoalRecord,
-    runtime: Runtime,
-    epoch: number,
     tools: number,
     turn: number,
     stall: number,
@@ -1593,7 +1319,6 @@ export class GoalController {
     const { config, clock } = this.deps
     const sessionID = record.sessionID
     if (result.verdict === "met") {
-      if (record.loopEnabled) return this.loopAdvance(record, runtime, epoch, result, turn)
       void this.settleTerminal(record, "achieved", {
         kind: "achieved",
         level: "success",
@@ -1616,21 +1341,11 @@ export class GoalController {
       // Terminal: same fall-through hazard as the met branch above — an impossible goal must not be re-armed.
       return
     }
-    if (config.maxTurns > 0 && turn >= config.maxTurns && !record.loopEnabled) {
+    if (config.maxTurns > 0 && turn >= config.maxTurns) {
       return this.pause(record, `Reached the ${config.maxTurns}-turn safety limit.`, "cap")
     }
-    if (config.maxTurns > 0 && turn >= config.maxTurns && record.loopEnabled && !runtime.capNotified) {
-      // Armed loops never pause at the turn cap: one notice, then the loop keeps running.
-      runtime.capNotified = true
-      this.notify(sessionID, "loop", "warning", "Turn cap passed — loop keeps running", `Reached the ${config.maxTurns}-turn safety limit; an armed /loop does not pause. Run /goal clear to stop it.`)
-    }
-    if (stall >= config.stallTurns && config.stallTurns > 0 && !record.loopEnabled) {
+    if (stall >= config.stallTurns && config.stallTurns > 0) {
       return this.pause(record, `No progress: ${stall} turns in a row without tool use.`, "stall")
-    }
-    if (stall >= config.stallTurns && config.stallTurns > 0 && record.loopEnabled && !runtime.stallNotified) {
-      // Armed loops never pause at the stall guard: one notice, then the loop keeps running.
-      runtime.stallNotified = true
-      this.notify(sessionID, "loop", "warning", "No progress — loop keeps running", `${stall} turns in a row without tool use; an armed /loop does not pause. Run /goal clear to stop it.`)
     }
     if (result.verdict === "not_met" && record.status === "active") {
       const detected = recognizeNoProgress({
@@ -1639,7 +1354,6 @@ export class GoalController {
         tools,
         retries: record.retries,
         stall,
-        loopNotProgress: record.loopNotProgress ?? 0,
       })
       if (detected) {
         const escalation = failureEscalationReason(detected)
@@ -1657,8 +1371,8 @@ export class GoalController {
         const rotation = strategyForRepeat(detected)
         this.deps.log.warn("repeated failure signature escalated", { sessionID, turn, count: detected.count, kind: detected.kind, signature: detected.signature, strategy: rotation.strategy, ...(diagnostic ? { diagnostic } : {}) })
         // A recurring failure means the last approach did not close the gap. Keep the goal active and steer the
-        // worker onto a different strategy instead of pausing — the same proactive path for loops and plain goals,
-        // every signature kind, and every repetition. The diagnostic artifact stays as the durable evidence trail.
+        // worker onto a different strategy instead of pausing — the same proactive path for every signature
+        // kind and every repetition. The diagnostic artifact stays as the durable evidence trail.
         if (detected.count === FAILURE_SIGNATURE_REPEAT_THRESHOLD) {
           this.notify(sessionID, "loop", "warning", "Repeated failure — rotating strategy", `${detected.summary} The goal keeps running with a different approach; see the diagnostic artifact for the evidence.`)
         }
@@ -1688,7 +1402,7 @@ export class GoalController {
     }
     // The verdict is durable; the post-turn steer is still owed. Flip the resume marker to "continue" in
     // the same commit so a restart between here and the synthetic dispatch re-sends the steer, not a
-    // second evaluation. Terminal/paused/loop paths above clear the marker through invalidate()/the guard.
+    // second evaluation. Terminal/paused paths above clear the marker through invalidate()/the guard.
     record.pendingEvaluation = { turn, tools, condition: record.condition, phase: "continue", at: clock.now() }
     this.commit(record)
     // A user turn already started: it gets evaluated when it ends, so don't stack a continuation on it.
@@ -2230,493 +1944,6 @@ export class GoalController {
     return reason
   }
 
-  /**
-   * Loop step, run only on a `met` verdict for a looped goal. Summarizes the achieved iteration into a compact
-   * machine-consumable block, then asks the evaluator for the next condition (or LOOP_COMPLETE). Arms the next
-   * iteration under the same /goal rules, or ends the loop cleanly. Never runs on not_met/impossible/pause/retry.
-   *
-   * Loop bookkeeping is on the record: `loopHistory` carries completed iterations, `loopNotProgress` counts
-   * consecutive iterations with zero tool calls (recorded, never a pause). Every await is epoch-guarded; a superseded
-   * loop step drops its result without saving.
-   */
-  private async loopAdvance(
-    record: GoalRecord,
-    runtime: Runtime,
-    epoch: number,
-    result: EvaluationResult,
-    turn: number,
-  ): Promise<void> {
-    const { config, clock, log } = this.deps
-    const sessionID = record.sessionID
-    // Cumulative usage at the advance (met verdict). The delta against armUsage is this iteration's
-    // spend; one extra usage() call per advance, same posture as the context estimate. Best-effort.
-    const advanceUsage = await this.bestEffort(this.deps.session.usage(sessionID), "usage", { sessionID })
-    const iteration = record.loopIteration ?? 1
-    const maxLoops = record.loopMaxLoops ?? config.maxLoops
-    const objective = record.loopObjective ?? record.condition
-    // A retry of this same iteration may replay a cached summary; a different iteration must summarize afresh.
-    if (runtime.loopSummaryCache && runtime.loopSummaryCache.iteration !== iteration) delete runtime.loopSummaryCache
-    // A counted loop must land every iteration the user asked for. When the planner declines early —
-    // LOOP_COMPLETE, an unusable or repeated next condition, or no planner at all — arm this deterministic
-    // delivery step instead of ending as achieved. It restates the objective with an explicit iteration
-    // number so each required activation produces one delivery, and stays inside the condition limit.
-    // It intentionally restates the objective, so the no-new-gap gate is bypassed below.
-    const countedLoopFallback = (iteration: number): string =>
-      truncate(
-        `Deliver loop iteration ${iteration} of ${maxLoops}: ${objective}. Audit current HEAD and produce one concrete result with fresh evidence; if the objective is already satisfied, report that with evidence instead of stopping the loop.`,
-        Math.max(1, Math.floor(config.maxConditionChars)),
-      )
-    // A resumed loop can re-enter advance for the same iteration; never record it twice.
-    const history: LoopEntry[] = (record.loopHistory ?? []).filter((e) => e.version !== iteration)
-    const now = clock.now()
-    const iterationTools = runtime.iterationToolCalls
-    const notProgress = iterationTools === 0 && !runtime.iterationDeferred ? (record.loopNotProgress ?? 0) + 1 : 0
-    // Stamp the arm-time context estimate (measured when this iteration was armed, tagged with its number by the boundary-compaction settle/restore writes) onto the entry. Only a matching iteration tag with a finite estimate qualifies; anything else stays absent — the row renders the gap honestly.
-    const armedEstimate =
-      record.loopCompact && record.loopCompact.iteration === iteration && typeof record.loopCompact.estimatedTokens === "number" && Number.isFinite(record.loopCompact.estimatedTokens)
-        ? record.loopCompact.estimatedTokens
-        : undefined
-    // Stamp the commit HEAD had landed on when this iteration was recorded. Read once per advance; outside a repository (or on any read failure) the field stays absent — the ledger never fabricates a sha.
-    const headAtAdvance = record.directory ? currentHead(record.directory) : undefined
-    // Spend attribution: the diff between the arm-time cumulative and the advance-time cumulative is
-    // this iteration's cost. Absent when the arm never saw a stamp (restored runtime) or the advance
-    // could not measure — never estimated, never fabricated. Clamped at zero per field (diffUsage).
-    const armDelta = advanceUsage && runtime.armUsage ? diffUsage(advanceUsage, runtime.armUsage) : undefined
-    const makeEntry = (summary: string): LoopEntry => ({
-      version: iteration,
-      condition: record.condition,
-      summary,
-      reason: result.reason,
-      turns: turn,
-      toolCalls: iterationTools,
-      endedAt: clock.now(),
-      ...(armDelta !== undefined ? { spend: armDelta } : {}),
-      ...(armedEstimate !== undefined ? { contextTokens: armedEstimate } : {}),
-      ...(headAtAdvance !== undefined ? { sha: headAtAdvance } : {}),
-    })
-    // Loop bookkeeping lives only in locals until every await is behind us; a superseded loop step drops without saving.
-    // The armed/terminal record is built in one shot and persisted with a single commit so a restart mid-loop
-    // restores either the pre-step or the fully-advanced state, never a half-advanced one.
-    const logIteration = (entry: LoopEntry | undefined) => {
-      if (!entry || entry.version !== iteration) return
-      this.writeLearningLoopIteration(record, entry)
-    }
-    const assignLoopState = () => {
-      // Retention cap: persisted records and (via structuredClone) outbound snapshots stay bounded no matter how many
-      // iterations a long-running loop lands. The local `history` keeps everything — messages and the maxLoops guard read it —
-      // only the record's copy is trimmed, newest first. The drop count rides the record so displays/ledgers can stay honest.
-      const bound = boundLoopHistory(history)
-      record.loopHistory = bound.retained
-      if (bound.dropped > 0) {
-        record.loopHistoryDropped = (record.loopHistoryDropped ?? 0) + bound.dropped
-        log.info("loop history retention cap: dropped oldest iteration records", { sessionID, dropped: bound.dropped, retained: bound.retained.length, totalDropped: record.loopHistoryDropped })
-      }
-      record.loopNotProgress = notProgress
-      // Completed-condition ledger: the anti-repeat and near-duplicate gates below must catch a planner
-      // re-offering a condition that completed before the retained 50-entry iteration window. record.condition
-      // is the just-achieved condition at both call sites (endClean and the normal advance, before re-arming).
-      const ledgerBound = boundCompletedConditions([...(record.completedConditions ?? []), record.condition])
-      record.completedConditions = ledgerBound.retained
-      if (ledgerBound.dropped > 0) {
-        record.completedConditionsDropped = (record.completedConditionsDropped ?? 0) + ledgerBound.dropped
-        log.info("completed-condition ledger cap: dropped oldest entries", { sessionID, dropped: ledgerBound.dropped, retained: ledgerBound.retained.length, totalDropped: record.completedConditionsDropped })
-      }
-      let landed: LoopEntry | undefined
-      for (let i = history.length - 1; i >= 0; i--) {
-        if (history[i]?.version === iteration) {
-          landed = history[i]
-          break
-        }
-      }
-      logIteration(landed)
-    }
-
-    const endClean = async (reason: string) => {
-      assignLoopState()
-      await this.settleTerminal(record, "achieved", { kind: "achieved", level: "success", title: "Loop complete", reason, iterations: history.length })
-      return void this.deps.log.info("loop complete", { sessionID, iterations: history.length, reason })
-    }
-
-    let summary: string
-    if (!this.deps.evaluator.summarize && !this.deps.evaluator.nextGoal) {
-      log.error("loop step unavailable", { sessionID })
-      summary = "(loop advance unavailable: this evaluator cannot summarize or plan)"
-    } else if (this.deps.evaluator.summarize && runtime.loopSummaryCache?.iteration === iteration) {
-      // A failed next-goal step retries the whole advance. The summary generation already succeeded and every
-      // input is local and unchanged, so reuse its text instead of paying for a second identical child turn.
-      summary = runtime.loopSummaryCache.summary
-      log.info("loop summary reused on retry", { sessionID, iteration })
-    } else if (this.deps.evaluator.summarize) {
-      const summarize = new AbortController()
-      runtime.abort = summarize
-      try {
-        const summarized = await this.deps.evaluator.summarize({
-          sessionID,
-          objective,
-          condition: record.condition,
-          reason: result.reason,
-          turn,
-          elapsedMs: now - record.startedAt,
-          toolCalls: iterationTools,
-          history,
-          maxSummaryTokens: config.maxLoopSummaryTokens,
-          signal: summarize.signal,
-        })
-        // The planner reasons over this summary verbatim. A raw character slice can end mid-word
-        // (and split a surrogate pair) with no marker — the armed kickoff then carries a cut the
-        // planner reads as the whole story. Cap at the same budget, elide at a word boundary, and
-        // mark the cut with the same ellipsis the truncate helpers use.
-        summary = elideAtWordBoundary(summarized, Math.max(200, config.maxLoopSummaryTokens) * SUMMARY_CHARS_PER_TOKEN)
-        // Cache only a successful generation; a failed one must be retried, not replayed as an error string.
-        runtime.loopSummaryCache = { iteration, summary }
-      } catch (error) {
-        if (runtime.abort === summarize) runtime.abort = undefined
-        if (this.stale(record, runtime, epoch)) {
-          this.recoverLoopAdvanceIfActive(record, runtime, iteration, result, turn, "loop summary aborted/stale")
-          return
-        }
-        log.error("loop summary failed", { sessionID, error: errorMessage(error) })
-        summary = `(summary failed: ${truncate(errorMessage(error), 80)})`
-      } finally {
-        if (runtime.abort === summarize) runtime.abort = undefined
-      }
-    } else {
-      // A planner without a summarizer still works: carry a placeholder instead of pausing.
-      log.warn("loop summary unavailable: this evaluator cannot summarize", { sessionID })
-      summary = "(summary unavailable: this evaluator cannot summarize)"
-    }
-    if (this.stale(record, runtime, epoch)) {
-      this.recoverLoopAdvanceIfActive(record, runtime, iteration, result, turn, "after loop summary")
-      return
-    }
-
-    const entry = makeEntry(summary.trim())
-    history.push(entry)
-    log.info("loop iteration met", { sessionID, iteration, toolCalls: iterationTools, history: history.length })
-
-    // The cap counts total achieved iterations — retained history plus the entries the retention cap
-    // dropped plus this one — not the saturated retained slice: `history` alone tops out at
-    // MAX_LOOP_HISTORY_ENTRIES + 1, so `history.length >= maxLoops` is unreachable for maxLoops > 51.
-    const completedCount = completedIterationCount(record) + history.length - (record.loopHistory?.length ?? 0)
-    if (completedCount >= maxLoops) {
-      return endClean(`Loop complete: reached the ${maxLoops}-iteration cap after ${completedCount} achieved iteration${completedCount === 1 ? "" : "s"}.`)
-    }
-
-    // Required-count rule: a met verdict must produce one delivery per activation until maxLoops.
-    // Every evaluator-driven early completion below is recorded here instead of ending the loop;
-    // after the decision the loop arms the next iteration with a deterministic fallback condition.
-    // Only the cap above (5/5 for a five-activation goal) closes a counted loop cleanly.
-    let condition: string | undefined
-    let forcedReason: string | undefined
-    if (!this.deps.evaluator.nextGoal && !result.plannedCondition) {
-      log.error("loop next-goal generation unavailable", { sessionID })
-      forcedReason = "this evaluator cannot plan the next iteration"
-    }
-    let reply: string | undefined
-    if (!forcedReason) {
-      const generate = new AbortController()
-      runtime.abort = generate
-      try {
-        if (result.plannedCondition) {
-          // Auto-triggered in the evaluator session on this `met` verdict: the nested planner already
-          // produced the condition while the verdict wait was parked. One met → one plan → one arm. No
-          // backlog/learning reads: only the fallback generation consumes those hints.
-          reply = result.plannedCondition
-          log.info("loop uses evaluator-session plan", { sessionID, iteration, condition: truncate(reply, 120) })
-        } else {
-          const backlogSuggestion = await selectBacklogSuggestion(this.directoryFor(sessionID), record, history)
-          if (backlogSuggestion) {
-            log.info("loop planner backlog suggestion", {
-              sessionID,
-              id: backlogSuggestion.id,
-              title: truncate(backlogSuggestion.title, 80),
-              priority: backlogSuggestion.priority,
-            })
-          }
-          // Read the learning journal once: the same string feeds the presence check and the payload, and the
-          // read is a synchronous file read (two reads was pure waste on the advance hot path).
-          const recentLearnings = this.recentLearningsForPrompt(record)
-          reply = await this.deps.evaluator.nextGoal!({
-            sessionID,
-            objective,
-            history,
-            latestSummary: entry.summary,
-            // The nested planner normally supplies these. When it is unavailable the fallback re-prompts
-            // the same evaluator child, so give it the just-achieved condition and verdict too — otherwise
-            // it plans from a summary alone and drifts into a restatement of the objective.
-            latestCondition: entry.condition,
-            latestVerdict: `Verdict: met\nReason: ${result.reason}`,
-            signal: generate.signal,
-            // The cap check above proved count < maxLoops. Give the in-session planner that exact context so it
-            // generates the next owed condition instead of LOOP_COMPLETE (which would arm a fixed restatement).
-            requiredCount: { landed: completedCount, maxLoops },
-            ...(backlogSuggestion ? { backlogSuggestion } : {}),
-            ...(recentLearnings ? { recentLearnings } : {}),
-          })
-        }
-      } catch (error) {
-        if (runtime.abort === generate) runtime.abort = undefined
-        if (this.stale(record, runtime, epoch)) {
-          this.recoverLoopAdvanceIfActive(record, runtime, iteration, result, turn, "loop next-goal aborted/stale")
-          return
-        }
-        log.error("loop next-goal generation failed", { sessionID, error: errorMessage(error) })
-        // The summary and history stay local until the arm lands, so a retry recomputes them identically;
-        // record.loopNotProgress is untouched here on purpose. The turn verdict and its spend are NOT local:
-        // persist them now, or storage and other clients stay blind until the arm lands (forever, on a crash).
-        await this.commit(record)
-        const attempt = runtime.loopRetries ?? 0
-        const delay = backoffMs(RETRY_BASE_MS, 4, attempt)
-        runtime.loopRetries = attempt + 1
-        this.notify(
-          sessionID,
-          "retry",
-          "warning",
-          "Loop still active",
-          `Could not plan the next iteration (${truncate(errorMessage(error), 160)}); retrying in ${formatDuration(delay)}.`,
-        )
-        this.scheduleLoopRecovery(runtime, delay, () => {
-          if (this.goals.get(record.sessionID) !== record || record.status !== "active") return
-          void this.loopAdvance(record, runtime, ++runtime.epoch, result, turn).catch((e) => log.error("loop retry failed", { error: errorMessage(e) }))
-        })
-        return
-      } finally {
-        if (runtime.abort === generate) runtime.abort = undefined
-      }
-      if (this.stale(record, runtime, epoch)) {
-        this.recoverLoopAdvanceIfActive(record, runtime, iteration, result, turn, "after next-goal generation")
-        return
-      }
-      // A met verdict advances the loop exactly once: if this iteration was already armed while we awaited
-      // (duplicate delivery), drop the step instead of re-arming the same objective.
-      if (record.loopIteration !== iteration) {
-        log.warn("loop arm dropped: iteration already advanced", { sessionID, iteration, armed: record.loopIteration })
-        return
-      }
-
-    }
-    if (!forcedReason && Prompt.isLoopComplete(reply ?? "")) {
-      forcedReason = `the evaluator found nothing worth improving after ${history.length} iteration${history.length === 1 ? "" : "s"}`
-    }
-    if (!forcedReason) condition = Prompt.parseNextCondition(reply ?? "", Math.max(1, Math.floor(this.deps.config.maxConditionChars)))
-    if (!forcedReason && !condition) {
-      forcedReason = "the next-goal generator returned nothing usable"
-    }
-    // A planner that re-offers an already-completed condition — an exact (case/punctuation-insensitive) repeat,
-    // or a near-duplicate (token containment >= NEAR_DUP_CONTAINMENT / Jaccard >= NEAR_DUP_JACCARD) — would spin the loop on the same work,
-    // so it is refused here. The scan reuses completedLedgerHit, the one gate the initial /loop arm runs (XLV).
-    // Before the count is reached the refusal becomes a required-count continuation instead of a clean end.
-    // The ledger is the record's current condition, its loop objective, the retained iteration window and the
-    // completed-condition ledger; the last outlives the window, so a condition dropped by the cap is gone by
-    // design (counted on the record) and only what is still held is scanned here.
-    const completedLedger = new Set<string>([
-      record.condition,
-      ...(record.loopObjective ? [record.loopObjective] : []),
-      ...history.map((entry) => entry.condition),
-      ...(record.completedConditions ?? []),
-    ])
-    if (!forcedReason) {
-      const repeat = completedLedgerHit(condition!, completedLedger)
-      if (repeat !== undefined) {
-        // Exact-repeat vs near-duplicate differ only in the diagnostic wording; both speak the grep-target
-        // vocabulary (/^no new gap/, "already-completed") the arming-side refusal documents.
-        const exact = normalizeCondition(repeat) === normalizeCondition(condition!)
-        log.warn(exact ? "loop next-goal generator repeated a completed condition" : "loop next-goal generator offered a near-duplicate of an already-completed condition", { sessionID, iteration })
-        forcedReason = exact
-          ? `no new gap: the planner keeps offering the already-completed condition "${truncate(condition!, 80)}"`
-          : `no new gap: the planner keeps offering a near-duplicate of an already-completed condition ("${truncate(condition!, 80)}")`
-      }
-    }
-    if (forcedReason) {
-      // The count is not reached yet: do not close on an early verdict. Arm a deterministic delivery
-      // step for the next activation instead, with one warning and one notice naming the override.
-      log.warn("loop early completion deferred to the required count", { sessionID, iteration, completedCount, maxLoops, reason: forcedReason })
-      this.notify(sessionID, "loop", "info", `Loop continues to ${maxLoops}/${maxLoops}`, `${truncate(forcedReason, 160)}; arming iteration ${iteration + 1} with the required-count continuation.`)
-      condition = countedLoopFallback(iteration + 1)
-    }
-    const armedCondition = condition!
-
-    const nextIteration = iteration + 1
-    runtime.loopRetries = 0
-    assignLoopState()
-    record.condition = armedCondition
-    record.loopIteration = nextIteration
-    record.turns = 0
-    record.stall = 0
-    record.retries = 0
-    record.checkins = 0
-    // Absence, not explicit undefined: the host rejects explicit-undefined keys in any RPC payload.
-    delete record.verdict
-    delete record.reason
-    // `startedAt` is deliberately NOT advanced: it is the goal's original arm stamp. The pill's elapsed
-    // timer tracks start-to-end across every loop iteration; only the iteration counter advances.
-    this.clearDeferred(runtime, record)
-    runtime.iterationToolCalls = 0
-    runtime.iterationDeferred = false
-    runtime.armUsage = advanceUsage
-    // Single durable write: the achieved history and the armed iteration land together or not at all.
-    // a restart from here restores either the pre-arm or the armed state, never a half-advanced one.
-    await this.commit(record)
-    // One continuation builder for both the normal arm and the post-commit stale race. Both used to construct
-    // the identical prompt and description inline, with a second learnings read.
-    let armDispatched = false
-    const armContinuation = () => {
-      armDispatched = true
-      return this.continueWith(record, {
-        text: Prompt.loopContinuation({ iteration: nextIteration, maxLoops, condition: armedCondition, previousSummary: entry.summary, reason: result.reason, learnings: this.recentLearningsForPrompt(record) }, this.commitForSession(sessionID)),
-        description: `goal-loop · arming v${nextIteration}`,
-        turn: 1,
-      })
-    }
-    const dispatchArm = () => {
-      this.deps.log.info("recovering loop arm continuation after post-commit stale race", { sessionID, iteration: nextIteration })
-      void armContinuation().catch((error) => this.deps.log.error("loop arm continuation recovery failed", { sessionID, error: errorMessage(error) }))
-    }
-    const recoverPostArmContinuation = () => {
-      // Post-commit arm tail: a stale/supersession race (epoch bumped, but this record is still the active
-      // one and was already durably advanced to nextIteration) must not drop the kickoff for the armed
-      // iteration. There is no earlier advance left to replay — the record is already committed — so only
-      // the v2 steer remains. If a wake owns the window, park the dispatch on the loop-recovery timer
-      // instead of swallowing it: that timer survives injected wakes, and the guards re-check the record
-      // when it fires, so a newer turn that arms v3 wins. An already-dispatched arm is never duplicated.
-      if (this.goals.get(sessionID) !== record || record.status !== "active" || record.loopIteration !== nextIteration) return false
-      if (armDispatched) return true
-      if (runtime.planning === true || this.running.has(sessionID)) {
-        this.deps.log.info("loop arm continuation deferred behind in-flight turn after post-commit stale race", { sessionID, iteration: nextIteration, running: this.running.has(sessionID), awaitingExecution: runtime.awaitingExecution })
-        this.scheduleLoopRecovery(runtime, RETRY_BASE_MS, () => {
-          if (this.disposed || this.goals.get(sessionID) !== record || record.status !== "active") return
-          if (record.loopIteration !== nextIteration || armDispatched) return
-          // Only a turn that is actually executing owns the window. `awaitingExecution` alone means a
-          // steer is queued (often the wake's own "no new work" continuation): the arm's kickoff must
-          // supersede it, not wait behind a steer that will never start a fresh execution. Re-park only
-          // while the session is genuinely running; scheduleLoopRecovery replaces its own timer, so
-          // repeated wakes leave one pending retry rather than a stack of duplicate arms.
-          if (runtime.planning === true || this.running.has(sessionID)) {
-            recoverPostArmContinuation()
-            return
-          }
-          dispatchArm()
-        })
-        return true
-      }
-      dispatchArm()
-      return true
-    }
-    const staleAfterArmCommit = (phase?: string) => {
-      if (!this.stale(record, runtime, epoch)) return false
-      if (!recoverPostArmContinuation()) {
-        if (phase) this.logStaleDrop(record, runtime, epoch, phase)
-      }
-      return true
-    }
-    if (staleAfterArmCommit("after loop arm commit")) return
-    this.notify(sessionID, "loop", "info", `Loop ${iteration} of ${maxLoops} achieved`, `→ v${nextIteration}: ${truncate(armedCondition, 160)}`)
-    // A stale step (the record was superseded by a clear/replace during the commit await) must not
-    // reach the compaction request or the arming steer.
-    if (staleAfterArmCommit("before loop compaction/steer")) return
-    // Queue a boundary compaction BEFORE the armed iteration's synthetic steer, so the next version arms
-    // with a fresh context. Awaiting only waits for the host's acceptance of the request. Any request made at
-    // an earlier arm is settled first, here, before any other bookkeeping: a landed compaction is recorded as
-    // such (success notice, misses reset, fresh requests re-enabled); an unmeasurable context never counts as
-    // a miss nor a landing (one forced re-request at the first unmeasurable tick, then staleness-unknown with
-    // a trickle of at most one forced re-request per 2 arms — never a full suspension); a measurable no-drop
-    // counts a miss — the host-unwilling warning fires once at 2 misses, re-requests drop to a trickle every
-    // 3rd arm, and COMPACT_MISS_CAP stays as a backstop final warning rather than the only signal.
-    // An unlanded pending request is NOT re-issued on every arm, and a fresh request is not made on the arm
-    // that just observed the landing: every arm stacking a request is what piled up "Nothing to compact yet"
-    // dividers and their re-anchor notes. The loop keeps running throughout.
-    if (this.deps.compactAtBoundary) {
-      const pending = record.loopCompact && !record.loopCompact.landedAt ? record.loopCompact : undefined
-      let force = false
-      let misses = 0
-      let staleness = pending?.stalenessUnknown === true
-      let skipRequest: "landed" | "pending" | undefined
-      if (pending) {
-        const size = this.deps.estimateContext ? await this.bestEffort(this.deps.estimateContext(sessionID), "context estimate", { sessionID }) : undefined
-        if (staleAfterArmCommit()) return
-        if (this.contextDropped(pending, size)) {
-          this.landPending(record, pending, size)
-          skipRequest = "landed"
-          await this.commit(record)
-          this.notify(sessionID, "compact", "success", "Compaction landed", `Context dropped to ~${size} tokens at the loop boundary.`)
-        } else if (size === undefined) {
-          // Unmeasurable is not a miss and never a landing. Track the streak; the first tick forces one
-          // re-request past cooldown, repeated ticks mark the pending request staleness-unknown — never a
-          // full suspension while the armed iteration is below maxLoops.
-          const unmeasurableTicks = (pending.unmeasurableTicks ?? 0) + 1
-          if (unmeasurableTicks === 1) {
-            record.loopCompact = { ...pending, unmeasurableTicks }
-            force = true
-            log.info("loop boundary compact: context unestimable; one forced re-request past cooldown", { sessionID })
-          } else {
-            if (!staleness) {
-              staleness = true
-              this.notify(sessionID, "compact", "warning", "Compaction landing unknown", "The context size is unavailable, so the boundary compaction cannot be confirmed landed or missed; the loop keeps running with at most one forced re-request per 2 arms.")
-            }
-            record.loopCompact = { ...pending, unmeasurableTicks, stalenessUnknown: true }
-            // At most one forced re-request per 2 arms under unknown staleness; never the hard cap.
-            force = unmeasurableTicks % 2 === 0
-            log.info("loop boundary compact: staleness unknown; re-requesting on the 2-arm trickle", { sessionID, unmeasurableTicks, force })
-          }
-          await this.commit(record)
-        } else {
-          misses = pending.misses + 1
-          const unwillingWarned = pending.unwillingWarned === true || misses >= COMPACT_MISS_RETRY
-          const measurableLoopState = { ...pending, misses, unwillingWarned }
-          // A measurable arm CLEARS the unmeasurable/staleness streaks: absence, not explicit undefined keys.
-          delete measurableLoopState.unmeasurableTicks
-          delete measurableLoopState.stalenessUnknown
-          record.loopCompact = measurableLoopState
-          if (misses === COMPACT_MISS_RETRY && pending.unwillingWarned !== true) {
-            // The host will not compact (2 measurable arms, no landing): say it once, exactly.
-            this.notify(sessionID, "compact", "warning", "Compaction not landing", COMPACT_MISS_NOTICE)
-          } else if (misses === COMPACT_MISS_CAP) {
-            // Backstop only: one final warning at the cap crossing; re-requests continue as a trickle.
-            this.notify(sessionID, "compact", "warning", "Compaction not landing", `The boundary compaction still has not landed after ${COMPACT_MISS_CAP} armed iterations; re-requests continue every 3rd arm. Run /compact manually if you want it now.`)
-          }
-          // misses 1: silent count. misses 2: forced re-request (just warned). misses >= 3: trickle every 3rd arm.
-          force = misses === COMPACT_MISS_RETRY || misses % 3 === 0
-          log.info("loop boundary compact miss counted at arm", { sessionID, misses, force })
-          await this.commit(record)
-        }
-        if (staleAfterArmCommit()) return
-      }
-      if (pending && !skipRequest && !force) skipRequest = "pending"
-      if (skipRequest) {
-        log.info("loop boundary compact skipped at this arm", { sessionID, reason: skipRequest })
-      }
-      const result: BoundaryCompactResult =
-        skipRequest !== undefined
-          ? { requested: false, reason: skipRequest === "landed" ? "too-small" : "cooldown" }
-          : await this.deps
-              .compactAtBoundary(sessionID, { ...(force ? { force: true } : {}), cold: true })
-              .catch((error): BoundaryCompactResult => {
-                log.warn("loop boundary compact failed", { sessionID, error: errorMessage(error) })
-                return { requested: false, reason: "read-failed" }
-              })
-      if (staleAfterArmCommit()) return
-      if (result.requested) {
-        // Carry the miss count forward until a compaction actually lands: re-requesting is not evidence of landing.
-        // Reads the post-settle record, not the pre-settle pending: spread it so misses, the once-per-pending
-        // warning flag, and the unmeasurable/staleness state survive the rewrite. The stale estimate is dropped
-        // when the fresh request carries none (it would anchor the drop heuristic to an old number).
-        const settled = record.loopCompact && !record.loopCompact.landedAt ? record.loopCompact : undefined
-        const { estimatedTokens: _staleEstimate, ...carried } = settled ?? {}
-        record.loopCompact = {
-          ...carried,
-          requestedAt: clock.now(),
-          ...(result.estimatedTokens !== undefined ? { estimatedTokens: result.estimatedTokens } : {}),
-          iteration: nextIteration,
-          misses,
-        }
-        await this.commit(record)
-        if (staleAfterArmCommit()) return
-      }
-      // A denied request stays as-is: the settle step already counted this arm as a miss when a pending request exists,
-      // and a busy deferral never forces an unsafe compact.
-    }
-    await armContinuation()
-  }
 
   private evaluationFailed(record: GoalRecord, runtime: Runtime, tools: number, error: unknown) {
     const { log } = this.deps
@@ -2790,7 +2017,6 @@ export class GoalController {
   private defer(record: GoalRecord, runtime: Runtime, work: BackgroundWork, tools: number) {
     const { clock } = this.deps
     runtime.carriedToolCalls += tools
-    runtime.iterationDeferred = true
     const firstDefer = runtime.deferredSince === undefined
     runtime.deferredSince ??= clock.now()
     if (firstDefer) {
@@ -2823,8 +2049,8 @@ export class GoalController {
   private async checkin(record: GoalRecord, runtime: Runtime, previous: BackgroundWork) {
     const { config, clock, background } = this.deps
     if (this.goals.get(record.sessionID) !== record || record.status !== "active" || this.running.has(record.sessionID)) return
-    // A deferral's check-in must not wake the parent while the turn's judge/verifier (or the loop planner that
-    // follows a met verdict) is still running: the verdict's own continuation is about to deliver the result.
+    // A deferral's check-in must not wake the parent while the turn's judge/verifier is still running: the
+    // verdict's own continuation is about to deliver the result.
     // No live deferral means the check is obsolete (evaluation already started) — drop it. Still deferred but
     // evaluating means a straggler timer caught the judge mid-flight — re-arm so it waits for completion.
     if (runtime.deferredSince === undefined && record.waitingSince === undefined) return
@@ -2947,7 +2173,7 @@ export class GoalController {
         // Explicit `resume: true` (Workstream LX): the kickoff must wake the session. The host contract
         // (session.synthetic) admits with `resume` omitted/true → `SessionExecution.wake` is scheduled;
         // `false` records the input with no wake. Omitting it left the arm's fate to the host default,
-        // and the armed loop could park with the pill reading "active" — indistinguishable from stuck.
+        // and the goal could park with the pill reading "active" — indistinguishable from stuck.
         resume: true,
       })
       // The owed steer is admitted; no restart recovery is needed for this turn any more.
@@ -2974,11 +2200,10 @@ export class GoalController {
 
   /**
    * One terminal settle for every terminal path: persist the status, then announce it with a single outcome
-   * story. Plain met/impossible, loop completion, and fatal failure all route through here, so the
-   * finish→story→notify sequence is written once instead of copied per branch. `reason` is stored on the
-   * record and echoed in the notice body (falling back to the condition, exactly as the plain-goal paths did).
-   * Callers keep any path-specific log line; the returned promise is the durable `finish` write, so loop
-   * callers await it and plain-goal/terminal callers fire-and-forget, unchanged.
+   * story. Met/impossible and fatal failure all route through here, so the finish→story→notify sequence is
+   * written once instead of copied per branch. `reason` is stored on the record and echoed in the notice body
+   * (falling back to the condition). Callers keep any path-specific log line; the returned promise is the
+   * durable `finish` write, so callers can choose to await it.
    */
   private settleTerminal(
     record: GoalRecord,
@@ -3004,8 +2229,7 @@ export class GoalController {
   }
   /**
    * Persists the paused record before returning; the returned promise resolves once the durable write lands.
-   * Non-loop callers may ignore it (fire-and-forget, as before); loop call sites await it so a restart
-   * cannot restore the pre-pause state.
+   * Callers may ignore it (fire-and-forget) or await it so a restart cannot restore the pre-pause state.
    */
   private pause(record: GoalRecord, reason: string, cause: PauseCause): Promise<void> {
     const runtime = this.runtime(record.sessionID)
@@ -3030,9 +2254,9 @@ export class GoalController {
 
   /**
    * Persists the terminal status before returning; the returned promise resolves once the durable write lands.
-   * Non-loop callers may ignore it (fire-and-forget, as before); the goal-loop end path awaits it so a crash
-   * between the loop's last met verdict and the write cannot restore an active loop and re-evaluate the condition.
-   * The final spend snapshot still resolves in the background and re-saves the record.
+   * Callers may ignore it (fire-and-forget) or await it so a crash between the final verdict and the write
+   * cannot restore an active goal and re-evaluate the condition. The final spend snapshot still resolves in
+   * the background and re-saves the record.
    */
   private finish(record: GoalRecord, status: Exclude<GoalStatus, "active" | "paused">, reason?: string): Promise<void> {
     // Absence, not explicit undefined: the host rejects explicit-undefined keys in any RPC payload.
@@ -3046,11 +2270,6 @@ export class GoalController {
     if (reason) record.reason = reason
     record.endedAt = this.deps.clock.now()
     this.writeLearningGoalTerminal(record)
-    // Terminal records are inert: drop any one-shot re-anchor armed before the finish so it cannot
-    // ride a later model request (a compaction landing between the arm and the finish would
-    // otherwise inject "keep working" ground truth for a finished goal).
-    this.pendingAnchors.delete(record.sessionID)
-    this.lastReanchorAt.delete(record.sessionID)
     // Bound the in-memory map before committing: the just-finished record is the newest, so it is never evicted here.
     this.evictTerminalGoalsBeyondRetention()
     const saved = this.commit(record)
@@ -3135,8 +2354,6 @@ export class GoalController {
     for (const { sessionID } of victims) {
       this.goals.delete(sessionID)
       this.lastCommit.delete(sessionID)
-      this.lastReanchorAt.delete(sessionID)
-      this.pendingAnchors.delete(sessionID)
     }
   }
 
@@ -3181,10 +2398,6 @@ export class GoalController {
     ])
   }
 
-  private writeLearningLoopIteration(record: GoalRecord, entry: LoopEntry): void {
-    this.appendLearning(record, "loop iteration", { iteration: entry.version }, (now) => [buildLoopIterationLearningEntry(record, entry, now)])
-  }
-
   private writeLearningTurnVerdict(record: GoalRecord, entry: VerdictEntry): void {
     this.appendLearning(record, "turn verdict", { turn: entry.turn }, (now) => [buildTurnVerdictLearningEntry(record, entry, now)])
   }
@@ -3208,7 +2421,7 @@ export class GoalController {
   private runtime(sessionID: string): Runtime {
     let runtime = this.runtimes.get(sessionID)
     if (!runtime) {
-      runtime = { sessionID, epoch: 0, toolCalls: 0, iterationToolCalls: 0, carriedToolCalls: 0, evaluating: false, awaitingExecution: false, dropStragglerSucceeded: false, iterationDeferred: false, planning: false, heartbeating: false, waitingPaint: false }
+      runtime = { sessionID, epoch: 0, toolCalls: 0, carriedToolCalls: 0, evaluating: false, awaitingExecution: false, dropStragglerSucceeded: false, planning: false, heartbeating: false, waitingPaint: false }
       this.runtimes.set(sessionID, runtime)
     }
     return runtime
@@ -3222,12 +2435,10 @@ export class GoalController {
       sessionID,
       epoch: (previous?.epoch ?? 0) + 1,
       toolCalls: previous?.toolCalls ?? 0,
-      iterationToolCalls: 0,
       carriedToolCalls: 0,
       evaluating: false,
       awaitingExecution: false,
       dropStragglerSucceeded: false,
-      iterationDeferred: false,
       planning: false,
       heartbeating: previous?.heartbeating ?? false,
       waitingPaint: false,
@@ -3288,14 +2499,14 @@ export class GoalController {
         void this.commit(record)
       }
     }
-    // An injected wake bumps the epoch and clears the turn timer, but a pending loop-advance retry must survive:
-    // the evaluator child's completion lands after the summary/plan step superseded the advance, and erasing its
-    // timer is what stranded a met verdict with `verdict` still on the record and the loop stuck `active`.
-    if (runtime.loopRecovery !== undefined) {
-      if (runtime.loopRecovery.epoch === runtime.epoch - 1) runtime.loopRecovery.epoch = runtime.epoch
+    // An injected wake bumps the epoch and clears the turn timer, but a pending verdict re-land must survive:
+    // the judge child's completion can land after a wake superseded the verdict, and erasing its timer is what
+    // stranded the goal with `verdict` still on the record and nothing dispatched.
+    if (runtime.verdictRecovery !== undefined) {
+      if (runtime.verdictRecovery.epoch === runtime.epoch - 1) runtime.verdictRecovery.epoch = runtime.epoch
       else {
-        this.deps.clock.clearTimeout(runtime.loopRecovery.timer)
-        runtime.loopRecovery = undefined
+        this.deps.clock.clearTimeout(runtime.verdictRecovery.timer)
+        runtime.verdictRecovery = undefined
       }
     }
     if (runtime.timer !== undefined) this.deps.clock.clearTimeout(runtime.timer)
@@ -3316,12 +2527,12 @@ export class GoalController {
     }, ms)
   }
 
-  /** Loop-advance retry timer, carried across injected wakes instead of being cancelled with the turn timer. */
-  private scheduleLoopRecovery(runtime: Runtime, ms: number, callback: () => void) {
-    if (runtime.loopRecovery !== undefined) this.deps.clock.clearTimeout(runtime.loopRecovery.timer)
-    runtime.loopRecovery = {
+  /** Verdict re-land timer, carried across injected wakes instead of being cancelled with the turn timer. */
+  private scheduleVerdictRecovery(runtime: Runtime, ms: number, callback: () => void) {
+    if (runtime.verdictRecovery !== undefined) this.deps.clock.clearTimeout(runtime.verdictRecovery.timer)
+    runtime.verdictRecovery = {
       timer: this.deps.clock.setTimeout(() => {
-        runtime.loopRecovery = undefined
+        runtime.verdictRecovery = undefined
         if (!this.disposed) callback()
       }, ms),
       epoch: runtime.epoch,
@@ -3340,7 +2551,7 @@ export class GoalController {
   /**
    * Resolves once the write has been attempted; a rejecting durable write is normalized to "did not land"
    * (and logged), so the promise never rejects and fire-and-forget call sites are safe by construction.
-   * Most callers ignore the result; the loop arm awaits it so a restart cannot restore the pre-arm state.
+   * Most callers ignore the result; critical paths await it so a restart cannot restore pre-write state.
    * A failed write drops the record from the no-op cache so the next identical commit retries the durable write instead of assuming it landed.
    */
   private commit(record: GoalRecord): Promise<void> {

@@ -1,31 +1,24 @@
 import type { GoalConfig } from "../core/config.ts"
 import {
   evaluateIndependently,
-  nextGoalIndependently,
-  nextGoalInSession,
   REPAIR,
   STRICT_REPAIR,
-  summarizeIndependently,
-  summarizeInSession,
   type EvaluationFacts,
 } from "../core/prompts.ts"
 import { renderTranscript } from "../core/transcript.ts"
 import type { CommitPolicy, ModelRef } from "../core/types.ts"
 import { parseVerdict } from "../core/verdict.ts"
 import { isUsageLimitError, errorMessage } from "../core/errors.ts"
-import type { EvaluationRequest, EvaluationResult, EvaluatorPort, Logger, LoopSummaryRequest, NextGoalRequest } from "./ports.ts"
+import type { EvaluationRequest, EvaluationResult, EvaluatorPort, Logger } from "./ports.ts"
 import { truncate } from "../core/format.ts"
-import { stripReasoningControl } from "../core/sanitize.ts"
 
 interface EvaluatorDeps {
   /**
    * The verdict from the harness's `evaluator` subagent child for this turn: it builds the rubric, runs the child
    * and parses its text through the authoritative contract guard. The child is parented to the working session and
-   * reused for every verdict and loop generation, so no new top-level session is created. No worker delegation.
+   * reused for every verdict, so no new top-level session is created. No worker delegation.
    */
   nativeVerdict?(sessionID: string, signal: AbortSignal, turn: number, ownerInFlight: boolean): Promise<EvaluationResult | undefined>
-  /** Transient generation over the live session transcript; never persisted. */
-  sessionGenerate(sessionID: string, prompt: string, signal: AbortSignal): Promise<string>
   /** Generation on a specific model. The host runs it on the same reused evaluator subagent child of `sessionID`. */
   modelGenerate(sessionID: string, model: ModelRef, prompt: string, signal: AbortSignal): Promise<string>
   /** Current model-visible context of a session (post-compaction). */
@@ -37,9 +30,6 @@ interface EvaluatorDeps {
    */
   sessionModel?(sessionID: string, signal: AbortSignal): Promise<ModelRef | undefined>
 }
-
-/** Hard cap on a generated next-condition's length, in characters, in both the independent and session paths. */
-const MAX_GENERATED_CONDITION_CHARS = 4_000
 
 export class EvaluationError extends Error {
   override readonly name: string = "EvaluationError"
@@ -83,7 +73,7 @@ export class Evaluator implements EvaluatorPort {
     private readonly log: Logger,
   ) {}
 
-  /** True while this plugin has a session-mode evaluation in flight for the session (inflight contention tracking). */
+  /** In-flight contention flag consumed by the transcript hook; the judge now owns its own lifetime, so nothing here claims it. */
   isEvaluating(sessionID: string) {
     return (this.inflight.get(sessionID) ?? 0) > 0
   }
@@ -113,10 +103,9 @@ export class Evaluator implements EvaluatorPort {
     let result: EvaluationResult | undefined
     try {
       // The native verdict owns its own lifetime: the harness parks the wait on the judge child's
-      // terminal event, and on a `met` loop verdict it waits for the nested planner's summary before
-      // finishing. A timer here would cut that child flow off mid-plan and discard the met verdict, so
-      // only the caller's signal (user interrupt / session teardown) can end this wait. Other generation
-      // steps still use their own budgets; this one is deliberately event-driven.
+      // terminal event. A timer here would cut that child flow off and discard the verdict, so only the
+      // caller's signal (user interrupt / session teardown) can end this wait. Other generation steps
+      // still use their own budgets; this one is deliberately event-driven.
       result = await this.deps.nativeVerdict!(request.sessionID, signal, request.turn, request.ownerInFlight)
     } catch (error) {
       // An aborted caller or a quota failure propagates unchanged. Every other failure is an unreadable
@@ -124,8 +113,7 @@ export class Evaluator implements EvaluatorPort {
       if (signal.aborted || isUsageLimitError(error) || error instanceof EvaluationTimeoutError) throw error
       throw new EvaluatorVerdictError(`no usable evaluator subagent verdict: ${truncate(errorMessage(error), 200)}`)
     }
-    // Boundary invariant: a verdict that resolves AFTER the caller aborted must not be returned — especially
-    // not a `met` carrying a plannedCondition, which would arm an iteration nobody is left to land. The pre-await
+    // Boundary invariant: a verdict that resolves AFTER the caller aborted must not be returned. The pre-await
     // check and the catch's abort rethrow cover the other two windows; this closes the post-await one so a future
     // wait-mechanism refactor cannot silently drop the abort contract again.
     if (signal.aborted) throw new EvaluationError("evaluation aborted after the verdict completed")
@@ -159,8 +147,8 @@ export class Evaluator implements EvaluatorPort {
    * Model for a judge generation: the pinned `model` when configured, otherwise — when the `inherit` sentinel is
    * set — the parent session's current model. Called per generation so a mid-goal `/model` switch is followed on the
    * very next generation. A missing or failing host port degrades to `undefined`, which fails a consensus second
-   * vote closed and routes loop steps to the session summarizer; the inherit path itself never hard-fails. The model
-   * is resolved exactly once here — the host does not look it up again when it spawns the child.
+   * vote closed; the inherit path itself never hard-fails. The model is resolved exactly once here — the host
+   * does not look it up again when it spawns the child.
    */
   private async resolveModel(sessionID: string, signal: AbortSignal): Promise<ModelRef | undefined> {
     const pinned = this.config.model
@@ -171,11 +159,11 @@ export class Evaluator implements EvaluatorPort {
       // The host lookup is bounded by the same budget as the generation it precedes: an inherited model
       // must never hang the evaluation with no timeout and no diagnostic (the catch below degrades instead).
       const current = await this.underBudget((s) => port(sessionID, s), signal, "model resolution")
-      if (!current) this.log.warn("inherited evaluator model: parent session has no active model; using session path")
+      if (!current) this.log.warn("inherited evaluator model: parent session has no active model")
       return current
     } catch (error) {
       if (signal.aborted) throw error
-      this.log.warn("inherited evaluator model unavailable; using session path", { error: String(error) })
+      this.log.warn("inherited evaluator model unavailable", { error: String(error) })
       return undefined
     }
   }
@@ -190,67 +178,6 @@ export class Evaluator implements EvaluatorPort {
     const transcript = renderTranscript(messages, { maxChars: this.config.maxTranscriptChars })
     const prompt = evaluateIndependently(request.condition, facts, transcript, request.commit ?? this.commit)
     return this.ask(this.evaluatorGenerate(model, request.sessionID), prompt, signal)
-  }
-
-  /** Track a session's in-flight generative work so maxTokens throttling can see contention. */
-  private async trackInflight<T>(sessionID: string, run: () => Promise<T>): Promise<T> {
-    this.inflight.set(sessionID, (this.inflight.get(sessionID) ?? 0) + 1)
-    try {
-      return await run()
-    } finally {
-      const left = (this.inflight.get(sessionID) ?? 1) - 1
-      if (left > 0) this.inflight.set(sessionID, left)
-      else this.inflight.delete(sessionID)
-    }
-  }
-
-  /** Loop step: compact one achieved iteration into a machine-consumable block. */
-  async summarize(request: LoopSummaryRequest): Promise<string> {
-    const signal = request.signal
-    const model = this.config.mode === "independent" ? await this.resolveModel(request.sessionID, signal) : undefined
-    if (model) {
-      try {
-        const messages = await this.underBudget((s) => this.deps.context(request.sessionID, s), signal, "transcript read")
-        const transcript = renderTranscript(messages, { maxChars: this.config.maxTranscriptChars })
-        const generate = this.evaluatorGenerate(model, request.sessionID)
-        const text = await this.underBudget((s) => generate(summarizeIndependently(request, transcript), s), signal, "summary")
-        return this.cap(stripReasoningControl(text), request.maxSummaryTokens)
-      } catch (error) {
-        if (signal.aborted) throw error
-        this.log.warn("independent summarizer failed; falling back to session summarizer", { error: String(error) })
-      }
-    }
-    return this.trackInflight(request.sessionID, async () => {
-      const text = await this.underBudget((s) => this.deps.sessionGenerate(request.sessionID, summarizeInSession(request), s), signal, "summary")
-      return this.cap(stripReasoningControl(text), request.maxSummaryTokens)
-    })
-  }
-
-  /** Loop step: generate the next condition (or LOOP_COMPLETE). Returns the raw reply, trimmed. */
-  async nextGoal(request: NextGoalRequest): Promise<string> {
-    const signal = request.signal
-    const model = this.config.mode === "independent" ? await this.resolveModel(request.sessionID, signal) : undefined
-    if (model) {
-      try {
-        const generate = this.evaluatorGenerate(model, request.sessionID)
-        const text = await this.underBudget((s) => generate(nextGoalIndependently(request), s), signal, "next-condition")
-        return text.trim().slice(0, MAX_GENERATED_CONDITION_CHARS)
-      } catch (error) {
-        if (signal.aborted) throw error
-        this.log.warn("independent next-goal generator failed; falling back to session generator", { error: String(error) })
-      }
-    }
-    return this.trackInflight(request.sessionID, async () => {
-      const text = await this.underBudget((s) => this.deps.sessionGenerate(request.sessionID, nextGoalInSession(request), s), signal, "next-condition")
-      return text.trim().slice(0, MAX_GENERATED_CONDITION_CHARS)
-    })
-  }
-
-  /** Hard budget per the documented formula: at most `max(200, tokens) * 4` characters, single trailing ellipsis when cut. */
-  private cap(text: string, tokens: number): string {
-    const limit = Math.max(200, tokens) * 4
-    const flat = text.trim()
-    return flat.length <= limit ? flat : `${flat.slice(0, limit - 1)}…`
   }
 
   /**

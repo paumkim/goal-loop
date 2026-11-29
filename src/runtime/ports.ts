@@ -2,8 +2,7 @@
  * Narrow interfaces the controller depends on. The plugin entry adapts OpenCode's context to them;
  * tests substitute fakes. Nothing in here imports OpenCode, so the core stays host-agnostic.
  */
-import type { BacklogSuggestion, GoalSnapshot, LoopEntry, Notice, UsageSnapshot, Verdict } from "../core/types.ts"
-export type { BacklogSuggestion } from "../core/types.ts"
+import type { GoalSnapshot, Notice, UsageSnapshot, Verdict } from "../core/types.ts"
 
 export type Delivery = "steer" | "queue"
 
@@ -27,7 +26,7 @@ export interface SessionPort {
   usage(sessionID: string): Promise<UsageSnapshot | undefined>
   /**
    * Ask the host to compact the session's context. `cold` installs an empty replay window so the next turn sees no
-   * conversation at all; used only at a goal-loop version boundary, never for ordinary auto-compaction.
+   * conversation at all; ordinary auto-compaction leaves it unset.
    */
   compact(sessionID: string, opts?: { cold?: boolean }): Promise<void>
 }
@@ -59,52 +58,10 @@ export interface EvaluationResult {
    * omit this field and stay byte-for-byte unchanged.
    */
   readonly abstain?: import("../core/evaluation-gate.ts").EvaluationAbstention
-  /**
-   * Next-goal condition planned by the nested planner child of the evaluator session, emitted by the
-   * auto-trigger when this verdict is a goal-loop `met`. The controller arms it directly so one met
-   * verdict yields one plan and one delivery, with no second planner generation.
-   */
-  readonly plannedCondition?: string
-}
-
-export interface LoopSummaryRequest {
-  readonly sessionID: string
-  readonly objective: string
-  readonly condition: string
-  readonly reason: string
-  readonly turn: number
-  readonly elapsedMs: number
-  readonly toolCalls: number
-  readonly history: ReadonlyArray<LoopEntry>
-  readonly maxSummaryTokens: number
-  readonly signal: AbortSignal
-}
-
-export interface NextGoalRequest {
-  readonly sessionID: string
-  readonly objective: string
-  readonly history: ReadonlyArray<LoopEntry>
-  readonly latestSummary: string
-  readonly signal: AbortSignal
-  /** Condition just achieved; the fallback planner gets the same anchor as the nested child. */
-  readonly latestCondition?: string
-  /** Exact met-verdict report (or the parts available to the controller) when the nested planner was unavailable. */
-  readonly latestVerdict?: string
-  /** Optional backlog hint from docs/improvement-backlog.json (de-duplicated). */
-  readonly backlogSuggestion?: BacklogSuggestion
-  /** Recent learning journal entries (formatted) to apply in next iteration planning. */
-  readonly recentLearnings?: string
-  /** Counted-loop context: activations already landed and the required total. Suppresses LOOP_COMPLETE
-   *  so the in-session planner generates and delivers the next owed goal instead of a fixed fallback. */
-  readonly requiredCount?: { readonly landed: number; readonly maxLoops: number }
 }
 
 export interface EvaluatorPort {
   evaluate(request: EvaluationRequest): Promise<EvaluationResult>
-  /** Loop step: compact one achieved iteration. Optional so fakes/older implementations stay valid. */
-  summarize?(request: LoopSummaryRequest): Promise<string>
-  /** Loop step: generate the next condition, or reply LOOP_COMPLETE. Raw text; callers validate. */
-  nextGoal?(request: NextGoalRequest): Promise<string>
 }
 
 export interface BackgroundWork {

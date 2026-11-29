@@ -1,6 +1,6 @@
 import { truncate } from "../format.ts"
 import { stripReasoningControl } from "../sanitize.ts"
-import type { CommitPolicy, LoopEntry } from "../types.ts"
+import type { CommitPolicy } from "../types.ts"
 
 /** Escape closing goal-family tags so a quoted directive cannot break out of its wrapper. */
 export const escape = (text: string) => text.replace(/<\/(goal[\w-]*)>/gi, "<\\/$1>")
@@ -48,7 +48,7 @@ const HISTORY_INJECT_LIMIT = 10
 export const REANCHOR_HISTORY_INJECT_LIMIT = 3
 
 /** Compact one-line-per-iteration block; the only loop state a prompt ever carries. */
-export const historyBlock = (history: ReadonlyArray<LoopEntry>, limit: number = HISTORY_INJECT_LIMIT): string => {
+export const historyBlock = (history: ReadonlyArray<{ readonly condition: string; readonly summary: string }>, limit: number = HISTORY_INJECT_LIMIT): string => {
   if (history.length === 0) return "(none — this is the first iteration)"
   // Inject only the most recent iterations; older ones already shaped the objective and would just grow the prompt.
   const kept = history.slice(-limit)

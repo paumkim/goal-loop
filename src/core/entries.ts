@@ -99,7 +99,7 @@ export function pruneSnapshotEntries(
  * A planning placeholder is live in the TUI cache but has no persisted record: every re-pull in the
  * planning window resolves `null` ("no record yet") or a stale terminal record left by a previous
  * goal in the same session. Neither is the placeholder completing. Treating either as live→terminal
- * used to arm the "loop complete" acknowledgment, close the HUD and blink the indicator out before
+ * used to arm the goal-complete acknowledgment, close the HUD and blink the indicator out before
  * `arm()`'s authoritative snapshot arrived. Keep the placeholder until a real live snapshot (a
  * different record id) replaces it. The guard is id-based so a genuine arm is never swallowed.
  *
@@ -200,20 +200,14 @@ export function bumpReceivedAt(entries: Readonly<Record<string, GoalSnapshotCach
  * so the carried figure is a lower bound, never a lie; the next `get` pull (dialog open, stale-chrome
  * re-pull) replaces it with the settled one. Returns the same reference when there is nothing to carry
  * (keeps the hot path allocation-free).
- *
- * A pending→landed `loopCompact.landedAt` flip invalidates the cached context total: it described the
- * pre-compaction context, which the host just replaced. The carried number is dropped instead of
- * painted as current; the meter renders nothing until the server sends the post-compaction count
- * (the estimate of the first assistant step after the landing). Spend is unaffected by a compaction.
  */
 export function preserveCarriedFields(previous: GoalSnapshot | null | undefined, next: GoalSnapshot | null): GoalSnapshot | null {
   if (next === null) return next
   // Only the same record may lend its cached figures to the next snapshot; a cleared-then-armed goal
   // reuses the sessionID with a fresh id, and the old record's estimate must never paint the new one.
   const sameRecord = previous !== null && previous !== undefined && previous.id === next.id ? previous : undefined
-  const landed = compactionJustLanded(sameRecord, next)
   let merged = next
-  if (merged.contextSize === undefined && !landed) {
+  if (merged.contextSize === undefined) {
     const carried = sameRecord?.contextSize
     if (typeof carried === "number" && Number.isFinite(carried) && carried >= 0) merged = { ...merged, contextSize: carried }
   }
@@ -224,13 +218,6 @@ export function preserveCarriedFields(previous: GoalSnapshot | null | undefined,
   return merged
 }
 
-
-/** True when `next` shows a boundary compaction landed that `previous` had pending (or unnoticed). */
-function compactionJustLanded(previous: GoalSnapshot | null | undefined, next: GoalSnapshot): boolean {
-  const landed = next.loopCompact?.landedAt
-  if (landed === undefined) return false
-  return previous?.loopCompact?.landedAt !== landed
-}
 
 /**
  * The TUI's `changed`-event / re-pull intake, extracted pure from the render tree: store `goal` under

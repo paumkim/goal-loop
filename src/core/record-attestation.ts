@@ -10,24 +10,24 @@
  * so every rendered byte — leading spaces, glyphs, singular/plural, the gap row, the trailing blank
  * line — stays exactly where it was.
  */
-import { conditionCellOf, iterationList, recordStatusCell, shortSha, stampOf } from "./dossier.ts"
+import { conditionCellOf, recordStatusCell, shortSha, stampOf } from "./dossier.ts"
 import type { RecordAnswer } from "./dossier.ts"
 import type { GoalSnapshot } from "./types.ts"
 
-/** The shas the record quotes, in first-appearance order, with the iterations that quote each. */
+/** The shas the record quotes in its verdict trail, in first-appearance order, with the evaluated turns that quote each. */
 export function recordShaMentions(goal: GoalSnapshot): { readonly sha: string; readonly iterations: number[] }[] {
   const mentions: { sha: string; iterations: number[] }[] = []
   const index = new Map<string, number>()
-  for (const entry of goal.loopHistory ?? []) {
+  for (const entry of goal.history ?? []) {
     const sha = typeof entry.sha === "string" ? entry.sha.trim() : ""
     if (!sha) continue
     const at = index.get(sha)
     if (at !== undefined) {
-      mentions[at]!.iterations.push(entry.version)
+      mentions[at]!.iterations.push(entry.turn)
       continue
     }
     index.set(sha, mentions.length)
-    mentions.push({ sha, iterations: [entry.version] })
+    mentions.push({ sha, iterations: [entry.turn] })
   }
   return mentions
 }
@@ -39,7 +39,7 @@ type RecordAnswerProbe = (sha: string) => boolean | "unknown"
 export interface RecordCheckShape<Status extends string = string> {
   readonly sha: string
   readonly shortSha: string
-  /** 1-based loop iterations that quote this sha (oldest first). */
+  /** 1-based evaluated turns that quote this sha (oldest first). */
   readonly iterations: readonly number[]
   readonly status: Status
 }
@@ -55,7 +55,7 @@ interface NeutralCounts {
 /** The sweep result: neutral counts plus the per-sha checks. */
 interface RecordSweep<Status extends string = string> extends NeutralCounts {
   readonly checks: readonly RecordCheckShape<Status>[]
-  /** Total mentions across all iterations (unique shas can be > 0 mentions apart). */
+  /** Total mentions across all evaluated turns (unique shas can be > 0 mentions apart). */
   readonly mentions: number
 }
 
@@ -95,7 +95,7 @@ export function sweepRecordMentions<Status extends string = string>(
 
 /** The caller's exact strings for one Markdown report; no prose is synthesized here. */
 interface RecordReportFormat {
-  /** First line, e.g. `# /loop record verification`. */
+  /** First line, e.g. `# Goal record verification`. */
   readonly title: string
   /** Third column header, e.g. `resolves`. */
   readonly columnHeader: string
@@ -143,7 +143,7 @@ export function renderRecordReport(
     "| --- | --- | --- |",
   ]
   for (const check of input.checks) {
-    lines.push(`| ${check.shortSha} | ${iterationList(check.iterations)} | ${statusCell(check.status)} |`)
+    lines.push(`| ${check.shortSha} | ${check.iterations.join(", ")} | ${statusCell(check.status)} |`)
   }
   if (input.checks.length === 0) lines.push("| — | — | — |")
   lines.push("", format.countsLine, "", format.footer, "")

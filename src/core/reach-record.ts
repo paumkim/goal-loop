@@ -6,8 +6,8 @@
  * line of history. Not a new document: a report over the existing one, same generation discipline.
  *
  * Honesty rules, same as the rest of the plugin:
- *   - Only the sha strings the record actually quotes (the loop ledger's per-iteration shas, oldest
- *     first) are checked. Deduplicated by sha; the iterations that quote each sha are listed.
+ *   - Only the sha strings the record actually quotes (the verdict trail's per-turn shas, oldest
+ *     first) are checked. Deduplicated by sha; the turns that quote each sha are listed.
  *   - A probe that cannot answer is `unknown`, never folded into `no`. "git could not run" (no binary,
  *     not a repository, unparseable sha, timed out) is categorically different from "git ran and this
  *     sha does not belong to this history" (exit 1). Unknown is reported as unknown.
@@ -59,7 +59,7 @@ export interface ReachVerification {
   readonly checks: readonly ReachCheck[]
   /** Unique shas the record quotes. */
   readonly unique: number
-  /** Total mentions across all iterations. */
+  /** Total mentions across all evaluated turns. */
   readonly mentions: number
   readonly ancestors: number
   readonly unreached: number
@@ -89,7 +89,7 @@ export function reachReportMarkdown(goal: GoalSnapshot, reach: ReachVerification
     goal,
     reach,
     {
-      title: "# /loop record ancestry",
+      title: "# Goal record ancestry",
       columnHeader: "on this line",
       countsLine: `- On this line (ancestor of HEAD): ${reach.ancestors} · not on this line: ${reach.unreached} · unknown: ${reach.unknown}`,
       footer: "Not on this line is not misconduct: the sha may live on another branch, may have been rebased away, or this record may predate the merge that carried it. Existence is not ancestry, and ancestry is not content — a sha that belongs to this history may still carry a tree you have not read, and a sha that resolves here may still belong elsewhere. This report asks one question, per sha, of the repository at the directory named above, at generation time, and says nothing about which ref the work landed on, signatures, the working tree's cleanliness, or the content of any commit. Unknown means git could not answer (no binary, not a repository, unparseable sha, timed out) — never counted as “no”.",

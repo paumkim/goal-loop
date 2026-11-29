@@ -4,11 +4,10 @@
  * Some models (observed live: `baidu/ernie-5.5-flash-preview` behind the KiloCode-Free alias, opencode
  * v2.3.2, Workstream XXV) wrap their inner monologue in namespaced tags such as `<ernie:think>…</ernie:think>`
  * — and sometimes emit only the closing half of the tag. Those tags are not goal tags, so `escape()` in
- * prompts.ts does not neutralize them, and the raw stream was persisted into `loopHistory[].summary` and
- * injected into the next-goal planner prompt as `latestSummary`. The observed leak also duplicated the
- * structured block after the stray closer before the summary hit the 1600-character slice.
+ * prompts.ts does not neutralize them; the raw stream can ride a persisted transcript into a later
+ * model request. The observed leak also duplicated the structured block after the stray closer.
  *
- * This module is the code half of the fix; the summarize prompts carry a matching plain-text rule. The
+ * This module is the code half of the fix; the model-facing prompts carry a matching plain-text rule. The
  * filter is conservative about content and aggressive about tags: when in doubt it keeps one copy of the
  * model's answer and discards the reasoning, never the reverse.
  *
@@ -45,7 +44,7 @@ const probe = memoizeBounded((value: string): string => value.toLowerCase().repl
 
 export function stripReasoningControl(text: string): string {
   // Every reasoning tag starts with '<'. Clean model output (the common case) cannot match any of the
-  // three passes, so skip the regex work entirely and return the same result the loop would reach.
+  // three passes, so skip the regex work entirely and return the same result the filter would reach.
   if (text.indexOf("<") < 0) return text.trim()
   let current = text
   for (let pass = 0; pass < MAX_PASSES; pass++) {

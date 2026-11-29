@@ -177,7 +177,7 @@ export interface VerdictEntry {
   readonly toolCalls?: number
   /** Marginal usage this turn consumed (delta against the previous turn's measurement; the first turn diffs against the arm-time reading). Absent on records written before this field landed or when the host cannot measure — never estimated. */
   readonly spend?: UsageSnapshot
-  /** The sha HEAD resolved to when this turn was evaluated (the loop rail stamps it at advance; the per-verdict ledger matches). Absent outside a repository or when HEAD could not be read — never guessed. */
+  /** The sha HEAD resolved to when this turn was evaluated. Absent outside a repository or when HEAD could not be read — never guessed. */
   readonly sha?: string
   /**
    * Verification gate evidence when `evaluator.verifyCommand` ran for this evaluated turn (pass, or a met verdict downgraded to not_met by the gate).
@@ -192,52 +192,6 @@ export interface VerdictEntry {
   /** Profile-aware verification matrix evidence for this turn (additive; preferred over legacy single `verify` when present). */
   readonly verification?: VerdictVerificationMatrix
 }
-
-/** One completed iteration of a `/loop`. Kept as a compact record — never the transcript. */
-export interface LoopEntry {
-  /** 1-based iteration number (v1 is 1). */
-  readonly version: number
-  /** The condition that was achieved. */
-  readonly condition: string
-  /** Machine-consumable summary produced by the evaluator when the iteration was met. */
-  readonly summary: string
-  readonly reason: string
-  readonly turns: number
-  readonly toolCalls: number
-  readonly endedAt: number
-  /** Estimated context size measured at the arm of this iteration (the boundary-compaction estimate tagged with this iteration). Absent when the arm could not measure the context — never estimated, never fabricated. */
-  readonly contextTokens?: number
-  /** The sha HEAD resolved to when the iteration was recorded (stamped at loop advance). Absent outside a repository or when HEAD could not be read — never guessed. */
-  readonly sha?: string
-  /** Usage delta attributed to this iteration alone (diff between the arm-time cumulative usage and the advance-time cumulative usage). Absent when either side could not be measured — never estimated, never fabricated. */
-  readonly spend?: UsageSnapshot
-}
-
-/** Consecutive unlanded boundary compactions after which the plugin emits one final backstop warning. 2 misses arm a forced re-request; past 4 re-requests drop to a trickle every 3rd arm. Lives here so core formatters can display it. */
-export const COMPACT_MISS_CAP = 4
-
-/**
- * Completed-iteration records retained on `loopHistory`. A very long `/loop` would otherwise grow the
- * persisted record — and every outbound snapshot, which `structuredClone`s the record — without bound, one
- * entry per landed iteration. The planner only ever injected the last 10 iterations into the prompt, so
- * retaining the newest 50 loses nothing it used. Oldest entries past the cap are dropped at the single
- * write point (`loopAdvance`). Lives here so core formatters and the controller agree on the bound.
- */
-export const MAX_LOOP_HISTORY_ENTRIES = 50
-
-/** Total landed iterations a display should count: the retained entries plus the ones the cap dropped. */
-export const completedIterationCount = (goal: { readonly loopHistory?: readonly LoopEntry[]; readonly loopHistoryDropped?: number }): number =>
-  (goal.loopHistoryDropped ?? 0) + (goal.loopHistory?.length ?? 0)
-
-/**
- * Bounds a completed-iteration history to the newest `MAX_LOOP_HISTORY_ENTRIES` entries. Returns the retained
- * slice and how many were dropped this call (0 at or below the cap). Callers add the drop count onto the
- * record's `loopHistoryDropped` so displays and ledgers can say "N most recent of M landed" honestly.
- */
-export const boundLoopHistory = (entries: readonly LoopEntry[]): { retained: LoopEntry[]; dropped: number } =>
-  entries.length <= MAX_LOOP_HISTORY_ENTRIES
-    ? { retained: [...entries], dropped: 0 }
-    : { retained: entries.slice(-MAX_LOOP_HISTORY_ENTRIES), dropped: entries.length - MAX_LOOP_HISTORY_ENTRIES }
 
 /**
  * Evaluated-turn records (the verdict trail) retained on `history`. The splice was always there
@@ -260,31 +214,6 @@ export const boundVerdictHistory = (entries: readonly VerdictEntry[]): { retaine
   entries.length <= MAX_VERDICT_HISTORY_ENTRIES
     ? { retained: [...entries], dropped: 0 }
     : { retained: entries.slice(-MAX_VERDICT_HISTORY_ENTRIES), dropped: entries.length - MAX_VERDICT_HISTORY_ENTRIES }
-
-/**
- * Completed-condition strings retained on the record as the anti-repeat/near-duplicate gate ledger. The gates
- * must catch a planner re-offering a condition that completed before the retained 50-entry iteration window;
- * the ledger is the bounded memory that outlives that window. Sized so 100 completed conditions ride the
- * record (a line each, never the summaries) while staying small in storage and snapshots.
- */
-export const MAX_COMPLETED_CONDITION_ENTRIES = 100
-
-/**
- * Bounds the completed-condition ledger to the newest `MAX_COMPLETED_CONDITION_ENTRIES` strings. Oldest entries
- * past the cap are dropped; exact consecutive duplicates (a re-entered advance for the same iteration) collapse to
- * one. Returns the retained list and how many were dropped this call. Callers add the drop count onto the record's
- * `completedConditionsDropped`.
- */
-export const boundCompletedConditions = (entries: readonly string[]): { retained: string[]; dropped: number } => {
-  const deduped: string[] = []
-  for (const entry of entries) {
-    if (deduped[deduped.length - 1] === entry) continue
-    deduped.push(entry)
-  }
-  return deduped.length <= MAX_COMPLETED_CONDITION_ENTRIES
-    ? { retained: deduped, dropped: 0 }
-    : { retained: deduped.slice(-MAX_COMPLETED_CONDITION_ENTRIES), dropped: deduped.length - MAX_COMPLETED_CONDITION_ENTRIES }
-}
 
 /**
  * Bounds the controller's in-memory map of terminal goal records. Durable storage is the source of truth:
@@ -349,50 +278,24 @@ export const selectTerminalRecordsToPrune = (
   }
 }
 
-/** Persisted goal state. Plain JSON so it round-trips through plugin storage. */
-/**
- * Plugin-tracked state of a boundary-compaction request at a loop iteration boundary. Plain JSON so it round-trips through plugin storage.
- *
- * Landing signals, strongest first: a `session.compaction.ended` event (authoritative — the host compacted),
- * or a >=10% context-size drop observed against `estimatedTokens` at an arm. An unknown/unestimable size is
- * never a landing and never a miss: it ticks `unmeasurableTicks` until the host shows us a number again.
- */
-export interface LoopCompactState {
-  /** When the plugin asked the host to compact (ms since epoch). */
-  readonly requestedAt: number
-  /** Context size in tokens at the time the request was made; absent when the estimate was unknown. */
-  readonly estimatedTokens?: number
-  /** The loop iteration that armed when the request was made (1-based). */
-  readonly iteration: number
-  /** Set when the compaction was observed to land (compaction-ended event, or the context-size drop). */
-  landedAt?: number
-  /** Consecutive measurable observations in which a pending request did not land. At COMPACT_MISS_CAP (4) a final backstop warning fires; re-requests drop to a trickle every 3rd arm. The 4-miss cap is never the only signal. */
-  misses: number
-  /** Consecutive arms in which the context size was unestimable. Never a miss. The first tick forces one re-request past cooldown; repeated ticks mark `stalenessUnknown`. */
-  unmeasurableTicks?: number
-  /** Set after repeated unmeasurable arms: the landing cannot be ruled out or in. While set, the request is never suspended — at most one forced re-request per 2 arms. */
-  stalenessUnknown?: boolean
-  /** Set once the host-unwilling warning (2 measurable arms without a landing) has fired for this pending request; the warning fires at most once. */
-  unwillingWarned?: boolean
-}
-
 /** Why the goal paused. Machine-readable so the HUD can render the exact remedy instead of a generic hint; absent on records persisted before this field existed (restore falls back to the generic line). */
 export type PauseCause = "cap" | "stall" | "user" | "repeated_failure" | "usage_limit"
 
+/** Persisted goal state. Plain JSON so it round-trips through plugin storage. */
 export interface GoalRecord {
   readonly version: 1
   readonly id: string
   readonly sessionID: string
   /** Mutable: a session that moves directories updates its goal's location (see `noteSessionDirectory`). */
   directory: string
-  /** Mutable: `/loop` re-arms the same record with the next iteration's condition. */
+  /** Mutable: re-arming the same record can replace the condition. */
   condition: string
   status: GoalStatus
   /** Latest evaluator reason, pause cause, or end reason. */
   reason?: string
   verdict?: Verdict
   readonly setAt: number
-  /** Timer origin — the arm stamp of the FIRST iteration. Stable across loop re-arms and restores; the TUI pill's elapsed timer tracks from here to terminal state. */
+  /** Timer origin — the arm stamp of the first arm. Stable across re-arms and restores; the TUI pill's elapsed timer tracks from here to terminal state. */
   startedAt: number
   endedAt?: number
   /** Evaluated turns. */
@@ -437,44 +340,6 @@ export interface GoalRecord {
    * use `totalVerdictCount`, never `history.length` alone, when a display means "total evaluated".
    */
   historyDropped?: number
-  /** Loop fields (additive; absent on records written before `/loop`). */
-  /** True when this goal was armed by `/loop`; the loop advances only on a `met` verdict. */
-  loopEnabled?: boolean
-  /** 1-based iteration; 1 is the goal set by `/loop` itself. */
-  loopIteration?: number
-  /** The objective passed to `/loop`; constant across iterations. */
-  loopObjective?: string
-  /** The loop cap captured when the loop was set (from config at that time). */
-  loopMaxLoops?: number
-  /** Completed iterations, oldest first. Retained up to `MAX_LOOP_HISTORY_ENTRIES` (newest kept); see `loopHistoryDropped`. */
-  loopHistory?: LoopEntry[]
-  /**
-   * How many completed-iteration records the retention cap dropped from `loopHistory` (oldest first).
-   * Additive; absent when the cap never engaged. Total landed iterations = (this ?? 0) + loopHistory.length —
-   * use `completedIterationCount`, never `loopHistory.length` alone, when a display means "total landed".
-   */
-  loopHistoryDropped?: number
-  /**
-   * Every condition this loop completed, oldest first — the bounded memory the anti-repeat and near-duplicate gates
-   * scan so a planner re-offering a pre-window condition is still caught. Retained up to `MAX_COMPLETED_CONDITION_ENTRIES`
-   * (newest kept); see `completedConditionsDropped`.
-   */
-  completedConditions?: string[]
-  /**
-   * How many completed-condition strings the ledger cap dropped (oldest first). Additive; absent when the cap never
-   * engaged. Total completed conditions = (this ?? 0) + completedConditions.length.
-   */
-  completedConditionsDropped?: number
-  /** Consecutive iterations with zero tool calls. Recorded and surfaced (TUI); armed loops never pause on it — an armed /loop keeps arming, with at most one notice per stall event. */
-  loopNotProgress?: number
-  /** Pending/recent boundary-compaction bookkeeping; absent when no compact was requested at a boundary. */
-  loopCompact?: LoopCompactState
-  /**
-   * How many post-compaction re-anchors have been armed for this goal — the count the HUD card shows
-   * as `⟲ N` so the re-anchor's existence is one quiet number instead of a transcript notice per landing.
-   * Additive; absent on legacy records (treated as 0).
-   */
-  reanchorCount?: number
   /**
    * Persisted twin of the runtime `deferredSince`: the ms at which the evaluation was deferred because
    * background work (subagents/shells) is in flight. Additive; absent on legacy records and whenever no
@@ -494,7 +359,7 @@ export interface GoalRecord {
    * the owed step instead of silently dropping it (the goal would otherwise sit active forever: no new
    * `session.execution.succeeded` event arrives after a restart to re-trigger evaluation). Additive; absent
    * on legacy records and whenever no post-turn step is owed. `turn` is the evaluated turn's identity,
-   * `tools` the tool count that the volatile runtime would lose, `condition` guards against a loop re-arm
+   * `tools` the tool count that the volatile runtime would lose, `condition` guards against a re-arm
    * that changed the goal, and `phase` names the step: "evaluate" before the verdict, "continue" after it.
    */
   pendingEvaluation?: {

@@ -1,8 +1,7 @@
 /**
  * Pure builder behind the `goal.dossier.copy` palette command: renders the record the
- * TUI snapshot carries as one self-contained Markdown document — the loop's objective,
- * armed/elapsed, per-iteration ledger (turns/tools/sha/spend/context), the per-turn
- * verdict trail with the evaluator's full reasons, the boundary-compaction state, and
+ * TUI snapshot carries as one self-contained Markdown document — the goal's condition,
+ * armed/elapsed, the per-turn verdict trail with the evaluator's full reasons, and
  * the verify gate's last word. No I/O, no JSX, no theme; unit-tested in `test/dossier.test.ts`.
  *
  * Honesty rules, same as the rest of the plugin: a measurement the record does not carry
@@ -13,10 +12,9 @@
  */
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { COMPACT_MISS_CAP } from "./types.ts"
-import type { GoalSnapshot, LoopEntry, UsageSnapshot, VerdictEntry } from "./types.ts"
+import type { GoalSnapshot, UsageSnapshot, VerdictEntry } from "./types.ts"
 import { formatCost, formatDuration, formatSpend, formatTokens, statusLabel } from "./format.ts"
-import { iterationDurations, loopTotals, verdictCounts } from "./history.ts"
+import { verdictCounts } from "./history.ts"
 
 /** Em-dash gap marker — the one thing every absent measurement renders as. */
 export const GAP = "—"
@@ -158,22 +156,6 @@ export const quote = (text: string): string[] => {
 const spendCell = (spend: UsageSnapshot | undefined): string =>
   spend && Number.isFinite(spend.cost) && spend.cost > 0 ? formatCost(spend.cost) : GAP
 
-/** Per-iteration ledger join; warps nothing, drops nothing. */
-const iterationLines = (entry: LoopEntry, spanMs: number): string[] => {
-  const lines = [
-    `### Iteration v${entry.version} — met`,
-    "",
-    `- Ended: ${isoOf(entry.endedAt)}${spanMs > 0 ? ` (wall span ${formatDuration(spanMs)})` : ""}`,
-    `- Turns: ${entry.turns} · Tool calls: ${entry.toolCalls ?? GAP}`,
-    `- Commit: ${shortSha(entry.sha)}`,
-    `- Context at arm: ${entry.contextTokens !== undefined && Number.isFinite(entry.contextTokens) ? `~${formatTokens(entry.contextTokens)} tokens` : GAP}`,
-    `- Spend: ${entry.spend ? formatSpend(entry.spend) : GAP}`,
-  ]
-  lines.push(`- Summary:`, "", ...quote(entry.summary), "")
-  lines.push(`- Evaluator reason:`, "", ...quote(entry.reason))
-  return lines
-}
-
 const verifyCell = (entry: VerdictEntry): string => {
   const m = entry.verification
   if (m) {
@@ -270,46 +252,6 @@ const verdictProse = (history: readonly VerdictEntry[]): string[] => {
   return lines
 }
 
-/**
- * Re-anchor honesty: the persisted record keeps only the count (the card paints it as `⟲ N`).
- * Which turns were re-anchored and what the re-anchored prompt said are not logged anywhere, so
- * the section says exactly that — a count is reported, never dressed up as a history. Non-finite or
- * sub-zero counts (legacy/corrupt snapshots) render as the absent case, never as a guess.
- */
-const reanchorLines = (goal: GoalSnapshot): string[] => {
-  const count = goal.reanchorCount
-  if (typeof count !== "number" || !Number.isFinite(count) || count <= 0) {
-    return ["No post-compaction re-anchors on this record. (The record keeps only the count; a re-anchor re-states the objective through the system prompt after a boundary compaction so the loop does not drift.)"]
-  }
-  return [
-    `- Re-anchors armed: ${count}`,
-    "- What is recorded: the count alone. Which turns were re-anchored and what the re-anchored prompt said are not logged anywhere; nothing here was re-verified.",
-  ]
-}
-
-const boundaryCompactLines = (goal: GoalSnapshot, nowMs: number): string[] => {
-  const compact = goal.loopCompact
-  if (!compact) {
-    return [
-      "No boundary-compaction request on this record. (The record keeps only the latest request; earlier ones are not logged anywhere.)",
-    ]
-  }
-  const lines = [
-    `- Latest request: ${isoOf(compact.requestedAt)} for iteration ${compact.iteration} (${formatDuration(Math.max(0, nowMs - compact.requestedAt))} ago)`,
-    `- Context at request: ${compact.estimatedTokens !== undefined && Number.isFinite(compact.estimatedTokens) ? `~${formatTokens(compact.estimatedTokens)} tokens` : "unknown (unestimable arm)"}`,
-  ]
-  if (compact.landedAt) {
-    lines.push(`- Outcome: landed at ${isoOf(compact.landedAt)} (${formatDuration(Math.max(0, nowMs - compact.landedAt))} ago)`)
-  } else {
-    lines.push(`- Outcome: pending · miss ${compact.misses}/${COMPACT_MISS_CAP}`)
-  }
-  if (compact.unmeasurableTicks !== undefined && compact.unmeasurableTicks > 0)
-    lines.push(`- Unestimable arms in a row: ${compact.unmeasurableTicks} (never a miss; a landing cannot be ruled out)`)
-  if (compact.stalenessUnknown) lines.push(`- Landing unresolvable: repeated unmeasurable arms; this request is never suspended.`)
-  if (compact.unwillingWarned) lines.push(`- Host-unwilling warning fired: two measurable arms without a landing.`)
-  return lines
-}
-
 const verifyLines = (goal: GoalSnapshot): string[] => {
   const matrix = goal.lastVerification
   if (matrix) {
@@ -364,19 +306,19 @@ const verifyLines = (goal: GoalSnapshot): string[] => {
  * The whole dossier. Deterministic: the same record and the same clock render the same
  * document, byte for byte. `nowMs` is the caller's clock — nothing here reads Date.now().
  */
-function dossierHead(goal: GoalSnapshot, isLoop: boolean, generatedAt: string): string[] {
+function dossierHead(goal: GoalSnapshot, generatedAt: string): string[] {
   const lines: string[] = []
-  lines.push(isLoop ? "# Goal loop dossier" : "# Goal dossier")
+  lines.push("# Goal dossier")
   lines.push("")
   lines.push(
     `_Generated ${generatedAt} from the goal-loop plugin's record. Everything below is the record's own bookkeeping; a measurement it does not carry renders as ${GAP}, never estimated. The session id is omitted on purpose._`,
   )
   lines.push("")
 
-  // ---- Objective
-  lines.push(isLoop ? "## Objective" : "## Condition")
+  // ---- Condition
+  lines.push("## Condition")
   lines.push("")
-  lines.push(...quote(isLoop ? (goal.loopObjective ?? goal.condition) : goal.condition))
+  lines.push(...quote(goal.condition))
   lines.push("")
 
   // ---- Status
@@ -395,40 +337,11 @@ function dossierHead(goal: GoalSnapshot, isLoop: boolean, generatedAt: string): 
     lines.push(`- Context (est.): ~${formatTokens(goal.contextSize)} tokens`)
   }
   if (goal.spend) lines.push(`- Spend (this goal): ${formatSpend(goal.spend)}`)
-  if (isLoop) {
-    const iteration = goal.loopIteration ?? 1
-    const max = goal.loopMaxLoops !== undefined && goal.loopMaxLoops > 0 ? ` of at most ${goal.loopMaxLoops}` : ""
-    lines.push(`- Iteration: ${iteration}${max}`)
-    if (goal.loopNotProgress !== undefined && goal.loopNotProgress > 0)
-      lines.push(`- Consecutive zero-tool iterations: ${goal.loopNotProgress}`)
-  }
   if (goal.reason) {
     lines.push(`- Reason:`)
     lines.push(...quote(goal.reason))
   }
   lines.push("")
-  return lines
-}
-
-function dossierIterations(goal: GoalSnapshot, isLoop: boolean): string[] {
-  const lines: string[] = []
-  const entries = goal.loopHistory ?? []
-  const dropped = goal.loopHistoryDropped ?? 0
-  if (isLoop || entries.length > 0) {
-    lines.push(dropped > 0 ? `## Completed iterations (${entries.length} most recent of ${entries.length + dropped})` : `## Completed iterations (${entries.length})`)
-    if (dropped > 0) lines.push(`_${dropped} earlier iteration record${dropped === 1 ? "" : "s"} dropped by the loop-history retention cap; the rows and totals below cover the retained iterations only — the dropped ones are not $0.00, they are unknown._`)
-    lines.push("")
-    if (entries.length === 0) {
-      lines.push("None yet — this loop has not landed an iteration.")
-      lines.push("")
-    } else {
-      const spans = iterationDurations(entries, goal.setAt)
-      entries.forEach((entry, index) => {
-        lines.push(...iterationLines(entry, spans[index] ?? 0))
-        lines.push("")
-      })
-    }
-  }
   return lines
 }
 
@@ -458,40 +371,12 @@ function dossierVerdictTrail(goal: GoalSnapshot): string[] {
   return lines
 }
 
-function dossierTail(goal: GoalSnapshot, nowMs: number): string[] {
+function dossierTail(goal: GoalSnapshot): string[] {
   const lines: string[] = []
-  const entries = goal.loopHistory ?? []
-  // ---- Boundary compaction
-  lines.push("## Boundary compaction")
-  lines.push("")
-  lines.push(...boundaryCompactLines(goal, nowMs))
-  lines.push("")
-
-  // ---- Re-anchor (the count the card paints as ⟲ N, said once in the record)
-  lines.push("## Re-anchor")
-  lines.push("")
-  lines.push(...reanchorLines(goal))
-  lines.push("")
-
   // ---- Verify gate
   lines.push("## Verify gate")
   lines.push("")
   lines.push(...verifyLines(goal))
-  lines.push("")
-
-  // ---- Totals
-  const totals = loopTotals(entries, goal.setAt)
-  lines.push("## Totals")
-  lines.push("")
-  lines.push(`- Iterations complete: ${totals.iterations}`)
-  lines.push(`- Turns: ${totals.turns} · Tool calls: ${totals.tools}`)
-  if (totals.spanMs > 0) lines.push(`- Wall span (first iteration → last landing): ${formatDuration(totals.spanMs)}`)
-  if (totals.spend) {
-    const partial = totals.spend.measured < totals.iterations ? ` (${totals.spend.measured} of ${totals.iterations} iterations measured)` : ""
-    lines.push(`- Spend across iterations: ${formatCost(totals.spend.total)}${partial}`)
-  } else if (entries.length > 0) {
-    lines.push("- Spend across iterations: no iteration carried a measurement")
-  }
   lines.push("")
   lines.push("---")
   lines.push("_goal-loop dossier · source: plugin record · nothing above was re-verified; it is the record's own bookkeeping._")
@@ -499,11 +384,9 @@ function dossierTail(goal: GoalSnapshot, nowMs: number): string[] {
 }
 
 export function buildLoopDossier(goal: GoalSnapshot, nowMs: number): string {
-  const isLoop = Boolean(goal.loopEnabled)
   return [
-    ...dossierHead(goal, isLoop, isoOf(nowMs)),
-    ...dossierIterations(goal, isLoop),
+    ...dossierHead(goal, isoOf(nowMs)),
     ...dossierVerdictTrail(goal),
-    ...dossierTail(goal, nowMs),
+    ...dossierTail(goal),
   ].join("\n")
 }

@@ -30,10 +30,9 @@ export interface CommandDeps {
   readonly startQueueLoop: (input: QueueStartInput) => QueueStartResult
 }
 
-/** One arm() for both command paths: distil the body, then use that same text as the kickoff and the armed condition.
- *  The raw words only survive as a provenance line. `loop` is the only command-specific bit; it is passed in by the
- *  owning command file, never decided here. */
-export async function executeArming(args: CommandExecuteArgs, deps: CommandDeps, loop: boolean): Promise<void> {
+/** One arm() for the /goal path: distil the body, then use that same text as the kickoff and the armed condition.
+ *  The raw words only survive as a provenance line. */
+export async function executeArming(args: CommandExecuteArgs, deps: CommandDeps): Promise<void> {
   const { config, nestedHeadless, controller, emit, arm } = deps
   const raw = args.prompt.text ?? ""
   // Status / clear / invalid are commands, not goals — never send them to the planner.
@@ -52,8 +51,6 @@ export async function executeArming(args: CommandExecuteArgs, deps: CommandDeps,
     sessionID: args.sessionID,
     raw,
     delivery: args.delivery,
-    loop,
-    admitted: false,
     dispatch: async (input) => { await controller.command({ ...input }) },
     ...(args.prompt.files ? { files: args.prompt.files } : {}),
     ...(args.prompt.agents ? { agents: args.prompt.agents } : {}),

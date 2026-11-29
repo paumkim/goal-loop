@@ -40,7 +40,7 @@ export interface GoalConfig {
     readonly verifyProfile: string
     /** Max concurrent verification-command executions per matrix run (independent checks). Capped 1..8. */
     readonly verifyConcurrency: number
-    /** Second-opinion gate: `2` requires the native delegated verdict + an independent-model second vote both rule `met`; any disagreement or second-vote failure fails closed to `not_met` with the disagreement named in the reason. `1` (default) disables. Opt-in per repo/loop; the second vote uses a generation child and can hit the free-tier gate. */
+    /** Second-opinion gate: `2` requires the native delegated verdict + an independent-model second vote both rule `met`; any disagreement or second-vote failure fails closed to `not_met` with the disagreement named in the reason. `1` (default) disables. Opt-in per repo; the second vote uses a generation child and can hit the free-tier gate. */
     readonly consensus: 1 | 2
   }
   /** Hard turn cap; 0 disables the cap — the default; set explicitly as a hard safety limit. Conditions can still carry their own natural-language limit. */
@@ -55,13 +55,9 @@ export interface GoalConfig {
   readonly maxConditionChars: number
   /** Adds a stable system reminder while a goal is live. Costs one prompt-cache miss when toggled. */
   readonly systemReminder: boolean
-  /** Request a host compaction at every loop-iteration boundary so the next version arms with a fresh context. Env OPENCODE_GOAL_COMPACT_ON_LOOP_ITERATION. */
-  readonly compactOnLoopIteration: boolean
   /** `/loop` iteration cap; counts completed iterations. */
   readonly maxLoops: number
-  /** Token budget for the per-iteration summary and the next-goal generation; enforced as max(200, tokens) * 4 characters. */
-  readonly maxLoopSummaryTokens: number
-  /** Durable learning/outcome journal (JSONL): logs what happened and lessons at loop/goal boundaries. */
+  /** Durable learning/outcome journal (JSONL): logs what happened and lessons at goal boundaries. */
   readonly learning: {
     readonly enabled: boolean
     /** Path relative to the goal working directory, or absolute. */
@@ -89,11 +85,9 @@ export const DEFAULTS = {
   checkinMinutes: 30,
   maxIdleCheckins: 3,
   maxRetries: 3,
-  compactOnLoopIteration: true,
   updateChannel: "main",
   updateMode: "auto",
   maxLoops: 5,
-  maxLoopSummaryTokens: 400,
   learningPath: ".term/goal-loop/learnings.jsonl",
   // Effectively unlimited: goals are pasted from the clipboard and can run to whole files, so the default never rejects.
   maxConditionChars: Number.MAX_SAFE_INTEGER,
@@ -246,8 +240,7 @@ function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<R
  * CLI and the plugin always read the same source of truth from the config file. Env overrides:
  * OPENCODE_GOAL_MODEL, OPENCODE_GOAL_CHECKIN_MINUTES, OPENCODE_GOAL_MAX_TURNS, OPENCODE_GOAL_COMMIT_BRANCH,
  * OPENCODE_GOAL_REQUIRE_COMMIT, OPENCODE_GOAL_COORDINATOR,
- * OPENCODE_GOAL_COMPACT_ON_LOOP_ITERATION, OPENCODE_GOAL_MAX_LOOPS, OPENCODE_GOAL_MAX_LOOP_SUMMARY_TOKENS,
- * OPENCODE_GOAL_MAX_RETRIES, OPENCODE_GOAL_VERIFY_COMMAND, OPENCODE_GOAL_VERIFY_TIMEOUT_MS, OPENCODE_GOAL_VERIFY_PROFILE,
+ * OPENCODE_GOAL_MAX_LOOPS, OPENCODE_GOAL_MAX_RETRIES, OPENCODE_GOAL_VERIFY_COMMAND, OPENCODE_GOAL_VERIFY_TIMEOUT_MS, OPENCODE_GOAL_VERIFY_PROFILE,
  * OPENCODE_GOAL_VERIFY_CONCURRENCY, OPENCODE_GOAL_LEARNING_LOG, OPENCODE_GOAL_LEARNING_LOG_PATH.
  *
  * Model sources (`OPENCODE_GOAL_MODEL`, `evaluator.model`, top-level `model`, first non-empty wins) also accept
@@ -294,9 +287,7 @@ export function resolveConfig(
     maxRetries: int(env.OPENCODE_GOAL_MAX_RETRIES ?? options.maxRetries, DEFAULTS.maxRetries, 0),
     maxConditionChars: int(options.maxConditionChars, DEFAULTS.maxConditionChars, 0),
     systemReminder: bool(options.systemReminder, false),
-    compactOnLoopIteration: envBool(env.OPENCODE_GOAL_COMPACT_ON_LOOP_ITERATION, bool(options.compactOnLoopIteration, DEFAULTS.compactOnLoopIteration)),
     maxLoops: int(env.OPENCODE_GOAL_MAX_LOOPS ?? options.maxLoops, DEFAULTS.maxLoops, 1, 100),
-    maxLoopSummaryTokens: int(env.OPENCODE_GOAL_MAX_LOOP_SUMMARY_TOKENS ?? options.maxLoopSummaryTokens, DEFAULTS.maxLoopSummaryTokens, 50, 4_000),
     learning: {
       enabled: learningEnabled,
       path: learningPath,

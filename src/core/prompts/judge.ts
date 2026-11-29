@@ -9,7 +9,7 @@ export const MARKER = "goal"
  * wakes the worker with more work.
  * Background subagents in flight defer that verdict instead of nudging the worker — ending the turn is safe
  * because the harness injects their reports back to wake it. Kept as one exported constant
- * and appended to every worker-facing prompt builder so the kickoff, loop/retry/checkin steers and the system
+ * and appended to every worker-facing prompt builder so the kickoff, continuation/retry/check-in steers and the system
  * reminder all carry the same absolute contract — not just the kickoff directive.
  */
 export const DELEGATE_VERDICT =
@@ -53,31 +53,6 @@ export function isFuzzyCondition(condition: string): boolean {
   if (vague.some((word) => text.includes(word))) return true
   const hard = /\b(test|tests|build|lint|file|exists|passes|pass|exits|exit|commit|committed)\b/.test(text) || /\d/.test(text)
   return !hard
-}
-
-/** The only output that ends a loop early: nothing worth improving remains. */
-export const LOOP_COMPLETE = "LOOP_COMPLETE"
-
-/** True when the generator's reply means "nothing worth improving" (tolerates quotes/case and the `next:` carrier). */
-export function isLoopComplete(reply: string): boolean {
-  const cleaned = reply.trim().replace(/^["'`]+|["'`]+$/g, "").trim()
-  // The evaluator's `next:` label is a carrier, not part of the sentinel. Without this strip a reply of
-  // `next: LOOP_COMPLETE` falls through parseNextCondition and is armed verbatim as iteration N+1.
-  return cleaned.replace(/^next\s*:\s*/i, "").trim().toUpperCase() === LOOP_COMPLETE
-}
-
-/**
- * Explicit no-gap sentinel from the bounded next-goal contract: a single line that means "no concrete gap
- * exists at HEAD" without claiming the whole completion condition holds. This is the convergent path — a model
- * that follows the prompt emits this token, so no new English phrasing ever has to be added to the legacy
- * whitelist above. Recognized case-insensitively, with an optional `next:` carrier and trailing punctuation.
- */
-export const NO_GAP = "NO_GAP"
-const NO_GAP_SENTINEL = /^NO_GAP[.!?]?$/i
-
-export function isNoGapSentinel(reply: string): boolean {
-  const cleaned = reply.trim().replace(/^["'`]+|["'`]+$/g, "").trim().replace(/^next\s*:\s*/i, "").trim()
-  return NO_GAP_SENTINEL.test(cleaned)
 }
 
 export const REPAIR = `Your previous reply was not valid. ${OUTPUT}`

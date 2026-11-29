@@ -1,11 +1,11 @@
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readSync, statSync } from "node:fs"
 import { dirname } from "node:path"
 import { elideAtWordBoundary, formatDuration } from "./format.ts"
-import type { GoalRecord, GoalStatus, LoopEntry, UsageSnapshot, Verdict, VerdictEntry } from "./types.ts"
+import type { GoalRecord, GoalStatus, UsageSnapshot, Verdict, VerdictEntry } from "./types.ts"
 
 const LEARNING_LOG_VERSION = 1 as const
 
-type LearningEntryKind = "goal_terminal" | "loop_iteration" | "turn_verdict" | "goal_armed" | "session_outcome"
+type LearningEntryKind = "goal_terminal" | "turn_verdict" | "goal_armed" | "session_outcome"
 
 interface LearningEntryBase {
   readonly version: typeof LEARNING_LOG_VERSION
@@ -15,7 +15,6 @@ interface LearningEntryBase {
   readonly goalID: string
   readonly directory?: string
   readonly condition: string
-  readonly objective?: string
   readonly reason?: string
   readonly turns?: number
   readonly toolCalls?: number
@@ -28,14 +27,6 @@ interface LearningEntryBase {
 interface GoalTerminalLearningEntry extends LearningEntryBase {
   readonly kind: "goal_terminal"
   readonly status: GoalStatus
-  readonly iterations?: number
-}
-
-interface LoopIterationLearningEntry extends LearningEntryBase {
-  readonly kind: "loop_iteration"
-  readonly iteration: number
-  readonly summary: string
-  readonly verdict: "met"
 }
 
 interface TurnVerdictLearningEntry extends LearningEntryBase {
@@ -46,17 +37,14 @@ interface TurnVerdictLearningEntry extends LearningEntryBase {
 
 interface GoalArmedLearningEntry extends LearningEntryBase {
   readonly kind: "goal_armed"
-  readonly loopEnabled: boolean
-  readonly loopMaxLoops?: number
 }
 
 interface SessionOutcomeLearningEntry extends LearningEntryBase {
   readonly kind: "session_outcome"
   readonly status: GoalStatus
-  readonly iterations?: number
 }
 
-export type LearningEntry = GoalTerminalLearningEntry | LoopIterationLearningEntry | TurnVerdictLearningEntry | GoalArmedLearningEntry | SessionOutcomeLearningEntry
+export type LearningEntry = GoalTerminalLearningEntry | TurnVerdictLearningEntry | GoalArmedLearningEntry | SessionOutcomeLearningEntry
 
 function iso(atMs: number): string {
   const d = new Date(atMs)
@@ -101,7 +89,6 @@ function goalLesson(record: GoalRecord, reason: string | undefined): string {
 export function buildGoalTerminalLearningEntry(record: GoalRecord, atMs = Date.now()): GoalTerminalLearningEntry {
   const reason = clean(record.reason)
   const elapsedMs = record.endedAt && record.startedAt ? Math.max(0, record.endedAt - record.startedAt) : undefined
-  const iterations = record.loopEnabled ? (record.loopHistory?.length ?? 0) + (record.loopHistoryDropped ?? 0) : undefined
   return {
     version: LEARNING_LOG_VERSION,
     ts: iso(atMs),
@@ -110,55 +97,13 @@ export function buildGoalTerminalLearningEntry(record: GoalRecord, atMs = Date.n
     goalID: record.id,
     ...(clean(record.directory) ? { directory: clean(record.directory) } : {}),
     condition: record.condition,
-    ...(clean(record.loopObjective) ? { objective: clean(record.loopObjective) } : {}),
     status: record.status as GoalStatus,
     ...(reason ? { reason } : {}),
     ...(typeof record.turns === "number" ? { turns: record.turns } : {}),
     ...(typeof elapsedMs === "number" ? { elapsedMs } : {}),
-    ...(iterations !== undefined ? { iterations } : {}),
     ...(record.history.at(-1)?.sha ? { sha: record.history.at(-1)?.sha } : {}),
     ...(record.final ? { spend: record.final } : {}),
     lesson: goalLesson(record, reason),
-  }
-}
-
-export function buildLoopIterationLearningEntry(
-  record: GoalRecord,
-  entry: LoopEntry,
-  atMs = Date.now(),
-): LoopIterationLearningEntry {
-  const objective = clean(record.loopObjective) ?? clean(record.condition)
-  const summary = clean(entry.summary) ?? "(no summary)"
-  const reason = clean(entry.reason)
-  // Mirrors iterationDurations: the first iteration opens at goal start, later ones at the previous
-  // iteration's end. Measuring from record.startedAt every time reports the whole goal as one iteration.
-  const previous = record.loopHistory?.findLast((prior) => prior.version < entry.version)
-  const iterationStart = previous && Number.isFinite(previous.endedAt) ? previous.endedAt : record.startedAt
-  const lessonParts = [
-    `Iteration v${entry.version} met "${clean(entry.condition) ?? record.condition}".`,
-    `What happened: ${summary}`,
-    reason ? `Evaluator reason: ${reason}.` : undefined,
-    `Improve next time: carry forward constraints and unfinished improvements noted above; verify with fresh evidence before marking future iterations met.`,
-  ].filter(Boolean)
-  return {
-    version: LEARNING_LOG_VERSION,
-    ts: iso(atMs),
-    kind: "loop_iteration",
-    sessionID: record.sessionID,
-    goalID: record.id,
-    ...(clean(record.directory) ? { directory: clean(record.directory) } : {}),
-    condition: entry.condition,
-    ...(objective ? { objective } : {}),
-    iteration: entry.version,
-    verdict: "met",
-    summary,
-    ...(reason ? { reason } : {}),
-    turns: entry.turns,
-    toolCalls: entry.toolCalls,
-    elapsedMs: Math.max(0, entry.endedAt - iterationStart),
-    ...(entry.sha ? { sha: entry.sha } : {}),
-    ...(entry.spend ? { spend: entry.spend } : {}),
-    lesson: lessonParts.join(" "),
   }
 }
 
@@ -181,7 +126,6 @@ export function buildTurnVerdictLearningEntry(
   atMs = Date.now(),
 ): TurnVerdictLearningEntry {
   const reason = clean(entry.reason)
-  const objective = clean(record.loopObjective)
   return {
     version: LEARNING_LOG_VERSION,
     ts: iso(atMs),
@@ -190,7 +134,6 @@ export function buildTurnVerdictLearningEntry(
     goalID: record.id,
     ...(clean(record.directory) ? { directory: clean(record.directory) } : {}),
     condition: record.condition,
-    ...(objective ? { objective } : {}),
     turn: entry.turn,
     verdict: entry.verdict,
     ...(reason ? { reason } : {}),
@@ -203,11 +146,6 @@ export function buildTurnVerdictLearningEntry(
 }
 
 export function buildGoalArmedLearningEntry(record: GoalRecord, atMs = Date.now()): GoalArmedLearningEntry {
-  const loop = record.loopEnabled === true
-  const objective = clean(record.loopObjective) ?? clean(record.condition)
-  const lesson = loop
-    ? `Loop armed (max ${record.loopMaxLoops ?? "?"} iterations): ${objective ?? record.condition}. Lesson: capture evidence each turn, learn from verdicts/summaries, and apply improvements in the next iteration.`
-    : `Goal armed: ${record.condition}. Lesson: define success clearly, log progress each turn, and use evidence to learn and improve until the condition holds.`
   return {
     version: LEARNING_LOG_VERSION,
     ts: iso(atMs),
@@ -216,10 +154,7 @@ export function buildGoalArmedLearningEntry(record: GoalRecord, atMs = Date.now(
     goalID: record.id,
     ...(clean(record.directory) ? { directory: clean(record.directory) } : {}),
     condition: record.condition,
-    ...(objective ? { objective } : {}),
-    loopEnabled: loop,
-    ...(loop && typeof record.loopMaxLoops === "number" ? { loopMaxLoops: record.loopMaxLoops } : {}),
-    lesson,
+    lesson: `Goal armed: ${record.condition}. Lesson: define success clearly, log progress each turn, and use evidence to learn and improve until the condition holds.`,
   }
 }
 
@@ -228,7 +163,7 @@ export function buildSessionOutcomeLearningEntry(record: GoalRecord, atMs = Date
   const reason = clean(record.reason) ?? "no reason recorded"
   const metrics = metricsLine(record.turns, undefined, record.endedAt && record.startedAt ? record.endedAt - record.startedAt : undefined)
   const metricSuffix = metrics ? ` (${metrics})` : ""
-  const sessionLesson = `Session outcome for this goal: ${record.status} — ${reason}${metricSuffix}. Lesson for next sessions: review this outcome and its turn/loop learnings, keep what worked, and change approach where evidence showed gaps.`
+  const sessionLesson = `Session outcome for this goal: ${record.status} — ${reason}${metricSuffix}. Lesson for next sessions: review this outcome and its turn learnings, keep what worked, and change approach where evidence showed gaps.`
   return {
     version: LEARNING_LOG_VERSION,
     ts: base.ts,
@@ -237,12 +172,10 @@ export function buildSessionOutcomeLearningEntry(record: GoalRecord, atMs = Date
     goalID: base.goalID,
     ...(base.directory ? { directory: base.directory } : {}),
     condition: base.condition,
-    ...(base.objective ? { objective: base.objective } : {}),
     status: record.status as GoalStatus,
     ...(base.reason ? { reason: base.reason } : {}),
     ...(base.turns !== undefined ? { turns: base.turns } : {}),
     ...(base.elapsedMs !== undefined ? { elapsedMs: base.elapsedMs } : {}),
-    ...(base.iterations !== undefined ? { iterations: base.iterations } : {}),
     ...(base.sha ? { sha: base.sha } : {}),
     ...(base.spend ? { spend: base.spend } : {}),
     lesson: sessionLesson,
@@ -326,7 +259,7 @@ interface RecentLearning {
 }
 
 const LEARNING_KINDS = new Set<LearningEntryKind>([
-  "goal_terminal", "loop_iteration", "turn_verdict", "goal_armed", "session_outcome",
+  "goal_terminal", "turn_verdict", "goal_armed", "session_outcome",
 ])
 
 /**
@@ -432,5 +365,5 @@ export function formatRecentLearnings(learnings: readonly RecentLearning[], maxC
     return `${i + 1}. ${head}${l.lesson}`
   })
   const text = elideAtWordBoundary(lines.join("\n"), maxChars)
-  return `Recent learnings from this goal/loop (apply them to improve this turn):\n${text}`
+  return `Recent learnings from this goal (apply them to improve this turn):\n${text}`
 }

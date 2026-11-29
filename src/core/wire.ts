@@ -9,8 +9,6 @@ import type {
   GoalSnapshot,
   GoalStatus,
   PauseCause,
-  LoopCompactState,
-  LoopEntry,
   Notice,
   NoticeKind,
   NoticeLevel,
@@ -188,30 +186,6 @@ const isVerdictEntry = (value: unknown): value is VerdictEntry =>
   (value.verify === undefined || isVerdictVerify(value.verify)) &&
   (value.verification === undefined || isVerdictVerificationMatrix(value.verification))
 
-const isLoopEntry = (value: unknown): value is LoopEntry =>
-  isRecord(value) &&
-  isFiniteNumber(value.version) &&
-  isString(value.condition) &&
-  isString(value.summary) &&
-  isString(value.reason) &&
-  isFiniteNumber(value.turns) &&
-  isFiniteNumber(value.toolCalls) &&
-  isFiniteNumber(value.endedAt) &&
-  (value.contextTokens === undefined || isFiniteNumber(value.contextTokens)) &&
-  (value.sha === undefined || typeof value.sha === "string")
-  && (value.spend === undefined || isUsageSnapshot(value.spend))
-
-const isLoopCompact = (value: unknown): value is LoopCompactState =>
-  isRecord(value) &&
-  isFiniteNumber(value.requestedAt) &&
-  isFiniteNumber(value.iteration) &&
-  isFiniteNumber(value.misses) &&
-  (value.estimatedTokens === undefined || isFiniteNumber(value.estimatedTokens)) &&
-  (value.landedAt === undefined || isFiniteNumber(value.landedAt)) &&
-  (value.unmeasurableTicks === undefined || isFiniteNumber(value.unmeasurableTicks)) &&
-  (value.stalenessUnknown === undefined || isBoolean(value.stalenessUnknown)) &&
-  (value.unwillingWarned === undefined || isBoolean(value.unwillingWarned))
-
 const isLastVerify = (value: unknown): value is NonNullable<GoalSnapshot["lastVerify"]> =>
   isRecord(value) &&
   isString(value.command) &&
@@ -228,8 +202,8 @@ const isVerdictVerify = (value: unknown): value is NonNullable<VerdictEntry["ver
   (value.tail === undefined || isString(value.tail))
 
 /**
- * Structural check for the read model our own server emits over RPC. Optional additive fields (loop state,
- * spend, imported reason/verdict) are validated when present; unknown extra fields are tolerated so older
+ * Structural check for the read model our own server emits over RPC. Optional additive fields (spend,
+ * imported reason/verdict) are validated when present; unknown extra fields are tolerated so older
  * clients keep working against newer servers.
  */
 export const isGoalSnapshot = (value: unknown): value is GoalSnapshot => {
@@ -251,18 +225,7 @@ export const isGoalSnapshot = (value: unknown): value is GoalSnapshot => {
   if (value.queued !== undefined && !isBoolean(value.queued)) return false
   if (value.spend !== undefined && !isUsageSnapshot(value.spend)) return false
   if (value.contextSize !== undefined && !isFiniteNumber(value.contextSize)) return false
-  if (value.loopEnabled !== undefined && !isBoolean(value.loopEnabled)) return false
-  if (value.loopIteration !== undefined && !isFiniteNumber(value.loopIteration)) return false
-  if (value.loopObjective !== undefined && !isString(value.loopObjective)) return false
-  if (value.loopMaxLoops !== undefined && !isFiniteNumber(value.loopMaxLoops)) return false
-  if (value.loopNotProgress !== undefined && !isFiniteNumber(value.loopNotProgress)) return false
   if (value.historyDropped !== undefined && (!isFiniteNumber(value.historyDropped) || value.historyDropped < 0)) return false
-  if (value.loopHistory !== undefined && (!Array.isArray(value.loopHistory) || !value.loopHistory.every(isLoopEntry))) return false
-  if (value.loopHistoryDropped !== undefined && (!isFiniteNumber(value.loopHistoryDropped) || value.loopHistoryDropped < 0)) return false
-  if (value.completedConditions !== undefined && (!Array.isArray(value.completedConditions) || !value.completedConditions.every(isString))) return false
-  if (value.completedConditionsDropped !== undefined && (!isFiniteNumber(value.completedConditionsDropped) || value.completedConditionsDropped < 0)) return false
-  if (value.loopCompact !== undefined && !isLoopCompact(value.loopCompact)) return false
-  if (value.reanchorCount !== undefined && (!isFiniteNumber(value.reanchorCount) || value.reanchorCount < 0)) return false
   if (value.lastVerify !== undefined && !isLastVerify(value.lastVerify)) return false
   if (value.lastVerification !== undefined && !isLastVerification(value.lastVerification)) return false
   if (value.waitingSince !== undefined && !isFiniteNumber(value.waitingSince)) return false
