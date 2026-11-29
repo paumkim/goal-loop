@@ -67,6 +67,7 @@
 <!-- behavior-change: loop-v2-arm-retry — the post-commit stale race now parks the v2 arm dispatch on the loop-recovery timer instead of swallowing it, and an armDispatched flag prevents duplicate kickoff steers; a queued continuation steer is superseded by the arm so the next iteration starts with its own condition. Verified with the focused loop suite and the full gate. -->
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- changes:start -->
+<tr><td><code>2026-11-29 02:30 UTC</code></td><td>perf(gate): run the test suite once per bun run check</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 02:26 UTC</code></td><td>docs: fold changelog pending for report-feed-wake-delivery</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 02:22 UTC</code></td><td>fix(report-feed): wake the owner on capture and mark dedup after save</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 02:01 UTC</code></td><td>fix(context): enable threshold compaction by default and fail closed on missing usage</td><td>commit</td></tr>
@@ -96,7 +97,6 @@
 <tr><td><code>2026-11-28 06:39 UTC</code></td><td>feat: agent-callable goal_reset_context with bounded handoff recap</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 06:17 UTC</code></td><td>docs: cite files and symbols, never drifting line numbers</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 05:49 UTC</code></td><td>fix(coordinator): warn on inert done-lease worktree paths in doctor</td><td>commit</td></tr>
-<tr><td><code>2026-11-28 05:42 UTC</code></td><td>fix(compact): make the backstop warning describe the ongoing trickle</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
