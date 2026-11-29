@@ -8,9 +8,20 @@ cross-owner integration and built the session-tab tooling. Every cited line was 
 `grep`/`sed` against the base commit. No finding below was fixed as part of the audit unless noted
 under "Fixes landed with the audit".
 
-**No P0 found.** The full gate (`bun run check`) is green at this base: exit 0, 2830 tests passing,
-38/38 wiring checks. The findings below are latent risks and documentation/gate-integrity gaps, not
+The full gate (`bun run check`) is green at this base: exit 0, 2830 tests passing,
+38/38 wiring checks. The findings below are latent risks and gate/documentation-integrity gaps, not
 current red gates.
+
+## P0 — safety guard silently disabled by the split
+
+1. `test/index-error-surface.test.ts:9,13,17,18` — the test reads `src/index.ts`, which the reorg
+   reduced to a 9-line re-export facade. The strings it asserts (`from "./tui-error.ts"` and
+   `Could not check for updates. ${userFacingError(error)}`) now appear **only in the facade's doc
+   comment** (`src/index.ts:4-5`); the real implementation is `src/plugin/commands.ts:8,61`. The
+   `not.toMatch` at `:13` also passes trivially because the implementation is no longer in the
+   file. A regression in the real error surface passes CI. **Fix:** read `src/plugin/commands.ts`,
+   assert the real `from "../tui-error.ts"` import and the literal message there, and delete the
+   facade comment that props up the test.
 
 ## P1 — fix before trusting the gate or the docs
 
@@ -112,10 +123,91 @@ current red gates.
   `SPEC-workstreams.md CXLI`. **Fix:** retarget to `script/render/render-dialog.tsx`,
   `script/gate/build.ts` and `specs/archive/workstreams.md`.
 
+## Code and tests (Group 3 scope)
+
+The Group 3 session could not keep a live model provider; its `src/**` and `test/**` audit was
+completed by two read-only subagents of the primary session. Both reports were re-checked against
+the tree where the evidence was decisive.
+
+**Additional P1**
+
+- `test/name-fields.test.ts:111-120` — the negative "no `judgeChildren`/`spawnJudge`/`armScope`…"
+  guards read the new facades (`src/index.ts`, `src/core/prompts.ts`) where the patterns cannot
+  occur; the implementations moved to `src/plugin/setup.ts`, `src/plugin/harness/index.ts` and
+  `src/core/prompts/*.ts`. A forbidden identifier reintroduced in the implementation passes.
+  **Fix:** add the implementation paths to the `read()` loop at `:111`.
+- No test imports the new implementation modules directly (`src/hud/index.ts`,
+  `src/tui/hud/card.tsx`, `src/tui/history/index.tsx`, `src/tui/dialog/status.tsx`,
+  `src/runtime/controller/{core,state,verdict,loop,rpc,compaction}.ts`, `src/plugin/agents.ts`); all
+  coverage reaches them through the old-path facades, so nothing pins the facade → implementation
+  link. **Fix:** add an import-surface smoke test that compares each facade re-export to the
+  implementation's symbol by reference.
+
+**Additional P2**
+
+- `src/runtime/controller/core.ts` is 3335 lines (~181 KB) — the split moved helpers out but the
+  state machine grew. `AGENTS.md:20` and `docs/audits/over-engineering-checklist.md:126,140,158`
+  still cite `controller.ts:1779/2071/2215`. **Fix:** extract `verifyMet`/gate/loop-advance into
+  `controller/` modules and retarget citations, or record an explicit accepted exception in
+  `docs/reorganization-plan.md`.
+- Dead re-exports after the split: `src/runtime/controller/rpc.ts:1-6` re-exports `GoalController`
+  with zero importers (RPC uses the structural `RpcGoalController` at `src/rpc-handlers.ts:7`);
+  `src/runtime/controller/state.ts:119-125` has an unused re-export block. **Fix:** delete both and
+  collapse the double facade where import compatibility allows.
+- `src/runtime/controller/core.ts:25` — comment "may not become its own line: docs cite
+  controller.ts:68 for the epoch field" is now stale (`docs/runtime.html:32` cites
+  `state.ts · Runtime.epoch`). **Fix:** delete the comment and its line-layout constraint.
+- Stale path strings in `src/**` comments: `src/hud/index.ts:5`, `src/tui/hud/card.tsx:7`,
+  `src/core/history.ts:2`, `src/core/repull.ts:8`, `src/runtime/evaluator.ts:306`,
+  `src/core/evaluation-gate.ts:11`, `src/tui/dialog/status.tsx:2` (`scripts/render-dialog.tsx`),
+  `src/plugin/harness/index.ts:90` (`SPEC-workstreams.md CXLI`). **Fix:** retarget to the new homes.
+- Stale doc pins: `docs/runtime.html:11,35-39` cite `src/runtime/controller.ts` / `src/index.ts`
+  for `verifyMet` and backoff constants now in `core.ts` / `loop.ts` / `plugin/setup.ts`.
+  **Fix:** retarget to symbol citations under the new homes.
+- Tautological assertions: `test/core/constants.test.ts:16-24`, `test/rubric-tui.test.ts:62-66`,
+  `test/tui/tui-hud.test.tsx:265-267` (derived-constant checks after the value is already pinned);
+  `test/cold-replay.test.ts:25-31` reconstructs the host condition locally and cannot fail
+  independently of `:15`. **Fix:** replace with behavioral checks or drop.
+- `test/runtime/compactor.test.ts:19-50` duplicates `test/core/context-size.test.ts:24-67` —
+  same `describe("estimateContextTokens")` for the same function. **Fix:** consolidate.
+- `test/package-integrity.test.ts:33` — `FORBIDDEN` regex `/(^|\/)scripts(\/|$)/` is vacuous: no
+  `scripts/` directory exists. **Fix:** retarget to `script/` or delete the entry.
+- Stale labels after regroup: `test/bunfig.toml:1` names `test/tui-render.test.tsx` (now
+  `test/tui/tui-render.test.tsx`); `test/tui/tui-pill-card-coherence.test.tsx:5,8,67,93,102`,
+  `test/tui/tui-hud-width-measure.test.tsx:3,7,55` and `test/tui/tui-error-surface.test.ts:13`
+  say `src/tui.tsx` while reading `src/tui/app.tsx`. **Fix:** retarget labels.
+- Temp directories never removed at 11 call sites across 7 files (e.g.
+  `test/prompter/prompter-state.test.ts:21`, `test/prompter/driver-server-crash.test.ts:47,95`,
+  `test/runtime/verify.test.ts:321,341`). **Fix:** `afterEach`/`finally` cleanup or the shared temp
+  helper.
+- Fixed real-timer sleeps instead of condition polls:
+  `test/coordinator/coordinator-auto-protocol.test.ts:92,103` (300 ms),
+  `test/runtime/evaluator.test.ts:485,510` (150/120 ms),
+  `test/runtime/internal-wake.test.ts:301` (400 ms), `test/plugin.test.ts:2941` (20 ms, not
+  cleared on early abort). **Fix:** poll with a bounded deadline.
+- Grouping gaps: no `test/docs/` group — `docs-coverage`, `docs-line-refs`, `docs-search-unique-id`,
+  `docs-watch` and `docs-watch-helpers` tests sit at the top level, as do `core.test.ts`,
+  `plugin.test.ts`, `cli-installer.test.ts` and `verifier.test.ts`. **Fix:** move the docs tests
+  under `test/docs/`; relocate or justify the legacy suites.
+- Harmless-but-misleading fixture paths: `test/runtime/change-risk.test.ts:124`,
+  `test/core/todo-candidates.test.ts:68,74`, `test/script/invariant-sweep.test.ts:56` still use
+  `"scripts/..."` as abstract classifier inputs. **Fix:** rename to `script/...` or annotate.
+
 ## Verified clean
 
-- No P0 defect and no red gate at the audited base: `bun run check` exit 0, 2830/2830 tests,
+- No red gate at the audited base: `bun run check` exit 0, 2830/2830 tests,
   `wiring-audit: 38/38 checks passed`, dist and docs freshness green.
+- Test-suite baseline: 2830 pass / 0 fail, 29 snapshots, 212055 `expect()` calls, 164 files,
+  67.56 s, exit 0; no flake reproduced.
+- All split facades re-export completely — checked against their implementation modules with no
+  missing value or type exports and no shadowed/duplicate names; all repo imports from the old
+  paths resolve.
+- The 29 TUI snapshots capture real rendered frames with injected clocks (not accept-anything), and
+  there are no `toBeDefined`-only tests masquerading as coverage.
+- Substantive coverage exists for the controller (135 tests), loop (214), evaluator (62),
+  planner (6), judge dispatch (8) and CLI installer (79).
+- No-op emitter capture is safe (`src/plugin/setup.ts:301,346-350,442`), timers are tracked and
+  cleared, and `store.save` rejection is normalized.
 - All 12 chained checks in `package.json:57` are implemented; all seven gate scripts resolve.
 - All 24 scripts are present in the `script/README.md` catalog with no duplicate roles.
 - Env/default sets match between `README.md` and `docs/config.html`; current-facing release pins
@@ -137,6 +229,8 @@ current red gates.
 
 ## Validation limits
 
-Group 1 and the two subagents were read-only: findings about gate and coordinator behavior are
-static-analysis results, not runtime reproductions. The primary session independently re-ran the
-full gate and verified the cited lines with `grep`/`sed`.
+Group 1 and both subagents were read-only. The src audit had no shell access, so its findings are
+static-analysis conclusions (no pre/post diff, typecheck, test or `dist` check) and the primary
+session re-verified its decisive claims with `grep`/`sed`. The test audit ran the full suite once
+at the base. Coordinator and gate behavior findings are static analysis, not runtime reproductions.
+The primary session independently re-ran `bun run check` (exit 0) on the final tree.
