@@ -27,10 +27,12 @@ Restart OpenCode and give the agent a verifiable finish line:
 
 `/goal-loop <objective>` keeps going after each `met`: it summarizes, compacts context, and arms the next iteration until `maxLoops` or `LOOP_COMPLETE`.
 
-`prompter` (bundled, no second project) picks a task from `AUTONOMY.md`, runs headless `/goal` in an isolated worktree, verifies, commits, and stops for review. It never merges or pushes.
+`prompter` (bundled, no second project) picks the highest-severity task from `AUTONOMY.md` (P1 > P2 > P3 > unranked > P4, then file order), runs headless `/goal` in an isolated worktree, verifies, commits, and stops for review. It never merges or pushes. Agents can file tasks themselves with `prompter propose`: pipe a JSON array of `{key, objective, severity, source}` candidates, or use `--harvest` to promote open items from `docs/improvement-backlog.json`. Both are dry-run until `--apply` (default `--limit=12`, `0` for all), and a stable key prevents duplicate filing. A hand-written line can opt into the same ranking by appending `<!-- prompter-intake: key=local:<name> severity=P1 source=human -->` to it.
 
 ```sh
 prompter init                 # create AUTONOMY.md + config
+prompter propose --harvest    # dry-run: open ledger items as ranked backlog lines
+prompter propose --harvest --apply   # write 12, deduped by key; --limit=0 for all
 prompter tick                 # one unit, then stop for review
 prompter review               # see branch + commit
 prompter approve <id>         # prove the commit landed, mark done

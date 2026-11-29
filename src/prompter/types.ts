@@ -75,6 +75,13 @@ export interface TaskResult {
   readonly commit?: string
 }
 
+/** Provenance written by `prompter propose`; the evidence itself stays at `source`. */
+export interface IntakeProvenance {
+  readonly key: string
+  readonly severity: "P1" | "P2" | "P3" | "P4"
+  readonly source: string
+}
+
 /** One parsed backlog checkbox line. */
 export interface BacklogLine {
   readonly index: number
@@ -84,6 +91,7 @@ export interface BacklogLine {
   readonly objective: string
   readonly id: string
   readonly marker?: TaskMarker
+  readonly intake?: IntakeProvenance
 }
 
 export interface TaskMarker {
