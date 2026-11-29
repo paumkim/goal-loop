@@ -9683,13 +9683,15 @@
       "paths": "src/hooks.ts,test/plugin/plugin.test.ts",
       "branch": "wt/keep-subagent-report-on-wake",
       "worktree": "worktree/wt-keep-subagent-report-on-wake",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-29T18:11:21Z",
       "activityAt": "2026-11-29T18:16:02Z",
       "activity": "submitted keep-subagent-report-on-wake — awaiting merge",
       "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
       "sessionAt": "2026-11-29T18:11:21Z",
-      "submittedAt": "2026-11-29T18:16:02Z"
+      "submittedAt": "2026-11-29T18:16:02Z",
+      "mergedAt": "2026-11-29T18:32:23Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
