@@ -9547,6 +9547,21 @@
       "submittedAt": "2026-11-29T13:22:08Z",
       "mergedAt": "2026-11-29T13:33:26Z",
       "mergedInto": "dev"
+    },
+    "repo-folder-structure-human-readable": {
+      "agent": "group4",
+      "paths": "src,test,script,bin,index.ts,tui.ts,rpc.ts,package.json,tsconfig.json,bunfig.toml,README.md,AGENTS.md,CONTRIBUTING.md,MAINTAINER.md,SPEC.md,docs,specs,.github,install.sh,opencode.json.example,STRUCTURE.md",
+      "branch": "wt/repo-folder-structure-human-readable",
+      "worktree": "worktree/wt-repo-folder-structure-human-readable",
+      "status": "done",
+      "createdAt": "2026-11-29T13:55:26Z",
+      "activityAt": "2026-11-29T13:55:40Z",
+      "activity": "submitted repo-folder-structure-human-readable — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-29T13:55:26Z",
+      "submittedAt": "2026-11-29T13:55:40Z",
+      "mergedAt": "2026-11-29T14:06:46Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
