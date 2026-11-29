@@ -50,12 +50,21 @@ If the parent session itself dies, goals stay queued — re-point the loop with
 From the repo that owns the worker session:
 
 ```bash
-# one-time: point the loop at a live parent session
+# one command: fresh queue, first goal queued and dispatched to the worker
+bun packages/loop/bin/loop.mjs start "<objective>" --parent <ses_id> --max-loops 5
+
+# or point at a live parent session first, then drive it yourself
 bun packages/loop/bin/loop.mjs init --parent <ses_id>
+bun packages/loop/bin/loop.mjs add "<objective>"
+bun packages/loop/bin/loop.mjs tick
 
 # verify
 bun packages/loop/bin/loop.mjs status
 ```
+
+`start` is the one-call replacement for the old `/loop <objective>` arming path:
+it resets any previous queue, records the objective as goal 1 and dispatches it
+immediately. Re-running it supersedes the previous loop.
 
 Create the heartbeat automation once, from the worker session's own Code Mode
 tool (`automation.create`) so it inherits the right project scope:

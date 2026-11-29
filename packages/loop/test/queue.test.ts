@@ -75,4 +75,15 @@ describe("queue event log", () => {
     const b = Q.addGoal(p, "g", 3);
     expect(b.added).toBe(true);
   });
+
+  test("reset clears every event so a restarted loop starts at zero", () => {
+    const p = join(tmp(), "queue.jsonl");
+    const a = Q.addGoal(p, "g", 1);
+    Q.markActive(p, a.id, 2, "w");
+    Q.markDone(p, a.id, 3, "ok");
+    expect(Q.count(p, "done")).toBe(1);
+    Q.reset(p);
+    expect(Q.load(p).length).toBe(0);
+    expect(Q.count(p, "done")).toBe(0);
+  });
 });
