@@ -12,6 +12,7 @@ import {
   formatLearningsForPrompt,
   formatOutcomeTelemetry,
   normalizeReason,
+  normalizeReasonMemo,
   summarizeOutcomeTelemetry,
 } from "../../src/core/outcome-telemetry.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
@@ -108,6 +109,19 @@ describe("normalizeReason", () => {
       .toBe("missing verifier output at sha after")
     expect(normalizeReason("")).toBe("")
     expect(normalizeReason(undefined)).toBe("")
+  })
+
+  test("memoizes on the trimmed reason so whitespace variants share one entry", () => {
+    normalizeReasonMemo.clear()
+    expect(normalizeReason("  Deployment failed  ")).toBe("deployment failed")
+    expect(normalizeReasonMemo.size()).toBe(1)
+    // The padded and bare forms are the same repeated reason: one cache key, one lookup.
+    expect(normalizeReason("Deployment failed")).toBe("deployment failed")
+    expect(normalizeReasonMemo.size()).toBe(1)
+    // A genuinely different reason still adds its own entry.
+    expect(normalizeReason("checks passed")).toBe("checks passed")
+    expect(normalizeReasonMemo.size()).toBe(2)
+    normalizeReasonMemo.clear()
   })
 })
 

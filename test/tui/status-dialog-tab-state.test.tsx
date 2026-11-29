@@ -96,3 +96,33 @@ describe("status dialog history instance survives overview → ledger → overvi
     await setup.renderer.destroy()
   })
 })
+
+describe("dossier document is memoized on the goal, not the clock tick", () => {
+  test("a tick with an unchanged goal leaves the generated document byte-identical", async () => {
+    const t0 = Date.UTC(2026, 0, 1, 0, 0, 0)
+    const [clock, setClock] = createSignal(t0)
+    const [view] = createSignal<"overview" | "ledger" | "dossier">("dossier")
+    const node = (): JSX.Element => (
+      <StatusDialogBody
+        goal={goal()}
+        fallback="fb"
+        theme={theme}
+        elapsedMs={() => 1000 * 60 * 12}
+        nowMs={() => clock()}
+        view={view}
+      />
+    )
+    const setup = await testRender(node, { width: 112, height: 44 })
+    await setup.renderOnce()
+    const generatedAt = new Date(t0).toISOString()
+    const before = setup.captureCharFrame()
+    expect(before).toContain(generatedAt)
+
+    // Simulate the host's 15s tick. The goal snapshot is unchanged, so the memo must not rebuild.
+    setClock(t0 + 15_000)
+    await setup.renderOnce()
+    expect(setup.captureCharFrame()).toContain(generatedAt)
+    expect(setup.captureCharFrame()).toContain("Goal loop dossier")
+    await setup.renderer.destroy()
+  })
+})

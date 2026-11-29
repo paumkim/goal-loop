@@ -189,7 +189,7 @@ var TERMINAL_RECORD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 var TEXT_MEMO_LIMIT = 4096;
 function memoizeBounded(fn, limit) {
   const cache = new Map;
-  return (arg) => {
+  const memo = (arg) => {
     const hit = cache.get(arg);
     if (hit !== undefined)
       return hit.value;
@@ -198,6 +198,11 @@ function memoizeBounded(fn, limit) {
       cache.set(arg, { value: result });
     return result;
   };
+  memo.size = () => cache.size;
+  memo.clear = () => {
+    cache.clear();
+  };
+  return memo;
 }
 var nonNegative = (n) => Number.isFinite(n) ? Math.max(0, n) : 0;
 var normalizeConditionText = memoizeBounded((value) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(), TEXT_MEMO_LIMIT);
@@ -1137,7 +1142,7 @@ function userFacingError(error, maxLength = USER_ERROR_MAX_LENGTH) {
 
 // src/tui/dialog/status.tsx
 import { createElement as _$createElement3, setProp as _$setProp3, insertNode as _$insertNode2, createTextNode as _$createTextNode2, insert as _$insert3, effect as _$effect3, memo as _$memo3, createComponent as _$createComponent2, use as _$use } from "@opentui/solid";
-import { For as For2, Show as Show2, createEffect, createMemo as createMemo2, createSignal as createSignal2, onCleanup as onCleanup2 } from "solid-js";
+import { For as For2, Show as Show2, createEffect, createMemo as createMemo2, createSignal as createSignal2, onCleanup as onCleanup2, untrack } from "solid-js";
 import { TextAttributes as TextAttributes3 } from "@opentui/core";
 
 // src/core/find.ts
@@ -3133,7 +3138,7 @@ var StatusDialogBody = (props) => {
   const dossier = () => view() === "dossier";
   const dossierText = createMemo2(() => {
     const goal = props.goal;
-    return goal ? buildLoopDossier(goal, props.nowMs()) : undefined;
+    return goal ? buildLoopDossier(goal, untrack(() => props.nowMs())) : undefined;
   });
   const dossierRows = createMemo2(() => dossierText() === undefined ? [] : dossierLines(dossierText()));
   const outline = createMemo2(() => dossierText() === undefined ? [] : dossierOutline(dossierText()));

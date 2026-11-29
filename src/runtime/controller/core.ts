@@ -2394,7 +2394,7 @@ export class GoalController {
           reply = result.plannedCondition
           log.info("loop uses evaluator-session plan", { sessionID, iteration, condition: truncate(reply, 120) })
         } else {
-          const backlogSuggestion = selectBacklogSuggestion(this.directoryFor(sessionID), record, history)
+          const backlogSuggestion = await selectBacklogSuggestion(this.directoryFor(sessionID), record, history)
           if (backlogSuggestion) {
             log.info("loop planner backlog suggestion", {
               sessionID,

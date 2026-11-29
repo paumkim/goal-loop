@@ -9,18 +9,29 @@ const TEXT_MEMO_LIMIT = 4096
  * Bounded single-argument memo for pure text transforms. One home for the hit path and the eviction
  * policy shared by the normalize helpers in failure-signature and outcome-telemetry: a hit is one map
  * lookup, a miss runs the pure function once, and the cache stops growing at `limit`. A miss after the
- * cap recomputes, which is safe because the transform is pure — no output changes.
+ * cap recomputes, which is safe because the transform is pure — no output changes. `size()`/`clear()`
+ * expose the cache so a caller can pin the exact key it memoizes on without changing the hit path.
  */
-export function memoizeBounded<A, R>(fn: (arg: A) => R, limit: number): (arg: A) => R {
+export type BoundedMemo<A, R> = ((arg: A) => R) & {
+  /** Entries currently retained — cheap introspection so cache-key contracts are testable. */
+  size(): number
+  /** Drop every entry (tests, or explicit invalidation when a pure transform's inputs change). */
+  clear(): void
+}
+
+export function memoizeBounded<A, R>(fn: (arg: A) => R, limit: number): BoundedMemo<A, R> {
   // Wrap the value so a cached `undefined` is distinguishable from a miss with a single lookup.
   const cache = new Map<A, { readonly value: R }>()
-  return (arg: A): R => {
+  const memo = ((arg: A): R => {
     const hit = cache.get(arg)
     if (hit !== undefined) return hit.value
     const result = fn(arg)
     if (cache.size < limit) cache.set(arg, { value: result })
     return result
-  }
+  }) as BoundedMemo<A, R>
+  memo.size = () => cache.size
+  memo.clear = () => { cache.clear() }
+  return memo
 }
 
 /**
