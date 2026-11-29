@@ -672,26 +672,9 @@ export function startEventPump(deps: EventPumpDeps): void {
       return
     }
     if (turnKey !== undefined) lastSessionReport.set(sessionID, turnKey)
-    // The feed is pull-based: a stored report alone never reaches a parent that is not about to call
-    // goal_msg_read. Steer one wake into the owner after the save so it can pull the report now. No wake
-    // without a turnKey (a replay would have no dedupe and could loop), for a root session (it has no
-    // distinct owner — waking itself would feed its own next turn back into capture), or for harness
-    // children (the host already wakes their owner on completion).
-    if (turnKey === undefined || background.internalAgentOf(sessionID) !== undefined) return
-    try {
-      // Same owner address as `agentIdFor` / `goal_msg_read`: the parent reads its workers' feed. A root
-      // session is its own address and is skipped above. Steer the identical one-line wake `goal_msg_send`
-      // uses; goal_msg_read surfaces the stored report alongside any messages, so one wake covers both.
-      const info = await ctx.session.get({ sessionID }).catch(() => undefined) as { parentID?: unknown } | undefined
-      const address = info?.parentID
-      if (typeof address !== "string" || address === "" || address === sessionID) return
-      // Event identity is global: every instance sees the same terminal event. Claim it before steering so a
-      // three-instance host wakes the owner once, not three times with identical text.
-      if (!claimWake(`report:${sessionID}:${turnKey}:${address}`)) return
-      await ctx.session.prompt({ sessionID: address, text: MESSAGE_WAKE_TEXT, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
-    } catch (error) {
-      log.warn("session report wake failed", { sessionID, error: String(error) })
-    }
+    // Capture is storage-only. The host already folds a finished child's <background-result> into the
+    // parent's next request, so steering a MESSAGE_WAKE_TEXT here duplicated that notification (once per
+    // plugin instance). The report stays pullable through goal_msg_read / goal_session_reports.
   }
   void (async () => {
     let backoff = 500
