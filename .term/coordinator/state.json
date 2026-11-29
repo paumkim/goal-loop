@@ -9887,6 +9887,21 @@
       "submittedAt": "2026-11-29T23:23:20Z",
       "mergedAt": "2026-11-29T23:25:56Z",
       "mergedInto": "dev"
+    },
+    "install-tmp-bun-leak-and-empty-home": {
+      "agent": "orchestrator",
+      "paths": "install.sh,test/release/cli-installer.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/install-tmp-bun-leak-and-empty-home",
+      "worktree": "worktree/wt-install-tmp-bun-leak-and-empty-home",
+      "status": "done",
+      "createdAt": "2026-11-29T23:27:45Z",
+      "activityAt": "2026-11-29T23:32:11Z",
+      "activity": "submitted install-tmp-bun-leak-and-empty-home — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T23:27:45Z",
+      "submittedAt": "2026-11-29T23:32:11Z",
+      "mergedAt": "2026-11-29T23:34:52Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
