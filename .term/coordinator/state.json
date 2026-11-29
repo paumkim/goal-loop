@@ -9517,6 +9517,34 @@
       "sessionAt": "2026-11-29T13:02:38Z",
       "mergedAt": "2026-11-29T13:05:20Z",
       "mergedInto": "dev"
+    },
+    "separate-goal-goal-loop": {
+      "agent": "orchestrator",
+      "paths": "src,test,docs,prompts,script,README.md,AGENTS.md,SPEC.md,docs/changelog.html,package.json",
+      "branch": "wt/separate-goal-goal-loop",
+      "worktree": "worktree/wt-separate-goal-goal-loop",
+      "status": "done",
+      "createdAt": "2026-11-29T13:06:42Z",
+      "activityAt": "2026-11-29T13:21:55Z",
+      "activity": "submitted separate-goal-goal-loop — awaiting merge",
+      "session": "ses_de915685dffe6PCL5iZb2plGjY",
+      "sessionAt": "2026-11-29T13:06:42Z",
+      "submittedAt": "2026-11-29T13:21:55Z",
+      "mergedAt": "2026-11-29T13:26:22Z",
+      "mergedInto": "dev"
+    },
+    "compact-reused-sessions-only": {
+      "agent": "ses_e01980432ffeAH131lZh3cpOVz",
+      "paths": "src/runtime/events.ts,test/runtime/controller.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/compact-reused-sessions-only",
+      "worktree": "worktree/wt-compact-reused-sessions-only",
+      "status": "submitted",
+      "createdAt": "2026-11-29T13:16:06Z",
+      "activityAt": "2026-11-29T13:22:08Z",
+      "activity": "submitted compact-reused-sessions-only — awaiting merge",
+      "session": "ses_e01980432ffeAH131lZh3cpOVz",
+      "sessionAt": "2026-11-29T13:16:06Z",
+      "submittedAt": "2026-11-29T13:22:08Z"
     }
   },
   "mergeLock": null,
