@@ -2,6 +2,13 @@
 
 `/goal` loop plugin for OpenCode v2. An evaluator judges the completion condition each turn until met. Bun + TypeScript strict. When docs disagree with code, the tree wins.
 
+## Goal semantics (canonical)
+
+The two commands share one machine; read this once instead of re-deriving the distinction each session. Full contract: `SPEC.md` "Workstream B — `/goal-loop` acceptance criteria" (items 11–14) and `docs/judge-flow.md`.
+
+- `/goal <condition>` arms a single goal. The evaluator judges the condition each turn; the goal ends on `met` / `impossible`, `/goal clear`, or a fatal error.
+- `/goal-loop <objective>` arms that same goal with a post-`met` step: each achieved iteration is summarized, a dedicated **`loop-planner`** child proposes the next condition (one checkable line, or exactly `LOOP_COMPLETE`), and that condition arms immediately under the same `/goal` rules. The **evaluator never proposes the next goal** — it only judges. The loop ends on `maxLoops` (default 5), `LOOP_COMPLETE`, `impossible`, no new gap, or clear.
+
 ## Commands
 
 - `bun install`
