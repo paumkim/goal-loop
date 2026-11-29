@@ -9692,6 +9692,26 @@
       "submittedAt": "2026-11-29T18:16:02Z",
       "mergedAt": "2026-11-29T18:32:23Z",
       "mergedInto": "dev"
+    },
+    "docs-license-link": {
+      "agent": "build",
+      "paths": "docs/architecture.html,docs/changelog.html,docs/config.html,docs/core.html,docs/index.html,docs/install.html,docs/runtime.html,script/gate/docs-watch.ts,test/docs/docs-watch-helpers.test.ts,docs/improvement-backlog.json",
+      "branch": "wt/docs-license-link",
+      "worktree": "worktree/wt-docs-license-link",
+      "status": "done",
+      "createdAt": "2026-11-29T18:37:47Z",
+      "activityAt": "2026-11-29T18:45:18Z",
+      "activity": "submitted docs-license-link — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T18:37:47Z",
+      "submittedAt": "2026-11-29T18:45:18Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-29T18:45:18Z",
+      "forcedScopeFiles": [
+        "test/docs/docs-watch.test.ts"
+      ],
+      "mergedAt": "2026-11-29T18:48:02Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
