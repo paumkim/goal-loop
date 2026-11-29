@@ -9917,6 +9917,21 @@
       "submittedAt": "2026-11-29T23:40:14Z",
       "mergedAt": "2026-11-29T23:42:53Z",
       "mergedInto": "dev"
+    },
+    "docs-changelog-duplicate-footer": {
+      "agent": "orchestrator",
+      "paths": "docs/changelog.html,script/gate/docs-watch.ts,test/docs/docs-watch-helpers.test.ts,test/docs/docs-watch.test.ts,SPEC.md",
+      "branch": "wt/docs-changelog-duplicate-footer",
+      "worktree": "worktree/wt-docs-changelog-duplicate-footer",
+      "status": "done",
+      "createdAt": "2026-11-29T23:44:46Z",
+      "activityAt": "2026-11-29T23:48:07Z",
+      "activity": "submitted docs-changelog-duplicate-footer — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T23:44:46Z",
+      "submittedAt": "2026-11-29T23:48:07Z",
+      "mergedAt": "2026-11-29T23:50:45Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
