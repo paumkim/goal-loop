@@ -7,14 +7,14 @@
  * The shell runner is injected so the argument contract can be tested without spawning a process.
  */
 
-export interface IdentifySpawn {
+interface IdentifySpawn {
   (argv: string[], options: { cwd: string; stdout: "ignore"; stderr: "ignore"; env: NodeJS.ProcessEnv }): {
     exited: Promise<number>
   }
 }
 
 /** The exact argv the coordinator's `identify <session> --slug <slug>` contract expects. */
-export function identifyArgs(sessionID: string, slug: string): string[] {
+function identifyArgs(sessionID: string, slug: string): string[] {
   return ["identify", sessionID, "--slug", slug]
 }
 

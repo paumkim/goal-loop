@@ -12,7 +12,7 @@ const TEXT_MEMO_LIMIT = 4096
  * cap recomputes, which is safe because the transform is pure — no output changes. `size()`/`clear()`
  * expose the cache so a caller can pin the exact key it memoizes on without changing the hit path.
  */
-export type BoundedMemo<A, R> = ((arg: A) => R) & {
+type BoundedMemo<A, R> = ((arg: A) => R) & {
   /** Entries currently retained — cheap introspection so cache-key contracts are testable. */
   size(): number
   /** Drop every entry (tests, or explicit invalidation when a pure transform's inputs change). */

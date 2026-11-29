@@ -120,10 +120,3 @@ export const tokensOf = (normalized: string): Set<string> => new Set(normalized.
 
 export type InterruptReason = "user" | "shutdown" | "superseded" | "inactivity" | (string & {})
 
-// Re-exports keep the historical grouping available to internal consumers; each declaration
-// has exactly one owner (loop.ts / compaction.ts), so nothing is duplicated here.
-export { COMPACT_MISS_NOTICE, REANCHOR_MIN_INTERVAL_MS, SUMMARY_CHARS_PER_TOKEN } from "./compaction.ts"
-export {
-  backoffMs, clampedVerifyConcurrency, CONTINUE_RETRY_MS, MAX_CHECKIN_BACKOFF_FACTOR,
-  PAUSE_RETRY_MS, RETRY_BASE_MS, RETRY_MAX_MS, REEVALUATE_BASE_MS,
-} from "./loop.ts"
