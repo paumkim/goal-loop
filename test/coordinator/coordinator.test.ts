@@ -492,6 +492,27 @@ describe("coordinator release", () => {
     expect(fails.some((c: { name: string }) => c.name === "live-lease-worktree")).toBe(true)
   })
 
+  test("doctor --json keeps tabs and newlines inside a check message", () => {
+    setup("true")
+    // An orphan merge lock reports its holder verbatim; git/text errors routinely carry both.
+    const lockDir = join(dir, ".term", "coordinator", ".merge-lock")
+    mkdirSync(lockDir, { recursive: true })
+    writeFileSync(join(lockDir, "holder"), "agent\tquoted\nsecond line")
+    const doc = run(dir, ["doctor", "--json", "--quick"])
+    expect(doc.status).toBe(1)
+    const parsed = JSON.parse(doc.stdout)
+    const orphan = parsed.checks.filter((c: { name: string }) => c.name === "merge-lock-orphan")
+    expect(orphan).toHaveLength(1)
+    expect(orphan[0].level).toBe("fail")
+    expect(orphan[0].message).toContain("(holder: agent\tquoted\nsecond line);")
+    // TSV framing used to shift columns and emit a second check with null level/message.
+    for (const check of parsed.checks) {
+      expect(typeof check.name).toBe("string")
+      expect(["ok", "warn", "fail"]).toContain(check.level)
+      expect(typeof check.message).toBe("string")
+    }
+  })
+
   test("doctor still fails on a live lease with a non-canonical worktree path", () => {
     setup("true")
     expect(run(dir, ["claim", "unsafe-live", "--agent", "t", "--paths", "."]).status).toBe(0)

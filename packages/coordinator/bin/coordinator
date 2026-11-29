@@ -676,9 +676,10 @@ lease_claimed_paths() {
   lease_field "$1" paths
 }
 
-# Turn the doctor's TSV check log into one JSON array in a single jq pass.
+# Combine the doctor's JSON-lines check log into one array. Each line is already a
+# complete object, so tabs and newlines inside a message survive framing intact.
 doctor_checks_json() {
-  printf '%s' "$1" | jq -R -s 'split("\n") | map(select(length > 0)) | map(split("\t")) | map({name:.[0],level:.[1],message:.[2]})'
+  printf '%s' "$1" | jq -s '.'
 }
 
 # De-duplicated, space-separated module list for a comma/space separated path scope.
@@ -2459,14 +2460,15 @@ do_doctor() {
         printf 'error: unexpected argument %s\n' "$1" >&2; return 2 ;;
     esac
   done
-  # One record per check. Human mode prints each line as it is produced; JSON mode
+  # One JSON object per check. Human mode prints each line as it is produced; JSON mode
   # buffers the same records into a single object so stdout stays machine-readable.
-  # One jq pass builds the final checks array instead of one jq process per check. Human
-  # output is still printed as each check completes.
+  # jq --arg frames every field once at emission: a message with a tab or a newline used
+  # to shift the TSV columns and split into a second check with null level/message.
   local CHECKS=""
   emit_check() {
     local name="$1" level="$2" message="$3"
-    CHECKS+="$name"$'\t'"$level"$'\t'"$message"$'\n'
+    CHECKS+="$(jq -nc --arg name "$name" --arg level "$level" --arg message "$message" \
+      '{name:$name, level:$level, message:$message}')"$'\n'
     if [ "$as_json" -eq 0 ]; then
       case "$level" in
         ok)   printf 'ok   %s\n' "$message" ;;
