@@ -108,6 +108,26 @@ describe("docs-watch check", () => {
     expect(run("check").status).toBe(0)
   })
 
+  test("fails on a duplicate footer or raw prose after </html>, passes once fixed", () => {
+    expect(run("once").status).toBe(0)
+    git(["add", "-A"])
+    git(["commit", "-q", "-m", "docs: refresh stamps and changelog"], "2026-11-02T10:00:00+00:00")
+    const original = readFileSync(join(dir, "docs", "page.html"), "utf8")
+
+    writeFileSync(join(dir, "docs", "page.html"), original.replace("</footer>", "</footer><footer>second</footer>"))
+    const dup = run("check")
+    expect(dup.status).toBe(1)
+    expect(`${dup.stdout}\n${dup.stderr}`).toContain("docs page structure check failed")
+
+    writeFileSync(join(dir, "docs", "page.html"), `${original}\nstray prose line\n`)
+    const prose = run("check")
+    expect(prose.status).toBe(1)
+    expect(`${prose.stdout}\n${prose.stderr}`).toContain("non-comment content after </html>")
+
+    writeFileSync(join(dir, "docs", "page.html"), `${original}\n<!-- behavior-change: ok -->\n`)
+    expect(run("check").status).toBe(0)
+  })
+
   test("the refresh commit itself does not trip the anchor", () => {
     expect(run("once").status).toBe(0)
     git(["add", "-A"])

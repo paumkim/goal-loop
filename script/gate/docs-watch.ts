@@ -256,6 +256,22 @@ export function parentLinkVerdict(pageRel: string, html: string): string | undef
   return escapes.length ? `${pageRel}: link(s) leave the docs root: ${escapes.join(", ")}` : undefined;
 }
 
+/**
+ * Structural verdict for a docs page: exactly one footer, and nothing renderable after `</html>`.
+ * The changelog keeps its behavior-change log in comments after the close tag, so comments are
+ * stripped before the trailing-content check — a raw prose line there would render as visible text.
+ */
+export function pageStructureVerdict(pageRel: string, html: string): string | undefined {
+  // Comments carry the behavior-change log and may quote markup; strip them before inspecting structure.
+  const markup = html.replace(/<!--[\s\S]*?-->/g, "");
+  const footers = markup.match(/<footer\b/g)?.length ?? 0;
+  if (footers !== 1) return `${pageRel}: expected exactly one <footer>, found ${footers}`;
+  const close = markup.indexOf("</html>");
+  if (close === -1) return `${pageRel}: no </html> found`;
+  const trailing = markup.slice(close + "</html>".length).trim();
+  return trailing ? `${pageRel}: non-comment content after </html>: ${trailing.slice(0, 80)}` : undefined;
+}
+
 /** The multi-line failure report: header, one `  - <failure>` per line, then the fix hint. */
 export function formatFailures(failures: readonly string[]): string {
   return [
@@ -303,6 +319,18 @@ const escapingLinks = (root: string): string[] => {
   return failures;
 };
 
+/** Read-only: pages with a duplicated/missing footer or renderable content after `</html>`. */
+const malformedPages = (root: string): string[] => {
+  const failures: string[] = [];
+  const docsDir = join(root, "docs");
+  for (const name of readdirSync(docsDir)) {
+    if (!name.endsWith(".html")) continue;
+    const verdict = pageStructureVerdict(`docs/${name}`, readFileSync(join(docsDir, name), "utf8"));
+    if (verdict) failures.push(verdict);
+  }
+  return failures;
+};
+
 const check = (root: string): number => {
   const stale = stalePages(root);
   const changelog = staleChangelog(root);
@@ -315,6 +343,13 @@ const check = (root: string): number => {
   if (escaping.length) {
     console.error(
       ["docs link check failed (pages are published from docs/ as the root):", ...escaping.map((e) => `  - ${e}`)].join("\n"),
+    );
+    return 1;
+  }
+  const malformed = malformedPages(root);
+  if (malformed.length) {
+    console.error(
+      ["docs page structure check failed:", ...malformed.map((e) => `  - ${e}`)].join("\n"),
     );
     return 1;
   }
