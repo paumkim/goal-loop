@@ -25,7 +25,7 @@ Restart OpenCode and give the agent a verifiable finish line:
 /goal bun test passes with 0 failures and no test file is modified
 ```
 
-`/goal-loop <objective>` keeps going after each `met`: it summarizes, compacts context, and arms the next iteration until `maxLoops` or `LOOP_COMPLETE`.
+`/loop <objective>` keeps going after each `met`: it summarizes, compacts context, and arms the next iteration until `maxLoops` or `LOOP_COMPLETE`.
 
 `prompter` (bundled, no second project) picks the highest-severity task from `AUTONOMY.md` (P1 > P2 > P3 > unranked > P4, then file order), runs headless `/goal` in an isolated worktree, verifies, commits, and stops for review. It never merges or pushes. Agents can file tasks themselves with `prompter propose`: pipe a JSON array of `{key, objective, severity, source}` candidates, or use `--harvest` to promote open items from `docs/improvement-backlog.json`. Both are dry-run until `--apply` (default `--limit=12`, `0` for all), and a stable key prevents duplicate filing. A hand-written line can opt into the same ranking by appending `<!-- prompter-intake: key=local:<name> severity=P1 source=human -->` to it.
 
@@ -47,7 +47,7 @@ The footer shows `◎ loop · v2/5 ●○○○○ · active · 14m · 2 turns`:
 
 ![footer indicator](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-running.png)
 
-`/goal` or `/goal-loop` opens the full status modal: verdict reason and evidence, verifier output, iteration history.
+`/goal` or `/loop` opens the full status modal: verdict reason and evidence, verifier output, iteration history.
 
 ## Commands
 
@@ -56,11 +56,10 @@ The footer shows `◎ loop · v2/5 ●○○○○ · active · 14m · 2 turns`:
 | `/goal <condition>` | Set the goal and start working |
 | `/goal` | Status: condition, time, turns, spend, last reason |
 | `/goal clear` | Clear the goal (`stop`/`off`/`reset`/`none`/`cancel` also work) |
-| `/goal-loop <objective>` | Loop: each `met` goal arms the next |
-| `/loop <objective>` | Short alias for `/goal-loop` — same loop, no extra setup |
-| `/goal-loop` | Check GitHub for an update and repin the plugin; with `update.mode: off`, show loop status |
-| `/goal-loop clear` | End the loop (same aliases as `/goal clear`) |
-| `/goal-loop-<N> <objective>` | Cap this run at `N` iterations (1–1000); `/goal-loop=3` also works |
+| `/loop <objective>` | Loop: each `met` goal arms the next |
+| `/loop` | Check GitHub for an update and repin the plugin; with `update.mode: off`, show loop status |
+| `/loop clear` | End the loop (same aliases as `/goal clear`) |
+| `/loop-<N> <objective>` | Raw directive: cap this run at `N` iterations (1–1000); `/loop=3` also works |
 
 Terminal update controls:
 
@@ -80,7 +79,7 @@ Preferences live in the same config as the pin — `plugins[].options.update = {
 1. Claims without fresh output at the current git HEAD are rejected as `not_met`.
 2. `evaluator.verifyCommand` runs in bash; exit 0 is required, otherwise the verdict drops to `not_met` and the output tail feeds back to the agent.
 3. Work must be committed to `commitBranch` (`dev` by default). In a coordinator repo: commit on `wt/<slug>`, `submit`, then `coordinator merge-next` with the lease `done`. `submit` alone is not completion evidence.
-4. `/goal-loop` summarizes each `met` goal, requests context compaction, and arms the next iteration until `maxLoops` or `LOOP_COMPLETE`.
+4. `/loop` summarizes each `met` goal, requests context compaction, and arms the next iteration until `maxLoops` or `LOOP_COMPLETE`.
 
 ![verifier gate](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-verifier.png)
 
@@ -108,8 +107,8 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `model` | — | Fallback model for `evaluator.model` |
-| `evaluator.model` | session model | Model for the opt-in `consensus: 2` second vote and `/goal-loop` summarize/next-condition steps — the per-turn verdict always runs on the session's own model. `inherit` (aliases `session`/`parent`/`current`/`active`) follows the parent session's current model instead of a pinned one |
-| `evaluator.mode` | `auto` | `session` / `independent` / `auto`, for `/goal-loop` summarize/next-condition generation only; the opt-in `consensus: 2` second vote is governed by `consensus` and uses `evaluator.model` — the per-turn verdict is always the worker's native `evaluator` subagent child |
+| `evaluator.model` | session model | Model for the opt-in `consensus: 2` second vote and `/loop` summarize/next-condition steps — the per-turn verdict always runs on the session's own model. `inherit` (aliases `session`/`parent`/`current`/`active`) follows the parent session's current model instead of a pinned one |
+| `evaluator.mode` | `auto` | `session` / `independent` / `auto`, for `/loop` summarize/next-condition generation only; the opt-in `consensus: 2` second vote is governed by `consensus` and uses `evaluator.model` — the per-turn verdict is always the worker's native `evaluator` subagent child |
 | `evaluator.maxTranscriptChars` | `20000` | Max transcript digest characters for evaluation |
 | `evaluator.maxOutputTokens` | `4096` | Max token budget for evaluator verdict |
 | `evaluator.timeoutMs` | `120000` | Evaluation call timeout in milliseconds |
@@ -119,7 +118,7 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 | `evaluator.verifyConcurrency` | `2` | Max concurrent verification check commands |
 | `evaluator.verifyChecks` | `[]` | Profile-aware verification matrix checks |
 | `evaluator.consensus` | `1` | Consensus judges required: `1` or `2` (both must rule `met`) |
-| `maxTurns` | `0` | Hard turn cap for plain goals (`0` = unlimited; /goal-loop never pauses) |
+| `maxTurns` | `0` | Hard turn cap for plain goals (`0` = unlimited; /loop never pauses) |
 | `stallTurns` | `0` | Turns without tool use before pausing plain goals (`0` = never) |
 | `checkinMinutes` | `30` | Minutes before background check-in; `0` disables nudges |
 | `maxIdleCheckins` | `3` | Max check-ins while background subagents/shells run |
@@ -129,8 +128,8 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 | `compactAtTokens` | `60000` | Auto-compact session when context reaches token threshold (`0` = off; bounded byte estimate when usage is missing) |
 | `compactOnLoopIteration` | `true` | Request host compaction at each loop iteration boundary |
 | `update.channel` | `main` | Plugin update channel: `main` (newest stable tag) or `dev` (latest dev commit, may break) |
-| `update.mode` | `auto` | `auto` checks for updates on bare `/goal-loop`; `off` disables checks entirely |
-| `maxLoops` | `5` | Iteration cap for `/goal-loop` |
+| `update.mode` | `auto` | `auto` checks for updates on bare `/loop`; `off` disables checks entirely |
+| `maxLoops` | `5` | Iteration cap for `/loop` |
 | `maxLoopSummaryTokens` | `400` | Token budget for per-iteration loop summary |
 | `learning.enabled` | `true` | Durable outcome journal logging enabled |
 | `learning.path` | `.term/goal-loop/learnings.jsonl` | Path for durable learnings journal |
@@ -161,7 +160,7 @@ Many settings can be overridden via environment variables (the nested `update` g
 | Docs index: site pages, runbooks, audits, assets | [docs/README.md](docs/README.md) |
 | Gate, render, release and diagnostic scripts | `script/README.md` |
 | Plugin, core, runtime, TUI and prompter | `src/`, `bin/`, `dist/` |
-| `/goal` vs `/goal-loop` command code | `src/plugin/goal/`, `src/plugin/goal-loop/`; shared arming in `src/plugin/commands/shared.ts` |
+| `/goal` vs `/loop` command code | `src/plugin/goal/`, `src/plugin/goal-loop/`; shared arming in `src/plugin/commands/shared.ts` |
 | Agent prompts and coordinator binary | `prompts/`, `packages/coordinator/` |
 | Reorganization plan and phase order | `docs/reorganization-plan.md` |
 

@@ -193,7 +193,7 @@ export interface VerdictEntry {
   readonly verification?: VerdictVerificationMatrix
 }
 
-/** One completed iteration of a `/goal-loop`. Kept as a compact record — never the transcript. */
+/** One completed iteration of a `/loop`. Kept as a compact record — never the transcript. */
 export interface LoopEntry {
   /** 1-based iteration number (v1 is 1). */
   readonly version: number
@@ -217,7 +217,7 @@ export interface LoopEntry {
 export const COMPACT_MISS_CAP = 4
 
 /**
- * Completed-iteration records retained on `loopHistory`. A very long `/goal-loop` would otherwise grow the
+ * Completed-iteration records retained on `loopHistory`. A very long `/loop` would otherwise grow the
  * persisted record — and every outbound snapshot, which `structuredClone`s the record — without bound, one
  * entry per landed iteration. The planner only ever injected the last 10 iterations into the prompt, so
  * retaining the newest 50 loses nothing it used. Oldest entries past the cap are dropped at the single
@@ -385,7 +385,7 @@ export interface GoalRecord {
   readonly sessionID: string
   /** Mutable: a session that moves directories updates its goal's location (see `noteSessionDirectory`). */
   directory: string
-  /** Mutable: `/goal-loop` re-arms the same record with the next iteration's condition. */
+  /** Mutable: `/loop` re-arms the same record with the next iteration's condition. */
   condition: string
   status: GoalStatus
   /** Latest evaluator reason, pause cause, or end reason. */
@@ -437,12 +437,12 @@ export interface GoalRecord {
    * use `totalVerdictCount`, never `history.length` alone, when a display means "total evaluated".
    */
   historyDropped?: number
-  /** Loop fields (additive; absent on records written before `/goal-loop`). */
-  /** True when this goal was armed by `/goal-loop`; the loop advances only on a `met` verdict. */
+  /** Loop fields (additive; absent on records written before `/loop`). */
+  /** True when this goal was armed by `/loop`; the loop advances only on a `met` verdict. */
   loopEnabled?: boolean
-  /** 1-based iteration; 1 is the goal set by `/goal-loop` itself. */
+  /** 1-based iteration; 1 is the goal set by `/loop` itself. */
   loopIteration?: number
-  /** The objective passed to `/goal-loop`; constant across iterations. */
+  /** The objective passed to `/loop`; constant across iterations. */
   loopObjective?: string
   /** The loop cap captured when the loop was set (from config at that time). */
   loopMaxLoops?: number
@@ -465,7 +465,7 @@ export interface GoalRecord {
    * engaged. Total completed conditions = (this ?? 0) + completedConditions.length.
    */
   completedConditionsDropped?: number
-  /** Consecutive iterations with zero tool calls. Recorded and surfaced (TUI); armed loops never pause on it — an armed /goal-loop keeps arming, with at most one notice per stall event. */
+  /** Consecutive iterations with zero tool calls. Recorded and surfaced (TUI); armed loops never pause on it — an armed /loop keeps arming, with at most one notice per stall event. */
   loopNotProgress?: number
   /** Pending/recent boundary-compaction bookkeeping; absent when no compact was requested at a boundary. */
   loopCompact?: LoopCompactState

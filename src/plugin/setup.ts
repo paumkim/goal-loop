@@ -206,7 +206,7 @@ export function createVerifier() {
  * Return a planner scope only when it was distilled for the condition being judged.
  *
  * A goal can be armed without a fresh plan (planner quota/timeout, /goal clear followed by /goal, a raw
- * /goal-loop directive). The previous goal's scope must not leak into the new goal's evaluation request,
+ * /loop directive). The previous goal's scope must not leak into the new goal's evaluation request,
  * so the stored plan is paired with the condition it belongs to.
  */
 export function planScopeFor(

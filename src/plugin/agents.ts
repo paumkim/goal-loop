@@ -42,7 +42,7 @@ export async function registerAgents(ctx: Plugin.Context): Promise<void> {
     // rejected in favour of a delivery restatement instead of a real plan.
     editor.update(LOOP_PLANNER_AGENT_ID, (agent) => {
       agent.name = asAgentName(LOOP_PLANNER_AGENT_TITLE)
-      agent.description = "Plans the next concrete, verifiable iteration of an armed /goal-loop."
+      agent.description = "Plans the next concrete, verifiable iteration of an armed /loop."
       agent.mode = "subagent"
       agent.hidden = true
       agent.system = LOOP_PLANNER_SYSTEM_PROMPT

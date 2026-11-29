@@ -21,7 +21,7 @@ interface HookDeps {
   readonly config: GoalConfig
   readonly controller: GoalController
   readonly evaluator: Evaluator
-  /** Nested headless children are workers: a `/goal-loop` directive becomes plain work text, never a new goal. */
+  /** Nested headless children are workers: a `/loop` directive becomes plain work text, never a new goal. */
   readonly nestedHeadless: boolean
   readonly messaging: AgentMessaging
   /** Read-only view of the other parent agents known to be alive, plus headless children started in the background. */
@@ -63,8 +63,8 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
     })
     // The hook is the resume signal for a genuine user prompt. Injected wakes (child completion reports and
     // synthetic continuations) can reach it too while the parent session is moving, so they are filtered below:
-    // a paused goal stays paused until the user actually speaks. The hook also carries the /goal-loop directive:
-    // harnesses that do not know the `/goal-loop-<N>` spelling fall through to a plain prompt, and the plugin arms
+    // a paused goal stays paused until the user actually speaks. The hook also carries the /loop directive:
+    // harnesses that do not know the `/loop-<N>` spelling fall through to a plain prompt, and the plugin arms
     // the loop right here — the host awaits this hook before the prompt is admitted, and the mutated text (directive
     // stripped, count applied to this run only) is what the model sees. Unknown-count tokens (not 1..1000) are not
     // guessed: a warning is shown and the default is used.
@@ -87,7 +87,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       if (isInjectedPrompt(event)) return
       // The judge is a harness-owned evaluator subagent child: its full rubric is built in `nativeVerdict`,
       // not here. No worker delegation prompt to enrich, so every other prompt is left untouched.
-      // Raw /goal-loop directive handling is owned by the loop command's own module (../../plugin/goal-loop/),
+      // Raw /loop directive handling is owned by the loop command's own module (../../plugin/goal-loop/),
       // not by this shared hook file. A plain prompt falls through to the normal onUserPrompt path below.
       if (await handleGoalLoopDirective(event, deps)) return
       controller.onUserPrompt(event.sessionID)

@@ -84,7 +84,7 @@ const baseGoal: GoalSnapshot = {
   status: achieved ? "achieved" : "paused",
   reason: achieved
     ? undefined
-    : "Loop paused: two consecutive iterations without tool use. Send a message to resume, or /goal-loop clear.",
+    : "Loop paused: two consecutive iterations without tool use. Send a message to resume, or /loop clear.",
   setAt: now - 1000 * 60 * 40,
   startedAt: now - 1000 * 60 * 40,
   turns: 1,

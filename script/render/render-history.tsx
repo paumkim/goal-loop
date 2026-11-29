@@ -70,7 +70,7 @@ const loopedGoal: GoalSnapshot = {
   ],
   loopEnabled: true,
   loopIteration: 3,
-  loopObjective: "ship the /goal-loop observability pass: every iteration of the loop is visible at a glance in the /goal dialog",
+  loopObjective: "ship the /loop observability pass: every iteration of the loop is visible at a glance in the /goal dialog",
   loopMaxLoops: 5,
   loopHistory: empty ? [] : [
     { version: 1, condition: "add a progress bar to the loop section", summary: "Added an 18-cell block progress bar under the loop header; filled cells use feedback.info, empty cells text.faint. Caption reads 'vN of at most M · K complete'.", reason: "met", turns: 9, toolCalls: 41, endedAt: now - 1000 * 60 * 27, sha: "a1b2c3d4e5f60718293a4b5c6d7e8f9001122334", spend: { ...spend, cost: 0.25 } },

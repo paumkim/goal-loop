@@ -2,7 +2,7 @@
 
 exports[`full-frame snapshots (named layout states) HudCard · armed 1`] = `
 "│                                                                               
-│  ◎ /goal-loop · v3/5                                                          
+│  ◎ /loop · v3/5                                                               
 │  condition  ship the release notes                  copy                      
 │  now        active v3/5 ●●○○○ · 4 turns · 12m                                 
 │  spend      278k in · 25k out · 96k cached · $0.42                            
@@ -30,7 +30,7 @@ exports[`full-frame snapshots (named layout states) HudCard · armed 1`] = `
 
 exports[`full-frame snapshots (named layout states) HudCard · evaluating (the evaluator is thinking) 1`] = `
 "│                                                                               
-│  ◎ /goal-loop · v3/5                                                          
+│  ◎ /loop · v3/5                                                               
 │  condition  ship the release notes                  copy                      
 │  now        checking v3/5 ●●○○○ · 4 turns · 12m  · ▸ judge                    
 │  spend      278k in · 25k out · 96k cached · $0.42                            
@@ -58,7 +58,7 @@ exports[`full-frame snapshots (named layout states) HudCard · evaluating (the e
 
 exports[`full-frame snapshots (named layout states) HudCard · hot (compaction keeps missing — exact remediation, never a vague warning) 1`] = `
 "│                                                                               
-│  ◎ /goal-loop · v3/5                                                          
+│  ◎ /loop · v3/5                                                               
 │  condition  ship the release notes                  copy                      
 │  now        active v3/5 ●●○○○ · 4 turns · 12m  · ◆ compact                    
 │  spend      278k in · 25k out · 96k cached · $0.42                            
@@ -88,7 +88,7 @@ exports[`full-frame snapshots (named layout states) HudCard · hot (compaction k
 
 exports[`full-frame snapshots (named layout states) HudCard · failed (failure is a first-class screen) 1`] = `
 "│                                                                               
-│  ◎ /goal-loop · v3/5                                                          
+│  ◎ /loop · v3/5                                                               
 │  condition  ship the release notes                  copy                      
 │  now        failed v3/5 ●●○○○ · 4 turns · 12m                                 
 │  spend      278k in · 25k out · 96k cached · $0.42                            
@@ -672,7 +672,7 @@ why         ✓  met · turn 1 · 26m ago · b1e4d7a
 
 exports[`full-frame snapshots (waiting and remediation states) HudCard · waiting (background work is holding evaluation back — the pill's fifth word) 1`] = `
 "│                                                                               
-│  ◎ /goal-loop · v3/5                                                          
+│  ◎ /loop · v3/5                                                               
 │  condition  ship the release notes                  copy                      
 │  now        waiting v3/5 ●●○○○ · 4 turns · 12m                                
 │  spend      278k in · 25k out · 96k cached · $0.42                            
@@ -700,7 +700,7 @@ exports[`full-frame snapshots (waiting and remediation states) HudCard · waitin
 
 exports[`full-frame snapshots (waiting and remediation states) HudCard · paused at the turn cap (exact remediation: clear or re-arm — never 'try again') 1`] = `
 "│                                                                               
-│  ◎ /goal-loop · v3/5                                                          
+│  ◎ /loop · v3/5                                                               
 │  condition  ship the release notes                  copy                      
 │  now        paused v3/5 ●●○○○ · 4 turns · 12m                                 
 │  spend      278k in · 25k out · 96k cached · $0.42                            
@@ -730,7 +730,7 @@ exports[`full-frame snapshots (waiting and remediation states) HudCard · paused
 
 exports[`full-frame snapshots (waiting and remediation states) HudCard · judged impossible (remediation rides two rows of the anchor budget) 1`] = `
 "│                                                                               
-│  ◎ /goal-loop · v3/5                                                          
+│  ◎ /loop · v3/5                                                               
 │  condition  ship the release notes                  copy                      
 │  now        impossible v3/5 ●●○○○ · 4 turns · 12m                             
 │  spend      278k in · 25k out · 96k cached · $0.42                            
@@ -890,7 +890,7 @@ why         ✓  met · turn 3 · 3m ago
 
 exports[`full-frame snapshots (chrome tiers and reduced-color frames) HudCard · context menu open — all six rows live 1`] = `
 "│                                                                               
-│  ◎ /goal-loop · v3/5                                                          
+│  ◎ /loop · v3/5                                                               
 │  condition  ship the release notes                  copy                      
 │  now        active v3/5 ●●○○○ · 4 turns · 12m                                 
 │  spend      278k in · 25k out · 96k cached · $0.42                            
@@ -924,7 +924,7 @@ exports[`full-frame snapshots (chrome tiers and reduced-color frames) HudCard ·
 
 exports[`full-frame snapshots (chrome tiers and reduced-color frames) HudCard · mono (NO_COLOR / TERM=dumb — weight and glyphs carry meaning) 1`] = `
 "│                                                                               
-│  * /goal-loop · v3/5                                                          
+│  * /loop · v3/5                                                               
 │  condition  ship the release notes                  copy                      
 │  now        active v3/5 ##--- · 4 turns · 12m                                 
 │  spend      278k in · 25k out · 96k cached · $0.42                            

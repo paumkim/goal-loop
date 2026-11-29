@@ -95,7 +95,7 @@ export function sweepRecordMentions<Status extends string = string>(
 
 /** The caller's exact strings for one Markdown report; no prose is synthesized here. */
 interface RecordReportFormat {
-  /** First line, e.g. `# /goal-loop record verification`. */
+  /** First line, e.g. `# /loop record verification`. */
   readonly title: string
   /** Third column header, e.g. `resolves`. */
   readonly columnHeader: string

@@ -221,7 +221,7 @@ describe("verification gate (verifier, not transcriber)", () => {
     const h = harness({ evaluator: { verifyCommand: "bun run check" } })
     await h.set("improve the docs")
     // arm a loop by setting loop via command
-    // /goal-loop with a loop-enabled record: use command with loop: true
+    // /loop with a loop-enabled record: use command with loop: true
     // (the harness set() helper uses /goal; use controller.command directly)
     // NB: set() above already created a non-loop goal; create the loop goal instead.
     h.controller.clear(SID)

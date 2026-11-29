@@ -418,7 +418,7 @@
       "improvement": "Gate shouldKeepPlanningPlaceholder on fromPull for terminal records, or let a terminal snapshot whose setAt postdates the placeholder replace it. Add a regression in test/entries.test.ts: an authoritative terminal snapshot with a different id must return false. Regenerate dist/tui.js with bun run compile.",
       "evidence": [
         "Read-only audit 2026-11-23 of commits 0acda52 / 83779c1 (TUI first-arm HUD fixes).",
-        "Deterministic trigger: prior completed condition C, /goal-loop with a near-duplicate of C, planner emits planning-<sid>, arm() no-new-gap gate commits terminal achieved and emits it; put() suppresses via planningInFlight and early-returns.",
+        "Deterministic trigger: prior completed condition C, /loop with a near-duplicate of C, planner emits planning-<sid>, arm() no-new-gap gate commits terminal achieved and emits it; put() suppresses via planningInFlight and early-returns.",
         "Landed 2026-11-24 on wt/terminal-planning-placeholder-authority: shouldKeepPlanningPlaceholder now takes fromPull; authoritative `changed` terminal events replace the placeholder; regression in test/entries.test.ts; full check green (157 files, 2409 tests)."
       ],
       "dedupeKeys": [
@@ -465,7 +465,7 @@
       "impact": "low",
       "risk": "low",
       "status": "done",
-      "finding": "docs/config.html and README.md say evaluator.mode governs only the opt-in consensus:2 second vote and /goal-loop summarize/next-condition generation. src/runtime/evaluator.ts gates the second vote solely on config.consensus===2 && verdict==='met' and resolves evaluator.model unconditionally; mode is consulted only for loop steps (evaluator.ts:204,226). A user setting mode:'session' still gets a second-vote generation child, which can hit a free-tier gate.",
+      "finding": "docs/config.html and README.md say evaluator.mode governs only the opt-in consensus:2 second vote and /loop summarize/next-condition generation. src/runtime/evaluator.ts gates the second vote solely on config.consensus===2 && verdict==='met' and resolves evaluator.model unconditionally; mode is consulted only for loop steps (evaluator.ts:204,226). A user setting mode:'session' still gets a second-vote generation child, which can hit a free-tier gate.",
       "improvement": "Drop 'consensus:2 second vote' from the mode description in docs/config.html and README.md; state that the second vote is governed by consensus and evaluator.model, and keep the accurate summarize/next-condition clause. No code change.",
       "evidence": [
         "Read-only audit 2026-11-23 of commit 99558a2 (evaluator.model/mode wording).",

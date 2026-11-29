@@ -4,10 +4,10 @@
 
 ## Goal semantics (canonical)
 
-The two commands share one machine; read this once instead of re-deriving the distinction each session. Full contract: `SPEC.md` "Workstream B — `/goal-loop` acceptance criteria" (items 11–14) and `docs/judge-flow.md`.
+The two commands share one machine; read this once instead of re-deriving the distinction each session. Full contract: `SPEC.md` "Workstream B — `/loop` acceptance criteria" (items 11–14) and `docs/judge-flow.md`.
 
 - `/goal <condition>` arms a single goal. The evaluator judges the condition each turn; the goal ends on `met` / `impossible`, `/goal clear`, or a fatal error.
-- `/goal-loop <objective>` arms that same goal with a post-`met` step: each achieved iteration is summarized, a dedicated **`loop-planner`** child proposes the next condition (one checkable line, or exactly `LOOP_COMPLETE`), and that condition arms immediately under the same `/goal` rules. The **evaluator never proposes the next goal** — it only judges. The loop ends on `maxLoops` (default 5), `LOOP_COMPLETE`, `impossible`, no new gap, or clear.
+- `/loop <objective>` arms that same goal with a post-`met` step: each achieved iteration is summarized, a dedicated **`loop-planner`** child proposes the next condition (one checkable line, or exactly `LOOP_COMPLETE`), and that condition arms immediately under the same `/goal` rules. The **evaluator never proposes the next goal** — it only judges. The loop ends on `maxLoops` (default 5), `LOOP_COMPLETE`, `impossible`, no new gap, or clear.
 
 ## Commands
 
@@ -25,7 +25,7 @@ The two commands share one machine; read this once instead of re-deriving the di
 - `CONTRIBUTING.md` — dev, release and PR rules.
 - `specs/README.md` — authority map: which file owns each concern. `SPEC.md` is the live spec; `specs/archive/workstreams.md` is the historical archive.
 - `docs/README.md` — index of site pages, runbooks and audits. `script/README.md` — catalog of `script/gate`, `script/render`, `script/release` and `script/diag` automation.
-- `src/index.ts` — re-export entry; the wiring implementation is `src/plugin/setup.ts`. `/goal-loop <objective>` arms summarized next iterations until `maxLoops` / `LOOP_COMPLETE` / no-progress.
+- `src/index.ts` — re-export entry; the wiring implementation is `src/plugin/setup.ts`. `/loop <objective>` arms summarized next iterations until `maxLoops` / `LOOP_COMPLETE` / no-progress.
 - `src/plugin/goal/` and `src/plugin/goal-loop/` — one folder per command: edit the command you mean to change. `src/plugin/commands.ts` only registers and delegates; `src/plugin/commands/shared.ts` is the arming kernel both commands call. `src/core/parse/goal.ts` and `src/core/parse/loop.ts` are the two parsers behind the `src/core/parse.ts` facade.
 - `src/core/*` — pure (fs reads only). `src/runtime/*` — stateful; `controller.ts` is the state machine.
 - `src/tui.tsx` → `dist/tui.js`; `src/rpc.ts` — shared client contract.

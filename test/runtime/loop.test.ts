@@ -180,7 +180,7 @@ const met = (reason = "done"): EvaluationResult => ({ verdict: "met", reason })
 const notMet = (reason = "not yet"): EvaluationResult => ({ verdict: "not_met", reason })
 const impossible = (reason = "cannot be done"): EvaluationResult => ({ verdict: "impossible", reason })
 
-describe("/goal-loop", () => {
+describe("/loop", () => {
   let h: ReturnType<typeof harness>
   beforeEach(() => {
     h = harness()
@@ -1473,7 +1473,7 @@ describe("loop prompts", () => {
     expect(text).toContain("git log --oneline -5")
     expect(text).toContain("git status --short")
     expect(text).toContain("Do not wait for a user message.")
-    expect(text).toContain("</goal-loop-reanchor>")
+    expect(text).toContain("</loop-reanchor>")
   })
 
   test("loopReanchor history block is shared with the loop directive format", () => {
@@ -1696,7 +1696,7 @@ describe("loop config", () => {
   })
 })
 
-describe("/goal-loop idempotent arming", () => {
+describe("/loop idempotent arming", () => {
   let h: ReturnType<typeof harness>
   beforeEach(() => {
     h = harness()
@@ -1945,7 +1945,7 @@ describe("/goal-loop idempotent arming", () => {
     expect(h.controller.get(SID)!.condition).toBe("all tests pass")
   })
 
-describe("/goal-loop durable arming", () => {
+describe("/loop durable arming", () => {
   test("the armed record is durably written before the arm is announced", async () => {
     const storage = new MemoryStorage()
     const h = harness({}, storage)
@@ -1981,7 +1981,7 @@ describe("/goal-loop durable arming", () => {
   })
 })
 
-describe("/goal-loop completion invariants", () => {
+describe("/loop completion invariants", () => {
   test("loop completion notifies achieved exactly once", async () => {
     const h = harness({ maxLoops: 1 })
     await h.setLoop("objective")
@@ -1995,7 +1995,7 @@ describe("/goal-loop completion invariants", () => {
   })
 })
 
-describe("/goal-loop failure modes", () => {
+describe("/loop failure modes", () => {
   test("the arm is one durable write: no snapshot pairs the recorded history with the pre-arm iteration", async () => {
     const storage = new MemoryStorage()
     const writes: Array<Record<string, unknown>> = []
@@ -2258,7 +2258,7 @@ describe("re-arm boundary no-new-gap refusal contract (LIV)", () => {
   })
 })
 
-describe("/goal-loop straggler completions after failure", () => {
+describe("/loop straggler completions after failure", () => {
   test("a duplicated execution.succeeded after a failing turn does not evaluate the failed turn", async () => {
     const h = harness()
     await h.setLoop("objective")
@@ -2291,7 +2291,7 @@ describe("/goal-loop straggler completions after failure", () => {
   })
 })
 
-describe("/goal-loop storage failure recovery", () => {
+describe("/loop storage failure recovery", () => {
   test("a failed durable write is retried by the next commit of the same record", async () => {
     const storage = new MemoryStorage()
     const realSet = storage.set.bind(storage)
@@ -2318,7 +2318,7 @@ describe("/goal-loop storage failure recovery", () => {
   })
 })
 
-describe("/goal-loop racing user turn", () => {
+describe("/loop racing user turn", () => {
   test("a user turn started during the arming steer is evaluated, not swallowed by the straggler guard", async () => {
     const h = harness()
     await h.setLoop("objective")
@@ -2345,7 +2345,7 @@ describe("/goal-loop racing user turn", () => {
   })
 })
 
-describe("/goal-loop zero-tool accounting", () => {
+describe("/loop zero-tool accounting", () => {
   test("tool use on a superseded, dropped turn still counts toward the iteration", async () => {
     const h = harness()
     await h.setLoop("objective")
@@ -2373,7 +2373,7 @@ describe("/goal-loop zero-tool accounting", () => {
   })
 })
 
-describe("/goal-loop background work counting", () => {
+describe("/loop background work counting", () => {
   test("an iteration spent waiting on background work is not a zero-tool iteration", async () => {
     const h = harness()
     await h.setLoop("objective")
@@ -2604,7 +2604,7 @@ describe("snapshot convergence (epoch-invalidated work must not strand the TUI c
   })
 })
 
-describe("goal-loop command syntax (/goal-loop-<N>)", () => {
+describe("goal-loop command syntax (/loop-<N>)", () => {
   test("an explicit per-run maxLoops is recorded and does not touch the configured default", async () => {
     const h = harness()
     await h.controller.armFromPrompt({ sessionID: SID, condition: "fix the whole release pipeline", maxLoops: 188 })
@@ -3217,7 +3217,7 @@ describe("terminal goals are inert after compaction", () => {
   })
 })
 
-describe("/goal-loop backlog planner integration", () => {
+describe("/loop backlog planner integration", () => {
   function writeBacklog(dir: string, data: unknown) {
     const docs = join(dir, "docs")
     mkdirSync(docs, { recursive: true })

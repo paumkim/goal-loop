@@ -1,6 +1,6 @@
 /**
  * The spend story, one file — `goal.dossier.spend` writes an O_EXCL markdown spend report:
- * one row per landed `/goal-loop` iteration carrying the usage delta the harness attributed
+ * one row per landed `/loop` iteration carrying the usage delta the harness attributed
  * to it (cost, tokens in/out/reasoning, cache read/write), tool calls and the sha it landed
  * on, then totals over exactly the measured iterations, then an honesty footer. Pure name and
  * content construction; the single I/O point is one synchronous `writeFileSync(..., "wx")`,

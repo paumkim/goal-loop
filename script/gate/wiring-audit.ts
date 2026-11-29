@@ -79,8 +79,7 @@ pattern("mirror-read-is-optional", "src/tui/app.tsx", /goalMirror\?\.read\(/)
 
 // ---- 3. command + RPC surface parity ------------------------------------------------------------------
 pattern("command-goal-registered", "src/plugin/commands.ts", /addCommand\("goal"/)
-pattern("command-loop-registered", "src/plugin/commands.ts", /addCommand\("goal-loop"/)
-pattern("command-loop-alias-registered", "src/plugin/commands.ts", /addCommand\("loop"/)
+pattern("command-loop-registered", "src/plugin/commands.ts", /addCommand\("loop"/)
 pattern("command-reset-context-registered", "src/plugin/commands.ts", /name: "reset-context"/)
 pattern("command-dispatched", "src/plugin/commands/shared.ts", /await controller\.command\(\{/)
 

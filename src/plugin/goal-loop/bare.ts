@@ -1,4 +1,4 @@
-/** Bare `/goal-loop` handler: deferred update check / status. Owned by the loop command, never imported by `/goal`. */
+/** Bare `/loop` handler: deferred update check / status. Owned by the loop command, never imported by `/goal`. */
 import type { Plugin } from "@opencode/plugin"
 import type { GoalConfig } from "../../core/config.ts"
 import type { GoalController } from "../../runtime/controller.ts"
@@ -15,7 +15,7 @@ export interface BareLoopDeps {
   readonly controller: GoalController
 }
 
-/** Bare `/goal-loop` = deferred update check; the timer set is returned so setup teardown can clear it. */
+/** Bare `/loop` = deferred update check; the timer set is returned so setup teardown can clear it. */
 export function createBareLoopHandler(deps: BareLoopDeps) {
   const { ctx, config, probe, lifetime, emit, controller } = deps
   // `plugins[].options.update` is the one source of truth, already parsed into `config.update` alongside

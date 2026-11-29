@@ -60,7 +60,7 @@ export async function handleGoalLoopDirective(event: GoalLoopPromptEvent, deps: 
     return true
   }
   if (objective === "") {
-    // Bare directive (/goal-loop, /goal-loop-<N> with no objective): update check (or status when off).
+    // Bare directive (/loop, /loop-<N> with no objective): update check (or status when off).
     if (goalLoop.invalidCount !== undefined) controller.noteInvalidLoopCount(event.sessionID, goalLoop.invalidCount)
     const action = await handleBareLoop(event.sessionID)
     controller.onUserPrompt(event.sessionID)

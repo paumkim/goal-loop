@@ -2,7 +2,7 @@
  * Pins the ambient pill's time-tracking contract:
  *
  *  1. The elapsed timer anchors to the goal record's ORIGINAL `startedAt` — the arm stamp of the
- *     first iteration. A `/goal-loop` re-arm (v1 -> v2 -> ...) must never move it, and neither may a
+ *     first iteration. A `/loop` re-arm (v1 -> v2 -> ...) must never move it, and neither may a
  *     restore after a restart while the record is still live.
  *  2. The TUI intake is keyed per session everywhere: one session's goal activity (an arm, a re-arm,
  *     a terminal transition, a stale re-pull) cannot disturb, overlap or bleed into another session's

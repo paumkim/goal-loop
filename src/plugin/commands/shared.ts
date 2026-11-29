@@ -1,5 +1,5 @@
 /**
- * Shared command kernel. `/goal` and `/goal-loop` own their registration and command-specific behavior
+ * Shared command kernel. `/goal` and `/loop` own their registration and command-specific behavior
  * in sibling folders; only this arming step is common to both. The two commands still arm the same
  * one state machine (AGENTS.md "Goal semantics"), but editing one command's file cannot alter the other's.
  */

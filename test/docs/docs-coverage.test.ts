@@ -1,5 +1,5 @@
 /**
- * Docs coverage gate — the narrow, named check the /goal-loop armed for the docs workstream.
+ * Docs coverage gate — the narrow, named check the /loop armed for the docs workstream.
  *
  * docs/config.html is the page that documents every option `resolveConfig()` accepts. This suite
  * pins two mechanical presences there, no more:

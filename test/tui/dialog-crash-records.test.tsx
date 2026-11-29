@@ -3,7 +3,7 @@
  * "goal-loop.tui crashed in dialog: undefined is not an object (evaluating 'e.length')".
  *
  * Provenance: the two fixtures below are the actual goal records the plugin had persisted when the
- * crash was reported — one from a fresh `/goal-loop` armed mid-compaction ("Extract opencode v2.3.0"
+ * crash was reported — one from a fresh `/loop` armed mid-compaction ("Extract opencode v2.3.0"
  * session, loop iteration 1, boundary compaction landed), one from a finished non-loop goal
  * ("Coordinator stale works" session, verdict met, single turn, landed SHAs in the ledger). Captured
  * from real sessions on 2026-11-16 and inlined here on 2026-11-17 so the test never reads scratch
@@ -35,7 +35,7 @@ const theme: HistoryTheme = {
 
 const now = 1_800_000_000_000
 
-// The Extract opencode v2.3.0 session record: a fresh `/goal-loop` (iteration 1 of 5, empty history)
+// The Extract opencode v2.3.0 session record: a fresh `/loop` (iteration 1 of 5, empty history)
 // whose boundary compaction landed. Note the very long condition/loopObjective — the record exists in
 // the wild in exactly this shape, so the fixture keeps the lengths verbatim.
 const extractSession = (): GoalSnapshot => ({

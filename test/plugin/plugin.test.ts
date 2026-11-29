@@ -191,7 +191,7 @@ describe("commit rules follow a session move", () => {
       const promptEvent = {
         sessionID: "ses_1",
         messageID: "msg_1",
-        prompt: { text: "/goal-loop 3 audit the parser" },
+        prompt: { text: "/loop 3 audit the parser" },
         metadata: {},
         delivery: "steer",
       }
@@ -211,7 +211,7 @@ describe("commit rules follow a session move", () => {
   })
 })
 
-describe("the /goal-loop-<N> directive in a plain prompt", () => {
+describe("the /loop-<N> directive in a plain prompt", () => {
   const promptEvent = (text: string) => ({
     sessionID: "ses_1",
     messageID: "msg_1",
@@ -220,17 +220,17 @@ describe("the /goal-loop-<N> directive in a plain prompt", () => {
     delivery: "steer",
   })
 
-  test("/goal-loop-188 arms the loop with maxLoops 188 for this run only", async () => {
+  test("/loop-188 arms the loop with maxLoops 188 for this run only", async () => {
     const directory = repository()
     const { ctx, hooks, storage, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const event = promptEvent("/goal-loop-188 fix the whole release pipeline")
+      const event = promptEvent("/loop-188 fix the whole release pipeline")
       await hooks.prompt!(event)
       // Short single-line objectives skip distillation, so that same text is both kickoff and condition;
       // the count lives only in the armed record and the toast.
       expect(event.prompt.text).toBe("fix the whole release pipeline")
-      expect(event.prompt.text).not.toContain("/goal-loop-188")
+      expect(event.prompt.text).not.toContain("/loop-188")
       const stored = storage.get("goal/v1/ses_1") as any
       expect(stored.loopMaxLoops).toBe(188)
       expect(stored.loopEnabled).toBe(true)
@@ -243,12 +243,12 @@ describe("the /goal-loop-<N> directive in a plain prompt", () => {
     }
   })
 
-  test("/goal-loop=3 sets maxLoops 3", async () => {
+  test("/loop=3 sets maxLoops 3", async () => {
     const directory = repository()
     const { ctx, hooks, storage } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const event = promptEvent("/goal-loop=3 audit the TUI")
+      const event = promptEvent("/loop=3 audit the TUI")
       await hooks.prompt!(event)
       const stored = storage.get("goal/v1/ses_1") as any
       expect(stored.loopMaxLoops).toBe(3)
@@ -258,12 +258,12 @@ describe("the /goal-loop-<N> directive in a plain prompt", () => {
     }
   })
 
-  test("/goal-loop-abc is stated invalid and falls back to the configured default", async () => {
+  test("/loop-abc is stated invalid and falls back to the configured default", async () => {
     const directory = repository()
     const { ctx, hooks, storage, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const event = promptEvent("/goal-loop-abc fix it")
+      const event = promptEvent("/loop-abc fix it")
       await hooks.prompt!(event)
       const stored = storage.get("goal/v1/ses_1") as any
       expect(stored.loopMaxLoops).toBe(5)
@@ -276,12 +276,12 @@ describe("the /goal-loop-<N> directive in a plain prompt", () => {
     }
   })
 
-  test("/goal-loop-0 and /goal-loop-1001 are out of range: stated, not clamped", async () => {
+  test("/loop-0 and /loop-1001 are out of range: stated, not clamped", async () => {
     const directory = repository()
     const { ctx, hooks, storage, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      for (const bad of ["/goal-loop-0 fix it", "/goal-loop-1001 fix it"]) {
+      for (const bad of ["/loop-0 fix it", "/loop-1001 fix it"]) {
         storage.clear()
         const event = promptEvent(bad)
         await hooks.prompt!(event)
@@ -294,12 +294,12 @@ describe("the /goal-loop-<N> directive in a plain prompt", () => {
     }
   })
 
-  test("/goal-loop with no count keeps the objective text untouched (the 12 stays)", async () => {
+  test("/loop with no count keeps the objective text untouched (the 12 stays)", async () => {
     const directory = repository()
     const { ctx, hooks, storage } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const event = promptEvent("/goal-loop investigate the 12 failing tests")
+      const event = promptEvent("/loop investigate the 12 failing tests")
       await hooks.prompt!(event)
       const stored = storage.get("goal/v1/ses_1") as any
       expect(stored.loopMaxLoops).toBe(5)
@@ -328,7 +328,7 @@ describe("the /goal-loop-<N> directive in a plain prompt", () => {
     const { ctx, hooks, storage, calls } = context(directory, { maxConditionChars: 100 })
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const original = "/goal-loop-5 " + "this objective is far too long for the configured hundred character limit and keeps going " + "x".repeat(40)
+      const original = "/loop-5 " + "this objective is far too long for the configured hundred character limit and keeps going " + "x".repeat(40)
       const event = promptEvent(original)
       await hooks.prompt!(event)
       // The prompt is left untouched; no goal is armed.
@@ -348,7 +348,7 @@ describe("the /goal-loop-<N> directive in a plain prompt", () => {
     const dispose = await (plugin as any).setup(ctx)
     try {
       // 5 code points (10 UTF-16 units): at the limit, not over it.
-      const event = promptEvent("/goal-loop 🎉🎉🎉🎉🎉")
+      const event = promptEvent("/loop 🎉🎉🎉🎉🎉")
       expect("🎉🎉🎉🎉🎉".length).toBe(10)
       await hooks.prompt!(event)
       // Admitted: the loop is armed and the prompt carries the objective; no "Loop not set" toast.
@@ -367,7 +367,7 @@ describe("the /goal-loop-<N> directive in a plain prompt", () => {
     const { ctx, hooks, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const event = promptEvent("/goal-loop-\u001b[2Jabc fix it")
+      const event = promptEvent("/loop-\u001b[2Jabc fix it")
       await hooks.prompt!(event)
       const warning = calls.notices.find((n: any) => /Loop count ignored/.test(n.title))
       expect(warning).toBeDefined()
@@ -377,12 +377,12 @@ describe("the /goal-loop-<N> directive in a plain prompt", () => {
     }
   })
 
-  test("a bare directive with an empty count (/goal-loop-) warns instead of echoing empty quotes", async () => {
+  test("a bare directive with an empty count (/loop-) warns instead of echoing empty quotes", async () => {
     const directory = repository()
     const { ctx, hooks, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const event = promptEvent("/goal-loop- fix it")
+      const event = promptEvent("/loop- fix it")
       await hooks.prompt!(event)
       const warning = calls.notices.find((n: any) => /Loop count ignored/.test(n.title))
       expect(warning?.message).toContain("nothing was provided")
@@ -391,67 +391,67 @@ describe("the /goal-loop-<N> directive in a plain prompt", () => {
     }
   })
 
-  test("a bare /goal-loop-12 arms nothing, triggers an update check, and rewrites the admitted prompt", async () => {
+  test("a bare /loop-12 arms nothing, triggers an update check, and rewrites the admitted prompt", async () => {
     const directory = repository()
     const { ctx, hooks, storage, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const event = promptEvent("/goal-loop-12")
+      const event = promptEvent("/loop-12")
       await hooks.prompt!(event)
             expect(storage.get("goal/v1/ses_1")).toBeUndefined()
       expect(calls.notices.some((n: any) => n.title === "goal-loop update")).toBe(true)
       expect(event.prompt.text).toBe("A goal-loop update check was requested; acknowledge briefly and do not set a goal.")
-      expect(event.prompt.text).not.toContain("/goal-loop")
+      expect(event.prompt.text).not.toContain("/loop")
     } finally {
       await dispose?.()
     }
   })
 
-  test("a bare /goal-loop arms nothing, triggers an update check, and rewrites the admitted prompt", async () => {
+  test("a bare /loop arms nothing, triggers an update check, and rewrites the admitted prompt", async () => {
     const directory = repository()
     const { ctx, hooks, storage, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const event = promptEvent("/goal-loop")
+      const event = promptEvent("/loop")
       await hooks.prompt!(event)
       expect(storage.get("goal/v1/ses_1")).toBeUndefined()
       expect(calls.notices.some((n: any) => n.title === "goal-loop update")).toBe(true)
       expect(event.prompt.text).toBe("A goal-loop update check was requested; acknowledge briefly and do not set a goal.")
-      expect(event.prompt.text).not.toContain("/goal-loop")
+      expect(event.prompt.text).not.toContain("/loop")
     } finally {
       await dispose?.()
     }
   })
 
-  test("a bare /goal-loop-3 arms nothing, triggers an update check, and rewrites the admitted prompt", async () => {
+  test("a bare /loop-3 arms nothing, triggers an update check, and rewrites the admitted prompt", async () => {
     const directory = repository()
     const { ctx, hooks, storage, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const event = promptEvent("/goal-loop-3")
+      const event = promptEvent("/loop-3")
       await hooks.prompt!(event)
             expect(storage.get("goal/v1/ses_1")).toBeUndefined()
       expect(calls.notices.some((n: any) => n.title === "goal-loop update")).toBe(true)
       expect(event.prompt.text).toBe("A goal-loop update check was requested; acknowledge briefly and do not set a goal.")
-      expect(event.prompt.text).not.toContain("/goal-loop")
+      expect(event.prompt.text).not.toContain("/loop")
     } finally {
       await dispose?.()
     }
   })
 
-  test("/goal-loop clear clears instead of arming a loop whose objective is 'clear'", async () => {
+  test("/loop clear clears instead of arming a loop whose objective is 'clear'", async () => {
     const directory = repository()
     const { ctx, hooks, storage, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
       // The registered-command path classifies clear aliases via parseGoalCommand. A raw directive line must
-      // classify them the same way; otherwise `/goal-loop clear` armed a bogus "clear" loop.
-      for (const text of ["/goal-loop clear", "/goal-loop-3 stop", "/goal-loop=2 cancel"]) {
+      // classify them the same way; otherwise `/loop clear` armed a bogus "clear" loop.
+      for (const text of ["/loop clear", "/loop-3 stop", "/loop=2 cancel"]) {
         storage.clear()
         const event = promptEvent(text)
         await hooks.prompt!(event)
         expect(storage.get("goal/v1/ses_1")).toBeUndefined()
-        expect(event.prompt.text).not.toContain("/goal-loop")
+        expect(event.prompt.text).not.toContain("/loop")
         expect(calls.notices.some((n: any) => n.title === "No goal set" || n.title === "Goal cleared")).toBe(true)
       }
     } finally {
@@ -464,7 +464,7 @@ describe("the /goal-loop-<N> directive in a plain prompt", () => {
     const { ctx, hooks, storage, calls } = context(directory, { update: { channel: "dev", mode: "off" } })
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const event = promptEvent("/goal-loop")
+      const event = promptEvent("/loop")
       await hooks.prompt!(event)
       expect(storage.get("goal/v1/ses_1")).toBeUndefined()
       expect(calls.notices.some((n: any) => n.kind === "status")).toBe(true)
@@ -475,18 +475,18 @@ describe("the /goal-loop-<N> directive in a plain prompt", () => {
     }
   })
 
-  test("a bare /goal-loop with an invalid count reports the count, triggers an update check, and rewrites the admitted prompt", async () => {
+  test("a bare /loop with an invalid count reports the count, triggers an update check, and rewrites the admitted prompt", async () => {
     const directory = repository()
     const { ctx, hooks, storage, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const event = promptEvent("/goal-loop-abc")
+      const event = promptEvent("/loop-abc")
       await hooks.prompt!(event)
       expect(storage.get("goal/v1/ses_1")).toBeUndefined()
       expect(calls.notices.some((n: any) => /Loop count ignored/.test(n.title))).toBe(true)
       expect(calls.notices.some((n: any) => n.title === "goal-loop update")).toBe(true)
       expect(event.prompt.text).toBe("A goal-loop update check was requested; acknowledge briefly and do not set a goal.")
-      expect(event.prompt.text).not.toContain("/goal-loop")
+      expect(event.prompt.text).not.toContain("/loop")
     } finally {
       await dispose?.()
     }
@@ -1303,7 +1303,7 @@ describe("prompt-hook arming refusal restores the user's own line (XLV, XLVI pin
     delivery: "steer",
   })
 
-  test("a /goal-loop whose objective near-duplicates the session's durable completed-condition ledger is refused; the admitted message is the user's raw line, not the directive", async () => {
+  test("a /loop whose objective near-duplicates the session's durable completed-condition ledger is refused; the admitted message is the user's raw line, not the directive", async () => {
     const directory = repository()
     const { ctx, hooks, storage, calls } = context(directory)
     // A prior loop for this session completed and its ledger was persisted (iteration 1's condition == objective).
@@ -1333,10 +1333,10 @@ describe("prompt-hook arming refusal restores the user's own line (XLV, XLVI pin
     })
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const event = promptEvent("/goal-loop investigate the 12 failing tests")
+      const event = promptEvent("/loop investigate the 12 failing tests")
       await hooks.prompt!(event)
       // The admitted message is restored to the user's raw line — never the armed-loop directive.
-      expect(event.prompt.text).toBe("/goal-loop investigate the 12 failing tests")
+      expect(event.prompt.text).toBe("/loop investigate the 12 failing tests")
       expect(event.prompt.text).not.toContain("iteration=")
       // The persisted record is the refusal: terminal, with the explicit no-new-gap reason, ledger carried forward.
       const stored = storage.get("goal/v1/ses_1") as any
@@ -2157,7 +2157,7 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code).toContain("isSubagentReport(m.metadata, EVALUATOR_AGENT_ID)")
     expect(code).toContain("isSubagentReport(m.metadata, PLANNER_AGENT_ID)")
     // One arm() in the shared command kernel distils the raw body; that one text is both the kickoff and the
-    // armed condition, and the requester's own words survive only as a provenance line. The raw /goal-loop
+    // armed condition, and the requester's own words survive only as a provenance line. The raw /loop
     // directive keeps its own arm() in the loop command's folder, so both surfaces are pinned where they live.
     expect(read("src/plugin/commands/shared.ts") + read("src/plugin/goal-loop/raw-directive.ts")).toContain("await arm({")
     expect(harness).toContain("condition: text,")
@@ -2208,7 +2208,7 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     }
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const loop = calls.commands.find((command: any) => command.name === "goal-loop")
+      const loop = calls.commands.find((command: any) => command.name === "loop")
       await loop.execute({ sessionID: "ses_1", prompt: { text: "the parser is correct" }, delivery: "steer" })
       await waitFor(() => judgePrompts >= 3, 3_000)
       // One parented evaluator session serves the verdict and summary; on `met` its auto-hook spawns a
@@ -3444,9 +3444,9 @@ describe("nested headless workers leave the verdict to the live owner", () => {
     }
   }
 
-  test("a raw /goal-loop directive becomes plain work text and arms nothing", async () => {
+  test("a raw /loop directive becomes plain work text and arms nothing", async () => {
     await withDepth("1", async ({ hooks, storage, calls }) => {
-      const event = { sessionID: "ses_1", messageID: "msg_1", prompt: { text: "/goal-loop inspect the parser" }, metadata: {}, delivery: "steer" }
+      const event = { sessionID: "ses_1", messageID: "msg_1", prompt: { text: "/loop inspect the parser" }, metadata: {}, delivery: "steer" }
       await hooks.prompt!(event)
       expect(event.prompt.text).toBe("inspect the parser")
       expect(storage.has("goal/v1/ses_1")).toBe(false)
@@ -3466,7 +3466,7 @@ describe("nested headless workers leave the verdict to the live owner", () => {
 
   test("a top-level run still arms the goal normally", async () => {
     await withDepth(undefined, async ({ hooks, storage }) => {
-      const event = { sessionID: "ses_1", messageID: "msg_1", prompt: { text: "/goal-loop inspect the parser" }, metadata: {}, delivery: "steer" }
+      const event = { sessionID: "ses_1", messageID: "msg_1", prompt: { text: "/loop inspect the parser" }, metadata: {}, delivery: "steer" }
       await hooks.prompt!(event)
       expect((storage.get("goal/v1/ses_1") as any).condition).toBe("inspect the parser")
     })

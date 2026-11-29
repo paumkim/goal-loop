@@ -471,7 +471,7 @@ export class GoalController {
 
   // ---------------------------------------------------------------- commands
 
-  /** Entry point for `/goal <args>` and `/goal-loop <args>`. */
+  /** Entry point for `/goal <args>` and `/loop <args>`. */
   async command(input: { sessionID: string; text: string; delivery: Delivery; loop?: boolean; planned?: boolean; condition?: string; provenance?: string } & PromptAttachments): Promise<void> {
     const parsed = parseGoalCommand(input.text, this.deps.config.maxConditionChars)
     switch (parsed.type) {
@@ -495,7 +495,7 @@ export class GoalController {
    */
   private async arm(input: { sessionID: string; condition: string; loop: boolean; maxLoops?: number }): Promise<GoalRecord> {
     const { sessionID, condition } = input
-    // A new /goal or /goal-loop supersedes any final-report directive left by a previous terminal verdict.
+    // A new /goal or /loop supersedes any final-report directive left by a previous terminal verdict.
     this.pendingFinalReports.delete(sessionID)
     // Capture BEFORE finishing/replacing: this object may be the in-memory copy of the persisted completed-condition
     // ledger that finish() is about to write through — after goals.set() below it is gone.
@@ -506,12 +506,12 @@ export class GoalController {
     const measured = await this.bestEffort(this.deps.session.usage(sessionID), "usage", { sessionID })
     const baseline = measured ?? EMPTY_USAGE
     const loop = input.loop
-    // Per-run override only: this never touches config.maxLoops, so a later /goal-loop-<N> applies to that run alone.
+    // Per-run override only: this never touches config.maxLoops, so a later /loop-<N> applies to that run alone.
     const maxLoops = input.maxLoops ?? this.deps.config.maxLoops
     if (loop) {
       // Workstream XLV — the arming-side no-new-gap gate. The planner re-arm boundary in loopAdvance has run the
       // anti-repeat and near-duplicate gates against the record's persisted completedConditions ledger since XXXVII;
-      // the initial /goal-loop arm did not, so re-issuing an objective this session already completed could spend
+      // the initial /loop arm did not, so re-issuing an objective this session already completed could spend
       // iteration 1 on duplicate work. Collect the ledger from the record being replaced (in memory, the freshest
       // copy) and from durable storage (cross-restart; restore() only adopts live records, terminal ones stay here),
       // run the same exact-repeat / containment >= NEAR_DUP_CONTAINMENT / Jaccard >= NEAR_DUP_JACCARD test, and on a hit do NOT arm: persist a
@@ -705,7 +705,7 @@ export class GoalController {
       shown += code >= 32 && code <= 126 ? ch : "?"
     }
     const reason =
-      shown === "" ? "nothing was provided after `/goal-loop-` or `/goal-loop=`" : `"${shown}" is not a valid loop count (an integer from 1 to 1000)`
+      shown === "" ? "nothing was provided after `/loop-` or `/loop=`" : `"${shown}" is not a valid loop count (an integer from 1 to 1000)`
     this.notify(sessionID, "set", "warning", "Loop count ignored", `${reason}; using the default limit of ${this.deps.config.maxLoops}.`)
   }
 
@@ -715,7 +715,7 @@ export class GoalController {
   }
 
   /**
-   * Arm a loop from a raw user prompt that carried the `/goal-loop[-N|=N]` directive (the unknown-slash-command
+   * Arm a loop from a raw user prompt that carried the `/loop[-N|=N]` directive (the unknown-slash-command
    * path). The host admits the rewritten prompt as the kickoff message, so unlike `set()` this does not ask the host
    * to send a synthetic directive — it only creates the record. `maxLoops` is a per-run cap; config.maxLoops is untouched.
    */
@@ -824,7 +824,7 @@ export class GoalController {
     runtime.lastCheckinAt = undefined
     if (record.status === "paused") {
       // Turn-cap freeze (plain goals only): a message does not extend the cap, so resume would re-pause
-      // after one turn. An armed /goal-loop resumes on a message even past the cap.
+      // after one turn. An armed /loop resumes on a message even past the cap.
       // Stay paused; the user must clear or set a new goal (a restart resets the turn counter).
       if (!record.loopEnabled && this.deps.config.maxTurns > 0 && record.turns >= this.deps.config.maxTurns) {
         this.clearDeferred(runtime, record)
@@ -843,7 +843,7 @@ export class GoalController {
       delete record.pauseCause
       record.stall = 0
       record.retries = 0
-      // A resumed /goal-loop starts the not-progress count fresh, so a benign zero-tool iteration cannot instantly re-pause it.
+      // A resumed /loop starts the not-progress count fresh, so a benign zero-tool iteration cannot instantly re-pause it.
       if (record.loopEnabled) record.loopNotProgress = 0
       this.notify(sessionID, "resumed", "info", "Goal resumed", record.condition)
     } else {
@@ -1170,7 +1170,7 @@ export class GoalController {
    * goal's original `startedAt` is kept so the elapsed timer tracks from first arm across restores.
    * Adopt-only by design: a restore never asks the host to compact. Compaction is strictly per session — it is
    * requested for the specific session whose context crosses `compactAtTokens` (threshold path) or whose
-   * `/goal-loop` arm boundary asks for one (arm-time path). A plugin (re)load must not compact every live
+   * `/loop` arm boundary asks for one (arm-time path). A plugin (re)load must not compact every live
    * goal session at once, and a restore cannot know which session needs a fresh context next.
    */
   async restore(options: { readonly resume?: boolean } = {}): Promise<number> {
@@ -1609,7 +1609,7 @@ export class GoalController {
     if (config.maxTurns > 0 && turn >= config.maxTurns && record.loopEnabled && !runtime.capNotified) {
       // Armed loops never pause at the turn cap: one notice, then the loop keeps running.
       runtime.capNotified = true
-      this.notify(sessionID, "loop", "warning", "Turn cap passed — loop keeps running", `Reached the ${config.maxTurns}-turn safety limit; an armed /goal-loop does not pause. Run /goal clear to stop it.`)
+      this.notify(sessionID, "loop", "warning", "Turn cap passed — loop keeps running", `Reached the ${config.maxTurns}-turn safety limit; an armed /loop does not pause. Run /goal clear to stop it.`)
     }
     if (stall >= config.stallTurns && config.stallTurns > 0 && !record.loopEnabled) {
       return this.pause(record, `No progress: ${stall} turns in a row without tool use.`, "stall")
@@ -1617,7 +1617,7 @@ export class GoalController {
     if (stall >= config.stallTurns && config.stallTurns > 0 && record.loopEnabled && !runtime.stallNotified) {
       // Armed loops never pause at the stall guard: one notice, then the loop keeps running.
       runtime.stallNotified = true
-      this.notify(sessionID, "loop", "warning", "No progress — loop keeps running", `${stall} turns in a row without tool use; an armed /goal-loop does not pause. Run /goal clear to stop it.`)
+      this.notify(sessionID, "loop", "warning", "No progress — loop keeps running", `${stall} turns in a row without tool use; an armed /loop does not pause. Run /goal clear to stop it.`)
     }
     if (result.verdict === "not_met" && record.status === "active") {
       const detected = recognizeNoProgress({
@@ -2491,7 +2491,7 @@ export class GoalController {
     }
     // A planner that re-offers an already-completed condition — an exact (case/punctuation-insensitive) repeat,
     // or a near-duplicate (token containment >= NEAR_DUP_CONTAINMENT / Jaccard >= NEAR_DUP_JACCARD) — would spin the loop on the same work,
-    // so it is refused here. The scan reuses completedLedgerHit, the one gate the initial /goal-loop arm runs (XLV).
+    // so it is refused here. The scan reuses completedLedgerHit, the one gate the initial /loop arm runs (XLV).
     // Before the count is reached the refusal becomes a required-count continuation instead of a clean end.
     // The ledger is the record's current condition, its loop objective, the retained iteration window and the
     // completed-condition ledger; the last outlives the window, so a condition dropped by the cap is gone by
