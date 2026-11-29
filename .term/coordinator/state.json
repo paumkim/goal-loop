@@ -9607,6 +9607,26 @@
       "submittedAt": "2026-11-29T16:17:58Z",
       "mergedAt": "2026-11-29T16:20:45Z",
       "mergedInto": "dev"
+    },
+    "loop-command-plugin": {
+      "agent": "build",
+      "paths": "src/plugin/**,src/core/**,src/runtime/**,packages/loop/**,test/**,SPEC.md,docs/changelog.html,README.md",
+      "branch": "wt/loop-command-plugin",
+      "worktree": "worktree/wt-loop-command-plugin",
+      "status": "done",
+      "createdAt": "2026-11-29T16:26:09Z",
+      "activityAt": "2026-11-29T16:32:50Z",
+      "activity": "submitted loop-command-plugin — awaiting merge",
+      "session": "ses_de30d3ab0ffeDElL5Zg6QAs54e",
+      "sessionAt": "2026-11-29T16:26:09Z",
+      "submittedAt": "2026-11-29T16:32:50Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-29T16:32:50Z",
+      "forcedScopeFiles": [
+        "script/gate/wiring-audit.ts"
+      ],
+      "mergedAt": "2026-11-29T16:35:41Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
