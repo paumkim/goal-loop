@@ -13,7 +13,14 @@ import { systemClock } from "../runtime/ports.ts"
 import { headlessToolSignal } from "../runtime/background.ts"
 import { abortableSleep } from "../core/abort-sleep.ts"
 import { createRouter } from "../runtime/events.ts"
-import { extractSessionReportText, loadSessionReports, renderSessionReports, saveSessionReport } from "../session-reports.ts"
+import {
+  extractSessionReportText,
+  loadSessionReports,
+  renderSessionReports,
+  saveSessionReport,
+  SESSION_REPORT_DIGEST_CHARS,
+  SESSION_REPORT_MAX_CHARS,
+} from "../session-reports.ts"
 import { registerSessionOnLease } from "../core/coordinator-identity.ts"
 import {
   claimedSlugFromClaimOutput,
@@ -361,19 +368,45 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
     })
     editor.add({
       name: "goal_session_reports",
-      description: "Read the newest text report captured automatically from each session when its turn ends.",
+      description:
+        "Read the newest text report captured automatically from each session when its turn ends. " +
+        "Without arguments you get one bounded digest line per session. Pass `sessionID` to read one " +
+        "session's full stored report; the digest is never the whole captured text.",
       input: {
         type: "object",
         properties: {
-          limit: { type: "number", description: "Maximum number of reports to show" },
+          limit: { type: "number", description: "Maximum number of reports to show in the digest" },
+          sessionID: { type: "string", description: "Read one session's full stored report instead of the digest" },
         },
         required: [],
       } as const,
       async execute(input) {
+        const reports = await loadSessionReports(ctx.storage).catch(() => [])
+        const requested = (input as { sessionID?: unknown }).sessionID
+        const sessionID = typeof requested === "string" ? requested.trim() : ""
+        if (sessionID) {
+          const report = reports.find((r) => r.sessionID === sessionID)
+          if (!report) {
+            const known = reports.map((r) => r.sessionID).join(", ")
+            return { content: `No stored session report for ${sessionID}. Known sessions: ${known || "none"}.` }
+          }
+          // The stored text is already capped at capture time; hand it over verbatim so an agent never
+          // needs to go hunting through .term storage for a "full" text that was never retained.
+          const capped = report.text.includes("chars cut]")
+          return {
+            content:
+              `[${report.sessionID}] ${report.text}` +
+              (capped ? "\n\nThe cut above happened at capture; the full turn text was not stored." : ""),
+          }
+        }
         const value = (input as { limit?: unknown }).limit
         const limit = typeof value === "number" && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 8
-        const digest = renderSessionReports(await loadSessionReports(ctx.storage).catch(() => []), limit)
-        return { content: digest || "No session reports yet." }
+        const digest = renderSessionReports(reports, limit)
+        if (!digest) return { content: "No session reports yet." }
+        const header =
+          `Session report digests (${SESSION_REPORT_DIGEST_CHARS} chars each; stored text is capped at ` +
+          `${SESSION_REPORT_MAX_CHARS} chars when captured). Pass sessionID=<id> for one session's full stored text.`
+        return { content: `${header}\n${digest}` }
       },
     })
     editor.add({

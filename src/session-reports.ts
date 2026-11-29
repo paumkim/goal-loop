@@ -9,6 +9,11 @@ import type { StoragePort } from "./runtime/ports.ts"
 
 export const SESSION_REPORT_PREFIX = "goal/session-report/v1/"
 
+/** A captured report is bounded here, before it ever reaches storage or a tool result. */
+export const SESSION_REPORT_MAX_CHARS = 1200
+/** The digest shown by default keeps one line per session short enough for a bounded tool result. */
+export const SESSION_REPORT_DIGEST_CHARS = 240
+
 interface SessionReport {
   readonly sessionID: string
   readonly at: number
@@ -33,7 +38,7 @@ const textOf = (part: unknown) =>
     : ""
 
 /** The newest assistant message with actual text wins; a later tool-only message is not a report. */
-export function extractSessionReportText(messages: readonly unknown[], maxChars = 1200): string | undefined {
+export function extractSessionReportText(messages: readonly unknown[], maxChars = SESSION_REPORT_MAX_CHARS): string | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
     if (!message || typeof message !== "object" || (message as { type?: unknown }).type !== "assistant") continue
@@ -101,7 +106,7 @@ export async function loadSessionReports(storage: StoragePort): Promise<readonly
 }
 
 /** One bounded line per report, for injection into a parent's tool result. */
-export function renderSessionReports(reports: readonly SessionReport[], max = 8, perReport = 240): string {
+export function renderSessionReports(reports: readonly SessionReport[], max = 8, perReport = SESSION_REPORT_DIGEST_CHARS): string {
   return reports.slice(0, Math.max(0, Math.floor(max)))
     .map((report) => `- ${report.sessionID}: ${headTail(report.text.replace(/\s+/g, " ").trim(), perReport)}`)
     .join("\n")
