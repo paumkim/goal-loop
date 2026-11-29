@@ -9,7 +9,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, rmSync, chmodSync, statSync, symlinkSync, lstatSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { spawnSync } from "node:child_process";
+import { spawnSync, execFileSync } from "node:child_process";
 import { join, isAbsolute } from "node:path";
 import {
   PLUGIN_PACKAGE,
@@ -934,6 +934,46 @@ describe("install.sh (the GitHub one-liner)", () => {
     const text = readFileSync(file, "utf8");
     expect(text).toContain("curl -fsSL https://raw.githubusercontent.com/paumkim/goal-loop/main/install.sh | sh");
     expect(text).toContain("goal-loop uninstall --self");
+  });
+  test("refuses an empty HOME instead of installing into /.local/bin", () => {
+    const r = spawnSync("sh", [installer], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH ?? "", HOME: "", GOAL_LOOP_NO_RUN: "1" },
+    });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("HOME is empty");
+    expect(r.stderr).toContain("GOAL_LOOP_BIN_DIR");
+  });
+  test("an interrupt during the bun shebang rewrite removes both temp files", () => {
+    const dir = mkdtempSync(join(tmpdir(), "goal-loop-installer-signal-"));
+    const tools = join(dir, "tools");
+    const bin = join(dir, "bin");
+    mkdirSync(tools);
+    mkdirSync(bin);
+    // Real POSIX tools but no node: runtime detection must pick the bun rewrite branch.
+    for (const cmd of ["sh", "sed", "head", "grep", "mkdir", "cp", "chmod", "rm"]) {
+      const real = execFileSync("sh", ["-c", `command -v ${cmd}`], { encoding: "utf8" }).trim();
+      symlinkSync(real, join(tools, cmd));
+    }
+    writeFileSync(join(tools, "bun"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    // Hit the installer with TERM at the moment it holds both temp files: the
+    // sed redirect has created $TMP.bun and mv has not yet consumed it.
+    writeFileSync(join(tools, "mv"), '#!/bin/sh\nkill -TERM "$PPID" 2>/dev/null || true\nexit 1\n', { mode: 0o755 });
+    writeFileSync(join(dir, "cli.mjs"), '#!/usr/bin/env node\nconsole.log("x")\n');
+    const r = spawnSync("sh", [installer], {
+      encoding: "utf8",
+      env: {
+        PATH: tools,
+        HOME: dir,
+        GOAL_LOOP_BIN_DIR: bin,
+        GOAL_LOOP_SOURCE: join(dir, "cli.mjs"),
+        GOAL_LOOP_NO_RUN: "1",
+      },
+    });
+    expect(r.status).not.toBe(0);
+    // The buggy trap removed only $TMP and left $TARGET.tmp.<pid>.bun behind.
+    expect(readdirSync(bin).filter((f) => f.includes(".tmp."))).toEqual([]);
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 
