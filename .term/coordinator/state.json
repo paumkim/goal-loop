@@ -9830,15 +9830,30 @@
     },
     "legacy-loop-removal": {
       "agent": "build",
-      "paths": "src,test,docs,SPEC.md,README.md,STRUCTURE.md,script,prompts,AGENTS.md",
+      "paths": "src,test,docs,SPEC.md,specs,README.md,STRUCTURE.md,script,prompts,AGENTS.md",
       "branch": "wt/legacy-loop-removal",
       "worktree": "worktree/wt-legacy-loop-removal",
       "status": "claimed",
-      "createdAt": "2026-11-29T20:19:41Z",
-      "activityAt": "2026-11-29T20:19:41Z",
+      "createdAt": "2026-11-29T20:34:24Z",
+      "activityAt": "2026-11-29T20:34:24Z",
       "activity": "claimed legacy-loop-removal — ready for work",
       "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
-      "sessionAt": "2026-11-29T20:19:41Z"
+      "sessionAt": "2026-11-29T20:34:24Z"
+    },
+    "coordinator-advancement-checklist": {
+      "agent": "hy4-flash-free",
+      "paths": "packages/coordinator,package.json,.gitignore",
+      "branch": "wt/coordinator-advancement-checklist",
+      "worktree": "worktree/wt-coordinator-advancement-checklist",
+      "status": "done",
+      "createdAt": "2026-11-29T21:15:14Z",
+      "activityAt": "2026-11-29T21:35:49Z",
+      "activity": "submitted coordinator-advancement-checklist — awaiting merge",
+      "session": "ses_de30d3ab0ffeDElL5Zg6QAs54e",
+      "sessionAt": "2026-11-29T21:15:14Z",
+      "submittedAt": "2026-11-29T21:35:49Z",
+      "mergedAt": "2026-11-29T21:39:05Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
