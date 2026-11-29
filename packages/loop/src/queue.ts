@@ -99,6 +99,11 @@ export function drop(path: string, id: string, now: number, reason: string): voi
   if (g) append(path, { id, text: g.text, state: "dropped", at: now, reason });
 }
 
+/** Begin a fresh loop: drop every prior event so the completion tally starts at zero. */
+export function reset(path: string): void {
+  writeFileSync(path, "");
+}
+
 export function requeueStale(path: string, now: number, ttlMs: number): string[] {
   const stale = load(path).filter((g) => g.state === "active" && now - g.at > ttlMs);
   for (const g of stale) append(path, { id: g.id, text: g.text, state: "queued", at: now, reason: "stale" });
@@ -126,6 +131,6 @@ export function compact(path: string, maxDone: number): { kept: number; removed:
 }
 
 export const Q = {
-  load, addGoal, nextQueued, activeGoal, count, markActive, markDone, drop,
+  load, addGoal, nextQueued, activeGoal, count, markActive, markDone, drop, reset,
   requeueStale, lastPlan, notePlan, compact, append, goalId,
 };

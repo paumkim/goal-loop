@@ -38,6 +38,8 @@ function usage(): void {
 Commands:
   init --parent <ses_id> [--min 3] [--stale-ms 600000] [--cooldown-ms 120000] [--agent general] [--max-loops 5]
       Write config and create an empty queue. The loop closes after max-loops completed goals.
+  start "<objective>" --parent <ses_id> [--max-loops 5] [options]
+      Start a fresh loop: reset the queue, queue the objective, dispatch it now.
   add <text>              Add a goal (used by the planner subagent).
   tick                    One event: stock queue, dispatch next goal if free.
   done <id> "<summary>"   Mark a goal done, then dispatch next immediately.
@@ -65,6 +67,25 @@ function main(): void {
       maxLoops: args.maxLoops,
     });
     console.log(`loop: initialized ${cfg.dir} for parent ${cfg.parent}`);
+    return;
+  }
+
+  if (args.cmd === "start") {
+    const objective = args.rest.join(" ").trim();
+    if (!objective) throw new Error("loop start needs an objective");
+    if (!args.parent) throw new Error("loop start needs --parent <session-id>");
+    const cfg = initConfig({
+      parent: args.parent,
+      minQueue: args.min,
+      staleMs: args.staleMs,
+      planCooldownMs: args.cooldownMs,
+      plannerAgent: args.agent,
+      maxLoops: args.maxLoops,
+    });
+    const engine = new Engine(cfg, new LiveOpenCode());
+    const { id, decision } = engine.start(objective);
+    console.log(`loop: started ${id} — ${objective}`);
+    printDecision(decision);
     return;
   }
 

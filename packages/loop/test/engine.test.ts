@@ -158,6 +158,22 @@ describe("engine tick", () => {
     expect(toPlanner!.text).toContain("Do not restate an existing or completed goal");
   });
 
+  test("start resets the tally, queues the objective and dispatches it now", () => {
+    const { engine, api } = setup({ maxLoops: 2, minQueue: 1, planCooldownMs: 999_999 });
+    const old = engine.add("old objective");
+    engine.tick();
+    engine.done(old.id, "old done");
+    expect(engine.status().done).toBe(1);
+
+    const { id, decision } = engine.start("new objective");
+    expect(Q.count(engine.queuePath, "done")).toBe(0);
+    expect(Q.count(engine.queuePath, "dropped")).toBe(0);
+    expect(decision.action).toBe("work");
+    expect(decision.goal!.text).toBe("new objective");
+    expect(id).toBe(decision.goal!.id);
+    expect(api.prompts.some((p) => p.session === "ses_parent" && p.text.includes("new objective"))).toBe(true);
+  });
+
   test("status reports the bounded completion tally", () => {
     const { engine } = setup({ maxLoops: 3, minQueue: 1, planCooldownMs: 999_999 });
     const g1 = engine.add("first");

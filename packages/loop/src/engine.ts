@@ -98,6 +98,13 @@ export class Engine {
     return Q.addGoal(this.queuePath, text, this.now());
   }
 
+  /** One-call replacement for arming a legacy loop: fresh tally, one objective queued, first goal dispatched. */
+  start(objective: string): { id: string; decision: Decision } {
+    Q.reset(this.queuePath);
+    const { id } = this.add(objective);
+    return { id, decision: this.tick() };
+  }
+
   status(): Record<string, number | string> {
     const p = this.queuePath;
     const done = Q.count(p, "done");
