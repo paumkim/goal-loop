@@ -492,6 +492,7 @@ export default Plugin.define({
       agentIdFor,
       handleBareLoop,
       arm,
+      startQueueLoop,
       resetPending,
       isInjectedPrompt,
       plannerChildren,
