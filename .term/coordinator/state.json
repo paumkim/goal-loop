@@ -9310,6 +9310,21 @@
       "submittedAt": "2026-11-29T05:07:32Z",
       "mergedAt": "2026-11-29T05:11:34Z",
       "mergedInto": "dev"
+    },
+    "agent-authored-intake": {
+      "agent": "group4",
+      "paths": "src/prompter,script/diag/intake.ts,script/README.md,test/prompter,package.json,README.md,SPEC.md,docs/changelog.html",
+      "branch": "wt/agent-authored-intake",
+      "worktree": "worktree/wt-agent-authored-intake",
+      "status": "done",
+      "createdAt": "2026-11-29T05:14:19Z",
+      "activityAt": "2026-11-29T05:36:51Z",
+      "activity": "submitted agent-authored-intake — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-29T05:14:19Z",
+      "submittedAt": "2026-11-29T05:36:51Z",
+      "mergedAt": "2026-11-29T05:40:40Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
