@@ -29,7 +29,7 @@ function setup(overrides: Partial<Config> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "loop-e-"));
   const cfg: Config = {
     parent: "ses_parent", dir, minQueue: 3, staleMs: 60_000,
-    plannerAgent: "general", planCooldownMs: 120_000, ...overrides,
+    plannerAgent: "general", planCooldownMs: 120_000, maxLoops: 5, ...overrides,
   };
   const api = new FakeAPI();
   let clock = 1_000_000;
@@ -128,5 +128,46 @@ describe("engine tick", () => {
     advance(1);
     engine.tick();
     expect(Q.count(engine.queuePath, "queued")).toBeGreaterThanOrEqual(2);
+  });
+
+  test("closes at maxLoops and never spawns another planner or goal", () => {
+    const { engine, api, advance } = setup({ maxLoops: 2, minQueue: 1, planCooldownMs: 0 });
+    const g1 = engine.add("first");
+    const g2 = engine.add("second");
+    engine.add("third");
+    expect(engine.tick().action).toBe("work");
+    expect(engine.done(g1.id, "one").action).toBe("work");
+    const final = engine.done(g2.id, "two");
+    expect(final.action).toBe("complete");
+    expect(final.reason).toContain("maxLoops 2");
+    const beforeChildren = api.children.length;
+    const beforePrompts = api.prompts.length;
+    advance(1_000_000);
+    expect(engine.tick().action).toBe("complete");
+    expect(api.children.length).toBe(beforeChildren);
+    expect(api.prompts.length).toBe(beforePrompts);
+  });
+
+  test("planner receives the cap and the no-restatement guard", () => {
+    const { engine, api } = setup({ maxLoops: 4, minQueue: 2 });
+    engine.add("first");
+    engine.tick();
+    const toPlanner = api.prompts.find((p) => p.session !== "ses_parent");
+    expect(toPlanner).toBeDefined();
+    expect(toPlanner!.text).toContain("bounded to 4 completed goals");
+    expect(toPlanner!.text).toContain("Do not restate an existing or completed goal");
+  });
+
+  test("status reports the bounded completion tally", () => {
+    const { engine } = setup({ maxLoops: 3, minQueue: 1, planCooldownMs: 999_999 });
+    const g1 = engine.add("first");
+    expect(engine.status().remaining).toBe(3);
+    engine.tick();
+    engine.done(g1.id, "done");
+    const s = engine.status();
+    expect(s.done).toBe(1);
+    expect(s.maxLoops).toBe(3);
+    expect(s.remaining).toBe(2);
+    expect(s.complete).toBe(false);
   });
 });

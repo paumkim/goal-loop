@@ -12,6 +12,7 @@ interface Args {
   cooldownMs?: number;
   agent?: string;
   keep?: number;
+  maxLoops?: number;
 }
 
 function parse(argv: string[]): Args {
@@ -25,6 +26,7 @@ function parse(argv: string[]): Args {
     else if (a === "--cooldown-ms") out.cooldownMs = Number(tail[++i]);
     else if (a === "--agent") out.agent = tail[++i];
     else if (a === "--keep") out.keep = Number(tail[++i]);
+    else if (a === "--max-loops") out.maxLoops = Number(tail[++i]);
     else out.rest.push(a);
   }
   return out;
@@ -34,8 +36,8 @@ function usage(): void {
   console.log(`loop — a queue that keeps the parent worker fed.
 
 Commands:
-  init --parent <ses_id> [--min 3] [--stale-ms 600000] [--cooldown-ms 120000] [--agent general]
-      Write config and create an empty queue.
+  init --parent <ses_id> [--min 3] [--stale-ms 600000] [--cooldown-ms 120000] [--agent general] [--max-loops 5]
+      Write config and create an empty queue. The loop closes after max-loops completed goals.
   add <text>              Add a goal (used by the planner subagent).
   tick                    One event: stock queue, dispatch next goal if free.
   done <id> "<summary>"   Mark a goal done, then dispatch next immediately.
@@ -60,6 +62,7 @@ function main(): void {
       staleMs: args.staleMs,
       planCooldownMs: args.cooldownMs,
       plannerAgent: args.agent,
+      maxLoops: args.maxLoops,
     });
     console.log(`loop: initialized ${cfg.dir} for parent ${cfg.parent}`);
     return;
@@ -92,6 +95,7 @@ function main(): void {
   if (args.cmd === "status") {
     const s = engine.status();
     console.log(`loop: queued=${s.queued} active=${s.active} done=${s.done} dropped=${s.dropped}`);
+    console.log(`loop: completed=${s.done}/${s.maxLoops} remaining=${s.remaining}${s.complete ? " (complete)" : ""}`);
     console.log(`loop: queue=${s.goalFile}`);
     return;
   }

@@ -15,6 +15,7 @@ export interface Config {
   staleMs: number;          // active older than this = crashed, requeue
   plannerAgent: string;     // built-in agent for the planner child
   planCooldownMs: number;   // min gap between planner spawns
+  maxLoops: number;         // completed goals after which the loop closes
 }
 
 export interface Decision {
@@ -32,6 +33,12 @@ export class Engine {
   tick(): Decision {
     const p = this.queuePath;
     const t = this.now();
+    const completed = Q.count(p, "done");
+    // The queue engine is bounded: unlike the old evaluator-driven loop it can never snowball.
+    // Reaching the cap closes the loop before the planner is stocked or any goal is dispatched.
+    if (completed >= this.cfg.maxLoops) {
+      return { action: "complete", reason: `maxLoops ${this.cfg.maxLoops} reached; ${completed} completed` };
+    }
     const recovered = Q.requeueStale(p, t, this.cfg.staleMs);
     const active = Q.activeGoal(p);
 
@@ -43,8 +50,10 @@ export class Engine {
       const child = this.api.createChild(this.cfg.parent, this.cfg.plannerAgent);
       this.api.prompt(child.id,
         `You are the loop planner. Scan the cwd repo and read ${p}. ` +
+        `This loop is bounded to ${this.cfg.maxLoops} completed goals; ${completed} are done. ` +
         `Append up to ${this.cfg.minQueue} concrete, checkable next goals with: loop add "<text>" ` +
         `(or bun <repo>/packages/loop/bin/loop.mjs add "<text>"). ` +
+        `Do not restate an existing or completed goal: each new goal must name work absent at HEAD. ` +
         `Reply with a short summary. Do not work the goals yourself.`,
         "steer");
       Q.notePlan(p, t);
@@ -91,12 +100,16 @@ export class Engine {
 
   status(): Record<string, number | string> {
     const p = this.queuePath;
+    const done = Q.count(p, "done");
     return {
       queued: Q.count(p, "queued"),
       active: Q.count(p, "active"),
-      done: Q.count(p, "done"),
+      done,
       dropped: Q.count(p, "dropped"),
       planner: Q.count(p, "planner"),
+      maxLoops: this.cfg.maxLoops,
+      remaining: Math.max(0, this.cfg.maxLoops - done),
+      complete: done >= this.cfg.maxLoops,
       goalFile: p,
     };
   }

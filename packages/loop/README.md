@@ -4,6 +4,12 @@ A queue-driven conveyor that keeps an OpenCode parent session fed with work.
 The worker never asks "what next?" — it pulls the top of a queue, works it,
 reports done, and the next goal is already queued for its next turn.
 
+This is the replacement for the old evaluator-driven `/loop` state machine.
+There is no judge that proposes the next condition: the planner only stocks the
+queue, the worker marks each goal done with a summary, and the loop closes at a
+hard `maxLoops` cap (default 5). That bounded, file-backed design is the reason
+it cannot snowball on a verdict loop.
+
 ## The whole design
 
 ```
@@ -25,8 +31,13 @@ Three roles, one file, no daemon:
 | Piece | OpenCode built-in | Job |
 |---|---|---|
 | worker | parent session | work the top goal only |
-| planner | `general` subagent (child session) | keep the queue stocked |
+| planner | `general` subagent (child session) | keep the queue stocked, never duplicate a done goal |
 | conveyor | `session.prompt` with `delivery:"queue"` | wake the worker with the next goal |
+
+The planner is told the cap and the completed count on every spawn, and is
+forbidden from restating an existing or completed goal. The engine itself
+returns `complete` and stops both dispatch and planner spawns once the cap is
+reached, so a failing or over-eager planner cannot extend the loop.
 
 The "keep it running" mechanism is OpenCode's own input queue: a queued prompt
 becomes the session's next turn after the current one ends. No human, no timer,
@@ -57,12 +68,16 @@ action:  { type: "prompt", to: { session: "<ses_id>" },
 
 ## Commands
 
-- `init --parent <ses_id> [--min 3] [--stale-ms 600000] [--cooldown-ms 120000] [--agent general]`
+- `init --parent <ses_id> [--min 3] [--stale-ms 600000] [--cooldown-ms 120000] [--agent general] [--max-loops 5]`
 - `add "<text>"` — append a goal (the planner calls this)
-- `tick` — one event: stock the queue, dispatch next goal if the worker is free
+- `tick` — one event: stock the queue, dispatch next goal if the worker is free; `complete` at the cap
 - `done <id> "<summary>"` — worker marks a goal done, then next is queued at once
-- `status` — counts
+- `status` — counts plus `completed/maxLoops`, `remaining` and `complete`
 - `compact [--keep 20]` — trim old done goals and planner markers
+
+`maxLoops` is a hard completion cap, not a queue depth. Once that many goals
+are done, `tick` returns `complete` forever until `init` starts a new loop.
+Older config files without `maxLoops` load at the default of 5.
 
 ## Files
 
