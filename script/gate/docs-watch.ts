@@ -11,8 +11,9 @@
  *          no polling loop. Designed to be idle-quiet and cheap.
  *   log    Print the last 50 lines of .docs-watch.log.
  *   check  Read-only freshness gate: exits 1 listing every docs page whose
- *          "Last updated" stamp trails the last commit touching it, or a changelog
- *          table that does not match git history. Exits 0 when everything is fresh.
+ *          "Last updated" stamp trails the last commit touching it, a changelog
+ *          table that does not match git history, or a relative link that climbs
+ *          above the published docs root (404 on Pages). Exits 0 when all are clean.
  *          Never writes anything. Wired into `bun run check` and CI.
  *
  * Freshness anchor: the newest non-merge commit touching the path, excluding
@@ -246,6 +247,15 @@ export function changelogVerdict(actual: string, expected: string): string | und
     : "docs/changelog.html: changelog rows are stale (run `bun script/gate/docs-watch.ts once`)";
 }
 
+/**
+ * Relative links that climb above the published docs root 404 on GitHub Pages: the workflow uploads only
+ * `docs/`, so `../anything` resolves outside the deployed tree. Pure so it can be unit-tested and reused.
+ */
+export function parentLinkVerdict(pageRel: string, html: string): string | undefined {
+  const escapes = [...html.matchAll(/(?:href|src)="(\.\.\/[^"]*)"/g)].map((m) => m[1]);
+  return escapes.length ? `${pageRel}: link(s) leave the docs root: ${escapes.join(", ")}` : undefined;
+}
+
 /** The multi-line failure report: header, one `  - <failure>` per line, then the fix hint. */
 export function formatFailures(failures: readonly string[]): string {
   return [
@@ -281,12 +291,31 @@ const staleChangelog = (root: string): string | undefined => {
   return changelogVerdict(actual, changelogRows());
 };
 
+/** Read-only: pages whose relative links climb outside the published docs root. */
+const escapingLinks = (root: string): string[] => {
+  const failures: string[] = [];
+  const docsDir = join(root, "docs");
+  for (const name of readdirSync(docsDir)) {
+    if (!name.endsWith(".html")) continue;
+    const verdict = parentLinkVerdict(`docs/${name}`, readFileSync(join(docsDir, name), "utf8"));
+    if (verdict) failures.push(verdict);
+  }
+  return failures;
+};
+
 const check = (root: string): number => {
   const stale = stalePages(root);
   const changelog = staleChangelog(root);
   if (changelog) stale.push(changelog);
   if (stale.length) {
     console.error(formatFailures(stale));
+    return 1;
+  }
+  const escaping = escapingLinks(root);
+  if (escaping.length) {
+    console.error(
+      ["docs link check failed (pages are published from docs/ as the root):", ...escaping.map((e) => `  - ${e}`)].join("\n"),
+    );
     return 1;
   }
   console.log("docs freshness check passed");

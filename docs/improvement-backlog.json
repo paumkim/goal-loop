@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-29T12:28:42Z",
+  "updatedAt": "2026-11-29T18:39:14Z",
   "description": "Persistent prioritized improvement backlog for goal-loop autonomous improvement loops. Items are de-duplicated by id and dedupeKeys; planners should select the highest-priority unblocked open item not already satisfied by completed conditions/history. Optional `todoFeed.enabled` opts a read-only, de-duplicated TODO/FIXME/HACK/XXX candidate feed into the planner hint; it defaults to off.",
   "todoFeed": {
     "enabled": false
@@ -2831,7 +2831,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "docs-license-link-404",
       "title": "Every docs page links to a license file that Pages does not publish",
       "category": "docs",
@@ -2839,7 +2839,7 @@
       "impact": "medium",
       "risk": "low",
       "finding": "The docs pages link to ../LICENSE, but the Pages workflow publishes only the docs directory, so the link resolves outside the deployed root and returns 404 on the published site.",
-      "improvement": "Link to the GitHub blob URL, or copy the license into docs during the Pages build. Add a link check over the built docs tree.",
+      "improvement": "All seven published docs pages now link to https://github.com/paumkim/goal-loop/blob/main/LICENSE instead of ../LICENSE, so the MIT License link resolves on GitHub Pages. docs-watch check gains a read-only parentLinkVerdict guard that fails on any href/src climbing above the docs root, with unit and integration regressions.",
       "evidence": [
         "docs/*.html footers: a href=../LICENSE.",
         ".github/workflows/pages.yml uploads path docs."

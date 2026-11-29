@@ -12,6 +12,7 @@ import {
   esc,
   extractStamp,
   formatFailures,
+  parentLinkVerdict,
   parseChangelogLog,
   renderRows,
   sliceChangelogRows,
@@ -103,6 +104,28 @@ describe("stampVerdict", () => {
     expect(stampVerdict("docs/runtime.html", `<span class="stamp">2026-11-15 13:51 UTC</span>`, "2026-11-15 18:44 UTC")).toBe(
       `docs/runtime.html: stamp "2026-11-15 13:51 UTC" trails last commit "2026-11-15 18:44 UTC"`,
     )
+  })
+})
+
+describe("parentLinkVerdict", () => {
+  test("undefined when every link stays inside the docs root", () => {
+    expect(parentLinkVerdict("docs/index.html", `<a href="install.html">x</a><a href="#faq">y</a><script src="app.js"></script>`)).toBeUndefined()
+  })
+
+  test("reports a parent-traversing href with its target", () => {
+    expect(parentLinkVerdict("docs/index.html", `<a href="../LICENSE">MIT</a>`)).toBe(
+      `docs/index.html: link(s) leave the docs root: ../LICENSE`,
+    )
+  })
+
+  test("catches parent-traversing src and lists every escape once", () => {
+    expect(parentLinkVerdict("docs/runtime.html", `<script src="../a.js"></script><a href="../LICENSE">L</a><a href="../x">y</a>`)).toBe(
+      `docs/runtime.html: link(s) leave the docs root: ../a.js, ../LICENSE, ../x`,
+    )
+  })
+
+  test("the published GitHub blob URL is not flagged", () => {
+    expect(parentLinkVerdict("docs/index.html", `<a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT</a>`)).toBeUndefined()
   })
 })
 

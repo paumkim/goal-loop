@@ -61,6 +61,27 @@ describe("docs-watch check", () => {
     expect(out).toContain("docs/page.html")
   })
 
+  test("fails on a link that escapes the docs root, passes once it points inside the site", () => {
+    expect(run("once").status).toBe(0)
+    git(["add", "-A"])
+    git(["commit", "-q", "-m", "docs: refresh stamps and changelog"], "2026-11-02T10:00:00+00:00")
+    expect(run("check").status).toBe(0)
+
+    const html = readFileSync(join(dir, "docs", "page.html"), "utf8")
+    writeFileSync(join(dir, "docs", "page.html"), html.replace("<p>content</p>", `<p><a href="../LICENSE">MIT</a></p>`))
+    const bad = run("check")
+    expect(bad.status).toBe(1)
+    const out = `${bad.stdout}\n${bad.stderr}`
+    expect(out).toContain("docs link check failed")
+    expect(out).toContain("../LICENSE")
+
+    writeFileSync(
+      join(dir, "docs", "page.html"),
+      html.replace("<p>content</p>", `<p><a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT</a></p>`),
+    )
+    expect(run("check").status).toBe(0)
+  })
+
   test("passes after a restamp refresh commit, then fails again on a content change", () => {
     // Regenerate stamps + changelog from history and commit as the refresh commit.
     expect(run("once").status).toBe(0)
