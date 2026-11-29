@@ -9902,6 +9902,21 @@
       "submittedAt": "2026-11-29T23:32:11Z",
       "mergedAt": "2026-11-29T23:34:52Z",
       "mergedInto": "dev"
+    },
+    "ci-missing-node-and-untracked-dist": {
+      "agent": "orchestrator",
+      "paths": ".github/workflows/check.yml,test/release/ci-workflow.test.ts,tsconfig.json,test/release/bin-types.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/ci-missing-node-and-untracked-dist",
+      "worktree": "worktree/wt-ci-missing-node-and-untracked-dist",
+      "status": "done",
+      "createdAt": "2026-11-29T23:36:16Z",
+      "activityAt": "2026-11-29T23:40:14Z",
+      "activity": "submitted ci-missing-node-and-untracked-dist — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T23:36:16Z",
+      "submittedAt": "2026-11-29T23:40:14Z",
+      "mergedAt": "2026-11-29T23:42:53Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
