@@ -9,7 +9,7 @@
  * Layout (the composer mount's width, left bar in the state accent; one blank padding row above the
  * title and one below the actions row, so the text never sits flush with the card's top/bottom edges):
  *   ▎
- *   ▎ ◎ /goal-loop · v3/5
+ *   ▎ ◎ /loop · v3/5
  *   ▎ condition  ship the release notes…        (copy)
  *   ▎ now        active · v3/5 ○○○○● · 4 turns · 12m
  *   ▎ spend      $0.42 · 182k in · 21k out
@@ -370,7 +370,7 @@ export const HudCard = (props: {
   const iteration = () => Math.max(1, g().loopIteration ?? completedIterationCount(g()) + 1)
   const pips = () => (looped() ? renderPips(completedIterationCount(g()), g().loopMaxLoops, mono()) : "")
   const title = () =>
-    looped() ? `${goalGlyph(ascii())} /goal-loop · v${iteration()}${cap()}` : `${goalGlyph(ascii())} /goal`
+    looped() ? `${goalGlyph(ascii())} /loop · v${iteration()}${cap()}` : `${goalGlyph(ascii())} /goal`
   // A stuck-retrying goal joins the amber family, mirroring a hot compaction: the card border is the one accent the eye scans first. Under mono the border override or faint — chrome never carries the signal.
   const borderColor = () => borderAccentColor(theme(), g().status, { hot: isCompactHot(g()), stuck: isRetryStuck(g()) }, mono())
   const turns = () => g().turns

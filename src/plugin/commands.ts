@@ -1,6 +1,6 @@
 /**
  * Command registration facade. This file only registers names and delegates; command behavior lives in
- * `./goal/` for `/goal`, `./goal-loop/` for `/goal-loop`, and `./commands/` for the shared kernel and
+ * `./goal/` for `/goal`, `./goal-loop/` for `/loop`, and `./commands/` for the shared kernel and
  * `/reset-context`. Edit one command's folder without touching the other's.
  */
 import type { CommandDeps } from "./commands/shared.ts"
@@ -23,8 +23,8 @@ export async function registerCommands(deps: CommandDeps): Promise<void> {
           : executeGoalCommand(args, deps),
       })
     addCommand("goal", GOAL_DESCRIPTION, false)
-    addCommand("goal-loop", LOOP_DESCRIPTION, true)
-    // Short alias for /goal-loop: same handler, same loop machinery, no extra config.
+    // /loop is the only loop command. It uses the same handler and machinery as
+    // the retired /goal-loop name; no second registration is needed.
     addCommand("loop", LOOP_DESCRIPTION, true)
 
     editor.add({

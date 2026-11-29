@@ -4904,7 +4904,7 @@ var HudCard = (props) => {
   };
   const iteration = () => Math.max(1, g().loopIteration ?? completedIterationCount(g()) + 1);
   const pips = () => looped() ? renderPips(completedIterationCount(g()), g().loopMaxLoops, mono()) : "";
-  const title = () => looped() ? `${goalGlyph(ascii())} /goal-loop \xB7 v${iteration()}${cap()}` : `${goalGlyph(ascii())} /goal`;
+  const title = () => looped() ? `${goalGlyph(ascii())} /loop \xB7 v${iteration()}${cap()}` : `${goalGlyph(ascii())} /goal`;
   const borderColor = () => borderAccentColor(theme(), g().status, {
     hot: isCompactHot(g()),
     stuck: isRetryStuck(g())

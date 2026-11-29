@@ -2208,7 +2208,7 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     }
     const dispose = await (plugin as any).setup(ctx)
     try {
-      const loop = calls.commands.find((command: any) => command.name === "goal-loop")
+      const loop = calls.commands.find((command: any) => command.name === "loop")
       await loop.execute({ sessionID: "ses_1", prompt: { text: "the parser is correct" }, delivery: "steer" })
       await waitFor(() => judgePrompts >= 3, 3_000)
       // One parented evaluator session serves the verdict and summary; on `met` its auto-hook spawns a

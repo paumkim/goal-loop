@@ -51,11 +51,10 @@ describe("/goal and /goal-loop separation", () => {
     expect(facade).not.toContain("parseGoalCommand")
   })
 
-  test("/loop is a registered alias of the /goal-loop handler", () => {
+  test("/loop is the only registered loop command", () => {
     const facade = read("src/plugin/commands.ts")
-    // Both names use the same loop=true path, so /loop needs no second handler.
     expect(facade).toContain('addCommand("loop", LOOP_DESCRIPTION, true)')
-    expect(facade).toContain('addCommand("goal-loop", LOOP_DESCRIPTION, true)')
+    expect(facade).not.toContain('addCommand("goal-loop"')
   })
 
   test("the shared prompt hook delegates raw loop directives instead of parsing them", () => {

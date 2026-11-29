@@ -1,7 +1,8 @@
 /**
- * Functional guard: the plugin registers /loop as a real command bound to the
- * same loop handler as /goal-loop. This exercises registerCommands with a fake
- * context and checks the actual registered names, not source text.
+ * Functional guard: /loop is the one registered loop command, bound to the
+ * loop handler. The old /goal-loop name is retired, so no second name may be
+ * registered. This exercises registerCommands with a fake context and checks
+ * the actual registered names, not source text.
  */
 import { describe, expect, test } from "bun:test"
 import { registerCommands } from "../../src/plugin/commands.ts"
@@ -24,21 +25,16 @@ async function capture(): Promise<Registered[]> {
 }
 
 describe("/loop command registration", () => {
-  test("registers /loop as an alias with the same description as /goal-loop", async () => {
+  test("registers /loop as the only loop command", async () => {
     const cmds = await capture()
     const loop = cmds.find((c) => c.name === "loop")
-    const goalLoop = cmds.find((c) => c.name === "goal-loop")
     expect(loop).toBeDefined()
-    expect(goalLoop).toBeDefined()
-    expect(loop!.description).toBe(goalLoop!.description)
+    expect(cmds.find((c) => c.name === "goal-loop")).toBeUndefined()
     expect(typeof loop!.execute).toBe("function")
   })
 
-  test("keeps /goal and /goal-loop registered alongside the alias", async () => {
+  test("keeps /goal and /reset-context registered alongside /loop", async () => {
     const names = (await capture()).map((c) => c.name)
-    expect(names).toContain("goal")
-    expect(names).toContain("goal-loop")
-    expect(names).toContain("loop")
-    expect(names).toContain("reset-context")
+    expect(names).toEqual(["goal", "loop", "reset-context"])
   })
 })
