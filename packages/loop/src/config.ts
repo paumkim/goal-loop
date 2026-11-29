@@ -8,6 +8,7 @@ export const DEFAULTS = {
   staleMs: 600_000,
   plannerAgent: "general",
   planCooldownMs: 120_000,
+  maxLoops: 5,
 } as const;
 
 export function configPath(cwd = process.cwd()): string {
@@ -32,6 +33,7 @@ export function loadConfig(cwd = process.cwd()): Config {
     staleMs: raw.staleMs ?? DEFAULTS.staleMs,
     plannerAgent: raw.plannerAgent ?? DEFAULTS.plannerAgent,
     planCooldownMs: raw.planCooldownMs ?? DEFAULTS.planCooldownMs,
+    maxLoops: raw.maxLoops ?? DEFAULTS.maxLoops,
   };
 }
 
@@ -42,6 +44,7 @@ export interface InitArgs {
   staleMs?: number;
   plannerAgent?: string;
   planCooldownMs?: number;
+  maxLoops?: number;
 }
 
 export function initConfig(args: InitArgs): Config {
@@ -54,6 +57,7 @@ export function initConfig(args: InitArgs): Config {
     staleMs: args.staleMs ?? DEFAULTS.staleMs,
     plannerAgent: args.plannerAgent ?? DEFAULTS.plannerAgent,
     planCooldownMs: args.planCooldownMs ?? DEFAULTS.planCooldownMs,
+    maxLoops: args.maxLoops ?? DEFAULTS.maxLoops,
   };
   mkdirSync(dirname(configPath(cwd)), { recursive: true });
   writeFileSync(configPath(cwd), JSON.stringify(cfg, null, 2) + "\n");
