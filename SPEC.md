@@ -1524,41 +1524,16 @@ where its contract is defined in the current tree:
 - `script/gate/spec-check.ts:100,110` compute counts at gate time from `npm pack --dry-run --json` and `bun test`; there is no stored `files=N tests=N` marker. `npm pack` and `bun test` supply the reality they check.
 - `script/gate/invariant-sweep.ts:47-53` requires this file alongside the changelog for `src/core`/`src/runtime`
   behavior changes.
-- `test/docs-line-refs.test.ts:70` requires at least 20 `file.ts:N` citations from this file and keeps the
+- `test/docs/docs-line-refs.test.ts:70` requires at least 20 `file.ts:N` citations from this file and keeps the
   frozen Appendix A refs structurally honest.
-- `test/spec-intro-glyphs.test.ts:15` reads the intro above and pins the shipped glyphs and menu wording.
-- `test/spec-role-split.test.ts:24` caps this file at 2,070 lines and keeps each workstream heading in
+- `test/spec/spec-intro-glyphs.test.ts:15` reads the intro above and pins the shipped glyphs and menu wording.
+- `test/spec/spec-role-split.test.ts:24` caps this file at 2,070 lines and keeps each workstream heading in
   exactly one of the two SPEC files.
 - `src/core/verify-matrix.ts · parseGoalDeclaredChecks` reads `verify:` directives strictly one per line
   (an optional leading backtick is the only inline tolerance); duplicate ids keep the first entry, so
   configured/legacy checks win over goal-declared repeats.
 
 ## Recent workstreams
-## Workstream concurrency-audit — provable races fixed in coordinator, runtime and plugin teardown (2026-11-24)
-
-Concurrency audit of the repo's three serialization regimes: the coordinator's flock + per-state mutex
-(`.state.lock`, fd 8; `.merge-lock-file`, fd 9), the runtime's per-session promise chain (`GoalStore.enqueue`)
-plus `Runtime.epoch` / identity guards, and the plugin wiring's fire-and-forget setup work. Findings that were
-purely timing-dependent without a reachable interleaving were left alone; the provable ones were fixed with the
-mechanism each subsystem already had.
-
-- `packages/coordinator/bin/coordinator`: first-time `ensure_state` now re-checks and installs under the existing
-  fd 8 state lock (two initializers can no longer clobber a lease written between check and rename). The merge
-  lock's stale predicate is shared with `merge-status` / `await-merge` (dead holder pid or 3600s age), so a crash
-  no longer blocks `merge-next` for the remaining 60-minute dir window; the stale `mergeLock` is now cleared under
-  the state lock instead of a best-effort subshell. The flock target is truncated rather than unlinked on release,
-  keeping one inode for the lock's lifetime. Holder publication uses `mktemp` + `mv`, so unlocked readers never
-  see a torn line. Two test hooks widen the critical sections deterministically.
-- `src/runtime/controller.ts`: `onExecutionSucceeded` sets `dropStragglerSucceeded` once the success is consumed,
-  so a duplicate `succeeded` with a distinct event id cannot bump the epoch again and supersede its own turn.
-  Cleared on the next `execution.started`, exactly like the failure / interrupt paths.
-- `src/index.ts`: setup keeps the in-flight `restore()` promise and teardown awaits it before `controller.dispose()`,
-  so restore cannot adopt goals or commit after disposal's flush.
-
-Regression tests: `test/coordinator-concurrency-audit.test.ts` pins all four coordinator interleavings (each
-fails before its fix), `test/controller.test.ts` pins the straggler drop, `test/plugin.test.ts` pins that no
-storage write lands after teardown. Full checks re-run green.
-
 ## Workstream no-achieved-while-subagents-active — a met verdict cannot settle a goal while subagents run (2026-11-24)
 
 The worker ended its turn with two subagents still in flight. `resolveBackgroundAndEvaluate` saw zero background
@@ -2058,6 +2033,9 @@ The standby watcher used to delete a parked record before sending the merge-turn
 
 ### Follow-up (separate-goal-goal-loop) — `/goal` and `/goal-loop` now own separate files (2026-11-29). Command behavior moved into `src/plugin/goal/` and `src/plugin/goal-loop/`; `src/plugin/commands.ts` is a registration facade and `src/plugin/commands/shared.ts` holds the one shared arming kernel. Parsers moved into `src/core/parse/goal.ts` and `src/core/parse/loop.ts`, re-exported by the `src/core/parse.ts` facade, and the raw directive handler moved out of `src/hooks.ts` into the loop folder. Both commands still arm the same state machine, but a change to one command's behavior no longer edits the other's file. `test/command-separation.test.ts` pins the folder ownership and the no-cross-import rule. Verification: `bun run typecheck`, focused parser/plugin suites, full `bun run check`.
 <!-- workstream:separate-goal-goal-loop:end -->
+<!-- workstream:repo-folder-structure-human-readable:start -->
+### Follow-up (repo-folder-structure-human-readable) — the test tree is now self-describing (2026-11-29). The 34 loose `test/*.test.ts` files moved into named topic folders: `core/`, `docs/`, `plugin/`, `prompter/`, `release/`, `rubric/`, `runtime/`, `script/` and `spec/`. No test file sits at the root of `test/` any more. Relative imports, `import.meta.dir` depths and three `file.ts:N` citations in this file were retargeted; `STRUCTURE.md` was added as the plain-language tree map and linked from `README.md` and `AGENTS.md`. Loose files at the root of `src/` and root-level docs stay put because build scripts and gates pin those paths. Verification: `bun run typecheck`, full `bun run check` (2901 tests, 0 fail, docs freshness ok, invariant-sweep ok, spec-check ok, wiring-audit 38/38).
+<!-- workstream:repo-folder-structure-human-readable:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. Follow-up (wake-turn-double-eval-guard): the host injects a child's completion into the owner before the child's `execution.succeeded` reaches the router, so the wake turn can already be in flight when the suppression stamp is set; the router now tracks in-flight owner executions and marks an already-running wake as `wakeRunning` at the child's terminal event, so a late event can no longer let that turn's `succeeded` spawn a second judge for the same verdict. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped, including when the owner starts before the child's terminal event.
 ## Historical workstreams
