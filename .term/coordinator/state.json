@@ -9355,6 +9355,21 @@
       "submittedAt": "2026-11-29T06:36:31Z",
       "mergedAt": "2026-11-29T06:40:32Z",
       "mergedInto": "dev"
+    },
+    "loop-v2-arm-retry": {
+      "agent": "build",
+      "paths": "src/runtime/controller/core.ts,test/runtime/loop.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/loop-v2-arm-retry",
+      "worktree": "worktree/wt-loop-v2-arm-retry",
+      "status": "done",
+      "createdAt": "2026-11-29T06:52:28Z",
+      "activityAt": "2026-11-29T06:59:51Z",
+      "activity": "submitted loop-v2-arm-retry — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T06:52:28Z",
+      "submittedAt": "2026-11-29T06:59:51Z",
+      "mergedAt": "2026-11-29T07:03:37Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
