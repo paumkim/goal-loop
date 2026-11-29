@@ -2156,12 +2156,13 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code.match(/resume: false/g) ?? []).toHaveLength(0)
     expect(code).toContain("isSubagentReport(m.metadata, EVALUATOR_AGENT_ID)")
     expect(code).toContain("isSubagentReport(m.metadata, PLANNER_AGENT_ID)")
-    // One arm() in the composition root distils the raw body; that one text is both the kickoff and the
-    // armed condition, and the requester's own words survive only as a provenance line.
-    expect(read("src/plugin/commands.ts") + read("src/plugin/hooks.ts")).toContain("await arm({")
+    // One arm() in the shared command kernel distils the raw body; that one text is both the kickoff and the
+    // armed condition, and the requester's own words survive only as a provenance line. The raw /goal-loop
+    // directive keeps its own arm() in the loop command's folder, so both surfaces are pinned where they live.
+    expect(read("src/plugin/commands/shared.ts") + read("src/plugin/goal-loop/raw-directive.ts")).toContain("await arm({")
     expect(harness).toContain("condition: text,")
     expect(harness).toContain("provenanceLine(text, input.raw)")
-    expect(hooks).toContain("setKickoff: (text) => { event.prompt.text = text }")
+    expect(read("src/plugin/goal-loop/raw-directive.ts")).toContain("setKickoff: (text) => { event.prompt.text = text }")
     expect(read("opencode.json.example")).not.toContain("subagent_depth")
     // The native-report ingestion helpers belonged to the removed worker-delegation path.
     const agent = read("src/core/evaluator-agent.ts")
