@@ -9712,6 +9712,26 @@
       ],
       "mergedAt": "2026-11-29T18:48:02Z",
       "mergedInto": "dev"
+    },
+    "hud-context-limit-from-model": {
+      "agent": "build",
+      "paths": "src/core/types.ts,src/core/context-size.ts,src/core/model-limit.ts,src/runtime/controller/state.ts,src/runtime/controller/core.ts,src/rpc-handlers.ts,src/plugin/setup.ts,src/tui/hud/card.tsx,src/tui/dialog/status.tsx,test,SPEC.md,docs/changelog.html",
+      "branch": "wt/hud-context-limit-from-model",
+      "worktree": "worktree/wt-hud-context-limit-from-model",
+      "status": "done",
+      "createdAt": "2026-11-29T18:48:54Z",
+      "activityAt": "2026-11-29T18:58:26Z",
+      "activity": "submitted hud-context-limit-from-model — awaiting merge",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-29T18:48:54Z",
+      "submittedAt": "2026-11-29T18:58:26Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-29T18:58:26Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-11-29T19:01:09Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
