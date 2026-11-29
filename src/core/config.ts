@@ -55,7 +55,7 @@ export interface GoalConfig {
   readonly maxConditionChars: number
   /** Adds a stable system reminder while a goal is live. Costs one prompt-cache miss when toggled. */
   readonly systemReminder: boolean
-  /** Auto-compact when the estimated model-visible context (last assistant token usage) is at or above this many tokens. 0 disables. Env OPENCODE_GOAL_COMPACT_AT_TOKENS. */
+  /** Auto-compact when the estimated model-visible context is at or above this many tokens. Reads the newest assistant usage; when none is available a bounded byte estimate is used instead so a missing usage field cannot bypass compaction. 0 disables. Env OPENCODE_GOAL_COMPACT_AT_TOKENS. */
   readonly compactAtTokens: number
   /** Request a host compaction at every loop-iteration boundary so the next version arms with a fresh context. Env OPENCODE_GOAL_COMPACT_ON_LOOP_ITERATION. */
   readonly compactOnLoopIteration: boolean
@@ -91,7 +91,9 @@ export const DEFAULTS = {
   checkinMinutes: 30,
   maxIdleCheckins: 3,
   maxRetries: 3,
-  compactAtTokens: 0,
+  // Default on: context grows without bound (and the host eventually fails open) if compaction is opt-in.
+  // 0 remains the explicit opt-out for users who manage context themselves.
+  compactAtTokens: 60_000,
   compactOnLoopIteration: true,
   updateChannel: "main",
   updateMode: "auto",

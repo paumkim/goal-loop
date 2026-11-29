@@ -6,7 +6,7 @@
  * All guards are timestamp-based; the compactor keeps no timers alive.
  */
 import { BOUNDARY_MIN_TOKENS, COMPACT_COOLDOWN_MS } from "../core/constants.ts"
-import { estimateContextTokens } from "../core/context-size.ts"
+import { estimateContextTokens, estimateContextTokensWithFallback } from "../core/context-size.ts"
 import type { GoalConfig } from "../core/config.ts"
 import { errorMessage } from "../core/errors.ts"
 import { truncate } from "../core/format.ts"
@@ -39,6 +39,8 @@ interface CompactGateArgs {
   readonly force: boolean
   /** Minimum estimated tokens below which the gate skips. */
   readonly minTokens: number
+  /** The threshold path uses the byte fallback when usage is absent; the boundary path stays exact. */
+  readonly useFallback: boolean
   /** maybeCompact skips unknown-size contexts; boundary compaction proceeds with unknown size. */
   readonly skipUnknownSize: boolean
   /** Log prefix so the shared messages match the calling entry point. */
@@ -103,9 +105,9 @@ export class AutoCompactor {
       log.warn(`${args.logPrefix}: could not read the session context`, { sessionID, error: String(error) })
       return { ok: false, reason: "read-failed" }
     }
-    const size = estimateContextTokens(messages)
+    const size = args.useFallback ? estimateContextTokensWithFallback(messages) : estimateContextTokens(messages)
     if (size === undefined && args.skipUnknownSize) {
-      log.info(`${args.logPrefix}: no assistant token usage in context; skipping`, { sessionID })
+      log.info(`${args.logPrefix}: context size unknown; skipping`, { sessionID })
       return { ok: false, reason: "too-small" }
     }
     if (size !== undefined && size < args.minTokens) {
@@ -125,13 +127,14 @@ export class AutoCompactor {
     return { ok: true, size }
   }
 
-  /** Compact the session when the estimated context is at or above `config.compactAtTokens`. */
+  /** Compact the session when the estimated context is at or above `config.compactAtTokens`. A missing usage row falls back to a bounded byte estimate. */
   async maybeCompact(sessionID: string): Promise<void> {
     const { compact, emitter, config, log } = this.deps
     const gate = await this.passGate(sessionID, {
       disabled: config.compactAtTokens <= 0,
       force: false,
       minTokens: config.compactAtTokens,
+      useFallback: true,
       skipUnknownSize: true,
       logPrefix: "auto-compact",
       logTooSmall: false,
@@ -179,6 +182,7 @@ export class AutoCompactor {
       disabled: false,
       force: opts?.force ?? false,
       minTokens: BOUNDARY_MIN_TOKENS,
+      useFallback: false,
       skipUnknownSize: false,
       logPrefix: "boundary compact",
       logTooSmall: true,
