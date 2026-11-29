@@ -14,3 +14,4 @@ NEXT: <what happens next; what not to do>
 - Write NO CHANGE when there is nothing new to report.
 - Make the block self-contained: a fresh session with all old session state removed (like `/reset-context`) must be able to continue from it alone.
 - Add no greeting, heading, reasoning, or closing — only the five lines above.
+- `/reset-context <recap>` loads this contract into its command description and carries the block into the cold checkpoint; the no-argument form still starts with no history.

@@ -1,4 +1,6 @@
 /** Command registration and the bare `/goal-loop` handler for the server plugin. */
+import { readFileSync } from "node:fs"
+import path from "node:path"
 import type { Plugin } from "@opencode/plugin"
 import type { GoalConfig } from "../core/config.ts"
 import type { GoalController } from "../runtime/controller.ts"
@@ -10,6 +12,25 @@ import { update as cliUpdate } from "../../bin/goal-loop.mjs"
 
 const DESCRIPTION = "keep working until a condition is met"
 const LOOP_DESCRIPTION = "keep working toward an objective; bare /goal-loop checks for plugin updates; each achieved goal arms an improved one"
+
+/**
+ * The optional `/reset-context` recap follows the same bound as the `goal_reset_context` tool's
+ * argument (`RECAP_MAX_LINES`/`RECAP_MAX_CHARS` in setup.ts). Kept here because this module owns the
+ * command and setup.ts owns the tool; both are checked before anything is marked for compaction.
+ */
+const RESET_RECAP_MAX_LINES = 10
+const RESET_RECAP_MAX_CHARS = 600
+
+/** Load the real handoff contract so the command advertises the same five fields agents are told to write. */
+const RESET_DESCRIPTION = (): string => {
+  const base = "Drop this session's context in place, keeping the same session ID. Optional argument: a compact STATE/DIAGNOSIS/MODEL/ACTION/NEXT recap (10 lines / 600 chars); with no argument the next turn starts cold."
+  try {
+    const template = path.resolve(import.meta.dir, "..", "..", "prompts", "handoff", "recap.md")
+    return `${base}\n${readFileSync(template, "utf8").trim()}`
+  } catch {
+    return base
+  }
+}
 
 interface BareLoopDeps {
   readonly ctx: Plugin.Context
@@ -135,12 +156,23 @@ export async function registerCommands(deps: CommandDeps): Promise<void> {
     // Same-session context reset. The host still performs a real compaction (so prior messages leave the model
     // request), but the compaction hook below stores an empty checkpoint instead of a native replay window.
     // No new session is created, so the session ID, its files and its history on disk all survive; only the
-    // model-visible context is cleared.
+    // model-visible context is cleared. An optional recap becomes the checkpoint's whole summary, so a fresh
+    // continuation has something to work from; the no-argument path stays a true cold start.
     editor.add({
       name: "reset-context",
-      description: "Drop this session's context in place, keeping the same session ID",
-      execute: async ({ sessionID }) => {
-        resetPending.set(sessionID, "")
+      description: RESET_DESCRIPTION(),
+      execute: async ({ sessionID, prompt }) => {
+        const raw = (prompt?.text ?? "").trim()
+        let recap = ""
+        if (raw) {
+          const lines = raw.split("\n").length
+          const chars = [...raw].length
+          if (lines > RESET_RECAP_MAX_LINES || chars > RESET_RECAP_MAX_CHARS) {
+            throw new Error(`/reset-context recap is too long: ${lines} lines / ${chars} chars; limit is ${RESET_RECAP_MAX_LINES} lines / ${RESET_RECAP_MAX_CHARS} chars.`)
+          }
+          recap = raw
+        }
+        resetPending.set(sessionID, recap)
         try {
           await session.compact(sessionID)
         } catch (error) {
@@ -152,7 +184,9 @@ export async function registerCommands(deps: CommandDeps): Promise<void> {
           kind: "compact",
           level: "info",
           title: "goal-loop",
-          message: "Context reset. Same session ID; the next turn starts with no conversation history.",
+          message: recap
+            ? "Context reset. Same session ID; the next turn keeps only your recap as conversation history."
+            : "Context reset. Same session ID; the next turn starts with no conversation history.",
         })
       },
     })
