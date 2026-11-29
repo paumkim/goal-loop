@@ -1348,6 +1348,7 @@ describe("event router", () => {
   test("settled handlers throwing do not crash the router", () => {
     const background = new BackgroundTracker({ parentOf: async () => undefined })
     const throwing = {
+      hasRecord: async () => true,
       onExecutionStarted: () => {
         throw new Error("boom started")
       },
@@ -1382,6 +1383,7 @@ describe("event router", () => {
   test("async handlers that reject are reported, never escaping the router", async () => {
     const background = new BackgroundTracker({ parentOf: async () => undefined })
     const rejecting = {
+      hasRecord: async () => true,
       onExecutionSucceeded: async () => {
         throw new Error("boom succeeded")
       },
@@ -1418,6 +1420,34 @@ describe("event router", () => {
     const background = new BackgroundTracker({ parentOf: async (id) => parents[id] })
     background.executionStarted("grandchild")
     expect((await background.busy(SID)).subagents).toBe(1)
+  })
+
+  test("threshold auto-compaction skips one-shot subagent children", async () => {
+    const h = harness()
+    const background = new BackgroundTracker({ parentOf: async () => SID })
+    const compacted: string[] = []
+    const inner = testCompactor([])
+    const compactor = {
+      maybeCompact: async (id: string) => {
+        compacted.push(id)
+        await inner.maybeCompact(id)
+      },
+      noteCompactionStarted: () => {},
+      noteCompactionEnded: () => {},
+      onSessionDeleted: () => {},
+    }
+    const route = createRouter({ controller: h.controller, background, log: silentLog, compactor: compactor as any })
+    await h.set("all tests pass")
+    // A parented subagent produces one report and is gone; it never armed a goal, so its terminal turn
+    // has no record and must not request a compaction.
+    route({ type: "session.created", data: { sessionID: "child", parentID: SID } })
+    route({ type: "session.execution.succeeded", data: { sessionID: "child" } })
+    await flush()
+    expect(compacted).toEqual([])
+    // The reused, goal-owning session still reaches the threshold gate on its own terminal turn.
+    route({ type: "session.execution.succeeded", data: { sessionID: SID } })
+    await flush()
+    expect(compacted).toEqual([SID])
   })
 })
 
