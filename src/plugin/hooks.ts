@@ -42,6 +42,26 @@ import { evaluatorChildBySession } from "../harness.ts"
 type Harness = ReturnType<typeof createHarness>
 type ParkResult = "parked" | "ready" | "unavailable"
 
+/**
+ * One host can run several goal-loop plugin instances at once (one per working directory), and each instance
+ * subscribes to the same global event stream. An unguarded wake is therefore delivered once per instance: a
+ * single subagent report in a three-session host produced three identical wake prompts. Claim wake identities
+ * in process scope before prompting so only the first instance steers the wake; the others have already saved
+ * the same report or read the same mailbox. Bounded FIFO: after very long uptimes an evicted claim can at worst
+ * cause one duplicate, never a lost wake.
+ */
+const WAKE_CLAIM_LIMIT = 5_000
+const deliveredWakeClaims = new Set<string>()
+const claimWake = (key: string): boolean => {
+  if (deliveredWakeClaims.has(key)) return false
+  deliveredWakeClaims.add(key)
+  if (deliveredWakeClaims.size > WAKE_CLAIM_LIMIT) {
+    const oldest = deliveredWakeClaims.values().next().value
+    if (oldest !== undefined) deliveredWakeClaims.delete(oldest)
+  }
+  return true
+}
+
 interface MessagingDeps {
   readonly ctx: Plugin.Context
   readonly log: Logger
@@ -136,6 +156,8 @@ export function setupMessaging(deps: MessagingDeps) {
         message !== null && typeof message === "object" && (message as { ack?: unknown }).ack !== true,
       )
       if (!wakeable) continue
+      // Every plugin instance replays the same durable mailbox at setup. One wake per address per process.
+      if (!claimWake(`replay:${address}`)) continue
       await deliverMessageWake(address, address)
     }
   }
@@ -663,6 +685,9 @@ export function startEventPump(deps: EventPumpDeps): void {
       const info = await ctx.session.get({ sessionID }).catch(() => undefined) as { parentID?: unknown } | undefined
       const address = info?.parentID
       if (typeof address !== "string" || address === "" || address === sessionID) return
+      // Event identity is global: every instance sees the same terminal event. Claim it before steering so a
+      // three-instance host wakes the owner once, not three times with identical text.
+      if (!claimWake(`report:${sessionID}:${turnKey}:${address}`)) return
       await ctx.session.prompt({ sessionID: address, text: MESSAGE_WAKE_TEXT, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
     } catch (error) {
       log.warn("session report wake failed", { sessionID, error: String(error) })
