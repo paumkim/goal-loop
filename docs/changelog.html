@@ -65,6 +65,7 @@
 <!-- behavior-change: loop-v2-arm-retry — the post-commit stale race now parks the v2 arm dispatch on the loop-recovery timer instead of swallowing it, and an armDispatched flag prevents duplicate kickoff steers; a queued continuation steer is superseded by the arm so the next iteration starts with its own condition. Verified with the focused loop suite and the full gate. -->
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- changes:start -->
+<tr><td><code>2026-11-29 01:21 UTC</code></td><td>docs: state canonical goal semantics and fix loop-planner attribution</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 01:10 UTC</code></td><td>feat(reset-context): carry an optional handoff recap into the cold checkpoint</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 00:59 UTC</code></td><td>fix(loop): deliver the v2 kickoff when a wake owns the arm tail</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 00:36 UTC</code></td><td>fix(loop): hand the loop plan to the owner, not the evaluator</td><td>commit</td></tr>
@@ -94,7 +95,6 @@
 <tr><td><code>2026-11-28 05:28 UTC</code></td><td>docs(retry): replace the false 'evaluator crashes never pause' claim</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 05:18 UTC</code></td><td>docs(judge): describe the parented child and primary wake guard</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 05:02 UTC</code></td><td>Make the distilled planner text the single arming authority</td><td>commit</td></tr>
-<tr><td><code>2026-11-28 04:18 UTC</code></td><td>fix(goal-loop): keep no-gap verdict text from arming the next iteration</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
