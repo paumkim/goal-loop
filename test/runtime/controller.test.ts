@@ -252,6 +252,36 @@ describe("GoalController", () => {
     expect(h.calls.synthetic).toHaveLength(0)
   })
 
+  test("a no-fresh-evidence abstention re-judges on a short timer instead of stranding the goal", async () => {
+    await h.set()
+    // The gate reads the digest before the finished turn's last reply lands: no verdict, no state change.
+    h.verdicts.push({ verdict: "not_met", reason: "evaluation deferred: no fresh evidence from a finished turn", abstain: "no-fresh-evidence" })
+    await h.turn()
+    const deferred = h.controller.get(SID)!
+    expect(deferred.turns).toBe(0)
+    expect(deferred.pendingEvaluation).toBeUndefined()
+    expect(deferred.waitingSince).toBeUndefined()
+
+    // The reply lands; the bounded re-read spawns the judge and lands a verdict with no new user prompt.
+    h.verdicts.push(met("judged after the late report"))
+    await h.clock.advance(2_000)
+    const after = h.controller.get(SID)!
+    expect(after.status).toBe("achieved")
+    expect(after.history).toHaveLength(1)
+    expect(after.reason).toContain("judged after the late report")
+  })
+
+  test("abstention re-reads are bounded so a reportless turn cannot retry forever", async () => {
+    await h.set()
+    for (let i = 0; i < 6; i++) {
+      h.verdicts.push({ verdict: "not_met", reason: "evaluation deferred: no fresh evidence from a finished turn", abstain: "no-fresh-evidence" })
+    }
+    await h.turn()
+    for (let i = 0; i < 6; i++) await h.clock.advance(2_000)
+    expect(h.requests).toHaveLength(5) // the turn plus four bounded re-reads
+    expect(h.controller.get(SID)?.status).toBe("active")
+  })
+
   test("evaluate pins owner-in-flight false at a genuine turn end", async () => {
     await h.set()
     h.verdicts.push(met())

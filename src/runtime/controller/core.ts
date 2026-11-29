@@ -41,7 +41,7 @@ import { sameDirectory } from "../store.ts"
 import { stripUndefined } from "../../core/wire.ts"
 // Concern modules: shared helpers/constants, each with exactly one owner.
 import { COMPACT_MISS_NOTICE, REANCHOR_MIN_INTERVAL_MS, SUMMARY_CHARS_PER_TOKEN } from "./compaction.ts"
-import { backoffMs, clampedVerifyConcurrency, CONTINUE_RETRY_MS, MAX_CHECKIN_BACKOFF_FACTOR, PAUSE_RETRY_MS, RETRY_BASE_MS, REEVALUATE_BASE_MS } from "./loop.ts"
+import { ABSTENTION_RETRY_MS, backoffMs, clampedVerifyConcurrency, CONTINUE_RETRY_MS, MAX_ABSTENTION_RETRIES, MAX_CHECKIN_BACKOFF_FACTOR, PAUSE_RETRY_MS, RETRY_BASE_MS, REEVALUATE_BASE_MS } from "./loop.ts"
 import { completedLedgerHit, ledgerOf, PRODUCING_CONDITION, selectBacklogSuggestion } from "./verdict.ts"
 import type { ApplicableVerifyCheck, ControllerDeps, InterruptReason, Runtime } from "./state.ts"
 
@@ -789,6 +789,8 @@ export class GoalController {
     runtime.awaitingExecution = false
     runtime.continuationTools = undefined
     runtime.dropStragglerSucceeded = false
+    // A new turn is new evidence: a previous gate abstention's short re-read budget no longer applies.
+    runtime.abstentionRetries = undefined
     if (wasQueued) {
       // The execution is in flight; the kickoff is no longer in the host's inbox. Emit so the pill
       // clears "queued" instead of holding it until an unrelated event flushes the mirror.
@@ -1384,7 +1386,7 @@ export class GoalController {
       this.emit(record)
       // The judge was withheld because workers are still running. Arm the same deferral the busy gate uses, so
       // their drain re-runs THIS turn's evaluation; otherwise the turn is dropped and the goal waits for a new
-      // parent prompt that may never arrive. Other abstentions have no work to drain and keep the old behavior.
+      // parent prompt that may never arrive.
       if (result.abstain === "active-sessions") {
         const work = await this.bestEffort(this.deps.background.busy(sessionID), "busy check", { sessionID })
         if (this.stale(record, runtime, epoch)) return
@@ -1398,6 +1400,21 @@ export class GoalController {
           // They drained between the gate and this check: judge the same turn now instead of waiting.
           // Same trigger as the call above — propagate its owner-in-flight signal rather than forcing one.
           await this.evaluate(record, runtime, ++runtime.epoch, tools, ownerInFlight)
+        }
+        return
+      }
+      // Evidence abstentions are timing, not a final answer: the finished turn's last reply can land after the
+      // gate's short settle window. Re-read the transcript on a short bounded timer so the goal is judged
+      // without a new user prompt. No goal state is mutated — the record stays pristine until a verdict lands.
+      // `empty-condition` and `nested-headless` are deliberate permanent abstentions and stay untouched.
+      if (result.abstain === "no-fresh-evidence" || result.abstain === "parent-active-no-summary") {
+        const attempt = runtime.abstentionRetries ?? 0
+        if (attempt < MAX_ABSTENTION_RETRIES) {
+          runtime.abstentionRetries = attempt + 1
+          this.schedule(runtime, ABSTENTION_RETRY_MS, () => {
+            void this.evaluate(record, runtime, ++runtime.epoch, tools, true).catch((error) =>
+              this.deps.log.error("abstention re-evaluation failed", { sessionID, error: errorMessage(error) }))
+          })
         }
       }
       return
