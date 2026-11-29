@@ -9592,6 +9592,21 @@
       "submittedAt": "2026-11-29T14:46:37Z",
       "mergedAt": "2026-11-29T14:49:33Z",
       "mergedInto": "dev"
+    },
+    "loop-queue-engine": {
+      "agent": "build",
+      "paths": "packages/loop/**",
+      "branch": "wt/loop-queue-engine",
+      "worktree": "worktree/wt-loop-queue-engine",
+      "status": "done",
+      "createdAt": "2026-11-29T15:57:45Z",
+      "activityAt": "2026-11-29T16:17:58Z",
+      "activity": "submitted loop-queue-engine — awaiting merge",
+      "session": "ses_de30d3ab0ffeDElL5Zg6QAs54e",
+      "sessionAt": "2026-11-29T15:57:45Z",
+      "submittedAt": "2026-11-29T16:17:58Z",
+      "mergedAt": "2026-11-29T16:20:45Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
