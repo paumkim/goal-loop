@@ -24,6 +24,8 @@ export async function registerCommands(deps: CommandDeps): Promise<void> {
       })
     addCommand("goal", GOAL_DESCRIPTION, false)
     addCommand("goal-loop", LOOP_DESCRIPTION, true)
+    // Short alias for /goal-loop: same handler, same loop machinery, no extra config.
+    addCommand("loop", LOOP_DESCRIPTION, true)
 
     editor.add({
       name: "reset-context",
