@@ -92,6 +92,13 @@ live leases plus the merge lock, so it cannot drift from the allocator.
 3. **Take turns explicitly.** `peers` shows submitted agents with their FIFO `turn`
    and whether a merge holds the lock. The submitting agent runs `merge-next` when
    its lease reaches the head (park with `goal_standby` and wait for the wake).
+   A wake is not completion: the plugin keeps a durable merge obligation until
+   `status --json --all` shows the lease done, re-wakes an unmerged head, and
+   re-queues a head whose wake was lost from the session id registered by
+   `coordinator identify`. `coordinator recover [--json]` reports that same due
+   lease with the exact command that lands it; it is read-only and never touches
+   dev. Neither the plugin nor the CLI runs `merge-next` for you — you still own
+   that step, and you never merge or commit to dev by hand.
    Never re-claim a lease that merely disappeared from the roster during a merge —
    see "Reading state during a peer's merge" below; check `mergeInProgress` first.
 

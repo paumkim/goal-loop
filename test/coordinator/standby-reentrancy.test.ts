@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
-import { standbyKey, STANDBY_PREFIX } from "../../src/core/coordinator-wait.ts"
+import { mergeObligationKey, standbyKey, STANDBY_PREFIX } from "../../src/core/coordinator-wait.ts"
 
 function repository(): string {
   const dir = mkdtempSync(join(tmpdir(), "goal-standby-reentry-"))
@@ -130,8 +130,10 @@ describe("standby watcher tick reentrancy", () => {
       expect(storage.get("goal/msg/v1/ses_worker")).toHaveLength(1)
       expect((storage.get("goal/msg/v1/ses_worker") as any[])[0].text).toContain("it is your merge turn for lease mine")
       expect(storage.has(standbyKey("ses_worker", "mine"))).toBe(false)
-      // The parked record is gone before the awaited prompt, so no later tick can replay this wake.
-      expect(parkedAtPrompt).toEqual([true])
+      // Delivery promotes the wait into a durable obligation. The tick mutex — not early deletion —
+      // is what stops an overlapping tick from replaying the wake while delivery is in flight.
+      expect(storage.has(mergeObligationKey("ses_worker", "mine"))).toBe(true)
+      expect(parkedAtPrompt).toEqual([false])
     } finally {
       watcher.restore()
       stop()
