@@ -1,0 +1,59 @@
+/**
+ * Shared command kernel. `/goal` and `/goal-loop` own their registration and command-specific behavior
+ * in sibling folders; only this arming step is common to both. The two commands still arm the same
+ * one state machine (AGENTS.md "Goal semantics"), but editing one command's file cannot alter the other's.
+ */
+import type { Plugin } from "@opencode/plugin"
+import { parseGoalCommand } from "../../core/parse.ts"
+import type { GoalConfig } from "../../core/config.ts"
+import type { GoalController } from "../../runtime/controller.ts"
+import type { EmitterPort, SessionPort } from "../../runtime/ports.ts"
+import type { ArmInput } from "../../harness.ts"
+
+type CommandTransform = Plugin.Context["command"]["transform"]
+export type CommandEditor = Parameters<Parameters<CommandTransform>[0]>[0]
+type AddedCommand = Parameters<CommandEditor["add"]>[0]
+export type CommandExecuteArgs = Parameters<NonNullable<AddedCommand["execute"]>>[0]
+
+export interface CommandDeps {
+  readonly ctx: Plugin.Context
+  readonly config: GoalConfig
+  readonly nestedHeadless: boolean
+  readonly controller: GoalController
+  readonly emit: EmitterPort
+  readonly session: SessionPort
+  readonly arm: (input: ArmInput) => Promise<{ text: string; status: string }>
+  readonly resetPending: Map<string, string>
+  readonly handleBareLoop: (sessionID: string) => Promise<"update" | "status">
+}
+
+/** One arm() for both command paths: distil the body, then use that same text as the kickoff and the armed condition.
+ *  The raw words only survive as a provenance line. `loop` is the only command-specific bit; it is passed in by the
+ *  owning command file, never decided here. */
+export async function executeArming(args: CommandExecuteArgs, deps: CommandDeps, loop: boolean): Promise<void> {
+  const { config, nestedHeadless, controller, emit, arm } = deps
+  const raw = args.prompt.text ?? ""
+  // Status / clear / invalid are commands, not goals — never send them to the planner.
+  const shouldPlan = parseGoalCommand(raw, config.maxConditionChars).type === "set"
+  if (nestedHeadless && shouldPlan) {
+    emit.notice({
+      sessionID: args.sessionID,
+      kind: "set",
+      level: "info",
+      title: "goal-loop",
+      message: "Nested headless worker: goal arming is disabled; the live terminal owner is the only judge.",
+    })
+    return
+  }
+  await arm({
+    sessionID: args.sessionID,
+    raw,
+    delivery: args.delivery,
+    loop,
+    admitted: false,
+    dispatch: async (input) => { await controller.command({ ...input }) },
+    ...(args.prompt.files ? { files: args.prompt.files } : {}),
+    ...(args.prompt.agents ? { agents: args.prompt.agents } : {}),
+    ...(args.prompt.skills ? { skills: args.prompt.skills } : {}),
+  })
+}

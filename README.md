@@ -159,6 +159,7 @@ Many settings can be overridden via environment variables (the nested `update` g
 | Docs index: site pages, runbooks, audits, assets | [docs/README.md](docs/README.md) |
 | Gate, render, release and diagnostic scripts | `script/README.md` |
 | Plugin, core, runtime, TUI and prompter | `src/`, `bin/`, `dist/` |
+| `/goal` vs `/goal-loop` command code | `src/plugin/goal/`, `src/plugin/goal-loop/`; shared arming in `src/plugin/commands/shared.ts` |
 | Agent prompts and coordinator binary | `prompts/`, `packages/coordinator/` |
 | Reorganization plan and phase order | `docs/reorganization-plan.md` |
 

@@ -59,8 +59,8 @@ check("config-fields-consumed", zeroFields.length === 0,
 // Nested fields that are easy to parse but easy to forget to honor.
 pattern("learning-enabled-guard", "src/runtime/controller/core.ts", /if \(!learning\?\.enabled\) return undefined/)
 pattern("learning-path-consumer", "src/runtime/controller/core.ts", /typeof learning\.path === "string"/)
-pattern("update-channel-consumer", "src/plugin/commands.ts", /config\.update\.channel/)
-pattern("update-mode-consumer", "src/plugin/commands.ts", /config\.update\.mode !== "auto"/, 2)
+pattern("update-channel-consumer", "src/plugin/goal-loop/bare.ts", /config\.update\.channel/)
+pattern("update-mode-consumer", "src/plugin/goal-loop/bare.ts", /config\.update\.mode !== "auto"/, 2)
 pattern("commit-enabled-off", "src/core/git.ts", /if \(!request\.enabled\) return \{ required: false/)
 
 // ---- 2. every toggle's OFF branch is reachable --------------------------------------------------------
@@ -81,7 +81,7 @@ pattern("mirror-read-is-optional", "src/tui/app.tsx", /goalMirror\?\.read\(/)
 pattern("command-goal-registered", "src/plugin/commands.ts", /addCommand\("goal"/)
 pattern("command-loop-registered", "src/plugin/commands.ts", /addCommand\("goal-loop"/)
 pattern("command-reset-context-registered", "src/plugin/commands.ts", /name: "reset-context"/)
-pattern("command-dispatched", "src/plugin/commands.ts", /await controller\.command\(\{/)
+pattern("command-dispatched", "src/plugin/commands/shared.ts", /await controller\.command\(\{/)
 
 for (const method of ["get", "list", "status", "clear"] as const) {
   pattern(`rpc-${method}-declared`, "src/rpc.ts", new RegExp(`\\b${method}: \\{`))

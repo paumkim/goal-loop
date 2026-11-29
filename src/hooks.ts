@@ -9,7 +9,7 @@ import type { Evaluator } from "./runtime/evaluator.ts"
 import type { ArmInput } from "./harness.ts"
 import type { AgentMessaging } from "./runtime/messaging.ts"
 import { headlessReportName, headlessReportNameFromText } from "./runtime/background.ts"
-import { CLEAR_ALIASES, parseGoalLoopDirective } from "./core/parse.ts"
+import { handleGoalLoopDirective } from "./plugin/goal-loop/raw-directive.ts"
 import { EVALUATOR_AGENT_ID } from "./core/evaluator-agent.ts"
 import { PLANNER_AGENT_ID } from "./core/planner.ts"
 import { LOOP_PLANNER_AGENT_ID } from "./core/prompts/planner.ts"
@@ -44,7 +44,7 @@ interface HookDeps {
 }
 
 export async function registerHooks(deps: HookDeps): Promise<void> {
-  const { ctx, config, controller, evaluator, nestedHeadless, messaging, background, agentIdFor, handleBareLoop, arm, resetPending, isInjectedPrompt, plannerChildren, evaluatorChildren, seenBackgroundResults, isPluginReport, coldReplay } = deps
+  const { ctx, config, controller, evaluator, messaging, background, agentIdFor, resetPending, isInjectedPrompt, plannerChildren, evaluatorChildren, seenBackgroundResults, isPluginReport, coldReplay } = deps
     // ---- hooks
     // OpenCode's own compaction prompt always summarizes the conversation, so an instruction from the user to carry
     // nothing over cannot change its output. /reset-context marks the session; setting `result` here makes the host
@@ -87,68 +87,9 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       if (isInjectedPrompt(event)) return
       // The judge is a harness-owned evaluator subagent child: its full rubric is built in `nativeVerdict`,
       // not here. No worker delegation prompt to enrich, so every other prompt is left untouched.
-      const text = typeof event.prompt?.text === "string" ? event.prompt.text : ""
-      const goalLoop = parseGoalLoopDirective(text)
-      if (goalLoop) {
-        const objective = goalLoop.objective
-        // A nested headless worker shares the goal owner's storage and directory. Arming here started a
-        // second evaluator on the same work, whose different judge prefix and digest could disagree with
-        // the live terminal's verdict. Strip the directive into plain work text and leave the verdict to
-        // the owner: what this child reports back is still judged there.
-        if (nestedHeadless) {
-          event.prompt.text = objective
-          return
-        }
-        // A registered-command invocation classifies `clear|stop|...` through parseGoalCommand, but a raw
-        // `/goal-loop[-N] clear` line reaches this hook directly. Without the same guard it armed a loop whose
-        // objective was "clear" instead of ending the loop (docs/install.html).
-        if (CLEAR_ALIASES.has(objective.toLowerCase())) {
-          controller.clear(event.sessionID)
-          controller.onUserPrompt(event.sessionID)
-          event.prompt.text = "The goal loop was cleared; acknowledge briefly and do not set a new goal."
-          return
-        }
-        // The raw-prompt path bypasses parseGoalCommand, so enforce the configured condition limit here too.
-        // Count code points, not UTF-16 units, matching parseGoalCommand: astral characters must not count double.
-        const finiteLimit =
-          Number.isFinite(config.maxConditionChars) && config.maxConditionChars < Number.MAX_SAFE_INTEGER
-        // Count once, and only when a finite limit exists: the unlimited default must not allocate a
-        // code-point array for a large pasted objective. Count code points so astral characters match
-        // parseGoalCommand's rule.
-        const objectiveChars = objective !== "" && finiteLimit ? [...objective].length : 0
-        if (objectiveChars > config.maxConditionChars) {
-          controller.noteConditionTooLong(event.sessionID, objectiveChars, config.maxConditionChars)
-          controller.onUserPrompt(event.sessionID)
-          return
-        }
-        if (objective === "") {
-          // Bare directive (/goal-loop, /goal-loop-<N> with no objective): update check (or status when off).
-          if (goalLoop.invalidCount !== undefined) controller.noteInvalidLoopCount(event.sessionID, goalLoop.invalidCount)
-          const action = await handleBareLoop(event.sessionID)
-          controller.onUserPrompt(event.sessionID)
-          event.prompt.text = action === "update"
-            ? "A goal-loop update check was requested; acknowledge briefly and do not set a goal."
-            : "Show the current goal loop status."
-          return
-        }
-        const maxLoops = goalLoop.maxLoops ?? config.maxLoops
-        // One arm() for both paths: distil once, then admit that same text as the kickoff and arm it as the
-        // condition. The user's own words ride only as a provenance line, never as a competing instruction.
-        const originalPrompt = event.prompt.text
-        const { status } = await arm({
-          sessionID: event.sessionID,
-          raw: objective,
-          loop: true,
-          maxLoops,
-          admitted: true,
-          setKickoff: (text) => { event.prompt.text = text },
-          ...(goalLoop.invalidCount !== undefined ? { invalidCount: goalLoop.invalidCount } : {}),
-        })
-        // Workstream XLV: the arming-side no-new-gap gate refused (a terminal record was persisted and the notice
-        // fired). Restore the user's own line — the directive would tell the model a loop is armed when it is not.
-        if (status !== "active") event.prompt.text = originalPrompt
-        return
-      }
+      // Raw /goal-loop directive handling is owned by the loop command's own module (../../plugin/goal-loop/),
+      // not by this shared hook file. A plain prompt falls through to the normal onUserPrompt path below.
+      if (await handleGoalLoopDirective(event, deps)) return
       controller.onUserPrompt(event.sessionID)
     })
     // Evaluator-only shaping of judge-child generations. The child already runs on the plugin's deny-all
