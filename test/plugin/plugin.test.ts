@@ -2192,61 +2192,6 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(agent).not.toContain("parseSubagentReport")
   })
 
-  test("loop summarizer and next-goal planner reuse the evaluator subagent child", async () => {
-    const directory = repository()
-    const { ctx, calls, storage } = context(directory)
-    const created: any[] = []
-    let judgePrompts = 0
-    ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
-    ;(ctx.session as any).context = async () => [evidence("fresh evidence for the judge")]
-    ;(ctx.session as any).create = async (input: any) => {
-      created.push(input)
-      return { id: "ses_judge" }
-    }
-    ;(ctx.session as any).prompt = async (input: any) => {
-      if (input.sessionID === "ses_judge") judgePrompts++
-      else void calls.prompts.push(input)
-    }
-    const tick = () => new Promise((r) => setImmediate(r))
-    ;(ctx as any).event = {
-      subscribe: async function* () {
-        for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
-        yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
-        await tick()
-        yield { type: "session.tool.called", data: { sessionID: "ses_1" } }
-        await tick()
-        yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
-        while (judgePrompts < 1) await tick()
-        yield { type: "session.text.delta", data: { sessionID: "ses_judge", delta: judgeVerdict({ reason: "iteration done" }) } }
-        yield { type: "session.execution.succeeded", data: { sessionID: "ses_judge" } }
-        while (judgePrompts < 2) await tick()
-        yield { type: "session.text.delta", data: { sessionID: "ses_judge", delta: "iteration 1 summary" } }
-        yield { type: "session.execution.succeeded", data: { sessionID: "ses_judge" } }
-        while (judgePrompts < 3) await tick()
-        yield { type: "session.text.delta", data: { sessionID: "ses_judge", delta: "LOOP_COMPLETE" } }
-        yield { type: "session.execution.succeeded", data: { sessionID: "ses_judge" } }
-        await new Promise(() => {}) // keep the stream open; the plugin aborts each subscription on dispose
-      },
-    }
-    const dispose = await (plugin as any).setup(ctx)
-    try {
-      const loop = calls.commands.find((command: any) => command.name === "loop")
-      await loop.execute({ sessionID: "ses_1", prompt: { text: "the parser is correct" }, delivery: "steer" })
-      await waitFor(() => judgePrompts >= 3, 3_000)
-      // One parented evaluator session serves the verdict and summary; on `met` its auto-hook spawns a
-      // nested planner child whose report folds into the goal owner, never back into the evaluator.
-      expect(created).toHaveLength(2)
-      expect(created[0]).toMatchObject({ agent: EVALUATOR_AGENT_ID, parentID: "ses_1" })
-      expect(created[1]).toMatchObject({ agent: LOOP_PLANNER_AGENT_ID })
-      expect(created[1].parentID).toBe("ses_1")
-      // The event router drops the completion wake; loop advances carry the next iteration's steer.
-      const completionReports = calls.prompts.filter((p: any) => p.metadata?.source === "subagent")
-      expect(completionReports).toHaveLength(0)
-      await waitFor(() => (storage.get("goal/v1/ses_1") as any)?.loopHistory?.length === 1, 3_000)
-    } finally {
-      await dispose?.()
-    }
-  })
 
   test("a foreign or unreadable judge child text throws a typed verdict error instead of ruling the goal met", async () => {
     const directory = repository()

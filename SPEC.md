@@ -169,6 +169,13 @@ This file is the acceptance spec for the plugin as it ships today. The how and w
 
 ## Workstream B — `/loop` acceptance criteria
 
+> Superseded by the queue-driven loop in `packages/loop`: `/loop <objective>` now calls
+> `startQueueLoop` (`src/plugin/goal-loop/queue-adapter.ts`), which resets `.term/loop/queue.jsonl`,
+> queues the objective as goal 1 and dispatches it with `delivery: "queue"`. The loop closes at a hard
+> `maxLoops` cap and has no evaluator-proposed next condition, so the snowball verdict loop is gone.
+> Items 11–18 below describe the retired judge-driven state machine and are preserved as history only.
+> The CLI equivalent is `loop start "<objective>" --parent <ses_id> [--max-loops N]`.
+
 11. `/loop <objective>` sets the initial goal (v1) exactly like `/goal` (directive, evaluator,
     commit rule, turn cap, stall guard, retries, restore-on-restart, `/loop clear` and the
     `stop`/`off`/`reset`/`none`/`cancel` aliases). With no arguments it shows status. It activates the
