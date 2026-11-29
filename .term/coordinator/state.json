@@ -9340,6 +9340,21 @@
       "submittedAt": "2026-11-29T06:05:37Z",
       "mergedAt": "2026-11-29T06:09:23Z",
       "mergedInto": "dev"
+    },
+    "loop-planner-prompt": {
+      "agent": "build",
+      "paths": "src/core/prompts/planner.ts,src/plugin/harness/index.ts,src/runtime/events.ts,test/plugin.test.ts,test/core/evaluator-session-plan.test.ts,test/runtime/internal-wake.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/loop-planner-prompt",
+      "worktree": "worktree/wt-loop-planner-prompt",
+      "status": "done",
+      "createdAt": "2026-11-29T06:26:10Z",
+      "activityAt": "2026-11-29T06:36:31Z",
+      "activity": "submitted loop-planner-prompt — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T06:26:11Z",
+      "submittedAt": "2026-11-29T06:36:31Z",
+      "mergedAt": "2026-11-29T06:40:32Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
