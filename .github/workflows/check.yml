@@ -17,6 +17,10 @@ jobs:
         with:
           # pin the bun the dist byte-compare gate was verified with; a floating bun can break "dist is in sync" spuriously
           bun-version: 1.4.2
+      - uses: actions/setup-node@v4
+        with:
+          # the shipped CLI declares a Node shebang and install.sh prefers Node; verify that runtime directly
+          node-version: "22"
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Typecheck, test, compile
@@ -26,7 +30,14 @@ jobs:
           # PRs leave this empty; there the merge-base comparison is the right one.
           GOAL_INVARIANT_BASE: ${{ github.event.before != '0000000000000000000000000000000000000000' && github.event.before || '' }}
         run: bun run check
+      - name: CLI runs under Node
+        # bun can mask a Node-only regression; the published bin uses #!/usr/bin/env node
+        run: node bin/goal-loop.mjs --version | grep -Eq '^goal-loop [0-9]+\.[0-9]+\.[0-9]+$'
       - name: Pack smoke test
         run: npm pack --dry-run
       - name: dist is in sync with src
-        run: bun run compile && git diff --exit-code -- dist/
+        # git diff ignores untracked files, so a newly generated but uncommitted dist file would slip through
+        run: |
+          bun run compile
+          git diff --exit-code -- dist/
+          test -z "$(git ls-files --others --exclude-standard -- dist/)"
