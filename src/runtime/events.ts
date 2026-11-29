@@ -1,4 +1,5 @@
 import { EVALUATOR_AGENT_ID } from "../core/evaluator-agent.ts"
+import { LOOP_PLANNER_AGENT_ID } from "../core/prompts/planner.ts"
 import type { FailureInfo } from "../core/types.ts"
 import type { BackgroundTracker } from "./background.ts"
 import type { GoalController } from "./controller.ts"
@@ -124,11 +125,13 @@ export function createRouter(input: { controller: GoalController; background: Ba
         return
       case "session.execution.succeeded":
         if (!sessionID) return
-        // Only the evaluator's completion is a plumbing wake: its report carries the verdict the harness already
-        // read, so the owner's wake turn is not work to judge. The arm-time planner finishes BEFORE the raw kickoff
-        // is delivered, so its completion rides into that real turn — suppressing it would skip the first verdict.
+        // The evaluator's completion is a plumbing wake: its report carries the verdict the harness already read.
+        // The loop planner's completion is plumbing too: it carries the next condition the harness captured for
+        // the arm, so neither the owner nor the evaluator may judge that report as a new work turn. The arm-time
+        // planner is the exception — it finishes BEFORE the raw kickoff, so its completion rides that real turn.
         ownerRunning.delete(sessionID)
-        if (background.internalAgentOf(sessionID) === EVALUATOR_AGENT_ID) {
+        const internalAgent = background.internalAgentOf(sessionID)
+        if (internalAgent === EVALUATOR_AGENT_ID || internalAgent === LOOP_PLANNER_AGENT_ID) {
           const owner = childParents.get(sessionID)
           if (owner) {
             wakePending.set(owner, Date.now())

@@ -1,8 +1,10 @@
 /**
  * The evaluator child completes with a host `<subagent>` report that wakes its owner. That wake is plumbing:
  * judging it spawned a second evaluator and a continuation steer after the verdict had already landed. Only that
- * one wake turn is dropped. The arm-time planner also completes into the worker, but before the raw kickoff, so
- * its completion must NOT swallow the first work turn. Worker reports still wake and are judged.
+ * one wake turn is dropped. The loop planner is plumbing too: its next-condition report is captured by the
+ * harness for the arm and must never be judged as another goal turn, in either the owner or the evaluator session.
+ * The arm-time planner completes before the raw kickoff, so its wake must NOT swallow the first work turn.
+ * Worker reports still wake and are judged.
  */
 import { describe, expect, test } from "bun:test"
 import { createRouter } from "../../src/runtime/events.ts"
@@ -120,6 +122,18 @@ describe("the event router drops only harness-child wake turns", () => {
     route(event("session.execution.started", "ses_owner"))
     route(event("session.execution.succeeded", "ses_owner"))
     expect(calls.succeeded).toEqual(["ses_owner"])
+  })
+
+  test("a loop planner's folded completion is not judged as a next goal turn", () => {
+    const { route, calls, internal, event } = harness()
+    route(event("session.created", "ses_loop_planner", { parentID: "ses_owner" }))
+    internal.set("ses_loop_planner", "loop-planner")
+    // The planner now folds into the goal owner directly. Its report carries the arm's next condition, so the
+    // owner's wake turn must be dropped instead of spawning another evaluator over the planner's summary.
+    route(event("session.execution.succeeded", "ses_loop_planner"))
+    route(event("session.execution.started", "ses_owner"))
+    route(event("session.execution.succeeded", "ses_owner"))
+    expect(calls.succeeded).toEqual(["ses_loop_planner"])
   })
 
   test("a parented evaluator's folded owner wake is not judged as a second turn", () => {

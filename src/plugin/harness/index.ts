@@ -276,13 +276,16 @@ export function createHarness(deps: HarnessDeps) {
     }
 
     /**
-     * Nested next-goal planner: a child with its OWN session, parented to the evaluator child session. Spawned
-     * automatically on a goal-loop `met` while that verdict's wait is parked. The agent is the plugin's toolless
+     * Nested next-goal planner: a child with its OWN session, parented to the GOAL OWNER, not to the evaluator
+     * session. Spawned automatically on a goal-loop `met` while that verdict's wait is parked. Parenting it to
+     * the evaluator made the host fold its completion into the evaluator session, which then spawned another
+     * judge for the planner's report instead of handing the plan to the owner. The agent is the plugin's toolless
      * `planner`; the host may not spawn its built-in primary-mode `plan` agent as a subagent, so this is the one
-     * supported way to keep planning inside the evaluator session tree without re-prompting the evaluator itself.
+     * supported way to plan without re-prompting the evaluator itself.
      */
     const planNextInEvaluatorSession = async (
       evaluatorSessionID: string,
+      ownerSessionID: string,
       prompt: string,
       model: ModelRef,
       signal: AbortSignal,
@@ -295,9 +298,9 @@ export function createHarness(deps: HarnessDeps) {
           active: plannerChildren,
           noteInternal: (child, agent) => noteInternal(child, agent),
           sessionID: evaluatorSessionID,
-          // The nested child lives inside the evaluator session window, not the worker's: its completion is
-          // registered as internal plumbing and never becomes an extra worker turn.
-          parentID: evaluatorSessionID,
+          // Parent to the goal owner so the host folds the plan into the owner's transcript directly. The router
+          // registers this child as internal plumbing, so neither the owner nor the evaluator judges its report.
+          parentID: ownerSessionID,
           agentID: LOOP_PLANNER_AGENT_ID,
           title: LOOP_PLANNER_AGENT_TITLE,
           model,
@@ -424,6 +427,7 @@ export function createHarness(deps: HarnessDeps) {
         ? async (evaluatorSessionID: string, model: ModelRef, verdict: string) => {
             return planNextInEvaluatorSession(
               evaluatorSessionID,
+              sessionID,
               nextGoalInSession({
                 objective: loop.objective,
                 history: loop.history,

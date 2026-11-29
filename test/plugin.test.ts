@@ -1923,6 +1923,9 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
       expect(loopPlanner.system).toBe(LOOP_PLANNER_SYSTEM_PROMPT)
       expect(loopPlanner.system).not.toContain("SCOPE: trivial or code")
       expect(loopPlanner.system).not.toContain("exactly two lines")
+      expect(loopPlanner.system).toContain("NOT the evaluator")
+      expect(loopPlanner.system).toContain("Never emit an evaluator report")
+      expect(loopPlanner.system).toContain("Never restate the objective")
       expect(loopPlanner.permissions).toEqual([{ action: "*", resource: "*", effect: "deny" }])
     } finally {
       await dispose?.()
@@ -2098,21 +2101,22 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     }
   })
 
-  test("harness children share one session.create helper; the met auto-plan nests under the evaluator", () => {
+  test("harness children share one session.create helper; the met auto-plan folds into the owner", () => {
     const root = join(import.meta.dir, "..")
     const read = (path: string) => readFileSync(join(root, path), "utf8")
     const host = read("src/plugin/setup.ts")
     const child = read("src/host-child.ts")
     const harness = read("src/plugin/harness/index.ts")
     const hooks = read("src/hooks.ts")
+    const events = read("src/runtime/events.ts")
     const stripComments = (src: string) => src.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n")
     const code = stripComments(harness) + stripComments(hooks) + stripComments(child) + stripComments(host)
-    // One session.create in the shared helper; both harness children are parented to the worker so the
-    // evaluator stays in the TUI session family, and the met auto-plan planner nests under the evaluator.
+    // One session.create in the shared helper; the evaluator and the met auto-plan planner are both parented
+    // to the goal owner, so the plan folds into the owner and the evaluator never judges the planner's report.
     // A future regression to a parentless evaluator child fails this pin.
     expect(code.match(/session\.create\(/g) ?? []).toHaveLength(1)
     expect(code.match(/parentID: sessionID/g) ?? []).toHaveLength(2)
-    expect(code).toContain("parentID: evaluatorSessionID")
+    expect(code).toContain("parentID: ownerSessionID")
     // Every harness child creator carries a parent: if a future change drops one, the count drifts and the
     // evaluator becomes a top-level session that no longer shows in the terminal's subagents view.
     expect(harness.match(/spawnHostChild\(\{/g) ?? []).toHaveLength(3)
@@ -2140,7 +2144,9 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code).toContain("agentID: EVALUATOR_AGENT_ID")
     expect(code).toContain("noteInternal(id, internalAgent ?? agentID)")
     expect(code).toContain("internalAgent: PLANNER_AGENT_ID")
-    expect(code).not.toContain("ownerSessionID")
+    // The event router must drop the loop planner's folded completion in both sessions, or a new judge
+    // spawns over the planner's summary instead of the arm consuming it directly.
+    expect(events).toContain("internalAgent === LOOP_PLANNER_AGENT_ID")
     expect(code).toContain("evaluatorContext(sessionID, signal)")
     const judgeBody = code.slice(code.indexOf("const spawnEvaluator ="), code.indexOf("const evaluatorContext ="))
     expect(judgeBody).not.toContain("session.synthetic")
@@ -2205,11 +2211,11 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
       await loop.execute({ sessionID: "ses_1", prompt: { text: "the parser is correct" }, delivery: "steer" })
       await waitFor(() => judgePrompts >= 3, 3_000)
       // One parented evaluator session serves the verdict and summary; on `met` its auto-hook spawns a
-      // nested planner child with its own session, parented to the evaluator session.
+      // nested planner child whose report folds into the goal owner, never back into the evaluator.
       expect(created).toHaveLength(2)
       expect(created[0]).toMatchObject({ agent: EVALUATOR_AGENT_ID, parentID: "ses_1" })
       expect(created[1]).toMatchObject({ agent: LOOP_PLANNER_AGENT_ID })
-      expect(created[1].parentID).toBe("ses_judge")
+      expect(created[1].parentID).toBe("ses_1")
       // The event router drops the completion wake; loop advances carry the next iteration's steer.
       const completionReports = calls.prompts.filter((p: any) => p.metadata?.source === "subagent")
       expect(completionReports).toHaveLength(0)
