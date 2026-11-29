@@ -9325,6 +9325,21 @@
       "submittedAt": "2026-11-29T05:36:51Z",
       "mergedAt": "2026-11-29T05:40:40Z",
       "mergedInto": "dev"
+    },
+    "prompter-propose-dedupe": {
+      "agent": "build",
+      "paths": "src/prompter/cli.ts,test/prompter/prompter-propose-cli.test.ts",
+      "branch": "wt/prompter-propose-dedupe",
+      "worktree": "worktree/wt-prompter-propose-dedupe",
+      "status": "done",
+      "createdAt": "2026-11-29T06:01:46Z",
+      "activityAt": "2026-11-29T06:05:37Z",
+      "activity": "submitted prompter-propose-dedupe — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T06:01:46Z",
+      "submittedAt": "2026-11-29T06:05:37Z",
+      "mergedAt": "2026-11-29T06:09:23Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
