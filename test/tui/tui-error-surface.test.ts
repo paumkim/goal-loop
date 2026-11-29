@@ -6,9 +6,11 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 
-const source =
+const rawSource =
   readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8") +
   readFileSync(new URL("../../src/tui-actions.ts", import.meta.url), "utf8")
+// Comments must not be able to satisfy a source-level assertion.
+const source = rawSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
 
 describe("src/tui.tsx user-facing error surfaces", () => {
   test("never renders an error stack to the user", () => {
@@ -27,6 +29,13 @@ describe("src/tui.tsx user-facing error surfaces", () => {
     expect(toastCalls).toBeGreaterThanOrEqual(13)
     const formatterCalls = source.match(/userFacingError\(/g)?.length ?? 0
     expect(formatterCalls).toBeGreaterThanOrEqual(4)
+    // The toastError helper is the one site not covered by an individual toast assertion.
+    // Pin its body directly: losing the formatter in either ternary arm must not slip through
+    // the aggregate count (which has one call of slack).
+    const start = source.indexOf("const toastError =")
+    const toastError = source.slice(start, source.indexOf("\n    }\n", start))
+    expect(toastError).toContain("logUiError(title, error)")
+    expect(toastError).toMatch(/detail \? `\$\{detail\}: \$\{userFacingError\(error\)\}` : userFacingError\(error\)/)
   })
 
   test("logs the full error where stacks used to be shown to the user", () => {

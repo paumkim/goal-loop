@@ -11,7 +11,7 @@ import { For, Show, createMemo, createSignal, onCleanup } from "solid-js"
 import type { JSX } from "@opentui/solid"
 import { BAR_CELLS, LABEL, barCaption, contextSparkline, currentIterationVerdict, durationShares, iterationDurations, iterationVerdictMix, lastVerdict, localTime, loopTotals, paceEstimate, relativeTime, pauseDiagnostics, renderBar, trailWindow, turnsSinceVerdict, verdictCounts, verdictEntryGlyph, verdictStreak } from "../../core/history.ts"
 import { formatCost, formatDuration, formatDurationCoarse, formatTokens, goalGlyph, truncate } from "../../core/format.ts"
-import { verdictEntryAccentColor, motionDisabled, isRetryStuck } from "../../hud/index.ts"
+import { verdictEntryAccentColor, motionDisabled, isRetryStuck, activityWord } from "../../hud/index.ts"
 import { finalTallyLine, iterationAttestation } from "../../core/attestation.ts"
 import { COMPACT_MISS_CAP, completedIterationCount, type GoalSnapshot, type LoopEntry, type VerdictEntry } from "../../core/types.ts"
 import { Affordance } from "../../affordance.tsx"
@@ -202,7 +202,7 @@ export const LoopSection = (props: {
     const s = props.goal.status
     if (s === "paused") return "paused"
     if (s !== "active") return s
-    return props.goal.evaluating ? "checking" : props.goal.waiting ? "waiting" : props.goal.queued ? "queued" : isRetryStuck(props.goal) ? "stuck" : "active"
+    return activityWord(props.goal)
   }
   const nowMs = () => props.nowMs?.() ?? Date.now()
   const iterVerdict = () => currentIterationVerdict(props.goal.history ?? [], history(), props.goal.setAt)

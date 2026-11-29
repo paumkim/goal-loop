@@ -330,6 +330,31 @@ describe("coordinator scope parsing and scratch selection", () => {
     expect(done.status).toBe(0)
     expect(lease("multi").status).toBe("done")
   })
+
+  test("a missing option value fails fast instead of spinning on an unconsumed flag", () => {
+    setup("true")
+    const result = run(dir, ["claim", "bad-args", "--agent"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("--agent requires a value")
+  })
+
+  test("merge-done refuses to mark a lease done when its branch never landed", () => {
+    setup("true")
+    claimCommitSubmit("never-landed", { "FILE": "x\n" }, "2026-11-02T10:00:00+00:00")
+    const result = run(dir, ["merge-done", "never-landed"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("not contained")
+    expect(lease("never-landed").status).toBe("submitted")
+  })
+
+  test("a branch that drops scripts.check cannot land with the gate silently skipped", () => {
+    setup("true")
+    const wt = claimCommitSubmit("drop-check", { "package.json": '{"name":"fixture"}\n' }, "2026-11-02T10:00:00+00:00")
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("declares no check script")
+    expect(lease("drop-check").status).toBe("submitted")
+  })
 })
 
 describe("coordinator release", () => {

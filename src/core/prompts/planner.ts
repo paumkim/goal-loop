@@ -55,7 +55,7 @@ export function coordinatorFlow(policy: CommitPolicy): string {
     `Derive the slug from the goal, then \`cd <worktree>\` and work only there, commit on your wt/<slug> branch.`,
     `Landing is part of the task, not optional after submit: run \`${bin} submit\`, then call \`goal_standby\` with your slug and end your turn — do not poll \`${bin} merge-status\` or the merge queue yourself. The system will send you a message when your merge turn arrives; on that wake, run \`${bin} merge-next --wait --target <slug>\` from the main repo.`,
     `If \`${target}\` moved while you worked, rebase \`wt/<slug>\` onto \`${target}\`, re-run the checks, and retry the merge. A submitted lease is only merge-ready, not done.`,
-    `Report completion only when \`${bin} status --json\` shows the lease done and \`worktree/wt-<slug>\` is gone.`,
+    `Report completion only when \`${bin} status --json --all\` shows the lease done and \`worktree/wt-<slug>\` is gone.`,
     `Never commit to ${target}/main directly.`,
   ].join("\n")
 }
@@ -77,7 +77,7 @@ interface LoopPreamble {
 /** Repository ground-truth lines, shared by every "don't trust the summary" prompt. Kept byte-identical. */
 const TREE_TRUTH: ReadonlyArray<string> = [
   `First, re-read the repository state instead of trusting that summary: git log --oneline -5, git status --short, git branch --show-current`,
-  `(and, in a coordinator repo, coordinator status --json and git worktree list), plus the current check output (bun run check or the`,
+  `(and, in a coordinator repo, coordinator status --json --all and git worktree list), plus the current check output (bun run check or the`,
   `equivalent).`,
 ]
 

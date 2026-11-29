@@ -74,9 +74,22 @@ describe("refreshThenStorage", () => {
     expect(ok).toBe(false)
   })
 
-  test("reconnect and tick both take the ordered path", () => {
+  test("reconnect and the stale tick both take the ordered path", () => {
     const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
-    expect(src.match(/refreshThenStorage\(\(\) => refresh\(sessionID\), \(\) => refreshFromStorage\(sessionID\)\)/g)?.length).toBe(3)
+    // The two entry points are reconnect catch-up and the single-source stale helper. Both tick
+    // lists route through the helper instead of calling refreshThenStorage inline.
+    expect(src.match(/refreshThenStorage\(\(\) => refresh\(sessionID\), \(\) => refreshFromStorage\(sessionID\)\)/g)?.length).toBe(2)
     expect(src).not.toMatch(/void refresh\(sessionID\)\.catch\(\(\) => \{\}\)\s*\n\s*void refreshFromStorage\(sessionID\)/)
+    expect(src).toMatch(/for \(const sessionID of staleUnprovenSessionIDs\(entries\(\), staleNow\)\) repullStale\(sessionID\)/)
+    expect(src).toMatch(/for \(const sessionID of staleRecentlyTerminalSessionIDs\(entries\(\), staleNow\)\) repullStale\(sessionID\)/)
+  })
+
+  test("a hung re-pull blocks a second one for the same session", () => {
+    const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
+    // A late answer from a stacked pull can last-write-win through put() and roll a live pill back,
+    // hiding the current agent activity. The guard must be keyed by session and cleared in finally.
+    expect(src).toMatch(/const repulling = new Set<string>\(\)/)
+    expect(src).toMatch(/if \(repulling\.has\(sessionID\)\) return/)
+    expect(src).toMatch(/\.finally\(\(\) => repulling\.delete\(sessionID\)\)/)
   })
 })

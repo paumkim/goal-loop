@@ -1,9 +1,13 @@
-# Root test configuration.
+# Root Bun configuration.
 #
-# `bun run test` is the canonical entry point: it cd's into test/, where test/bunfig.toml installs
-# the @opentui/solid preload that maps solid-js's server build to the client build. A bare `bun test`
-# from the repo root would skip that preload and fail the headless render suites with an opaque
-# module error. Declaring the same preload here guards both entry points so the suites behave alike
-# from either directory; Bun still prefers test/bunfig.toml when the cwd is test/.
+# The @opentui/solid preload installs the Solid JSX transform. Without it, Bun's automatic JSX
+# runtime inserts text nodes straight into <box> parents and the reconciler throws "Orphan text
+# error" (e.g. `bun script/render/render-card.tsx`). Declaring it at the top level makes every
+# invocation from the repo root behave the same, so render scripts work without an explicit
+# `--preload` flag.
+preload = ["@opentui/solid/preload"]
+
+# `bun run test` cd's into test/, where test/bunfig.toml installs the same preload; Bun prefers
+# test/bunfig.toml when the cwd is test/. Keeping the [test] entry guards both entry points.
 [test]
 preload = ["@opentui/solid/preload"]

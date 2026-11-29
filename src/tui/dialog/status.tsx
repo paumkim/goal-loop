@@ -1,5 +1,5 @@
 /**
- * The `/goal` detail dialog body, extracted so it renders headlessly (scripts/render-dialog.tsx) and stays
+ * The `/goal` detail dialog body, extracted so it renders headlessly (script/render/render-dialog.tsx) and stays
  * verifiable without a live TUI. The host owns all chrome (dialog frame, backdrop, Esc) — this is just the
  * content: state line, wrapped condition/evaluator/spend rows, and the history sections. Everything is
  * presentational, rendered from the live snapshot passed in by the caller; theme tokens only.
@@ -9,12 +9,11 @@ import type { JSX } from "@opentui/solid"
 import { TextAttributes, type InputRenderable, type ColorInput } from "@opentui/core"
 import { formatDurationCoarse, formatSpend, formatTokens, truncate } from "../../core/format.ts"
 import { findMatches, countMatches, segmentLine, matchLabel } from "../../core/find.ts"
-import { remediationFor, stateAccentColor, fixAccentColor, evaluatorHint, motionDisabled, compactMarker, compactMarkerFg, isRetryStuck } from "../../hud/index.ts"
+import { remediationFor, stateAccentColor, fixAccentColor, evaluatorHint, motionDisabled, compactMarker, compactMarkerFg, isRetryStuck, activityWord, workflowRows } from "../../hud/index.ts"
 import { contextMeter, CONTEXT_BAR_CELLS, relativeTime } from "../../core/history.ts"
-import type { GoalSnapshot } from "../../core/types.ts"
+import { isLive, type GoalSnapshot, type Notice } from "../../core/types.ts"
 import { buildLoopDossier } from "../../core/dossier.ts"
 import { dossierLines, type DossierLineKind } from "../../core/dossier-view.ts"
-import { isLive } from "../../core/types.ts"
 import { dossierOutline, type DossierOutlineEntry } from "../../core/dossier-outline.ts"
 import { verifyAckSegment, type VerifyOutcome } from "../../core/verify-record.ts"
 import { reachAckSegment, type ReachOutcome } from "../../core/reach-record.ts"
@@ -114,6 +113,11 @@ export const StatusDialogBody = (props: {
   onToggleExpandedOthers?: () => void
   /** When set and returning true, renders a faint "snapshot unavailable" line above the body — the dialog opened from fallback/stale cache because the live get-RPC failed. */
   noticeStale?: () => boolean
+  /** Liveness of the foreign-goals list, separate from the own-goal snapshot. A list RPC failure says "elsewhere unavailable" without falsely claiming the local snapshot is stale. Unwired in headless renders. */
+  noticeOthersStale?: () => boolean
+  /** Bounded per-session notice tail from the host. Toasts fade, but judge-reply failures and retry/loop
+   *  notices must stay recallable: the newest three paint in the overview. Unwired in headless renders. */
+  trail?: () => readonly Notice[]
   /** The dialog's view tab: `overview` paints the goal's state at a glance; `ledger` the iteration history at full length; `dossier` the whole record as rendered Markdown. Uncontrolled when absent (local state, like the elsewhere fold). Pair with onViewChange for the host-controlled arm. */
   view?: () => "overview" | "ledger" | "dossier"
   /** Fired on tab activation. Pair with `view`. */
@@ -541,7 +545,9 @@ export const StatusDialogBody = (props: {
       <text fg={theme().text.muted}>
         {formatDurationCoarse(props.elapsedMs())} · {goalSnap.turns} turn{goalSnap.turns === 1 ? "" : "s"}
         {loopPosition(goalSnap)}
-        {goalSnap.evaluating ? " · checking" : goalSnap.waiting ? " · waiting" : ""}
+        {/* Name the hidden activity at this zoom too: judge check, a delegated wait with its child count,
+            a queued steer in the host inbox, or a stuck retry. An ordinary active goal adds nothing. */}
+        {goalSnap.evaluating || goalSnap.waiting || goalSnap.queued || isRetryStuck(goalSnap) ? ` · ${activityWord(goalSnap)}` : ""}
       </text>
     </box>
   )
@@ -562,10 +568,49 @@ export const StatusDialogBody = (props: {
             </Show>
           </Show>
   )
+  /** The three newest workflow signals, newest first; an unwired host paints nothing. */
+  const trailRows = (): readonly Notice[] => (props.trail?.() ?? []).slice(-3).reverse()
   const renderOverview = (goal: () => GoalSnapshot): JSX.Element => (
     <Show when={view() === "overview"}>
             <box flexDirection="column" gap={0}>
           {stripRow(goal())}
+          {/* Hidden workflow, brought into the light. Judge phase, delegated children, the queued steer,
+              compact backoff and the verification receipt already ride the snapshot but used to live only
+              in the transcript. Gated on fields ordinary goals never carry, so the 29 pinned frames stay
+              byte-identical; the rows are additive and bounded (one per active stage). */}
+          <Show when={workflowRows(goal(), ascii).length > 0}>
+            <box flexDirection="column" gap={0}>
+              <For each={workflowRows(goal(), ascii)}>{(row) => (
+                <box flexDirection="row" gap={2}>
+                  {label(row.label)}
+                  <text wrapMode="word" flexGrow={1} fg={row.tone === "warning"
+                    ? (mono() ? theme().text.base : theme().text.feedback.warning.base)
+                    : row.tone === "success"
+                      ? (mono() ? theme().text.base : theme().text.feedback.info.base)
+                      : theme().text.muted}>
+                    {row.text}
+                  </text>
+                </box>
+              )}</For>
+            </box>
+          </Show>
+          {/* Persistent signals — a toast lasts seconds, the transcript scrolls; these stay. Bounded to
+              three newest rows so the overview remains a glance, not a log. */}
+          <Show when={trailRows().length > 0}>
+            <box flexDirection="column" gap={0}>
+              {label("signals")}
+              <For each={trailRows()}>{(notice) => (
+                <box flexDirection="row" gap={2}>
+                  <text wrapMode="none" flexShrink={0} width={LABEL} fg={theme().text.faint}>{notice.kind}</text>
+                  <text wrapMode="word" flexGrow={1} fg={notice.level === "error" || notice.level === "warning"
+                    ? (mono() ? theme().text.base : theme().text.feedback.warning.base)
+                    : theme().text.muted}>
+                    {truncate(notice.message.replace(/\s+/g, " "), 96)}
+                  </text>
+                </box>
+              )}</For>
+            </box>
+          </Show>
           {/* condition — click to copy the full text (host wires clipboard + toast via onCopyCondition) */}
           <box flexDirection="row" gap={2} alignItems="flex-start" onMouseUp={(event) => { if (event.button !== 0) return; event.stopPropagation(); copyCondition(goal().condition) }} onMouseOver={() => setConditionHovered(true)} onMouseOut={() => setConditionHovered(false)}>
             {label("goal")}
@@ -682,6 +727,9 @@ export const StatusDialogBody = (props: {
   )
   const renderElsewhere = (): JSX.Element => (
           <Show when={view() === "overview"}>
+          <Show when={props.noticeOthersStale?.()}>
+            <text wrapMode="word" fg={theme().text.faint}>{"elsewhere unavailable - last known other sessions shown"}</text>
+          </Show>
           {/* elsewhere — live goals held by OTHER sessions in this directory; read-only awareness, the host owns session switching, so rows carry no handlers. Overview only; the ledger is a history-focus view, the dossier is the record, whole */}
           <Show when={othersLive()}>
             {(rows) => (

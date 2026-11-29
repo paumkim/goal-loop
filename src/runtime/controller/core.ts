@@ -725,13 +725,16 @@ export class GoalController {
   }
 
   clear(sessionID: string): boolean {
+    // A one-shot final-report directive can still be armed after a terminal verdict, when
+    // `live()` is already empty. Drop it before the early return so /goal clear cannot leave it
+    // to fire on the next model turn about a finished goal.
+    this.pendingFinalReports.delete(sessionID)
     const record = this.live(sessionID)
     if (!record) {
       this.notify(sessionID, "cleared", "info", "No goal set", "There is no active goal in this session.")
       return false
     }
     this.finish(record, "cleared")
-    this.pendingFinalReports.delete(sessionID)
     this.notify(sessionID, "cleared", "info", "Goal cleared", record.condition)
     return true
   }
@@ -1363,8 +1366,10 @@ export class GoalController {
       this.logStaleDrop(record, runtime, epoch, "after evaluation verdict")
       // An injected wake (a child report or the loop planner parking this wait) bumps the epoch while the
       // judge is running. The verdict is already in hand: dropping it stranded met loops on `active` with
-      // their previous not_met forever. Park a guarded re-land for a plumbing-only wake.
-      this.recoverStaleVerdict(record, runtime, tools, turn, stall, result, turnSpend, record.directory)
+      // their previous not_met forever. Park a guarded re-land for a plumbing-only wake, but GATE it first
+      // so a zero-tool downgrade or a failed verification cannot be bypassed by the wake.
+      const gatedEarly = await this.gateCandidateVerdict(record, runtime, epoch, tools, turn, result)
+      this.recoverStaleVerdict(record, runtime, tools, turn, stall, gatedEarly.result, turnSpend, record.directory, gatedEarly.matrix)
       return
     }
 
@@ -1399,13 +1404,13 @@ export class GoalController {
     }
 
     const gated = await this.gateCandidateVerdict(record, runtime, epoch, tools, turn, result)
-    if (!gated) {
-      // A wake bumped the epoch while verifyMet awaited; gateCandidateVerdict returned undefined. The
-      // candidate verdict is still available, so recover it rather than losing the turn.
-      this.recoverStaleVerdict(record, runtime, tools, turn, stall, result, turnSpend, record.directory)
+    result = gated.result
+    if (gated.stale) {
+      // A wake bumped the epoch while verifyMet awaited. Recover the gated verdict, not the raw
+      // candidate: the gate may have downgraded it and its verification matrix must travel with it.
+      this.recoverStaleVerdict(record, runtime, tools, turn, stall, result, turnSpend, record.directory, gated.matrix)
       return
     }
-    result = gated.result
 
     // iterationToolCalls is maintained eagerly in onToolCalled; this evaluation only reads it (loop arming).
     const verdictEntry = this.landVerdict(record, tools, turn, stall, result, turnSpend, gated.matrix)
@@ -1472,6 +1477,7 @@ export class GoalController {
     result: EvaluationResult,
     turnSpend: UsageSnapshot | undefined,
     directory: string,
+    verificationMatrix?: VerdictVerificationMatrix,
   ): void {
     if (this.disposed || this.goals.get(record.sessionID) !== record || record.status !== "active") return
     // A real supersession (new user turn, directory move) must win. Defer the re-land by one retry
@@ -1484,7 +1490,7 @@ export class GoalController {
       if (runtime.evaluating) return
       delete record.pendingEvaluation
       void this.commit(record)
-      const verdictEntry = this.landVerdict(record, tools, turn, stall, result, turnSpend, undefined)
+      const verdictEntry = this.landVerdict(record, tools, turn, stall, result, turnSpend, verificationMatrix)
       this.deps.log.info("recovered stale evaluation verdict", { sessionID: record.sessionID, turn, verdict: result.verdict })
       void this.dispatchPostVerdict(record, runtime, ++runtime.epoch, tools, turn, stall, result, verdictEntry)
         .catch((error) => this.deps.log.error("stale verdict recovery failed", { sessionID: record.sessionID, error: errorMessage(error) }))
@@ -1508,7 +1514,7 @@ export class GoalController {
     tools: number,
     turn: number,
     result: EvaluationResult,
-  ): Promise<{ result: EvaluationResult; matrix?: VerdictVerificationMatrix } | undefined> {
+  ): Promise<{ result: EvaluationResult; matrix?: VerdictVerificationMatrix; stale: boolean }> {
     // A met verdict on a turn with zero tool calls, where the condition names production of a thing, is not a
     // verdict — it is state inspection. Downgrade to not_met; the next turn re-attempts with tools in hand.
     // Scoped to the first evaluated turn: on later turns prior evidence may already satisfy the condition and
@@ -1535,9 +1541,12 @@ export class GoalController {
       const verified = await this.verifyMet(record, runtime, result)
       result = verified.result
       verificationMatrix = verified.matrix
-      if (this.stale(record, runtime, epoch)) return undefined
+      // A wake may bump the epoch while verification awaited. Return the ALREADY GATED result
+      // with a stale flag: callers must recover this verdict, never the raw candidate, or a
+      // wake landing mid-verify re-lands a `met` the gate had already downgraded to `not_met`.
+      if (this.stale(record, runtime, epoch)) return { result, matrix: verificationMatrix, stale: true }
     }
-    return { result, matrix: verificationMatrix }
+    return { result, matrix: verificationMatrix, stale: false }
   }
 
   /** Settle the durable verdict and dispatch its terminal, guard or continuation step. */

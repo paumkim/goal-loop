@@ -52,7 +52,7 @@ unblock is unchanged: `npm publish --access public --otp=<code>` or a granular t
 The v1.1.0 installer writes the bare npm specifier — fixed on `dev` in Workstream BF (registers the
 GitHub specifier; uninstall migrates v1.1.0-installed configs), ships in the next release.
 
-## What is on dev, not released (evidence)
+## Historical 2026-11-16 evidence snapshot — do not use for current release decisions
 
 - `dev` @ `fd8abb9` (2026-11-17), 907 commits ahead of `origin/main` (`main` @ `1f00860`) — the count drifts by roughly one coordinator bookkeeping merge per workstream; measure with `git rev-list --count origin/main..dev`. Since the 2026-11-16 stamp here, dev gained the EM2 composer-grammar HUD card reframe with the dialog ErrorBoundaries (Workstream EM2), the scrollbar-options root-cause fix for the live dialog crash (Workstream EN), the mount-width card fix (Workstream EO), the cross-process snapshot/re-pull hardening (Workstreams FF/GG/HH), the silent evaluating/waiting flip announces and keep-open dialog refresh (Workstream II), the docs `file:line` → `file · symbol` citation re-anchor with its rewritten reference guard (Workstream III), the first-class EM2 channel routing, the in-modal copy/acknowledge affordances, the EG/EX executable-surface sweeps, a build-tool comment normalization, and the tui recent-terminal re-pull (Workstream VI), along with each workstream's docs/changelog refreshes; none of this is in `main` or the v1.1.0 artifact.
 - Feature merge `f26a758` (2026-11-15 16:45) — not contained in `main`, `origin/main`, `upstream/main`, or tag `v1.0.1` (`git merge-base --is-ancestor f26a758 <ref>` fails for each).
@@ -70,7 +70,7 @@ Version pins are no longer bumped by hand: `package.json` is the single source o
 gate time — there is no `<!-- spec-check ... -->` marker to update. See `script/README.md` for
 the full gate catalog.
 
-## Steps to ship 1.1.0
+## Historical steps to ship 1.1.0 (do not run — current release is 1.2.0)
 
 1. **Claim the release worktree.** `coordinator claim release-1.1.0 --agent orchestrator --paths package.json,SPEC.md,docs`. Never edit `dev` directly.
 2. **Bump** `package.json` `version` `1.0.1` → `1.1.0` (semver minor: new feature, no breaking changes). Confirm `bin` still points at `bin/opencode-goal.mjs` (ships the installer from Workstream AZ).
@@ -85,7 +85,7 @@ the full gate catalog.
 11. **Do not** rebuild or replace the installed binary at `~/.opencode/bin/opencode`; `opencode plugin add` paths above are config-level only.
 12. **Close the loop**: mark the release lease done, update SPEC.md release notes, and record the tag/provenance in the changelog.
 
-## Pre-release gate (this branch)
+## Historical pre-release gate for the 1.1.0 branch (do not run)
 
 - `bun run check` green on the merged tree with these fixes: raw-prompt `maxConditionChars` enforcement (review finding 1), sanitized `invalidCount` echo (finding 3), readable empty-count warning (finding 5), per-iteration toast shows the effective cap (finding 2), legacy records render a real fallback max in `/goal` status (finding 4). Findings 6–8 remain open (documented as acceptable or folded into a hygiene iteration).
 - Fresh `bun run check` output must be attached to the release PR before step 6.

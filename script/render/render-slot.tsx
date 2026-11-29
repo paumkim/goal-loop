@@ -70,8 +70,11 @@ const goal: GoalSnapshot = {
 
 // The pill line exactly as tui.tsx composes it (post-Workstream XV: no leading glyph; the breath
 // dot is part of the model text at the given phase). The leading icon owns cell 0 — no left padding —
-// so the label keeps a 1-cell right margin (tui.tsx: width − 1 margin − 2 caret).
-const model = pillModel(goal, 1000 * 60 * 42, false, Math.max(1, terminal - 1), 2)!
+// so the label keeps a 1-cell right margin. Production budget (src/tui/app.tsx) is
+// max(8, width − 1 margin − 2 caret − landing suffix − badge cells); this still has no
+// landing suffix or badge, so use max(8, width − 3). Using width − 1 painted the repro up to
+// 2+badge cells wider than the real TUI and hid clipping bugs.
+const model = pillModel(goal, 1000 * 60 * 42, false, Math.max(8, terminal - 3), 2)!
 const pillLine = model.text
 const tone = theme.text.muted // working goal, reduced-color posture not requested — muted like the live TUI
 const cardRows = hudCardRows(goal, false, Math.max(8, 40 - 2), terminal)

@@ -417,6 +417,26 @@ describe("/goal-loop", () => {
     expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v2"))).toHaveLength(1)
   })
 
+  test("an injected wake during verification cannot recover a gate-downgraded met verdict", async () => {
+    // No verifier port is wired, so a configured verifyCommand fails closed: the candidate `met`
+    // is downgraded to `not_met`. A wake landing in that window must recover the GATED verdict,
+    // never the raw `met` — otherwise the wake silently bypasses the verification gate and arms v2.
+    const g = harness({ evaluator: { verifyCommand: "bun run check" } })
+    await g.setLoop("objective")
+    g.verdicts.push(met("claims done but verification unavailable"))
+    g.gate.onVerdict = () => g.controller.onExecutionStarted(SID)
+    await g.turn(3)
+    await flush()
+    await g.clock.advance(15_000)
+    await flush()
+    const record = g.controller.get(SID)!
+    expect(record.status).toBe("active")
+    expect(record.loopIteration).toBe(1)
+    expect(record.history.some((entry) => entry.verdict === "not_met")).toBe(true)
+    expect(record.history.some((entry) => entry.verdict === "met")).toBe(false)
+    expect(g.calls.synthetic.filter((s) => String(s.description).includes("arming v2"))).toHaveLength(0)
+  })
+
   test("an injected wake during next-goal generation does not erase the loop-advance recovery", async () => {
     await h.setLoop("objective")
     h.verdicts.push(met("v1 done"))

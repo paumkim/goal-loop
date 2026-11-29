@@ -1223,9 +1223,7 @@ var compactMarker = (compact, ascii = false) => {
   return { text: "pending", tone: "pending" };
 };
 var waitingOnSubagents = (goal) => goal.status === "active" && goal.evaluating !== true && (goal.waitingSubagents ?? 0) > 0;
-var stateWord = (goal) => {
-  if (goal.status === "paused")
-    return "paused";
+var activityWord = (goal) => {
   if (goal.evaluating)
     return "checking";
   if (goal.waiting) {
@@ -1236,6 +1234,7 @@ var stateWord = (goal) => {
     return "queued";
   return isRetryStuck(goal) ? "stuck" : "active";
 };
+var stateWord = (goal) => goal.status === "paused" ? "paused" : activityWord(goal);
 var compactMarkerFg = (theme, tone, mono) => {
   if (mono)
     return theme.text.muted;
@@ -1245,6 +1244,42 @@ var compactMarkerFg = (theme, tone, mono) => {
   if (tone === "missed")
     return fb.warning.base;
   return theme.text.faint;
+};
+var workflowRows = (goal, ascii = false) => {
+  const rows = [];
+  const pending = goal.pendingEvaluation;
+  if (pending) {
+    rows.push({ label: "judge", text: `${pending.phase} pending \xB7 turn ${pending.turn} \xB7 ${pending.tools} tools`, tone: "info" });
+  } else if (goal.evaluating) {
+    rows.push({ label: "judge", text: "evaluating now", tone: "info" });
+  }
+  const children = goal.waitingSubagents ?? 0;
+  if (children > 0) {
+    rows.push({ label: "children", text: `${children} ${children === 1 ? "subagent" : "subagents"} holding evaluation`, tone: "warning" });
+  }
+  if (goal.queued) {
+    rows.push({ label: "steer", text: "wake queued in the host inbox", tone: "info" });
+  }
+  const compact = goal.loopCompact;
+  if (compact && compact.misses > 0) {
+    rows.push({ label: "compact", text: `${compact.misses} ${ascii ? "misses" : "miss\xD7"} \xB7 iteration ${compact.iteration}`, tone: "warning" });
+  }
+  const verification = goal.lastVerification;
+  if (verification) {
+    rows.push({
+      label: "verify",
+      text: `${Math.max(0, verification.checks.length - verification.missing.length)}/${verification.checks.length} checks${verification.pass ? ascii ? " ok" : " \u2713" : ""}`,
+      tone: verification.pass ? "success" : "warning"
+    });
+  }
+  return rows;
+};
+var flowBadge = (goal, ascii = false) => {
+  const rows = workflowRows(goal, ascii);
+  if (rows.length === 0)
+    return;
+  const glyph = (tone) => ascii ? tone === "warning" ? "!" : tone === "success" ? "+" : ">" : tone === "warning" ? "\u25C6" : tone === "success" ? "\u2713" : "\u25B8";
+  return rows.map((row) => `${glyph(row.tone)} ${row.label}`).join(ascii ? " | " : " \xB7 ");
 };
 var hudArmEnabled = (hasGoal, statusDialogOpen) => hasGoal && !statusDialogOpen;
 var fitLadder = (rungs, budget, ellipsis = "\u2026") => {
@@ -2288,7 +2323,7 @@ var LoopSection = (props) => {
       return "paused";
     if (s !== "active")
       return s;
-    return props.goal.evaluating ? "checking" : props.goal.waiting ? "waiting" : props.goal.queued ? "queued" : isRetryStuck(props.goal) ? "stuck" : "active";
+    return activityWord(props.goal);
   };
   const nowMs = () => props.nowMs?.() ?? Date.now();
   const iterVerdict = () => currentIterationVerdict(props.goal.history ?? [], history(), props.goal.setAt);
@@ -3501,8 +3536,8 @@ var StatusDialogBody = (props) => {
     _$insert3(_el$22, () => goalSnap.turns === 1 ? "" : "s", null);
     _$insert3(_el$22, () => loopPosition(goalSnap), null);
     _$insert3(_el$22, (() => {
-      var _c$3 = _$memo3(() => !!goalSnap.evaluating);
-      return () => _c$3() ? " \xB7 checking" : goalSnap.waiting ? " \xB7 waiting" : "";
+      var _c$3 = _$memo3(() => !!(goalSnap.evaluating || goalSnap.waiting || goalSnap.queued || isRetryStuck(goalSnap)));
+      return () => _c$3() ? ` \xB7 ${activityWord(goalSnap)}` : "";
     })(), null);
     _$effect3((_p$) => {
       var _v$7 = theme().text.faint, _v$8 = theme().text.faint, _v$9 = stateColor(), _v$0 = TextAttributes3.BOLD, _v$1 = theme().text.muted;
@@ -3598,33 +3633,103 @@ var StatusDialogBody = (props) => {
       })];
     }
   });
+  const trailRows = () => (props.trail?.() ?? []).slice(-3).reverse();
   const renderOverview = (goal) => _$createComponent2(Show2, {
     get when() {
       return view() === "overview";
     },
     get children() {
-      var _el$25 = _$createElement3("box"), _el$26 = _$createElement3("box"), _el$27 = _$createElement3("text");
-      _$insertNode2(_el$25, _el$26);
+      var _el$25 = _$createElement3("box"), _el$28 = _$createElement3("box"), _el$29 = _$createElement3("text");
+      _$insertNode2(_el$25, _el$28);
       _$setProp3(_el$25, "flexDirection", "column");
       _$setProp3(_el$25, "gap", 0);
-      _$insert3(_el$25, () => stripRow(goal()), _el$26);
-      _$insertNode2(_el$26, _el$27);
-      _$setProp3(_el$26, "flexDirection", "row");
-      _$setProp3(_el$26, "gap", 2);
-      _$setProp3(_el$26, "alignItems", "flex-start");
-      _$setProp3(_el$26, "onMouseUp", (event) => {
+      _$insert3(_el$25, () => stripRow(goal()), _el$28);
+      _$insert3(_el$25, _$createComponent2(Show2, {
+        get when() {
+          return workflowRows(goal(), ascii).length > 0;
+        },
+        get children() {
+          var _el$26 = _$createElement3("box");
+          _$setProp3(_el$26, "flexDirection", "column");
+          _$setProp3(_el$26, "gap", 0);
+          _$insert3(_el$26, _$createComponent2(For2, {
+            get each() {
+              return workflowRows(goal(), ascii);
+            },
+            children: (row) => (() => {
+              var _el$30 = _$createElement3("box"), _el$31 = _$createElement3("text");
+              _$insertNode2(_el$30, _el$31);
+              _$setProp3(_el$30, "flexDirection", "row");
+              _$setProp3(_el$30, "gap", 2);
+              _$insert3(_el$30, () => label(row.label), _el$31);
+              _$setProp3(_el$31, "wrapMode", "word");
+              _$setProp3(_el$31, "flexGrow", 1);
+              _$insert3(_el$31, () => row.text);
+              _$effect3((_$p) => _$setProp3(_el$31, "fg", row.tone === "warning" ? mono() ? theme().text.base : theme().text.feedback.warning.base : row.tone === "success" ? mono() ? theme().text.base : theme().text.feedback.info.base : theme().text.muted, _$p));
+              return _el$30;
+            })()
+          }));
+          return _el$26;
+        }
+      }), _el$28);
+      _$insert3(_el$25, _$createComponent2(Show2, {
+        get when() {
+          return trailRows().length > 0;
+        },
+        get children() {
+          var _el$27 = _$createElement3("box");
+          _$setProp3(_el$27, "flexDirection", "column");
+          _$setProp3(_el$27, "gap", 0);
+          _$insert3(_el$27, () => label("signals"), null);
+          _$insert3(_el$27, _$createComponent2(For2, {
+            get each() {
+              return trailRows();
+            },
+            children: (notice) => (() => {
+              var _el$32 = _$createElement3("box"), _el$33 = _$createElement3("text"), _el$34 = _$createElement3("text");
+              _$insertNode2(_el$32, _el$33);
+              _$insertNode2(_el$32, _el$34);
+              _$setProp3(_el$32, "flexDirection", "row");
+              _$setProp3(_el$32, "gap", 2);
+              _$setProp3(_el$33, "wrapMode", "none");
+              _$setProp3(_el$33, "flexShrink", 0);
+              _$setProp3(_el$33, "width", LABEL);
+              _$insert3(_el$33, () => notice.kind);
+              _$setProp3(_el$34, "wrapMode", "word");
+              _$setProp3(_el$34, "flexGrow", 1);
+              _$insert3(_el$34, () => truncate(notice.message.replace(/\s+/g, " "), 96));
+              _$effect3((_p$) => {
+                var _v$10 = theme().text.faint, _v$11 = notice.level === "error" || notice.level === "warning" ? mono() ? theme().text.base : theme().text.feedback.warning.base : theme().text.muted;
+                _v$10 !== _p$.e && (_p$.e = _$setProp3(_el$33, "fg", _v$10, _p$.e));
+                _v$11 !== _p$.t && (_p$.t = _$setProp3(_el$34, "fg", _v$11, _p$.t));
+                return _p$;
+              }, {
+                e: undefined,
+                t: undefined
+              });
+              return _el$32;
+            })()
+          }), null);
+          return _el$27;
+        }
+      }), _el$28);
+      _$insertNode2(_el$28, _el$29);
+      _$setProp3(_el$28, "flexDirection", "row");
+      _$setProp3(_el$28, "gap", 2);
+      _$setProp3(_el$28, "alignItems", "flex-start");
+      _$setProp3(_el$28, "onMouseUp", (event) => {
         if (event.button !== 0)
           return;
         event.stopPropagation();
         copyCondition(goal().condition);
       });
-      _$setProp3(_el$26, "onMouseOver", () => setConditionHovered(true));
-      _$setProp3(_el$26, "onMouseOut", () => setConditionHovered(false));
-      _$insert3(_el$26, () => label("goal"), _el$27);
-      _$setProp3(_el$27, "wrapMode", "word");
-      _$setProp3(_el$27, "flexGrow", 1);
-      _$insert3(_el$27, () => goal().condition);
-      _$insert3(_el$26, _$createComponent2(Affordance, {
+      _$setProp3(_el$28, "onMouseOver", () => setConditionHovered(true));
+      _$setProp3(_el$28, "onMouseOut", () => setConditionHovered(false));
+      _$insert3(_el$28, () => label("goal"), _el$29);
+      _$setProp3(_el$29, "wrapMode", "word");
+      _$setProp3(_el$29, "flexGrow", 1);
+      _$insert3(_el$29, () => goal().condition);
+      _$insert3(_el$28, _$createComponent2(Affordance, {
         get theme() {
           return theme();
         },
@@ -3649,24 +3754,24 @@ var StatusDialogBody = (props) => {
             return field(goal().status === "active" ? "evaluator" : "reason", reason(), true);
           },
           get children() {
-            var _el$28 = _$createElement3("box"), _el$29 = _$createElement3("text");
-            _$insertNode2(_el$28, _el$29);
-            _$setProp3(_el$28, "flexDirection", "row");
-            _$setProp3(_el$28, "gap", 2);
-            _$setProp3(_el$28, "alignItems", "flex-start");
-            _$setProp3(_el$28, "onMouseUp", (event) => {
+            var _el$35 = _$createElement3("box"), _el$36 = _$createElement3("text");
+            _$insertNode2(_el$35, _el$36);
+            _$setProp3(_el$35, "flexDirection", "row");
+            _$setProp3(_el$35, "gap", 2);
+            _$setProp3(_el$35, "alignItems", "flex-start");
+            _$setProp3(_el$35, "onMouseUp", (event) => {
               if (event.button !== 0)
                 return;
               event.stopPropagation();
               copyReason(reason());
             });
-            _$setProp3(_el$28, "onMouseOver", () => setReasonHovered(true));
-            _$setProp3(_el$28, "onMouseOut", () => setReasonHovered(false));
-            _$insert3(_el$28, () => label(goal().status === "active" ? "evaluator" : "reason"), _el$29);
-            _$setProp3(_el$29, "wrapMode", "word");
-            _$setProp3(_el$29, "flexGrow", 1);
-            _$insert3(_el$29, reason);
-            _$insert3(_el$28, _$createComponent2(Affordance, {
+            _$setProp3(_el$35, "onMouseOver", () => setReasonHovered(true));
+            _$setProp3(_el$35, "onMouseOut", () => setReasonHovered(false));
+            _$insert3(_el$35, () => label(goal().status === "active" ? "evaluator" : "reason"), _el$36);
+            _$setProp3(_el$36, "wrapMode", "word");
+            _$setProp3(_el$36, "flexGrow", 1);
+            _$insert3(_el$36, reason);
+            _$insert3(_el$35, _$createComponent2(Affordance, {
               get theme() {
                 return theme();
               },
@@ -3679,8 +3784,8 @@ var StatusDialogBody = (props) => {
                 return rowAck("reason", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
               }
             }), null);
-            _$effect3((_$p) => _$setProp3(_el$29, "fg", theme().text.base, _$p));
-            return _el$28;
+            _$effect3((_$p) => _$setProp3(_el$36, "fg", theme().text.base, _$p));
+            return _el$35;
           }
         })
       }), null);
@@ -3689,16 +3794,16 @@ var StatusDialogBody = (props) => {
           return hint();
         },
         children: (h) => (() => {
-          var _el$30 = _$createElement3("box"), _el$31 = _$createElement3("text");
-          _$insertNode2(_el$30, _el$31);
-          _$setProp3(_el$30, "flexDirection", "row");
-          _$setProp3(_el$30, "gap", 2);
-          _$insert3(_el$30, () => label("hint"), _el$31);
-          _$setProp3(_el$31, "wrapMode", "word");
-          _$setProp3(_el$31, "flexGrow", 1);
-          _$insert3(_el$31, () => h().full);
-          _$effect3((_$p) => _$setProp3(_el$31, "fg", theme().text.muted, _$p));
-          return _el$30;
+          var _el$37 = _$createElement3("box"), _el$38 = _$createElement3("text");
+          _$insertNode2(_el$37, _el$38);
+          _$setProp3(_el$37, "flexDirection", "row");
+          _$setProp3(_el$37, "gap", 2);
+          _$insert3(_el$37, () => label("hint"), _el$38);
+          _$setProp3(_el$38, "wrapMode", "word");
+          _$setProp3(_el$38, "flexGrow", 1);
+          _$insert3(_el$38, () => h().full);
+          _$effect3((_$p) => _$setProp3(_el$38, "fg", theme().text.muted, _$p));
+          return _el$37;
         })()
       }), null);
       _$insert3(_el$25, _$createComponent2(Show2, {
@@ -3725,47 +3830,47 @@ var StatusDialogBody = (props) => {
           const outcome = () => ok() ? "exit 0" : verify().timedOut ? "timed out" : `exit ${verify().code ?? "unknown"}`;
           const glyphColor = () => mono() ? theme().text.base : ok() ? theme().text.feedback.info.base : theme().text.feedback.warning.base;
           const inner = () => (() => {
-            var _el$32 = _$createElement3("box"), _el$33 = _$createElement3("box"), _el$34 = _$createElement3("text"), _el$36 = _$createElement3("text"), _el$37 = _$createElement3("box"), _el$38 = _$createElement3("text"), _el$39 = _$createElement3("text");
-            _$insertNode2(_el$32, _el$33);
-            _$insertNode2(_el$32, _el$37);
-            _$setProp3(_el$32, "flexDirection", "column");
-            _$setProp3(_el$32, "flexGrow", 1);
-            _$insertNode2(_el$33, _el$34);
-            _$insertNode2(_el$33, _el$36);
-            _$setProp3(_el$33, "flexDirection", "row");
-            _$setProp3(_el$33, "gap", 1);
-            _$insertNode2(_el$34, _$createTextNode2(`$`));
-            _$setProp3(_el$34, "wrapMode", "none");
-            _$setProp3(_el$36, "wrapMode", "word");
-            _$setProp3(_el$36, "flexGrow", 1);
-            _$insert3(_el$36, () => verify().command);
-            _$insertNode2(_el$37, _el$38);
-            _$insertNode2(_el$37, _el$39);
-            _$setProp3(_el$37, "flexDirection", "row");
-            _$setProp3(_el$37, "gap", 1);
-            _$setProp3(_el$38, "wrapMode", "none");
-            _$insert3(_el$38, glyph);
-            _$setProp3(_el$39, "wrapMode", "none");
-            _$setProp3(_el$39, "flexShrink", 0);
-            _$insert3(_el$39, () => `${outcome()} \xB7 ${relativeTime(verify().at, props.nowMs())}`);
-            _$insert3(_el$32, _$createComponent2(Show2, {
+            var _el$39 = _$createElement3("box"), _el$40 = _$createElement3("box"), _el$41 = _$createElement3("text"), _el$43 = _$createElement3("text"), _el$44 = _$createElement3("box"), _el$45 = _$createElement3("text"), _el$46 = _$createElement3("text");
+            _$insertNode2(_el$39, _el$40);
+            _$insertNode2(_el$39, _el$44);
+            _$setProp3(_el$39, "flexDirection", "column");
+            _$setProp3(_el$39, "flexGrow", 1);
+            _$insertNode2(_el$40, _el$41);
+            _$insertNode2(_el$40, _el$43);
+            _$setProp3(_el$40, "flexDirection", "row");
+            _$setProp3(_el$40, "gap", 1);
+            _$insertNode2(_el$41, _$createTextNode2(`$`));
+            _$setProp3(_el$41, "wrapMode", "none");
+            _$setProp3(_el$43, "wrapMode", "word");
+            _$setProp3(_el$43, "flexGrow", 1);
+            _$insert3(_el$43, () => verify().command);
+            _$insertNode2(_el$44, _el$45);
+            _$insertNode2(_el$44, _el$46);
+            _$setProp3(_el$44, "flexDirection", "row");
+            _$setProp3(_el$44, "gap", 1);
+            _$setProp3(_el$45, "wrapMode", "none");
+            _$insert3(_el$45, glyph);
+            _$setProp3(_el$46, "wrapMode", "none");
+            _$setProp3(_el$46, "flexShrink", 0);
+            _$insert3(_el$46, () => `${outcome()} \xB7 ${relativeTime(verify().at, props.nowMs())}`);
+            _$insert3(_el$39, _$createComponent2(Show2, {
               get when() {
                 return verify().tail;
               },
               children: (t) => (() => {
-                var _el$40 = _$createElement3("text");
-                _$setProp3(_el$40, "wrapMode", "word");
-                _$insert3(_el$40, t);
-                _$effect3((_$p) => _$setProp3(_el$40, "fg", theme().text.faint, _$p));
-                return _el$40;
+                var _el$47 = _$createElement3("text");
+                _$setProp3(_el$47, "wrapMode", "word");
+                _$insert3(_el$47, t);
+                _$effect3((_$p) => _$setProp3(_el$47, "fg", theme().text.faint, _$p));
+                return _el$47;
               })()
             }), null);
             _$effect3((_p$) => {
-              var _v$10 = mono() ? theme().text.base : theme().text.faint, _v$11 = theme().text.base, _v$12 = glyphColor(), _v$13 = theme().text.muted;
-              _v$10 !== _p$.e && (_p$.e = _$setProp3(_el$34, "fg", _v$10, _p$.e));
-              _v$11 !== _p$.t && (_p$.t = _$setProp3(_el$36, "fg", _v$11, _p$.t));
-              _v$12 !== _p$.a && (_p$.a = _$setProp3(_el$38, "fg", _v$12, _p$.a));
-              _v$13 !== _p$.o && (_p$.o = _$setProp3(_el$39, "fg", _v$13, _p$.o));
+              var _v$12 = mono() ? theme().text.base : theme().text.faint, _v$13 = theme().text.base, _v$14 = glyphColor(), _v$15 = theme().text.muted;
+              _v$12 !== _p$.e && (_p$.e = _$setProp3(_el$41, "fg", _v$12, _p$.e));
+              _v$13 !== _p$.t && (_p$.t = _$setProp3(_el$43, "fg", _v$13, _p$.t));
+              _v$14 !== _p$.a && (_p$.a = _$setProp3(_el$45, "fg", _v$14, _p$.a));
+              _v$15 !== _p$.o && (_p$.o = _$setProp3(_el$46, "fg", _v$15, _p$.o));
               return _p$;
             }, {
               e: undefined,
@@ -3773,7 +3878,7 @@ var StatusDialogBody = (props) => {
               a: undefined,
               o: undefined
             });
-            return _el$32;
+            return _el$39;
           })();
           return _$createComponent2(Show2, {
             get when() {
@@ -3781,29 +3886,29 @@ var StatusDialogBody = (props) => {
             },
             get fallback() {
               return (() => {
-                var _el$42 = _$createElement3("box");
-                _$setProp3(_el$42, "flexDirection", "row");
-                _$setProp3(_el$42, "gap", 2);
-                _$insert3(_el$42, () => label("verify"), null);
-                _$insert3(_el$42, inner, null);
-                return _el$42;
+                var _el$49 = _$createElement3("box");
+                _$setProp3(_el$49, "flexDirection", "row");
+                _$setProp3(_el$49, "gap", 2);
+                _$insert3(_el$49, () => label("verify"), null);
+                _$insert3(_el$49, inner, null);
+                return _el$49;
               })();
             },
             get children() {
-              var _el$41 = _$createElement3("box");
-              _$setProp3(_el$41, "flexDirection", "row");
-              _$setProp3(_el$41, "gap", 2);
-              _$setProp3(_el$41, "onMouseUp", (event) => {
+              var _el$48 = _$createElement3("box");
+              _$setProp3(_el$48, "flexDirection", "row");
+              _$setProp3(_el$48, "gap", 2);
+              _$setProp3(_el$48, "onMouseUp", (event) => {
                 if (event.button !== 0)
                   return;
                 event.stopPropagation();
                 copyVerify(verify().tail ?? "", verify().command);
               });
-              _$setProp3(_el$41, "onMouseOver", () => setVerifyHovered(true));
-              _$setProp3(_el$41, "onMouseOut", () => setVerifyHovered(false));
-              _$insert3(_el$41, () => label("verify"), null);
-              _$insert3(_el$41, inner, null);
-              _$insert3(_el$41, _$createComponent2(Affordance, {
+              _$setProp3(_el$48, "onMouseOver", () => setVerifyHovered(true));
+              _$setProp3(_el$48, "onMouseOut", () => setVerifyHovered(false));
+              _$insert3(_el$48, () => label("verify"), null);
+              _$insert3(_el$48, inner, null);
+              _$insert3(_el$48, _$createComponent2(Affordance, {
                 get theme() {
                   return theme();
                 },
@@ -3816,7 +3921,7 @@ var StatusDialogBody = (props) => {
                   return rowAck("verify", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
                 }
               }), null);
-              return _el$41;
+              return _el$48;
             }
           });
         }
@@ -3837,73 +3942,73 @@ var StatusDialogBody = (props) => {
             const hot = () => meter().hot;
             const fg = () => mono() ? theme().text.base : hot() ? theme().text.feedback.warning.base : theme().text.feedback.info.base;
             return (() => {
-              var _el$43 = _$createElement3("box");
-              _$setProp3(_el$43, "flexDirection", "row");
-              _$setProp3(_el$43, "gap", 2);
-              _$insert3(_el$43, () => label("context"), null);
-              _$insert3(_el$43, _$createComponent2(Show2, {
+              var _el$50 = _$createElement3("box");
+              _$setProp3(_el$50, "flexDirection", "row");
+              _$setProp3(_el$50, "gap", 2);
+              _$insert3(_el$50, () => label("context"), null);
+              _$insert3(_el$50, _$createComponent2(Show2, {
                 get when() {
                   return goal().compactAtTokens !== undefined;
                 },
                 get fallback() {
                   return (() => {
-                    var _el$46 = _$createElement3("box"), _el$47 = _$createElement3("text");
-                    _$insertNode2(_el$46, _el$47);
-                    _$setProp3(_el$46, "flexDirection", "row");
-                    _$setProp3(_el$46, "gap", 1);
-                    _$setProp3(_el$47, "wrapMode", "none");
-                    _$insert3(_el$47, () => `~${formatTokens(goal().contextSize)} tokens`);
-                    _$insert3(_el$46, _$createComponent2(Show2, {
+                    var _el$53 = _$createElement3("box"), _el$54 = _$createElement3("text");
+                    _$insertNode2(_el$53, _el$54);
+                    _$setProp3(_el$53, "flexDirection", "row");
+                    _$setProp3(_el$53, "gap", 1);
+                    _$setProp3(_el$54, "wrapMode", "none");
+                    _$insert3(_el$54, () => `~${formatTokens(goal().contextSize)} tokens`);
+                    _$insert3(_el$53, _$createComponent2(Show2, {
                       get when() {
                         return compactMarkerNow();
                       },
                       children: (m) => (() => {
-                        var _el$48 = _$createElement3("text");
-                        _$setProp3(_el$48, "wrapMode", "none");
-                        _$setProp3(_el$48, "flexShrink", 0);
-                        _$insert3(_el$48, () => `\xB7 ${m().text}`);
-                        _$effect3((_$p) => _$setProp3(_el$48, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
-                        return _el$48;
+                        var _el$55 = _$createElement3("text");
+                        _$setProp3(_el$55, "wrapMode", "none");
+                        _$setProp3(_el$55, "flexShrink", 0);
+                        _$insert3(_el$55, () => `\xB7 ${m().text}`);
+                        _$effect3((_$p) => _$setProp3(_el$55, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
+                        return _el$55;
                       })()
                     }), null);
-                    _$effect3((_$p) => _$setProp3(_el$47, "fg", theme().text.muted, _$p));
-                    return _el$46;
+                    _$effect3((_$p) => _$setProp3(_el$54, "fg", theme().text.muted, _$p));
+                    return _el$53;
                   })();
                 },
                 get children() {
                   return [(() => {
-                    var _el$44 = _$createElement3("text");
-                    _$setProp3(_el$44, "wrapMode", "none");
-                    _$insert3(_el$44, () => meter().text);
-                    _$effect3((_$p) => _$setProp3(_el$44, "fg", fg(), _$p));
-                    return _el$44;
+                    var _el$51 = _$createElement3("text");
+                    _$setProp3(_el$51, "wrapMode", "none");
+                    _$insert3(_el$51, () => meter().text);
+                    _$effect3((_$p) => _$setProp3(_el$51, "fg", fg(), _$p));
+                    return _el$51;
                   })(), (() => {
-                    var _el$45 = _$createElement3("text");
-                    _$setProp3(_el$45, "wrapMode", "none");
-                    _$insert3(_el$45, () => `~${formatTokens(goal().contextSize)} of ${formatTokens(goal().compactAtTokens)} \xB7 ${meter().pct}%`);
-                    _$effect3((_$p) => _$setProp3(_el$45, "fg", mono() ? theme().text.muted : hot() ? theme().text.feedback.warning.base : theme().text.muted, _$p));
-                    return _el$45;
+                    var _el$52 = _$createElement3("text");
+                    _$setProp3(_el$52, "wrapMode", "none");
+                    _$insert3(_el$52, () => `~${formatTokens(goal().contextSize)} of ${formatTokens(goal().compactAtTokens)} \xB7 ${meter().pct}%`);
+                    _$effect3((_$p) => _$setProp3(_el$52, "fg", mono() ? theme().text.muted : hot() ? theme().text.feedback.warning.base : theme().text.muted, _$p));
+                    return _el$52;
                   })(), _$createComponent2(Show2, {
                     get when() {
                       return compactMarkerNow();
                     },
                     children: (m) => (() => {
-                      var _el$49 = _$createElement3("text");
-                      _$setProp3(_el$49, "wrapMode", "none");
-                      _$setProp3(_el$49, "flexShrink", 0);
-                      _$insert3(_el$49, () => `\xB7 ${m().text}`);
-                      _$effect3((_$p) => _$setProp3(_el$49, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
-                      return _el$49;
+                      var _el$56 = _$createElement3("text");
+                      _$setProp3(_el$56, "wrapMode", "none");
+                      _$setProp3(_el$56, "flexShrink", 0);
+                      _$insert3(_el$56, () => `\xB7 ${m().text}`);
+                      _$effect3((_$p) => _$setProp3(_el$56, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
+                      return _el$56;
                     })()
                   })];
                 }
               }), null);
-              return _el$43;
+              return _el$50;
             })();
           })();
         }
       }), null);
-      _$effect3((_$p) => _$setProp3(_el$27, "fg", theme().text.base, _$p));
+      _$effect3((_$p) => _$setProp3(_el$29, "fg", theme().text.base, _$p));
       return _el$25;
     }
   });
@@ -3912,22 +4017,33 @@ var StatusDialogBody = (props) => {
       return view() === "overview";
     },
     get children() {
-      return _$createComponent2(Show2, {
+      return [_$createComponent2(Show2, {
+        get when() {
+          return props.noticeOthersStale?.();
+        },
+        get children() {
+          var _el$57 = _$createElement3("text");
+          _$insertNode2(_el$57, _$createTextNode2(`elsewhere unavailable - last known other sessions shown`));
+          _$setProp3(_el$57, "wrapMode", "word");
+          _$effect3((_$p) => _$setProp3(_el$57, "fg", theme().text.faint, _$p));
+          return _el$57;
+        }
+      }), _$createComponent2(Show2, {
         get when() {
           return othersLive();
         },
         children: (rows) => (() => {
-          var _el$50 = _$createElement3("box"), _el$51 = _$createElement3("box"), _el$52 = _$createElement3("text");
-          _$insertNode2(_el$50, _el$51);
-          _$setProp3(_el$50, "flexDirection", "column");
-          _$insertNode2(_el$51, _el$52);
-          _$setProp3(_el$51, "flexDirection", "row");
-          _$setProp3(_el$51, "gap", 2);
-          _$insert3(_el$51, () => label("elsewhere"), _el$52);
-          _$setProp3(_el$52, "wrapMode", "word");
-          _$setProp3(_el$52, "flexGrow", 1);
-          _$insert3(_el$52, () => `${rows().length} other session${rows().length === 1 ? "" : "s"} holding live goals${props.onViewTranscript ? " \xB7 click a row to open its transcript" : ""}`);
-          _$insert3(_el$50, _$createComponent2(For2, {
+          var _el$59 = _$createElement3("box"), _el$60 = _$createElement3("box"), _el$61 = _$createElement3("text");
+          _$insertNode2(_el$59, _el$60);
+          _$setProp3(_el$59, "flexDirection", "column");
+          _$insertNode2(_el$60, _el$61);
+          _$setProp3(_el$60, "flexDirection", "row");
+          _$setProp3(_el$60, "gap", 2);
+          _$insert3(_el$60, () => label("elsewhere"), _el$61);
+          _$setProp3(_el$61, "wrapMode", "word");
+          _$setProp3(_el$61, "flexGrow", 1);
+          _$insert3(_el$61, () => `${rows().length} other session${rows().length === 1 ? "" : "s"} holding live goals${props.onViewTranscript ? " \xB7 click a row to open its transcript" : ""}`);
+          _$insert3(_el$59, _$createComponent2(For2, {
             get each() {
               return _$memo3(() => !!othersExpanded())() ? rows() : rows().slice(0, OTHERS_VISIBLE);
             },
@@ -3936,14 +4052,14 @@ var StatusDialogBody = (props) => {
               const hovered = () => othersHovered() === other.sessionID;
               const digit = () => index() < FOREIGN_ROWS_VISIBLE ? index() + 1 : undefined;
               return (() => {
-                var _el$55 = _$createElement3("box"), _el$56 = _$createElement3("text"), _el$57 = _$createElement3("text"), _el$58 = _$createElement3("text"), _el$59 = _$createElement3("text");
-                _$insertNode2(_el$55, _el$56);
-                _$insertNode2(_el$55, _el$57);
-                _$insertNode2(_el$55, _el$58);
-                _$insertNode2(_el$55, _el$59);
-                _$setProp3(_el$55, "flexDirection", "row");
-                _$setProp3(_el$55, "gap", 2);
-                _$setProp3(_el$55, "onMouseUp", jump ? (event) => {
+                var _el$64 = _$createElement3("box"), _el$65 = _$createElement3("text"), _el$66 = _$createElement3("text"), _el$67 = _$createElement3("text"), _el$68 = _$createElement3("text");
+                _$insertNode2(_el$64, _el$65);
+                _$insertNode2(_el$64, _el$66);
+                _$insertNode2(_el$64, _el$67);
+                _$insertNode2(_el$64, _el$68);
+                _$setProp3(_el$64, "flexDirection", "row");
+                _$setProp3(_el$64, "gap", 2);
+                _$setProp3(_el$64, "onMouseUp", jump ? (event) => {
                   if (event.button !== 0)
                     return;
                   event.stopPropagation();
@@ -3951,38 +4067,38 @@ var StatusDialogBody = (props) => {
                     jump(other.sessionID);
                   } catch {}
                 } : undefined);
-                _$setProp3(_el$55, "onMouseOver", jump ? () => setOthersHovered(other.sessionID) : undefined);
-                _$setProp3(_el$55, "onMouseOut", jump ? () => setOthersHovered(null) : undefined);
-                _$insert3(_el$55, (() => {
+                _$setProp3(_el$64, "onMouseOver", jump ? () => setOthersHovered(other.sessionID) : undefined);
+                _$setProp3(_el$64, "onMouseOut", jump ? () => setOthersHovered(null) : undefined);
+                _$insert3(_el$64, (() => {
                   var _c$5 = _$memo3(() => !!(jump && digit() !== undefined));
                   return () => _c$5() ? (() => {
-                    var _el$60 = _$createElement3("text");
-                    _$setProp3(_el$60, "wrapMode", "none");
-                    _$setProp3(_el$60, "flexShrink", 0);
-                    _$setProp3(_el$60, "width", LABEL);
-                    _$insert3(_el$60, digit);
-                    _$effect3((_$p) => _$setProp3(_el$60, "fg", theme().text.faint, _$p));
-                    return _el$60;
+                    var _el$69 = _$createElement3("text");
+                    _$setProp3(_el$69, "wrapMode", "none");
+                    _$setProp3(_el$69, "flexShrink", 0);
+                    _$setProp3(_el$69, "width", LABEL);
+                    _$insert3(_el$69, digit);
+                    _$effect3((_$p) => _$setProp3(_el$69, "fg", theme().text.faint, _$p));
+                    return _el$69;
                   })() : label("");
-                })(), _el$56);
-                _$setProp3(_el$56, "wrapMode", "none");
-                _$setProp3(_el$56, "flexShrink", 0);
-                _$insert3(_el$56, (() => {
+                })(), _el$65);
+                _$setProp3(_el$65, "wrapMode", "none");
+                _$setProp3(_el$65, "flexShrink", 0);
+                _$insert3(_el$65, (() => {
                   var _c$6 = _$memo3(() => !!mono());
                   return () => _c$6() ? other.status === "active" ? "*" : "|" : other.status === "active" ? "\u25CF" : "\u2016";
                 })());
-                _$setProp3(_el$57, "wrapMode", "none");
-                _$setProp3(_el$57, "flexShrink", 0);
-                _$setProp3(_el$57, "width", 12);
-                _$insert3(_el$57, () => sessionTag(other.sessionID));
-                _$setProp3(_el$58, "wrapMode", "none");
-                _$setProp3(_el$58, "flexShrink", 0);
-                _$setProp3(_el$58, "width", 7);
-                _$insert3(_el$58, () => otherStateLabel(other));
-                _$setProp3(_el$59, "wrapMode", "none");
-                _$setProp3(_el$59, "flexGrow", 1);
-                _$insert3(_el$59, () => truncate(other.condition.replace(/\s+/g, " ").trim(), OTHERS_CONDITION_MAX, ascii ? "..." : "\u2026"));
-                _$insert3(_el$55, jump !== undefined ? _$createComponent2(Affordance, {
+                _$setProp3(_el$66, "wrapMode", "none");
+                _$setProp3(_el$66, "flexShrink", 0);
+                _$setProp3(_el$66, "width", 12);
+                _$insert3(_el$66, () => sessionTag(other.sessionID));
+                _$setProp3(_el$67, "wrapMode", "none");
+                _$setProp3(_el$67, "flexShrink", 0);
+                _$setProp3(_el$67, "width", 7);
+                _$insert3(_el$67, () => otherStateLabel(other));
+                _$setProp3(_el$68, "wrapMode", "none");
+                _$setProp3(_el$68, "flexGrow", 1);
+                _$insert3(_el$68, () => truncate(other.condition.replace(/\s+/g, " ").trim(), OTHERS_CONDITION_MAX, ascii ? "..." : "\u2026"));
+                _$insert3(_el$64, jump !== undefined ? _$createComponent2(Affordance, {
                   get theme() {
                     return theme();
                   },
@@ -3994,11 +4110,11 @@ var StatusDialogBody = (props) => {
                   width: 13
                 }) : null, null);
                 _$effect3((_p$) => {
-                  var _v$14 = stateAccentColor(theme(), other.status, isRetryStuck(other), mono()), _v$15 = theme().text.muted, _v$16 = theme().text.faint, _v$17 = theme().text.muted;
-                  _v$14 !== _p$.e && (_p$.e = _$setProp3(_el$56, "fg", _v$14, _p$.e));
-                  _v$15 !== _p$.t && (_p$.t = _$setProp3(_el$57, "fg", _v$15, _p$.t));
-                  _v$16 !== _p$.a && (_p$.a = _$setProp3(_el$58, "fg", _v$16, _p$.a));
-                  _v$17 !== _p$.o && (_p$.o = _$setProp3(_el$59, "fg", _v$17, _p$.o));
+                  var _v$16 = stateAccentColor(theme(), other.status, isRetryStuck(other), mono()), _v$17 = theme().text.muted, _v$18 = theme().text.faint, _v$19 = theme().text.muted;
+                  _v$16 !== _p$.e && (_p$.e = _$setProp3(_el$65, "fg", _v$16, _p$.e));
+                  _v$17 !== _p$.t && (_p$.t = _$setProp3(_el$66, "fg", _v$17, _p$.t));
+                  _v$18 !== _p$.a && (_p$.a = _$setProp3(_el$67, "fg", _v$18, _p$.a));
+                  _v$19 !== _p$.o && (_p$.o = _$setProp3(_el$68, "fg", _v$19, _p$.o));
                   return _p$;
                 }, {
                   e: undefined,
@@ -4006,34 +4122,34 @@ var StatusDialogBody = (props) => {
                   a: undefined,
                   o: undefined
                 });
-                return _el$55;
+                return _el$64;
               })();
             }
           }), null);
-          _$insert3(_el$50, _$createComponent2(Show2, {
+          _$insert3(_el$59, _$createComponent2(Show2, {
             get when() {
               return rows().length > OTHERS_VISIBLE;
             },
             get children() {
-              var _el$53 = _$createElement3("box"), _el$54 = _$createElement3("text");
-              _$insertNode2(_el$53, _el$54);
-              _$setProp3(_el$53, "flexDirection", "row");
-              _$setProp3(_el$53, "gap", 2);
-              _$setProp3(_el$53, "onMouseUp", (event) => {
+              var _el$62 = _$createElement3("box"), _el$63 = _$createElement3("text");
+              _$insertNode2(_el$62, _el$63);
+              _$setProp3(_el$62, "flexDirection", "row");
+              _$setProp3(_el$62, "gap", 2);
+              _$setProp3(_el$62, "onMouseUp", (event) => {
                 if (event.button !== 0)
                   return;
                 event.stopPropagation();
                 toggleOthersExpanded();
               });
-              _$setProp3(_el$53, "onMouseOver", () => setFoldHovered(true));
-              _$setProp3(_el$53, "onMouseOut", () => setFoldHovered(false));
-              _$insert3(_el$53, () => label(""), _el$54);
-              _$setProp3(_el$54, "wrapMode", "none");
-              _$insert3(_el$54, (() => {
+              _$setProp3(_el$62, "onMouseOver", () => setFoldHovered(true));
+              _$setProp3(_el$62, "onMouseOut", () => setFoldHovered(false));
+              _$insert3(_el$62, () => label(""), _el$63);
+              _$setProp3(_el$63, "wrapMode", "none");
+              _$insert3(_el$63, (() => {
                 var _c$4 = _$memo3(() => !!othersExpanded());
                 return () => _c$4() ? `fold to ${FOREIGN_ROWS_VISIBLE}` : `+${rows().length - OTHERS_VISIBLE} more`;
               })());
-              _$insert3(_el$53, _$createComponent2(Affordance, {
+              _$insert3(_el$62, _$createComponent2(Affordance, {
                 get theme() {
                   return theme();
                 },
@@ -4046,14 +4162,14 @@ var StatusDialogBody = (props) => {
                 },
                 width: 9
               }), null);
-              _$effect3((_$p) => _$setProp3(_el$54, "fg", theme().text.muted, _$p));
-              return _el$53;
+              _$effect3((_$p) => _$setProp3(_el$63, "fg", theme().text.muted, _$p));
+              return _el$62;
             }
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$52, "fg", theme().text.faint, _$p));
-          return _el$50;
+          _$effect3((_$p) => _$setProp3(_el$61, "fg", theme().text.faint, _$p));
+          return _el$59;
         })()
-      });
+      })];
     }
   });
   const renderLedger = (goal) => _$createComponent2(Show2, {
@@ -4089,32 +4205,32 @@ var StatusDialogBody = (props) => {
       return dossier();
     },
     get children() {
-      var _el$61 = _$createElement3("box"), _el$62 = _$createElement3("box"), _el$63 = _$createElement3("text"), _el$70 = _$createElement3("box"), _el$72 = _$createElement3("box");
-      _$insertNode2(_el$61, _el$62);
-      _$insertNode2(_el$61, _el$70);
-      _$setProp3(_el$61, "flexDirection", "column");
-      _$setProp3(_el$61, "gap", 1);
-      _$insert3(_el$61, () => stripRow(goal()), _el$62);
-      _$insert3(_el$61, (() => {
+      var _el$70 = _$createElement3("box"), _el$71 = _$createElement3("box"), _el$72 = _$createElement3("text"), _el$79 = _$createElement3("box"), _el$81 = _$createElement3("box");
+      _$insertNode2(_el$70, _el$71);
+      _$insertNode2(_el$70, _el$79);
+      _$setProp3(_el$70, "flexDirection", "column");
+      _$setProp3(_el$70, "gap", 1);
+      _$insert3(_el$70, () => stripRow(goal()), _el$71);
+      _$insert3(_el$70, (() => {
         var _c$7 = _$memo3(() => !!props.onCopyDossier);
         return () => _c$7() ? (() => {
-          var _el$73 = _$createElement3("box"), _el$74 = _$createElement3("text");
-          _$insertNode2(_el$73, _el$74);
-          _$setProp3(_el$73, "flexDirection", "row");
-          _$setProp3(_el$73, "gap", 2);
-          _$setProp3(_el$73, "onMouseUp", (event) => {
+          var _el$82 = _$createElement3("box"), _el$83 = _$createElement3("text");
+          _$insertNode2(_el$82, _el$83);
+          _$setProp3(_el$82, "flexDirection", "row");
+          _$setProp3(_el$82, "gap", 2);
+          _$setProp3(_el$82, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             copyDossier();
           });
-          _$setProp3(_el$73, "onMouseOver", () => setDossierHovered(true));
-          _$setProp3(_el$73, "onMouseOut", () => setDossierHovered(false));
-          _$insert3(_el$73, () => label("dossier"), _el$74);
-          _$insertNode2(_el$74, _$createTextNode2(`the whole record as markdown`));
-          _$setProp3(_el$74, "wrapMode", "word");
-          _$setProp3(_el$74, "flexGrow", 1);
-          _$insert3(_el$73, _$createComponent2(Affordance, {
+          _$setProp3(_el$82, "onMouseOver", () => setDossierHovered(true));
+          _$setProp3(_el$82, "onMouseOut", () => setDossierHovered(false));
+          _$insert3(_el$82, () => label("dossier"), _el$83);
+          _$insertNode2(_el$83, _$createTextNode2(`the whole record as markdown`));
+          _$setProp3(_el$83, "wrapMode", "word");
+          _$setProp3(_el$83, "flexGrow", 1);
+          _$insert3(_el$82, _$createComponent2(Affordance, {
             get theme() {
               return theme();
             },
@@ -4127,41 +4243,41 @@ var StatusDialogBody = (props) => {
               return rowAck("dossier", copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
             }
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$74, "fg", theme().text.base, _$p));
-          return _el$73;
+          _$effect3((_$p) => _$setProp3(_el$83, "fg", theme().text.base, _$p));
+          return _el$82;
         })() : (() => {
-          var _el$76 = _$createElement3("box"), _el$77 = _$createElement3("text");
-          _$insertNode2(_el$76, _el$77);
-          _$setProp3(_el$76, "flexDirection", "row");
-          _$setProp3(_el$76, "gap", 2);
-          _$insert3(_el$76, () => label("dossier"), _el$77);
-          _$insertNode2(_el$77, _$createTextNode2(`the whole record as markdown`));
-          _$setProp3(_el$77, "wrapMode", "word");
-          _$setProp3(_el$77, "flexGrow", 1);
-          _$effect3((_$p) => _$setProp3(_el$77, "fg", theme().text.muted, _$p));
-          return _el$76;
+          var _el$85 = _$createElement3("box"), _el$86 = _$createElement3("text");
+          _$insertNode2(_el$85, _el$86);
+          _$setProp3(_el$85, "flexDirection", "row");
+          _$setProp3(_el$85, "gap", 2);
+          _$insert3(_el$85, () => label("dossier"), _el$86);
+          _$insertNode2(_el$86, _$createTextNode2(`the whole record as markdown`));
+          _$setProp3(_el$86, "wrapMode", "word");
+          _$setProp3(_el$86, "flexGrow", 1);
+          _$effect3((_$p) => _$setProp3(_el$86, "fg", theme().text.muted, _$p));
+          return _el$85;
         })();
-      })(), _el$62);
-      _$insert3(_el$61, (() => {
+      })(), _el$71);
+      _$insert3(_el$70, (() => {
         var _c$8 = _$memo3(() => !!props.onSaveDossier);
         return () => _c$8() ? (() => {
-          var _el$79 = _$createElement3("box"), _el$80 = _$createElement3("text");
-          _$insertNode2(_el$79, _el$80);
-          _$setProp3(_el$79, "flexDirection", "row");
-          _$setProp3(_el$79, "gap", 2);
-          _$setProp3(_el$79, "onMouseUp", (event) => {
+          var _el$88 = _$createElement3("box"), _el$89 = _$createElement3("text");
+          _$insertNode2(_el$88, _el$89);
+          _$setProp3(_el$88, "flexDirection", "row");
+          _$setProp3(_el$88, "gap", 2);
+          _$setProp3(_el$88, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             saveDossier();
           });
-          _$setProp3(_el$79, "onMouseOver", () => setSaveHovered(true));
-          _$setProp3(_el$79, "onMouseOut", () => setSaveHovered(false));
-          _$insert3(_el$79, () => label("save"), _el$80);
-          _$insertNode2(_el$80, _$createTextNode2(`the whole record as a file`));
-          _$setProp3(_el$80, "wrapMode", "word");
-          _$setProp3(_el$80, "flexGrow", 1);
-          _$insert3(_el$79, _$createComponent2(Affordance, {
+          _$setProp3(_el$88, "onMouseOver", () => setSaveHovered(true));
+          _$setProp3(_el$88, "onMouseOut", () => setSaveHovered(false));
+          _$insert3(_el$88, () => label("save"), _el$89);
+          _$insertNode2(_el$89, _$createTextNode2(`the whole record as a file`));
+          _$setProp3(_el$89, "wrapMode", "word");
+          _$setProp3(_el$89, "flexGrow", 1);
+          _$insert3(_el$88, _$createComponent2(Affordance, {
             get theme() {
               return theme();
             },
@@ -4174,31 +4290,31 @@ var StatusDialogBody = (props) => {
               return rowAck("save", copied(), failed(), ascii ? "+ saved" : "\u2713 saved");
             }
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$80, "fg", theme().text.base, _$p));
-          return _el$79;
+          _$effect3((_$p) => _$setProp3(_el$89, "fg", theme().text.base, _$p));
+          return _el$88;
         })() : null;
-      })(), _el$62);
-      _$insert3(_el$61, (() => {
+      })(), _el$71);
+      _$insert3(_el$70, (() => {
         var _c$9 = _$memo3(() => !!props.onVerifyDossier);
         return () => _c$9() ? (() => {
-          var _el$82 = _$createElement3("box"), _el$83 = _$createElement3("text");
-          _$insertNode2(_el$82, _el$83);
-          _$setProp3(_el$82, "flexDirection", "row");
-          _$setProp3(_el$82, "gap", 2);
-          _$setProp3(_el$82, "zIndex", 1);
-          _$setProp3(_el$82, "onMouseUp", (event) => {
+          var _el$91 = _$createElement3("box"), _el$92 = _$createElement3("text");
+          _$insertNode2(_el$91, _el$92);
+          _$setProp3(_el$91, "flexDirection", "row");
+          _$setProp3(_el$91, "gap", 2);
+          _$setProp3(_el$91, "zIndex", 1);
+          _$setProp3(_el$91, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             verifyDossier();
           });
-          _$setProp3(_el$82, "onMouseOver", () => setVerifyDossierHovered(true));
-          _$setProp3(_el$82, "onMouseOut", () => setVerifyDossierHovered(false));
-          _$insert3(_el$82, () => label("verify"), _el$83);
-          _$setProp3(_el$83, "wrapMode", "word");
-          _$setProp3(_el$83, "flexGrow", 1);
-          _$insert3(_el$83, () => `the shas the record quotes, checked${verifySuffix()}`);
-          _$insert3(_el$82, _$createComponent2(Affordance, {
+          _$setProp3(_el$91, "onMouseOver", () => setVerifyDossierHovered(true));
+          _$setProp3(_el$91, "onMouseOut", () => setVerifyDossierHovered(false));
+          _$insert3(_el$91, () => label("verify"), _el$92);
+          _$setProp3(_el$92, "wrapMode", "word");
+          _$setProp3(_el$92, "flexGrow", 1);
+          _$insert3(_el$92, () => `the shas the record quotes, checked${verifySuffix()}`);
+          _$insert3(_el$91, _$createComponent2(Affordance, {
             get theme() {
               return theme();
             },
@@ -4209,31 +4325,31 @@ var StatusDialogBody = (props) => {
             },
             width: 6
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$83, "fg", theme().text.base, _$p));
-          return _el$82;
+          _$effect3((_$p) => _$setProp3(_el$92, "fg", theme().text.base, _$p));
+          return _el$91;
         })() : null;
-      })(), _el$62);
-      _$insert3(_el$61, (() => {
+      })(), _el$71);
+      _$insert3(_el$70, (() => {
         var _c$0 = _$memo3(() => !!props.onReachDossier);
         return () => _c$0() ? (() => {
-          var _el$84 = _$createElement3("box"), _el$85 = _$createElement3("text");
-          _$insertNode2(_el$84, _el$85);
-          _$setProp3(_el$84, "flexDirection", "row");
-          _$setProp3(_el$84, "gap", 2);
-          _$setProp3(_el$84, "zIndex", 1);
-          _$setProp3(_el$84, "onMouseUp", (event) => {
+          var _el$93 = _$createElement3("box"), _el$94 = _$createElement3("text");
+          _$insertNode2(_el$93, _el$94);
+          _$setProp3(_el$93, "flexDirection", "row");
+          _$setProp3(_el$93, "gap", 2);
+          _$setProp3(_el$93, "zIndex", 1);
+          _$setProp3(_el$93, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             reachDossier();
           });
-          _$setProp3(_el$84, "onMouseOver", () => setReachDossierHovered(true));
-          _$setProp3(_el$84, "onMouseOut", () => setReachDossierHovered(false));
-          _$insert3(_el$84, () => label("reach"), _el$85);
-          _$setProp3(_el$85, "wrapMode", "word");
-          _$setProp3(_el$85, "flexGrow", 1);
-          _$insert3(_el$85, () => `the shas the record quotes, on this line${reachSuffix()}`);
-          _$insert3(_el$84, _$createComponent2(Affordance, {
+          _$setProp3(_el$93, "onMouseOver", () => setReachDossierHovered(true));
+          _$setProp3(_el$93, "onMouseOut", () => setReachDossierHovered(false));
+          _$insert3(_el$93, () => label("reach"), _el$94);
+          _$setProp3(_el$94, "wrapMode", "word");
+          _$setProp3(_el$94, "flexGrow", 1);
+          _$insert3(_el$94, () => `the shas the record quotes, on this line${reachSuffix()}`);
+          _$insert3(_el$93, _$createComponent2(Affordance, {
             get theme() {
               return theme();
             },
@@ -4244,31 +4360,31 @@ var StatusDialogBody = (props) => {
             },
             width: 6
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$85, "fg", theme().text.base, _$p));
-          return _el$84;
+          _$effect3((_$p) => _$setProp3(_el$94, "fg", theme().text.base, _$p));
+          return _el$93;
         })() : null;
-      })(), _el$62);
-      _$insert3(_el$61, (() => {
+      })(), _el$71);
+      _$insert3(_el$70, (() => {
         var _c$1 = _$memo3(() => !!props.onSignDossier);
         return () => _c$1() ? (() => {
-          var _el$86 = _$createElement3("box"), _el$87 = _$createElement3("text");
-          _$insertNode2(_el$86, _el$87);
-          _$setProp3(_el$86, "flexDirection", "row");
-          _$setProp3(_el$86, "gap", 2);
-          _$setProp3(_el$86, "zIndex", 1);
-          _$setProp3(_el$86, "onMouseUp", (event) => {
+          var _el$95 = _$createElement3("box"), _el$96 = _$createElement3("text");
+          _$insertNode2(_el$95, _el$96);
+          _$setProp3(_el$95, "flexDirection", "row");
+          _$setProp3(_el$95, "gap", 2);
+          _$setProp3(_el$95, "zIndex", 1);
+          _$setProp3(_el$95, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             signDossier();
           });
-          _$setProp3(_el$86, "onMouseOver", () => setSignDossierHovered(true));
-          _$setProp3(_el$86, "onMouseOut", () => setSignDossierHovered(false));
-          _$insert3(_el$86, () => label("sign"), _el$87);
-          _$setProp3(_el$87, "wrapMode", "word");
-          _$setProp3(_el$87, "flexGrow", 1);
-          _$insert3(_el$87, () => `the shas the record quotes, signed${signSuffix()}`);
-          _$insert3(_el$86, _$createComponent2(Affordance, {
+          _$setProp3(_el$95, "onMouseOver", () => setSignDossierHovered(true));
+          _$setProp3(_el$95, "onMouseOut", () => setSignDossierHovered(false));
+          _$insert3(_el$95, () => label("sign"), _el$96);
+          _$setProp3(_el$96, "wrapMode", "word");
+          _$setProp3(_el$96, "flexGrow", 1);
+          _$insert3(_el$96, () => `the shas the record quotes, signed${signSuffix()}`);
+          _$insert3(_el$95, _$createComponent2(Affordance, {
             get theme() {
               return theme();
             },
@@ -4279,31 +4395,31 @@ var StatusDialogBody = (props) => {
             },
             width: 6
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$87, "fg", theme().text.base, _$p));
-          return _el$86;
+          _$effect3((_$p) => _$setProp3(_el$96, "fg", theme().text.base, _$p));
+          return _el$95;
         })() : null;
-      })(), _el$62);
-      _$insert3(_el$61, (() => {
+      })(), _el$71);
+      _$insert3(_el$70, (() => {
         var _c$10 = _$memo3(() => !!props.onSealDossier);
         return () => _c$10() ? (() => {
-          var _el$88 = _$createElement3("box"), _el$89 = _$createElement3("text");
-          _$insertNode2(_el$88, _el$89);
-          _$setProp3(_el$88, "flexDirection", "row");
-          _$setProp3(_el$88, "gap", 2);
-          _$setProp3(_el$88, "zIndex", 1);
-          _$setProp3(_el$88, "onMouseUp", (event) => {
+          var _el$97 = _$createElement3("box"), _el$98 = _$createElement3("text");
+          _$insertNode2(_el$97, _el$98);
+          _$setProp3(_el$97, "flexDirection", "row");
+          _$setProp3(_el$97, "gap", 2);
+          _$setProp3(_el$97, "zIndex", 1);
+          _$setProp3(_el$97, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             sealDossier();
           });
-          _$setProp3(_el$88, "onMouseOver", () => setSealDossierHovered(true));
-          _$setProp3(_el$88, "onMouseOut", () => setSealDossierHovered(false));
-          _$insert3(_el$88, () => label("seal"), _el$89);
-          _$setProp3(_el$89, "wrapMode", "word");
-          _$setProp3(_el$89, "flexGrow", 1);
-          _$insert3(_el$89, () => `the record, sealed into a file${sealSuffix()}`);
-          _$insert3(_el$88, _$createComponent2(Affordance, {
+          _$setProp3(_el$97, "onMouseOver", () => setSealDossierHovered(true));
+          _$setProp3(_el$97, "onMouseOut", () => setSealDossierHovered(false));
+          _$insert3(_el$97, () => label("seal"), _el$98);
+          _$setProp3(_el$98, "wrapMode", "word");
+          _$setProp3(_el$98, "flexGrow", 1);
+          _$insert3(_el$98, () => `the record, sealed into a file${sealSuffix()}`);
+          _$insert3(_el$97, _$createComponent2(Affordance, {
             get theme() {
               return theme();
             },
@@ -4314,63 +4430,63 @@ var StatusDialogBody = (props) => {
             },
             width: 6
           }), null);
-          _$effect3((_$p) => _$setProp3(_el$89, "fg", theme().text.base, _$p));
-          return _el$88;
+          _$effect3((_$p) => _$setProp3(_el$98, "fg", theme().text.base, _$p));
+          return _el$97;
         })() : null;
-      })(), _el$62);
-      _$insertNode2(_el$62, _el$63);
-      _$setProp3(_el$62, "flexDirection", "row");
-      _$setProp3(_el$62, "gap", 2);
-      _$setProp3(_el$62, "zIndex", 1);
-      _$setProp3(_el$62, "onMouseUp", (event) => {
+      })(), _el$71);
+      _$insertNode2(_el$71, _el$72);
+      _$setProp3(_el$71, "flexDirection", "row");
+      _$setProp3(_el$71, "gap", 2);
+      _$setProp3(_el$71, "zIndex", 1);
+      _$setProp3(_el$71, "onMouseUp", (event) => {
         if (event.button !== 0)
           return;
         event.stopPropagation();
         toggleFind();
       });
-      _$setProp3(_el$62, "onMouseOver", () => setFindHovered(true));
-      _$setProp3(_el$62, "onMouseOut", () => setFindHovered(false));
-      _$insert3(_el$62, () => label("find"), _el$63);
-      _$setProp3(_el$63, "wrapMode", "word");
-      _$setProp3(_el$63, "flexGrow", 1);
-      _$insert3(_el$63, () => findOpen() ? "hide find" : "find in the record");
-      _$insert3(_el$61, _$createComponent2(Show2, {
+      _$setProp3(_el$71, "onMouseOver", () => setFindHovered(true));
+      _$setProp3(_el$71, "onMouseOut", () => setFindHovered(false));
+      _$insert3(_el$71, () => label("find"), _el$72);
+      _$setProp3(_el$72, "wrapMode", "word");
+      _$setProp3(_el$72, "flexGrow", 1);
+      _$insert3(_el$72, () => findOpen() ? "hide find" : "find in the record");
+      _$insert3(_el$70, _$createComponent2(Show2, {
         get when() {
           return findOpen();
         },
         get children() {
-          var _el$64 = _$createElement3("box"), _el$65 = _$createElement3("input"), _el$66 = _$createElement3("text"), _el$67 = _$createElement3("box"), _el$68 = _$createElement3("text");
-          _$insertNode2(_el$64, _el$65);
-          _$insertNode2(_el$64, _el$66);
-          _$insertNode2(_el$64, _el$67);
-          _$setProp3(_el$64, "flexDirection", "row");
-          _$setProp3(_el$64, "gap", 2);
-          _$insert3(_el$64, () => label("query"), _el$65);
-          _$use((el) => setFindRef(el), _el$65);
-          _$setProp3(_el$65, "flexGrow", 1);
-          _$setProp3(_el$65, "placeholder", "type to find...");
-          _$setProp3(_el$65, "onInput", (value) => setFindQuery(value));
-          _$setProp3(_el$66, "wrapMode", "none");
-          _$setProp3(_el$66, "flexShrink", 0);
-          _$insert3(_el$66, () => matchLabel(findCount()));
-          _$insertNode2(_el$67, _el$68);
-          _$setProp3(_el$67, "flexDirection", "row");
-          _$setProp3(_el$67, "onMouseUp", (event) => {
+          var _el$73 = _$createElement3("box"), _el$74 = _$createElement3("input"), _el$75 = _$createElement3("text"), _el$76 = _$createElement3("box"), _el$77 = _$createElement3("text");
+          _$insertNode2(_el$73, _el$74);
+          _$insertNode2(_el$73, _el$75);
+          _$insertNode2(_el$73, _el$76);
+          _$setProp3(_el$73, "flexDirection", "row");
+          _$setProp3(_el$73, "gap", 2);
+          _$insert3(_el$73, () => label("query"), _el$74);
+          _$use((el) => setFindRef(el), _el$74);
+          _$setProp3(_el$74, "flexGrow", 1);
+          _$setProp3(_el$74, "placeholder", "type to find...");
+          _$setProp3(_el$74, "onInput", (value) => setFindQuery(value));
+          _$setProp3(_el$75, "wrapMode", "none");
+          _$setProp3(_el$75, "flexShrink", 0);
+          _$insert3(_el$75, () => matchLabel(findCount()));
+          _$insertNode2(_el$76, _el$77);
+          _$setProp3(_el$76, "flexDirection", "row");
+          _$setProp3(_el$76, "onMouseUp", (event) => {
             if (event.button !== 0)
               return;
             event.stopPropagation();
             closeFind();
           });
-          _$setProp3(_el$67, "onMouseOver", () => setCloseHovered(true));
-          _$setProp3(_el$67, "onMouseOut", () => setCloseHovered(false));
-          _$insertNode2(_el$68, _$createTextNode2(`close`));
-          _$setProp3(_el$68, "wrapMode", "none");
+          _$setProp3(_el$76, "onMouseOver", () => setCloseHovered(true));
+          _$setProp3(_el$76, "onMouseOut", () => setCloseHovered(false));
+          _$insertNode2(_el$77, _$createTextNode2(`close`));
+          _$setProp3(_el$77, "wrapMode", "none");
           _$effect3((_p$) => {
-            var _v$18 = findCount() > 0 ? theme().text.base : theme().text.faint, _v$19 = findCount() > 0 ? TextAttributes3.BOLD : undefined, _v$20 = closeHovered() ? theme().text.base : theme().text.muted, _v$21 = closeHovered() && mono() ? TextAttributes3.BOLD : undefined;
-            _v$18 !== _p$.e && (_p$.e = _$setProp3(_el$66, "fg", _v$18, _p$.e));
-            _v$19 !== _p$.t && (_p$.t = _$setProp3(_el$66, "attributes", _v$19, _p$.t));
-            _v$20 !== _p$.a && (_p$.a = _$setProp3(_el$68, "fg", _v$20, _p$.a));
-            _v$21 !== _p$.o && (_p$.o = _$setProp3(_el$68, "attributes", _v$21, _p$.o));
+            var _v$20 = findCount() > 0 ? theme().text.base : theme().text.faint, _v$21 = findCount() > 0 ? TextAttributes3.BOLD : undefined, _v$22 = closeHovered() ? theme().text.base : theme().text.muted, _v$23 = closeHovered() && mono() ? TextAttributes3.BOLD : undefined;
+            _v$20 !== _p$.e && (_p$.e = _$setProp3(_el$75, "fg", _v$20, _p$.e));
+            _v$21 !== _p$.t && (_p$.t = _$setProp3(_el$75, "attributes", _v$21, _p$.t));
+            _v$22 !== _p$.a && (_p$.a = _$setProp3(_el$77, "fg", _v$22, _p$.a));
+            _v$23 !== _p$.o && (_p$.o = _$setProp3(_el$77, "attributes", _v$23, _p$.o));
             return _p$;
           }, {
             e: undefined,
@@ -4378,114 +4494,114 @@ var StatusDialogBody = (props) => {
             a: undefined,
             o: undefined
           });
-          return _el$64;
+          return _el$73;
         }
-      }), _el$70);
-      _$insertNode2(_el$70, _el$72);
-      _$setProp3(_el$70, "flexDirection", "row");
-      _$setProp3(_el$70, "gap", 2);
-      _$insert3(_el$70, _$createComponent2(Show2, {
+      }), _el$79);
+      _$insertNode2(_el$79, _el$81);
+      _$setProp3(_el$79, "flexDirection", "row");
+      _$setProp3(_el$79, "gap", 2);
+      _$insert3(_el$79, _$createComponent2(Show2, {
         get when() {
           return props.onCopyDossierSection;
         },
         get children() {
-          var _el$71 = _$createElement3("box");
-          _$setProp3(_el$71, "flexDirection", "column");
-          _$setProp3(_el$71, "gap", 0);
-          _$setProp3(_el$71, "flexShrink", 0);
-          _$setProp3(_el$71, "width", 14);
-          _$insert3(_el$71, _$createComponent2(For2, {
+          var _el$80 = _$createElement3("box");
+          _$setProp3(_el$80, "flexDirection", "column");
+          _$setProp3(_el$80, "gap", 0);
+          _$setProp3(_el$80, "flexShrink", 0);
+          _$setProp3(_el$80, "width", 14);
+          _$insert3(_el$80, _$createComponent2(For2, {
             get each() {
               return outline();
             },
             children: (entry) => {
               const ack = () => rowAck(`section:${entry.id}`, copied(), failed(), ascii ? "+ copied" : "\u2713 copied");
               return (() => {
-                var _el$90 = _$createElement3("box"), _el$91 = _$createElement3("text");
-                _$insertNode2(_el$90, _el$91);
-                _$setProp3(_el$90, "flexDirection", "row");
-                _$setProp3(_el$90, "gap", 1);
-                _$setProp3(_el$90, "flexShrink", 0);
-                _$setProp3(_el$90, "width", 14);
-                _$setProp3(_el$90, "onMouseUp", (event) => {
+                var _el$99 = _$createElement3("box"), _el$100 = _$createElement3("text");
+                _$insertNode2(_el$99, _el$100);
+                _$setProp3(_el$99, "flexDirection", "row");
+                _$setProp3(_el$99, "gap", 1);
+                _$setProp3(_el$99, "flexShrink", 0);
+                _$setProp3(_el$99, "width", 14);
+                _$setProp3(_el$99, "onMouseUp", (event) => {
                   if (event.button !== 0)
                     return;
                   event.stopPropagation();
                   copySection(entry);
                 });
-                _$setProp3(_el$91, "wrapMode", "none");
-                _$insert3(_el$91, () => ack() ?? entry.label);
+                _$setProp3(_el$100, "wrapMode", "none");
+                _$insert3(_el$100, () => ack() ?? entry.label);
                 _$effect3((_p$) => {
-                  var _v$22 = ack() !== null ? theme().text.base : theme().text.faint, _v$23 = ack() !== null ? TextAttributes3.BOLD : undefined;
-                  _v$22 !== _p$.e && (_p$.e = _$setProp3(_el$91, "fg", _v$22, _p$.e));
-                  _v$23 !== _p$.t && (_p$.t = _$setProp3(_el$91, "attributes", _v$23, _p$.t));
+                  var _v$24 = ack() !== null ? theme().text.base : theme().text.faint, _v$25 = ack() !== null ? TextAttributes3.BOLD : undefined;
+                  _v$24 !== _p$.e && (_p$.e = _$setProp3(_el$100, "fg", _v$24, _p$.e));
+                  _v$25 !== _p$.t && (_p$.t = _$setProp3(_el$100, "attributes", _v$25, _p$.t));
                   return _p$;
                 }, {
                   e: undefined,
                   t: undefined
                 });
-                return _el$90;
+                return _el$99;
               })();
             }
           }));
-          return _el$71;
+          return _el$80;
         }
-      }), _el$72);
-      _$setProp3(_el$72, "flexDirection", "column");
-      _$setProp3(_el$72, "gap", 0);
-      _$insert3(_el$72, _$createComponent2(For2, {
+      }), _el$81);
+      _$setProp3(_el$81, "flexDirection", "column");
+      _$setProp3(_el$81, "gap", 0);
+      _$insert3(_el$81, _$createComponent2(For2, {
         get each() {
           return dossierRows();
         },
         children: (line, i) => dossierRow(line, i())
       }));
-      _$effect3((_$p) => _$setProp3(_el$63, "fg", findOpen() || findHovered() ? theme().text.base : theme().text.faint, _$p));
-      return _el$61;
+      _$effect3((_$p) => _$setProp3(_el$72, "fg", findOpen() || findHovered() ? theme().text.base : theme().text.faint, _$p));
+      return _el$70;
     }
   });
   return (() => {
-    var _el$92 = _$createElement3("box");
-    _$setProp3(_el$92, "flexDirection", "column");
-    _$setProp3(_el$92, "gap", 0);
-    _$insert3(_el$92, _$createComponent2(Show2, {
+    var _el$101 = _$createElement3("box");
+    _$setProp3(_el$101, "flexDirection", "column");
+    _$setProp3(_el$101, "gap", 0);
+    _$insert3(_el$101, _$createComponent2(Show2, {
       get when() {
         return props.noticeStale?.();
       },
       get children() {
-        var _el$93 = _$createElement3("text");
-        _$insertNode2(_el$93, _$createTextNode2(`snapshot unavailable - showing last known state`));
-        _$setProp3(_el$93, "wrapMode", "word");
-        _$effect3((_$p) => _$setProp3(_el$93, "fg", theme().text.faint, _$p));
-        return _el$93;
+        var _el$102 = _$createElement3("text");
+        _$insertNode2(_el$102, _$createTextNode2(`snapshot unavailable - showing last known state`));
+        _$setProp3(_el$102, "wrapMode", "word");
+        _$effect3((_$p) => _$setProp3(_el$102, "fg", theme().text.faint, _$p));
+        return _el$102;
       }
     }), null);
-    _$insert3(_el$92, _$createComponent2(Show2, {
+    _$insert3(_el$101, _$createComponent2(Show2, {
       get when() {
         return g();
       },
       get fallback() {
         return (() => {
-          var _el$95 = _$createElement3("text");
-          _$setProp3(_el$95, "wrapMode", "word");
-          _$insert3(_el$95, () => props.fallback);
-          _$effect3((_$p) => _$setProp3(_el$95, "fg", theme().text.base, _$p));
-          return _el$95;
+          var _el$104 = _$createElement3("text");
+          _$setProp3(_el$104, "wrapMode", "word");
+          _$insert3(_el$104, () => props.fallback);
+          _$effect3((_$p) => _$setProp3(_el$104, "fg", theme().text.base, _$p));
+          return _el$104;
         })();
       },
       children: (goal) => (() => {
-        var _el$96 = _$createElement3("box");
-        _$setProp3(_el$96, "flexDirection", "column");
-        _$setProp3(_el$96, "gap", 1);
-        _$setProp3(_el$96, "paddingRight", 1);
-        _$insert3(_el$96, () => renderOverview(goal), null);
-        _$insert3(_el$96, () => renderLedger(goal), null);
-        _$insert3(_el$96, () => renderDossier(goal), null);
-        _$insert3(_el$96, () => renderHistory(goal), null);
-        _$insert3(_el$96, renderElsewhere, null);
-        return _el$96;
+        var _el$105 = _$createElement3("box");
+        _$setProp3(_el$105, "flexDirection", "column");
+        _$setProp3(_el$105, "gap", 1);
+        _$setProp3(_el$105, "paddingRight", 1);
+        _$insert3(_el$105, () => renderOverview(goal), null);
+        _$insert3(_el$105, () => renderLedger(goal), null);
+        _$insert3(_el$105, () => renderDossier(goal), null);
+        _$insert3(_el$105, () => renderHistory(goal), null);
+        _$insert3(_el$105, renderElsewhere, null);
+        return _el$105;
       })()
     }), null);
-    return _el$92;
+    return _el$101;
   })();
 };
 
@@ -4494,7 +4610,7 @@ import { createElement as _$createElement4, setProp as _$setProp4, memo as _$mem
 import { TextAttributes as TextAttributes4 } from "@opentui/core";
 import { createSignal as createSignal3, Show as Show3 } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
-var stateWord2 = (goal) => goal.status === "paused" ? "paused" : goal.status === "active" ? goal.evaluating ? "checking" : goal.waiting ? "waiting" : goal.queued ? "queued" : isRetryStuck(goal) ? "stuck" : "active" : goal.status;
+var stateWord2 = (goal) => goal.status === "active" ? activityWord(goal) : goal.status;
 var CONTEXT_MENU_ROWS = 6;
 var CARD_VERTICAL_PADDING = 2;
 var CARD_WIDTH_MIN = 52;
@@ -4898,32 +5014,53 @@ var HudCard = (props) => {
         return _el$19;
       }
     }), null);
-    _$insert4(_el$9, _$createComponent3(Show3, {
+    _$insert4(_el$14, _$createComponent3(Show3, {
       get when() {
-        return _$memo4(() => !!plan().spend)() ? g().spend : undefined;
+        return flowBadge(g(), ascii());
       },
-      children: (spend) => (() => {
-        var _el$23 = _$createElement4("box"), _el$24 = _$createElement4("text"), _el$26 = _$createElement4("text");
-        _$insertNode3(_el$23, _el$24);
-        _$insertNode3(_el$23, _el$26);
-        _$setProp4(_el$23, "flexDirection", "row");
-        _$setProp4(_el$23, "gap", 1);
-        _$insertNode3(_el$24, _$createTextNode3(`spend`));
-        _$setProp4(_el$24, "wrapMode", "none");
-        _$setProp4(_el$24, "flexShrink", 0);
-        _$setProp4(_el$24, "width", LABEL);
-        _$setProp4(_el$26, "wrapMode", "none");
-        _$insert4(_el$26, () => formatSpend(spend(), spendWidth(width())));
+      children: (badge) => (() => {
+        var _el$23 = _$createElement4("text");
+        _$setProp4(_el$23, "wrapMode", "none");
+        _$setProp4(_el$23, "flexShrink", 0);
+        _$insert4(_el$23, () => ` \xB7 ${badge()}`);
         _$effect4((_p$) => {
-          var _v$19 = theme().text.faint, _v$20 = theme().text.muted;
-          _v$19 !== _p$.e && (_p$.e = _$setProp4(_el$24, "fg", _v$19, _p$.e));
-          _v$20 !== _p$.t && (_p$.t = _$setProp4(_el$26, "fg", _v$20, _p$.t));
+          var _v$19 = mono() ? theme().text.base : theme().text.feedback.info.base, _v$20 = mono() ? undefined : TextAttributes4.BOLD;
+          _v$19 !== _p$.e && (_p$.e = _$setProp4(_el$23, "fg", _v$19, _p$.e));
+          _v$20 !== _p$.t && (_p$.t = _$setProp4(_el$23, "attributes", _v$20, _p$.t));
           return _p$;
         }, {
           e: undefined,
           t: undefined
         });
         return _el$23;
+      })()
+    }), null);
+    _$insert4(_el$9, _$createComponent3(Show3, {
+      get when() {
+        return _$memo4(() => !!plan().spend)() ? g().spend : undefined;
+      },
+      children: (spend) => (() => {
+        var _el$24 = _$createElement4("box"), _el$25 = _$createElement4("text"), _el$27 = _$createElement4("text");
+        _$insertNode3(_el$24, _el$25);
+        _$insertNode3(_el$24, _el$27);
+        _$setProp4(_el$24, "flexDirection", "row");
+        _$setProp4(_el$24, "gap", 1);
+        _$insertNode3(_el$25, _$createTextNode3(`spend`));
+        _$setProp4(_el$25, "wrapMode", "none");
+        _$setProp4(_el$25, "flexShrink", 0);
+        _$setProp4(_el$25, "width", LABEL);
+        _$setProp4(_el$27, "wrapMode", "none");
+        _$insert4(_el$27, () => formatSpend(spend(), spendWidth(width())));
+        _$effect4((_p$) => {
+          var _v$21 = theme().text.faint, _v$22 = theme().text.muted;
+          _v$21 !== _p$.e && (_p$.e = _$setProp4(_el$25, "fg", _v$21, _p$.e));
+          _v$22 !== _p$.t && (_p$.t = _$setProp4(_el$27, "fg", _v$22, _p$.t));
+          return _p$;
+        }, {
+          e: undefined,
+          t: undefined
+        });
+        return _el$24;
       })()
     }), _el$20);
     _$insert4(_el$9, _$createComponent3(Show3, {
@@ -4944,83 +5081,83 @@ var HudCard = (props) => {
             },
             get fallback() {
               return (() => {
-                var _el$32 = _$createElement4("box"), _el$33 = _$createElement4("text"), _el$35 = _$createElement4("text");
-                _$insertNode3(_el$32, _el$33);
-                _$insertNode3(_el$32, _el$35);
-                _$setProp4(_el$32, "flexDirection", "row");
-                _$setProp4(_el$32, "gap", 1);
-                _$insertNode3(_el$33, _$createTextNode3(`context`));
-                _$setProp4(_el$33, "wrapMode", "none");
-                _$setProp4(_el$33, "flexShrink", 0);
-                _$setProp4(_el$33, "width", LABEL);
-                _$setProp4(_el$35, "wrapMode", "none");
-                _$insert4(_el$35, () => `~${formatTokens(size())} tokens`);
-                _$insert4(_el$32, _$createComponent3(Show3, {
+                var _el$33 = _$createElement4("box"), _el$34 = _$createElement4("text"), _el$36 = _$createElement4("text");
+                _$insertNode3(_el$33, _el$34);
+                _$insertNode3(_el$33, _el$36);
+                _$setProp4(_el$33, "flexDirection", "row");
+                _$setProp4(_el$33, "gap", 1);
+                _$insertNode3(_el$34, _$createTextNode3(`context`));
+                _$setProp4(_el$34, "wrapMode", "none");
+                _$setProp4(_el$34, "flexShrink", 0);
+                _$setProp4(_el$34, "width", LABEL);
+                _$setProp4(_el$36, "wrapMode", "none");
+                _$insert4(_el$36, () => `~${formatTokens(size())} tokens`);
+                _$insert4(_el$33, _$createComponent3(Show3, {
                   get when() {
                     return marker();
                   },
                   children: (m) => (() => {
-                    var _el$36 = _$createElement4("text");
-                    _$setProp4(_el$36, "wrapMode", "none");
-                    _$setProp4(_el$36, "flexShrink", 0);
-                    _$insert4(_el$36, () => `\xB7 ${m().text}`);
-                    _$effect4((_$p) => _$setProp4(_el$36, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
-                    return _el$36;
+                    var _el$37 = _$createElement4("text");
+                    _$setProp4(_el$37, "wrapMode", "none");
+                    _$setProp4(_el$37, "flexShrink", 0);
+                    _$insert4(_el$37, () => `\xB7 ${m().text}`);
+                    _$effect4((_$p) => _$setProp4(_el$37, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
+                    return _el$37;
                   })()
                 }), null);
                 _$effect4((_p$) => {
-                  var _v$24 = theme().text.faint, _v$25 = theme().text.muted;
-                  _v$24 !== _p$.e && (_p$.e = _$setProp4(_el$33, "fg", _v$24, _p$.e));
-                  _v$25 !== _p$.t && (_p$.t = _$setProp4(_el$35, "fg", _v$25, _p$.t));
+                  var _v$26 = theme().text.faint, _v$27 = theme().text.muted;
+                  _v$26 !== _p$.e && (_p$.e = _$setProp4(_el$34, "fg", _v$26, _p$.e));
+                  _v$27 !== _p$.t && (_p$.t = _$setProp4(_el$36, "fg", _v$27, _p$.t));
                   return _p$;
                 }, {
                   e: undefined,
                   t: undefined
                 });
-                return _el$32;
+                return _el$33;
               })();
             },
             get children() {
-              var _el$27 = _$createElement4("box"), _el$28 = _$createElement4("text"), _el$30 = _$createElement4("text"), _el$31 = _$createElement4("text");
-              _$insertNode3(_el$27, _el$28);
-              _$insertNode3(_el$27, _el$30);
-              _$insertNode3(_el$27, _el$31);
-              _$setProp4(_el$27, "flexDirection", "row");
-              _$setProp4(_el$27, "gap", 1);
-              _$insertNode3(_el$28, _$createTextNode3(`context`));
-              _$setProp4(_el$28, "wrapMode", "none");
-              _$setProp4(_el$28, "flexShrink", 0);
-              _$setProp4(_el$28, "width", LABEL);
-              _$setProp4(_el$30, "wrapMode", "none");
-              _$setProp4(_el$30, "flexShrink", 0);
-              _$insert4(_el$30, () => meter().text);
+              var _el$28 = _$createElement4("box"), _el$29 = _$createElement4("text"), _el$31 = _$createElement4("text"), _el$32 = _$createElement4("text");
+              _$insertNode3(_el$28, _el$29);
+              _$insertNode3(_el$28, _el$31);
+              _$insertNode3(_el$28, _el$32);
+              _$setProp4(_el$28, "flexDirection", "row");
+              _$setProp4(_el$28, "gap", 1);
+              _$insertNode3(_el$29, _$createTextNode3(`context`));
+              _$setProp4(_el$29, "wrapMode", "none");
+              _$setProp4(_el$29, "flexShrink", 0);
+              _$setProp4(_el$29, "width", LABEL);
               _$setProp4(_el$31, "wrapMode", "none");
-              _$insert4(_el$31, () => `~${formatTokens(size())} of ${formatTokens(g().compactAtTokens)} \xB7 ${meter().pct}%`);
-              _$insert4(_el$27, _$createComponent3(Show3, {
+              _$setProp4(_el$31, "flexShrink", 0);
+              _$insert4(_el$31, () => meter().text);
+              _$setProp4(_el$32, "wrapMode", "none");
+              _$insert4(_el$32, () => `~${formatTokens(size())} of ${formatTokens(g().compactAtTokens)} \xB7 ${meter().pct}%`);
+              _$insert4(_el$28, _$createComponent3(Show3, {
                 get when() {
                   return marker();
                 },
                 children: (m) => (() => {
-                  var _el$37 = _$createElement4("text");
-                  _$setProp4(_el$37, "wrapMode", "none");
-                  _$setProp4(_el$37, "flexShrink", 0);
-                  _$insert4(_el$37, () => `\xB7 ${m().text}`);
-                  _$effect4((_$p) => _$setProp4(_el$37, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
-                  return _el$37;
+                  var _el$38 = _$createElement4("text");
+                  _$setProp4(_el$38, "wrapMode", "none");
+                  _$setProp4(_el$38, "flexShrink", 0);
+                  _$insert4(_el$38, () => `\xB7 ${m().text}`);
+                  _$effect4((_$p) => _$setProp4(_el$38, "fg", compactMarkerFg(theme(), m().tone, mono()), _$p));
+                  return _el$38;
                 })()
               }), null);
               _$effect4((_p$) => {
-                var _v$21 = theme().text.faint, _v$22 = barFg(), _v$23 = trailFg();
-                _v$21 !== _p$.e && (_p$.e = _$setProp4(_el$28, "fg", _v$21, _p$.e));
-                _v$22 !== _p$.t && (_p$.t = _$setProp4(_el$30, "fg", _v$22, _p$.t));
-                _v$23 !== _p$.a && (_p$.a = _$setProp4(_el$31, "fg", _v$23, _p$.a));
+                var _v$23 = theme().text.faint, _v$24 = barFg(), _v$25 = trailFg();
+                _v$23 !== _p$.e && (_p$.e = _$setProp4(_el$29, "fg", _v$23, _p$.e));
+                _v$24 !== _p$.t && (_p$.t = _$setProp4(_el$31, "fg", _v$24, _p$.t));
+                _v$25 !== _p$.a && (_p$.a = _$setProp4(_el$32, "fg", _v$25, _p$.a));
                 return _p$;
               }, {
                 e: undefined,
                 t: undefined,
                 a: undefined
               });
-              return _el$27;
+              return _el$28;
             }
           });
         })();
@@ -5031,28 +5168,28 @@ var HudCard = (props) => {
         return hint();
       },
       children: (h) => (() => {
-        var _el$38 = _$createElement4("box"), _el$39 = _$createElement4("text"), _el$41 = _$createElement4("text");
-        _$insertNode3(_el$38, _el$39);
-        _$insertNode3(_el$38, _el$41);
-        _$setProp4(_el$38, "flexDirection", "row");
-        _$setProp4(_el$38, "gap", 1);
-        _$insertNode3(_el$39, _$createTextNode3(`hint`));
-        _$setProp4(_el$39, "wrapMode", "none");
-        _$setProp4(_el$39, "flexShrink", 0);
-        _$setProp4(_el$39, "width", LABEL);
-        _$setProp4(_el$41, "wrapMode", "none");
-        _$setProp4(_el$41, "flexGrow", 1);
-        _$insert4(_el$41, () => h().card);
+        var _el$39 = _$createElement4("box"), _el$40 = _$createElement4("text"), _el$42 = _$createElement4("text");
+        _$insertNode3(_el$39, _el$40);
+        _$insertNode3(_el$39, _el$42);
+        _$setProp4(_el$39, "flexDirection", "row");
+        _$setProp4(_el$39, "gap", 1);
+        _$insertNode3(_el$40, _$createTextNode3(`hint`));
+        _$setProp4(_el$40, "wrapMode", "none");
+        _$setProp4(_el$40, "flexShrink", 0);
+        _$setProp4(_el$40, "width", LABEL);
+        _$setProp4(_el$42, "wrapMode", "none");
+        _$setProp4(_el$42, "flexGrow", 1);
+        _$insert4(_el$42, () => h().card);
         _$effect4((_p$) => {
-          var _v$26 = theme().text.faint, _v$27 = theme().text.muted;
-          _v$26 !== _p$.e && (_p$.e = _$setProp4(_el$39, "fg", _v$26, _p$.e));
-          _v$27 !== _p$.t && (_p$.t = _$setProp4(_el$41, "fg", _v$27, _p$.t));
+          var _v$28 = theme().text.faint, _v$29 = theme().text.muted;
+          _v$28 !== _p$.e && (_p$.e = _$setProp4(_el$40, "fg", _v$28, _p$.e));
+          _v$29 !== _p$.t && (_p$.t = _$setProp4(_el$42, "fg", _v$29, _p$.t));
           return _p$;
         }, {
           e: undefined,
           t: undefined
         });
-        return _el$38;
+        return _el$39;
       })()
     }), _el$20);
     _$insert4(_el$9, _$createComponent3(Show3, {
@@ -5060,27 +5197,27 @@ var HudCard = (props) => {
         return _$memo4(() => !!plan().last)() && last();
       },
       children: (entry) => (() => {
-        var _el$42 = _$createElement4("box"), _el$43 = _$createElement4("text"), _el$45 = _$createElement4("text"), _el$46 = _$createElement4("text");
-        _$insertNode3(_el$42, _el$43);
-        _$insertNode3(_el$42, _el$45);
-        _$insertNode3(_el$42, _el$46);
-        _$setProp4(_el$42, "flexDirection", "row");
-        _$setProp4(_el$42, "gap", 1);
-        _$insertNode3(_el$43, _$createTextNode3(`last`));
-        _$setProp4(_el$43, "wrapMode", "none");
-        _$setProp4(_el$43, "flexShrink", 0);
-        _$setProp4(_el$43, "width", LABEL);
-        _$setProp4(_el$45, "wrapMode", "none");
-        _$setProp4(_el$45, "flexShrink", 0);
-        _$insert4(_el$45, () => verdictEntryGlyph(entry(), ascii()));
+        var _el$43 = _$createElement4("box"), _el$44 = _$createElement4("text"), _el$46 = _$createElement4("text"), _el$47 = _$createElement4("text");
+        _$insertNode3(_el$43, _el$44);
+        _$insertNode3(_el$43, _el$46);
+        _$insertNode3(_el$43, _el$47);
+        _$setProp4(_el$43, "flexDirection", "row");
+        _$setProp4(_el$43, "gap", 1);
+        _$insertNode3(_el$44, _$createTextNode3(`last`));
+        _$setProp4(_el$44, "wrapMode", "none");
+        _$setProp4(_el$44, "flexShrink", 0);
+        _$setProp4(_el$44, "width", LABEL);
         _$setProp4(_el$46, "wrapMode", "none");
-        _$insert4(_el$46, () => `${entry().verdict.replace("_", " ")}${turnsSince() === 0 ? " \xB7 this turn" : ` \xB7 ${turnsSince()} turn${turnsSince() === 1 ? "" : "s"} since`}`);
+        _$setProp4(_el$46, "flexShrink", 0);
+        _$insert4(_el$46, () => verdictEntryGlyph(entry(), ascii()));
+        _$setProp4(_el$47, "wrapMode", "none");
+        _$insert4(_el$47, () => `${entry().verdict.replace("_", " ")}${turnsSince() === 0 ? " \xB7 this turn" : ` \xB7 ${turnsSince()} turn${turnsSince() === 1 ? "" : "s"} since`}`);
         _$effect4((_p$) => {
-          var _v$28 = theme().text.faint, _v$29 = verdictEntryAccentColor(theme(), entry(), mono()), _v$30 = TextAttributes4.BOLD, _v$31 = theme().text.muted;
-          _v$28 !== _p$.e && (_p$.e = _$setProp4(_el$43, "fg", _v$28, _p$.e));
-          _v$29 !== _p$.t && (_p$.t = _$setProp4(_el$45, "fg", _v$29, _p$.t));
-          _v$30 !== _p$.a && (_p$.a = _$setProp4(_el$45, "attributes", _v$30, _p$.a));
-          _v$31 !== _p$.o && (_p$.o = _$setProp4(_el$46, "fg", _v$31, _p$.o));
+          var _v$30 = theme().text.faint, _v$31 = verdictEntryAccentColor(theme(), entry(), mono()), _v$32 = TextAttributes4.BOLD, _v$33 = theme().text.muted;
+          _v$30 !== _p$.e && (_p$.e = _$setProp4(_el$44, "fg", _v$30, _p$.e));
+          _v$31 !== _p$.t && (_p$.t = _$setProp4(_el$46, "fg", _v$31, _p$.t));
+          _v$32 !== _p$.a && (_p$.a = _$setProp4(_el$46, "attributes", _v$32, _p$.a));
+          _v$33 !== _p$.o && (_p$.o = _$setProp4(_el$47, "fg", _v$33, _p$.o));
           return _p$;
         }, {
           e: undefined,
@@ -5088,7 +5225,7 @@ var HudCard = (props) => {
           a: undefined,
           o: undefined
         });
-        return _el$42;
+        return _el$43;
       })()
     }), _el$20);
     _$insert4(_el$9, _$createComponent3(Show3, {
@@ -5099,19 +5236,19 @@ var HudCard = (props) => {
         return (() => {
           const copyable = () => Boolean(props.onCopyReason);
           return (() => {
-            var _el$47 = _$createElement4("box"), _el$48 = _$createElement4("text"), _el$50 = _$createElement4("text");
-            _$insertNode3(_el$47, _el$48);
-            _$insertNode3(_el$47, _el$50);
-            _$setProp4(_el$47, "flexDirection", "row");
-            _$setProp4(_el$47, "gap", 1);
-            _$insertNode3(_el$48, _$createTextNode3(`why`));
-            _$setProp4(_el$48, "wrapMode", "none");
-            _$setProp4(_el$48, "flexShrink", 0);
-            _$setProp4(_el$48, "width", LABEL);
-            _$setProp4(_el$50, "wrapMode", "none");
-            _$setProp4(_el$50, "flexGrow", 1);
-            _$insert4(_el$50, () => truncate(whyReason(), conditionCells(), ascii() ? "..." : "\u2026"));
-            _$insert4(_el$47, (() => {
+            var _el$48 = _$createElement4("box"), _el$49 = _$createElement4("text"), _el$51 = _$createElement4("text");
+            _$insertNode3(_el$48, _el$49);
+            _$insertNode3(_el$48, _el$51);
+            _$setProp4(_el$48, "flexDirection", "row");
+            _$setProp4(_el$48, "gap", 1);
+            _$insertNode3(_el$49, _$createTextNode3(`why`));
+            _$setProp4(_el$49, "wrapMode", "none");
+            _$setProp4(_el$49, "flexShrink", 0);
+            _$setProp4(_el$49, "width", LABEL);
+            _$setProp4(_el$51, "wrapMode", "none");
+            _$setProp4(_el$51, "flexGrow", 1);
+            _$insert4(_el$51, () => truncate(whyReason(), conditionCells(), ascii() ? "..." : "\u2026"));
+            _$insert4(_el$48, (() => {
               var _c$2 = _$memo4(() => !!copyable());
               return () => _c$2() ? _$createComponent3(Affordance, {
                 get theme() {
@@ -5125,17 +5262,17 @@ var HudCard = (props) => {
               }) : null;
             })(), null);
             _$effect4((_p$) => {
-              var _v$32 = copyable() ? (event) => {
+              var _v$34 = copyable() ? (event) => {
                 if (event.button !== 0)
                   return;
                 event.stopPropagation();
                 props.onCopyReason?.(whyReason());
-              } : undefined, _v$33 = copyable() ? () => setWhyHovered(true) : undefined, _v$34 = copyable() ? () => setWhyHovered(false) : undefined, _v$35 = theme().text.faint, _v$36 = theme().text.muted;
-              _v$32 !== _p$.e && (_p$.e = _$setProp4(_el$47, "onMouseUp", _v$32, _p$.e));
-              _v$33 !== _p$.t && (_p$.t = _$setProp4(_el$47, "onMouseOver", _v$33, _p$.t));
-              _v$34 !== _p$.a && (_p$.a = _$setProp4(_el$47, "onMouseOut", _v$34, _p$.a));
-              _v$35 !== _p$.o && (_p$.o = _$setProp4(_el$48, "fg", _v$35, _p$.o));
-              _v$36 !== _p$.i && (_p$.i = _$setProp4(_el$50, "fg", _v$36, _p$.i));
+              } : undefined, _v$35 = copyable() ? () => setWhyHovered(true) : undefined, _v$36 = copyable() ? () => setWhyHovered(false) : undefined, _v$37 = theme().text.faint, _v$38 = theme().text.muted;
+              _v$34 !== _p$.e && (_p$.e = _$setProp4(_el$48, "onMouseUp", _v$34, _p$.e));
+              _v$35 !== _p$.t && (_p$.t = _$setProp4(_el$48, "onMouseOver", _v$35, _p$.t));
+              _v$36 !== _p$.a && (_p$.a = _$setProp4(_el$48, "onMouseOut", _v$36, _p$.a));
+              _v$37 !== _p$.o && (_p$.o = _$setProp4(_el$49, "fg", _v$37, _p$.o));
+              _v$38 !== _p$.i && (_p$.i = _$setProp4(_el$51, "fg", _v$38, _p$.i));
               return _p$;
             }, {
               e: undefined,
@@ -5144,7 +5281,7 @@ var HudCard = (props) => {
               o: undefined,
               i: undefined
             });
-            return _el$47;
+            return _el$48;
           })();
         })();
       }
@@ -5154,28 +5291,28 @@ var HudCard = (props) => {
         return _$memo4(() => !!plan().remediation)() && remediation();
       },
       children: (fix) => (() => {
-        var _el$51 = _$createElement4("box"), _el$52 = _$createElement4("text"), _el$54 = _$createElement4("text");
-        _$insertNode3(_el$51, _el$52);
-        _$insertNode3(_el$51, _el$54);
-        _$setProp4(_el$51, "flexDirection", "row");
-        _$setProp4(_el$51, "gap", 1);
-        _$insertNode3(_el$52, _$createTextNode3(`fix`));
-        _$setProp4(_el$52, "wrapMode", "none");
-        _$setProp4(_el$52, "flexShrink", 0);
-        _$setProp4(_el$52, "width", LABEL);
-        _$setProp4(_el$54, "wrapMode", "word");
-        _$setProp4(_el$54, "flexGrow", 1);
-        _$insert4(_el$54, () => fix().text);
+        var _el$52 = _$createElement4("box"), _el$53 = _$createElement4("text"), _el$55 = _$createElement4("text");
+        _$insertNode3(_el$52, _el$53);
+        _$insertNode3(_el$52, _el$55);
+        _$setProp4(_el$52, "flexDirection", "row");
+        _$setProp4(_el$52, "gap", 1);
+        _$insertNode3(_el$53, _$createTextNode3(`fix`));
+        _$setProp4(_el$53, "wrapMode", "none");
+        _$setProp4(_el$53, "flexShrink", 0);
+        _$setProp4(_el$53, "width", LABEL);
+        _$setProp4(_el$55, "wrapMode", "word");
+        _$setProp4(_el$55, "flexGrow", 1);
+        _$insert4(_el$55, () => fix().text);
         _$effect4((_p$) => {
-          var _v$37 = fixAccentColor(theme(), fix().tone === "error" ? "error" : "warning", mono()), _v$38 = fixAccentColor(theme(), fix().tone === "error" ? "error" : "warning", mono());
-          _v$37 !== _p$.e && (_p$.e = _$setProp4(_el$52, "fg", _v$37, _p$.e));
-          _v$38 !== _p$.t && (_p$.t = _$setProp4(_el$54, "fg", _v$38, _p$.t));
+          var _v$39 = fixAccentColor(theme(), fix().tone === "error" ? "error" : "warning", mono()), _v$40 = fixAccentColor(theme(), fix().tone === "error" ? "error" : "warning", mono());
+          _v$39 !== _p$.e && (_p$.e = _$setProp4(_el$53, "fg", _v$39, _p$.e));
+          _v$40 !== _p$.t && (_p$.t = _$setProp4(_el$55, "fg", _v$40, _p$.t));
           return _p$;
         }, {
           e: undefined,
           t: undefined
         });
-        return _el$51;
+        return _el$52;
       })()
     }), _el$20);
     _$insertNode3(_el$20, _el$21);
@@ -7027,7 +7164,7 @@ var GoalRpc = Rpc.define({
 
 // src/tui/app.tsx
 var TICK_MS = 15000;
-var ATTENTION_KINDS = new Set(["achieved", "impossible", "failed", "paused"]);
+var ATTENTION_KINDS = new Set(["achieved", "impossible", "failed", "paused", "error"]);
 var createTimerBookkeeping = () => {
   const intentTimers = new Map;
   const terminalTimers = new Set;
@@ -7060,6 +7197,8 @@ var createTimerBookkeeping = () => {
       toolEventDisposers.push(...disposers);
     },
     startClock: (tick, ms) => {
+      if (clockTimer)
+        clearInterval(clockTimer);
       clockTimer = setInterval(tick, ms);
     },
     dispose: () => {
@@ -7189,8 +7328,8 @@ var withIntentGlyph = (text, intent, ascii = false) => ({
   glyph: intentGlyph(intent, ascii),
   rest: text.slice(1)
 });
-var activityWord = (intent) => (AGENT_ICONS[intent] ?? AGENT_ICONS.thinking).label.toLowerCase();
-var activityBadgeCells = (intent) => cellWidth(` ${activityWord(intent)} `);
+var activityWord2 = (intent) => (AGENT_ICONS[intent] ?? AGENT_ICONS.thinking).label.toLowerCase();
+var activityBadgeCells = (intent) => cellWidth(` ${activityWord2(intent)} `);
 var intentAccent = (intent) => {
   switch (intent) {
     case "reading":
@@ -7388,18 +7527,31 @@ var app_default = Plugin.define({
         return sessionID.slice(-12);
       }
     };
+    const [dialogOthersStale, setDialogOthersStale] = createSignal4(false);
     const refreshOthers = () => rpc.list({}).then((result) => {
       const goals = parseListGoalOutput(result);
       if (!goals) {
         logUiError("refresh-others", "unparseable foreign-goals payload");
-        setDialogNoticeStale(true);
+        setDialogOthersStale(true);
         return;
       }
       setOthers(goals);
+      setDialogOthersStale(false);
     }).catch((error) => {
       logUiError("refresh-others", error);
-      setDialogNoticeStale(true);
+      setDialogOthersStale(true);
     });
+    const NOTICE_TRAIL_CAP = 8;
+    const [noticeTrail, setNoticeTrail] = createSignal4({});
+    const noteNotice = (notice) => {
+      setNoticeTrail((previous) => {
+        const tail = [...previous[notice.sessionID] ?? [], notice].slice(-NOTICE_TRAIL_CAP);
+        return {
+          ...previous,
+          [notice.sessionID]: tail
+        };
+      });
+    };
     const [statusDialogSession, setStatusDialogSession] = createSignal4(undefined);
     const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal4(false);
     const [iterationsExpanded, setIterationsExpanded] = createSignal4(false);
@@ -7470,6 +7622,8 @@ var app_default = Plugin.define({
         expandedOthers: () => foreignMoreExpanded(),
         onToggleExpandedOthers: () => setForeignMoreExpanded((v) => !v),
         noticeStale: () => dialogNoticeStale(),
+        noticeOthersStale: () => dialogOthersStale(),
+        trail: () => noticeTrail()[sessionID] ?? [],
         others: others(),
         sessionLabel
       };
@@ -7508,6 +7662,7 @@ var app_default = Plugin.define({
       setHudSession(undefined);
       setIterationsExpanded(false);
       setDialogNoticeStale(false);
+      setDialogOthersStale(false);
       refresh(sessionID).then((fresh) => setDialogNoticeStale(!fresh)).catch(() => setDialogNoticeStale(true));
       refreshOthers();
       const looped = () => {
@@ -7851,6 +8006,7 @@ var app_default = Plugin.define({
       }
     };
     const onNoticeInner = (notice) => {
+      noteNotice(notice);
       const here = currentSession() === notice.sessionID;
       if (notice.kind === "status") {
         showStatusDialog(notice.sessionID, notice.message);
@@ -7947,16 +8103,21 @@ var app_default = Plugin.define({
       handle: handleNoticeEvent,
       sleep: pumpSleep
     });
+    const repulling = new Set;
+    const repullStale = (sessionID) => {
+      if (repulling.has(sessionID))
+        return;
+      repulling.add(sessionID);
+      refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID)).finally(() => repulling.delete(sessionID));
+    };
     timers.startClock(() => {
       if (Object.values(entries()).some((entry) => entry.goal?.status === "active"))
         setNow(Date.now());
       const staleNow = Date.now();
-      for (const sessionID of staleUnprovenSessionIDs(entries(), staleNow)) {
-        refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID));
-      }
-      for (const sessionID of staleRecentlyTerminalSessionIDs(entries(), staleNow)) {
-        refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID));
-      }
+      for (const sessionID of staleUnprovenSessionIDs(entries(), staleNow))
+        repullStale(sessionID);
+      for (const sessionID of staleRecentlyTerminalSessionIDs(entries(), staleNow))
+        repullStale(sessionID);
       setEntries((previous) => dropSessions(previous, expiredTerminalSessionIDs(previous, staleNow, statusDialogSession()), statusDialogSession()));
       if (statusDialogOpen())
         refreshOthers();
@@ -8247,7 +8408,7 @@ var app_default = Plugin.define({
         };
         const activityWordText = () => {
           const intent = pillIntent();
-          return intent ? ` ${activityWord(intent)} ` : "";
+          return intent ? ` ${activityWord2(intent)} ` : "";
         };
         const glyphColor = () => {
           const intent = pillIntent();
@@ -8650,7 +8811,7 @@ export {
   NOTICE_SIGNALS,
   NO_ACTIVITY,
   activityBadgeCells,
-  activityWord,
+  activityWord2 as activityWord,
   applyIntentSignal,
   app_default as default,
   fadeNotice,

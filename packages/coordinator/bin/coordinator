@@ -27,7 +27,8 @@ find_root() {
 
 find_main_root() {
   local main
-  main=$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{print $2; exit}')
+  # Paths can contain spaces; take the whole line after "worktree ", not just field 2.
+  main=$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{sub(/^worktree /, ""); print; exit}')
   if [ -n "${main:-}" ] && [ -d "$main" ]; then
     printf '%s\n' "$main"
   else
@@ -209,7 +210,7 @@ state_jq() {
 
 slugify() {
   local s
-  s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//; s/-{2,}/-/g')
+  s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr '\n\r\t' '   ' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//; s/-{2,}/-/g')
   if [ -z "$s" ]; then s="task"; fi
   printf '%s' "$s"
 }
@@ -360,7 +361,11 @@ merge_status_json() {
   fi
 
   local rec held=false holder_json=null
-  if [ -n "$slug" ]; then
+  if [ -n "$slug" ] && [ -z "$pid" ] && merge_lock_free; then
+    # A state-only `.mergeLock` with no live holder (crashed before writing a holder file) is not
+    # a real merge: the flock is free, so advertising it as held forever strands await-merge.
+    rec="clear — stale state-only merge lock with no live holder; safe to retry"
+  elif [ -n "$slug" ]; then
     held=true
     holder_json=$(jq -nc --arg s "$slug" '$s')
     if [ -z "$pid" ]; then
@@ -416,7 +421,7 @@ do_await_merge() {
   local timeout=300 deadline
   while [ $# -gt 0 ]; do
     case "$1" in
-      --timeout) timeout="${2:-}"; shift 2 ;;
+      --timeout) [ $# -ge 2 ] || { printf 'error: --timeout requires a value\n' >&2; exit 1; }; timeout="${2:-}"; shift 2 ;;
       --timeout=*) timeout="${1#*=}"; shift ;;
       -h|--help)
         printf 'usage: coordinator await-merge [--timeout SECONDS]\n\n  Poll the existing merge lock until it is free, then print merge-status JSON. Exit 1 on timeout.\n'
@@ -703,10 +708,12 @@ do_claim() {
       --force)
         force=1; shift ;;
       --agent)
+        [ $# -ge 2 ] || { printf 'error: --agent requires a value\n' >&2; exit 1; }
         agent="${2:-}"; shift 2 ;;
       --agent=*)
         agent="${1#--agent=}"; shift ;;
       --paths)
+        [ $# -ge 2 ] || { printf 'error: --paths requires a value\n' >&2; exit 1; }
         paths="${2:-}"; shift 2 ;;
       --paths=*)
         paths="${1#--paths=}"; shift ;;
@@ -754,14 +761,21 @@ do_claim() {
   trap 'release_claim_lock' EXIT
 
   # guard overwrite: re-checked inside the state lock
+  local exists existing_status
+  exists=$(jq -r --arg s "$slug" 'if .leases[$s] then "yes" else "no" end' "$STATE_FILE" 2>/dev/null || printf 'no')
+  existing_status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || printf '')
   if [ "$force" -eq 0 ]; then
-    local exists
-    exists=$(jq -r --arg s "$slug" 'if .leases[$s] then "yes" else "no" end' "$STATE_FILE" 2>/dev/null || printf 'no')
     if [ "$exists" = "yes" ]; then
       printf 'error: lease for %s already exists; use --force to overwrite\n' "$slug" >&2
       release_claim_lock
       exit 1
     fi
+  elif [ "$exists" = "yes" ] && { [ "$existing_status" = "submitted" ] || [ "$existing_status" = "done" ]; }; then
+    # --force is for reclaiming a stale CLAIMED lease, never for clobbering work that is
+    # merge-ready or already landed: its branch/worktree may be mid-merge or gone.
+    printf 'error: lease %s is %s; --force cannot overwrite a submitted or done lease\n' "$slug" "$existing_status" >&2
+    release_claim_lock
+    exit 1
   fi
 
   # overlap is a hard error unless --force is given (against live leases only), re-read inside lock
@@ -822,9 +836,9 @@ do_heartbeat() {
   local note="" slug=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --note) note="${2:-}"; shift 2 ;;
+      --note) [ $# -ge 2 ] || { printf 'error: --note requires a value\n' >&2; exit 1; }; note="${2:-}"; shift 2 ;;
       --note=*) note="${1#--note=}"; shift ;;
-      --slug) slug="${2:-}"; shift 2 ;;
+      --slug) [ $# -ge 2 ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }; slug="${2:-}"; shift 2 ;;
       --slug=*) slug="${1#--slug=}"; shift ;;
       -h|--help)
         printf 'usage: coordinator heartbeat [--note "<text>"] [--slug <lease>]\n'
@@ -1331,6 +1345,10 @@ acquire_merge_lock() {
 # Warn about lease path and module overlap before the gate runs. Read-only.
 preflight_merge_risks() {
   # Preflight: say, BEFORE the gate runs, what this merge touches and which in-flight leases it invalidates.
+  # By preflight time state.json has been reset to the committed copy; the live
+  # snapshot (with leases claimed during the merge window) is in the stash.
+  local state_src="$STATE_FILE"
+  [ -f "$STATE_STASH" ] && state_src="$STATE_STASH"
   local scratch="$1" slug="$2"
   local touched others other ostatus overlap_found=0 semantic_found=0 touched_modules other_modules shared mod agency
   touched=$(git -C "$MAIN_ROOT" diff --name-only "$DEV_BRANCH"..."$scratch" 2>/dev/null || true)
@@ -1338,13 +1356,13 @@ preflight_merge_risks() {
   touched_count=$(printf '%s' "$touched" | grep -c . || true)
   printf 'preflight: merge touches %s file(s)\n' "${touched_count:-0}"
   printf '%s\n' "$touched" | sed 's/^/  /'
-  others=$(jq -r '.leases | to_entries | map(select(.value.status != "done")) | .[].key' "$STATE_FILE" 2>/dev/null || true)
+  others=$(jq -r '.leases | to_entries | map(select(.value.status != "done")) | .[].key' "$state_src" 2>/dev/null || true)
   for other in $others; do
     [ "$other" = "$slug" ] && continue
-    ostatus=$(jq -r --arg o "$other" '.leases[$o].status' "$STATE_FILE" 2>/dev/null || printf '?')
+    ostatus=$(jq -r --arg o "$other" '.leases[$o].status' "$state_src" 2>/dev/null || printf '?')
     local opaths of agency
-    opaths=$(jq -r --arg o "$other" '.leases[$o].paths // ""' "$STATE_FILE" 2>/dev/null || printf '')
-    agency=$(jq -r --arg o "$other" '.leases[$o].agent // "?"' "$STATE_FILE" 2>/dev/null || printf '?')
+    opaths=$(jq -r --arg o "$other" '.leases[$o].paths // ""' "$state_src" 2>/dev/null || printf '')
+    agency=$(jq -r --arg o "$other" '.leases[$o].agent // "?"' "$state_src" 2>/dev/null || printf '?')
     local f hit=0
     while IFS= read -r f; do
       [ -z "$f" ] && continue
@@ -1362,9 +1380,9 @@ preflight_merge_risks() {
   touched_modules=$(modules_of_paths "$(printf '%s\n' "$touched" | tr '\n' ',' )")
   for other in $others; do
     [ "$other" = "$slug" ] && continue
-    opaths=$(jq -r --arg o "$other" '.leases[$o].paths // ""' "$STATE_FILE" 2>/dev/null || printf '')
+    opaths=$(jq -r --arg o "$other" '.leases[$o].paths // ""' "$state_src" 2>/dev/null || printf '')
     [ -z "$opaths" ] && continue
-    agency=$(jq -r --arg o "$other" '.leases[$o].agent // "?"' "$STATE_FILE" 2>/dev/null || printf '?')
+    agency=$(jq -r --arg o "$other" '.leases[$o].agent // "?"' "$state_src" 2>/dev/null || printf '?')
     other_modules=$(modules_of_paths "$opaths")
     shared=""
     for mod in $touched_modules; do
@@ -1424,7 +1442,7 @@ do_merge_next() {
       --force)
         force=1; shift ;;
       --target)
-        target="${2:-}"; explicit_target=1; shift 2 ;;
+        [ $# -ge 2 ] || { printf 'error: --target requires a value\n' >&2; exit 1; }; target="${2:-}"; explicit_target=1; shift 2 ;;
       --target=*)
         target="${1#--target=}"; explicit_target=1; shift ;;
       -*)
@@ -1599,7 +1617,7 @@ do_merge_next() {
   state_lock
   lease_status=$(lease_field "$slug" status)
   branch=$(lease_field "$slug" branch "wt/$slug")
-  if [ "$lease_status" != "submitted" ]; then
+  if [ "$lease_status" != "submitted" ] || [ "$branch" != "wt/$slug" ]; then
     state_write_filter '.mergeLock = null'
     state_unlock
     : > "$lock_file" 2>/dev/null || true
@@ -1608,7 +1626,11 @@ do_merge_next() {
     if command -v flock >/dev/null 2>&1; then flock -u 9 2>/dev/null || true; fi
     { exec 9>&-; } 2>/dev/null || true
     trap - EXIT TERM INT HUP
-    printf 'error: lease %s is %s, expected submitted\n' "$slug" "${lease_status:-<missing>}" >&2
+    if [ "$branch" != "wt/$slug" ]; then
+      printf 'error: lease %s records branch %s, expected wt/%s; refusing to merge an untrusted ref\n' "$slug" "$branch" "$slug" >&2
+    else
+      printf 'error: lease %s is %s, expected submitted\n' "$slug" "${lease_status:-<missing>}" >&2
+    fi
     exit 1
   fi
   state_write_filter --arg s "$slug" --arg b "$branch" --arg scratch "$scratch" --arg pid "$$" --arg ts "$started_iso" \
@@ -1890,6 +1912,12 @@ do_merge_next() {
   # check skips the gate with a notice instead of failing every merge.
   local check_cmd
   check_cmd=$(resolve_check_cmd "$merge_wt")
+  # A repo that genuinely declares no check may skip the gate; a merged tree that
+  # LOST its check script must not land silently. Fail closed before the fast-forward.
+  if [ -z "$check_cmd" ] && [ -f "$merge_wt/package.json" ]; then
+    fail "merged result declares no check script; refusing to land (dev untouched)" \
+      "restore scripts.check in the branch's package.json, or set COORDINATOR_CHECK_CMD explicitly"
+  fi
   if [ -n "$check_cmd" ]; then
     if ! (cd "$merge_wt" && eval "$check_cmd" >/dev/null 2>&1); then
       fail "merged result fails the check; aborting merge (dev untouched)" \
@@ -1950,7 +1978,10 @@ do_merge_next() {
   safe_remove_worktree "$merge_wt" "${scratch}" "merged" || true
   git -C "$MAIN_ROOT" branch -D "$scratch" >/dev/null 2>&1 || true
 
-  finish_merged_lease "$slug" "$branch"
+  if ! finish_merged_lease "$slug" "$branch"; then
+    printf 'error: could not finish lease %s; it stays submitted for retry\n' "$slug" >&2
+    exit 1
+  fi
   release_merge_lock
   printf 'merged into %s\n' "$DEV_BRANCH"
 }
@@ -1961,7 +1992,12 @@ do_merge_next() {
 finish_merged_lease() {
   local slug="$1" branch="$2"
   # Bring back the exempt dirt (it carries this lease's submitted record) before flipping it done.
-  restore_state_stash
+  # If the restore fails, the committed tree still has the pre-merge snapshot: flipping the lease
+  # done here would lose the done record and any lease claimed during the merge. Keep it submitted.
+  if ! restore_state_stash; then
+    printf 'error: could not restore live state; lease %s stays submitted (stash kept at %s)\n' "$slug" "$STATE_STASH" >&2
+    return 1
+  fi
 
   local ts
   ts=$(now_iso)
@@ -2087,8 +2123,19 @@ do_merge_done() {
     printf 'error: no merge-check scratch for %s is contained in %s (found: %s)\n' "$slug" "$DEV_BRANCH" "$(printf '%s' "$list" | tr '\n' ' ')" >&2
     printf 'recovery: git -C %s merge --ff-only <scratch>   (pick one of: %s)\n' "$MAIN_ROOT" "$(printf '%s' "$list" | tr '\n' ' ')" >&2
     exit 1
+  else
+    # No scratch at all (never created, --review then --abort, or pruned): the lease may
+    # still be sound if its branch was fast-forwarded by hand. Verify before claiming land.
+    if ! git -C "$MAIN_ROOT" merge-base --is-ancestor "$branch" "$DEV_BRANCH" 2>/dev/null; then
+      printf 'error: %s is not contained in %s; refusing to mark %s done\n' "$branch" "$DEV_BRANCH" "$slug" >&2
+      printf 'recovery: land %s on %s first (git -C %s merge --ff-only %s)\n' "$branch" "$DEV_BRANCH" "$MAIN_ROOT" "$branch" >&2
+      exit 1
+    fi
   fi
-  finish_merged_lease "$slug" "$branch"
+  if ! finish_merged_lease "$slug" "$branch"; then
+    printf 'error: could not finish lease %s; it stays submitted for retry\n' "$slug" >&2
+    exit 1
+  fi
   printf 'merged into %s\n' "$DEV_BRANCH"
 }
 
@@ -2528,6 +2575,7 @@ do_identify() {
         printf '  Defaults to the wt/<slug> branch of the current directory.\n'
         return 0 ;;
       --slug)
+        [ $# -ge 2 ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }
         slug="${2:-}"; shift 2 ;;
       --slug=*)
         slug="${1#--slug=}"; shift ;;

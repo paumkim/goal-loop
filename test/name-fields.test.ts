@@ -108,7 +108,17 @@ describe("SPEC naming declaration", () => {
     expect(namingBlock).toContain("prose verb")
     expect(namingBlock).toContain("`checking` is the literal TUI label")
     expect(namingBlock).toContain("armPlanScope")
-    for (const file of ["src/index.ts", "src/runtime/evaluator.ts", "src/core/evaluator-agent.ts", "src/core/prompts.ts"]) {
+    // Cover the split implementation homes too: the old facades cannot contain these identifiers.
+    for (const file of [
+      "src/index.ts",
+      "src/runtime/evaluator.ts",
+      "src/core/evaluator-agent.ts",
+      "src/core/prompts.ts",
+      "src/plugin/setup.ts",
+      "src/plugin/harness/index.ts",
+      "src/core/prompts/evaluator.ts",
+      "src/hud/index.ts",
+    ]) {
       const text = read(file)
       expect(text, `${file}: judgeChildren`).not.toMatch(/\bjudgeChildren\b/)
       expect(text, `${file}: pluginJudgeIDs`).not.toMatch(/\bpluginJudgeIDs\b/)

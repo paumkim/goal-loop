@@ -95,13 +95,13 @@ function requirePassword(): string {
 }
 
 function age(ms: number): string {
-  const seconds = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  const seconds = Math.max(0, Math.floor((Date.now() - ms) / 1000));
   if (seconds < 60) return `${seconds}s ago`;
-  const minutes = Math.round(seconds / 60);
+  const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
+  const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
+  return `${Math.floor(hours / 24)}d ago`;
 }
 
 function statusOf(session: ApiSession | undefined): string {
@@ -117,7 +117,10 @@ function roster(): {
   byId: Map<string, ApiSession>;
   children: Map<string, number>;
 } {
-  const tabs = opencodeJson<CliSession[]>(["session", "list", "--format", "json"]) ?? [];
+  // `session list` is project-scoped, not cwd-scoped: filter to this worktree's directory
+  // so #N and the header cannot mix tabs from a sibling worktree.
+  const tabs = (opencodeJson<CliSession[]>(["session", "list", "--format", "json"]) ?? [])
+    .filter((tab) => tab.directory === ROOT);
   const all = api<ApiSession[]>(["session.list", "--param", "limit=200"]) ?? [];
   const byId = new Map(all.map((session) => [session.id, session]));
   const children = new Map<string, number>();
@@ -133,8 +136,12 @@ function printRoster(): void {
     console.log(`No open tabs in ${ROOT}.`);
     return;
   }
-  const busy = tabs.filter((tab) => statusOf(byId.get(tab.id)) === "BUSY").length;
-  console.log(`TABS in ${ROOT}: ${tabs.length} open (${busy} busy, ${tabs.length - busy} idle)`);
+  const statuses = tabs.map((tab) => statusOf(byId.get(tab.id)));
+  const busy = statuses.filter((status) => status === "BUSY").length;
+  const other = statuses.filter((status) => status !== "BUSY" && status !== "idle").length;
+  const idle = tabs.length - busy - other;
+  const detail = other ? `, ${other} other` : "";
+  console.log(`TABS in ${ROOT}: ${tabs.length} open (${busy} busy, ${idle} idle${detail})`);
   console.log("");
   console.log("#   TITLE                 ID                               STATUS   KIDS  UPDATED");
   tabs.forEach((tab, index) => {
@@ -158,7 +165,13 @@ function resolveTab(target: string, tabs: CliSession[]): CliSession {
     const tab = tabs[index];
     if (tab) return tab;
   }
-  const matches = tabs.filter((tab) => tab.title.toLowerCase().includes(target.toLowerCase()));
+  const lower = target.toLowerCase();
+  const exact = tabs.filter((tab) => tab.title.toLowerCase() === lower);
+  if (exact.length === 1) return exact[0]!;
+  if (exact.length > 1) {
+    throw new Error(`ambiguous exact title "${target}": ${exact.map((tab) => tab.id).join(", ")}`);
+  }
+  const matches = tabs.filter((tab) => tab.title.toLowerCase().includes(lower));
   if (matches.length === 1) return matches[0]!;
   if (matches.length > 1) {
     throw new Error(`ambiguous title "${target}": ${matches.map((tab) => tab.id).join(", ")}`);
@@ -214,6 +227,18 @@ function openTab(target: string, prompt: string, attach: boolean): void {
   else console.log(`Open it in the terminal TUI with: opencode --session ${tab.id}`);
 }
 
+/** Parse `new`/`open` args: `--no-tui` is an exact option, `--` preserves prompt tokens verbatim. */
+function parseTargetArgs(rest: string[]): { target: string; prompt: string; attach: boolean } {
+  const sep = rest.indexOf("--");
+  const options = sep === -1 ? rest : rest.slice(0, sep);
+  const content = sep === -1 ? [] : rest.slice(sep + 1);
+  const attach = !options.includes("--no-tui");
+  const words = [...options.filter((arg) => arg !== "--no-tui"), ...content];
+  const target = words[0] ?? "";
+  const prompt = words.slice(1).join(" ").trim();
+  return { target, prompt, attach };
+}
+
 function main(): void {
   const [command = "list", ...rest] = process.argv.slice(2);
   switch (command) {
@@ -225,16 +250,14 @@ function main(): void {
       return;
     }
     case "new": {
-      const title = rest.find((arg) => !arg.startsWith("--"));
-      const prompt = rest.filter((arg) => !arg.startsWith("--")).slice(1).join(" ").trim();
-      if (!title) throw new Error("usage: tabs new <title> [prompt] [--no-tui]");
-      return newTab(title, prompt, !rest.includes("--no-tui"));
+      const { target: title, prompt, attach } = parseTargetArgs(rest);
+      if (!title) throw new Error("usage: tabs new <title> [prompt] [--no-tui] [-- <verbatim prompt>]");
+      return newTab(title, prompt, attach);
     }
     case "open": {
-      const target = rest.find((arg) => !arg.startsWith("--"));
-      const prompt = rest.filter((arg) => !arg.startsWith("--")).slice(1).join(" ").trim();
-      if (!target) throw new Error("usage: tabs open <id|title|#N> [prompt] [--no-tui]");
-      return openTab(target, prompt, !rest.includes("--no-tui"));
+      const { target, prompt, attach } = parseTargetArgs(rest);
+      if (!target) throw new Error("usage: tabs open <id|title|#N> [prompt] [--no-tui] [-- <verbatim prompt>]");
+      return openTab(target, prompt, attach);
     }
     case "help":
     case "--help":
