@@ -1,95 +1,126 @@
 /**
- * Pins .github/workflows/check.yml — the CI gate documented in README.md and SPEC.md Workstream D
- * ("runs on push to dev/main and on pull requests: bun install --frozen-lockfile, bun run check,
- * an npm pack --dry-run smoke test; oven-sh/setup-bun@v2; no secrets or network dependencies beyond
- * package registries"). Structural, line-based assertions — no YAML parser dependency, and every
- * documented claim maps to exactly one test.
+ * Pins .github/workflows/check.yml — the CI gate documented in README.md and SPEC.md Workstream D.
+ * The YAML is parsed with Bun.YAML rather than matched line-by-line, so whitespace or key-order
+ * churn cannot silently change the gate. Every documented claim maps to exactly one assertion.
  */
-import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
-const ROOT = join(import.meta.dir, "..", "..")
-const WORKFLOW = join(ROOT, ".github", "workflows", "check.yml")
-const yaml = readFileSync(WORKFLOW, "utf8")
-const lines = yaml.split("\n")
+const ROOT = join(import.meta.dir, "..", "..");
+const WORKFLOW = join(ROOT, ".github", "workflows", "check.yml");
+const yaml = readFileSync(WORKFLOW, "utf8");
 
-const hasLine = (pattern: RegExp): boolean => lines.some((line) => pattern.test(line))
-const lineIndex = (pattern: RegExp): number => lines.findIndex((line) => pattern.test(line))
+interface WorkflowStep {
+  uses?: string;
+  name?: string;
+  run?: string;
+  with?: Record<string, string | number>;
+  env?: Record<string, string>;
+}
+interface Workflow {
+  name: string;
+  on: { push: { branches: string[] }; pull_request: unknown };
+  jobs: Record<string, { "runs-on": string; steps: WorkflowStep[] }>;
+}
+
+const wf = Bun.YAML.parse(yaml) as Workflow;
+const steps: WorkflowStep[] = wf.jobs.check?.steps ?? [];
+const stepIndex = (predicate: (step: WorkflowStep) => boolean): number => steps.findIndex(predicate);
+const byUses = (use: string): WorkflowStep | undefined => steps.find((step) => step.uses === use);
+const byRun = (fragment: string): WorkflowStep | undefined => steps.find((step) => step.run?.includes(fragment));
 
 describe("CI workflow (.github/workflows/check.yml)", () => {
   test("exists and declares a workflow name", () => {
-    expect(yaml.length).toBeGreaterThan(0)
-    expect(hasLine(/^name:\s*\S/)).toBe(true)
-  })
+    expect(yaml.length).toBeGreaterThan(0);
+    expect(wf.name).toBe("check");
+  });
 
   test("triggers on push to exactly dev and main", () => {
-    const pushIdx = lineIndex(/^on:/) === -1 ? lineIndex(/^on\s*:/) : lineIndex(/^on:/)
-    expect(pushIdx).not.toBe(-1)
-    const pushBranches = yaml.match(/push:\s*\n\s+branches:\s*\[([^\]]+)\]/)
-    expect(pushBranches).not.toBeNull()
-    const branches = (pushBranches?.[1] ?? "").split(",").map((b) => b.trim())
-    expect(branches).toEqual(["dev", "main"])
-  })
+    expect(wf.on?.push?.branches).toEqual(["dev", "main"]);
+  });
 
   test("also triggers on pull requests", () => {
-    expect(hasLine(/^\s+pull_request:/)).toBe(true)
-  })
+    expect(wf.on).toHaveProperty("pull_request");
+  });
 
   test("a check job runs on ubuntu-latest", () => {
-    expect(hasLine(/^\s+check:/)).toBe(true)
-    expect(hasLine(/^\s+runs-on:\s*ubuntu-latest/)).toBe(true)
-  })
+    expect(wf.jobs.check?.["runs-on"]).toBe("ubuntu-latest");
+  });
 
   test("uses actions/checkout before oven-sh/setup-bun@v2", () => {
-    const checkout = lineIndex(/uses:\s*actions\/checkout@v4/)
-    const setupBun = lineIndex(/uses:\s*oven-sh\/setup-bun@v2/)
-    expect(checkout).not.toBe(-1)
-    expect(setupBun).not.toBe(-1)
-    expect(setupBun).toBeGreaterThan(checkout)
-  })
+    const checkout = stepIndex((s) => s.uses === "actions/checkout@v4");
+    const setupBun = stepIndex((s) => s.uses === "oven-sh/setup-bun@v2");
+    expect(checkout).not.toBe(-1);
+    expect(setupBun).toBeGreaterThan(checkout);
+  });
 
   test("fetches full history (docs:check derives stamps and the changelog from git log)", () => {
-    expect(hasLine(/^\s+fetch-depth:\s*0\s*$/)).toBe(true)
-  })
+    expect(byUses("actions/checkout@v4")?.with?.["fetch-depth"]).toBe(0);
+  });
 
   test("pins the bun version the dist byte-compare gate was verified with", () => {
-    expect(hasLine(/^\s+bun-version:\s*1\.4\.2\s*$/)).toBe(true)
-  })
+    expect(byUses("oven-sh/setup-bun@v2")?.with?.["bun-version"]).toBe("1.4.2");
+  });
+
+  test("sets up Node so the published Node-shebang CLI is exercised directly", () => {
+    const setupNode = byUses("actions/setup-node@v4");
+    expect(setupNode).toBeDefined();
+    expect(setupNode?.with?.["node-version"]).toBe("22");
+    expect(stepIndex((s) => s.uses === "actions/setup-node@v4")).toBeGreaterThan(
+      stepIndex((s) => s.uses === "oven-sh/setup-bun@v2"),
+    );
+  });
+
+  test("runs the CLI version command under Node, not bun", () => {
+    const nodeCli = byRun("node bin/goal-loop.mjs --version");
+    expect(nodeCli).toBeDefined();
+    expect(nodeCli?.run).toContain("goal-loop [0-9]+");
+  });
 
   test("installs with a frozen lockfile", () => {
-    expect(hasLine(/run:\s*bun install --frozen-lockfile\s*$/)).toBe(true)
-  })
+    expect(byRun("bun install --frozen-lockfile")).toBeDefined();
+  });
 
   test("runs the same `bun run check` gate as local development", () => {
-    expect(hasLine(/run:\s*bun run check\s*$/)).toBe(true)
-  })
+    expect(byRun("bun run check")).toBeDefined();
+  });
 
   test("runs an npm pack dry-run smoke test", () => {
-    expect(hasLine(/run:\s*npm pack --dry-run\s*$/)).toBe(true)
-  })
+    expect(byRun("npm pack --dry-run")).toBeDefined();
+  });
 
-  test("step order is install -> check -> pack", () => {
-    const install = lineIndex(/bun install --frozen-lockfile/)
-    const check = lineIndex(/bun run check/)
-    const pack = lineIndex(/npm pack --dry-run/)
-    expect(install).toBeGreaterThan(-1)
-    expect(check).toBeGreaterThan(install)
-    expect(pack).toBeGreaterThan(check)
-  })
+  test("asserts dist has no untracked files, not just no tracked diff", () => {
+    const dist = byRun("git diff --exit-code -- dist/");
+    expect(dist).toBeDefined();
+    expect(dist?.run).toContain("git ls-files --others --exclude-standard -- dist/");
+  });
+
+  test("step order is setup -> install -> check -> node-cli -> pack -> dist", () => {
+    const install = stepIndex((s) => s.run?.includes("bun install --frozen-lockfile") === true);
+    const check = stepIndex((s) => s.run === "bun run check" || s.run === "bun run check\n");
+    const nodeCli = stepIndex((s) => s.run?.includes("node bin/goal-loop.mjs --version") === true);
+    const pack = stepIndex((s) => s.run?.includes("npm pack --dry-run") === true);
+    const dist = stepIndex((s) => s.run?.includes("git diff --exit-code -- dist/") === true);
+    expect(install).toBeGreaterThan(-1);
+    expect(check).toBeGreaterThan(install);
+    expect(nodeCli).toBeGreaterThan(check);
+    expect(pack).toBeGreaterThan(nodeCli);
+    expect(dist).toBeGreaterThan(pack);
+  });
 
   test("carries no publish secrets and no publish step", () => {
-    expect(yaml).not.toMatch(/secrets\./)
-    expect(yaml).not.toMatch(/NPM_TOKEN/i)
-    expect(yaml).not.toMatch(/npm publish/)
-    expect(yaml).not.toMatch(/--access\s+public/)
-    expect(yaml).not.toMatch(/NODE_AUTH_TOKEN/)
-  })
+    expect(yaml).not.toMatch(/secrets\./);
+    expect(yaml).not.toMatch(/NPM_TOKEN/i);
+    expect(yaml).not.toMatch(/npm publish/);
+    expect(yaml).not.toMatch(/--access\s+public/);
+    expect(yaml).not.toMatch(/NODE_AUTH_TOKEN/);
+  });
 
   test("carries no credentials of any kind beyond package registries", () => {
-    expect(yaml).not.toMatch(/password:/i)
-    expect(yaml).not.toMatch(/token:/i)
-    expect(yaml).not.toMatch(/authorization/i)
-    expect(yaml).not.toMatch(/github\.com\/(settings|user\/keys)/i)
-  })
-})
+    expect(yaml).not.toMatch(/password:/i);
+    expect(yaml).not.toMatch(/token:/i);
+    expect(yaml).not.toMatch(/authorization/i);
+    expect(yaml).not.toMatch(/github\.com\/(settings|user\/keys)/i);
+  });
+});
