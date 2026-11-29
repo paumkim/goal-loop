@@ -2529,23 +2529,47 @@ export class GoalController {
     await this.commit(record)
     // One continuation builder for both the normal arm and the post-commit stale race. Both used to construct
     // the identical prompt and description inline, with a second learnings read.
-    const armContinuation = () => this.continueWith(record, {
-      text: Prompt.loopContinuation({ iteration: nextIteration, maxLoops, condition: armedCondition, previousSummary: entry.summary, reason: result.reason, learnings: this.recentLearningsForPrompt(record) }, this.commitForSession(sessionID)),
-      description: `goal-loop · arming v${nextIteration}`,
-      turn: 1,
-    })
+    let armDispatched = false
+    const armContinuation = () => {
+      armDispatched = true
+      return this.continueWith(record, {
+        text: Prompt.loopContinuation({ iteration: nextIteration, maxLoops, condition: armedCondition, previousSummary: entry.summary, reason: result.reason, learnings: this.recentLearningsForPrompt(record) }, this.commitForSession(sessionID)),
+        description: `goal-loop · arming v${nextIteration}`,
+        turn: 1,
+      })
+    }
+    const dispatchArm = () => {
+      this.deps.log.info("recovering loop arm continuation after post-commit stale race", { sessionID, iteration: nextIteration })
+      void armContinuation().catch((error) => this.deps.log.error("loop arm continuation recovery failed", { sessionID, error: errorMessage(error) }))
+    }
     const recoverPostArmContinuation = () => {
       // Post-commit arm tail: a stale/supersession race (epoch bumped, but this record is still the active
       // one and was already durably advanced to nextIteration) must not drop the kickoff for the armed
-      // iteration. Dispatch continuation idempotently: skip if a turn is running or a steer is already
-      // queued/dispatched, never re-run the prior-iteration advance.
+      // iteration. There is no earlier advance left to replay — the record is already committed — so only
+      // the v2 steer remains. If a wake owns the window, park the dispatch on the loop-recovery timer
+      // instead of swallowing it: that timer survives injected wakes, and the guards re-check the record
+      // when it fires, so a newer turn that arms v3 wins. An already-dispatched arm is never duplicated.
       if (this.goals.get(sessionID) !== record || record.status !== "active" || record.loopIteration !== nextIteration) return false
-      if (this.running.has(sessionID) || runtime.awaitingExecution) {
-        this.deps.log.info("loop arm continuation already pending after post-commit stale race", { sessionID, iteration: nextIteration, running: this.running.has(sessionID), awaitingExecution: runtime.awaitingExecution })
+      if (armDispatched) return true
+      if (runtime.planning === true || this.running.has(sessionID)) {
+        this.deps.log.info("loop arm continuation deferred behind in-flight turn after post-commit stale race", { sessionID, iteration: nextIteration, running: this.running.has(sessionID), awaitingExecution: runtime.awaitingExecution })
+        this.scheduleLoopRecovery(runtime, RETRY_BASE_MS, () => {
+          if (this.disposed || this.goals.get(sessionID) !== record || record.status !== "active") return
+          if (record.loopIteration !== nextIteration || armDispatched) return
+          // Only a turn that is actually executing owns the window. `awaitingExecution` alone means a
+          // steer is queued (often the wake's own "no new work" continuation): the arm's kickoff must
+          // supersede it, not wait behind a steer that will never start a fresh execution. Re-park only
+          // while the session is genuinely running; scheduleLoopRecovery replaces its own timer, so
+          // repeated wakes leave one pending retry rather than a stack of duplicate arms.
+          if (runtime.planning === true || this.running.has(sessionID)) {
+            recoverPostArmContinuation()
+            return
+          }
+          dispatchArm()
+        })
         return true
       }
-      this.deps.log.info("recovering loop arm continuation after post-commit stale race", { sessionID, iteration: nextIteration })
-      void armContinuation().catch((error) => this.deps.log.error("loop arm continuation recovery failed", { sessionID, error: errorMessage(error) }))
+      dispatchArm()
       return true
     }
     const staleAfterArmCommit = (phase?: string) => {
