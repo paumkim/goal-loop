@@ -57,6 +57,7 @@ The footer shows `◎ loop · v2/5 ●○○○○ · active · 14m · 2 turns`:
 | `/goal` | Status: condition, time, turns, spend, last reason |
 | `/goal clear` | Clear the goal (`stop`/`off`/`reset`/`none`/`cancel` also work) |
 | `/goal-loop <objective>` | Loop: each `met` goal arms the next |
+| `/loop <objective>` | Short alias for `/goal-loop` — same loop, no extra setup |
 | `/goal-loop` | Check GitHub for an update and repin the plugin; with `update.mode: off`, show loop status |
 | `/goal-loop clear` | End the loop (same aliases as `/goal clear`) |
 | `/goal-loop-<N> <objective>` | Cap this run at `N` iterations (1–1000); `/goal-loop=3` also works |
