@@ -12,6 +12,7 @@ import {
   esc,
   extractStamp,
   formatFailures,
+  pageStructureVerdict,
   parentLinkVerdict,
   parseChangelogLog,
   renderRows,
@@ -126,6 +127,48 @@ describe("parentLinkVerdict", () => {
 
   test("the published GitHub blob URL is not flagged", () => {
     expect(parentLinkVerdict("docs/index.html", `<a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT</a>`)).toBeUndefined()
+  })
+})
+
+describe("pageStructureVerdict", () => {
+  const page = (body = "") =>
+    `<!doctype html><html><body><footer class="foot">stamp</footer></body>${body}</html>\n`
+
+  test("undefined for a page with one footer and nothing after </html>", () => {
+    expect(pageStructureVerdict("docs/index.html", page())).toBeUndefined()
+  })
+
+  test("trailing comments are allowed — the changelog keeps its behavior log there", () => {
+    expect(pageStructureVerdict("docs/changelog.html", page("\n<!-- behavior-change: x — y -->\n"))).toBeUndefined()
+  })
+
+  test("markup quoted inside a comment does not count as a second footer or trailing tag", () => {
+    const html = page(`\n<!-- one <footer> and </html> quoted in the log -->\n`)
+    expect(pageStructureVerdict("docs/changelog.html", html)).toBeUndefined()
+  })
+
+  test("reports a duplicated footer with the count", () => {
+    const html = `<html><footer>a</footer><footer>b</footer></html>`
+    expect(pageStructureVerdict("docs/changelog.html", html)).toBe(
+      "docs/changelog.html: expected exactly one <footer>, found 2",
+    )
+  })
+
+  test("reports a missing footer", () => {
+    expect(pageStructureVerdict("docs/x.html", "<html><body>hi</body></html>")).toBe(
+      "docs/x.html: expected exactly one <footer>, found 0",
+    )
+  })
+
+  test("reports raw prose left after </html> but ignores comment-wrapped text", () => {
+    const html = `<html><footer>a</footer></html>\n<!-- ok -->\nstray prose line\n`
+    expect(pageStructureVerdict("docs/changelog.html", html)).toBe(
+      "docs/changelog.html: non-comment content after </html>: stray prose line",
+    )
+  })
+
+  test("reports a page with no closing html tag", () => {
+    expect(pageStructureVerdict("docs/x.html", "<footer>a</footer>")).toBe("docs/x.html: no </html> found")
   })
 })
 
