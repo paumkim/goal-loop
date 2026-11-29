@@ -60,7 +60,7 @@ function harness(options: Record<string, unknown> = {}, storage = new MemoryStor
   const summaryRequests: LoopSummaryRequest[] = []
   const nextGoalRequests: NextGoalRequest[] = []
   // Test hook: when set, the summarizer/next-goal generator/evaluator awaits this gate before replying (simulates in-flight steps).
-  const gate: { summarize?: Promise<void>; nextGoal?: Promise<void>; evaluate?: Promise<void>; onVerdict?: () => void } = {}
+  const gate: { summarize?: Promise<void>; nextGoal?: Promise<void>; evaluate?: Promise<void>; onVerdict?: () => void; onCompact?: () => void } = {}
   // Test hook: when set, the first matching synthetic call awaits this gate before delivering (simulates a slow steer round-trip).
   const syntheticGate: { promise?: Promise<void>; match?: string } = {}
   // Test hook: when set, every synthetic call throws (simulates the host rejecting the dispatch).
@@ -135,6 +135,8 @@ function harness(options: Record<string, unknown> = {}, storage = new MemoryStor
     background: { busy: async (): Promise<BackgroundWork> => ({ ...work }) },
     emitter: { changed: (sessionID: string, goal: GoalSnapshot | null) => void changed.push({ sessionID, goal }), notice: (n) => void notices.push(n) },
     compactAtBoundary: async (sessionID, opts) => {
+      // Test hook: land a wake after the arm commit but before the kickoff dispatch (post-commit stale race).
+      gate.onCompact?.()
       compactCalls.push(opts ? { sessionID, opts } : { sessionID })
       return compactOutcome
     },
@@ -393,6 +395,33 @@ describe("/goal-loop", () => {
     expect(v2Arming).toHaveLength(1)
   })
 
+
+  test("a wake in flight at the post-arm stale race defers the v2 steer instead of swallowing it", async () => {
+    await h.setLoop("objective")
+    h.verdicts.push(met("v1 done"))
+    h.summaries.push("s1")
+    h.nextGoals.push("v2 condition")
+    // The wake lands after the arm was durably committed but before the kickoff is dispatched. The record is
+    // already v2, so there is no earlier advance left to replay — only the v2 steer, which used to be dropped.
+    h.gate.onCompact = () => h.controller.onExecutionStarted(SID)
+    await h.turn(1)
+    await flush()
+    const armed = h.controller.get(SID)!
+    expect(armed.status).toBe("active")
+    expect(armed.loopIteration).toBe(2)
+    expect(armed.condition).toBe("v2 condition")
+    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v2"))).toHaveLength(0)
+    expect(h.logs.some((l) => l.message.includes("loop arm continuation deferred behind in-flight turn"))).toBe(true)
+    // The wake's own turn ends with no new work. The parked dispatch must still deliver exactly one v2 kickoff.
+    h.verdicts.push(notMet("wake turn has no new work"))
+    await h.controller.onExecutionSucceeded(SID)
+    await flush()
+    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v2"))).toHaveLength(0)
+    await h.clock.advance(15_000)
+    await flush()
+    expect(h.calls.synthetic.filter((s) => String(s.description).includes("arming v2"))).toHaveLength(1)
+    expect(h.controller.get(SID)!.loopIteration).toBe(2)
+  })
 
   test("an injected wake during the verdict wait cannot drop a met loop verdict", async () => {
     await h.setLoop("objective")
