@@ -12,6 +12,7 @@ import { headlessReportName, headlessReportNameFromText } from "./runtime/backgr
 import { CLEAR_ALIASES, parseGoalLoopDirective } from "./core/parse.ts"
 import { EVALUATOR_AGENT_ID } from "./core/evaluator-agent.ts"
 import { PLANNER_AGENT_ID } from "./core/planner.ts"
+import { LOOP_PLANNER_AGENT_ID } from "./core/prompts/planner.ts"
 import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, systemReminder, TERMINAL_REMINDER } from "./core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "./core/prompts.ts"
 
@@ -197,7 +198,8 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // One round-trip instead of two serial awaits: the durable goal-record check and the session address
       // lookup are independent and both are needed on every worker request. Judge/planner children have no
       // mailbox, so they keep only the cheap storage read and never pay for agentIdFor.
-      const workerRequest = agentID !== EVALUATOR_AGENT_ID && agentID !== PLANNER_AGENT_ID
+      const workerRequest =
+        agentID !== EVALUATOR_AGENT_ID && agentID !== PLANNER_AGENT_ID && agentID !== LOOP_PLANNER_AGENT_ID
       const [hadGoal, prefetchedAddress] = await Promise.all([
         controller.hasRecord(event.sessionID),
         workerRequest ? agentIdFor(event.sessionID) : Promise.resolve(undefined),

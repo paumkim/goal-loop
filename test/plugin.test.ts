@@ -8,6 +8,8 @@ import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../src/core/evaluat
 import { standbyKey } from "../src/core/coordinator-wait.ts"
 import { mergeTurnWakeText, MESSAGE_WAKE_TEXT, PEER_PARENTS_HINT } from "../src/core/prompts.ts"
 import { PLANNER_AGENT_ID } from "../src/core/planner.ts"
+import { LOOP_PLANNER_AGENT_ID } from "../src/core/prompts/planner.ts"
+import { LOOP_PLANNER_SYSTEM_PROMPT } from "../src/core/prompts/planner.ts"
 
 /** A throwaway git repository with a `dev` branch. */
 function repository(): string {
@@ -1072,7 +1074,7 @@ describe("the standing coordinator activation rule", () => {
     const { ctx, hooks } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      for (const agent of [EVALUATOR_AGENT_ID, PLANNER_AGENT_ID]) {
+      for (const agent of [EVALUATOR_AGENT_ID, PLANNER_AGENT_ID, LOOP_PLANNER_AGENT_ID]) {
         const event = {
           sessionID: `ses_${agent}`,
           agent,
@@ -1910,6 +1912,23 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     }
   })
 
+  test("setup registers a distinct loop planner whose system prompt is not the arm-time distiller", async () => {
+    const { ctx, calls } = context(repository())
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const loopPlanner = calls.agents.find((agent: any) => agent.id === LOOP_PLANNER_AGENT_ID)
+      expect(loopPlanner).toBeDefined()
+      expect(loopPlanner.name).toBe("Loop planner")
+      expect(loopPlanner.hidden).toBe(true)
+      expect(loopPlanner.system).toBe(LOOP_PLANNER_SYSTEM_PROMPT)
+      expect(loopPlanner.system).not.toContain("SCOPE: trivial or code")
+      expect(loopPlanner.system).not.toContain("exactly two lines")
+      expect(loopPlanner.permissions).toEqual([{ action: "*", resource: "*", effect: "deny" }])
+    } finally {
+      await dispose?.()
+    }
+  })
+
   test("a judge child echoing a stale condition fails closed instead of ruling the goal met", async () => {
     const directory = repository()
     const { ctx, calls, storage } = context(directory)
@@ -2189,7 +2208,7 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
       // nested planner child with its own session, parented to the evaluator session.
       expect(created).toHaveLength(2)
       expect(created[0]).toMatchObject({ agent: EVALUATOR_AGENT_ID, parentID: "ses_1" })
-      expect(created[1]).toMatchObject({ agent: PLANNER_AGENT_ID })
+      expect(created[1]).toMatchObject({ agent: LOOP_PLANNER_AGENT_ID })
       expect(created[1].parentID).toBe("ses_judge")
       // The event router drops the completion wake; loop advances carry the next iteration's steer.
       const completionReports = calls.prompts.filter((p: any) => p.metadata?.source === "subagent")

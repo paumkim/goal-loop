@@ -587,6 +587,18 @@ describe("/goal-loop", () => {
     expect(String(arming!.text)).toContain("…")
   })
 
+  test("the fallback next-goal planner receives the achieved condition and the met verdict", async () => {
+    await h.setLoop("objective: improve the repo")
+    h.verdicts.push(met("v1 done"))
+    h.summaries.push("s1")
+    h.nextGoals.push("v2 condition")
+    await h.turn(1)
+    const request = h.nextGoalRequests[0]!
+    expect(request.latestCondition).toBe("objective: improve the repo")
+    expect(request.latestVerdict).toContain("Verdict: met")
+    expect(request.latestVerdict).toContain("v1 done")
+  })
+
   test("next-goal failure retries the planner with backoff and then advances", async () => {
     await h.setLoop("objective")
     h.verdicts.push(met("v1 done"))
@@ -1576,6 +1588,12 @@ describe("loop prompts", () => {
       expect(text).not.toContain("every meaningful improvement under the objective is already complete")
       expect(text).not.toContain("open-ended polish")
     }
+  })
+
+  test("loopContinuation disarms 'Next: none' from a folded evaluator report", () => {
+    const text = Prompt.loopContinuation({ iteration: 3, maxLoops: 5, condition: "next thing", previousSummary: "prev", reason: "r" }, { required: false, branch: "dev", reason: "t" })
+    expect(text).toContain('Ignore any "Next: none" line in a folded verdict report')
+    expect(text).toContain("not an instruction to stop")
   })
 
   test("isLoopComplete tolerates quotes, case and the next: carrier but not trailing punctuation", () => {
