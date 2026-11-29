@@ -1,0 +1,148 @@
+import { describe, expect, test } from "bun:test"
+import { execFileSync, spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const helper = join(import.meta.dir, "..", "bin", "advancement-checklist")
+const env = {
+  ...process.env,
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+}
+
+const git = (dir: string, ...args: string[]) =>
+  execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", env }).trim()
+
+const fixture = () => {
+  const dir = mkdtempSync(join(tmpdir(), "adv-check-"))
+  process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
+  git(dir, "init", "-q")
+  mkdirSync(join(dir, "docs"), { recursive: true })
+  mkdirSync(join(dir, "script", "gate"), { recursive: true })
+  mkdirSync(join(dir, "test"), { recursive: true })
+  writeFileSync(join(dir, "docs", "changelog.html"), "<html></html>\n")
+  writeFileSync(join(dir, "script", "gate", "one.ts"), "export {}\n")
+  writeFileSync(join(dir, "test", "existing.test.ts"), "test('old', () => {})\n")
+  git(dir, "add", "-A")
+  git(dir, "commit", "-qm", "old")
+  const old = git(dir, "rev-parse", "HEAD")
+  writeFileSync(join(dir, "docs", "changelog.html"), "<!-- behavior-change: my-lease — advances X. -->\n")
+  writeFileSync(join(dir, "test", "new.test.ts"), "test('new', () => {})\n")
+  git(dir, "add", "-A")
+  git(dir, "commit", "-qm", "new")
+  return { dir, old, next: git(dir, "rev-parse", "HEAD") }
+}
+
+const run = (dir: string, old: string, next: string, slug: string, green: string) =>
+  JSON.parse(execFileSync("bash", [helper, dir, old, next, slug, green], { encoding: "utf8" }))
+
+const okMap = (rec: any) => Object.fromEntries(rec.checks.map((c: any) => [c.id, c.ok]))
+
+const coord = join(import.meta.dir, "..", "bin", "coordinator")
+const runCoord = (cwd: string, args: string[], extra: Record<string, string> = {}) =>
+  spawnSync("bash", [coord, ...args], { cwd, encoding: "utf8", env: { ...env, ...extra } })
+
+const mergeFixture = () => {
+  const dir = mkdtempSync(join(tmpdir(), "adv-merge-"))
+  process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
+  git(dir, "init", "-q", "-b", "dev")
+  writeFileSync(join(dir, "package.json"), '{"name":"fixture","scripts":{"check":"true"}}\n')
+  for (const p of ["docs", "test", "script/gate", ".term/coordinator"]) {
+    mkdirSync(join(dir, p), { recursive: true })
+  }
+  writeFileSync(join(dir, "docs/changelog.html"), "<html><body></body></html>\n")
+  writeFileSync(join(dir, "test/base.test.ts"), "test('base', () => {})\n")
+  writeFileSync(join(dir, "script/gate/one.ts"), "export {}\n")
+  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  git(dir, "add", "-A")
+  git(dir, "commit", "-qm", "initial")
+  return dir
+}
+
+const submitLease = (dir: string, slug: string, files: Record<string, string>) => {
+  expect(runCoord(dir, ["claim", slug, "--agent", "t", "--paths", "."]).status).toBe(0)
+  const wt = join(dir, "worktree", `wt-${slug}`)
+  for (const [rel, content] of Object.entries(files)) {
+    const target = join(wt, rel)
+    mkdirSync(join(target, ".."), { recursive: true })
+    writeFileSync(target, content)
+  }
+  git(wt, "add", "-A")
+  git(wt, "commit", "-qm", `work for ${slug}`)
+  expect(runCoord(wt, ["submit"]).status).toBe(0)
+  return wt
+}
+
+describe("merge-next advancement gate", () => {
+  test("an advancing lease lands and records a yes verdict", () => {
+    const dir = mergeFixture()
+    const wt = submitLease(dir, "good-lease", {
+      "docs/changelog.html": "<!-- behavior-change: good-lease — advances the fixture. -->\n",
+      "test/new.test.ts": "test('new', () => {})\n",
+    })
+    const result = runCoord(wt, ["merge-next"], { COORDINATOR_CHECK_CMD: "true" })
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain("advancement: yes")
+    const ledger = readFileSync(join(dir, ".term/coordinator/advancement.jsonl"), "utf8")
+    expect(JSON.parse(ledger.trim()).verdict).toBe("yes")
+  })
+
+  test("an undeclared lease is refused before dev moves and records a no verdict", () => {
+    const dir = mergeFixture()
+    const wt = submitLease(dir, "bad-lease", { "test/new.test.ts": "test('new', () => {})\n" })
+    const result = runCoord(wt, ["merge-next"], { COORDINATOR_CHECK_CMD: "true" })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("advancement checklist is NO")
+    const state = JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
+    expect(state.leases["bad-lease"].status).toBe("submitted")
+    expect(git(dir, "ls-tree", "-r", "--name-only", "dev", "--", "test/new.test.ts")).toBe("")
+    const ledger = readFileSync(join(dir, ".term/coordinator/advancement.jsonl"), "utf8")
+    expect(JSON.parse(ledger.trim()).verdict).toBe("no")
+  })
+})
+
+describe("advancement-checklist", () => {
+  test("an advancing change is five yes", () => {
+    const { dir, old, next } = fixture()
+    const rec = run(dir, old, next, "my-lease", "yes")
+    expect(rec.verdict).toBe("yes")
+    expect(okMap(rec)).toEqual({
+      changed: "yes", declared: "yes", tested: "yes", preserved: "yes", green: "yes",
+    })
+  })
+
+  test("an unchanged tree is not an advancement", () => {
+    const { dir, old } = fixture()
+    const rec = run(dir, old, old, "my-lease", "yes")
+    expect(rec.verdict).toBe("no")
+    expect(okMap(rec).changed).toBe("no")
+    expect(okMap(rec).declared).toBe("no")
+    expect(okMap(rec).tested).toBe("no")
+  })
+
+  test("a red check alone turns the verdict no", () => {
+    const { dir, old, next } = fixture()
+    const rec = run(dir, old, next, "my-lease", "no")
+    expect(rec.verdict).toBe("no")
+    expect(okMap(rec).green).toBe("no")
+  })
+
+  test("removing a test or gate fails preserved even with new evidence", () => {
+    const { dir, old } = fixture()
+    unlinkSync(join(dir, "test", "existing.test.ts"))
+    unlinkSync(join(dir, "script", "gate", "one.ts"))
+    writeFileSync(join(dir, "docs", "changelog.html"), "<!-- behavior-change: my-lease — advances X. -->\n")
+    writeFileSync(join(dir, "test", "new.test.ts"), "test('new', () => {})\n")
+    git(dir, "add", "-A")
+    git(dir, "commit", "-qm", "removal")
+    const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
+    expect(rec.verdict).toBe("no")
+    expect(okMap(rec).preserved).toBe("no")
+  })
+})

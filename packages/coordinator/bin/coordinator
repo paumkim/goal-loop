@@ -41,6 +41,9 @@ ROOT=$(find_root)
 DATA_DIR="$MAIN_ROOT/.term/coordinator"
 CONFIG_FILE="$DATA_DIR/config.json"
 STATE_FILE="$DATA_DIR/state.json"
+ADVANCEMENT_LEDGER="$DATA_DIR/advancement.jsonl"
+COORDINATOR_BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+ADVANCEMENT_BIN="$COORDINATOR_BIN_DIR/advancement-checklist"
 
 DEV_BRANCH="dev"
 WORKTREE_DIR="worktree"
@@ -1396,6 +1399,22 @@ preflight_merge_risks() {
   [ "$semantic_found" = "0" ] && printf 'preflight: no shared-module semantic risk with active leases\n'
 }
 
+# Append one verdict to the local coordinator ledger. Append-only; the merge lock already
+# serialises writers, so a failed merge is recorded with the same shape as a landed one.
+advancement_append() {
+  local rec="$1"
+  mkdir -p "$DATA_DIR" 2>/dev/null || return 0
+  printf '%s\n' "$rec" >> "$ADVANCEMENT_LEDGER" 2>/dev/null || true
+}
+
+advancement_print() {
+  local rec="$1"
+  printf '%s' "$rec" | jq -r \
+    '"advancement checklist for " + .slug + ":",
+     (.checks[] | "  [" + .ok + "] " + .id + " — " + .detail),
+     "advancement: " + .verdict'
+}
+
 # Phase 1 of a merge: scratch branch, dedicated worktree, then the trial merge of the submitted
 # branch into it. Explicit arguments only; the caller owns fail() and every recovery message.
 # Returns 1 = scratch branch failed, 2 = worktree add failed, 3 = merge conflict, 0 = success.
@@ -1910,7 +1929,7 @@ do_merge_next() {
   # The gate runs on the merged result, not on dev's pre-merge HEAD. The command
   # comes from the target repo (or an explicit override); a repo that declares no
   # check skips the gate with a notice instead of failing every merge.
-  local check_cmd
+  local check_cmd advancement_green=no
   check_cmd=$(resolve_check_cmd "$merge_wt")
   # A repo that genuinely declares no check may skip the gate; a merged tree that
   # LOST its check script must not land silently. Fail closed before the fast-forward.
@@ -1924,8 +1943,27 @@ do_merge_next() {
         "fix the branch so '$check_cmd' is green in the merged tree (reproduce with: git worktree add /tmp/repro $scratch && cd /tmp/repro && $check_cmd), then re-run coordinator merge-next"
     fi
     printf 'check: %s green on merged tree\n' "$check_cmd"
+    advancement_green=yes
   else
     printf 'check: no check script in target repo; gate skipped\n'
+  fi
+
+  # Genuine-advancement gate: compare dev's pre-merge tip with the merged tree before dev moves.
+  # Every item must read yes; a NO leaves dev untouched and names the items to fix.
+  local advancement_json advancement_failed
+  if [ -f "$ADVANCEMENT_BIN" ] && [ -f "$merge_wt/docs/changelog.html" ] && [ -d "$merge_wt/test" ]; then
+    advancement_json=$(bash "$ADVANCEMENT_BIN" "$merge_wt" "$dev_tip" "$scratch" "$slug" "$advancement_green" 2>/dev/null || true)
+    if [ -n "$advancement_json" ]; then
+      advancement_print "$advancement_json"
+      advancement_append "$advancement_json"
+      if [ "$(printf '%s' "$advancement_json" | jq -r '.verdict')" != "yes" ]; then
+        advancement_failed=$(printf '%s' "$advancement_json" | jq -r '[.checks[] | select(.ok != "yes") | .id] | join(", ")')
+        fail "advancement checklist is NO for $slug (failed: $advancement_failed); dev untouched" \
+          "make each failed item yes in the lease (add a behavior-change note, pin it with a test, keep existing tests/gates, get check green), commit, re-submit, then re-run coordinator merge-next"
+      fi
+    fi
+  else
+    printf 'advancement checklist: skipped (no changelog page or test suite in merged tree)\n'
   fi
 
   if [ "$review" -eq 1 ]; then
@@ -2166,6 +2204,44 @@ do_merge_abort() {
 }
 
 # --- visibility -----------------------------------------------------------
+
+# Read-only view of the local advancement ledger. Default: the most recent verdict, or every
+# verdict for one slug. --json emits the raw records. No lock, no state write.
+do_checklist() {
+  need_jq
+  local slug="" json=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --slug)
+        [ $# -ge 2 ] || { printf 'error: --slug needs a value\n' >&2; return 1; }
+        slug="$2"; shift 2 ;;
+      --json) json=1; shift ;;
+      --help|-h)
+        printf 'usage: coordinator checklist [--slug <slug>] [--json]\n'
+        return 0 ;;
+      *)
+        printf 'error: unknown option %s\n' "$1" >&2
+        return 1 ;;
+    esac
+  done
+  if [ ! -f "$ADVANCEMENT_LEDGER" ]; then
+    [ "$json" -eq 1 ] && printf '[]\n' || printf 'advancement: no checklist records yet\n'
+    return 0
+  fi
+  local records
+  if [ -n "$slug" ]; then
+    records=$(jq -s -c --arg s "$slug" '[.[] | select(.slug == $s)]' "$ADVANCEMENT_LEDGER" 2>/dev/null || printf '[]')
+  else
+    records=$(jq -s -c '.[-1:] // []' "$ADVANCEMENT_LEDGER" 2>/dev/null || printf '[]')
+  fi
+  if [ "$json" -eq 1 ]; then
+    printf '%s\n' "$records"
+  else
+    printf '%s' "$records" | jq -r \
+      '.[] | "advancement checklist for " + .slug + " (" + .verdict + "):",
+       (.checks[] | "  [" + .ok + "] " + .id + " — " + .detail)'
+  fi
+}
 
 # status JSON is assembled in one jq pass (see do_status). Emitting one object per lease from
 # a shell loop used to spawn ~4 processes per lease: with 700 historic leases that made a
@@ -2791,7 +2867,7 @@ do_peers() {
 }
 
 show_help() {
-  printf 'usage: coordinator <claim|heartbeat|submit|release|merge-next|merge-done|merge-abort|merge-status|await-merge|migrate-worktree-dir|status|queue|doctor|identify|peers> [--help]\n'
+  printf 'usage: coordinator <claim|heartbeat|submit|release|merge-next|merge-done|merge-abort|merge-status|await-merge|migrate-worktree-dir|status|queue|checklist|doctor|identify|peers> [--help]\n'
   printf '  claim <task> --agent <you> --paths <scope> [--force]   claim a wt/<slug> lease (existing lease and overlapping live paths need --force)\n'
   printf '  heartbeat [--note "<text>"] [--slug <lease>]          stamp the live lease activity time and optional "what I am working on" note (peers shows active vs idle)\n'
   printf '  submit [--force]                                    submit the current wt/<slug> claimed lease; commits are checked against the claimed paths and uncommitted files are refused (--force overrides both, logged to the lease)\n'
@@ -2802,6 +2878,7 @@ show_help() {
   printf '  merge-abort <slug>                                  discard a --review merge (scratch branch deleted, lease stays submitted)\n'
   printf '  status [--json] [--all]                             submitted/done counts, or per-lease JSON for active leases (--all includes done) with summary/counts/dirty state\n'
   printf '  queue [--json]                                      submitted leases FIFO with position, wait time and ETA\n'
+  printf '  checklist [--slug <slug>] [--json]                  read-only yes/no advancement verdicts recorded at merge time\n'
   printf '  merge-status                                        read-only merge lock view as JSON: mergeInProgress, holder, ageSeconds, recommendation\n'
   printf '  await-merge [--timeout SECONDS]                     poll the existing merge lock until free, then print merge-status JSON (exit 1 on timeout)\n'
   printf '  migrate-worktree-dir [--dry-run] [--with-live-leases]  move legacy worktrees/ to worktree/, repair git records and rewrite config/lease paths\n'
@@ -2838,6 +2915,8 @@ main() {
       shift; do_status "$@" ;;
     queue)
       shift; do_queue "$@" ;;
+    checklist)
+      shift; do_checklist "$@" ;;
     recover)
       shift; do_recover "$@" ;;
     doctor)
