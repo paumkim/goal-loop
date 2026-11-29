@@ -9732,6 +9732,33 @@
       ],
       "mergedAt": "2026-11-29T19:01:09Z",
       "mergedInto": "dev"
+    },
+    "remove-plugin-threshold-compaction": {
+      "agent": "build",
+      "paths": "src,test,docs,SPEC.md,README.md,STRUCTURE.md,dist/tui.js,script,bin",
+      "branch": "wt/remove-plugin-threshold-compaction",
+      "worktree": "worktree/wt-remove-plugin-threshold-compaction",
+      "status": "claimed",
+      "createdAt": "2026-11-29T19:05:33Z",
+      "activityAt": "2026-11-29T19:05:33Z",
+      "activity": "claimed remove-plugin-threshold-compaction — ready for work",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-29T19:05:33Z"
+    },
+    "loop-legacy-to-packages-loop": {
+      "agent": "orchestrator",
+      "paths": "packages/loop,package.json",
+      "branch": "wt/loop-legacy-to-packages-loop",
+      "worktree": "worktree/wt-loop-legacy-to-packages-loop",
+      "status": "done",
+      "createdAt": "2026-11-29T19:09:23Z",
+      "activityAt": "2026-11-29T19:16:22Z",
+      "activity": "submitted loop-legacy-to-packages-loop — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T19:09:23Z",
+      "submittedAt": "2026-11-29T19:16:22Z",
+      "mergedAt": "2026-11-29T19:19:21Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
