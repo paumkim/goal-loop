@@ -67,13 +67,11 @@ export const historyBlock = (history: ReadonlyArray<{ readonly condition: string
 export const VERIFIER_CLOSES_COMPLETION = `A clean verifier closes the condition: if an evaluator.verifyCommand (or required check) exited 0 at the current HEAD and the tracked tree is clean, that is conclusive proof the required checks pass — do not demand proof that no polish, speed or taste gap remains; another tweak is always conceivable and is not a gap.`
 
 /**
- * The loop's terminal condition, stated once so the evaluator's `next: none` and the planner's
- * `LOOP_COMPLETE` are decided by the same bounded test. The former wording ("nothing meaningful
- * remains to improve", "every meaningful improvement already complete", "no gap") had no terminal
- * definition: there is always another conceivable polish/speed/taste tweak, so even a fully green
- * build kept re-arming. Completion is now a finite checklist, every item checkable from fresh visible
- * output at current HEAD — the same discipline the `/goal` path uses for its `<condition>` block.
- * Shared as one constant so the two prompts cannot drift apart.
+ * The terminal condition shared by the completion-facing prompts, so the evaluator cannot re-invent an
+ * unprovable clause. The former wording ("nothing meaningful remains to improve", "every meaningful
+ * improvement already complete", "no gap") had no terminal definition: there is always another
+ * conceivable polish/speed/taste tweak, so even a fully green build stayed under review. Completion is
+ * now a finite checklist, every item checkable from fresh visible output at current HEAD.
  */
 export const COMPLETION_CONDITION = [
   `Bounded completion condition — the loop is complete only when ALL of these hold at current HEAD, each shown by fresh visible output:`,
