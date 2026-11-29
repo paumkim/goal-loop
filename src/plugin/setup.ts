@@ -26,6 +26,7 @@ import { systemClock, type EmitterPort, type Logger, type SessionPort } from "..
 import { GoalStore } from "../runtime/store.ts"
 import { withFileSink } from "../core/file-log.ts"
 import { registerAgents } from "./agents.ts"
+import { startQueueLoop } from "./goal-loop/queue-adapter.ts"
 import { createBareLoopHandler, registerCommands } from "./commands.ts"
 import { registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks.ts"
 
@@ -477,6 +478,7 @@ export default Plugin.define({
       arm,
       resetPending,
       handleBareLoop,
+      startQueueLoop,
     })
 
     await registerHooks({

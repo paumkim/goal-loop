@@ -19,7 +19,7 @@ export interface Config {
 }
 
 export interface Decision {
-  action: "work" | "spawn-planner" | "wait" | "idle";
+  action: "work" | "spawn-planner" | "wait" | "idle" | "complete";
   goal?: Goal;
   reason: string;
 }
@@ -105,7 +105,7 @@ export class Engine {
     return { id, decision: this.tick() };
   }
 
-  status(): Record<string, number | string> {
+  status(): Record<string, number | string | boolean> {
     const p = this.queuePath;
     const done = Q.count(p, "done");
     return {

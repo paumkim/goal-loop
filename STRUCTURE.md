@@ -57,7 +57,8 @@ Every test sits in a folder named after the part it checks. There are no loose t
 | `prompts/` | The prompt library the agents read, grouped by purpose |
 | `specs/` | Authority map and archived workstream history |
 | `packages/coordinator/` | The coordinator binary and its README |
-| `bin/` | Shipped CLIs: `goal-loop`, `prompter` |
+| `packages/loop/` | The bounded queue-driven loop: engine, queue, CLI and tests |
+| `bin/` | Shipped CLIs: `goal-loop`, `prompter`, `loop` (`packages/loop/bin/loop.mjs`) |
 | `dist/` | Generated TUI bundle — never edit by hand |
 | `worktree/` | One worktree per coordinator lease; not source code |
 | `.term/` | Runtime state and coordinator ledger; not source code |
@@ -65,7 +66,7 @@ Every test sits in a folder named after the part it checks. There are no loose t
 ## "Where do I change…?"
 
 - **What `/goal` accepts** — `src/core/parse/goal.ts`, `src/plugin/goal/`
-- **What `/loop` does after a win** — `src/plugin/goal-loop/`
+- **What `/loop` does after a win** — `packages/loop/src/engine.ts` (the plugin only bridges to it in `src/plugin/goal-loop/queue-adapter.ts`)
 - **When context compaction happens** — `src/runtime/compactor.ts`
 - **How a verdict is judged** — `src/core/evaluator-agent.ts`, `src/runtime/evaluator.ts`
 - **A docs or SPEC gate that is failing** — `test/docs/`, `test/spec/`

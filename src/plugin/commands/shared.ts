@@ -9,6 +9,7 @@ import type { GoalConfig } from "../../core/config.ts"
 import type { GoalController } from "../../runtime/controller.ts"
 import type { EmitterPort, SessionPort } from "../../runtime/ports.ts"
 import type { ArmInput } from "../../harness.ts"
+import type { QueueStartInput, QueueStartResult } from "../goal-loop/queue-adapter.ts"
 
 type CommandTransform = Plugin.Context["command"]["transform"]
 export type CommandEditor = Parameters<Parameters<CommandTransform>[0]>[0]
@@ -25,6 +26,8 @@ export interface CommandDeps {
   readonly arm: (input: ArmInput) => Promise<{ text: string; status: string }>
   readonly resetPending: Map<string, string>
   readonly handleBareLoop: (sessionID: string) => Promise<"update" | "status">
+  /** `/loop` starts the queue-driven loop; injectable so tests never spawn the host CLI. */
+  readonly startQueueLoop: (input: QueueStartInput) => QueueStartResult
 }
 
 /** One arm() for both command paths: distil the body, then use that same text as the kickoff and the armed condition.

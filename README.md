@@ -25,7 +25,7 @@ Restart OpenCode and give the agent a verifiable finish line:
 /goal bun test passes with 0 failures and no test file is modified
 ```
 
-`/loop <objective>` keeps going after each `met`: it summarizes, compacts context, and arms the next iteration until `maxLoops` or `LOOP_COMPLETE`.
+`/loop <objective>` starts a bounded, queue-driven loop in `packages/loop`: the worker pulls queued goals, marks each done with a summary, and the loop closes at `maxLoops` (default 5). There is no judge that proposes the next goal, so the loop cannot snowball on a verdict.
 
 `prompter` (bundled, no second project) picks the highest-severity task from `AUTONOMY.md` (P1 > P2 > P3 > unranked > P4, then file order), runs headless `/goal` in an isolated worktree, verifies, commits, and stops for review. It never merges or pushes. Agents can file tasks themselves with `prompter propose`: pipe a JSON array of `{key, objective, severity, source}` candidates, or use `--harvest` to promote open items from `docs/improvement-backlog.json`. Both are dry-run until `--apply` (default `--limit=12`, `0` for all), and a stable key prevents duplicate filing. A hand-written line can opt into the same ranking by appending `<!-- prompter-intake: key=local:<name> severity=P1 source=human -->` to it.
 
@@ -56,9 +56,10 @@ The footer shows `◎ loop · v2/5 ●○○○○ · active · 14m · 2 turns`:
 | `/goal <condition>` | Set the goal and start working |
 | `/goal` | Status: condition, time, turns, spend, last reason |
 | `/goal clear` | Clear the goal (`stop`/`off`/`reset`/`none`/`cancel` also work) |
-| `/loop <objective>` | Loop: each `met` goal arms the next |
+| `/loop <objective>` | Start a bounded queue-driven loop toward the objective |
 | `/loop` | Check GitHub for an update and repin the plugin; with `update.mode: off`, show loop status |
-| `/loop clear` | End the loop (same aliases as `/goal clear`) |
+| `/loop clear` | Clear the goal (same aliases as `/goal clear`) |
+| `loop start "<objective>" --parent <ses_id>` | Same loop from the CLI, optionally with `--max-loops N` |
 | `/loop-<N> <objective>` | Raw directive: cap this run at `N` iterations (1–1000); `/loop=3` also works |
 
 Terminal update controls:
@@ -79,7 +80,7 @@ Preferences live in the same config as the pin — `plugins[].options.update = {
 1. Claims without fresh output at the current git HEAD are rejected as `not_met`.
 2. `evaluator.verifyCommand` runs in bash; exit 0 is required, otherwise the verdict drops to `not_met` and the output tail feeds back to the agent.
 3. Work must be committed to `commitBranch` (`dev` by default). In a coordinator repo: commit on `wt/<slug>`, `submit`, then `coordinator merge-next` with the lease `done`. `submit` alone is not completion evidence.
-4. `/loop` summarizes each `met` goal, requests context compaction, and arms the next iteration until `maxLoops` or `LOOP_COMPLETE`.
+4. `/loop` queues the objective in `packages/loop`, dispatches it as the next worker turn, and closes after `maxLoops` completed goals. The queue file at `.term/loop/queue.jsonl` is the durable history.
 
 ![verifier gate](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-verifier.png)
 
@@ -159,7 +160,7 @@ Many settings can be overridden via environment variables (the nested `update` g
 | Docs index: site pages, runbooks, audits, assets | [docs/README.md](docs/README.md) |
 | Gate, render, release and diagnostic scripts | `script/README.md` |
 | Plugin, core, runtime, TUI and prompter | `src/`, `bin/`, `dist/` |
-| `/goal` vs `/loop` command code | `src/plugin/goal/`, `src/plugin/goal-loop/`; shared arming in `src/plugin/commands/shared.ts` |
+| `/goal` vs `/loop` command code | `src/plugin/goal/`, `src/plugin/goal-loop/`; `/loop` bridges to the queue loop in `packages/loop/src/` |
 | Agent prompts and coordinator binary | `prompts/`, `packages/coordinator/` |
 | Reorganization plan and phase order | `docs/reorganization-plan.md` |
 

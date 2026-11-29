@@ -44,6 +44,10 @@
     "dist",
     "packages/coordinator/bin/coordinator",
     "packages/coordinator/README.md",
+    "packages/loop/bin",
+    "packages/loop/src",
+    "packages/loop/README.md",
+    "packages/loop/package.json",
     "prompts",
     "install.sh"
   ],
@@ -123,6 +127,7 @@
   "bin": {
     "goal-loop": "./bin/goal-loop.mjs",
     "opencode-goal": "./bin/goal-loop.mjs",
-    "prompter": "./bin/prompter.mjs"
+    "prompter": "./bin/prompter.mjs",
+    "loop": "./packages/loop/bin/loop.mjs"
   }
 }
