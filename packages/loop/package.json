@@ -1,0 +1,12 @@
+{
+  "name": "loop",
+  "private": true,
+  "type": "module",
+  "description": "Queue-driven conveyor that keeps an OpenCode parent worker fed with goals",
+  "bin": {
+    "loop": "./bin/loop.mjs"
+  },
+  "scripts": {
+    "test": "bun test test"
+  }
+}

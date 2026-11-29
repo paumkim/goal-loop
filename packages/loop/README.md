@@ -1,0 +1,93 @@
+# loop
+
+A queue-driven conveyor that keeps an OpenCode parent session fed with work.
+The worker never asks "what next?" — it pulls the top of a queue, works it,
+reports done, and the next goal is already queued for its next turn.
+
+## The whole design
+
+```
+     PLANNER (general)              QUEUE (one file)            PARENT (worker)
+     child session              .term/loop/queue.jsonl          main session
+          │                            │                            │
+          │  append goals ────────────►│                            │
+          │                            │  pop top, mark active ─────►│
+          │                            │                            │ work + ship
+          │                            │◄─── done <id> "<summary>" ───┤
+          └────────────────────────────┤                            │
+            (keeps queue >= min)       │  self-queues next turn ────►│
+                                       │  via delivery:queue         │
+                                       └────────────────────────────┘
+```
+
+Three roles, one file, no daemon:
+
+| Piece | OpenCode built-in | Job |
+|---|---|---|
+| worker | parent session | work the top goal only |
+| planner | `general` subagent (child session) | keep the queue stocked |
+| conveyor | `session.prompt` with `delivery:"queue"` | wake the worker with the next goal |
+
+The "keep it running" mechanism is OpenCode's own input queue: a queued prompt
+becomes the session's next turn after the current one ends. No human, no timer,
+no polling. A heartbeat automation wakes the worker if it is alive but stalled.
+If the parent session itself dies, goals stay queued — re-point the loop with
+`init --parent <new-session>`; the queue is not lost.
+
+## Install / setup
+
+From the repo that owns the worker session:
+
+```bash
+# one-time: point the loop at a live parent session
+bun packages/loop/bin/loop.mjs init --parent <ses_id>
+
+# verify
+bun packages/loop/bin/loop.mjs status
+```
+
+Create the heartbeat automation once, from the worker session's own Code Mode
+tool (`automation.create`) so it inherits the right project scope:
+
+```
+trigger: { type: "every", every: "5 minutes" }
+action:  { type: "prompt", to: { session: "<ses_id>" },
+           prompt: "Run: bun packages/loop/bin/loop.mjs tick" }
+```
+
+## Commands
+
+- `init --parent <ses_id> [--min 3] [--stale-ms 600000] [--cooldown-ms 120000] [--agent general]`
+- `add "<text>"` — append a goal (the planner calls this)
+- `tick` — one event: stock the queue, dispatch next goal if the worker is free
+- `done <id> "<summary>"` — worker marks a goal done, then next is queued at once
+- `status` — counts
+- `compact [--keep 20]` — trim old done goals and planner markers
+
+## Files
+
+- `src/queue.ts` — append-only event log; last event per id wins; corrupt lines skipped.
+- `src/engine.ts` — pure decision logic (`tick`/`done`), injectable API, fully tested.
+- `src/opencode.ts` — thin wrapper over `opencode api` CLI (no new dependencies).
+- `src/config.ts` — config load/init at `.term/loop/config.json`.
+- `src/cli.ts` — command dispatch.
+- `bin/loop.mjs` — launcher.
+
+## Failure modes handled
+
+- **Empty queue** → planner child spawned; no work dispatched to a dead end.
+- **Worker dies mid-goal** → active goal ages past `staleMs` and is requeued; never prompts a dead session.
+- **Planner fails to append** → `planCooldownMs` stops a spawn storm; goals stay queued for the next live tick.
+- **Corrupt queue line** → skipped, valid lines still load.
+- **Duplicate goal** → deduped by content id.
+- **Concurrent writers** → append-only, no locks, no lost updates.
+- **API/CLI error** → surfaces a clear message and non-zero exit; queue is never partially mutated.
+
+## Tests
+
+```bash
+cd packages/loop && bun test test
+```
+
+The engine is tested against a fake API, so no live server is needed. Two
+small probes check the real `opencode api` dialect read-only.
