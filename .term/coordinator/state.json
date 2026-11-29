@@ -9857,6 +9857,21 @@
       "submittedAt": "2026-11-29T21:35:49Z",
       "mergedAt": "2026-11-29T21:39:05Z",
       "mergedInto": "dev"
+    },
+    "coordinator-detect-worktree-root": {
+      "agent": "orchestrator",
+      "paths": "src/core/git.ts,test/coordinator/git.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/coordinator-detect-worktree-root",
+      "worktree": "worktree/wt-coordinator-detect-worktree-root",
+      "status": "done",
+      "createdAt": "2026-11-29T23:10:29Z",
+      "activityAt": "2026-11-29T23:14:17Z",
+      "activity": "submitted coordinator-detect-worktree-root — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T23:10:29Z",
+      "submittedAt": "2026-11-29T23:14:17Z",
+      "mergedAt": "2026-11-29T23:16:54Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
