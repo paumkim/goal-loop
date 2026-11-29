@@ -96,6 +96,8 @@ export interface Runtime {
   loopSummaryCache?: { iteration: number; summary: string }
   /** Backoff counter for retrying a failed busy/background-state check. */
   busyRetries?: number
+  /** Short re-read budget after a judge gate abstained for missing/late evidence. Bounded so a reportless turn cannot retry forever. */
+  abstentionRetries?: number
   /** One-shot notice flags for caps an armed loop runs past without pausing (never re-fired; anti-stacking). */
   capNotified?: boolean
   stallNotified?: boolean
