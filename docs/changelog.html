@@ -60,6 +60,9 @@
 <p>The <code>Last updated</code> stamp in the footer of every docs page is regenerated from <code>git log</code> by <code>bun scripts/docs-watch.ts once</code>. Run it after committing, or keep <code>bun scripts/docs-watch.ts watch</code> running; it is event-driven (inotify via <code>fs.watch</code>), debounced, and idle when nothing changes.</p>
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- changes:start -->
+<tr><td><code>2026-11-28 21:15 UTC</code></td><td>docs: fold code and test audit findings into full audit</td><td>commit</td></tr>
+<tr><td><code>2026-11-28 21:04 UTC</code></td><td>Document full repository audit</td><td>commit</td></tr>
+<tr><td><code>2026-11-28 16:03 UTC</code></td><td>Add session tab roster and TUI tab opener</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 10:35 UTC</code></td><td>reorg: retarget docs, wiring and name-field pins after Group1 rename</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 10:27 UTC</code></td><td>reorg: extend docs ref candidates and exclude audits dir</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 10:26 UTC</code></td><td>reorg(code): split oversized modules behind facades</td><td>commit</td></tr>
@@ -87,13 +90,10 @@
 <tr><td><code>2026-11-28 02:03 UTC</code></td><td>fix(harness): keep goal-loop advancing v1-&gt;v2 across dropped streams and JSON plans</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 00:35 UTC</code></td><td>feat(harness): enforce mechanical protocol steps in code</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 00:04 UTC</code></td><td>feat(coordinator): surface active/idle sessions and activity notes</td><td>commit</td></tr>
-<tr><td><code>2026-11-27 23:49 UTC</code></td><td>fix(evaluator): require parentID on every harness child</td><td>commit</td></tr>
-<tr><td><code>2026-11-27 23:38 UTC</code></td><td>fix(evaluator): restore parented judge child, remove headless evaluator path</td><td>commit</td></tr>
-<tr><td><code>2026-11-27 23:02 UTC</code></td><td>fix: close three regressions from the cleanup pass</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-28 10:35 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-28 21:04 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 <!-- behavior-change: room-presence-protocol — `coordinator identify <session-id>` registers a live lease's messaging address (one per live lease, duplicates refused) and `coordinator peers [--json]` reports a read-only roster of live agents with session, claimed paths, status and FIFO turn. The roster is derived from existing lease state and the merge lock, so it adds no second registry, no lock and no writes; worktree isolation and FIFO merge ordering stay unchanged. -->
 <!-- behavior-change: drop-headless-driver-guidance — the `<opencode-cli>` first-turn guide no longer tells agents to install or drive the external opencode-headless plugin. Smoke-tests run the installed binary directly in a scratch directory, binary string extraction stays the host-truth route, and tmux `capture-pane -p` remains the zero-install fallback. -->
 </div><script src="app.js"></script></body></html>

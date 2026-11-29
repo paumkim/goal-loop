@@ -41,6 +41,7 @@ frames the UI snapshot tests assert; the shared helpers keep flag parsing and th
 | `diagnostics-summary.ts` | Summarize diagnostic artifacts (`bun run diag`). |
 | `rearm.ts` | Re-arm a stored goal (`bun run rearm`). |
 | `spec-anchors.ts` | Ensure/append per-slug SPEC workstream anchors. |
+| `tabs.ts` | Instant roster of open session tabs (`list`, `count`, `new`, `open`); create or resume a tab in the current project. Run as `bun run tabs`. |
 | `todo-triage-audit.ts` | Read-only `TODO` marker triage. |
 
 ## Where the detail lives

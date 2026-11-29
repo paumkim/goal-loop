@@ -9,12 +9,13 @@
 - `bun test test/<name>.test.ts` — one suite.
 - `bun run compile` — rebuild `dist/tui.js` after any `src/tui.tsx` change. Never edit `tui.ts` or `dist/`.
 - `bun run e2e <empty-dir> [provider/model]` — live server + model, ~10 min.
+- `bun run tabs` — one-screen roster of the open session tabs in this project (count, title, id, busy/idle, child agents). `bun run tabs new <title> [prompt]` creates and starts a new tab (new session); `bun run tabs open <id|title|#N> [prompt]` resumes an older tab with its context. Use this to find or open a tab instead of guessing session IDs.
 
 ## Layout
 
 - `README.md` — "Repository map": the concern-to-directory index for the whole tree.
 - `CONTRIBUTING.md` — dev, release and PR rules.
-- `specs/README.md` — authority map: which file owns each concern. `SPEC.md` is the live spec; `SPEC-workstreams.md` is the historical archive.
+- `specs/README.md` — authority map: which file owns each concern. `SPEC.md` is the live spec; `specs/archive/workstreams.md` is the historical archive.
 - `docs/README.md` — index of site pages, runbooks and audits. `script/README.md` — catalog of `script/gate`, `script/render`, `script/release` and `script/diag` automation.
 - `src/index.ts` — plugin `setup()`, the only wiring point. `/goal-loop <objective>` arms summarized next iterations until `maxLoops` / `LOOP_COMPLETE` / no-progress.
 - `src/core/*` — pure (fs reads only). `src/runtime/*` — stateful; `controller.ts` is the state machine.
