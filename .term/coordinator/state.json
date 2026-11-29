@@ -9433,23 +9433,39 @@
       "paths": "packages/coordinator/bin/coordinator,packages/coordinator/README.md,src/core/coordinator-wait.ts,src/hooks.ts,src/plugin/hooks.ts,test/coordinator*,docs/parallel-work.md,SPEC.md,docs/changelog.html",
       "branch": "wt/coordinator-wake-recovery",
       "worktree": "worktree/wt-coordinator-wake-recovery",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-29T07:08:50Z",
       "activityAt": "2026-11-29T07:28:14Z",
       "activity": "submitted coordinator-wake-recovery — awaiting merge",
       "session": "ses_de30d3ab0ffeDElL5Zg6QAs54e",
       "sessionAt": "2026-11-29T07:08:50Z",
-      "submittedAt": "2026-11-29T07:28:14Z"
+      "submittedAt": "2026-11-29T07:28:14Z",
+      "mergedAt": "2026-11-29T08:01:03Z",
+      "mergedInto": "dev"
     },
     "report-feed-wake-delivery": {
       "agent": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
       "paths": "src/session-reports.ts,src/plugin/hooks.ts,test/runtime/session-reports.test.ts,test/runtime/internal-wake.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/report-feed-wake-delivery",
       "worktree": "worktree/wt-report-feed-wake-delivery",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-11-29T07:20:32Z",
-      "activityAt": "2026-11-29T07:20:32Z",
-      "activity": "claimed report-feed-wake-delivery — ready for work"
+      "activityAt": "2026-11-29T07:48:42Z",
+      "activity": "submitted report-feed-wake-delivery — awaiting merge",
+      "submittedAt": "2026-11-29T07:48:42Z"
+    },
+    "gate-single-test-run": {
+      "agent": "build",
+      "paths": "package.json,script/gate/spec-check.ts,test/spec-check.test.ts",
+      "branch": "wt/gate-single-test-run",
+      "worktree": "worktree/wt-gate-single-test-run",
+      "status": "submitted",
+      "createdAt": "2026-11-29T07:45:35Z",
+      "activityAt": "2026-11-29T07:50:42Z",
+      "activity": "submitted gate-single-test-run — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T07:45:35Z",
+      "submittedAt": "2026-11-29T07:50:42Z"
     }
   },
   "mergeLock": null,
