@@ -6,14 +6,12 @@ import type { Plugin } from "@opencode/plugin"
 import type { GoalConfig } from "./core/config.ts"
 import type { GoalController } from "./runtime/controller.ts"
 import type { Evaluator } from "./runtime/evaluator.ts"
-import type { ArmInput } from "./harness.ts"
 import type { QueueStartInput, QueueStartResult } from "./plugin/goal-loop/queue-adapter.ts"
 import type { AgentMessaging } from "./runtime/messaging.ts"
 import { headlessReportName, headlessReportNameFromText } from "./runtime/background.ts"
 import { handleGoalLoopDirective } from "./plugin/goal-loop/raw-directive.ts"
 import { EVALUATOR_AGENT_ID } from "./core/evaluator-agent.ts"
 import { PLANNER_AGENT_ID } from "./core/planner.ts"
-import { LOOP_PLANNER_AGENT_ID } from "./core/prompts/planner.ts"
 import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, systemReminder, TERMINAL_REMINDER } from "./core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "./core/prompts.ts"
 
@@ -33,7 +31,6 @@ interface HookDeps {
   }
   readonly agentIdFor: (sessionID: string) => Promise<string>
   readonly handleBareLoop: (sessionID: string) => Promise<"update" | "status">
-  readonly arm: (input: ArmInput) => Promise<{ text: string; status: string }>
   readonly startQueueLoop: (input: QueueStartInput) => QueueStartResult
   /** sessionID -> handoff recap ("" for a plain /reset-context). Consumed once by the compaction hook. */
   readonly resetPending: Map<string, string>
@@ -66,10 +63,10 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
     // The hook is the resume signal for a genuine user prompt. Injected wakes (child completion reports and
     // synthetic continuations) can reach it too while the parent session is moving, so they are filtered below:
     // a paused goal stays paused until the user actually speaks. The hook also carries the /loop directive:
-    // harnesses that do not know the `/loop-<N>` spelling fall through to a plain prompt, and the plugin arms
-    // the loop right here — the host awaits this hook before the prompt is admitted, and the mutated text (directive
-    // stripped, count applied to this run only) is what the model sees. Unknown-count tokens (not 1..1000) are not
-    // guessed: a warning is shown and the default is used.
+    // harnesses that do not know the `/loop-<N>` spelling fall through to a plain prompt, and the plugin starts
+    // the queue loop right here — the host awaits this hook before the prompt is admitted, and the mutated text
+    // (directive stripped, count applied to this run only) is what the model sees. Unknown-count tokens (not
+    // 1..1000) are not guessed: a warning is shown and the default is used.
     await ctx.session.hook("prompt", async (event) => {
       // The headless plugin stamps settled background reports with `metadata.headless`. Settle the matching
       // dispatch before any other prompt handling, then re-run a deferred verdict now that the last child is
@@ -142,7 +139,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // lookup are independent and both are needed on every worker request. Judge/planner children have no
       // mailbox, so they keep only the cheap storage read and never pay for agentIdFor.
       const workerRequest =
-        agentID !== EVALUATOR_AGENT_ID && agentID !== PLANNER_AGENT_ID && agentID !== LOOP_PLANNER_AGENT_ID
+        agentID !== EVALUATOR_AGENT_ID && agentID !== PLANNER_AGENT_ID
       const [hadGoal, prefetchedAddress] = await Promise.all([
         controller.hasRecord(event.sessionID),
         workerRequest ? agentIdFor(event.sessionID) : Promise.resolve(undefined),
@@ -160,8 +157,6 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         const condition = controller.activeCondition(event.sessionID)
         if (condition) event.system.push({ type: "text", text: systemReminder(condition, standingPolicy) })
       }
-      const anchor = controller.consumeAnchor(event.sessionID)
-      if (anchor) event.system.push({ type: "text", text: anchor })
       // A terminal verdict's child completion wakes the owner. Give that one turn a single purpose:
       // one final report folding in the verdict, then stop. Consumed here, so no later user turn gets it.
       if (workerRequest) {

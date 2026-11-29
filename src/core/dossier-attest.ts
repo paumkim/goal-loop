@@ -189,10 +189,10 @@ const { verifyCell, reachCell, signCell } = recordCellHelpers<AttestationAnswer>
 /** A one-off record view so the existing sweeps (and their injected probes) run over the file's shas verbatim. */
 const shasAsGoal = (rows: readonly AttestationRow[]): GoalSnapshot =>
   ({
-    loopHistory: rows.flatMap((row, index) =>
+    history: rows.flatMap((row) =>
       row.iterations.length > 0
-        ? row.iterations.map((version) => ({ version, sha: row.sha }))
-        : [{ version: index + 1, sha: row.sha }],
+        ? row.iterations.map((turn) => ({ turn, sha: row.sha }))
+        : [{ turn: 1, sha: row.sha }],
     ),
   } as unknown as GoalSnapshot)
 

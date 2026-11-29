@@ -2,9 +2,9 @@
 
 exports[`full-frame snapshots (named layout states) HudCard · armed 1`] = `
 "│                                                                               
-│  ◎ /loop · v3/5                                                               
+│  ◎ /goal                                                                      
 │  condition  ship the release notes                  copy                      
-│  now        active v3/5 ●●○○○ · 4 turns · 12m                                 
+│  now        active 4 turns · 12m                                              
 │  spend      278k in · 25k out · 96k cached · $0.42                            
 │  last       ✗ not met · this turn                                             
 │  why        Evaluator: docs build still fails                                 
@@ -30,9 +30,9 @@ exports[`full-frame snapshots (named layout states) HudCard · armed 1`] = `
 
 exports[`full-frame snapshots (named layout states) HudCard · evaluating (the evaluator is thinking) 1`] = `
 "│                                                                               
-│  ◎ /loop · v3/5                                                               
+│  ◎ /goal                                                                      
 │  condition  ship the release notes                  copy                      
-│  now        checking v3/5 ●●○○○ · 4 turns · 12m  · ▸ judge                    
+│  now        checking 4 turns · 12m  · ▸ judge                                 
 │  spend      278k in · 25k out · 96k cached · $0.42                            
 │  last       ✗ not met · this turn                                             
 │  why        Evaluator: docs build still fails                                 
@@ -56,16 +56,16 @@ exports[`full-frame snapshots (named layout states) HudCard · evaluating (the e
 "
 `;
 
-exports[`full-frame snapshots (named layout states) HudCard · hot (compaction keeps missing — exact remediation, never a vague warning) 1`] = `
+exports[`full-frame snapshots (named layout states) HudCard · stuck retry (exact remediation, never a vague warning) 1`] = `
 "│                                                                               
-│  ◎ /loop · v3/5                                                               
+│  ◎ /goal                                                                      
 │  condition  ship the release notes                  copy                      
-│  now        active v3/5 ●●○○○ · 4 turns · 12m  · ◆ compact                    
+│  now        stuck 4 turns · 12m                                               
 │  spend      278k in · 25k out · 96k cached · $0.42                            
 │  last       ✗ not met · this turn                                             
 │  why        Evaluator: docs build still fails                                 
-│  fix        compact pending 2/4 · send a message for a safe                   
-│             point · else set evaluator.verifyCommand                          
+│  fix        3 failed turns in a row · check provider quota                    
+│             or settings · else /goal clear                                    
 │  [details]   [clear goal]                              [esc]                  
 │                                                                               
                                                                                 
@@ -88,9 +88,9 @@ exports[`full-frame snapshots (named layout states) HudCard · hot (compaction k
 
 exports[`full-frame snapshots (named layout states) HudCard · failed (failure is a first-class screen) 1`] = `
 "│                                                                               
-│  ◎ /loop · v3/5                                                               
+│  ◎ /goal                                                                      
 │  condition  ship the release notes                  copy                      
-│  now        failed v3/5 ●●○○○ · 4 turns · 12m                                 
+│  now        failed 4 turns · 12m                                              
 │  spend      278k in · 25k out · 96k cached · $0.42                            
 │  last       ✗ not met · this turn                                             
 │  why        Evaluator: docs build still fails                                 
@@ -116,76 +116,14 @@ exports[`full-frame snapshots (named layout states) HudCard · failed (failure i
 "
 `;
 
-exports[`full-frame snapshots (named layout states) LoopSection · freshly armed (empty ledger, the now row carries the state) 1`] = `
-"loop        v1 of at most 5 · 0 complete  ░░░░░░░░░░░░░░░░░░                                        
-objective   make every loop iteration visible at a glance                                           
-now         ◎  v1 · active · 0 turns · 3m elapsed                                                   
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-"
-`;
-
-exports[`full-frame snapshots (named layout states) LoopSection · met (finished loop renders the final tally) 1`] = `
-"loop        v3 of at most 5 · 2 complete  ███████░░░░░░░░░░░                                        
-objective   make every loop iteration visible at a glance                                           
-v1          ✓  met · 9 turns · 41 tools · 15m 00s · ended 27m ago at 07:33 · 50% of wall            
-│           │ Added an 18-cell block progress bar.                                                  
-v2          ✓  met · 6 turns · 23 tools · 15m 00s · ended 12m ago at 07:48 · 50% of wall            
-│           │ Trail renders up to 24 verdicts.                                                      
-final       ✓  loop achieved · 2 iterations · 15 turns · 64 tools · 30m wall                        
-trail       ✓✗✓✓✗   5 of 5 verdicts                                                                 
-why         ✓  met · turn 3 · 3m ago                                                                
-            done                                                                                    
-            ✓  met · turn 4 · 2m ago                                                                
-            done                                                                                    
-            ✗  not met · turn 5 · 1m ago                                                            
-            not yet                                                                                 
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-"
-`;
-
 exports[`full-frame snapshots (named layout states) StatusDialogBody · freshly armed (the teaching hint is on screen) 1`] = `
-"overview  ·  ledger  ·  dossier                                         active  3m · 0 turns · v1/5 
+"overview  ·  ledger  ·  dossier                                                active  3m · 0 turns 
 goal        ship the release notes                                                         copy     
 hint        the evaluator reads only the transcript - it cannot run commands; prove the condition   
             with visible output                                                                     
-loop        v1 of at most 5 · 0 complete  ░░░░░░░░░░░░░░░░░░                                        
-objective   make every loop iteration visible at a glance                                           
-now         ◎  v1 · active · 0 turns · 3m elapsed                                                   
+history     no verdicts yet · 3m elapsed                                                            
+                                                                                                    
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -222,23 +160,13 @@ now         ◎  v1 · active · 0 turns · 3m elapsed
 "
 `;
 
-exports[`full-frame snapshots (named layout states) StatusDialogBody · hot (the remediation row rides the dialog, not just the card) 1`] = `
-"overview  ·  ledger  ·  dossier                                        active  12m · 4 turns · v3/5 
-compact     2 miss× · iteration 3                                                                   
+exports[`full-frame snapshots (named layout states) StatusDialogBody · stuck retry (the remediation row rides the dialog, not just the card) 1`] = `
+"overview  ·  ledger  ·  dossier                                        stuck  12m · 4 turns · stuck 
 goal        ship the release notes                                                         copy     
 evaluator   Evaluator: docs build still fails                                                       
-fix         compact pending 2/4 · send a message for a safe point · else set evaluator.             
-            verifyCommand                                                                           
+fix         3 failed turns in a row · check provider quota or settings · else /goal clear           
 spend       278k in · 25k out · 96k cached · $0.42                                                  
-loop        v3 of at most 5 · 2 complete  ███████░░░░░░░░░░░                                        
-pace        ~15m/iteration · ~45m left at this pace                                                 
-objective   make every loop iteration visible at a glance                                           
-compact     pending 3m 00s · miss 2/4 · ~148k at request                                            
-v1          ✓  met · 9 turns · 41 tools · 15m 00s · ended 27m ago at 07:33 · 50% of wall            
-│           │ Added an 18-cell block progress bar.                                                  
-v2          ✓  met · 6 turns · 23 tools · 15m 00s · ended 12m ago at 07:48 · 50% of wall            
-│           │ Trail renders up to 24 verdicts.                                                      
-now         ◎  v3 · active · 4 turns · 12m elapsed   last ✗ this turn                               
+history     ✗  last not met (turn 5) · 4 turns · 3 met · 2 not_met · 12m elapsed                    
 trail       ✓✗✓✓✗   5 of 5 verdicts                                                                 
 why         ✓  met · turn 3 · 3m ago                                                                
             done                                                                                    
@@ -246,6 +174,16 @@ why         ✓  met · turn 3 · 3m ago
             done                                                                                    
             ✗  not met · turn 5 · 1m ago                                                            
             not yet                                                                                 
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -271,15 +209,8 @@ why         ✓  met · turn 3 · 3m ago
 `;
 
 exports[`full-frame snapshots (named layout states) StatusDialogBody · ledger tab (the history focus view — strip, the state row, the rail, nothing else) 1`] = `
-"overview  ·  ledger  ·  dossier                                        active  12m · 4 turns · v3/5 
-loop        v3 of at most 5 · 2 complete  ███████░░░░░░░░░░░                                        
-pace        ~15m/iteration · ~45m left at this pace                                                 
-objective   make every loop iteration visible at a glance                                           
-v1          ✓  met · 9 turns · 41 tools · 15m 00s · ended 27m ago at 07:33 · 50% of wall            
-│           │ Added an 18-cell block progress bar.                                                  
-v2          ✓  met · 6 turns · 23 tools · 15m 00s · ended 12m ago at 07:48 · 50% of wall            
-│           │ Trail renders up to 24 verdicts.                                                      
-now         ◎  v3 · active · 4 turns · 12m elapsed   last ✗ this turn                               
+"overview  ·  ledger  ·  dossier                                               active  12m · 4 turns 
+history     ✗  last not met (turn 5) · 4 turns · 3 met · 2 not_met · 12m elapsed                    
 trail       ✓✗✓✓✗   5 of 5 verdicts                                                                 
 why         ✓  met · turn 3 · 3m ago                                                                
             done                                                                                    
@@ -315,23 +246,31 @@ why         ✓  met · turn 3 · 3m ago
                                                                                                     
                                                                                                     
                                                                                                     
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
 "
 `;
 
-exports[`full-frame snapshots (named layout states) StatusDialogBody · dossier tab (the whole record in-screen — the copy row, the document's title, the objective; no dashboard chrome) 1`] = `
-"overview  ·  ledger  ·  dossier                                        active  12m · 4 turns · v3/5 
+exports[`full-frame snapshots (named layout states) StatusDialogBody · dossier tab (the whole record in-screen — the copy row, the document's title; no dashboard chrome) 1`] = `
+"overview  ·  ledger  ·  dossier                                               active  12m · 4 turns 
+                                                                                                    
 dossier     the whole record as markdown                                                   copy     
                                                                                                     
 find        find in the record                                                                      
-Goal loop dossier                                                                                   
+Goal dossier                                                                                        
                                                                                                     
 _Generated 2027-01-15T08:00:00.000Z from the goal-loop plugin's record. Everything below is the     
 record's own bookkeeping; a measurement it does not carry renders as —, never estimated. The        
 session id is omitted on purpose._                                                                  
                                                                                                     
-Objective                                                                                           
+Condition                                                                                           
                                                                                                     
-make every loop iteration visible at a glance                                                       
+ship the release notes                                                                              
                                                                                                     
 Status                                                                                              
                                                                                                     
@@ -339,47 +278,47 @@ Status
 · Set: 2027-01-15T07:18:00.000Z · Elapsed: 12m 00s                                                  
 · 4 turns evaluated                                                                                 
 · Spend (this goal): 278k in · 25k out · 96k cached · $0.42                                         
-· Iteration: 3 of at most 5                                                                         
 · Reason:                                                                                           
 Evaluator: docs build still fails                                                                   
                                                                                                     
-Completed iterations (2)                                                                            
+Verdict trail (5 evaluated turns)                                                                   
                                                                                                     
-Iteration v1 — met                                                                                  
+| turn | verdict | tools | commit | spend | verify |                                                
+| ---: | --- | ---: | --- | --- | --- |                                                             
+| 1 | met | — | — | — | — |                                                                         
+| 2 | not_met | — | — | — | — |                                                                     
+| 3 | met | — | — | — | — |                                                                         
+| 4 | met | — | — | — | — |                                                                         
+| 5 | not_met | — | — | — | — |                                                                     
                                                                                                     
-· Ended: 2027-01-15T07:33:00.000Z (wall span 15m 00s)                                               
-· Turns: 9 · Tool calls: 41                                                                         
-· Commit: —                                                                                         
-· Context at arm: —                                                                                 
-· Spend: —                                                                                          
-· Summary:                                                                                          
+Tallies: met 3 · not_met 2 · impossible 0                                                           
                                                                                                     
-Added an 18-cell block progress bar.                                                                
-                                                                                                    
-· Evaluator reason:                                                                                 
-                                                                                                    
-met                                                                                                 
-                                                                                                    
-Iteration v2 — met                                                                                  
-                                                                                                    
-· Ended: 2027-01-15T07:48:00.000Z (wall span 15m 00s)                                               
+· turn 1 · met · 2027-01-15T07:55:00.000Z                                                           
+done                                                                                                
+· turn 2 · not_met · 2027-01-15T07:56:00.000Z                                                       
+not yet                                                                                             
+· turn 3 · met · 2027-01-15T07:57:00.000Z                                                           
+done                                                                                                
+· turn 4 · met · 2027-01-15T07:58:00.000Z                                                           
+done                                                                                                
 "
 `;
 
 exports[`full-frame snapshots (named layout states) StatusDialogBody · dossier tab with the outline rail (the section chips paint left of the document; the document stays whole) 1`] = `
-"overview  ·  ledger  ·  dossier                                        active  12m · 4 turns · v3/5 
+"overview  ·  ledger  ·  dossier                                               active  12m · 4 turns 
+                                                                                                    
 dossier     the whole record as markdown                                                   copy     
                                                                                                     
 find        find in the record                                                                      
-objective       Goal loop dossier                                                                   
+condition       Goal dossier                                                                        
 status                                                                                              
-iterations      _Generated 2027-01-15T08:00:00.000Z from the goal-loop plugin's record. Everything  
-verdicts        below is the record's own bookkeeping; a measurement it does not carry renders as   
-compaction      —, never estimated. The session id is omitted on purpose._                          
-re-anchor                                                                                           
-verify          Objective                                                                           
-totals                                                                                              
-                make every loop iteration visible at a glance                                       
+verdicts        _Generated 2027-01-15T08:00:00.000Z from the goal-loop plugin's record. Everything  
+verify          below is the record's own bookkeeping; a measurement it does not carry renders as   
+                —, never estimated. The session id is omitted on purpose._                          
+                                                                                                    
+                Condition                                                                           
+                                                                                                    
+                ship the release notes                                                              
                                                                                                     
                 Status                                                                              
                                                                                                     
@@ -387,47 +326,37 @@ totals
                 · Set: 2027-01-15T07:18:00.000Z · Elapsed: 12m 00s                                  
                 · 4 turns evaluated                                                                 
                 · Spend (this goal): 278k in · 25k out · 96k cached · $0.42                         
-                · Iteration: 3 of at most 5                                                         
                 · Reason:                                                                           
                 Evaluator: docs build still fails                                                   
                                                                                                     
-                Completed iterations (2)                                                            
+                Verdict trail (5 evaluated turns)                                                   
                                                                                                     
-                Iteration v1 — met                                                                  
+                | turn | verdict | tools | commit | spend | verify |                                
+                | ---: | --- | ---: | --- | --- | --- |                                             
+                | 1 | met | — | — | — | — |                                                         
+                | 2 | not_met | — | — | — | — |                                                     
+                | 3 | met | — | — | — | — |                                                         
+                | 4 | met | — | — | — | — |                                                         
+                | 5 | not_met | — | — | — | — |                                                     
                                                                                                     
-                · Ended: 2027-01-15T07:33:00.000Z (wall span 15m 00s)                               
-                · Turns: 9 · Tool calls: 41                                                         
-                · Commit: —                                                                         
-                · Context at arm: —                                                                 
-                · Spend: —                                                                          
-                · Summary:                                                                          
+                Tallies: met 3 · not_met 2 · impossible 0                                           
                                                                                                     
-                Added an 18-cell block progress bar.                                                
-                                                                                                    
-                · Evaluator reason:                                                                 
-                                                                                                    
-                met                                                                                 
-                                                                                                    
-                Iteration v2 — met                                                                  
-                                                                                                    
-                · Ended: 2027-01-15T07:48:00.000Z (wall span 15m 00s)                               
+                · turn 1 · met · 2027-01-15T07:55:00.000Z                                           
+                done                                                                                
+                · turn 2 · not_met · 2027-01-15T07:56:00.000Z                                       
+                not yet                                                                             
+                · turn 3 · met · 2027-01-15T07:57:00.000Z                                           
+                done                                                                                
+                · turn 4 · met · 2027-01-15T07:58:00.000Z                                           
+                done                                                                                
 "
 `;
 
-exports[`full-frame snapshots (named layout states) StatusDialogBody · ledger tab failure-first (a hot loop never hides its remedy — the fix row rides the focus view) 1`] = `
-"fix         compact pending 2/4 · send a message for a safe point · else set evaluator.             
-            verifyCommand                                                                           
+exports[`full-frame snapshots (named layout states) StatusDialogBody · ledger tab failure-first (a stuck retry never hides its remedy — the fix row rides the focus view) 1`] = `
+"fix         3 failed turns in a row · check provider quota or settings · else /goal clear           
                                                                                                     
-overview  ·  ledger  ·  dossier                                        active  12m · 4 turns · v3/5 
-loop        v3 of at most 5 · 2 complete  ███████░░░░░░░░░░░                                        
-pace        ~15m/iteration · ~45m left at this pace                                                 
-objective   make every loop iteration visible at a glance                                           
-compact     pending 0s · miss 2/4                                                                   
-v1          ✓  met · 9 turns · 41 tools · 15m 00s · ended 27m ago at 07:33 · 50% of wall            
-│           │ Added an 18-cell block progress bar.                                                  
-v2          ✓  met · 6 turns · 23 tools · 15m 00s · ended 12m ago at 07:48 · 50% of wall            
-│           │ Trail renders up to 24 verdicts.                                                      
-now         ◎  v3 · active · 4 turns · 12m elapsed   last ✗ this turn                               
+overview  ·  ledger  ·  dossier                                        stuck  12m · 4 turns · stuck 
+history     ✗  last not met (turn 5) · 4 turns · 3 met · 2 not_met · 12m elapsed                    
 trail       ✓✗✓✓✗   5 of 5 verdicts                                                                 
 why         ✓  met · turn 3 · 3m ago                                                                
             done                                                                                    
@@ -435,6 +364,15 @@ why         ✓  met · turn 3 · 3m ago
             done                                                                                    
             ✗  not met · turn 5 · 1m ago                                                            
             not yet                                                                                 
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -463,7 +401,7 @@ why         ✓  met · turn 3 · 3m ago
 `;
 
 exports[`full-frame snapshots (named layout states) StatusDialogBody · verify (the gate ran — the output tail is on screen, click-to-copy) 1`] = `
-"overview  ·  ledger  ·  dossier                                        active  12m · 4 turns · v3/5 
+"overview  ·  ledger  ·  dossier                                               active  12m · 4 turns 
 goal        ship the release notes                                                         copy     
 evaluator   Verification matrix did not pass for scoped goal (profile default); missing/unscoped/   
             failed required checks: verify-command.                                                 
@@ -477,14 +415,7 @@ verify      $ bun run check                                                     
             1 fail                                                                                  
             error: expected true                                                                    
 spend       278k in · 25k out · 96k cached · $0.42                                                  
-loop        v3 of at most 5 · 2 complete  ███████░░░░░░░░░░░                                        
-pace        ~15m/iteration · ~45m left at this pace                                                 
-objective   make every loop iteration visible at a glance                                           
-v1          ✓  met · 9 turns · 41 tools · 15m 00s · ended 27m ago at 07:33 · 50% of wall            
-│           │ Added an 18-cell block progress bar.                                                  
-v2          ✓  met · 6 turns · 23 tools · 15m 00s · ended 12m ago at 07:48 · 50% of wall            
-│           │ Trail renders up to 24 verdicts.                                                      
-now         ◎  v3 · active · 4 turns · 12m elapsed   last ✗ this turn                               
+history     ✗  last not met (turn 5) · 4 turns · 3 met · 2 not_met · 12m elapsed                    
 trail       ✓✗✓✓✗   5 of 5 verdicts                                                                 
 why         ✓  met · turn 3 · 3m ago                                                                
             done                                                                                    
@@ -492,6 +423,13 @@ why         ✓  met · turn 3 · 3m ago
             done                                                                                    
             ✗  not met · turn 5 · 1m ago                                                            
             not yet                                                                                 
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -511,18 +449,11 @@ why         ✓  met · turn 3 · 3m ago
 `;
 
 exports[`full-frame snapshots (named layout states) StatusDialogBody · elsewhere overflow — the fold opened (every foreign session paints; digits stay on the first four rows) 1`] = `
-"overview  ·  ledger  ·  dossier                                        active  10m · 4 turns · v3/5 
+"overview  ·  ledger  ·  dossier                                               active  10m · 4 turns 
 goal        ship the release notes                                                         copy     
 evaluator   Evaluator: docs build still fails                                                       
 spend       278k in · 25k out · 96k cached · $0.42                                                  
-loop        v3 of at most 5 · 2 complete  ███████░░░░░░░░░░░                                        
-pace        ~15m/iteration · ~45m left at this pace                                                 
-objective   make every loop iteration visible at a glance                                           
-v1          ✓  met · 9 turns · 41 tools · 15m 00s · ended 27m ago at 07:33 · 50% of wall            
-│           │ Added an 18-cell block progress bar.                                                  
-v2          ✓  met · 6 turns · 23 tools · 15m 00s · ended 12m ago at 07:48 · 50% of wall            
-│           │ Trail renders up to 24 verdicts.                                                      
-now         ◎  v3 · active · 4 turns · 10m elapsed   last ✗ this turn                               
+history     ✗  last not met (turn 5) · 4 turns · 3 met · 2 not_met · 10m elapsed                    
 trail       ✓✗✓✓✗   5 of 5 verdicts                                                                 
 why         ✓  met · turn 3 · 3m ago                                                                
             done                                                                                    
@@ -532,13 +463,20 @@ why         ✓  met · turn 3 · 3m ago
             not yet                                                                                 
                                                                                                     
 elsewhere   6 other sessions holding live goals · click a row to open its transcript                
-1           ●  brisk-falcon  v2/5     ship the deploy pipeline before f…              → transcript  
+1           ●  brisk-falcon  active   ship the deploy pipeline before f…              → transcript  
 2           ‖  quiet-otter   paused   audit the whole tui surface                     → transcript  
-3           ●  shy-heron     v3/5     map the snapshot states                         → transcript  
-4           ●  grand-oyster  v3/5     harden the 80 column floor                      → transcript  
-            ●  still-bison   v3/5     wheel pin on the dialog                         → transcript  
-            ●  ember-crab    v3/5     fold affordance coverage                        → transcript  
+3           ●  shy-heron     active   map the snapshot states                         → transcript  
+4           ●  grand-oyster  active   harden the 80 column floor                      → transcript  
+            ●  still-bison   active   wheel pin on the dialog                         → transcript  
+            ●  ember-crab    active   fold affordance coverage                        → transcript  
             fold to 4  click                                                                        
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -559,7 +497,7 @@ elsewhere   6 other sessions holding live goals · click a row to open its trans
 `;
 
 exports[`full-frame snapshots (named layout states) StatusDialogBody · pile-up (massive goal + many elsewhere goals stay aligned and consistent) 1`] = `
-"overview  ·  ledger  ·  dossier                                       active  12m · 15 turns · v3/5 
+"overview  ·  ledger  ·  dossier                                              active  12m · 15 turns 
 goal        improve the terminal tui dialog display on detail view when goals are          copy     
             starting to pile up. This is a very long massive goal condition that keeps              
             going with lots of detail about layout consistency, spacing, alignment,                 
@@ -576,18 +514,7 @@ evaluator   Last evaluator said: this is a detailed reason that explains what is
             detail so the row must stay consistent while the text wraps across many                 
             lines.                                                                                  
 spend       278k in · 25k out · 96k cached · $0.42                                                  
-loop        v3 of at most 5 · 2 complete  ███████░░░░░░░░░░░                                        
-pace        ~15m/iteration · ~45m left at this pace                                                 
-objective   A very long objective that also wraps and takes up space: keep improving everything     
-            about the detail dialog so it remains consistent and readable when content piles up.    
-            keep improving everything about the detail dialog so it remains consistent and readable 
-            when content piles up. keep improving everything about the detail dialog so it remains  
-            consistent and readable when content piles up.                                          
-v1          ✓  met · 9 turns · 41 tools · 15m 00s · ended 27m ago at 07:33 · 50% of wall   copy     
-│           │ Added an 18-cell block progress bar.                                         copy     
-v2          ✓  met · 6 turns · 23 tools · 15m 00s · ended 12m ago at 07:48 · 50% of wall   copy     
-│           │ Trail renders up to 24 verdicts.                                             copy     
-now         ◎  v3 · active · 15 turns · 12m elapsed   last ✗ 10 turns since                         
+history     ✗  last not met (turn 5) · 15 turns · 3 met · 2 not_met · 12m elapsed                   
 trail       ✓✗✓✓✗   5 of 5 verdicts                                                                 
 why         ✓  met · turn 3 · 3m ago                                                       copy     
             done                                                                                    
@@ -597,13 +524,24 @@ why         ✓  met · turn 3 · 3m ago                                        
             not yet                                                                                 
                                                                                                     
 elsewhere   6 other sessions holding live goals · click a row to open its transcript                
-1           ●  brisk-falcon  v2/5     ship the deploy pipeline before f…              → transcript  
+1           ●  brisk-falcon  active   ship the deploy pipeline before f…              → transcript  
 2           ‖  quiet-otter   paused   audit the whole tui surface                     → transcript  
-3           ●  shy-heron     v10/10   map the snapshot states                         → transcript  
+3           ●  shy-heron     active   map the snapshot states                         → transcript  
 4           ●  grand-oyster  active   harden the 80 column floor                      → transcript  
-            ●  still-bison   v3/5     wheel pin on the dialog                         → transcript  
+            ●  still-bison   active   wheel pin on the dialog                         → transcript  
             ‖  ember-crab    paused   fold affordance coverage                        → transcript  
             fold to 4  click                                                                        
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -623,18 +561,11 @@ elsewhere   6 other sessions holding live goals · click a row to open its trans
 `;
 
 exports[`full-frame snapshots (named layout states) StatusDialogBody · why ledger (each verdict row carries the commit sha it landed on) 1`] = `
-"overview  ·  ledger  ·  dossier                                        active  12m · 4 turns · v3/5 
+"overview  ·  ledger  ·  dossier                                               active  12m · 4 turns 
 goal        ship the release notes                                                         copy     
 evaluator   Evaluator: docs build still fails                                                       
 spend       278k in · 25k out · 96k cached · $0.42                                                  
-loop        v3 of at most 5 · 2 complete  ███████░░░░░░░░░░░                                        
-pace        ~15m/iteration · ~45m left at this pace                                                 
-objective   make every loop iteration visible at a glance                                           
-v1          ✓  met · 9 turns · 41 tools · 15m 00s · ended 27m ago at 07:33 · 50% of wall            
-│           │ Added an 18-cell block progress bar.                                                  
-v2          ✓  met · 6 turns · 23 tools · 15m 00s · 1✓ 1✗ · ended 12m ago at 07:48 · 50% of wall    
-│           │ Trail renders up to 24 verdicts.                                                      
-now         ◎  v3 · active · 4 turns · 12m elapsed   last ✓ 1 turn since                            
+history     ✓  last met (turn 3) · 4 turns · 2 met · 1 not_met · 12m elapsed                        
 trail       ✓✗✓   3 of 3 verdicts                                                                   
 why         ✓  met · turn 1 · 26m ago · b1e4d7a                                                     
             done                                                                                    
@@ -667,14 +598,21 @@ why         ✓  met · turn 1 · 26m ago · b1e4d7a
                                                                                                     
                                                                                                     
                                                                                                     
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
 "
 `;
 
 exports[`full-frame snapshots (waiting and remediation states) HudCard · waiting (background work is holding evaluation back — the pill's fifth word) 1`] = `
 "│                                                                               
-│  ◎ /loop · v3/5                                                               
+│  ◎ /goal                                                                      
 │  condition  ship the release notes                  copy                      
-│  now        waiting v3/5 ●●○○○ · 4 turns · 12m                                
+│  now        waiting 4 turns · 12m                                             
 │  spend      278k in · 25k out · 96k cached · $0.42                            
 │  last       ✗ not met · this turn                                             
 │  why        Evaluator: docs build still fails                                 
@@ -700,9 +638,9 @@ exports[`full-frame snapshots (waiting and remediation states) HudCard · waitin
 
 exports[`full-frame snapshots (waiting and remediation states) HudCard · paused at the turn cap (exact remediation: clear or re-arm — never 'try again') 1`] = `
 "│                                                                               
-│  ◎ /loop · v3/5                                                               
+│  ◎ /goal                                                                      
 │  condition  ship the release notes                  copy                      
-│  now        paused v3/5 ●●○○○ · 4 turns · 12m                                 
+│  now        paused 4 turns · 12m                                              
 │  spend      278k in · 25k out · 96k cached · $0.42                            
 │  last       ✗ not met · this turn                                             
 │  why        Evaluator: docs build still fails                                 
@@ -730,9 +668,9 @@ exports[`full-frame snapshots (waiting and remediation states) HudCard · paused
 
 exports[`full-frame snapshots (waiting and remediation states) HudCard · judged impossible (remediation rides two rows of the anchor budget) 1`] = `
 "│                                                                               
-│  ◎ /loop · v3/5                                                               
+│  ◎ /goal                                                                      
 │  condition  ship the release notes                  copy                      
-│  now        impossible v3/5 ●●○○○ · 4 turns · 12m                             
+│  now        impossible 4 turns · 12m                                          
 │  spend      278k in · 25k out · 96k cached · $0.42                            
 │  last       ✗ not met · this turn                                             
 │  why        Evaluator: docs build still fails                                 
@@ -759,19 +697,12 @@ exports[`full-frame snapshots (waiting and remediation states) HudCard · judged
 `;
 
 exports[`full-frame snapshots (waiting and remediation states) StatusDialogBody · paused at the turn cap (the dialog carries the same exact remedy as the card) 1`] = `
-"overview  ·  ledger  ·  dossier                                        paused  12m · 4 turns · v3/5 
+"overview  ·  ledger  ·  dossier                                               paused  12m · 4 turns 
 goal        ship the release notes                                                         copy     
 reason      Evaluator: docs build still fails                                                       
 fix         turn cap reached · /goal clear or set a new goal - a message will not extend it         
 spend       278k in · 25k out · 96k cached · $0.42                                                  
-loop        v3 of at most 5 · 2 complete  ███████░░░░░░░░░░░                                        
-pace        ~15m/iteration · ~45m left at this pace                                                 
-objective   make every loop iteration visible at a glance                                           
-v1          ✓  met · 9 turns · 41 tools · 15m 00s · ended 27m ago at 07:33 · 50% of wall            
-│           │ Added an 18-cell block progress bar.                                                  
-v2          ✓  met · 6 turns · 23 tools · 15m 00s · ended 12m ago at 07:48 · 50% of wall            
-│           │ Trail renders up to 24 verdicts.                                                      
-now         ◎  v3 · paused · 4 turns · stall 0 · retries 0 · 12m elapsed   last ✗ this turn         
+history     ✗  last not met (turn 5) · 4 turns · 3 met · 2 not_met · 12m elapsed                    
 trail       ✓✗✓✓✗   5 of 5 verdicts                                                                 
 why         ✓  met · turn 3 · 3m ago                                                                
             done                                                                                    
@@ -779,6 +710,13 @@ why         ✓  met · turn 3 · 3m ago
             done                                                                                    
             ✗  not met · turn 5 · 1m ago                                                            
             not yet                                                                                 
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -812,13 +750,7 @@ goal        ship the release notes                                              
 reason      Evaluator: docs build still fails                                                       
 fix         judged impossible · rephrase the condition, else /goal clear                            
 spend       278k in · 25k out · 96k cached · $0.42                                                  
-loop        v3 of at most 5 · 2 complete  ███████░░░░░░░░░░░                                        
-objective   make every loop iteration visible at a glance                                           
-v1          ✓  met · 9 turns · 41 tools · 15m 00s · ended 27m ago at 07:33 · 50% of wall            
-│           │ Added an 18-cell block progress bar.                                                  
-v2          ✓  met · 6 turns · 23 tools · 15m 00s · ended 12m ago at 07:48 · 50% of wall            
-│           │ Trail renders up to 24 verdicts.                                                      
-final       ⊘  loop impossible · 2 iterations · 15 turns · 64 tools · 30m wall                      
+history     ✗  last not met (turn 5) · 4 turns · 3 met · 2 not_met · 12m elapsed                    
 trail       ✓✗✓✓✗   5 of 5 verdicts                                                                 
 why         ✓  met · turn 3 · 3m ago                                                                
             done                                                                                    
@@ -851,34 +783,6 @@ why         ✓  met · turn 3 · 3m ago
                                                                                                     
                                                                                                     
                                                                                                     
-"
-`;
-
-exports[`full-frame snapshots (waiting and remediation states) LoopSection · a zero-tool met iteration renders the already-satisfied-at-HEAD row 1`] = `
-"loop        v3 of at most 5 · 2 complete  ███████░░░░░░░░░░░                                        
-pace        ~15m/iteration · ~45m left at this pace                                                 
-objective   make every loop iteration visible at a glance                                           
-v1          ○  met · 2 turns · 0 tools · 15m 00s · no tools · already satisfied at HEAD · ended 27m 
-               ago at 07:33 · 50% of wall                                                           
-│           │ Inspection only — nothing to build.                                                   
-v2          ✓  met · 6 turns · 23 tools · 15m 00s · ended 12m ago at 07:48 · 50% of wall            
-│           │ Trail renders up to 24 verdicts.                                                      
-now         ◎  v3 · active · 4 turns · 12m elapsed   last ✗ this turn                               
-trail       ✓✗✓✓✗   5 of 5 verdicts                                                                 
-why         ✓  met · turn 3 · 3m ago                                                                
-            done                                                                                    
-            ✓  met · turn 4 · 2m ago                                                                
-            done                                                                                    
-            ✗  not met · turn 5 · 1m ago                                                            
-            not yet                                                                                 
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
@@ -888,22 +792,22 @@ why         ✓  met · turn 3 · 3m ago
 "
 `;
 
-exports[`full-frame snapshots (chrome tiers and reduced-color frames) HudCard · context menu open — all six rows live 1`] = `
+exports[`full-frame snapshots (chrome tiers and reduced-color frames) HudCard · context menu open — all five rows live 1`] = `
 "│                                                                               
-│  ◎ /loop · v3/5                                                               
+│  ◎ /goal                                                                      
 │  condition  ship the release notes                  copy                      
-│  now        active v3/5 ●●○○○ · 4 turns · 12m                                 
+│  now        active 4 turns · 12m                                              
 │  spend      278k in · 25k out · 96k cached · $0.42                            
 │  last       ✗ not met · this turn                                             
 │  why        Evaluator: docs build still fails       copy                      
 │  [details]   [clear goal]                              [esc]                  
 │  menu       copy condition                                                    
 │             copy evaluator reason                                             
-│             copy latest summary                                               
 │             copy dossier                                                      
 │             save dossier file                                                 
 │             clear goal                                                        
 │                                                                               
+                                                                                
                                                                                 
                                                                                 
                                                                                 
@@ -924,9 +828,9 @@ exports[`full-frame snapshots (chrome tiers and reduced-color frames) HudCard ·
 
 exports[`full-frame snapshots (chrome tiers and reduced-color frames) HudCard · mono (NO_COLOR / TERM=dumb — weight and glyphs carry meaning) 1`] = `
 "│                                                                               
-│  * /loop · v3/5                                                               
+│  * /goal                                                                      
 │  condition  ship the release notes                  copy                      
-│  now        active v3/5 ##--- · 4 turns · 12m                                 
+│  now        active 4 turns · 12m                                              
 │  spend      278k in · 25k out · 96k cached · $0.42                            
 │  last       x not met · this turn                                             
 │  why        Evaluator: docs build still fails                                 
@@ -947,56 +851,6 @@ exports[`full-frame snapshots (chrome tiers and reduced-color frames) HudCard ·
                                                                                 
                                                                                 
                                                                                 
-"
-`;
-
-exports[`full-frame snapshots (chrome tiers and reduced-color frames) LoopSection · ASCII frame (NO_COLOR / TERM=dumb — bars and sparkline demote) 1`] = `
-"loop        v3 of at most 5 · 2 complete  #######-----------                                        
-pace        ~15m/iteration · ~45m left at this pace                                                 
-objective   make every loop iteration visible at a glance                                           
-v1          +  met · 9 turns · 41 tools · 15m 00s · ended 27m ago at 07:33 · 50% of wall            
-|           | Added an 18-cell block progress bar.                                          copy    
-v2          +  met · 6 turns · 23 tools · 15m 00s · ended 12m ago at 07:48 · 50% of wall            
-|           | Trail renders up to 24 verdicts.                                              copy    
-now         *  v3 · active · 4 turns · 12m elapsed   last x this turn                               
-trail       +x++x   5 of 5 verdicts                                                                 
-why         +  met · turn 3 · 3m ago                                                                
-            done                                                                                    
-            +  met · turn 4 · 2m ago                                                                
-            done                                                                                    
-            x  not met · turn 5 · 1m ago                                                            
-            not yet                                                                                 
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
-                                                                                                    
 "
 `;
 

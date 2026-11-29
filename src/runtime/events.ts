@@ -1,5 +1,4 @@
 import { EVALUATOR_AGENT_ID } from "../core/evaluator-agent.ts"
-import { LOOP_PLANNER_AGENT_ID } from "../core/prompts/planner.ts"
 import type { FailureInfo } from "../core/types.ts"
 import type { BackgroundTracker } from "./background.ts"
 import type { GoalController } from "./controller.ts"
@@ -106,7 +105,7 @@ export function createRouter(input: { controller: GoalController; background: Ba
           const at = wakePending.get(sessionID)
           if (at !== undefined) {
             wakePending.delete(sessionID)
-            // A continuation steer (goal-continuation / loop arm) owns this execution: continueWith marked it
+            // A continuation steer (goal-continuation) owns this execution: continueWith marked it
             // awaitingExecution before dispatch, and the injected child report rides in the same turn. That is
             // real work, so swallowing its succeeded would leave the turn unjudged and the goal stuck active.
             const continuation = controller.ownerActive(sessionID)
@@ -125,13 +124,11 @@ export function createRouter(input: { controller: GoalController; background: Ba
         return
       case "session.execution.succeeded":
         if (!sessionID) return
-        // The evaluator's completion is a plumbing wake: its report carries the verdict the harness already read.
-        // The loop planner's completion is plumbing too: it carries the next condition the harness captured for
-        // the arm, so neither the owner nor the evaluator may judge that report as a new work turn. The arm-time
-        // planner is the exception — it finishes BEFORE the raw kickoff, so its completion rides that real turn.
+        // The evaluator's completion is a plumbing wake: its report carries the verdict the harness already read,
+        // so neither the owner nor the evaluator may judge that report as a new work turn.
         ownerRunning.delete(sessionID)
         const internalAgent = background.internalAgentOf(sessionID)
-        if (internalAgent === EVALUATOR_AGENT_ID || internalAgent === LOOP_PLANNER_AGENT_ID) {
+        if (internalAgent === EVALUATOR_AGENT_ID) {
           const owner = childParents.get(sessionID)
           if (owner) {
             wakePending.set(owner, Date.now())
@@ -198,9 +195,7 @@ export function createRouter(input: { controller: GoalController; background: Ba
         return
       case "session.compaction.ended":
         if (!sessionID) return
-        guard(() => compactor.noteCompactionEnded(sessionID, true))
-        // A landed compaction also settles any pending loop-boundary request.
-        return guard(() => controller.onCompactionLanded(sessionID))
+        return guard(() => compactor.noteCompactionEnded(sessionID, true))
       case "session.compaction.failed":
         if (sessionID)
           guard(() => {

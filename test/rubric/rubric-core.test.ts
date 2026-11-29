@@ -8,15 +8,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { finalTallyLine } from "../../src/core/attestation.ts"
 import { classifyFailure } from "../../src/core/errors.ts"
 import { buildLoopDossier } from "../../src/core/dossier.ts"
 import { scanDossierArtifacts } from "../../src/core/dossier-index.ts"
 import { classifyTodoCandidates, type ScannedTextFile } from "../../src/core/todo-candidates.ts"
 import { computeScopePolicy, resolveVerifyChecks } from "../../src/core/verify-matrix.ts"
 import * as bootstrap from "../../src/core/bootstrap.ts"
-import { isCompactHot, remediationFor } from "../../src/core/hud.ts"
-import { COMPACT_MISS_RETRY } from "../../src/core/constants.ts"
 import { appendLearningEntry, buildGoalTerminalLearningEntry } from "../../src/core/learning-log.ts"
 import { createGoalMirror } from "../../src/core/mirror.ts"
 import type { GoalSnapshot, UsageSnapshot, VerifyCheckEvidence } from "../../src/core/types.ts"
@@ -42,14 +39,6 @@ const goal = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
   evaluating: false,
   waiting: false,
   ...overrides,
-})
-
-describe("finalTallyLine pluralization", () => {
-  test("turn and tool singularize at one, matching iterations", () => {
-    const one = { iterations: 1, turns: 1, tools: 1, spanMs: 30_000 }
-    expect(finalTallyLine("achieved", one)).toBe("loop achieved · 1 iteration · 1 turn · 1 tool · <1m wall")
-    expect(finalTallyLine("achieved", { ...one, iterations: 2, turns: 2, tools: 2 })).toContain("2 iterations · 2 turns · 2 tools")
-  })
 })
 
 describe("classifyFailure label fallback", () => {
@@ -142,18 +131,6 @@ describe("dead bootstrap export", () => {
   })
 })
 
-describe("compact hot threshold", () => {
-  test("hud flips at the controller's shared retry constant, not a local literal", () => {
-    expect(COMPACT_MISS_RETRY).toBe(2)
-    const pending = { requestedAt: now, iteration: 1, misses: COMPACT_MISS_RETRY - 1 }
-    expect(isCompactHot(goal({ loopCompact: { ...pending } }))).toBe(false)
-    expect(isCompactHot(goal({ loopCompact: { ...pending, misses: COMPACT_MISS_RETRY } }))).toBe(true)
-    const below = remediationFor(goal({ loopCompact: { ...pending } }))
-    expect(below?.text ?? "").not.toContain("compact pending")
-    const at = remediationFor(goal({ loopCompact: { ...pending, misses: COMPACT_MISS_RETRY } }))
-    expect(at?.text).toContain("compact pending")
-  })
-})
 
 /** Capture console.warn for the duration of `run`, always restoring the original sink. */
 function warningsDuring(run: () => void): string[] {

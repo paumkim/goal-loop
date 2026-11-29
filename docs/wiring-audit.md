@@ -1,5 +1,7 @@
 # Shadow wiring audit
 
+> **Historical record.** This is a dated audit of an earlier build. The config fields it names — `compactOnLoopIteration`, `maxLoopSummaryTokens`, and `nextGoal*` — and the judge-driven `/loop` state machine it describes are retired. `/loop` now starts the bounded queue loop in `packages/loop` through `src/plugin/goal-loop/queue-adapter.ts`. The findings below are kept verbatim as an audit record, not as current config or behavior.
+
 An independent read-only audit of the goal-loop plugin: every control, toggle, command, RPC method and
 interactive key that is *declared* must be *connected*, and every toggle must behave both when enabled and
 when disabled. The audit ran while other agents held leases on the runtime entry, prompts, messaging and

@@ -1,16 +1,15 @@
 /**
  * Pins the ambient pill's time-tracking contract:
  *
- *  1. The elapsed timer anchors to the goal record's ORIGINAL `startedAt` — the arm stamp of the
- *     first iteration. A `/loop` re-arm (v1 -> v2 -> ...) must never move it, and neither may a
- *     restore after a restart while the record is still live.
- *  2. The TUI intake is keyed per session everywhere: one session's goal activity (an arm, a re-arm,
- *     a terminal transition, a stale re-pull) cannot disturb, overlap or bleed into another session's
+ *  1. The elapsed timer anchors to the goal record's ORIGINAL `startedAt`. A re-arm must never move
+ *     it, and neither may a restore after a restart while the record is still live.
+ *  2. The TUI intake is keyed per session everywhere: one session's goal activity (an arm, a
+ *     terminal transition, a stale re-pull) cannot disturb, overlap or bleed into another session's
  *     pill, cache entry or acknowledgment state.
  *
  * Evidence layers: controller-level tests pin the record semantics; pure intake tests pin the cache;
  * the tail of the file headless-renders the pill line for two sessions side by side (and across a
- * loop iteration boundary) and asserts on the captured character grid.
+ * verdict boundary) and asserts on the captured character grid.
  */
 import { describe, expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
@@ -18,8 +17,7 @@ import type { JSX } from "@opentui/solid"
 import { resolveConfig } from "../../src/core/config.ts"
 import type { CommitPolicy, GoalSnapshot, Notice, UsageSnapshot } from "../../src/core/types.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
-import type { BoundaryCompactResult } from "../../src/runtime/compactor.ts"
-import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, LoopSummaryRequest, NextGoalRequest, StoragePort } from "../../src/runtime/ports.ts"
+import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, StoragePort } from "../../src/runtime/ports.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
 import { applySnapshot, bumpReceivedAt, type GoalSnapshotCacheEntry } from "../../src/core/entries.ts"
 import { pillModel, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs } from "../../src/core/hud.ts"
@@ -71,8 +69,6 @@ const met = (reason = "done"): EvaluationResult => ({ verdict: "met", reason })
 function harness(storage = new MemoryStorage()) {
   const clock = new FakeClock()
   const verdicts: EvaluationResult[] = []
-  const summaries: string[] = []
-  const nextGoals: string[] = []
   const notices: Notice[] = []
   const usageValue: UsageSnapshot | undefined = { cost: 1, input: 100, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
   const commit: CommitPolicy = { required: false, branch: "dev", reason: "test" }
@@ -101,20 +97,9 @@ function harness(storage = new MemoryStorage()) {
         if (!next) throw new Error("no verdict queued")
         return next
       },
-      summarize: async (_request: LoopSummaryRequest) => {
-        const next = summaries.shift()
-        if (next === undefined) throw new Error("no summary queued")
-        return next
-      },
-      nextGoal: async (_request: NextGoalRequest) => {
-        const next = nextGoals.shift()
-        if (next === undefined) throw new Error("no next goal queued")
-        return next
-      },
     },
     background: { busy: async (): Promise<BackgroundWork> => ({ subagents: 0, shells: 0 }) },
     emitter: { changed: () => {}, notice: (n) => void notices.push(n) },
-    compactAtBoundary: async (_sessionID: string, _opts?: { force?: boolean }): Promise<BoundaryCompactResult> => ({ requested: true, estimatedTokens: 250_000 }),
     estimateContext: async () => 250_000,
   })
   const turn = async (sessionID: string, tools = 1) => {
@@ -123,50 +108,33 @@ function harness(storage = new MemoryStorage()) {
     await controller.onExecutionSucceeded(sessionID)
     await flush()
   }
-  return { clock, controller, storage, notices, verdicts, summaries, nextGoals, turn }
+  return { clock, controller, storage, notices, verdicts, turn }
 }
 
 // ------------------------------------------------- 1. timer continuity across arm + restore
 
 describe("pill timer continuity", () => {
-  test("a loop re-arm (v1 -> v2) never moves startedAt; elapsed keeps counting from first arm", async () => {
+  test("a single arm anchors startedAt; elapsed grows across a verdict", async () => {
     const h = harness()
-    await h.controller.command({ sessionID: SES_A, text: "objective", delivery: "steer", loop: true })
-    const armed = h.controller.get(SES_A)!
-    const origin = armed.startedAt
+    await h.controller.command({ sessionID: SES_A, text: "objective", delivery: "steer" })
+    const origin = h.controller.get(SES_A)!.startedAt
     expect(origin).toBe(h.clock.t)
 
     await h.clock.advance(10 * 60_000)
-    h.verdicts.push(met("v1 done"))
-    h.summaries.push("s1")
-    h.nextGoals.push("v2 condition")
-    await h.turn(SES_A, 3)
+    expect(h.controller.snapshot(SES_A)!.elapsedMs).toBe(h.clock.t - origin)
 
-    const v2 = h.controller.get(SES_A)!
-    expect(v2.loopIteration).toBe(2)
-    expect(v2.startedAt).toBe(origin) // the arm advanced the iteration, NOT the timer
-    const snapshot = h.controller.snapshot(SES_A)!
-    expect(snapshot.elapsedMs).toBe(h.clock.t - origin)
-
-    await h.clock.advance(5 * 60_000)
-    h.verdicts.push(met("v2 done"))
-    h.summaries.push("s2")
-    h.nextGoals.push("v3 condition")
+    h.verdicts.push({ verdict: "not_met", reason: "not yet" })
     await h.turn(SES_A, 2)
-    const v3 = h.controller.get(SES_A)!
-    expect(v3.loopIteration).toBe(3)
-    expect(v3.startedAt).toBe(origin)
+    expect(h.controller.get(SES_A)!.startedAt).toBe(origin)
     expect(h.controller.snapshot(SES_A)!.elapsedMs).toBe(h.clock.t - origin)
   })
 
-  test("a restore after restart keeps the original startedAt while the loop record is live", async () => {
+  test("a restore after restart keeps the original startedAt while the goal record is live", async () => {
     const h = harness()
-    await h.controller.command({ sessionID: SES_A, text: "objective", delivery: "steer", loop: true })
+    await h.controller.command({ sessionID: SES_A, text: "objective", delivery: "steer" })
     const origin = h.controller.get(SES_A)!.startedAt
     await h.clock.advance(10 * 60_000)
-    h.verdicts.push(met("v1 done"))
-    h.summaries.push("s1")
-    h.nextGoals.push("v2 condition")
+    h.verdicts.push({ verdict: "not_met", reason: "not yet" })
     await h.turn(SES_A, 3)
     expect(h.controller.get(SES_A)!.startedAt).toBe(origin)
     await h.controller.dispose()
@@ -174,7 +142,7 @@ describe("pill timer continuity", () => {
     const h2 = harness(h.storage)
     expect(await h2.controller.restore()).toBe(1)
     const restored = h2.controller.get(SES_A)!
-    expect(restored.loopIteration).toBe(2)
+    expect(restored.status).toBe("active")
     expect(restored.startedAt).toBe(origin) // restore re-anchors turns/baseline, never the timer
     await h2.clock.advance(7 * 60_000)
     expect(h2.controller.snapshot(SES_A)!.elapsedMs).toBe(h2.clock.t - origin)
@@ -184,18 +152,16 @@ describe("pill timer continuity", () => {
 // ------------------------------------------------- 2. per-session isolation
 
 describe("per-session isolation", () => {
-  test("a v1 -> v2 arm in session A never touches session B's record or snapshot", async () => {
+  test("an arm and a verdict in session A never touch session B's record or snapshot", async () => {
     const h = harness()
-    await h.controller.command({ sessionID: SES_A, text: "A objective", delivery: "steer", loop: true })
+    await h.controller.command({ sessionID: SES_A, text: "A objective", delivery: "steer" })
     await h.clock.advance(2 * 60_000)
     await h.controller.command({ sessionID: SES_B, text: "B tests green", delivery: "steer" })
     const bOrigin = h.controller.get(SES_B)!.startedAt
     const bSet = h.controller.get(SES_B)!.setAt
 
     await h.clock.advance(10 * 60_000)
-    h.verdicts.push(met("A v1 done"))
-    h.summaries.push("A s1")
-    h.nextGoals.push("A v2 condition")
+    h.verdicts.push(met("A done"))
     await h.turn(SES_A, 2)
 
     const b = h.controller.get(SES_B)!
@@ -203,13 +169,12 @@ describe("per-session isolation", () => {
     expect(b.startedAt).toBe(bOrigin)
     expect(b.setAt).toBe(bSet)
     expect(b.turns).toBe(0)
-    expect(b.loopIteration).toBeUndefined()
 
     const snapB = h.controller.snapshot(SES_B)!
     expect(snapB.sessionID).toBe(SES_B)
     expect(snapB.elapsedMs).toBe(h.clock.t - bOrigin)
     const snapA = h.controller.snapshot(SES_A)!
-    expect(snapA.loopIteration).toBe(2)
+    expect(snapA.status).toBe("achieved")
     expect(snapA.elapsedMs).toBe(h.clock.t - h.controller.get(SES_A)!.startedAt)
   })
 
@@ -237,20 +202,17 @@ describe("per-session isolation", () => {
   })
 })
 
-// ------------------------------------------------- 3. headless frames: two sessions, one boundary
+// ------------------------------------------------- 3. headless frames: two sessions, one verdict boundary
 
 const NOW = 1_800_000_000_000
 const baseline = { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
-const looped = (sessionID: string, iteration: number, startedAt: number): GoalSnapshot => ({
+const goalSnapshot = (sessionID: string, turns: number, startedAt: number): GoalSnapshot => ({
   version: 1, id: `g-${sessionID}`, sessionID, directory: DIR,
   condition: sessionID === SES_A ? "A: migrate the parser" : "B: green tests on main",
   status: "active",
   setAt: startedAt, startedAt,
-  turns: iteration, stall: 0, retries: 0, checkins: 0, baseline,
-  history: [],
-  loopEnabled: true, loopIteration: iteration, loopObjective: "objective", loopMaxLoops: 5,
-  loopHistory: Array.from({ length: iteration - 1 }, (_, i) => ({ version: i + 1, condition: `pass ${i + 1}`, summary: "done", reason: "met", turns: 3, toolCalls: 12, endedAt: startedAt + (i + 1) * 60_000 })),
-  loopNotProgress: 0,
+  turns, stall: 0, retries: 0, checkins: 0, baseline,
+  history: Array.from({ length: turns }, (_, i) => ({ turn: i + 1, verdict: "not_met" as const, reason: "not yet", at: startedAt + (i + 1) * 60_000 })),
   elapsedMs: NOW - startedAt,
   evaluating: false, waiting: false,
 })
@@ -277,33 +239,29 @@ const renderPills = async (lineA: string, lineB: string): Promise<string> => {
 
 describe("headless pill frames", () => {
   test("two sessions paint independent pills with independent running timers", async () => {
-    const a = looped(SES_A, 2, NOW - 72 * 60_000) // session A: 72m elapsed
-    const b = looped(SES_B, 1, NOW - 9 * 60_000)  // session B: 9m elapsed
+    const a = goalSnapshot(SES_A, 2, NOW - 72 * 60_000) // session A: 72m elapsed
+    const b = goalSnapshot(SES_B, 1, NOW - 9 * 60_000)  // session B: 9m elapsed
     const frame = await renderPills(pillLine(a), pillLine(b))
-    console.log("\n==== FRAME 1 (A in v2 @ 72m, B in v1 @ 9m) ====\n" + frame)
     expect(frame).toContain("ses_A")
     expect(frame).toContain("ses_B")
-    expect(frame).toContain("v2/5")
-    expect(frame).toContain("v1/5")
+    expect(frame).toContain("2 turns evaluated")
+    expect(frame).toContain("1 turn evaluated")
     expect(frame).toMatch(/1h|72m/)   // A's own clock
     expect(frame).toMatch(/9m/)       // B's own clock
   })
 
-  test("the timer rides across an iteration boundary: v1 and v2 paint the same continuous elapsed", async () => {
+  test("the timer rides across a verdict boundary: the elapsed never resets when a turn lands", async () => {
     const startedAt = NOW - 72 * 60_000
-    const v1 = looped(SES_A, 1, startedAt)
-    const frameV1 = await renderPills(pillLine(v1), pillLine(looped(SES_B, 1, NOW - 9 * 60_000)))
-    console.log("\n==== FRAME 2 (before arm: A v1) ====\n" + frameV1)
-    // The arm: iteration advances, startedAt does NOT move (pinned by the controller tests above).
-    const v2 = looped(SES_A, 2, startedAt)
-    const frameV2 = await renderPills(pillLine(v2), pillLine(looped(SES_B, 1, NOW - 9 * 60_000)))
-    console.log("\n==== FRAME 3 (after arm: A v2, same startedAt, timer kept) ====\n" + frameV2)
+    const before = goalSnapshot(SES_A, 0, startedAt)
+    const frameBefore = await renderPills(pillLine(before), pillLine(goalSnapshot(SES_B, 1, NOW - 9 * 60_000)))
+    const after = goalSnapshot(SES_A, 1, startedAt)
+    const frameAfter = await renderPills(pillLine(after), pillLine(goalSnapshot(SES_B, 1, NOW - 9 * 60_000)))
     const elapsedToken = /1h|72m/
-    expect(frameV1).toMatch(elapsedToken)
-    expect(frameV2).toMatch(elapsedToken) // no reset to 0m/1m after the arm
-    expect(frameV2).toContain("v2/5")
-    // B's row is byte-identical across the boundary — A's arm never bled into it.
+    expect(frameBefore).toMatch(elapsedToken)
+    expect(frameAfter).toMatch(elapsedToken) // no reset to 0m/1m after the verdict
+    expect(frameAfter).toContain("1 turn evaluated")
+    // B's row is byte-identical across the boundary — A's verdict never bled into it.
     const rowB = (f: string) => f.split("\n").find((l) => l.includes("ses_B"))!
-    expect(rowB(frameV2)).toBe(rowB(frameV1))
+    expect(rowB(frameAfter)).toBe(rowB(frameBefore))
   })
 })

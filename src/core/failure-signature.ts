@@ -6,7 +6,7 @@ import { isWindowsDrivePathOnPosix } from "./wire.ts"
 import type { Verdict, VerdictEntry, VerdictVerificationMatrix, VerifyCheckEvidence } from "./types.ts"
 
 /**
- * Repeated failure-signature detection for goal/loop evaluations.
+ * Repeated failure-signature detection for goal evaluations.
  *
  * "Same failure signature" means the same failing gate/check pattern, or the same normalized
  * not_met reason/gap when no structured verification failure dominates. A recurring pattern
@@ -135,14 +135,14 @@ export function strategyForRepeat(detected: RepeatedFailureSignature, threshold 
 
 /**
  * Universal no-progress recognition. A stuck goal is not only the same signature three times: alternating
- * failures, zero-tool reporting turns, retry streaks, stalls, and loop iterations with no work all mean the
- * current approach is not moving. One recognizer reads every signal so the loop escalates proactively for
+ * failures, zero-tool reporting turns, retry streaks and stalls all mean the
+ * current approach is not moving. One recognizer reads every signal so the goal escalates proactively for
  * every stuck shape, not one particular signature. The `diverse_failure` signal is the key generalization:
  * three not_met turns with *different* signatures are still stuck and still get a strategy rotation.
  */
 const NO_PROGRESS_ZERO_TOOL_THRESHOLD = 2
 
-type NoProgressSignal = "repeated_signature" | "diverse_failure" | "zero_tool_turn" | "retry_streak" | "stall" | "loop_not_progress"
+type NoProgressSignal = "repeated_signature" | "diverse_failure" | "zero_tool_turn" | "retry_streak" | "stall"
 
 interface NoProgressRecognition extends RepeatedFailureSignature {
   readonly signals: readonly NoProgressSignal[]
@@ -154,7 +154,6 @@ export function recognizeNoProgress(input: {
   readonly tools: number
   readonly retries: number
   readonly stall: number
-  readonly loopNotProgress: number
 }): NoProgressRecognition | undefined {
   if (input.info.verdict !== "not_met") return undefined
   const sig = failureSignatureOf(input.info)
@@ -183,10 +182,9 @@ export function recognizeNoProgress(input: {
   if (zeroToolRun >= NO_PROGRESS_ZERO_TOOL_THRESHOLD) signals.push("zero_tool_turn")
   if (input.retries >= FAILURE_SIGNATURE_REPEAT_THRESHOLD) signals.push("retry_streak")
   if (input.stall >= FAILURE_SIGNATURE_REPEAT_THRESHOLD) signals.push("stall")
-  if (input.loopNotProgress >= 2) signals.push("loop_not_progress")
   if (!signals.length) return undefined
 
-  const streak = Math.max(sameSigRun, notMetRun, zeroToolRun, input.retries, input.stall, input.loopNotProgress)
+  const streak = Math.max(sameSigRun, notMetRun, zeroToolRun, input.retries, input.stall)
   return {
     signature: sig?.key ?? `reason:${normalize(input.info.reason) || "empty"}`,
     count: streak,
@@ -320,7 +318,7 @@ const ensuredDiagnosticsDirs = new Set<string>()
 
 function writeFailureDiagnosticArtifact(dir: string, artifact: RepeatedFailureDiagnosticArtifact): string {
   const diagnosticsDir = join(dir, ".term", "goal-loop", "diagnostics")
-  // A proactive loop escalates on every not_met turn, so a timestamped name wrote one file per turn —
+  // A proactive goal escalates on every not_met turn, so a timestamped name wrote one file per turn —
   // 433 files accumulated for a single repeated signature. Key the name by (session, signature) instead:
   // a digest of the full signature keeps distinct failures distinct while capping the set at one file
   // per signature per session. Each escalation overwrites that file with the latest count/turn/at.

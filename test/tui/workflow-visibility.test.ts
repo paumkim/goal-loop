@@ -1,6 +1,6 @@
 /**
  * Focused tests for the workflow visibility surface: the pure model that turns already-persisted
- * snapshot fields into visible judge/children/steer/compact/verify rows. The full-frame snapshots
+ * snapshot fields into visible judge/children/steer/verify rows. The full-frame snapshots
  * cover the painted result; these pin the data contract and the ASCII demotion without a renderer.
  */
 import { describe, expect, test } from "bun:test"
@@ -45,13 +45,9 @@ describe("workflowRows — hidden state becomes visible", () => {
     expect(activityWord(goal({ waiting: true, waitingSubagents: 3 }))).toBe("waiting for 3 subagents")
   })
 
-  test("a queued steer and compact backoff are surfaced", () => {
-    const rows = workflowRows(goal({
-      queued: true,
-      loopCompact: { requestedAt: 0, iteration: 3, misses: 2 },
-    }))
+  test("a queued steer is surfaced", () => {
+    const rows = workflowRows(goal({ queued: true }))
     expect(rows.find((row) => row.label === "steer")?.text).toBe("wake queued in the host inbox")
-    expect(rows.find((row) => row.label === "compact")?.text).toBe("2 miss× · iteration 3")
   })
 
   test("the verification matrix reports its real coverage, not a guessed pass", () => {
@@ -68,16 +64,15 @@ describe("workflowRows — hidden state becomes visible", () => {
       queued: true,
       waitingSubagents: 2,
       waiting: true,
-      loopCompact: { requestedAt: 0, iteration: 2, misses: 1 },
     })
     const badge = flowBadge(busy, true)
     expect(badge).toContain("judge")
     expect(badge).toContain("children")
     expect(badge).toContain("steer")
-    expect(badge).toContain("compact")
+    expect(badge).not.toContain("compact")
     expect(badge).not.toContain("◆")
     expect(badge).not.toContain("· judge") // ascii joins with " | "
-    expect(badge!.split(" | ").length).toBe(4)
+    expect(badge!.split(" | ").length).toBe(3)
   })
 })
 

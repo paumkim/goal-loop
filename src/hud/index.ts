@@ -4,20 +4,19 @@
  * No I/O, no JSX; everything here is unit-tested headlessly. Presentation lives in
  * `src/hud-card.tsx` (card), `src/tui-history.tsx` (dialog sections) and `src/tui.tsx` (wiring).
  */
-import { COMPACT_MISS_CAP, isLive, completedIterationCount, totalVerdictCount, type GoalSnapshot, type LoopCompactState } from "../core/types.ts"
-import { COMPACT_MISS_RETRY } from "../core/constants.ts"
+import { isLive, totalVerdictCount, type GoalSnapshot } from "../core/types.ts"
 import { cellWidth, formatDurationCoarse, nonNegative, truncate } from "../core/format.ts"
-import { renderPips, verdictStreak } from "../core/history.ts"
+import { verdictStreak } from "../core/history.ts"
 
 /**
  * Automatic retries since the last successful turn before the pill calls out the distress. One or two are
  * transient (provider hiccups, rate-limit windows); at this count the goal is almost certainly stuck — nothing
- * has executed — and the surface says so, the same way two compaction misses say so.
+ * has executed — and the surface says so.
  */
 const RETRY_HOT_THRESHOLD = 3
 
-/** Tone drives the pill/card accent color. `hot` means a compaction request keeps missing — amber, the "running hot" state. `retrying` means every turn keeps failing — amber, the "nothing is executing" state. `achieved`/`impossible`/`failed` are terminal acknowledgment tones (see `terminalPill`). */
-type HudTone = "armed" | "evaluating" | "waiting" | "paused" | "hot" | "retrying" | "achieved" | "impossible" | "failed"
+/** Tone drives the pill/card accent color. `retrying` means every turn keeps failing — amber, the "nothing is executing" state. `achieved`/`impossible`/`failed` are terminal acknowledgment tones (see `terminalPill`). */
+type HudTone = "armed" | "evaluating" | "waiting" | "paused" | "retrying" | "achieved" | "impossible" | "failed"
 
 /** Every turn keeps failing at the retry threshold or beyond: the goal is stuck, not merely slow. */
 export const isRetryStuck = (goal: GoalSnapshot): boolean => goal.retries >= RETRY_HOT_THRESHOLD
@@ -26,8 +25,7 @@ export const isRetryStuck = (goal: GoalSnapshot): boolean => goal.retries >= RET
  * How many turns the agent has actually been evaluated on the goal the pill is showing — the count the
  * user wants at a glance ("14 turns evaluated"), and the same verdict trail that produces the detail
  * card's "14x not_met in a row". The trail (via `totalVerdictCount`, which includes entries the retention
- * cap dropped) is authoritative, NOT the per-iteration `turns` counter: a loop advance resets `turns` to 0
- * while the trail keeps every evaluation, and a snapshot restored or re-armed out of band can read 0 turns
+ * cap dropped) is authoritative, NOT the `turns` counter: a snapshot restored or re-armed out of band can read 0 turns
  * beside a trail that already holds 14 verdicts — the exact state that made the live pill say "1 turn"
  * next to a detail card saying "14x not_met in a row". `max` keeps legacy records (a trail absent but
  * `turns` present) honest. Pure; the snapshot carries the trail, so the count moves on every changed event.
@@ -40,38 +38,6 @@ export const currentTurnCount = (goal: GoalSnapshot): number =>
 interface PillModel {
   readonly text: string
   readonly tone: HudTone
-}
-
-/** A pending boundary compaction that keeps missing is "hot" once misses reach COMPACT_MISS_RETRY (half of COMPACT_MISS_CAP). */
-export const isCompactHot = (goal: GoalSnapshot): boolean => {
-  const pending = goal.loopCompact
-  return Boolean(pending && pending.landedAt === undefined && pending.misses >= COMPACT_MISS_RETRY)
-}
-
-type CompactMarkerTone = "landed" | "missed" | "pending" | "unknown"
-interface CompactMarker {
-  /** Trailing clause; callers prepend their own separator. The ascii arm is plain words — no glyph dependence. */
-  readonly text: string
-  readonly tone: CompactMarkerTone
-}
-
-/**
- * The boundary-compaction bookkeeping the loop persists on the record, readable at a glance — the
- * compaction-landed indicator the HUD owes the user. Absent when no compact was requested at any
- * boundary (plain goals never reach the boundary-compaction path). `landed` — the host compacted
- * (landedAt is authoritative; kept until the next boundary arm
- * overwrites it). `missed ×N` — N measurable observations saw the pending request not land (at N >= COMPACT_MISS_RETRY
- * the failure-first remediation fires; this tag stays informational). `pending` — requested, no
- * observation yet. `unknown` — the landing can be ruled in or out neither: stalenessUnknown (repeated
- * unmeasurable arms) or `unmeasurableTicks > 0`. In the ascii arm every glyph demotes to a word.
- */
-export const compactMarker = (compact: LoopCompactState | undefined, ascii: boolean = false): CompactMarker | undefined => {
-  if (!compact) return undefined
-  if (compact.landedAt !== undefined) return { text: ascii ? "landed" : "landed ✓", tone: "landed" }
-  if (compact.stalenessUnknown === true) return { text: "unknown", tone: "unknown" }
-  if (compact.misses >= 1) return { text: ascii ? `missed x${compact.misses}` : `missed ×${compact.misses}`, tone: "missed" }
-  if ((compact.unmeasurableTicks ?? 0) > 0) return { text: "unmeasurable", tone: "unknown" }
-  return { text: "pending", tone: "pending" }
 }
 
 /**
@@ -106,20 +72,11 @@ export const activityWord = (goal: GoalSnapshot): string => {
 const stateWord = (goal: GoalSnapshot): string =>
   goal.status === "paused" ? "paused" : activityWord(goal)
 
-/** Boundary-compaction marker accent — the shared mapping behind the card's and the dialog's compaction-landed indicator. Mono drops the hue (the summary owns the words); color mode uses success/info for landed, warning for missed, faint for unresolvable. Structural theme so the card and the dialog share one mapping. */
-export const compactMarkerFg = <C>(theme: NeutralTheme<C>, tone: CompactMarkerTone, mono: boolean): C => {
-  if (mono) return theme.text.muted
-  const fb = theme.text.feedback
-  if (tone === "landed") return (fb.success ?? fb.info).base
-  if (tone === "missed") return fb.warning.base
-  return theme.text.faint
-}
-
 /**
  * One hidden-workflow row. The label is the stage, the text is the runtime truth the snapshot already
  * carries, and the tone lets the card/dialog accent it without inventing state. These rows exist so the
- * work the agent is doing (judge phase, delegated children, queued steer, compact backoff, verification
- * receipt) stops living only in the transcript: if the user cannot see it, they forget it is happening.
+ * work the agent is doing (judge phase, delegated children, queued steer, verification receipt) stops
+ * living only in the transcript: if the user cannot see it, they forget it is happening.
  */
 export interface WorkflowRow {
   readonly label: string
@@ -146,10 +103,6 @@ export const workflowRows = (goal: GoalSnapshot, ascii = false): readonly Workfl
   }
   if (goal.queued) {
     rows.push({ label: "steer", text: "wake queued in the host inbox", tone: "info" })
-  }
-  const compact = goal.loopCompact
-  if (compact && compact.misses > 0) {
-    rows.push({ label: "compact", text: `${compact.misses} ${ascii ? "misses" : "miss\u00d7"} · iteration ${compact.iteration}`, tone: "warning" })
   }
   const verification = goal.lastVerification
   if (verification) {
@@ -199,7 +152,7 @@ const fitLadder = (rungs: readonly string[], budget: number, ellipsis: string = 
 }
 
 /**
- * The HUD card's context menu, as data. Right-click the card paints six rows in a fixed order —
+ * The HUD card's context menu, as data. Right-click the card paints five rows in a fixed order —
  * the power copies and the record's file doors without leaving the hand — and until recently the set
  * existed only as JSX, out of reach of the keymap: the menu was the card's one mouse-only island.
  * The rows live here so the paint path (hud-card.tsx maps them), the keyboard path (tui.tsx
@@ -207,11 +160,11 @@ const fitLadder = (rungs: readonly string[], budget: number, ellipsis: string = 
  * enabled predicates.
  *
  * `enabled` mirrors the mouse grammar: rows whose payload does not exist (no evaluator reason on
- * the record, no landed summary in loopHistory) render faint, light up never, and the click is
- * swallowed. The keyboard twin skips disabled rows by the same contract — selection can rest on a
- * disabled row only transiently if every row is disabled (index stays put).
+ * the record) render faint, light up never, and the click is swallowed. The keyboard twin skips disabled
+ * rows by the same contract — selection can rest on a disabled row only transiently if every row is disabled
+ * (index stays put).
  */
-type ContextMenuId = "copy-condition" | "copy-reason" | "copy-summary" | "copy-dossier" | "save-dossier" | "clear"
+type ContextMenuId = "copy-condition" | "copy-reason" | "copy-dossier" | "save-dossier" | "clear"
 
 export interface ContextMenuRow {
   readonly id: ContextMenuId
@@ -222,15 +175,13 @@ export interface ContextMenuRow {
 
 export const CONTEXT_MENU_COPY_CONDITION: ContextMenuId = "copy-condition"
 export const CONTEXT_MENU_COPY_REASON: ContextMenuId = "copy-reason"
-export const CONTEXT_MENU_COPY_SUMMARY: ContextMenuId = "copy-summary"
 export const CONTEXT_MENU_COPY_DOSSIER: ContextMenuId = "copy-dossier"
 export const CONTEXT_MENU_SAVE_DOSSIER: ContextMenuId = "save-dossier"
 export const CONTEXT_MENU_CLEAR: ContextMenuId = "clear"
 
-export const contextMenuRows = (args: { readonly hasReason: boolean; readonly hasSummary: boolean; readonly hasDossier: boolean }): readonly ContextMenuRow[] => [
+export const contextMenuRows = (args: { readonly hasReason: boolean; readonly hasDossier: boolean }): readonly ContextMenuRow[] => [
   { id: CONTEXT_MENU_COPY_CONDITION, text: "copy condition", enabled: true, danger: false },
   { id: CONTEXT_MENU_COPY_REASON, text: "copy evaluator reason", enabled: args.hasReason, danger: false },
-  { id: CONTEXT_MENU_COPY_SUMMARY, text: "copy latest summary", enabled: args.hasSummary, danger: false },
   { id: CONTEXT_MENU_COPY_DOSSIER, text: "copy dossier", enabled: args.hasDossier, danger: false },
   { id: CONTEXT_MENU_SAVE_DOSSIER, text: "save dossier file", enabled: args.hasDossier, danger: false },
   { id: CONTEXT_MENU_CLEAR, text: "clear goal", enabled: true, danger: true },
@@ -264,11 +215,11 @@ export const nextMenuIndex = (index: number, delta: number, rows: readonly { rea
 /**
  * The 1-row ambient pill label plus its tone. Mirrors the composer-top indicator; extracted so it can
  * be unit-tested. `budget` caps the label at this many terminal cells, degrading by dropping whole segments in priority
- * order — `retry`, then `compact pending`, then `turns`, then the pips — before hard-truncating the
- * core with the surface's ellipsis. An unbounded budget (the default) composes exactly the historical
- * full label. `phase` is the breath cycle index (0..3, advanced by the caller's slow timer); an
- * undefined phase paints the static resting face — the reduced-motion contract. The dot costs the
- * same single cell at every phase, so the budget math is phase-independent.
+ * order — `retry`, then `turns` — before hard-truncating the core with the surface's ellipsis. An
+ * unbounded budget (the default) composes exactly the historical full label. `phase` is the breath cycle
+ * index (0..3, advanced by the caller's slow timer); an undefined phase paints the static resting face —
+ * the reduced-motion contract. The dot costs the same single cell at every phase, so the budget math is
+ * phase-independent.
  */
 export const pillModel = (goal: GoalSnapshot, elapsed: number, ascii: boolean = false, budget: number = Number.POSITIVE_INFINITY, phase?: number): PillModel => {
   const state = stateWord(goal)
@@ -278,35 +229,18 @@ export const pillModel = (goal: GoalSnapshot, elapsed: number, ascii: boolean = 
   // advance in place while a turn was in flight; the verdict trail only moves when a verdict lands.
   const turns = count > 0 ? ` · ${count} turn${count === 1 ? "" : "s"} evaluated` : ""
   const retrying = isRetryStuck(goal) ? ` · retry ${goal.retries}` : ""
-  // Paused outranks the retry counter (a pause IS the rate-limit story); a stuck-retrying goal outranks a hot compaction — nothing executes at all, so the compaction is not the urgent part.
+  // Paused outranks the retry counter (a pause IS the rate-limit story).
   const tone: HudTone =
     goal.status === "paused"
       ? "paused"
       : isRetryStuck(goal)
         ? "retrying"
-        : isCompactHot(goal)
-          ? "hot"
-          : goal.evaluating
-            ? "evaluating"
-            : goal.waiting
-              ? "waiting"
-              : "armed"
+        : goal.evaluating
+          ? "evaluating"
+          : goal.waiting
+            ? "waiting"
+            : "armed"
   const glyph = stateGlyph(goal, ascii, phase)
-  if (goal.loopEnabled) {
-    const cap = typeof goal.loopMaxLoops === "number" && goal.loopMaxLoops > 0 ? `/${goal.loopMaxLoops}` : ""
-    const pips = renderPips(completedIterationCount(goal), goal.loopMaxLoops, ascii)
-    const pending = goal.loopCompact && !goal.loopCompact.landedAt ? goal.loopCompact : undefined
-    const compacting = pending ? ` · compact pending${pending.misses > 0 ? ` (${pending.misses}/${COMPACT_MISS_CAP})` : ""}` : ""
-    const core = `${glyph} loop · v${goal.loopIteration ?? 1}${cap}`
-    const head = ` · ${state} · ${formatDurationCoarse(elapsed)}`
-    const pipSeg = pips ? ` ${pips}` : ""
-    const text = fitLadder(
-      [`${core}${pipSeg}${head}${turns}${compacting}${retrying}`, `${core}${pipSeg}${head}${turns}${compacting}`, `${core}${pipSeg}${head}${turns}`, `${core}${pipSeg}${head}`, `${core}${head}`],
-      budget,
-      ascii ? "..." : "\u2026",
-    )
-    return { text, tone }
-  }
   const core = `${glyph} goal ${state} · ${formatDurationCoarse(elapsed)}`
   const text = fitLadder([`${core}${turns}${retrying}`, `${core}${turns}`, core], budget, ascii ? "..." : "\u2026")
   return { text, tone }
@@ -408,28 +342,13 @@ export const TERMINAL_ACK_MS = 45_000
 export const ACK_FLASH_MS = 1_700
 
 /**
- * How long the landing acknowledgment rides the ambient pill after a boundary compaction is observed to
- * land (`loopCompact.pending → landed`): the pill appends ` · landed ✓`, reads in the info tone and
- * crests bold on the same slow cadence as the evaluating breath, then goes static. Deliberately longer than the met flash —
- * a background win worth catching, not a celebration. Suppressed under reduced motion like every breath.
+ * The pill's breath interval runs while the goal is genuinely alive: a live goal that is working
+ * (armed and not blocked, or the evaluator is thinking — `working`) or the just-achieved flash window.
+ * Waiting, paused, a stuck-retrying goal and every terminal state are static by design — amplitude
+ * tracks how alive, never how urgent. Extracted so the contract is pinned in unit tests. Pure.
  */
-export const LANDING_ACK_MS = 3_000
-
-export const LANDING_SUFFIX = " · landed \u2713"
-/** ASCII arm of the landing acknowledgment suffix (NO_COLOR / TERM=dumb): `+` stands in for the tick. Same 11-cell width — the pill budget math is unchanged. */
-const LANDING_SUFFIX_ASCII = " · landed +"
-/** The landing suffix for the current surface; identical cell width in both arms. */
-export const landingSuffix = (ascii: boolean = false): string => (ascii ? LANDING_SUFFIX_ASCII : LANDING_SUFFIX)
-
-/**
- * The pill's breath interval runs while the loop is genuinely alive: a live goal that is working
- * (armed and not blocked, or the evaluator is thinking — `working`), a compaction request running
- * hot, the just-achieved flash window, or the boundary-compaction landing window. Waiting, paused,
- * a stuck-retrying loop and every terminal state are static by design — amplitude tracks how alive,
- * never how urgent. Extracted so the contract is pinned in unit tests. Pure.
- */
-export const pillMotionNeeded = (args: { readonly working?: boolean; readonly evaluating?: boolean; readonly hot?: boolean; readonly flashing?: boolean; readonly landing?: boolean }): boolean =>
-  args.working === true || args.evaluating === true || args.hot === true || args.flashing === true || args.landing === true
+export const pillMotionNeeded = (args: { readonly working?: boolean; readonly evaluating?: boolean; readonly flashing?: boolean }): boolean =>
+  args.working === true || args.evaluating === true || args.flashing === true
 
 /**
  * The completion moment: when a goal goes live→terminal the ambient pill would otherwise blink out
@@ -446,16 +365,10 @@ export const terminalPill = (goal: GoalSnapshot, elapsed: number, ascii: boolean
     goal.status === "achieved" ? "achieved" : goal.status === "impossible" ? "impossible" : goal.status === "failed" ? "failed" : undefined
   if (!tone) return undefined
   const glyph = terminalGlyph(goal.status, ascii)
-  const word = goal.status === "achieved" ? (goal.loopEnabled ? "complete" : "achieved") : goal.status
+  const word = goal.status === "achieved" ? "achieved" : goal.status
   const turns = goal.turns > 0 ? ` · ${goal.turns} turn${goal.turns === 1 ? "" : "s"}` : ""
   const span = `${formatDurationCoarse(elapsed)}${turns}`
-  const text = goal.loopEnabled
-    ? (() => {
-        const cap = typeof goal.loopMaxLoops === "number" && goal.loopMaxLoops > 0 ? `/${goal.loopMaxLoops}` : ""
-        const iteration = Math.max(1, goal.loopIteration ?? completedIterationCount(goal) + 1)
-        return `${glyph} loop ${word} · v${iteration}${cap} · ${span}`
-      })()
-    : `${glyph} goal ${word} · ${span}`
+  const text = `${glyph} goal ${word} · ${span}`
   if (budget !== undefined && Number.isFinite(budget)) {
     const cap = Math.max(1, Math.floor(budget))
     if (cellWidth(text) > cap) return { text: truncate(text, cap, ascii ? "..." : "\u2026"), tone }
@@ -535,7 +448,7 @@ export const pinSuffix = (condition: string, conditionMax: number, ascii: boolea
  * Motion guard for the breath: no animation when the user asked for none
  * (NO_COLOR) or the terminal cannot animate (TERM=dumb). The host conversation renders in the
  * same terminal, so the common conventions apply without a plugin-specific variable.
- * Anything else gets the breath — it only ever runs while the loop is alive (see pillMotionNeeded).
+ * Anything else gets the breath — it only ever runs while the goal is alive (see pillMotionNeeded).
  */
 export const motionDisabled = (env: Record<string, string | undefined>): boolean =>
   env.NO_COLOR !== undefined || env.TERM === "dumb"
@@ -588,7 +501,7 @@ export const verdictAccentColor = <C>(theme: NeutralTheme<C>, verdict: string, m
 }
 
 /**
- * Work-ledger accent for one recorded verdict — the three-way grammar of the loop ledger:
+ * Work-ledger accent for one recorded verdict — the three-way grammar of the verdict ledger:
  * work produced (green, `success`, falling back to info), already satisfied at HEAD (blue,
  * info — the same hue CJ/CL paint the hollow glyph with), and state inspection only
  * (yellow/amber, warning — a zero-tool turn that still has not met). Mono drops the hue and
@@ -632,11 +545,11 @@ interface Remediation {
 }
 
 /**
- * Failure is a first-class screen: when the loop is hot, the goal is stuck failed or judged impossible,
- * say exactly what to do — never a vague warning. Returns undefined when everything is nominal.
+ * Failure is a first-class screen: when the goal is stuck failed or judged impossible, say exactly
+ * what to do — never a vague warning. Returns undefined when everything is nominal.
  * Order matters: an unrecoverable failure outranks an impossible verdict, which outranks a paused goal
  * (the remedy depends on the persisted `pauseCause`), which outranks a stuck retry loop
- * (nothing executes at all), which outranks a hot compaction request, which outranks a verdict streak.
+ * (nothing executes at all), which outranks a verdict streak.
  */
 // Remediation strings stay short: the HUD card wraps them at ~49 columns (two rows are budgeted in
 // hudCardRows), the dialog has more room but shows the same line. One exact action, no hedging.
@@ -662,13 +575,6 @@ export const remediationFor = (goal: GoalSnapshot): Remediation | undefined => {
   if (isRetryStuck(goal)) {
     return { tone: "warning", text: `${goal.retries} failed turns in a row · check provider quota or settings · else /goal clear` }
   }
-  const pending = goal.loopCompact && goal.loopCompact.landedAt === undefined ? goal.loopCompact : undefined
-  if (pending && pending.misses >= COMPACT_MISS_RETRY) {
-    return {
-      tone: "warning",
-      text: `compact pending ${pending.misses}/${COMPACT_MISS_CAP} · send a message for a safe point · else set evaluator.verifyCommand`,
-    }
-  }
   const streak = verdictStreak(goal.history ?? [])
   // Retention cap: when the whole retained window is one verdict and older entries were dropped, the true streak is at least the window — never reported as an exact count.
   const streakIsLowerBound = (goal.historyDropped ?? 0) > 0 && streak.count >= (goal.history?.length ?? 0)
@@ -688,7 +594,7 @@ export const remediationFor = (goal: GoalSnapshot): Remediation | undefined => {
  * remedial to act on) is the one moment a user cannot know on their own that the evaluator reads only
  * what is visible in the conversation — it never runs commands or reads files. One faint line, gone
  * forever after the first recorded turn. `remediationFor` takes precedence: a goal hot enough to need
- * the remediation row does not need the onboarding hint. Looped or not — the rule is identical.
+ * the remediation row does not need the onboarding hint. Every goal follows the same rule.
  */
 export const EVALUATOR_HINT_CARD = "the evaluator reads only the transcript"
 export const EVALUATOR_HINT_FULL = `${EVALUATOR_HINT_CARD} - it cannot run commands; prove the condition with visible output`

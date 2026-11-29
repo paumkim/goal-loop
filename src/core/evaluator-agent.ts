@@ -4,7 +4,6 @@ import { parseVerdict } from "./verdict.ts"
 /**
  * The fixed, machine-readable report the evaluator emits. Both the agent identity prompt and every
  * per-verdict request use this one block, so the harness always reads the same authoritative `Verdict:` line.
- * The goal-loop variant adds the auto-plan notice; only the evaluator child session ever sees either.
  */
 export const EVALUATOR_REPORT_TEMPLATE = [
   `Condition: <copy the text inside <condition> above verbatim>`,
@@ -14,17 +13,11 @@ export const EVALUATOR_REPORT_TEMPLATE = [
   `Next: <one concrete next instruction, or none when there is none>`,
 ].join("\n")
 
-export const GOAL_LOOP_REPORT_TEMPLATE = [
-  EVALUATOR_REPORT_TEMPLATE,
-  ``,
-  `On Verdict: met the harness auto-plans the next goal in this evaluator session; emit only this report.`,
-].join("\n")
-
 /**
  * The evaluator as a first-class agent type shipped by the plugin.
  *
  * A verdict is produced by the harness's one real OpenCode subagent child of this agent, created with the working
- * session as its parent and reused for every verdict and loop generation. No fresh top-level session is spawned for
+ * session as its parent and reused for every verdict. No fresh top-level session is spawned for
  * evaluation, and no queued completion report is admitted into the worker's transcript. This module is the single
  * source of truth for the agent's id, its task label and its system prompt; the long evidence matrix / output
  * contract stays in the per-verdict rubric (core/prompts.ts), byte-identical. The child's own text goes straight to
@@ -134,7 +127,7 @@ const bodyPreview = (body: string): string => body.slice(0, MAX_BODY_PREVIEW)
  * `Evaluator.evaluate` fails closed with `not_met`, rather than scoring a dead or wrong-goal judge as a `met`.
  * When `expectedCondition` is supplied, an echo that is present must match it — including an explicitly empty one
  * (a harness-injected bare request), which now fails closed. A judge that omits the echo field altogether is still
- * accepted — rejecting every echo-less verdict stalled the loop with `not_met` on every turn, which is worse than a
+ * accepted — rejecting every echo-less verdict stalled the goal with `not_met` on every turn, which is worse than a
  * bounded staleness risk.
  */
 export function verdictFromNativeReport(candidate: NativeReportCandidate, expectedCondition?: string) {

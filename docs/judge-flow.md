@@ -4,7 +4,7 @@ This document is the single authority for how the goal-loop judge (the `evaluato
 
 ## One primitive
 
-The judge is **one native OpenCode subagent child session per working session**. There is no second-level judge, no container session, and no worker-delegation prompt. The judge child is created once and reused for verdicts, loop summaries, arm-time planning, and message replies. Next-goal planning is the one exception: it runs in a separate cached `loop-planner` child, not by re-prompting the judge with a second role (see "Wake handling" below).
+The judge is **one native OpenCode subagent child session per working session**. There is no second-level judge, no container session, and no worker-delegation prompt. The judge child is created once and reused for verdicts, arm-time planning, and message replies.
 
 - Created with **`parentID` set to the working session id**. The judge is a real child in that session's family, so it appears in the terminal's subagents view while it runs and stays navigable as a child afterwards. A judge must never be a top-level session: omitting `parentID` produces a standalone session that is invisible in the footer and clutters the top-level session list. There is no config flag, env var or mode that makes the judge headless or parentless.
 - Registered on the `evaluator` agent, which is `mode: subagent` with deny-all permissions. It has **no tools**.
@@ -41,9 +41,8 @@ The shared evaluator child is parented to the goal owner. OpenCode folds a paren
 - The router (`src/runtime/events.ts`) owns the `childParents` / `wakePending` / `wakeRunning` guard. It is on the primary verdict path.
 - `childParents` (child id → parent id), populated from `session.created`.
 - `wakePending` (owner id → stamp), set on a parented evaluator child's `session.execution.succeeded`.
-- `wakeRunning` (owner ids), set on the owner's next `session.execution.started` when a stamp is inside the short window and no continuation steer is active; that turn's `succeeded` is then dropped without judging. A continuation steer (loop arm / goal-continuation) is real work and is never dropped. A fresh execution with no pending stamp clears any stale `wakeRunning` mark.
-- The judge digest filters child reports with `isPluginReport` / `isInternalChildReport` / `withoutSubagentReports`, so a child's folded completion is never scored as the owner's evidence. The next loop iteration still wakes the owner through the controller's synthetic continuation steer.
-- The loop planner is a separate cached child (`plannerChildByEvaluator`), spawned on a loop `met` and parented to the **goal owner** — not to the evaluator session. Its completion folds into the owner's transcript, where the router registers it as internal plumbing so neither owner nor evaluator judges the plan (`src/plugin/harness/index.ts · planNextInEvaluatorSession`).
+- `wakeRunning` (owner ids), set on the owner's next `session.execution.started` when a stamp is inside the short window and no continuation steer is active; that turn's `succeeded` is then dropped without judging. A continuation steer for a live goal is real work and is never dropped. A fresh execution with no pending stamp clears any stale `wakeRunning` mark.
+- The judge digest filters child reports with `isPluginReport` / `isInternalChildReport` / `withoutSubagentReports`, so a child's folded completion is never scored as the owner's evidence.
 
 No synthetic wake is injected for a message reply: the message is delivered by prompting the judge child directly with `judgeMessageRequest`.
 
@@ -51,7 +50,7 @@ No synthetic wake is injected for a message reply: the message is delivered by p
 
 - Gone: top-level / parentless judge sessions, second-level judges, container sessions, the worker-delegation prompt, and the native-report routing helpers. The primary verdict has no direct `parseVerdict` fallback.
 - Kept: `MESSAGE_WAKE_TEXT` and its "call goal_msg_read / goal_msg_send" instruction — this is the **worker-to-worker** messaging wake, not a judge path. The judge child is never given it and cannot act on it.
-- Kept: generate-hook tool stripping for judge/planner children as belt-and-braces alongside the deny-all `evaluator` agent. A small model that answers the rubric with a tool call yields no text; removing tools prevents the stall without relying on prose.
+- Kept: generate-hook tool stripping for judge children as belt-and-braces alongside the deny-all `evaluator` agent. A small model that answers the rubric with a tool call yields no text; removing tools prevents the stall without relying on prose.
 - Kept: `childParents` + `wakePending` + `wakeRunning` and the short window — these are judge-specific wake suppression and are required by the parented child.
 - Kept: the `observe`-based event-stream read in each `spawnHostChild` caller, rather than a read inside `spawnHostChild` itself.
 - Kept: nested-headless worker protection. A nested headless instance is a worker, never a goal owner: it does not arm a goal, does not spawn an evaluator, and abstains from judging. This is what guarantees the judge always runs in the live terminal's session tree; it is not a headless judge mode.

@@ -22,7 +22,7 @@
  *     always the existing directory the caller names (the host's cwd).
  */
 import { resolve } from "node:path"
-import { artifactName, buildLoopDossier, iterationList, shortSha, stampOf, uniquePath } from "./dossier.ts"
+import { artifactName, buildLoopDossier, shortSha, stampOf, uniquePath } from "./dossier.ts"
 import { recordCellHelpers } from "./record-attestation.ts"
 import {
   gitCatFileProbe,
@@ -153,7 +153,7 @@ export function buildReview(goal: GoalSnapshot, directory: string, nowMs: number
       "| --- | --- | --- | --- | --- | --- |",
     )
     for (const row of rows) {
-      appendix.push(`| ${row.shortSha} | ${iterationList(row.iterations)} | ${row.exists} | ${row.onThisLine} | ${row.underSeal} | ${row.verdict} |`)
+      appendix.push(`| ${row.shortSha} | ${row.iterations.join(", ")} | ${row.exists} | ${row.onThisLine} | ${row.underSeal} | ${row.verdict} |`)
     }
     appendix.push(
       "",

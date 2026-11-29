@@ -28,7 +28,7 @@
  *     plain export).
  */
 import { resolve } from "node:path"
-import { artifactName, buildLoopDossier, stampOf, iterationList, uniquePath } from "./dossier.ts"
+import { artifactName, buildLoopDossier, stampOf, uniquePath } from "./dossier.ts"
 import { recordCellHelpers } from "./record-attestation.ts"
 import { MAX_EXPORT_ATTEMPTS } from "./dossier-export.ts"
 import {
@@ -108,13 +108,9 @@ export function attestationAppendix(
   ]
   // A retention-capped record no longer quotes every sha the session ever saw. Say so once, plainly: the
   // dropped entries are gone by design; nothing below re-probes them, and the counts are never a claim about them.
-  const droppedLoop = _goal.loopHistoryDropped ?? 0
   const droppedVerdicts = _goal.historyDropped ?? 0
-  if (droppedLoop > 0 || droppedVerdicts > 0) {
-    const bits: string[] = []
-    if (droppedLoop > 0) bits.push(`${droppedLoop} earlier iteration record${droppedLoop === 1 ? "" : "s"}`)
-    if (droppedVerdicts > 0) bits.push(`${droppedVerdicts} earlier verdict${droppedVerdicts === 1 ? "" : "s"}`)
-    lines.push(`_${bits.join(" and ")} dropped by the retention caps; the shas they quoted are not re-probed here and are never implied held._`, "")
+  if (droppedVerdicts > 0) {
+    lines.push(`_${droppedVerdicts} earlier verdict${droppedVerdicts === 1 ? "" : "s"} dropped by the retention cap; the shas they quoted are not re-probed here and are never implied held._`, "")
   }
   if (verification.unique === 0) {
     lines.push(
@@ -126,12 +122,12 @@ export function attestationAppendix(
   const reachStatus = new Map<string, string>(reach.checks.map((c) => [c.sha, c.status]))
   const signStatus = new Map<string, string>(sign.checks.map((c) => [c.sha, c.status]))
   lines.push(
-    "| sha | iterations | exists | on this line | under seal |",
+    "| sha | turns | exists | on this line | under seal |",
     "| --- | --- | --- | --- | --- |",
   )
   for (const check of verification.checks) {
     lines.push(
-      `| ${check.shortSha} | ${iterationList(check.iterations)} | ${verifyCell(check.status)} | ${reachCell(reachStatus.get(check.sha) ?? "unknown")} | ${signCell(signStatus.get(check.sha) ?? "unknown")} |`,
+      `| ${check.shortSha} | ${check.iterations.join(", ")} | ${verifyCell(check.status)} | ${reachCell(reachStatus.get(check.sha) ?? "unknown")} | ${signCell(signStatus.get(check.sha) ?? "unknown")} |`,
     )
   }
   const clean = cleanShaCount(verification, reach, sign)
@@ -142,7 +138,7 @@ export function attestationAppendix(
     `- Seal: ${sign.verified} of ${sign.unique} shas under seal (${sign.unverified} not under seal — not an accusation; ${sign.unknown} unknown)`,
     `- All three: ${clean} of ${verification.unique} shas clean (present · on this line · under seal)`,
     "",
-    "A clean row is the strongest thing this appendix can say: the object resolves, it belongs to this line, and git verified a signature on it at seal time. Anything short of that is not an accusation — existence is not ancestry, ancestry is not the seal, and most commits are unsigned. The loop that produced this record may be running right now; this file is a snapshot of its receipts at the moment it was written, and the stamp above travels with it.",
+    "A clean row is the strongest thing this appendix can say: the object resolves, it belongs to this line, and git verified a signature on it at seal time. Anything short of that is not an accusation — existence is not ancestry, ancestry is not the seal, and most commits are unsigned. The goal that produced this record may be running right now; this file is a snapshot of its receipts at the moment it was written, and the stamp above travels with it.",
     "",
   )
   return lines

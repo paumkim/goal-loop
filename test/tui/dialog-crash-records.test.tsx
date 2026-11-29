@@ -3,8 +3,8 @@
  * "goal-loop.tui crashed in dialog: undefined is not an object (evaluating 'e.length')".
  *
  * Provenance: the two fixtures below are the actual goal records the plugin had persisted when the
- * crash was reported — one from a fresh `/loop` armed mid-compaction ("Extract opencode v2.3.0"
- * session, loop iteration 1, boundary compaction landed), one from a finished non-loop goal
+ * crash was reported — one from a fresh `/goal` armed mid-compaction ("Extract opencode v2.3.0"
+ * session, before the first verdict, boundary compaction landed), one from a finished goal
  * ("Coordinator stale works" session, verdict met, single turn, landed SHAs in the ledger). Captured
  * from real sessions on 2026-11-16 and inlined here on 2026-11-17 so the test never reads scratch
  * files. The live crash itself was never reproduced — every tab of the real dialog renders both
@@ -35,9 +35,9 @@ const theme: HistoryTheme = {
 
 const now = 1_800_000_000_000
 
-// The Extract opencode v2.3.0 session record: a fresh `/loop` (iteration 1 of 5, empty history)
-// whose boundary compaction landed. Note the very long condition/loopObjective — the record exists in
-// the wild in exactly this shape, so the fixture keeps the lengths verbatim.
+// The Extract opencode v2.3.0 session record: a fresh `/goal` (no verdicts yet, empty history)
+// whose boundary compaction landed. Note the very long condition — the record exists in the wild in
+// exactly this shape, so the fixture keeps the length verbatim.
 const extractSession = (): GoalSnapshot => ({
   version: 1,
   id: "dff47bac-2a37-4183-bb7e-532f656246df",
@@ -53,20 +53,12 @@ const extractSession = (): GoalSnapshot => ({
   checkins: 0,
   baseline: { cost: 0, input: 113572, output: 15359, reasoning: 0, cacheRead: 603264, cacheWrite: 0 },
   history: [],
-  loopEnabled: true,
-  loopIteration: 1,
-  loopObjective: "okay lets do that and keep on improving it so it became 100% real of opencode v2. and change the name to the real one as well. dele any old one that are not the real one and to verified if it is real or not check inspect the current installed opencode cli that the harness you are currently running on.",
-  loopMaxLoops: 5,
-  loopHistory: [],
-  loopNotProgress: 0,
-  loopCompact: { requestedAt: 1794873950313, estimatedTokens: 33705, iteration: 1, misses: 0, landedAt: 1794874139185 },
-  reanchorCount: 1,
   elapsedMs: 1000 * 60 * 6,
   evaluating: false,
   waiting: false,
 })
 
-// The Coordinator stale works session record: a met, non-loop goal — one verdict, one turn, the ledger
+// The Coordinator stale works session record: a met goal — one verdict, one turn, the ledger
 // entry carries its own marginal spend, tool count and the landing SHA.
 const staleSession = (): GoalSnapshot => ({
   version: 1,
@@ -103,7 +95,7 @@ const staleSession = (): GoalSnapshot => ({
 })
 
 const records = [
-  { name: "Extract opencode v2.3.0 session (fresh loop, landed compaction)", make: extractSession, marker: "active", ledger: "v1 of at most 5", dossier: "Goal loop dossier" },
+  { name: "Extract opencode v2.3.0 session (fresh goal, landed compaction)", make: extractSession, marker: "active", ledger: "no verdicts yet", dossier: "Goal dossier" },
   { name: "Coordinator stale works session (achieved, met)", make: staleSession, marker: "achieved", ledger: "last met (turn 1)", dossier: "Goal dossier" },
 ] as const
 

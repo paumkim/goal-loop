@@ -42,8 +42,6 @@ const goal = (): GoalSnapshot => ({
   checkins: 0,
   baseline: { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
   history: [{ turn: 1, verdict: "met", reason: "done", at: now - 1000 * 60 * 2 }],
-  loopEnabled: false,
-  loopNotProgress: 0,
   elapsedMs: 1000 * 60 * 12,
   evaluating: false,
   waiting: false,

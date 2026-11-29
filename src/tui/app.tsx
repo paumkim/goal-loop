@@ -20,7 +20,7 @@ import { userFacingError } from "../tui-error.ts"
 import { StatusDialogBody, foreignLiveRows, FOREIGN_ROWS_VISIBLE } from "./dialog/status.tsx"
 import { HudCard, hudCardRows, pinBudget, DialogFooter, type HudCardTheme } from "./hud/card.tsx"
 import { scrollbarTrackOptions, type HostScrollbarTheme } from "../core/scrollbar.ts"
-import { pillModel, pinSuffix, motionDisabled, terminalPill, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs, expiredTerminalSessionIDs, TERMINAL_ACK_MS, ACK_FLASH_MS, LANDING_ACK_MS, landingSuffix, isCompactHot, pillMotionNeeded, breathCrest, BREATH_PHASE_MS, isRetryStuck, waitingOnSubagents, achievedAckAccentColor, contextMenuRows, nextMenuIndex, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_SUMMARY, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type NeutralTheme } from "../hud/index.ts"
+import { pillModel, pinSuffix, motionDisabled, terminalPill, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs, expiredTerminalSessionIDs, TERMINAL_ACK_MS, ACK_FLASH_MS, pillMotionNeeded, breathCrest, BREATH_PHASE_MS, isRetryStuck, waitingOnSubagents, achievedAckAccentColor, contextMenuRows, nextMenuIndex, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type NeutralTheme } from "../hud/index.ts"
 import { preserveCarriedFields, applySnapshot, goalsEqual, dropSessions, shouldKeepPlanningPlaceholder, isStalePlanningPull, type GoalSnapshotCacheEntry } from "../core/entries.ts"
 import { makeGoalRefresh } from "../core/repull.ts"
 import { pumpRpcEvent } from "../core/rpc-pump.ts"
@@ -451,7 +451,7 @@ export default Plugin.define({
       })
     /**
      * Persistent signal trail. A toast fades in seconds and the transcript scrolls away, so judge-reply
-     * failures and retry/loop/steer notices used to be impossible to recall from the UI. Keep a bounded
+     * failures and retry/queue-loop/steer notices used to be impossible to recall from the UI. Keep a bounded
      * per-session tail of the notices that already arrive over RPC; the dialog paints the newest few.
      * TUI-local and additive — absent in headless renders, so no pinned frame changes.
      */
@@ -465,8 +465,6 @@ export default Plugin.define({
     }
     const [statusDialogSession, setStatusDialogSession] = createSignal<string | undefined>(undefined)
     const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal(false)
-    /** Loop-rail fold: controlled expand for the dialog's "N older iterations" row (keyboard parity with the click target). */
-    const [iterationsExpanded, setIterationsExpanded] = createSignal(false)
     /** View tab: `overview` paints the goal's state at a glance; `ledger` the iteration history at full length; `dossier` the whole record as rendered Markdown. TUI-local, like the pin registry — the strip in the body flips it, the `t` chord cycles it. */
     const [dialogView, setDialogView] = createSignal<"overview" | "ledger" | "dossier">("overview")
     /** Set when the dialog's live get-RPC rejects; the body renders a faint "snapshot unavailable" line so stale chrome can never pass as fresh. */
@@ -498,9 +496,6 @@ export default Plugin.define({
         nowMs: () => now(),
         onCopyCondition: (condition) => copyToClipboard(condition, sessionID),
         onCopyReason: (reason) => copyToClipboard(reason, sessionID, "reason"),
-        onCopySummary: (summary) => copyToClipboard(summary, sessionID, "summary"),
-        onCopyAttestation: (line) => copyToClipboard(line, sessionID, "attestation"),
-        onCopyTally: (line) => copyToClipboard(line, sessionID, "tally"),
         onCopyVerify: (tail) => copyToClipboard(tail, sessionID, "verify"),
         onCopyDossier: () => { const g = entries()[sessionID]?.goal; if (g) copyToClipboard(buildLoopDossier(g, Date.now()), sessionID, "dossier") },
         onSaveDossier: () => { const g = entries()[sessionID]?.goal; exportDossier(sessionID, g) },
@@ -511,8 +506,6 @@ export default Plugin.define({
         onCopyDossierSection: (_label, raw) => copyToClipboard(raw, sessionID, "section"),
         onViewTranscript: (target) => { try { context.ui.router.navigate({ type: "session", sessionID: target }) } catch { /* the host detached — the click is chrome, not a command */ } },
         mono: reducedColor,
-        expanded: () => iterationsExpanded(),
-        onToggleExpanded: () => setIterationsExpanded((v) => !v),
         view: () => dialogView(),
         onViewChange: (v) => setDialogView(v),
         expandedOthers: () => foreignMoreExpanded(),
@@ -564,24 +557,12 @@ export default Plugin.define({
       // and the /goal / palette `status` notice path, which bypasses openDashboard entirely.
       setContextOpen(false)
       setHudSession(undefined)
-      setIterationsExpanded(false)
       setDialogNoticeStale(false)
       setDialogOthersStale(false)
       // Pull a fresh snapshot (with spend) so the dialog renders current data; the notice text stays the fallback.
       // If the RPC rejects or the payload cannot be parsed, say so in the dialog — never let stale chrome pass as fresh.
       void refresh(sessionID).then((fresh) => setDialogNoticeStale(!fresh)).catch(() => setDialogNoticeStale(true))
       void refreshOthers()
-      const looped = () => {
-        const g = entries()[sessionID]?.goal
-        return Boolean(g && isLive(g.status) && g.loopEnabled)
-      }
-      const loopPosition = () => {
-        const g = entries()[sessionID]?.goal
-        if (!g?.loopEnabled) return ""
-        const iteration = g.loopIteration ?? 1
-        const cap = typeof g.loopMaxLoops === "number" && g.loopMaxLoops > 0 ? `/${g.loopMaxLoops}` : ""
-        return ` · v${iteration}${cap}`
-      }
       // Set the flag after show() so the onClose of a dialog replaced by this call cannot flip it back off.
       context.ui.dialog.show(
         () => (
@@ -606,7 +587,7 @@ export default Plugin.define({
           <ClampedColumn>
             <box flexDirection="row" justifyContent="space-between" gap={2}>
               <text attributes={TextAttributes.BOLD} fg={context.theme.text.base}>
-                {goalGlyph(motionDisabled(process.env))} /goal{looped() ? ` · loop${loopPosition()}` : ""}
+                {goalGlyph(motionDisabled(process.env))} /goal
               </text>
               <box
                 flexShrink={0}
@@ -686,19 +667,6 @@ export default Plugin.define({
     // The check-flash window after a goal lands `achieved`: per session, self-terminating, setup-scope
     // like the ack registry. A view acknowledgment riding the breath's crest — never state, never stored.
     const [flashing, setFlashing] = createSignal<ReadonlySet<string>>(new Set())
-    // The landing acknowledgment after a boundary compaction is observed to land (pending → landed
-    // flip on the loopCompact state): same registry shape, longer window, info tone. A background win
-    // surfaced where the user was watching — never state, never stored.
-    const [landing, setLanding] = createSignal<ReadonlySet<string>>(new Set())
-    const noteLanding = (sessionID: string) => {
-      setLanding((previous) => new Set(previous).add(sessionID))
-      timers.noteTerminal(LANDING_ACK_MS, () => setLanding((previous) => {
-        if (!previous.has(sessionID)) return previous
-        const next = new Set(previous)
-        next.delete(sessionID)
-        return next
-      }))
-    }
     const releaseCompletion = (sessionID: string) => {
       try {
         if (getHudSession() === sessionID) setHudSession(undefined)
@@ -734,12 +702,6 @@ export default Plugin.define({
         return next
       })
       setFlashing((previous) => {
-        if (!previous.has(sessionID)) return previous
-        const next = new Set(previous)
-        next.delete(sessionID)
-        return next
-      })
-      setLanding((previous) => {
         if (!previous.has(sessionID)) return previous
         const next = new Set(previous)
         next.delete(sessionID)
@@ -803,7 +765,7 @@ export default Plugin.define({
         }
         // The arm-time planner's bar is a live placeholder with no server record. A re-pull while the
         // planner runs (or a late one after the arm event) resolves null or a stale terminal record;
-        // reading that as the placeholder's completion is what flashed "loop complete", closed the
+        // reading that as the placeholder's completion is what flashed a stale completion, closed the
         // HUD and dropped the indicator. Keep the placeholder until the real arm snapshot lands.
         planningInFlight = shouldKeepPlanningPlaceholder(previous, goal, sessionID, fromPull)
         // Same stale answer, delivered after arm: the cache now holds the real record, so identify it
@@ -824,13 +786,6 @@ export default Plugin.define({
         } else if (goal && isLive(goal.status)) {
           dropTerminal(sessionID)
         }
-        // A boundary compaction landing rides the same intake path: the plugin persists `landedAt`
-        // on the record and pushes a `changed` event — the only stream guaranteed to reach us. Only a
-        // real pending → landed flip arms the acknowledgment; re-delivery of the landed record is a
-        // no-op, and a fresh arm never fabricates one from an already-landed record.
-        const previousCompact = previous?.loopCompact
-        const wasPending = previousCompact !== undefined && previousCompact.landedAt === undefined
-        if (!unchanged && goal && goal.loopCompact?.landedAt !== undefined && wasPending) noteLanding(sessionID)
       } catch {
         // The acknowledgment is chrome; a failed probe must not break snapshot intake.
       }
@@ -1074,7 +1029,7 @@ export default Plugin.define({
       })
     }
     // A pin belongs to the goal it was set on: when the goal completes (or is cleared) the pin drops with it,
-    // so a finished loop never silently re-attaches its condition to a new request or new version the next arm.
+    // so a finished goal never silently re-attaches its condition to a new request or new version the next arm.
     const dropPin = (sessionID: string | undefined) => {
       if (!sessionID) return
       setPinned((previous) => {
@@ -1088,7 +1043,7 @@ export default Plugin.define({
     const motionOk = !motionDisabled(process.env)
     // Reduced color: NO_COLOR / TERM=dumb also drop the plugin's chromatic accents (weight and glyphs carry meaning). Same env predicate as the motion guard.
     const reducedColor = !motionOk
-    // The breath phase (0..3). Advances on a slow 600ms tick only while the loop is alive; the dot
+    // The breath phase (0..3). Advances on a slow 600ms tick only while the goal is alive; the dot
     // itself is the only cell that changes. Static (never mounted) under reduced motion.
     const [breathPhase, setBreathPhase] = createSignal(0)
 
@@ -1107,7 +1062,7 @@ export default Plugin.define({
     const [statusCopied, setStatusCopied] = createSignal(false)
     // Right-click context menu on the HUD card: TUI-local view state like the pin and the card itself.
     const [contextOpen, setContextOpen] = createSignal(false)
-    // The keyboard arm of the open menu: ↑/↓ move a selection index over the same six rows the mouse paints (disabled rows are skipped — the inert-row contract), enter activates, esc collapses the menu before the card. Reset to the first row on every open.
+    // The keyboard arm of the open menu: ↑/↓ move a selection index over the same five rows the mouse paints (disabled rows are skipped — the inert-row contract), enter activates, esc collapses the menu before the card. Reset to the first row on every open.
     const [contextIndex, setContextIndex] = createSignal(0)
     // One row source for both arms: the painted rows (menuRows on the card) and the up/down/Enter rows
     // are this same function's output. Its predicates mirror the mouse grammar the card used to compute
@@ -1120,11 +1075,10 @@ export default Plugin.define({
         const goal = sessionID ? entries()[sessionID]?.goal : undefined
         return contextMenuRows({
           hasReason: Boolean(goal?.reason) && wiring.copy,
-          hasSummary: Boolean(goal?.loopHistory?.at(-1)?.summary) && wiring.copy,
           hasDossier: Boolean(goal) && wiring.copy && wiring.dossier,
         })
       } catch {
-        return contextMenuRows({ hasReason: false, hasSummary: false, hasDossier: false })
+        return contextMenuRows({ hasReason: false, hasDossier: false })
       }
     }
     const activateContextMenu = (sessionID: string | undefined) => {
@@ -1141,11 +1095,6 @@ export default Plugin.define({
           case CONTEXT_MENU_COPY_REASON:
             if (goal?.reason) copyToClipboard(goal.reason, sessionID, "reason")
             break
-          case CONTEXT_MENU_COPY_SUMMARY: {
-            const summary = goal?.loopHistory?.at(-1)?.summary
-            if (summary) copyToClipboard(summary, sessionID, "summary")
-            break
-          }
           case CONTEXT_MENU_COPY_DOSSIER:
             if (goal) copyToClipboard(buildLoopDossier(goal, Date.now()), sessionID, "dossier")
             break
@@ -1171,17 +1120,16 @@ export default Plugin.define({
       setStatusCopied(true)
       timers.noteStatusCopy(COPY_ACK_MS, () => setStatusCopied(false))
     }
-    const copyLabel: Readonly<Record<"condition" | "reason" | "summary" | "verify" | "dossier" | "section" | "attestation" | "tally", { title: string; message: string }>> = {
+    type CopyWhat = "condition" | "reason" | "summary" | "verify" | "dossier" | "section"
+    const copyLabel: Readonly<Record<CopyWhat, { title: string; message: string }>> = {
       condition: { title: "condition copied", message: "goal condition is on the clipboard" },
       reason: { title: "reason copied", message: "the evaluator's reason is on the clipboard" },
-      summary: { title: "summary copied", message: "the iteration summary is on the clipboard" },
+      summary: { title: "summary copied", message: "the summary is on the clipboard" },
       verify: { title: "verify tail copied", message: "the verifier output tail is on the clipboard" },
-      dossier: { title: "dossier copied", message: "the loop dossier markdown is on the clipboard" },
+      dossier: { title: "dossier copied", message: "the goal dossier markdown is on the clipboard" },
       section: { title: "section copied", message: "the quoted dossier section is on the clipboard" },
-      attestation: { title: "attestation copied", message: "the iteration attestation line is on the clipboard" },
-      tally: { title: "tally copied", message: "the loop final tally line is on the clipboard" },
     }
-    const copyToClipboard = (text: string, sessionID: string | undefined, what: "condition" | "reason" | "summary" | "verify" | "dossier" | "section" | "attestation" | "tally" = "condition") => {
+    const copyToClipboard = (text: string, sessionID: string | undefined, what: CopyWhat = "condition") => {
       try {
         const ok = context.renderer.copyToClipboardOSC52(text)
         const label = copyLabel[what]
@@ -1196,7 +1144,7 @@ export default Plugin.define({
         toastError("copy failed", error, sessionID)
       }
     }
-    const { exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, attestSealedDossierAction, reviewRecordAction, spendLedgerAction, sealRecordAction, dossierIndexAction } = createDossierActions({
+    const { exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, attestSealedDossierAction, reviewRecordAction, sealRecordAction, dossierIndexAction } = createDossierActions({
       copyToClipboard: (report) => {
         try {
           return context.renderer.copyToClipboardOSC52(report)
@@ -1208,18 +1156,15 @@ export default Plugin.define({
       toastError,
       directory: context.location?.directory,
     })
-    // The HUD's clear affordances are one stray hover-click away from erasing an armed loop and its
+    // The HUD's clear affordances are one stray hover-click away from erasing an armed goal and its
     // history (the dialog's [clear goal], the card footer button, the danger row in the context menu,
-    // and both palette commands). Every clear path funnels through the host's native confirm dialog;
+    // and the palette command). Every clear path funnels through the host's native confirm dialog;
     // it fails closed — when the host dialog is unavailable or dismissed, nothing is cleared. The
     // message names what is actually lost so the decision is informed, not reflexive.
     const requestClearGoal = (sessionID: string | undefined) => {
       if (!sessionID) return
       try {
-        const g = live(sessionID) ?? entries()[sessionID]?.goal
-        const message = g?.loopEnabled
-          ? `Clear the armed loop (iteration ${g.loopIteration ?? 1}${typeof g.loopMaxLoops === "number" && g.loopMaxLoops > 0 ? ` of at most ${g.loopMaxLoops}` : ""}) and its full history? This cannot be undone.`
-          : "Clear the armed goal and its history? This cannot be undone."
+        const message = "Clear the armed goal and its history? This cannot be undone."
         void context.ui.dialog
           .confirm({ title: "Clear goal", message, label: { confirm: "clear goal", cancel: "keep" } })
           .then((ok) => {
@@ -1281,9 +1226,6 @@ export default Plugin.define({
             return 0
           }
         }
-        // Declared above pill(): the pill's budget subtracts the landing acknowledgment suffix measured
-        // in CELLS (cellWidth), never in code units, and pillText() rides the same suffix. Single source.
-        const landingNow = () => props.sessionID !== undefined && landing().has(props.sessionID)
         // One derivation behind the glyph, the word, the accent and the budget: the same activity intent
         // paints all four, so a delegated wait cannot show a delegating icon with a stale `done` word.
         const pillIntent = (): AgentIntent | undefined => pillActivityIntent(activeIntent(), goal())
@@ -1298,14 +1240,12 @@ export default Plugin.define({
             const g = goal()
             // Budget the label to the measured terminal cells: 1-cell right margin (no left padding —
           // the leading icon begins the line at cell 0, one rail with the card's hanging bar),
-          // minus the landing acknowledgment suffix when it rides the same line (cells, not .length),
           // minus the caret cell (▴/▾) that trails the pill on the same row.
-          // Walks the degradation ladder (retry → compact → turns → pips) before truncating the core,
+          // Walks the degradation ladder (retry → turns) before truncating the core,
           // so an 80-column floor never clips the state the pill exists to show.
-          const landingSfx = () => landingSuffix(motionDisabled(process.env))
           // A live activity word shares the same row as the state text, so it must come out of the
           // same budget: the state degrades through its existing ladder instead of clipping the word.
-          const budget = Math.max(8, mountWidthOr() - 1 - (landingNow() ? cellWidth(landingSfx()) : 0) - 2 - badgeCells()) // -1: the 1-cell right margin; -2: the caret cell rides the same row
+          const budget = Math.max(8, mountWidthOr() - 1 - 2 - badgeCells()) // -1: the 1-cell right margin; -2: the caret cell rides the same row
           if (g) return pillModel(g, elapsed(), motionDisabled(process.env), budget, motionOk ? breathPhase() : undefined)
             const t = terminal()
             // The acknowledgment renders the frozen final elapsed; the goal is over, no extrapolation.
@@ -1322,8 +1262,7 @@ export default Plugin.define({
         const pillText = () => {
           const model = pill()
           if (!model) return ""
-          const landed = landingNow() ? landingSuffix(motionDisabled(process.env)) : ""
-          const base = model.text + landed
+          const base = model.text
           if (!pinnedNow()) return base
           const g = goal()
           // The pinned condition rides the jump row so it stays visible while the conversation scrolls;
@@ -1370,12 +1309,11 @@ export default Plugin.define({
           }
         }
         // The breath: the ring swells through `◦ ○ ◎ ○` on a 2.4s cycle (crest = ◎) — presence, not animation.
-        // It runs while the loop is genuinely alive (working, or a transient window: evaluating, hot
-        // compaction, the just-achieved flash, the landing acknowledgment) and never otherwise —
-        // waiting, paused, stuck and terminal states are static. The crest phase is the only beat
-        // that may carry bold (evaluating / hot / flash / landing); plain working never goes bold.
+        // It runs while the goal is genuinely alive (working, evaluating or the just-achieved flash)
+        // and never otherwise — waiting, paused, stuck and terminal states are static. The crest phase
+        // is the only beat that may carry bold (evaluating / flash); plain working never goes bold.
         // Under reduced motion (NO_COLOR / TERM=dumb) the dot paints its static resting face and
-        // weight goes permanently to evaluating / hot.
+        // weight goes permanently to evaluating.
         const workingNow = () => {
           const g = goal()
           return g !== undefined && g.status === "active" && g.waiting !== true && !isRetryStuck(g)
@@ -1386,15 +1324,13 @@ export default Plugin.define({
           const g = goal()
           return {
             evaluating: g?.evaluating === true,
-            hot: g !== undefined && isCompactHot(g),
             flashing: props.sessionID !== undefined && flashing().has(props.sessionID),
-            landing: landingNow(),
           }
         }
         const animated = () => pillMotionNeeded({ ...motionFlags(), working: workingNow() })
         createEffect(() => {
           // The pill is always painted while showing() (it is the accordion's persistent stripe, see
-          // the mount below), so the breath advances whenever the loop is alive — open or closed.
+          // the mount below), so the breath advances whenever the goal is alive — open or closed.
           if (animated() && motionOk) {
             const timer = setInterval(() => setBreathPhase((phase) => (phase + 1) % 4), BREATH_PHASE_MS)
             onCleanup(() => clearInterval(timer))
@@ -1402,23 +1338,21 @@ export default Plugin.define({
           }
           setBreathPhase(0)
         })
-        // The crest beat belongs to the transients, never to plain working: an evaluating / hot /
-        // flash / landing goal flexes at the top of the breath; an armed-and-working loop does not.
+        // The crest beat belongs to the transients, never to plain working: an evaluating / flash
+        // goal flexes at the top of the breath; an armed-and-working goal does not.
         const transientNow = () => pillMotionNeeded(motionFlags())
         const pillAttrs = () => {
           const hoverBold = hovered() ? TextAttributes.BOLD : 0
-          const g = goal()
-          // Reduced motion: no phase ever advances, so weight goes permanently to evaluating / hot —
+          // Reduced motion: no phase ever advances, so weight goes permanently to evaluating —
           // the mono contract keeps weight as a first-class channel.
-          const peak = motionOk ? breathCrest(breathPhase()) && transientNow() : g?.evaluating === true || (g !== undefined && isCompactHot(g))
+          const peak = motionOk ? breathCrest(breathPhase()) && transientNow() : motionFlags().evaluating
           const attrs = hoverBold | (peak ? TextAttributes.BOLD : 0)
           return attrs === 0 ? undefined : attrs
         }
         const color = () => {
           if (reducedColor) return context.theme.text.muted
-          if (landingNow()) return context.theme.text.feedback.info.base
           const tone = pill()?.tone
-          if (tone === "paused" || tone === "hot" || tone === "retrying" || tone === "impossible") return context.theme.text.feedback.warning.base
+          if (tone === "paused" || tone === "retrying" || tone === "impossible") return context.theme.text.feedback.warning.base
           if (tone === "failed") return context.theme.text.feedback.error?.base ?? context.theme.text.feedback.warning.base
           if (tone === "evaluating" || tone === "waiting") return context.theme.text.feedback.info.base
           // The completion flash speaks the ledger grammar: worked met flashes green on hosts exposing success, satisfied-at-HEAD stays info blue — absent data never upgrades the paint.
@@ -1550,7 +1484,6 @@ export default Plugin.define({
                     menuRows={() => contextRowsFor(getHudSession(), MENU_WIRING)}
                     onCloseMenu={() => { setContextOpen(false); setContextIndex(0) }}
                     onCopyReason={(reason) => copyToClipboard(reason, props.sessionID, "reason")}
-                    onCopySummary={(summary) => copyToClipboard(summary, props.sessionID, "summary")}
                     onCopyDossier={() => { const g = entries()[props.sessionID]?.goal; if (g) copyToClipboard(buildLoopDossier(g, Date.now()), props.sessionID, "dossier") }}
                     onSaveDossier={() => exportDossier(props.sessionID, entries()[props.sessionID]?.goal)}
                     pinned={pinnedNow()}
@@ -1636,7 +1569,8 @@ export default Plugin.define({
         findOpen: statusFindOpen,
         session: statusDialogSession,
         togglePin,
-        toggleExpanded: () => setIterationsExpanded((v) => !v),
+        // No iteration rail remains; the chord is a no-op until core/dialog-keys.ts drops it.
+        toggleExpanded: () => {},
         condition: () => {
           const sessionID = statusDialogSession()
           return sessionID ? entries()[sessionID]?.goal?.condition : undefined
@@ -1702,7 +1636,6 @@ export default Plugin.define({
       sealRecordAction,
       attestSealedDossierAction: (sessionID) => attestSealedDossierAction(sessionID, sessionID ? entries()[sessionID]?.goal : undefined),
       reviewRecordAction,
-      spendLedgerAction,
       dossierIndexAction,
     })
 
@@ -1711,7 +1644,6 @@ export default Plugin.define({
       pumpController.abort()
       setTerminalAcks({})
       setFlashing(new Set<string>())
-      setLanding(new Set<string>())
       setStatusDialogOpen(false)
       setStatusDialogSession(undefined)
       setStatusFindOpen(false)

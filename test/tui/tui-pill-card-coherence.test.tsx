@@ -4,7 +4,7 @@
  * from it — left click toggles the panel, right click opens the dashboard. The pill mount in
  * src/tui.tsx is no longer gated on the card being closed; the body anchors at
  * top={-(1 + cardRows())} so the footprint never exceeds the old single-budget ceiling, and the
- * breath timer advances whenever the loop is alive. This suite pins (a) the wiring in
+ * breath timer advances whenever the goal is alive. This suite pins (a) the wiring in
  * src/tui.tsx via source contract, and (b) the painted outcome of the accordion geometry via a
  * headless render of the real HudCard and the real pill model. Requires the solid preload
  * (test/bunfig.toml) for part (b).
@@ -42,7 +42,7 @@ const goal = (): GoalSnapshot => ({
   id: "goal_coherence",
   sessionID: "ses_coherence",
   directory: "/tmp/coherence",
-  condition: "make every loop iteration visible at a glance",
+  condition: "make every verdict visible at a glance",
   status: "active",
   setAt: now - 1000 * 60 * 42,
   startedAt: now - 1000 * 60 * 42,
@@ -53,10 +53,6 @@ const goal = (): GoalSnapshot => ({
   checkins: 0,
   baseline: { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
   history: verdicts(["met", "not_met", "met", "met", "not_met", "met", "met"]),
-  loopEnabled: true,
-  loopIteration: 3,
-  loopObjective: "make every loop iteration visible at a glance",
-  loopMaxLoops: 5,
   evaluating: false,
   waiting: false,
 })
@@ -77,7 +73,7 @@ describe("the src/tui.tsx wiring that makes the pill the accordion header (sourc
     expect(tui).toMatch(/top=\{-\(1 \+ cardRows\(\)\)\}/)
   })
 
-  test("the breath timer no longer references the card gate — it advances whenever the loop is alive", () => {
+  test("the breath timer no longer references the card gate — it advances whenever the goal is alive", () => {
     expect(tui).toMatch(/if \(animated\(\) && motionOk\)/)
     expect(/animated\(\) && !cardFor\(\)/.test(tui)).toBe(false)
   })

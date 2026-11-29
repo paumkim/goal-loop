@@ -7,8 +7,8 @@
  * signature. Not a new document: a report over the existing one, same generation discipline.
  *
  * Honesty rules, same as the rest of the plugin:
- *   - Only the sha strings the record actually quotes (the loop ledger's per-iteration shas, oldest
- *     first) are checked. Deduplicated by sha; the iterations that quote each sha are listed.
+ *   - Only the sha strings the record actually quotes (the verdict trail's per-turn shas, oldest
+ *     first) are checked. Deduplicated by sha; the turns that quote each sha are listed.
  *   - A probe that cannot answer is `unknown`, never folded into `not under seal`. "git could not
  *     run" (no binary, not a repository, unparseable sha, timed out) and "the object does not
  *     resolve, so there is no signature to judge" are categorically different from "git ran and
@@ -72,7 +72,7 @@ export interface SignVerification {
   readonly checks: readonly SignCheck[]
   /** Unique shas the record quotes. */
   readonly unique: number
-  /** Total mentions across all iterations. */
+  /** Total mentions across all evaluated turns. */
   readonly mentions: number
   readonly verified: number
   readonly unverified: number
@@ -102,7 +102,7 @@ export function signReportMarkdown(goal: GoalSnapshot, sign: SignVerification, n
     goal,
     sign,
     {
-      title: "# /loop record signatures",
+      title: "# Goal record signatures",
       columnHeader: "under seal",
       countsLine: `- Under seal (git verified): ${sign.verified} · not under seal: ${sign.unverified} · unknown: ${sign.unknown}`,
       footer: "A signature attests integrity only as strongly as the key and the trust configured at the probed directory — git decides by its own rules. `verified` means git's configured rules accepted the commit's signature, nothing more, nothing less. Anything else — an unsigned commit, an expired or untrusted key, a bad signature — is `not under seal`, never proof of forgery; most commits are unsigned, and git's thresholds differ across machines and time. An unresolvable object has no signature to judge and reads `unknown`, never `not under seal`. Unknown means git could not answer (no binary, not a repository, unparseable sha, timed out) — never counted as “no”. Existence is not ancestry, ancestry is not content, content is not intent — the EC and ED reports are the other halves, and none substitutes for another. This report asks one question, per sha, of the repository at the directory named above, at generation time — it says nothing about the key's origin, the author's intent, the commit's content, or the working tree's cleanliness.",

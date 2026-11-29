@@ -21,24 +21,21 @@ import {
   sealedDossierName,
 } from "../../src/core/dossier-seal.ts"
 import { buildLoopDossier } from "../../src/core/dossier.ts"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import type { GoalSnapshot, VerdictEntry } from "../../src/core/types.ts"
 
 const now = 1_800_000_000_000 // 2027-01-15T08:00:00Z — a fixed clock keeps every assertion deterministic
 const shaA = "a".repeat(40)
 const shaB = "b".repeat(40)
 
-const entry = (version: number, sha: string | undefined): NonNullable<GoalSnapshot["loopHistory"]>[number] => ({
-  version,
-  condition: `objective pass ${version}`,
-  summary: `summary ${version}`,
-  reason: "met",
-  turns: 5,
-  toolCalls: 9,
-  endedAt: 1_700_000_000_000 + version * 1000,
+const entry = (turn: number, sha: string | undefined): VerdictEntry => ({
+  turn,
+  verdict: "met",
+  reason: `summary ${turn}`,
+  at: 1_700_000_000_000 + turn * 1000,
   ...(sha === undefined ? {} : { sha }),
 })
 
-const loopGoal = (loopHistory: GoalSnapshot["loopHistory"], overrides: Partial<GoalSnapshot> = {}): GoalSnapshot =>
+const mkGoal = (history: readonly VerdictEntry[], overrides: Partial<GoalSnapshot> = {}): GoalSnapshot =>
   ({
     version: 1,
     id: "goal_seal",
@@ -54,13 +51,7 @@ const loopGoal = (loopHistory: GoalSnapshot["loopHistory"], overrides: Partial<G
     retries: 0,
     checkins: 0,
     baseline: { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
-    history: [],
-    loopEnabled: true,
-    loopIteration: 3,
-    loopObjective: "make every loop iteration visible at a glance",
-    loopMaxLoops: 5,
-    loopHistory,
-    loopNotProgress: 0,
+    history,
     elapsedMs: 600_000,
     evaluating: false,
     waiting: false,
@@ -84,7 +75,7 @@ describe("sealedDossierName", () => {
 
 describe("sealRecord", () => {
   test("carries the base document byte for byte and appends the attestation after it", () => {
-    const goal = loopGoal([entry(1, shaA), entry(2, shaB)])
+    const goal = mkGoal([entry(1, shaA), entry(2, shaB)])
     const seal = sealRecord(goal, "/tmp/probed", now, {
       verify: () => true,
       reach: () => true,
@@ -92,11 +83,11 @@ describe("sealRecord", () => {
     })
     expect(seal.markdown.startsWith(buildLoopDossier(goal, now))).toBe(true)
     expect(seal.markdown).toContain("\n\n## Attestation (freshly probed at seal time)\n")
-    expect(seal.markdown.indexOf("## Totals")).toBeLessThan(seal.markdown.indexOf("## Attestation"))
+    expect(seal.markdown.indexOf("## Verdict trail")).toBeLessThan(seal.markdown.indexOf("## Attestation"))
   })
 
   test("an all-clean sweep yields clean === unique and paints yes/yes/yes", () => {
-    const goal = loopGoal([entry(1, shaA), entry(2, shaB)])
+    const goal = mkGoal([entry(1, shaA), entry(2, shaB)])
     const seal = sealRecord(goal, "/tmp/probed", now, {
       verify: () => true,
       reach: () => true,
@@ -104,50 +95,50 @@ describe("sealRecord", () => {
     })
     expect(seal.unique).toBe(2)
     expect(seal.clean).toBe(2)
-    expect(seal.markdown).toContain(`| ${"a".repeat(7)} | v1 | yes | yes | yes |`)
-    expect(seal.markdown).toContain(`| ${"b".repeat(7)} | v2 | yes | yes | yes |`)
+    expect(seal.markdown).toContain(`| ${"a".repeat(7)} | 1 | yes | yes | yes |`)
+    expect(seal.markdown).toContain(`| ${"b".repeat(7)} | 2 | yes | yes | yes |`)
     expect(seal.markdown).toContain("- All three: 2 of 2 shas clean (present · on this line · under seal)")
     expect(seal.markdown).toContain("/tmp/probed")
     expect(seal.markdown).toContain("2027-01-15T08:00:00.000Z")
   })
 
   test("a sha that fails the seal is not clean even when it resolves and reaches HEAD", () => {
-    const goal = loopGoal([entry(1, shaA), entry(2, shaB)])
+    const goal = mkGoal([entry(1, shaA), entry(2, shaB)])
     const seal = sealRecord(goal, "/tmp/probed", now, {
       verify: () => true,
       reach: () => true,
       sign: (sha) => (sha === shaA ? true : false),
     })
     expect(seal.clean).toBe(1)
-    expect(seal.markdown).toContain(`| ${"a".repeat(7)} | v1 | yes | yes | yes |`)
-    expect(seal.markdown).toContain(`| ${"b".repeat(7)} | v2 | yes | yes | no |`)
+    expect(seal.markdown).toContain(`| ${"a".repeat(7)} | 1 | yes | yes | yes |`)
+    expect(seal.markdown).toContain(`| ${"b".repeat(7)} | 2 | yes | yes | no |`)
     expect(seal.markdown).toContain("- All three: 1 of 2 shas clean")
   })
 
   test("a sha that is not on this line is not clean even when it resolves and is sealed", () => {
-    const goal = loopGoal([entry(1, shaA)])
+    const goal = mkGoal([entry(1, shaA)])
     const seal = sealRecord(goal, "/tmp/probed", now, {
       verify: () => true,
       reach: () => false,
       sign: () => true,
     })
     expect(seal.clean).toBe(0)
-    expect(seal.markdown).toContain(`| ${"a".repeat(7)} | v1 | yes | no | yes |`)
+    expect(seal.markdown).toContain(`| ${"a".repeat(7)} | 1 | yes | no | yes |`)
   })
 
   test("a missing sha is not clean — existence gates the other two", () => {
-    const goal = loopGoal([entry(1, shaA)])
+    const goal = mkGoal([entry(1, shaA)])
     const seal = sealRecord(goal, "/tmp/probed", now, {
       verify: () => false,
       reach: () => true,
       sign: () => true,
     })
     expect(seal.clean).toBe(0)
-    expect(seal.markdown).toContain(`| ${"a".repeat(7)} | v1 | no | yes | yes |`)
+    expect(seal.markdown).toContain(`| ${"a".repeat(7)} | 1 | no | yes | yes |`)
   })
 
   test("unknown never counts as a pass or a fail — it rides its own column and its own counts line", () => {
-    const goal = loopGoal([entry(1, shaA), entry(2, shaB)])
+    const goal = mkGoal([entry(1, shaA), entry(2, shaB)])
     const seal = sealRecord(goal, "/tmp/probed", now, {
       verify: () => true,
       reach: () => true,
@@ -156,12 +147,12 @@ describe("sealRecord", () => {
     expect(seal.clean).toBe(0)
     expect(seal.verification.unknown).toBe(0)
     expect(seal.sign.unknown).toBe(2)
-    expect(seal.markdown).toContain(`| ${"a".repeat(7)} | v1 | yes | yes | unknown |`)
+    expect(seal.markdown).toContain(`| ${"a".repeat(7)} | 1 | yes | yes | unknown |`)
     expect(seal.markdown).toContain("- Seal: 0 of 2 shas under seal (0 not under seal — not an accusation; 2 unknown)")
   })
 
   test("a probe that throws degrades its row to unknown instead of sinking the seal", () => {
-    const goal = loopGoal([entry(1, shaA), entry(2, shaB)])
+    const goal = mkGoal([entry(1, shaA), entry(2, shaB)])
     const seal = sealRecord(goal, "/tmp/probed", now, {
       verify: (sha) => {
         if (sha === shaA) throw new Error("git exploded")
@@ -176,7 +167,7 @@ describe("sealRecord", () => {
   })
 
   test("a record with no quoted shas paints the GAP sentence and no table", () => {
-    const goal = loopGoal([entry(1, undefined), entry(2, undefined)])
+    const goal = mkGoal([entry(1, undefined), entry(2, undefined)])
     const seal = sealRecord(goal, "/tmp/probed", now, {
       verify: () => true,
       reach: () => true,
@@ -185,11 +176,11 @@ describe("sealRecord", () => {
     expect(seal.unique).toBe(0)
     expect(seal.clean).toBe(0)
     expect(seal.markdown).toContain("The record quotes no sha — there is nothing to seal.")
-    expect(seal.markdown).not.toContain("| sha | iterations |")
+    expect(seal.markdown).not.toContain("| sha | turns |")
   })
 
-  test("the same sha quoted by several iterations lists them oldest first, deduplicated", () => {
-    const goal = loopGoal([entry(1, shaA), entry(2, shaA), entry(3, shaA)])
+  test("the same sha quoted by several turns lists them oldest first, deduplicated", () => {
+    const goal = mkGoal([entry(1, shaA), entry(2, shaA), entry(3, shaA)])
     const seal = sealRecord(goal, "/tmp/probed", now, {
       verify: () => true,
       reach: () => true,
@@ -197,11 +188,11 @@ describe("sealRecord", () => {
     })
     expect(seal.verification.mentions).toBe(3)
     expect(seal.unique).toBe(1)
-    expect(seal.markdown).toContain(`| ${"a".repeat(7)} | v1, v2, v3 | yes | yes | yes |`)
+    expect(seal.markdown).toContain(`| ${"a".repeat(7)} | 1, 2, 3 | yes | yes | yes |`)
   })
 
   test("the appendix states the not-re-verified contract and the stale-copy caveat", () => {
-    const goal = loopGoal([entry(1, shaA)])
+    const goal = mkGoal([entry(1, shaA)])
     const seal = sealRecord(goal, "/tmp/probed", now, {
       verify: () => true,
       reach: () => true,
@@ -214,7 +205,7 @@ describe("sealRecord", () => {
 
 describe("cleanShaCount", () => {
   test("joins the three sweeps by sha — every question must answer yes", () => {
-    const goal = loopGoal([entry(1, shaA), entry(2, shaB)])
+    const goal = mkGoal([entry(1, shaA), entry(2, shaB)])
     const seal = sealRecord(goal, "/tmp/probed", now, {
       verify: jailed({ [shaA]: true, [shaB]: true }),
       reach: jailed({ [shaA]: true, [shaB]: false }),
@@ -234,7 +225,7 @@ afterEach(() => {
 
 describe("exportSealedDossier", () => {
   test("writes exactly the sealed bytes and reports the path, attempts and counts", () => {
-    const goal = loopGoal([entry(1, shaA)])
+    const goal = mkGoal([entry(1, shaA)])
     const result = exportSealedDossier(goal, now, dir, {
       verify: () => true,
       reach: () => true,
@@ -252,7 +243,7 @@ describe("exportSealedDossier", () => {
   })
 
   test("never overwrites — a colliding stem retries with a numeric suffix", () => {
-    const goal = loopGoal([entry(1, shaA)])
+    const goal = mkGoal([entry(1, shaA)])
     const first = join(resolve(dir), "goal-dossier-sealed-20270115-080000.md")
     writeFileSync(first, "pre-existing bytes", "utf8")
     const result = exportSealedDossier(goal, now, dir, {
@@ -267,7 +258,7 @@ describe("exportSealedDossier", () => {
   })
 
   test("a directory that cannot be written to throws instead of resolving partial", () => {
-    const goal = loopGoal([entry(1, shaA)])
+    const goal = mkGoal([entry(1, shaA)])
     expect(() =>
       exportSealedDossier(goal, now, join(resolve(dir), "does-not-exist"), {
         verify: () => true,
@@ -279,9 +270,9 @@ describe("exportSealedDossier", () => {
 })
 
 describe("sealSummaryLine", () => {
-  const goal = loopGoal([entry(1, shaA)])
+  const goal = mkGoal([entry(1, shaA)])
   test("an untouched record with no quoted shas says so", () => {
-    const seal = sealRecord(loopGoal([entry(1, undefined)]), "/tmp/probed", now, {
+    const seal = sealRecord(mkGoal([entry(1, undefined)]), "/tmp/probed", now, {
       verify: () => true,
       reach: () => true,
       sign: () => true,
@@ -318,9 +309,9 @@ describe("sealSummaryLine", () => {
 })
 
 describe("sealAckSegment", () => {
-  const goal = loopGoal([entry(1, shaA)])
+  const goal = mkGoal([entry(1, shaA)])
   test("an empty record says so instead of painting a pass", () => {
-    const seal = sealRecord(loopGoal([entry(1, undefined)]), "/tmp/probed", now, {
+    const seal = sealRecord(mkGoal([entry(1, undefined)]), "/tmp/probed", now, {
       verify: () => true,
       reach: () => true,
       sign: () => true,
@@ -362,7 +353,7 @@ describe("sealAckSegment", () => {
 
 describe("attestationAppendix", () => {
   test("renders the GAP sentence with no table for an empty record", () => {
-    const goal = loopGoal([entry(1, undefined)])
+    const goal = mkGoal([entry(1, undefined)])
     const seal = sealRecord(goal, "/tmp/probed", now, {
       verify: () => true,
       reach: () => true,

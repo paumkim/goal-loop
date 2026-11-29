@@ -26,14 +26,13 @@ describe("goalsEqual", () => {
     ["history length", (g) => ({ ...g, history: [...g.history, g.history[0]!] })],
     ["nested baseline", (g) => ({ ...g, baseline: { ...g.baseline, cost: 9 } })],
     ["nested history value", (g) => ({ ...g, history: g.history.map((h, i) => (i === 0 ? { ...h, reason: h.reason + "x" } : h)) })],
-    ["loopIteration", (g) => ({ ...g, loopIteration: (g.loopIteration ?? 0) + 1 })],
+    ["directory", (g) => ({ ...g, directory: `${g.directory}/sub` })],
   ]
   const base = {
     ...snap("active"),
     turns: 3,
     condition: "ship it",
     elapsedMs: 42,
-    loopIteration: 2,
     history: [1, 2, 3].map((turn) => ({ turn, verdict: "not_met" as const, reason: `r${turn}`, at: turn * 1000, toolCalls: 1 })),
   }
 
@@ -158,43 +157,6 @@ describe("preserveCarriedFields", () => {
   })
 })
 
-describe("preserveCarriedFields across a compaction landing", () => {
-  const withCtx = (contextSize: number | undefined): GoalSnapshot => ({ ...snap("active"), contextSize }) as unknown as GoalSnapshot
-  const withCompact = (landedAt: number | undefined, base: GoalSnapshot): GoalSnapshot =>
-    ({ ...base, loopCompact: { requestedAt: 1, iteration: 2, misses: 0, ...(landedAt !== undefined ? { landedAt } : {}) } }) as unknown as GoalSnapshot
-
-  test("a pending→landed flip drops the cached pre-compaction total", () => {
-    const prev = withCompact(undefined, withCtx(185_000))
-    const next = withCompact(2, snap("active"))
-    expect(preserveCarriedFields(prev, next)?.contextSize).toBeUndefined()
-  })
-
-  test("a fresh landing event with no prior pending still drops the cache", () => {
-    // First snapshot observed after the TUI (re)starts can already carry landedAt; dropping the
-    // cache costs nothing when there is nothing worth carrying from a replaced context.
-    const next = withCompact(2, snap("active"))
-    expect(preserveCarriedFields(withCtx(185_000), next)?.contextSize).toBeUndefined()
-  })
-
-  test("a re-delivered landed record keeps the carried (post-landing) value", () => {
-    const prev = withCompact(2, withCtx(9_500))
-    const next = withCompact(2, snap("active"))
-    expect(preserveCarriedFields(prev, next)?.contextSize).toBe(9_500)
-  })
-
-  test("an unchanged pending still carries the total forward (no landing, no invalidation)", () => {
-    const prev = withCompact(undefined, withCtx(185_000))
-    const next = withCompact(undefined, snap("active"))
-    expect(preserveCarriedFields(prev, next)?.contextSize).toBe(185_000)
-  })
-
-  test("a snapshot carrying its own estimate wins over the invalidation", () => {
-    const prev = withCompact(undefined, withCtx(185_000))
-    const next = withCompact(2, withCtx(9_500))
-    expect(preserveCarriedFields(prev, next)?.contextSize).toBe(9_500)
-  })
-})
-
 describe("preserveCarriedFields spend carry-forward", () => {
   const usage = (cost: number) => ({ cost, input: 1000, output: 500, reasoning: 0, cacheRead: 0, cacheWrite: 0 })
   const withSpend = (cost: number | undefined): GoalSnapshot =>
@@ -214,11 +176,10 @@ describe("preserveCarriedFields spend carry-forward", () => {
     expect(preserveCarriedFields(snap("active"), snap("active"))?.spend).toBeUndefined()
   })
 
-  test("spend is carried even across a compaction landing (only the context total is invalidated)", () => {
-    const prev = { ...snap("active"), spend: usage(0.42), contextSize: 185_000, loopCompact: { requestedAt: 1, iteration: 2, misses: 0 } } as unknown as GoalSnapshot
-    const next = { ...snap("active"), loopCompact: { requestedAt: 1, iteration: 2, misses: 0, landedAt: 2 } } as unknown as GoalSnapshot
-    const merged = preserveCarriedFields(prev, next)
-    expect(merged?.contextSize).toBeUndefined()
+  test("spend and the context estimate are carried together", () => {
+    const prev = { ...snap("active"), spend: usage(0.42), contextSize: 185_000 } as unknown as GoalSnapshot
+    const merged = preserveCarriedFields(prev, snap("active"))
+    expect(merged?.contextSize).toBe(185_000)
     expect(merged?.spend?.cost).toBe(0.42)
   })
 
@@ -236,10 +197,10 @@ describe("preserveCarriedFields record identity", () => {
     const merged = preserveCarriedFields(old, fresh)!
     expect(merged.contextSize).toBeUndefined()
     expect(merged.spend).toBeUndefined()
-    // A pending→landed flip recorded on the old record is not applied to the new one either.
-    const freshLanded = { ...fresh, loopCompact: { requestedAt: 9, iteration: 1, misses: 0, landedAt: 10 } } as unknown as GoalSnapshot
-    const kept = preserveCarriedFields(old, freshLanded)
-    expect(kept).toBe(freshLanded)
+    // A fresh record carrying its own figures is returned untouched.
+    const freshWithNumbers = { ...fresh, contextSize: 9_500, spend: usage } as unknown as GoalSnapshot
+    const kept = preserveCarriedFields(old, freshWithNumbers)
+    expect(kept).toBe(freshWithNumbers)
   })
 
   test("the same record id keeps carrying its figures", () => {
@@ -248,12 +209,6 @@ describe("preserveCarriedFields record identity", () => {
     const merged = preserveCarriedFields(old, next)!
     expect(merged.contextSize).toBe(95_000)
     expect(merged.spend?.cost).toBe(0.42)
-  })
-
-  test("a pending→landed flip is still honored within one record", () => {
-    const old = { ...snap("active"), id: "goal_a", contextSize: 185_000, loopCompact: { requestedAt: 1, iteration: 2, misses: 0 } } as unknown as GoalSnapshot
-    const next = { ...snap("active"), id: "goal_a", loopCompact: { requestedAt: 1, iteration: 2, misses: 0, landedAt: 2 } } as unknown as GoalSnapshot
-    expect(preserveCarriedFields(old, next)?.contextSize).toBeUndefined()
   })
 })
 

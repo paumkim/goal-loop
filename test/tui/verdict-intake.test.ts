@@ -70,18 +70,14 @@ describe("verdict -> entries-store transition", () => {
   })
 
   test("a met verdict landing terminal flips the pill to the achieved state, not checking", () => {
-    const inFlight = snapshot({ evaluating: true, loopEnabled: true, loopIteration: 2, loopMaxLoops: 5, loopHistory: [] })
+    const inFlight = snapshot({ evaluating: true, turns: 4 })
     const entries = entriesOf(inFlight)
     const done = snapshot({
       status: "achieved",
       evaluating: false,
       endedAt: now,
       turns: 4,
-      loopEnabled: true,
-      loopIteration: 3,
-      loopMaxLoops: 5,
-      loopHistory: [{ version: 2, condition: "ship it", summary: "shipped", reason: "verified", turns: 4, toolCalls: 9, endedAt: now }],
-      loopNotProgress: 0,
+      history: [{ turn: 4, verdict: "met", reason: "verified", at: now, toolCalls: 9 }],
     })
     const parsed = parseChangedEvent({ sessionID: "ses_ws", goal: done })
     const next = applySnapshot(entries, "ses_ws", parsed?.goal ?? null, now, undefined)

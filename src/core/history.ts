@@ -3,7 +3,7 @@
  * No I/O, no JSX, no theme — everything here is unit-tested in `test/history.test.ts`.
  */
 import { nonNegative } from "./format.ts"
-import type { LoopEntry, VerdictEntry } from "./types.ts"
+import type { VerdictEntry } from "./types.ts"
 
 export const BAR_CELLS = 18
 
@@ -61,25 +61,13 @@ export function verdictGlyph(verdict: VerdictEntry["verdict"], ascii: boolean = 
  * The glyph for one recorded verdict. A met verdict whose turn used zero tool calls is a
  * satisfied-at-HEAD landing — the evaluator found the condition already holding and nothing
  * was produced — so it paints the hollow glyph (color: ○, reduced-color/ASCII: .), the same
- * zero-work grammar the loop rail uses for iterations. Everything else (met with work, every
+ * zero-work grammar the progress rail uses for completed steps. Everything else (met with work, every
  * not_met, every impossible, or a record from before toolCalls existed) paints the verdict's
  * own glyph via verdictGlyph.
  */
 export function verdictEntryGlyph(entry: { verdict: VerdictEntry["verdict"]; toolCalls?: number }, ascii: boolean = false): string {
   if (entry.verdict === "met" && entry.toolCalls === 0) return ascii ? "." : "\u25CB"
   return verdictGlyph(entry.verdict, ascii)
-}
-
-/** Per-iteration durations in ms; v1 anchors at the record's setAt, vN at the previous entry's endedAt. Negative spans clamp to 0. */
-export function iterationDurations(entries: readonly LoopEntry[], setAt: number): number[] {
-  const out: number[] = []
-  let previous = setAt
-  for (const entry of entries) {
-    const span = Number.isFinite(entry.endedAt) ? entry.endedAt - previous : 0
-    out.push(Math.max(0, span))
-    previous = Number.isFinite(entry.endedAt) ? entry.endedAt : previous
-  }
-  return out
 }
 
 /**
@@ -158,59 +146,6 @@ export function paceEstimate(durations: readonly number[], max: number | undefin
   return { perIteration, remaining: perIteration * left }
 }
 
-/**
- * Per-iteration verdict mix: assigns each verdict to the iteration whose `(from, to]` window contains
- * its timestamp. The first window opens at `setAt`, later windows at the previous entry's `endedAt`.
- * Zero-verdict iterations yield `undefined`.
- *
- * O(h + n): verdicts are bucketed in a single pass with a sliding window pointer (windows are
- * contiguous and in `entries` array order, so a verdict belongs to the first window whose `endedAt`
- * it does not precede). A verdict whose `at` exceeds the last window's `endedAt` belongs to no
- * window — exactly as the filter-based read of the same rule. A non-monotone history (or an entry
- * with a non-finite `endedAt`) falls back to the filter read, so pathological input can never
- * paint a different frame than before.
- *
- * Pure: no module-global cache. Callers that re-render on a cadence (LoopSection) hold the result in a
- * scoped solid-js `createMemo` keyed on the same snapshot refs — cache lifetime is the component's, the
- * allocation is per invalidation, and the array never outlives the mount that reads it.
- */
-export function iterationVerdictMix(history: readonly VerdictEntry[], entries: readonly LoopEntry[], setAt: number): Array<VerdictCounts | undefined> {
-  const counts = entries.map(() => ({ met: 0, not_met: 0, impossible: 0, total: 0 }))
-  const ended = entries.map((entry) => entry.endedAt)
-  let window = 0
-  const span = entries.length
-  let previous = Number.NEGATIVE_INFINITY
-  // A non-finite `endedAt` is unusable as a window edge; fall back to the filter read so the
-  // monotone sweep cannot bucket a verdict into the wrong iteration.
-  let monotone = ended.every((end) => Number.isFinite(end))
-  for (const verdict of history) {
-    const at = verdict.at
-    if (at < previous) { monotone = false; break }
-    previous = at
-    if (at <= setAt) continue
-    while (window < span) {
-      const end = ended[window]
-      if (end === undefined || at <= end) break
-      window += 1
-    }
-    if (window >= span) break
-    const bucket = counts[window]
-    if (!bucket) continue
-    if (verdict.verdict === "met") bucket.met += 1
-    else if (verdict.verdict === "impossible") bucket.impossible += 1
-    else bucket.not_met += 1
-    bucket.total += 1
-  }
-  const out = monotone
-    ? counts.map((bucket) => (bucket.total === 0 ? undefined : bucket))
-    : entries.map((entry, index) => {
-        const from = index === 0 ? setAt : (entries[index - 1] as LoopEntry).endedAt
-        const slice = history.filter((verdict) => verdict.at > from && verdict.at <= entry.endedAt)
-        return slice.length === 0 ? undefined : verdictCounts(slice)
-      })
-  return out
-}
-
 /** Consecutive identical verdicts at the tail of the history. `count` is 0 when the history is empty. */
 export function verdictStreak(history: readonly VerdictEntry[]): { verdict: VerdictEntry["verdict"] | undefined; count: number } {
   const last = history[history.length - 1]
@@ -242,53 +177,12 @@ export function pauseDiagnostics(stall: number, retries: number): string {
   return `stall ${clean(stall)} · retries ${clean(retries)}`
 }
 
-interface LoopTotals {
-  readonly iterations: number
-  readonly turns: number
-  readonly tools: number
-  readonly spanMs: number
-  /** Sum of the measured per-iteration spend, with the count of iterations that carried a measurement. Absent when nothing measured — the tally never claims a $0.00 it cannot see. A partial measurement is reported as partial. */
-  readonly spend?: { readonly total: number; readonly measured: number }
-}
-
-/** Aggregate tally for a finished loop: iterations, evaluated turns, tool calls and wall-clock span setAt → last endedAt. Empty input yields zeros with span 0. */
-export function loopTotals(entries: readonly LoopEntry[], setAt: number): LoopTotals {
-  let turns = 0
-  let tools = 0
-  let lastEnded = 0
-  let spendTotal = 0
-  let spendMeasured = 0
-  for (const entry of entries) {
-    turns += Number.isFinite(entry.turns) ? entry.turns : 0
-    tools += Number.isFinite(entry.toolCalls) ? entry.toolCalls : 0
-    const cost = entry.spend?.cost
-    if (cost !== undefined && Number.isFinite(cost) && cost >= 0) {
-      spendTotal += cost
-      spendMeasured += 1
-    }
-    if (Number.isFinite(entry.endedAt) && entry.endedAt > lastEnded) lastEnded = entry.endedAt
-  }
-  const spanMs = entries.length === 0 ? 0 : Math.max(0, lastEnded - setAt)
-  const base = { iterations: entries.length, turns, tools, spanMs }
-  return spendMeasured === 0 ? base : { ...base, spend: { total: spendTotal, measured: spendMeasured } }
-}
-
 /** Local wall-clock HH:MM for a timestamp (24h, zero-padded). Non-finite input yields "--:--". */
 export function localTime(ms: number): string {
   if (!Number.isFinite(ms)) return "--:--"
   const date = new Date(ms)
   if (Number.isNaN(date.getTime())) return "--:--"
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
-}
-
-/** The most recent verdict inside the current iteration's window — `(last endedAt | setAt, ∞)`. Undefined when the current iteration has no verdict yet. */
-export function currentIterationVerdict(history: readonly VerdictEntry[], entries: readonly LoopEntry[], setAt: number): VerdictEntry | undefined {
-  const last = entries.length > 0 ? entries[entries.length - 1] : undefined
-  // A non-finite `endedAt` on the last entry cannot open the window; fall back to the record's set time.
-  const from = last && Number.isFinite(last.endedAt) ? last.endedAt : setAt
-  if (history.length === 0) return undefined
-  const entry = history[history.length - 1]!
-  return entry.at > from ? entry : undefined
 }
 
 /** Evaluated turns after the given verdict's turn (same per-iteration counter). Clamps to >= 0. */
@@ -327,7 +221,7 @@ interface ContextSpark {
 }
 
 /**
- * Per-iteration context timeline behind the loop dialog: each bar is the context size estimated at the
+ * Per-iteration context timeline behind the progress dialog: each bar is the context size estimated at the
  * arm of that iteration (the boundary-compaction estimate tagged with the iteration). Never divides by
  * zero; a present-but-tiny estimate still renders `▁` (present data is not a gap). Entries without a
  * finite estimate render `·`. Returns undefined when NO entry carries an estimate — the caller omits the row.
@@ -363,7 +257,7 @@ export function contextSparkline(entries: readonly { readonly contextTokens?: nu
 }
 
 export const CONTEXT_BAR_CELLS = 16
-/** Fill ratio at/past which the context meter renders in the warning tone. Matches the boundary-compaction arming signal (the loop needs headroom before the threshold is reached). */
+/** Fill ratio at/past which the context meter renders in the warning tone (progress needs headroom before the threshold is reached). */
 const CONTEXT_HOT_RATIO = 0.8
 
 /**

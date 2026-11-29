@@ -58,11 +58,9 @@ const DEFAULTS_TO_DOC_NAME: Record<keyof typeof DEFAULTS, string> = {
   checkinMinutes: "checkinMinutes",
   maxIdleCheckins: "maxIdleCheckins",
   maxRetries: "maxRetries",
-  compactOnLoopIteration: "compactOnLoopIteration",
   updateChannel: "update.channel",
   updateMode: "update.mode",
   maxLoops: "maxLoops",
-  maxLoopSummaryTokens: "maxLoopSummaryTokens",
   learningPath: "learning.path",
   maxConditionChars: "maxConditionChars",
   commitBranch: "commitBranch",
@@ -202,11 +200,9 @@ describe("config defaults — documented vs code", () => {
     expect(resolved.maxIdleCheckins).toBe(DEFAULTS.maxIdleCheckins)
     expect(resolved.maxRetries).toBe(DEFAULTS.maxRetries)
     expect(resolved.maxConditionChars).toBe(DEFAULTS.maxConditionChars)
-    expect(resolved.compactOnLoopIteration).toBe(DEFAULTS.compactOnLoopIteration)
     expect(resolved.update.channel).toBe(DEFAULTS.updateChannel)
     expect(resolved.update.mode).toBe(DEFAULTS.updateMode)
     expect(resolved.maxLoops).toBe(DEFAULTS.maxLoops)
-    expect(resolved.maxLoopSummaryTokens).toBe(DEFAULTS.maxLoopSummaryTokens)
     expect(resolved.learning.enabled).toBe(true)
     expect(resolved.learning.path).toBe(DEFAULTS.learningPath)
     expect(resolved.commit.branch).toBe(DEFAULTS.commitBranch)

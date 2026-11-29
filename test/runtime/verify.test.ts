@@ -99,8 +99,6 @@ function harness(
         if (!next) throw new Error("no verdict queued")
         return next
       },
-      summarize: async () => "summary",
-      nextGoal: async () => "LOOP_COMPLETE",
     },
     background: { busy: async (): Promise<BackgroundWork> => ({ subagents: 0, shells: 0 }) },
     emitter: { changed: () => {}, notice: (n) => void notices.push(n) },
@@ -215,24 +213,6 @@ describe("verification gate (verifier, not transcriber)", () => {
     await h.turn(1)
     expect(h.controller.get(SID)!.status).toBe("achieved")
     expect(h.verifyCalls).toHaveLength(0)
-  })
-
-  test("a failing verification on a loop goal blocks the advance: no summary, no next iteration", async () => {
-    const h = harness({ evaluator: { verifyCommand: "bun run check" } })
-    await h.set("improve the docs")
-    // arm a loop by setting loop via command
-    // /loop with a loop-enabled record: use command with loop: true
-    // (the harness set() helper uses /goal; use controller.command directly)
-    // NB: set() above already created a non-loop goal; create the loop goal instead.
-    h.controller.clear(SID)
-    await h.controller.command({ sessionID: SID, text: "improve the docs", delivery: "steer", loop: true })
-    h.verdicts.push(met())
-    h.verifyResults.push(fail)
-    await h.turn(1)
-    const record = h.controller.get(SID)!
-    expect(record.loopIteration).toBe(1)
-    expect(record.status).toBe("active")
-    expect(record.verdict).toBe("not_met")
   })
 })
 

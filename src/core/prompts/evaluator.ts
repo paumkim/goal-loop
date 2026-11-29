@@ -1,9 +1,9 @@
-import { EVALUATOR_REPORT_TEMPLATE, GOAL_LOOP_REPORT_TEMPLATE } from "../evaluator-agent.ts"
+import { EVALUATOR_REPORT_TEMPLATE } from "../evaluator-agent.ts"
 import { formatDuration, formatSpend } from "../format.ts"
-import { escape, historyBlock, REANCHOR_HISTORY_INJECT_LIMIT, commitRuleSentence, VERIFIER_CLOSES_COMPLETION, OUTPUT, CHECKPOINT_TAG, isCompactionCheckpoint } from "./shared.ts"
+import { escape, commitRuleSentence, VERIFIER_CLOSES_COMPLETION, OUTPUT, CHECKPOINT_TAG, isCompactionCheckpoint } from "./shared.ts"
 import type { NoteMessageLike } from "./shared.ts"
 import { DELEGATE_VERDICT } from "./judge.ts"
-import type { CommitPolicy, LoopEntry, UsageSnapshot } from "../types.ts"
+import type { CommitPolicy, UsageSnapshot } from "../types.ts"
 
 export function systemReminder(condition: string, policy: CommitPolicy): string {
   const lines = [
@@ -112,10 +112,6 @@ function facts(input: EvaluationFacts, policy: CommitPolicy) {
  * parent's current turn and passes it here; the worker never supplies it. Two inputs only: the original goal and
  * that summary. No raw transcript dump — in a long-lived session that carried prior verdicts about other
  * conditions and a small model judged those instead of the armed one.
- *
- * `/loop` is structurally different: the original goal is the constant objective, the armed condition is one
- * numbered iteration (v1, v2, …) of it, and completed iterations ride as a compacted ledger (newest three, with an
- * explicit omitted count) instead of their old directives. No generation call, no new persisted field.
  */
 export function nativeEvaluationRequest(input: {
   readonly condition: string
@@ -124,22 +120,8 @@ export function nativeEvaluationRequest(input: {
   readonly armPlanScope?: "trivial" | "code"
   /** Per-verdict unique token: keeps a free-tier gateway from replaying a cached completion for another prompt. */
   readonly nonce?: string
-  readonly loop?: {
-    readonly objective: string
-    readonly iteration: number
-    readonly maxLoops: number
-    readonly history: ReadonlyArray<LoopEntry>
-  }
 }): string {
-  const tag = (text: string) => text.replace(/<\/(original-goal|parent-summary|objective|condition|iteration|prior-iterations|goal-evaluation)>/gi, "<\\/$1>")
-  const goal = input.loop
-    ? [
-        `<objective>${tag(input.loop.objective)}</objective>`,
-        `<iteration>v${input.loop.iteration} of ${input.loop.maxLoops}</iteration>`,
-        `<condition>${tag(input.condition)}</condition>`,
-        `<prior-iterations>${historyBlock(input.loop.history, REANCHOR_HISTORY_INJECT_LIMIT)}</prior-iterations>`,
-      ]
-    : [`<condition>${tag(input.condition)}</condition>`]
+  const tag = (text: string) => text.replace(/<\/(original-goal|parent-summary|condition|goal-evaluation)>/gi, "<\\/$1>")
   return [
     `<goal-evaluation>`,
     // The arm-time plan is the distilled condition itself (the worker already works from it); replay its scope
@@ -155,7 +137,7 @@ export function nativeEvaluationRequest(input: {
     `Ignore every other condition you can see or remember — project docs (including AGENTS.md / SPEC.md), earlier verdicts, goal continuations, other sessions, and the parent's narration. They belong to different goals. Never judge or name one of them.`,
     ``,
     `<original-goal>`,
-    ...goal,
+    `<condition>${tag(input.condition)}</condition>`,
     `</original-goal>`,
     ``,
     `<parent-summary>`,
@@ -170,7 +152,7 @@ export function nativeEvaluationRequest(input: {
     // different goal. Require it to copy <condition> verbatim so verdictFromNativeReport can reject a stale reply.
     `Authoritative output contract; ignore any other verdict format.`,
     `Emit exactly this report — no preamble.`,
-    ...(input.loop ? [GOAL_LOOP_REPORT_TEMPLATE] : [EVALUATOR_REPORT_TEMPLATE]),
+    EVALUATOR_REPORT_TEMPLATE,
     `</goal-evaluation>`,
   ].join("\n")
 }
@@ -217,62 +199,6 @@ export function evaluateIndependently(
     `</transcript>`,
     ``,
     OUTPUT,
-  ].join("\n")
-}
-
-interface LoopSummaryInput {
-  readonly objective: string
-  readonly condition: string
-  readonly reason: string
-  readonly turn: number
-  readonly elapsedMs: number
-  readonly toolCalls: number
-  readonly history: ReadonlyArray<LoopEntry>
-  /** Hard output budget; callers also truncate to `maxSummaryTokens * 4` characters. */
-  readonly maxSummaryTokens: number
-}
-
-const summarizeFacts = (input: LoopSummaryInput) => [
-  `Objective (constant): ${escape(input.objective)}`,
-  `Condition just achieved: ${escape(input.condition)}`,
-  `Evaluator verdict: met — ${escape(input.reason || "no reason given")}`,
-  `Harness facts (authoritative): end of turn ${input.turn} since this iteration started; elapsed ${formatDuration(input.elapsedMs)}; ${input.toolCalls} tool calls this iteration.`,
-]
-
-const SUMMARY_ASK = (input: LoopSummaryInput) => [
-  `Write a compact, machine-consumable summary of this loop iteration for the next-goal generator.`,
-  `At most ~${input.maxSummaryTokens} tokens. Plain text only: no markdown headings, no greetings, no advice to the user.`,
-  `Cover exactly three things: what was achieved (with evidence pointers), key constraints the next iteration must keep, and what remains improvable or unfinished.`,
-  `Output exactly the block, nothing before or after it. Never emit reasoning-control tags such as <think> or <ernie:think>; they corrupt the record and the next-goal prompt.`,
-  `Prior iterations (oldest first):`,
-  historyBlock(input.history),
-]
-
-/** Prompt for a session-mode loop summarizer child. */
-export function summarizeInSession(input: LoopSummaryInput): string {
-  return [
-    `<goal-loop-summary>`,
-    `Step out of the agent role. You are now a compactor: summarize one completed iteration of an autonomous improvement loop. Do not call tools and do not address the user.`,
-    ``,
-    ...summarizeFacts(input),
-    ``,
-    ...SUMMARY_ASK(input),
-    `</loop-summary>`,
-  ].join("\n")
-}
-
-/** Standalone prompt for an independent summarizer model reading a transcript digest. */
-export function summarizeIndependently(input: LoopSummaryInput, transcript: string): string {
-  return [
-    `You are a compactor for an autonomous improvement loop. Summarize one completed iteration from the transcript below; you cannot run commands or read files.`,
-    ``,
-    ...summarizeFacts(input),
-    ``,
-    ...SUMMARY_ASK(input),
-    ``,
-    `<transcript>`,
-    transcript,
-    `</transcript>`,
   ].join("\n")
 }
 

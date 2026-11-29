@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { resolveConfig } from "../../src/core/config.ts"
 import { verdictFromNativeReport } from "../../src/core/evaluator-agent.ts"
 import type { CommitPolicy } from "../../src/core/types.ts"
-import type { EvaluationRequest, EvaluationResult, LoopSummaryRequest, NextGoalRequest } from "../../src/runtime/ports.ts"
+import type { EvaluationRequest, EvaluationResult } from "../../src/runtime/ports.ts"
 import { EvaluationError, Evaluator, EvaluatorVerdictError } from "../../src/runtime/evaluator.ts"
 import { REPAIR, STRICT_REPAIR } from "../../src/core/prompts.ts"
 import { EVALUATOR_REPORT_TEMPLATE, EVALUATOR_SYSTEM_PROMPT } from "../../src/core/evaluator-agent.ts"
@@ -32,7 +32,6 @@ const nativeNotMet = (reason = "native says not_met") => async () => ({ verdict:
 
 interface FakeDeps {
   nativeVerdict?: (sessionID: string, signal: AbortSignal, turn: number, ownerInFlight: boolean) => Promise<EvaluationResult | undefined>
-  sessionGenerate: (sessionID: string, prompt: string, signal: AbortSignal) => Promise<string>
   modelGenerate: (model: unknown, prompt: string, signal: AbortSignal) => Promise<string>
   context: (sessionID: string, signal: AbortSignal) => Promise<readonly unknown[]>
   sessionModel?: (sessionID: string, signal: AbortSignal) => Promise<{ providerID: string; id: string; variant?: string } | undefined>
@@ -42,10 +41,6 @@ function deps(overrides: Partial<FakeDeps> = {}) {
   const calls = { session: [] as string[], model: [] as string[], context: 0 }
   const modelOverride = overrides.modelGenerate
   const base = {
-    sessionGenerate: overrides.sessionGenerate ?? (async (_sid: string, prompt: string) => {
-      calls.session.push(prompt)
-      return verdictJson("met")
-    }),
     modelGenerate: async (sessionID: string, model: unknown, prompt: string, signal: AbortSignal) => {
       void sessionID
       calls.model.push(prompt)
@@ -70,27 +65,6 @@ const request = (overrides: Partial<EvaluationRequest> = {}): EvaluationRequest 
   ownerInFlight: false,
   signal: new AbortController().signal,
   ...overrides,
-})
-
-const summaryRequest = (maxSummaryTokens: number): LoopSummaryRequest => ({
-  sessionID: SID,
-  objective: "improve the docs",
-  condition: "docs are better",
-  reason: "met",
-  turn: 2,
-  elapsedMs: 5_000,
-  toolCalls: 4,
-  history: [],
-  maxSummaryTokens,
-  signal: new AbortController().signal,
-})
-
-const nextGoalRequest = (): NextGoalRequest => ({
-  sessionID: SID,
-  objective: "improve the docs",
-  latestSummary: "did things",
-  history: [],
-  signal: new AbortController().signal,
 })
 
 describe("evaluator identity prompt", () => {
@@ -258,9 +232,9 @@ next: none"}`
     const evaluator = new Evaluator(fake, sessionConfig(), COMMIT, silentLog)
     const inflight = evaluator.evaluate(request({ signal: aborter.signal }))
     // The verdict resolves successfully AFTER the abort: without the post-await boundary check this
-    // returns { verdict: "met", plannedCondition: "v2 goal" } and arms an iteration nobody can land.
+    // returns a met verdict nobody can land.
     aborter.abort()
-    finish({ verdict: "met", reason: "landed too late", plannedCondition: "v2 goal" })
+    finish({ verdict: "met", reason: "landed too late" })
     const error = await inflight.then(() => undefined, (e: unknown) => e as Error)
     expect(error).toBeInstanceOf(EvaluationError)
     expect(error?.message).toMatch(/aborted/)
@@ -483,7 +457,7 @@ describe("Evaluator.evaluate — slow / hanging provider (per-attempt budget + a
     const { fake } = deps({
       nativeVerdict: async () => {
         await new Promise((resolve) => setTimeout(resolve, 150))
-        return { verdict: "met" as const, reason: "planner summary landed", plannedCondition: "v2 goal" }
+        return { verdict: "met" as const, reason: "planner summary landed" }
       },
     })
     // A 50ms budget would have fired before the planner finished; the met verdict must still land.
@@ -491,7 +465,6 @@ describe("Evaluator.evaluate — slow / hanging provider (per-attempt budget + a
     const result = await evaluator.evaluate(request())
     expect(result.verdict).toBe("met")
     expect(result.reason).toBe("planner summary landed")
-    expect(result.plannedCondition).toBe("v2 goal")
   })
 
   test("a hung native verdict stays parked until the caller aborts — no verdict timer", async () => {
@@ -517,58 +490,6 @@ describe("Evaluator.evaluate — slow / hanging provider (per-attempt budget + a
     expect(evaluator.isEvaluating(SID)).toBe(false)
     expect(calls.session).toHaveLength(0)
     expect(calls.model).toHaveLength(0)
-  })
-})
-
-describe("Evaluator.summarize", () => {
-  test("isEvaluating is true while a session summarization (loop generation) is in flight", async () => {
-    let release!: (text: string) => void
-    const pending = new Promise<string>((resolve) => (release = resolve))
-    const { fake } = deps({ sessionGenerate: async () => pending })
-    const evaluator = new Evaluator(fake, sessionConfig(), COMMIT, silentLog)
-    const inflight = evaluator.summarize(summaryRequest(400))
-    await new Promise((resolve) => setImmediate(resolve))
-    expect(evaluator.isEvaluating(SID)).toBe(true)
-    release("done")
-    await inflight
-    expect(evaluator.isEvaluating(SID)).toBe(false)
-  })
-
-  test("caps the summary at max(200, tokens) * 4 characters with an ellipsis", async () => {
-    const { fake } = deps({ sessionGenerate: async () => "word ".repeat(2_000) })
-    const evaluator = new Evaluator(fake, sessionConfig(), COMMIT, silentLog)
-    const small = await evaluator.summarize(summaryRequest(10))
-    // max(200, 10) * 4 = 800 — the documented formula, not max(200, 40)
-    expect(small.length).toBe(800)
-    expect(small.endsWith("…")).toBe(true)
-    const large = await evaluator.summarize(summaryRequest(300))
-    // max(200, 300) * 4 = 1200
-    expect(large.length).toBe(1_200)
-  })
-
-  test("leaves short summaries untouched", async () => {
-    const { fake } = deps({ sessionGenerate: async () => "short and sweet" })
-    const evaluator = new Evaluator(fake, sessionConfig(), COMMIT, silentLog)
-    expect(await evaluator.summarize(summaryRequest(400))).toBe("short and sweet")
-  })
-})
-
-describe("Evaluator.nextGoal", () => {
-  test("trims and caps the reply at 4000 characters", async () => {
-    const { fake } = deps({ sessionGenerate: async () => `  ${"x".repeat(5_000)}  ` })
-    const evaluator = new Evaluator(fake, sessionConfig(), COMMIT, silentLog)
-    const reply = await evaluator.nextGoal(nextGoalRequest())
-    expect(reply.length).toBe(4_000)
-  })
-
-  test("forwards the counted-loop override to the in-session planner", async () => {
-    const prompts: string[] = []
-    const { fake } = deps({ sessionGenerate: async (_sid: string, prompt: string) => { prompts.push(prompt); return "next concrete goal" } })
-    const evaluator = new Evaluator(fake, sessionConfig(), COMMIT, silentLog)
-    await evaluator.nextGoal({ ...nextGoalRequest(), requiredCount: { landed: 2, maxLoops: 5 } })
-    expect(prompts).toHaveLength(1)
-    expect(prompts[0]!).toContain("2 of 5 required activations")
-    expect(prompts[0]!).toContain("LOOP_COMPLETE and NO_GAP are NOT accepted")
   })
 })
 
@@ -653,13 +574,13 @@ describe("Evaluator.evaluate — novelty / advancement, forward-pointer gate (Wo
   const nativeFromBody = (body: string) => async () =>
     verdictFromNativeReport({ key: "native-report", body, state: "completed" })
   const transcriptWith = (messages: Array<[string, string]>) => [
-    { role: "user", content: "/loop iteration 1 armed" },
+    { role: "user", content: "/goal armed" },
     ...messages.map(([role, content]) => ({ role, content })),
   ]
 
   test("duplicate-with-pointer: met on the already-satisfied path with a next: gap is accepted (native report)", async () => {
     const { fake, calls } = deps({
-      nativeVerdict: nativeFromBody(verdictJson("met", "Already satisfied at HEAD 3f3e1eb. No new work is produced by this iteration. next: arming-side near-duplicate gate in the loop's arm path")),
+      nativeVerdict: nativeFromBody(verdictJson("met", "Already satisfied at HEAD 3f3e1eb. No new work is produced by this iteration. next: arming-side near-duplicate gate in the goal's arm path")),
     })
     const evaluator = new Evaluator(fake, sessionConfig(), COMMIT, silentLog)
     const result = await evaluator.evaluate(request())
@@ -827,24 +748,6 @@ describe("Evaluator — inherit the parent session's model", () => {
     expect(warnings.some((w) => String(w.message).includes("unavailable"))).toBe(true)
   })
 
-  test("loop summary and next-goal generation inherit the same model", async () => {
-    const models: unknown[] = []
-    const { fake } = deps({
-      sessionModel: async () => ({ providerID: "oc", id: "session-active" }),
-      modelGenerate: async (model) => {
-        models.push(model)
-        return "a short inherited reply"
-      },
-    })
-    const evaluator = new Evaluator(fake, inheritConfig(), COMMIT, silentLog)
-    expect(await evaluator.summarize(summaryRequest(400))).toBe("a short inherited reply")
-    expect(await evaluator.nextGoal(nextGoalRequest())).toBe("a short inherited reply")
-    expect(models).toEqual([
-      { providerID: "oc", id: "session-active" },
-      { providerID: "oc", id: "session-active" },
-    ])
-  })
-
   test("a hung session-model lookup is bounded by the evaluator timeout", async () => {
     const warnings: Array<Record<string, unknown>> = []
     const log = { ...silentLog, warn: (message: string, fields?: Record<string, unknown>) => warnings.push({ message, ...fields }) }
@@ -909,29 +812,6 @@ describe("Evaluator — inherit the parent session's model", () => {
     expect(lookups).toBe(1)
     expect(models).toEqual([{ providerID: "oc", id: "hy4-flash-free" }])
     expect(prompts[0]).toContain("all tests pass")
-  })
-
-  test("loop summary and next-goal use one inherited model lookup per generation", async () => {
-    let lookups = 0
-    const models: unknown[] = []
-    const { fake } = deps({
-      sessionModel: async () => {
-        lookups++
-        return { providerID: "oc", id: "session-active" }
-      },
-      modelGenerate: async (model) => {
-        models.push(model)
-        return "child judge reply"
-      },
-    })
-    const evaluator = new Evaluator(fake, inheritConfig(), COMMIT, silentLog)
-    expect(await evaluator.summarize(summaryRequest(400))).toBe("child judge reply")
-    expect(await evaluator.nextGoal(nextGoalRequest())).toBe("child judge reply")
-    expect(lookups).toBe(2)
-    expect(models).toEqual([
-      { providerID: "oc", id: "session-active" },
-      { providerID: "oc", id: "session-active" },
-    ])
   })
 
   test("a pinned independent second vote ignores the session-model port", async () => {

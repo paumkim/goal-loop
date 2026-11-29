@@ -1,13 +1,12 @@
 /**
  * The harness-owned subagent child plus the report helpers shared with the prompt/context hooks.
- * One harness child per working session serves the verdict, loop steps and the arm-time planner: planning must not
+ * One harness child per working session serves the verdict and the arm-time planner: planning must not
  * create its own session. The child is parented to that working session, so it stays in the session family and
  * appears in the terminal's subagents view while it runs. Its completion is registered as internal plumbing and
  * the event router's wake guard drops the extra turn; the harness still reads verdict and plan text from the
  * child's own event stream. Lifecycle lives in ./host-child.ts.
  */
 import type { Plugin } from "@opencode/plugin"
-import type { GoalConfig } from "../../core/config.ts"
 import type { Delivery, Logger, EmitterPort, PromptAttachments } from "../../runtime/ports.ts"
 import type { GoalController } from "../../runtime/controller.ts"
 import type { ModelRef } from "../../core/types.ts"
@@ -16,8 +15,7 @@ import { ABSTENTION_REASON, evaluationAbstention } from "../../core/evaluation-g
 import { errorMessage, isUsageLimitError } from "../../core/errors.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_AGENT_TITLE, isSubagentReport } from "../../core/evaluator-agent.ts"
 import { PLANNER_AGENT_ID, needsDistillation, parsePlanReply, planGoalRequest, provenanceLine } from "../../core/planner.ts"
-import { backgroundResultIDs, nativeEvaluationRequest, nextGoalInSession, stripGoalEvaluations } from "../../core/prompts.ts"
-import { LOOP_PLANNER_AGENT_ID, LOOP_PLANNER_AGENT_TITLE } from "../../core/prompts/planner.ts"
+import { backgroundResultIDs, nativeEvaluationRequest, stripGoalEvaluations } from "../../core/prompts.ts"
 import { currentTurnStart, hasParentReport, renderParentSummary, withoutSubagentReports } from "../../core/transcript.ts"
 import { abortRunHandler, spawnHostChild, type ChildEvent } from "../../host-child.ts"
 import { classifyJudgeText } from "../../core/judge-dispatch.ts"
@@ -25,7 +23,6 @@ import { EvaluatorVerdictError } from "../../runtime/evaluator.ts"
 
 interface HarnessDeps {
   readonly ctx: Plugin.Context
-  readonly config: GoalConfig
   readonly log: Logger
   readonly lifetime: AbortController
   readonly probe: boolean
@@ -47,39 +44,25 @@ interface HarnessDeps {
 export interface ArmInput extends PromptAttachments {
   readonly sessionID: string
   readonly raw: string
-  readonly loop: boolean
-  readonly maxLoops?: number
-  readonly invalidCount?: string
   readonly delivery?: Delivery
-  /** The host already admitted the user's prompt; mutate its text instead of sending a synthetic kickoff. */
-  readonly admitted: boolean
-  /** Install the single kickoff text on the host event before the record is armed. */
-  readonly setKickoff?: (text: string) => void
   /** Command path wiring: index.ts keeps the controller dispatch at the composition root. */
   readonly dispatch?: (input: Parameters<GoalController["command"]>[0]) => Promise<void>
 }
 
-/** One harness subagent child per working session, reused by the judge, loop steps and arm-time planner. */
+/** One harness subagent child per working session, reused by the judge and the arm-time planner. */
 export const evaluatorChildBySession = new Map<string, string>()
-/**
- * On a goal-loop `met` the harness spawns a nested planner child with its OWN session under the evaluator child
- * session. Keyed by that evaluator session id so the nested planner is a distinct, reusable session — not the
- * evaluator child re-prompted with a second role, which produced the redundant completion turns.
- */
-export const plannerChildByEvaluator = new Map<string, string>()
 
 /** A transient host blip must not park an unattended goal: retry a few times with a short backoff, then fail closed. */
 const EVALUATOR_SPAWN_ATTEMPTS = 3
 const EVALUATOR_SPAWN_DELAY_MS = 400
 export function createHarness(deps: HarnessDeps) {
-  const { ctx, config, log, lifetime, probe, nestedHeadless, controller, background, emit, noteInternal, asEvaluatorError, settle, planScopeFor, EVALUATION_SUMMARY_CHARS, EVALUATION_SETTLE_MS, sleep } = deps
-    // The harness owns one evaluator child per working session, shared by the verdict, loop steps and arm-time
+  const { ctx, log, lifetime, probe, nestedHeadless, controller, background, emit, noteInternal, asEvaluatorError, settle, planScopeFor, EVALUATION_SUMMARY_CHARS, EVALUATION_SETTLE_MS, sleep } = deps
+    // The harness owns one evaluator child per working session, shared by the verdict and arm-time
     // planner generations. It is parented to that session, so it appears in the terminal's subagents view; the
     // wake guard drops the folded completion turn and the harness reads the verdict / plan from the child's own
     // event stream.
-    // `Evaluator.evaluate` decides: `met` ends the goal (or
-    // arms the next loop iteration), `not_met` is the only path that dispatches a continuation steer. Tracked so the
-    // generate/context hooks can shape the children's generations without touching worker sessions.
+    // `Evaluator.evaluate` decides: `met` ends the goal, `not_met` is the only path that dispatches a continuation
+    // steer. Tracked so the generate/context hooks can shape the children's generations without touching workers.
     const evaluatorChildren = new Set<string>()
     const plannerChildren = new Set<string>()
     /** Host subagent reports are wake signals, not instructions. Per session, admit each report id at most once
@@ -95,8 +78,7 @@ export function createHarness(deps: HarnessDeps) {
       if (m.type !== "synthetic") return false
       return (
         isSubagentReport(m.metadata, EVALUATOR_AGENT_ID) ||
-        isSubagentReport(m.metadata, PLANNER_AGENT_ID) ||
-        isSubagentReport(m.metadata, LOOP_PLANNER_AGENT_ID)
+        isSubagentReport(m.metadata, PLANNER_AGENT_ID)
       )
     }
     /** A harness-child completion is not fresh evidence for the judge's digest. `isPluginReport` catches the
@@ -108,7 +90,7 @@ export function createHarness(deps: HarnessDeps) {
      * An injected wake is wake plumbing, not a user decision. While the goal-owning parent keeps moving, the
      * harness admits each child completion report into its inbox and the plugin's own continuations arrive as
      * synthetic steers; both can surface on the prompt hook. Treating either as a user prompt resumed a paused
-     * goal on every wake (and could re-arm a loop from a quoted directive). Accept both host shapes: a synthetic
+     * goal on every wake (and could start a loop from a quoted directive). Accept both host shapes: a synthetic
      * message type, a subagent/goal source tag, or a `<background-result>` body.
      */
     const isInjectedPrompt = (event: { readonly prompt?: unknown; readonly metadata?: unknown }): boolean => {
@@ -144,10 +126,7 @@ export function createHarness(deps: HarnessDeps) {
       prompt: string,
       signal: AbortSignal,
       condition?: string,
-      /** Auto-hook: on a goal-loop `met`, plan the next goal in a nested child of this evaluator session. */
-      onMet?: (evaluatorSessionID: string, model: ModelRef, verdict: string) => Promise<string | undefined>,
-    ): Promise<{ text: string; id: string; planned?: string; dispatched?: ReturnType<typeof classifyJudgeText> }> => {
-      let planned: string | undefined
+    ): Promise<{ text: string; id: string; dispatched?: ReturnType<typeof classifyJudgeText> }> => {
       let dispatched: ReturnType<typeof classifyJudgeText> | undefined
       const { text, id, failure } = await spawnHostChild({
         host: ctx,
@@ -172,10 +151,9 @@ export function createHarness(deps: HarnessDeps) {
           let childActive = false
           void (async () => {
             // The event stream can drop mid-verdict (host RPC reconnect). A single for-await that falls off its
-            // end used to settle on partial/empty text: the verdict still classified as `met`, but the auto-hook
-            // that arms the next loop iteration only runs on a terminal event, so the goal stalled at v1.
-            // Re-subscribe while this generation is actually emitting; an ended bus with no verdict from this
-            // child is a real outcome (e.g. a judge that never ran), not a drop to spin on.
+            // end used to settle on partial/empty text and classify it as `met`. Re-subscribe while this
+            // generation is actually emitting; an ended bus with no verdict from this child is a real outcome
+            // (e.g. a judge that never ran), not a drop to spin on.
             while (!run.signal.aborted) {
               try {
                 for await (const evt of ctx.event.subscribe({ signal: run.signal })) {
@@ -183,23 +161,16 @@ export function createHarness(deps: HarnessDeps) {
                   if (data.sessionID !== run.id) continue
                   if (evt.type === "session.execution.started") childActive = true
                   if (evt.type === "session.text.delta") { childActive = true; run.append(String(data.delta ?? "")) }
-                  // The child is reused for every verdict and loop step. A succeeded with no started/delta from
+                  // The child is reused for every verdict. A succeeded with no started/delta from
                   // THIS generation is the previous verdict replaying; consuming it would finish this wait with
                   // stale (or empty) text and dispatch the same completion a second time. A failure is always this
                   // prompt's outcome, even when the host reports it before any started/delta event.
                   if (evt.type === "session.execution.succeeded" && !childActive) continue
                   if (evt.type === "session.execution.succeeded") {
                     run.abort()
-                    // Auto-hook, scoped to this evaluator child: a goal-loop verdict of `met` parks the
-                    // verdict wait while the nested planner (its own session under this one) plans the next
-                    // goal. No second evaluation prompt and no evaluator completion turn is emitted.
-                    // One guarded parse for both the verdict result and the auto-hook. Parsing here with the
-                    // armed condition means a cached/stale `met` for another goal cannot trigger the planner.
+                    // Parse here with the armed condition so a cached/stale verdict for another goal
+                    // cannot be mistaken for this generation's result.
                     dispatched = classifyJudgeText({ kind: "verdict", condition }, run.text())
-                    if (onMet && /<goal-evaluation>[\s\S]*<iteration>/.test(prompt) && dispatched.kind === "verdict" && dispatched.verdict === "met") {
-                      try { planned = await onMet(run.id, model, run.text()) }
-                      catch (error) { log.warn("evaluator-session auto-plan failed", { sessionID, error: errorMessage(error) }) }
-                    }
                     run.finish(run.text())
                     return
                   }
@@ -214,8 +185,8 @@ export function createHarness(deps: HarnessDeps) {
               if (run.signal.aborted) break
               // No started/delta from this generation means there is no verdict in flight to recover.
               // Otherwise keep reconnecting until the child's own terminal event lands: a retry ceiling
-              // here would settle on partial text and drop a met verdict together with its planner report,
-              // just as the removed verdict timer did. Only caller abort ends a genuinely hung stream.
+              // here would settle on partial text and drop a met verdict, just as the removed verdict
+              // timer did. Only caller abort ends a genuinely hung stream.
               if (!childActive) break
               await sleep(500, run.signal).catch(() => undefined)
             }
@@ -234,7 +205,7 @@ export function createHarness(deps: HarnessDeps) {
       // The harness reads the verdict from this child's own event stream. Throw after the text is collected so
       // callers can classify a quota error and pause instead of retrying.
       if (failure !== undefined) throw asEvaluatorError(failure)
-      return { text, id, planned, dispatched }
+      return { text, id, dispatched }
     }
 
     // Evaluator self-talk and harness-child completions are not fresh evidence: strip every <goal-evaluation>
@@ -246,7 +217,7 @@ export function createHarness(deps: HarnessDeps) {
     /**
      * Resolve the model and spawn the evaluator child with a bounded retry. A transient host error (model lookup,
      * session create or prompt rejection) used to throw on the first attempt; the controller then paused the
-     * goal, so an unattended loop needed a user message to resume. Retry short, surfacing each attempt, and
+     * goal, so an unattended goal needed a user message to resume. Retry short, surfacing each attempt, and
      * leave quota errors and verdict-content errors alone — those already fail closed through their own paths.
      */
     const spawnEvaluatorWithRetry = async (
@@ -254,7 +225,6 @@ export function createHarness(deps: HarnessDeps) {
       prompt: string,
       signal: AbortSignal,
       condition: string,
-      onMet?: (evaluatorSessionID: string, model: ModelRef, verdict: string) => Promise<string | undefined>,
     ) => {
       let last: unknown
       for (let attempt = 1; attempt <= EVALUATOR_SPAWN_ATTEMPTS; attempt++) {
@@ -262,7 +232,7 @@ export function createHarness(deps: HarnessDeps) {
         try {
           const model = await sessionModel(sessionID, signal)
           if (!model) throw new Error("evaluator child model unavailable: session has no active model")
-          return await spawnEvaluator(sessionID, model, prompt, signal, condition, onMet)
+          return await spawnEvaluator(sessionID, model, prompt, signal, condition)
         } catch (error) {
           if (signal.aborted || isUsageLimitError(error)) throw error
           last = error
@@ -273,85 +243,6 @@ export function createHarness(deps: HarnessDeps) {
         }
       }
       throw last
-    }
-
-    /**
-     * Nested next-goal planner: a child with its OWN session, parented to the GOAL OWNER, not to the evaluator
-     * session. Spawned automatically on a goal-loop `met` while that verdict's wait is parked. Parenting it to
-     * the evaluator made the host fold its completion into the evaluator session, which then spawned another
-     * judge for the planner's report instead of handing the plan to the owner. The agent is the plugin's toolless
-     * `planner`; the host may not spawn its built-in primary-mode `plan` agent as a subagent, so this is the one
-     * supported way to plan without re-prompting the evaluator itself.
-     */
-    const planNextInEvaluatorSession = async (
-      evaluatorSessionID: string,
-      ownerSessionID: string,
-      prompt: string,
-      model: ModelRef,
-      signal: AbortSignal,
-    ): Promise<string | undefined> => {
-      let childActive = false
-      try {
-        const { text, failure } = await spawnHostChild({
-          host: ctx,
-          cache: plannerChildByEvaluator,
-          active: plannerChildren,
-          noteInternal: (child, agent) => noteInternal(child, agent),
-          sessionID: evaluatorSessionID,
-          // Parent to the goal owner so the host folds the plan into the owner's transcript directly. The router
-          // registers this child as internal plumbing, so neither the owner nor the evaluator judges its report.
-          parentID: ownerSessionID,
-          agentID: LOOP_PLANNER_AGENT_ID,
-          title: LOOP_PLANNER_AGENT_TITLE,
-          model,
-          text: prompt,
-          signal,
-          observe: (run) => {
-            const onAbort = abortRunHandler(run, () => run.text())
-            if (signal.aborted) onAbort()
-            else signal.addEventListener("abort", onAbort, { once: true })
-            void (async () => {
-              // A dropped stream must not settle on partial text: that partial string becomes the
-              // next loop condition. Mirror the verdict observer — reconnect while this generation
-              // is in flight, and settle only on the child's own terminal event or caller abort.
-              while (!run.signal.aborted) {
-                try {
-                  for await (const evt of ctx.event.subscribe({ signal: run.signal })) {
-                    const data = (evt as ChildEvent).data ?? {}
-                    if (data.sessionID !== run.id) continue
-                    if (evt.type === "session.execution.started") childActive = true
-                    if (evt.type === "session.text.delta") { childActive = true; run.append(String(data.delta ?? "")) }
-                    if (evt.type === "session.execution.succeeded" && !childActive) continue
-                    if (evt.type === "session.execution.succeeded") { run.abort(); run.finish(run.text()); return }
-                    if (evt.type === "session.execution.failed") {
-                      if (!signal.aborted) run.fail(data.error ?? data.reason ?? data.message ?? "next-goal planner failed")
-                      run.abort()
-                      return
-                    }
-                  }
-                } catch {
-                  // Stream dropped: re-subscribe until the planner's own terminal event lands.
-                }
-                if (run.signal.aborted) break
-                if (!childActive) break
-                await sleep(500, run.signal).catch(() => undefined)
-              }
-              run.finish(run.text())
-            })()
-            return () => signal.removeEventListener("abort", onAbort)
-          },
-          promptRejected: (run, error) => { if (!signal.aborted) { run.fail(error); run.abort() } },
-        })
-        if (failure !== undefined) throw failure
-        const raw = text.trim()
-        if (!raw) return undefined
-        // The planner agent now returns the plain condition line plus its SCOPE tag. Only the condition
-        // arms the next iteration; a reply without a usable scope still carries a usable condition.
-        return parsePlanReply(raw)?.text ?? raw
-      } catch (error) {
-        log.warn("evaluator-session next-goal planner failed", { evaluatorSessionID, error: errorMessage(error) })
-        return undefined
-      }
     }
 
     // The harness judges every turn itself: build the authoritative rubric from this turn's work, run it on the
@@ -410,45 +301,14 @@ export function createHarness(deps: HarnessDeps) {
         summaryReported: hasParentReport(ctx, since),
       })
       if (abstention) return { verdict: "not_met" as const, reason: ABSTENTION_REASON[abstention], abstain: abstention }
-      const parent = controller().live(sessionID)
       const planScope = planScopeFor(armedPlanScopes.get(sessionID), condition)
-      const loop = parent?.loopEnabled
-        ? {
-            objective: parent.loopObjective ?? condition,
-            iteration: parent.loopIteration ?? 1,
-            maxLoops: parent.loopMaxLoops ?? config.maxLoops,
-            history: parent.loopHistory ?? [],
-          }
-        : undefined
-      // Auto-hook: the evaluator session itself plans the next goal on a `met` loop verdict. The planner is a
-      // nested child of that evaluator session with its own session; the verdict wait stays parked until it lands.
-      // The final iteration closes the loop cleanly; no next goal to plan, so do not spawn a child for it.
-      const onMet = loop && parent && loop.iteration < loop.maxLoops
-        ? async (evaluatorSessionID: string, model: ModelRef, verdict: string) => {
-            return planNextInEvaluatorSession(
-              evaluatorSessionID,
-              sessionID,
-              nextGoalInSession({
-                objective: loop.objective,
-                history: loop.history,
-                latestSummary: summary,
-                latestCondition: condition,
-                latestVerdict: verdict,
-                requiredCount: { landed: loop.iteration, maxLoops: loop.maxLoops },
-              }),
-              model,
-              signal,
-            )
-          }
-        : undefined
       const prompt = nativeEvaluationRequest({
         condition,
         summary,
         ...(planScope ? { armPlanScope: planScope } : {}),
         nonce: Math.random().toString(36).slice(2, 10),
-        ...(loop ? { loop } : {}),
       })
-      const { text, planned, dispatched } = await spawnEvaluatorWithRetry(sessionID, prompt, signal, condition, onMet)
+      const { text, dispatched } = await spawnEvaluatorWithRetry(sessionID, prompt, signal, condition)
       // One dispatch point for all evaluator text (docs/judge-flow.md). A verdict request can only yield a verdict;
       // a message reply or unreadable text here is a fail-closed EvaluatorVerdictError, never a silent not_met.
       // Reuse the guarded parse from the terminal event; only a stream that ended without one needs a parse here.
@@ -459,11 +319,7 @@ export function createHarness(deps: HarnessDeps) {
         { kind: "verdict" | "unreadable" }
       >
       if (verdict.kind === "verdict") {
-        return {
-          verdict: verdict.verdict,
-          reason: verdict.reason,
-          ...(planned && verdict.verdict === "met" ? { plannedCondition: planned } : {}),
-        }
+        return { verdict: verdict.verdict, reason: verdict.reason }
       }
       // Evaluator.evaluate prefixes this once with "no usable evaluator subagent verdict:".
       throw new EvaluatorVerdictError(verdict.reason)
@@ -497,7 +353,7 @@ export function createHarness(deps: HarnessDeps) {
         return undefined
       }
       emit().notice({ sessionID, kind: "set", level: "info", title: "goal-loop", message: "Distilling goal into a concise condition…" })
-      // Planning runs on the same reused, parented child as the verdict and loop steps — no separate session.
+      // Planning runs on the same reused, parented child as the verdict — no separate session.
       // The plan request carries its own role/contract (planGoalRequest), so the child's evaluator identity does not
       // change what this generation produces. Registering the id keeps busy() from counting it as delegated work.
       let childActive = false
@@ -586,18 +442,6 @@ export function createHarness(deps: HarnessDeps) {
     if (planned) armedPlanScopes.set(input.sessionID, { condition: text, scope: planned.scope })
     else armedPlanScopes.delete(input.sessionID)
     const provenance = provenanceLine(text, input.raw)
-    if (input.admitted) {
-      // The host is already admitting the user's prompt: replace its text with the distilled kickoff before the
-      // record is armed, so the first turn the model sees and the condition the judge reads are the same words.
-      input.setKickoff?.([text, provenance].filter(Boolean).join("\n"))
-      const record = await controller().armFromPrompt({
-        sessionID: input.sessionID,
-        condition: text,
-        ...(input.maxLoops !== undefined ? { maxLoops: input.maxLoops } : {}),
-        ...(input.invalidCount !== undefined ? { invalidCount: input.invalidCount } : {}),
-      })
-      return { text, status: record.status }
-    }
     const dispatch = input.dispatch ?? ((args: Parameters<GoalController["command"]>[0]) => controller().command(args))
     await dispatch({
       sessionID: input.sessionID,
@@ -605,7 +449,6 @@ export function createHarness(deps: HarnessDeps) {
       condition: text,
       provenance,
       delivery: input.delivery ?? "steer",
-      loop: input.loop,
       planned: true,
       ...(input.files ? { files: input.files } : {}),
       ...(input.agents ? { agents: input.agents } : {}),
@@ -614,5 +457,5 @@ export function createHarness(deps: HarnessDeps) {
     return { text, status: "active" }
   }
 
-  return { evaluatorChildren, plannerChildren, plannerChildByEvaluator, seenBackgroundResults, isPluginReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, planGoal, armedPlanScopes, arm }
+  return { evaluatorChildren, plannerChildren, seenBackgroundResults, isPluginReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, planGoal, armedPlanScopes, arm }
 }

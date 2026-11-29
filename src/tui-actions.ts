@@ -10,7 +10,6 @@ import { gitAncestorProbe, reachRecord, reachReportMarkdown, reachSummaryLine, t
 import { gitSignProbe, signRecord, signReportMarkdown, signSummaryLine, type SignOutcome } from "./core/sign-record.ts"
 import { exportSealedDossier, sealSummaryLine, type SealOutcome } from "./core/dossier-seal.ts"
 import { exportReview, reviewSummaryLine } from "./core/dossier-review.ts"
-import { exportSpendLedger, spendSummaryLine } from "./core/spend-ledger.ts"
 import { exportDossierIndex, dossierIndexSummaryLine } from "./core/dossier-index.ts"
 import { sealedDossierCandidates, attestSealedDossier, attestationReportMarkdown, attestSummaryLine, selectNewestSealedDossier } from "./core/dossier-attest.ts"
 import type { GoalSnapshot } from "./core/types.ts"
@@ -163,19 +162,6 @@ export function createDossierActions(deps: DossierActionDeps) {
         toastError("review failed", error, sessionID)
       }
     }
-    // The spend story, one file: write one O_EXCL markdown spend report — one row per landed loop iteration (the harness's usage delta: cost, tokens in/out/reasoning, cache read/write, tool calls, sha), then totals over exactly the measured iterations, then an honesty footer. Partial measurement says so and never reads as $0.00; an unmeasured iteration renders —. This is the artifact for capacity retros and evaluator cost audits; the dossier remains the whole-record story.
-    const spendLedgerAction = (sessionID: string | undefined, goal: GoalSnapshot | null | undefined) => {
-      if (!goal || !sessionID) return
-      try {
-        const result = exportSpendLedger(goal, Date.now(), directoryFor(goal))
-        const summary = spendSummaryLine(result)
-        const title = result.iterations === 0 ? "nothing to report" : result.measured < result.iterations ? "spend ledger written (partial)" : "spend ledger written"
-        const variant = result.iterations === 0 || result.measured < result.iterations ? "warning" : "success"
-        safeToast({ title, message: `${result.path} · ${summary}`, variant, duration: TOAST_ACTION_MS, sessionID })
-      } catch (error) {
-        toastError("spend report failed", error, sessionID)
-      }
-    }
     // The record, sealed: run all three sweeps (existence, ancestry, the seal) against the repository in the goal's directory and write the sealed dossier — the record's own bytes plus a freshly probed attestation appendix — as one O_EXCL file. Never overwrites; a failed write says so instead of failing silently. Gaps and unknowns toast a warning, never an error: the appendix says what git answered, and git's thresholds differ across machines and time — information is not accusation.
     const sealRecordAction = (sessionID: string | undefined, goal: GoalSnapshot | null | undefined): SealOutcome | undefined => {
       if (!goal || !sessionID) return undefined
@@ -204,5 +190,5 @@ export function createDossierActions(deps: DossierActionDeps) {
         toastError("index failed", error, sessionID)
       }
     }
-  return { exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, attestSealedDossierAction, reviewRecordAction, spendLedgerAction, sealRecordAction, dossierIndexAction }
+  return { exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, attestSealedDossierAction, reviewRecordAction, sealRecordAction, dossierIndexAction }
 }

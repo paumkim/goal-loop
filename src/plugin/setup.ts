@@ -6,14 +6,13 @@ import { join } from "node:path"
 import { abortableSleep } from "../core/abort-sleep.ts"
 import { estimateContextTokens, inputWindow } from "../core/context-size.ts"
 import { Plugin } from "@opencode/plugin"
-import { createHarness, evaluatorChildBySession, plannerChildByEvaluator } from "../harness.ts"
+import { createHarness, evaluatorChildBySession } from "../harness.ts"
 import { registerHooks } from "../hooks.ts"
 import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin } from "../core/bootstrap.ts"
 import { isNestedHeadless, resolveConfig } from "../core/config.ts"
 import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "../core/git.ts"
 import { parseBool } from "../core/parse.ts"
 import { withStandbyActivity } from "../core/coordinator-wait.ts"
-import { renderTranscript } from "../core/transcript.ts"
 import type { UsageSnapshot } from "../core/types.ts"
 import { createRpcHandlers } from "../rpc-handlers.ts"
 import { GoalRpc } from "../rpc.ts"
@@ -277,9 +276,9 @@ export default Plugin.define({
       },
       usage: async (sessionID) => toUsage(await ctx.session.get({ sessionID })),
       compact: async (sessionID, opts) => {
-        // A cold compact is a loop-boundary version bump: mark the session so the compaction hook installs
-        // COLD_REPLAY instead of a generated summary. On failure drop the mark so a later ordinary compaction
-        // keeps its normal summary. Ordinary auto-compaction never passes `cold`.
+        // A cold compact marks the session so the compaction hook installs COLD_REPLAY instead of a
+        // generated summary. On failure drop the mark so a later ordinary compaction keeps its normal
+        // summary. Ordinary auto-compaction never passes `cold`.
         if (opts?.cold) resetPending.set(sessionID, "")
         try {
           await ctx.session.compact({ sessionID } as Parameters<typeof ctx.session.compact>[0])
@@ -292,7 +291,6 @@ export default Plugin.define({
 
     const harness = createHarness({
       ctx,
-      config,
       log,
       lifetime,
       probe,
@@ -313,20 +311,6 @@ export default Plugin.define({
     const evaluator = new Evaluator(
       {
         nativeVerdict,
-        // Loop steps reuse the same evaluator subagent child. Its own context has no parent conversation, so embed
-        // the parent digest in the prompt (the rubric says "conversation above"). Every judge path clears the gate.
-        sessionGenerate: async (sessionID, prompt, signal) => {
-          const model = await sessionModel(sessionID, signal)
-          if (!model) throw new Error("inherited evaluator model unavailable: session has no active model")
-          const transcript = renderTranscript(await evaluatorContext(sessionID, signal), { maxChars: config.evaluator.maxTranscriptChars })
-          const { text } = await spawnEvaluator(
-            sessionID,
-            model,
-            `<conversation>\n${transcript}\n</conversation>\n\n${prompt}`,
-            signal,
-          )
-          return text
-        },
         modelGenerate: async (sessionID, model, prompt, signal) => {
           const { text } = await spawnEvaluator(sessionID, model, prompt, signal)
           return text
@@ -367,10 +351,10 @@ export default Plugin.define({
     })
     const { standbySessions, addStandby, releaseStandby, agentIdFor, pendingMessageWakes, deliverMessageWake, replayMessageWakes, replyViaJudge, parkStandby } = messaging
 
-    // Sessions whose next compaction must replay a cold context: the explicit /reset-context command, the
-    // `goal_reset_context` tool, or the compaction a goal-loop version bump requests at its boundary. The value is
-    // the handoff recap ("" for the command and version bump); the hook consumes the entry exactly once and copies
-    // it into a per-session checkpoint, so an ordinary auto-compaction keeps its normal summary. A Map keeps
+    // Sessions whose next compaction must replay a cold context: the explicit /reset-context command or the
+    // `goal_reset_context` tool. The value is the handoff recap ("" for the command); the hook consumes the
+    // entry exactly once and copies it into a per-session checkpoint, so an ordinary auto-compaction keeps
+    // its normal summary. A Map keeps
     // concurrent sessions independent; each caller drops its own mark when compact() fails.
     const resetPending = new Map<string, string>()
 
@@ -397,9 +381,8 @@ export default Plugin.define({
       parkStandby,
       coordinatorBin,
     })
-    // The compactor and the controller need each other: the controller asks the compactor to compact at a loop boundary,
-    // and the compactor asks the controller (and the background tracker) whether the session has work in flight.
-    // The compactor is assigned before anything can call it, so the deferred closure is safe.
+    // The compactor tracks in-flight host compactions and emits lifecycle notices; the controller is independent.
+    // The compactor is assigned before the hooks can call it, so the deferred closure is safe.
     let compactor!: AutoCompactor
     const controller: GoalController = new GoalController({
       config,
@@ -414,8 +397,6 @@ export default Plugin.define({
       store,
       emitter,
       verifier: createVerifier(),
-      compactAtBoundary: (sessionID, opts) => compactor.compactAtBoundary(sessionID, opts),
-      estimateContext: async (sessionID) => estimateContextTokens((await ctx.session.context({ sessionID })) as readonly unknown[]),
       // The HUD meter reads against the same model window OpenCode v2 compacts against. Resolve the
       // session's selected model in the host catalog and apply OpenCode's inputWindow(limit) rule.
       // Best-effort: an unknown model/window simply leaves contextLimit absent.
@@ -427,21 +408,15 @@ export default Plugin.define({
         const window = inputWindow(model?.limit)
         return window > 0 ? window : undefined
       },
+      estimateContext: async (sessionID) => estimateContextTokens((await ctx.session.context({ sessionID })) as readonly unknown[]),
       context: async (sessionID) => (await ctx.session.context({ sessionID })) as readonly unknown[],
       clock: systemClock,
       log,
     })
     compactor = new AutoCompactor({
-      config,
-      compact: (sessionID, opts) => session.compact(sessionID, opts),
-      context: async (sessionID) => (await ctx.session.context({ sessionID })) as readonly unknown[],
       emitter,
       clock: systemClock,
       log,
-      isBusy: async (sessionID) => {
-        const work = await background.busy(sessionID).catch(() => ({ subagents: 0, shells: 0 }))
-        return work.subagents + work.shells > 0 || controller.isExecuting(sessionID)
-      },
     })
 
     // ---- RPC for clients (status line, dialogs, palette actions)
@@ -491,7 +466,6 @@ export default Plugin.define({
       background,
       agentIdFor,
       handleBareLoop,
-      arm,
       startQueueLoop,
       resetPending,
       isInjectedPrompt,
@@ -530,7 +504,6 @@ export default Plugin.define({
       lifetime.abort()
       clearInterval(standbyWatcher)
       evaluatorChildBySession.clear()
-      plannerChildByEvaluator.clear()
       for (const timer of updateTimers) clearTimeout(timer)
       updateTimers.clear()
       await restoring

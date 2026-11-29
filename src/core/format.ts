@@ -1,5 +1,4 @@
 import stringWidth from "string-width"
-import { COMPACT_MISS_CAP } from "./types.ts"
 import type { GoalRecord, GoalStatus, UsageSnapshot } from "./types.ts"
 
 /** Bounded-memo ceiling for the pure text folds below: long sessions must not grow caches without limit; an evicted entry simply recomputes. */
@@ -266,24 +265,12 @@ function elapsed(record: GoalRecord, now: number) {
 }
 
 /** Multi-line report used by `/goal` with no arguments. */
-export function formatStatus(record: GoalRecord, now: number, spend: UsageSnapshot | undefined, defaultMaxLoops?: number): string {
+export function formatStatus(record: GoalRecord, now: number, spend: UsageSnapshot | undefined): string {
   const lines = [
     `Goal ${statusLabel(record.status)}: ${record.condition}`,
     `${record.endedAt ? "Ran" : "Running"} for ${formatDuration(elapsed(record, now))}${record.turns > 0 ? ` \u00B7 ${record.turns} turn${record.turns === 1 ? "" : "s"} evaluated` : ""}`,
   ]
   if (spend) lines.push(`Spend: ${formatSpend(spend)}`)
-  if (record.loopEnabled) {
-    const iteration = record.loopIteration ?? 1
-    const max = record.loopMaxLoops ?? defaultMaxLoops ?? "?"
-    lines.push(`Loop: iteration="${iteration}" max="${max}" · objective: ${record.loopObjective ?? record.condition}`)
-    const pending = record.loopCompact
-    if (pending) {
-      if (pending.landedAt) lines.push(`Loop compact: landed ${formatDuration(now - pending.landedAt)} ago`)
-      else lines.push(`Loop compact: pending ${formatDuration(now - pending.requestedAt)} (miss ${pending.misses}/${COMPACT_MISS_CAP})`)
-    }
-    for (const entry of record.loopHistory ?? [])
-      lines.push(`  v${entry.version} · met · ${entry.turns} turn${entry.turns === 1 ? "" : "s"} · ${truncate(entry.summary, 140)}`)
-  }
   if (record.reason) lines.push(`${record.status === "active" ? "Evaluator" : "Reason"}: ${record.reason}`)
   return lines.join("\n")
 }

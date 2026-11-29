@@ -4,8 +4,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { resolveConfig } from "../../src/core/config.ts"
-import { appendLearningEntry, buildGoalTerminalLearningEntry, buildLoopIterationLearningEntry, buildSessionOutcomeLearningEntry, formatRecentLearnings, readLearningEntriesTail, readLoggedTerminalGoalIDs, readRecentLearnings, serializeLearningEntry } from "../../src/core/learning-log.ts"
-import type { GoalRecord, LoopEntry, UsageSnapshot } from "../../src/core/types.ts"
+import { appendLearningEntry, buildGoalTerminalLearningEntry, buildSessionOutcomeLearningEntry, formatRecentLearnings, readLearningEntriesTail, readLoggedTerminalGoalIDs, readRecentLearnings, serializeLearningEntry } from "../../src/core/learning-log.ts"
+import type { GoalRecord, UsageSnapshot } from "../../src/core/types.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
 import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, StoragePort } from "../../src/runtime/ports.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
@@ -123,41 +123,6 @@ describe("learning-log core", () => {
     expect(failed.lesson).toContain("Failed due to unrecoverable error")
   })
 
-  test("buildLoopIterationLearningEntry captures iteration outcome and summary as learnable trace", () => {
-    const record = baseRecord({
-      status: "active",
-      loopEnabled: true,
-      loopObjective: "keep improving quality",
-      condition: "fix flaky test",
-      loopIteration: 2,
-    })
-    const loopEntry: LoopEntry = {
-      version: 1,
-      condition: "fix flaky test",
-      summary: "Stabilized the timeout by awaiting flush. Key constraints: keep tests deterministic. What remains: audit other async tests.",
-      reason: "targeted test now passes consistently",
-      turns: 3,
-      toolCalls: 7,
-      endedAt: 1_700_000_020_000,
-      sha: "def5678",
-      spend: { cost: 0.5, input: 50, output: 20, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
-    }
-    const entry = buildLoopIterationLearningEntry(record, loopEntry, 1_700_000_020_100)
-    expect(entry.kind).toBe("loop_iteration")
-    expect(entry.iteration).toBe(1)
-    expect(entry.objective).toBe("keep improving quality")
-    expect(entry.condition).toBe("fix flaky test")
-    expect(entry.summary).toContain("Stabilized the timeout")
-    expect(entry.reason).toContain("passes consistently")
-    expect(entry.turns).toBe(3)
-    expect(entry.toolCalls).toBe(7)
-    expect(entry.sha).toBe("def5678")
-    expect(entry.spend?.cost).toBe(0.5)
-    expect(entry.lesson).toContain("Iteration v1 met")
-    expect(entry.lesson).toContain("What happened")
-    expect(entry.lesson).toContain("Improve next time")
-  })
-
   test("buildTurnVerdictLearningEntry captures per-turn verdicts and lessons", () => {
     const { buildTurnVerdictLearningEntry } = require("../../src/core/learning-log.ts") as typeof import("../../src/core/learning-log.ts")
     const record = baseRecord({ status: "active", condition: "add tests" })
@@ -227,19 +192,11 @@ describe("learning-log core", () => {
       turns: 4,
       startedAt: 1_700_000_000_000,
       endedAt: 1_700_000_120_000,
-      loopEnabled: true,
-      loopObjective: "keep improving",
-      loopIteration: 3,
-      loopHistory: [
-        { version: 1, condition: "a", summary: "s", reason: "r", turns: 1, toolCalls: 1, endedAt: 1_700_000_010_000 },
-        { version: 2, condition: "b", summary: "s2", reason: "r2", turns: 2, toolCalls: 3, endedAt: 1_700_000_020_000 },
-      ],
-      reason: "loop completed",
+      reason: "all conditions met",
     })
     const entry = buildSessionOutcomeLearningEntry(record, 1_700_000_120_100)
     expect(entry.kind).toBe("session_outcome")
     expect(entry.status).toBe("achieved")
-    expect(entry.iterations).toBe(2)
     expect(entry.turns).toBe(4)
     expect(entry.elapsedMs).toBe(120_000)
     expect(entry.lesson).toContain("Session outcome")
@@ -415,31 +372,6 @@ describe("learning-log runtime emission", () => {
       sessionID: "ses_test",
     })
     expect(cleared.lesson).toContain("Cleared")
-  })
-
-  test("writes loop_iteration entries for completed loop iterations", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "goal-learning-rt-"))
-    dirs.push(dir)
-    const h = harness(dir, { maxLoops: 1 })
-    // A one-activation loop ends at its cap on the first met verdict and must still log the iteration.
-    await h.controller.command({ sessionID: "ses_test", text: "keep improving the code", delivery: "steer", loop: true })
-    h.verdicts.push({ verdict: "met", reason: "iteration complete" })
-    await h.turn()
-    await flush()
-    const file = join(dir, ".term/goal-loop/learnings.jsonl")
-    const text = await readFile(file, "utf8")
-    const rows = text.trim().split("\n").map((l) => JSON.parse(l))
-    const turnRows = rows.filter((r) => r.kind === "turn_verdict")
-    const iterRows = rows.filter((r) => r.kind === "loop_iteration")
-    const goalRows = rows.filter((r) => r.kind === "goal_terminal")
-    expect(turnRows.length).toBeGreaterThanOrEqual(1)
-    expect(iterRows.length).toBeGreaterThanOrEqual(1)
-    expect(iterRows[0]?.iteration).toBe(1)
-    expect(typeof iterRows[0]?.summary).toBe("string")
-    expect(iterRows[0]!.summary!.length).toBeGreaterThan(0)
-    expect(iterRows[0]?.lesson).toMatch(/^Iteration v1 met /)
-    // loop ended clean (no planner) -> also terminal achieved
-    expect(goalRows.some((r) => r.status === "achieved")).toBe(true)
   })
 
   test("anchors the journal at the repo root when armed from a subfolder", async () => {

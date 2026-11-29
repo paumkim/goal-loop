@@ -26,7 +26,6 @@ const goal = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
   checkins: 0,
   baseline: { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
   history: [],
-  loopEnabled: false,
   elapsedMs: 60_000,
   evaluating: false,
   waiting: false,

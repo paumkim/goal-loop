@@ -24,7 +24,6 @@ describe("event router drain ordering", () => {
       onBackgroundDrained: () => { order.push("drain") },
       onSessionDeleted: () => {},
       onSessionMoved: () => {},
-      onCompactionLanded: () => {},
     }
     const route = createRouter({
       controller: controller as any,

@@ -1,9 +1,8 @@
 /**
  * The evaluator child completes with a host `<subagent>` report that wakes its owner. That wake is plumbing:
  * judging it spawned a second evaluator and a continuation steer after the verdict had already landed. Only that
- * one wake turn is dropped. The loop planner is plumbing too: its next-condition report is captured by the
- * harness for the arm and must never be judged as another goal turn, in either the owner or the evaluator session.
- * The arm-time planner completes before the raw kickoff, so its wake must NOT swallow the first work turn.
+ * one wake turn is dropped. The arm-time /goal planner completes before the raw kickoff, so its wake must NOT
+ * swallow the first work turn, while a folded evaluator report must not be judged as a second goal turn.
  * Worker reports still wake and are judged.
  */
 import { describe, expect, test } from "bun:test"
@@ -25,7 +24,6 @@ function harness() {
     onBackgroundDrained: () => void calls.drained++,
     onSessionDeleted: () => {},
     onSessionMoved: () => {},
-    onCompactionLanded: () => {},
   }
   const background = {
     executionStarted: () => {},
@@ -123,18 +121,6 @@ describe("the event router drops only harness-child wake turns", () => {
     expect(calls.succeeded).toEqual(["ses_owner"])
   })
 
-  test("a loop planner's folded completion is not judged as a next goal turn", () => {
-    const { route, calls, internal, event } = harness()
-    route(event("session.created", "ses_loop_planner", { parentID: "ses_owner" }))
-    internal.set("ses_loop_planner", "loop-planner")
-    // The planner now folds into the goal owner directly. Its report carries the arm's next condition, so the
-    // owner's wake turn must be dropped instead of spawning another evaluator over the planner's summary.
-    route(event("session.execution.succeeded", "ses_loop_planner"))
-    route(event("session.execution.started", "ses_owner"))
-    route(event("session.execution.succeeded", "ses_owner"))
-    expect(calls.succeeded).toEqual(["ses_loop_planner"])
-  })
-
   test("a parented evaluator's folded owner wake is not judged as a second turn", () => {
     const { route, calls, internal, event } = harness()
     route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
@@ -153,7 +139,7 @@ describe("the event router drops only harness-child wake turns", () => {
     internal.set("ses_judge", "evaluator")
     route(event("session.execution.succeeded", "ses_judge"))
     route(event("session.execution.started", "ses_owner")) // the wake turn; its succeeded is lost
-    // The loop arm starts the next iteration. No wake is pending, so this is a fresh work turn: even though the
+    // The goal continuation steers a fresh turn. No wake is pending, so this is real work: even though the
     // earlier wake's succeeded never arrived, its flag must not swallow this turn's evaluation.
     route(event("session.execution.started", "ses_owner"))
     route(event("session.execution.succeeded", "ses_owner"))
@@ -223,7 +209,6 @@ function judgeHarness(failure: "transient" | "quota", failCount = 1, staleComple
   }
   const harness = createHarness({
     ctx: ctx as any,
-    config: {} as any,
     log: { info: () => {}, warn: () => {}, error: () => {} } as any,
     lifetime: new AbortController(),
     probe: false,
@@ -292,7 +277,6 @@ describe("a planner interrupt without a started event does not stall the kickoff
     const controller = { showPlanning: () => {}, endPlanning: () => {} }
     const harness = createHarness({
       ctx: ctx as any,
-      config: {} as any,
       log: { info: () => {}, warn: () => {}, error: () => {} } as any,
       lifetime,
       probe: false,

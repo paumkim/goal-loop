@@ -1,13 +1,13 @@
 /**
  * The dossier's shas, answered. `goal.dossier.verify` (palette) and the dossier view's verify row
  * re-check every sha the record quotes against the repository at the host's cwd — the same property
- * the loop's own evaluator demands of its evidence (fresh output at current HEAD, not narration),
+ * the evaluator demands of its evidence (fresh output at current HEAD, not narration),
  * applied to the record as a whole. Not a new document: a report over the existing one.
  *
  * Honesty rules, same as the rest of the plugin:
- *   - Only the sha strings the record actually quotes (the loop ledger's per-iteration shas, oldest
- *     first) are checked. Deduplicated by sha, never by meaning; the iterations that quote each sha
- *     are listed, because the same HEAD quotes differently across iterations.
+ *   - Only the sha strings the record actually quotes (the verdict trail's per-turn shas, oldest
+ *     first) are checked. Deduplicated by sha, never by meaning; the turns that quote each sha
+ *     are listed, because the same HEAD quotes differently across turns.
  *   - A probe that cannot answer is `unknown`, never `missing`. "git could not run" (no binary, not a
  *     repository, timed out) is categorically different from "git ran and the object does not resolve".
  *     Unknown is reported as unknown and never folded into either bucket.
@@ -56,7 +56,7 @@ export interface RecordVerification {
   readonly checks: readonly RecordCheck[]
   /** Unique shas the record quotes. */
   readonly unique: number
-  /** Total mentions across all iterations (unique shas can be > 0 mentions apart). */
+  /** Total mentions across all evaluated turns (unique shas can be > 0 mentions apart). */
   readonly mentions: number
   readonly present: number
   readonly missing: number
@@ -87,7 +87,7 @@ export function verifyReportMarkdown(goal: GoalSnapshot, verification: RecordVer
     goal,
     verification,
     {
-      title: "# /loop record verification",
+      title: "# Goal record verification",
       columnHeader: "resolves",
       countsLine: `- Present: ${verification.present} · missing: ${verification.missing} · unknown: ${verification.unknown}`,
       footer: "Existence is not ancestry: a sha that resolves here may still belong to a rewritten history elsewhere. A sha that does not resolve is an unresolvable receipt, not proof of misconduct — the record says what HEAD was, this report says what the repository still holds. Unknown means git could not answer (no binary, not a repository, timed out) — never counted as missing. Existence is checked at the directory named above, at generation time, and says nothing about the working tree's cleanliness.",

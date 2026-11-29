@@ -9,9 +9,9 @@ import type { JSX } from "@opentui/solid"
 import { TextAttributes, type InputRenderable, type ColorInput } from "@opentui/core"
 import { formatDurationCoarse, formatSpend, formatTokens, truncate } from "../../core/format.ts"
 import { findMatches, countMatches, segmentLine, matchLabel } from "../../core/find.ts"
-import { remediationFor, stateAccentColor, fixAccentColor, evaluatorHint, motionDisabled, compactMarker, compactMarkerFg, isRetryStuck, activityWord, workflowRows } from "../../hud/index.ts"
+import { remediationFor, stateAccentColor, fixAccentColor, evaluatorHint, motionDisabled, isRetryStuck, activityWord, workflowRows } from "../../hud/index.ts"
 import { contextMeter, CONTEXT_BAR_CELLS, relativeTime } from "../../core/history.ts"
-import { isLive, type GoalSnapshot, type Notice } from "../../core/types.ts"
+import { type GoalSnapshot, type Notice } from "../../core/types.ts"
 import { buildLoopDossier } from "../../core/dossier.ts"
 import { dossierLines, type DossierLineKind } from "../../core/dossier-view.ts"
 import { dossierOutline, type DossierOutlineEntry } from "../../core/dossier-outline.ts"
@@ -19,7 +19,7 @@ import { verifyAckSegment, type VerifyOutcome } from "../../core/verify-record.t
 import { reachAckSegment, type ReachOutcome } from "../../core/reach-record.ts"
 import { signAckSegment, type SignOutcome } from "../../core/sign-record.ts"
 import { sealAckSegment, type SealOutcome } from "../../core/dossier-seal.ts"
-import { HistoryBlock, LoopSection, type HistoryTheme } from "../history/index.tsx"
+import { HistoryBlock, type HistoryTheme } from "../history/index.tsx"
 import { Affordance } from "../../affordance.tsx"
 import { COPY_ACK_MS, SWEEP_ACK_MS } from "../../tui-constants.ts"
 import { LABEL } from "../../core/history.ts"
@@ -51,7 +51,7 @@ export const foreignLiveRows = (others: readonly GoalSnapshot[] | undefined, own
  * The failure-first row, extracted so the overview and the ledger tab paint the identical row from
  * one source. Painted only when a remedy exists (callers gate on it); exact remediation, never a
  * vague warning. On the overview it rides inside the dashboard column between the hint and the verify
- * gate; on the ledger it is the one row the focus view keeps — a failed, capped or hot loop is never
+ * gate; on the ledger it is the one row the focus view keeps — a failed, paused or stuck goal is never
  * opened onto a tab without its remedy.
  */
 const FixRow = (props: { theme: HistoryTheme; mono: () => boolean; fix: { readonly text: string; readonly tone: "warning" | "error" } }): JSX.Element => (
@@ -79,12 +79,6 @@ export const StatusDialogBody = (props: {
   mono?: boolean
   /** When set, clicking the evaluator/reason row copies the raw reason. The row carries an always-mounted faint `copy` affordance cell that brightens on hover; the text never changes. */
   onCopyReason?: (reason: string) => void
-  /** When set, clicking an iteration summary line in the loop rail copies the full summary (the line carries an always-mounted faint `copy` affordance cell that brightens on hover). */
-  onCopySummary?: (summary: string, version: number) => void
-  /** When set, clicking a rail iteration row copies that iteration's attestation line — the receipt (`v3 · met · 9 turns · 41 tools · … · sha · cost`), verbatim. The row carries an always-mounted faint `copy` affordance cell that brightens on hover; the text never changes. */
-  onCopyAttestation?: (line: string) => void
-  /** When set, clicking the final tally row (painted once the loop is over) copies the tally line verbatim. The row carries an always-mounted faint `copy` affordance cell that brightens on hover; the text never changes. */
-  onCopyTally?: (line: string) => void
   /** When set, clicking the verification section copies the gate's output tail (the raw verifier output, click-to-copy). The section carries the same always-mounted affordance cell. */
   onCopyVerify?: (tail: string) => void
   /** When set, clicking the dossier view's copy row copies the whole record as Markdown (the same document `goal.dossier.copy` writes). The row carries an always-mounted faint `copy` affordance cell that brightens on hover; the text never changes. */
@@ -103,11 +97,7 @@ export const StatusDialogBody = (props: {
   onCopyDossierSection?: (label: string, raw: string) => void
   /** When set, an "elsewhere" row carries an always-mounted faint `→ transcript` affordance cell and a left-click asks the host to open that session's transcript route (ui.router.navigate). Read-only chrome — switching sessions stays the host's business. */
   onViewTranscript?: (sessionID: string) => void
-  /** Controlled expand state for the iteration rail's fold row (driven by the dialog's keymap layer for keyboard parity). Uncontrolled when absent. */
-  expanded?: () => boolean
-  /** Fired on fold-row activation. Pair with `expanded`. */
-  onToggleExpanded?: () => void
-  /** Controlled elsewhere overflow (the `+N more` fold). Pair with onToggleExpandedOthers; uncontrolled when absent (local state, like the rail's fold). */
+  /** Controlled elsewhere overflow (the `+N more` fold). Pair with onToggleExpandedOthers; uncontrolled when absent (local state). */
   expandedOthers?: () => boolean
   /** Fired on elsewhere-fold-row activation. */
   onToggleExpandedOthers?: () => void
@@ -167,7 +157,7 @@ export const StatusDialogBody = (props: {
   // The dossier view's payload: the same document `goal.dossier.copy` writes, memoized on the goal snapshot
   // alone. The clock is sampled untracked at that moment: the 15s tick advances `nowMs`, but a tick with no
   // goal change must not re-run the whole document build (head/outline/line split/match counting) for a
-  // byte-identical record. Relative time the view does need live is passed straight to LoopSection/HistoryBlock.
+  // byte-identical record. Relative time the view does need live is passed straight to HistoryBlock.
   // Undefined while the goal is absent.
   const dossierText = createMemo(() => {
     const goal = props.goal
@@ -199,12 +189,6 @@ export const StatusDialogBody = (props: {
       setFindQuery("")
     }
   })
-  // vN/M for looped goals — null when the loop is uncapped or not a loop. Kept as a pure helper so the narrowing happens once, on a plain parameter. Terminal goals show no position chrome — the terminal word carries the outcome.
-  const loopPosition = (goal: GoalSnapshot): string => {
-    if (!goal.loopEnabled || !isLive(goal.status)) return ""
-    const cap = typeof goal.loopMaxLoops === "number" && goal.loopMaxLoops > 0 ? `/${goal.loopMaxLoops}` : ""
-    return ` · v${goal.loopIteration ?? 1}${cap}`
-  }
   const label = (text: string) => (
     <text fg={theme().text.faint} flexShrink={0} width={LABEL}>
       {text}
@@ -229,17 +213,14 @@ export const StatusDialogBody = (props: {
   const OTHERS_VISIBLE = FOREIGN_ROWS_VISIBLE
   const OTHERS_CONDITION_MAX = 34
   const OTHERS_TAG_MAX = 12
-  /** Fixed cell width for the loop/state column so rows align when goals pile up. */
+  /** Fixed cell width for the state column so rows align when goals pile up. */
   const OTHERS_STATE_MAX = 7
   const sessionTag = (sessionID: string): string => {
     const label = props.sessionLabel?.(sessionID) ?? sessionID
     // Width-aware: OTHERS_TAG_MAX counts cells, not UTF-16 code units — a CJK label measured in code units blew the 12-cell tag column and bisected surrogate pairs.
     return truncate(label, OTHERS_TAG_MAX)
   }
-  const otherStateLabel = (other: GoalSnapshot): string => {
-    const raw = other.loopEnabled ? `v${other.loopIteration ?? 1}${typeof other.loopMaxLoops === "number" && other.loopMaxLoops > 0 ? `/${other.loopMaxLoops}` : ""}` : other.status
-    return truncate(raw, OTHERS_STATE_MAX)
-  }
+  const otherStateLabel = (other: GoalSnapshot): string => truncate(other.status, OTHERS_STATE_MAX)
   const othersLive = () => {
     const rows = foreignLiveRows(props.others, g()?.sessionID)
     return rows.length > 0 ? rows : undefined
@@ -318,8 +299,6 @@ export const StatusDialogBody = (props: {
   const [sealDossierHovered, setSealDossierHovered] = createSignal(false)
   const [othersHovered, setOthersHovered] = createSignal<string | null>(null)
   const [localOthersExpanded, setLocalOthersExpanded] = createSignal(false)
-  // The boundary-compaction marker (compaction-landed indicator on the dial the boundary compaction reads). mono drops the hue, ascii demotions live in the text.
-  const compactMarkerNow = () => compactMarker(g()?.loopCompact, ascii)
   const [foldHovered, setFoldHovered] = createSignal(false)
   const [findHovered, setFindHovered] = createSignal(false)
   const [closeHovered, setCloseHovered] = createSignal(false)
@@ -548,7 +527,6 @@ export const StatusDialogBody = (props: {
       </text>
       <text fg={theme().text.muted}>
         {formatDurationCoarse(props.elapsedMs())} · {goalSnap.turns} turn{goalSnap.turns === 1 ? "" : "s"}
-        {loopPosition(goalSnap)}
         {/* Name the hidden activity at this zoom too: judge check, a delegated wait with its child count,
             a queued steer in the host inbox, or a stuck retry. An ordinary active goal adds nothing. */}
         {goalSnap.evaluating || goalSnap.waiting || goalSnap.queued || isRetryStuck(goalSnap) ? ` · ${activityWord(goalSnap)}` : ""}
@@ -564,12 +542,7 @@ export const StatusDialogBody = (props: {
   // exactly this block, nothing else; the dossier tab does not paint it — the document carries it whole.
   const renderHistory = (goal: () => GoalSnapshot): JSX.Element => (
           <Show when={!dossier()}>
-            <Show when={goal().loopEnabled}>
-              <LoopSection goal={goal()} theme={theme()} elapsedMs={props.elapsedMs} nowMs={props.nowMs} mono={mono()} onCopySummary={props.onCopySummary} onCopyReason={props.onCopyReason} onCopyAttestation={props.onCopyAttestation} onCopyTally={props.onCopyTally} expanded={props.expanded} onToggleExpanded={props.onToggleExpanded} marginTop={-1} />
-            </Show>
-            <Show when={!goal().loopEnabled}>
               <HistoryBlock goal={goal()} theme={theme()} elapsedMs={props.elapsedMs} nowMs={props.nowMs} mono={mono()} onCopyReason={props.onCopyReason} marginTop={-1} />
-            </Show>
           </Show>
   )
   /** The three newest workflow signals, newest first; an unwired host paints nothing. */
@@ -714,7 +687,6 @@ export const StatusDialogBody = (props: {
                     fallback={
                       <box flexDirection="row" gap={1}>
                         <text wrapMode="none" fg={theme().text.muted}>{`~${formatTokens(goal().contextSize as number)} tokens`}</text>
-                        <Show when={compactMarkerNow()}>{(m) => <text wrapMode="none" flexShrink={0} fg={compactMarkerFg(theme(), m().tone, mono())}>{`· ${m().text}`}</text>}</Show>
                       </box>
                     }
                   >
@@ -722,7 +694,6 @@ export const StatusDialogBody = (props: {
                     <text wrapMode="none" fg={mono() ? theme().text.muted : hot() ? theme().text.feedback.warning.base : theme().text.muted}>
                       {`~${formatTokens(goal().contextSize as number)} of ${formatTokens(capacity() as number)} · ${meter().pct}%`}
                     </text>
-                    <Show when={compactMarkerNow()}>{(m) => <text wrapMode="none" flexShrink={0} fg={compactMarkerFg(theme(), m().tone, mono())}>{`· ${m().text}`}</text>}</Show>
                   </Show>
                 </box>
               )
@@ -800,7 +771,7 @@ export const StatusDialogBody = (props: {
     <Show when={ledger()}>
           {/* failure is a first-class screen on the ledger too — the fix row is the one row the focus view keeps; exact remediation, never a vague warning, painted only when a remedy exists */}
           <Show when={ledger() && remediation()}>{(fix) => <FixRow theme={theme()} mono={mono} fix={fix()} />}</Show>
-          {/* the strip for the ledger view — same grammar, painted under the ledger's own Show so the tab flip remounts it with the rest of the branch; absent in dossier (the record is whole) and in overview (painted by the overview branch). It sits directly above the loop/history Show; the section's marginTop=-1 cancels the gap row the column would otherwise leave. */}
+          {/* the strip for the ledger view — same grammar, painted under the ledger's own Show so the tab flip remounts it with the rest of the branch; absent in dossier (the record is whole) and in overview (painted by the overview branch). It sits directly above the history Show; the section's marginTop=-1 cancels the gap row the column would otherwise leave. */}
           <Show when={ledger()}>{stripRow(goal())}</Show>
     </Show>
   )

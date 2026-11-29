@@ -112,9 +112,6 @@ function harness(
     background: new BackgroundTracker({ parentOf: async () => undefined }),
     log,
     compactor: new AutoCompactor({
-      config: resolveConfig({}),
-      compact: async () => {},
-      context: async () => [],
       emitter: { changed: () => {}, notice: () => {} },
       clock,
       log,
