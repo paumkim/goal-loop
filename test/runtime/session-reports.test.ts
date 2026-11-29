@@ -10,6 +10,8 @@ import {
   loadSessionReports,
   renderSessionReports,
   saveSessionReport,
+  SESSION_REPORT_DIGEST_CHARS,
+  SESSION_REPORT_MAX_CHARS,
   SESSION_REPORT_PREFIX,
 } from "../../src/session-reports.ts"
 
@@ -216,6 +218,69 @@ describe("automatic session reports in the plugin", () => {
       expect(viaRead.content).toContain("[session reports]")
       expect(viaRead.content).toContain("ses_worker")
       expect(viaRead.content).toContain("Built the parser and ran the suite.")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("the digest states its bounds and how to read a full report", async () => {
+    const { ctx, tools, map } = fakeContext("Short report.", ["session.execution.succeeded"], { eventID: "digest-bounds" })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      const result = await reports.execute({}, toolContext("ses_parent"))
+      expect(result.content).toContain(String(SESSION_REPORT_DIGEST_CHARS))
+      expect(result.content).toContain(String(SESSION_REPORT_MAX_CHARS))
+      expect(result.content).toContain("Pass sessionID")
+      expect(result.content).toContain("Short report.")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("sessionID returns the full stored report, not the 240-char digest", async () => {
+    const text = `HEAD ${"x".repeat(500)} TAIL`
+    const { ctx, tools, map } = fakeContext(text, ["session.execution.succeeded"], { eventID: "full-report" })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      const digest = await reports.execute({}, toolContext("ses_parent"))
+      expect(digest.content).toContain("chars cut]")
+      const full = await reports.execute({ sessionID: "ses_worker" }, toolContext("ses_parent"))
+      expect(full.content).toContain("TAIL")
+      expect(full.content).not.toContain("chars cut]")
+      expect(full.content).not.toContain("digests")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("sessionID for an unknown session names the sessions that are stored", async () => {
+    const { ctx, tools, map } = fakeContext("Known report.", ["session.execution.succeeded"], { eventID: "unknown-session" })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      const result = await reports.execute({ sessionID: "ses_missing" }, toolContext("ses_parent"))
+      expect(result.content).toContain("No stored session report for ses_missing")
+      expect(result.content).toContain("ses_worker")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("a report cut at capture says the full turn text was not stored", async () => {
+    const text = `BEGIN ${"y".repeat(1400)} END`
+    const { ctx, tools, map } = fakeContext(text, ["session.execution.succeeded"], { eventID: "capture-cut" })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      const result = await reports.execute({ sessionID: "ses_worker" }, toolContext("ses_parent"))
+      expect(result.content).toContain("chars cut]")
+      expect(result.content).toContain("the full turn text was not stored")
     } finally {
       await dispose()
     }
