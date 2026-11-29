@@ -9420,13 +9420,15 @@
       "paths": "src/core/config.ts,src/core/context-size.ts,src/runtime/compactor.ts,test/core/context-size.test.ts,test/runtime/compactor.test.ts,test/runtime/controller.test.ts,README.md,docs/config.html,SPEC.md,docs/changelog.html",
       "branch": "wt/context-governance-threshold",
       "worktree": "worktree/wt-context-governance-threshold",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-29T07:15:04Z",
       "activityAt": "2026-11-29T07:29:12Z",
       "activity": "submitted context-governance-threshold — awaiting merge",
       "session": "ses_e01980432ffeAH131lZh3cpOVz",
       "sessionAt": "2026-11-29T07:15:04Z",
-      "submittedAt": "2026-11-29T07:29:12Z"
+      "submittedAt": "2026-11-29T07:29:12Z",
+      "mergedAt": "2026-11-29T08:08:43Z",
+      "mergedInto": "dev"
     },
     "coordinator-wake-recovery": {
       "agent": "ses_de30d3ab0ffeDElL5Zg6QAs54e",
