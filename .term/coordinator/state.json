@@ -9538,13 +9538,15 @@
       "paths": "src/runtime/events.ts,test/runtime/controller.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/compact-reused-sessions-only",
       "worktree": "worktree/wt-compact-reused-sessions-only",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-29T13:16:06Z",
       "activityAt": "2026-11-29T13:22:08Z",
       "activity": "submitted compact-reused-sessions-only — awaiting merge",
       "session": "ses_e01980432ffeAH131lZh3cpOVz",
       "sessionAt": "2026-11-29T13:16:06Z",
-      "submittedAt": "2026-11-29T13:22:08Z"
+      "submittedAt": "2026-11-29T13:22:08Z",
+      "mergedAt": "2026-11-29T13:33:26Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
