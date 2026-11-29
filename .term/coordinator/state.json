@@ -9738,12 +9738,15 @@
       "paths": "src,test,docs,SPEC.md,README.md,STRUCTURE.md,dist/tui.js,script,bin",
       "branch": "wt/remove-plugin-threshold-compaction",
       "worktree": "worktree/wt-remove-plugin-threshold-compaction",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-11-29T19:05:33Z",
-      "activityAt": "2026-11-29T19:05:33Z",
-      "activity": "claimed remove-plugin-threshold-compaction — ready for work",
+      "activityAt": "2026-11-29T19:32:11Z",
+      "activity": "submitted remove-plugin-threshold-compaction — awaiting merge",
       "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
-      "sessionAt": "2026-11-29T19:05:33Z"
+      "sessionAt": "2026-11-29T19:05:33Z",
+      "submittedAt": "2026-11-29T19:32:11Z",
+      "mergedAt": "2026-11-29T19:38:42Z",
+      "mergedInto": "dev"
     },
     "loop-legacy-to-packages-loop": {
       "agent": "orchestrator",
