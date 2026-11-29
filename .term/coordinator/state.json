@@ -9450,11 +9450,13 @@
       "paths": "src/session-reports.ts,src/plugin/hooks.ts,test/runtime/session-reports.test.ts,test/runtime/internal-wake.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/report-feed-wake-delivery",
       "worktree": "worktree/wt-report-feed-wake-delivery",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-29T07:20:32Z",
       "activityAt": "2026-11-29T07:48:42Z",
       "activity": "submitted report-feed-wake-delivery — awaiting merge",
-      "submittedAt": "2026-11-29T07:48:42Z"
+      "submittedAt": "2026-11-29T07:48:42Z",
+      "mergedAt": "2026-11-29T08:29:11Z",
+      "mergedInto": "dev"
     },
     "gate-single-test-run": {
       "agent": "build",
