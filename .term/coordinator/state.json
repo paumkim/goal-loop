@@ -9812,6 +9812,33 @@
       "submittedAt": "2026-11-29T20:13:39Z",
       "mergedAt": "2026-11-29T20:16:31Z",
       "mergedInto": "dev"
+    },
+    "drop-dead-controller-exports": {
+      "agent": "build",
+      "paths": "src/runtime/controller/rpc.ts,src/runtime/controller/state.ts,src/core/format.ts,src/core/parse.ts,src/core/parse/goal.ts,src/core/parse/loop.ts,src/core/context-size.ts,src/core/coordinator-identity.ts,src/core/dossier-attest.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/drop-dead-controller-exports",
+      "worktree": "worktree/wt-drop-dead-controller-exports",
+      "status": "done",
+      "createdAt": "2026-11-29T20:18:47Z",
+      "activityAt": "2026-11-29T20:30:03Z",
+      "activity": "submitted drop-dead-controller-exports — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-29T20:18:47Z",
+      "submittedAt": "2026-11-29T20:30:03Z",
+      "mergedAt": "2026-11-29T20:32:58Z",
+      "mergedInto": "dev"
+    },
+    "legacy-loop-removal": {
+      "agent": "build",
+      "paths": "src,test,docs,SPEC.md,README.md,STRUCTURE.md,script,prompts,AGENTS.md",
+      "branch": "wt/legacy-loop-removal",
+      "worktree": "worktree/wt-legacy-loop-removal",
+      "status": "claimed",
+      "createdAt": "2026-11-29T20:19:41Z",
+      "activityAt": "2026-11-29T20:19:41Z",
+      "activity": "claimed legacy-loop-removal — ready for work",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-29T20:19:41Z"
     }
   },
   "mergeLock": null,
