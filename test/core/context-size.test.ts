@@ -7,7 +7,7 @@
  * to a known, finite number the moment a post-compaction step exists.
  */
 import { describe, expect, test } from "bun:test"
-import { estimateContextTokens, estimateContextTokensWithFallback } from "../../src/core/context-size.ts"
+import { estimateContextTokens, estimateContextTokensWithFallback, inputWindow } from "../../src/core/context-size.ts"
 import { preserveCarriedFields } from "../../src/core/entries.ts"
 import type { GoalSnapshot, GoalStatus } from "../../src/core/types.ts"
 
@@ -118,5 +118,23 @@ describe("after a simulated compaction", () => {
     // And the fresh count flows through the snapshot unchanged.
     const fresh = preserveCarriedFields(afterLanding, { ...landed, contextSize: post } as GoalSnapshot)
     expect(fresh?.contextSize).toBe(9_500)
+  })
+})
+
+describe("inputWindow (OpenCode v2 model limit)", () => {
+  test("both reported: the usable window is min(input, context) — an input > context cannot be used in full", () => {
+    expect(inputWindow({ context: 200_000, input: 250_000, output: 8_000 })).toBe(200_000)
+    expect(inputWindow({ context: 200_000, input: 180_000, output: 8_000 })).toBe(180_000)
+  })
+
+  test("only one side reported: that side is the window", () => {
+    expect(inputWindow({ context: 150_000, output: 8_000 })).toBe(150_000)
+    expect(inputWindow({ context: 0, input: 120_000, output: 8_000 })).toBe(120_000)
+  })
+
+  test("unknown or missing limit stays 0, never a fabricated capacity", () => {
+    expect(inputWindow(undefined)).toBe(0)
+    expect(inputWindow(null)).toBe(0)
+    expect(inputWindow({ context: 0, output: 0 })).toBe(0)
   })
 })

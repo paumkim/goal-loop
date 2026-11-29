@@ -3943,7 +3943,8 @@ var StatusDialogBody = (props) => {
         },
         get children() {
           return (() => {
-            const meter = () => contextMeter(goal().contextSize, goal().compactAtTokens, CONTEXT_BAR_CELLS, ascii);
+            const capacity = () => goal().contextLimit ?? goal().compactAtTokens;
+            const meter = () => contextMeter(goal().contextSize, capacity(), CONTEXT_BAR_CELLS, ascii);
             const hot = () => meter().hot;
             const fg = () => mono() ? theme().text.base : hot() ? theme().text.feedback.warning.base : theme().text.feedback.info.base;
             return (() => {
@@ -3953,7 +3954,7 @@ var StatusDialogBody = (props) => {
               _$insert3(_el$50, () => label("context"), null);
               _$insert3(_el$50, _$createComponent2(Show2, {
                 get when() {
-                  return goal().compactAtTokens !== undefined;
+                  return capacity() !== undefined;
                 },
                 get fallback() {
                   return (() => {
@@ -3990,7 +3991,7 @@ var StatusDialogBody = (props) => {
                   })(), (() => {
                     var _el$52 = _$createElement3("text");
                     _$setProp3(_el$52, "wrapMode", "none");
-                    _$insert3(_el$52, () => `~${formatTokens(goal().contextSize)} of ${formatTokens(goal().compactAtTokens)} \xB7 ${meter().pct}%`);
+                    _$insert3(_el$52, () => `~${formatTokens(goal().contextSize)} of ${formatTokens(capacity())} \xB7 ${meter().pct}%`);
                     _$effect3((_$p) => _$setProp3(_el$52, "fg", mono() ? theme().text.muted : hot() ? theme().text.feedback.warning.base : theme().text.muted, _$p));
                     return _el$52;
                   })(), _$createComponent2(Show2, {
@@ -5075,14 +5076,15 @@ var HudCard = (props) => {
       get children() {
         return (() => {
           const size = () => g().contextSize;
-          const meter = () => contextMeter(size(), g().compactAtTokens, CONTEXT_BAR_CELLS, ascii());
+          const capacity = () => g().contextLimit ?? g().compactAtTokens;
+          const meter = () => contextMeter(size(), capacity(), CONTEXT_BAR_CELLS, ascii());
           const hot = () => meter().hot;
           const barFg = () => mono() ? theme().text.base : hot() ? theme().text.feedback.warning.base : theme().text.feedback.info.base;
           const trailFg = () => mono() ? theme().text.muted : hot() ? theme().text.feedback.warning.base : theme().text.muted;
           const marker = () => compactMarker(g().loopCompact, ascii());
           return _$createComponent3(Show3, {
             get when() {
-              return g().compactAtTokens !== undefined;
+              return capacity() !== undefined;
             },
             get fallback() {
               return (() => {
@@ -5137,7 +5139,7 @@ var HudCard = (props) => {
               _$setProp4(_el$31, "flexShrink", 0);
               _$insert4(_el$31, () => meter().text);
               _$setProp4(_el$32, "wrapMode", "none");
-              _$insert4(_el$32, () => `~${formatTokens(size())} of ${formatTokens(g().compactAtTokens)} \xB7 ${meter().pct}%`);
+              _$insert4(_el$32, () => `~${formatTokens(size())} of ${formatTokens(capacity())} \xB7 ${meter().pct}%`);
               _$insert4(_el$28, _$createComponent3(Show3, {
                 get when() {
                   return marker();

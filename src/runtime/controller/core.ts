@@ -205,7 +205,7 @@ export class GoalController {
   }
 
   /** Builds a snapshot from a record the caller already holds. Freshness is the record's; runtime may be undefined (a foreign-snapshot read serves no runtime truth). */
-  private snapshotRecord(record: GoalRecord, runtime: Runtime | undefined, spend?: UsageSnapshot, contextSize?: number): GoalSnapshot {
+  private snapshotRecord(record: GoalRecord, runtime: Runtime | undefined, spend?: UsageSnapshot, contextSize?: number, contextLimit?: number): GoalSnapshot {
     // The auto-compact threshold is constant per session, so it rides every snapshot — cheap, and it lets
     // the dialog render the context meter without knowing anything about the server's configuration.
     const compactAtTokens = this.deps.config.compactAtTokens
@@ -231,6 +231,7 @@ export class GoalController {
       ...(spend ? { spend } : {}),
       ...(typeof compactAtTokens === "number" && compactAtTokens > 0 ? { compactAtTokens } : {}),
       ...(contextSize !== undefined && Number.isFinite(contextSize) && contextSize >= 0 ? { contextSize } : {}),
+      ...(contextLimit !== undefined && Number.isFinite(contextLimit) && contextLimit > 0 ? { contextLimit } : {}),
     }) as GoalSnapshot
   }
 
@@ -245,10 +246,10 @@ export class GoalController {
     })
   }
 
-  snapshot(sessionID: string, spend?: UsageSnapshot, contextSize?: number): GoalSnapshot | null {
+  snapshot(sessionID: string, spend?: UsageSnapshot, contextSize?: number, contextLimit?: number): GoalSnapshot | null {
     const record = this.goals.get(sessionID)
     if (!record) return null
-    return this.snapshotRecord(record, this.runtimes.get(sessionID), spend, contextSize)
+    return this.snapshotRecord(record, this.runtimes.get(sessionID), spend, contextSize, contextLimit)
   }
 
   /**
@@ -258,13 +259,13 @@ export class GoalController {
    * writes, never adopts, never resets turns/baseline. Returns null for missing records and for
    * records owned by another directory.
    */
-  async peekSnapshot(sessionID: string, spend?: UsageSnapshot, contextSize?: number): Promise<GoalSnapshot | null> {
+  async peekSnapshot(sessionID: string, spend?: UsageSnapshot, contextSize?: number, contextLimit?: number): Promise<GoalSnapshot | null> {
     const inMemory = this.goals.get(sessionID)
-    if (inMemory) return this.snapshotRecord(inMemory, this.runtimes.get(sessionID), spend, contextSize)
+    if (inMemory) return this.snapshotRecord(inMemory, this.runtimes.get(sessionID), spend, contextSize, contextLimit)
     const stored = await this.bestEffort(this.deps.store.load(sessionID), "goal load", { sessionID })
     if (!stored) return null
     if (!sameDirectory(stored.directory, this.directoryFor(sessionID))) return null
-    return this.snapshotRecord(stored, undefined, spend, contextSize)
+    return this.snapshotRecord(stored, undefined, spend, contextSize, contextLimit)
   }
 
   /**
@@ -338,10 +339,12 @@ export class GoalController {
     const runtime = this.runtimes.get(record.sessionID)
     if (!runtime?.figures) return
     const figures = runtime.figures
+    // The model window is unaffected by compaction — only the measured size half is dropped/replaced.
+    const keptLimit = figures.contextLimit !== undefined ? { contextLimit: figures.contextLimit } : {}
     runtime.figures =
       freshContextSize !== undefined && Number.isFinite(freshContextSize) && freshContextSize >= 0
         ? { ...figures, contextSize: freshContextSize }
-        : { ...(figures.spend !== undefined ? { spend: figures.spend } : {}) }
+        : { ...(figures.spend !== undefined ? { spend: figures.spend } : {}), ...keptLimit }
   }
 
   /**
@@ -467,6 +470,18 @@ export class GoalController {
     if (!this.deps.estimateContext) return undefined
     const size = await this.bestEffort(this.deps.estimateContext(sessionID), "context estimate", { sessionID })
     return size !== undefined && Number.isFinite(size) && size >= 0 ? size : undefined
+  }
+
+  /**
+   * The selected model's usable context window; undefined when unknown. Mirrors `contextSize`'s shape so
+   * the RPC handler can resolve both figures together. Best-effort: a failed model/catalog read never
+   * breaks the goal path.
+   */
+  async contextLimit(sessionID: string): Promise<number | undefined> {
+    if (!this.goals.has(sessionID)) return undefined
+    if (!this.deps.contextLimit) return undefined
+    const limit = await this.bestEffort(this.deps.contextLimit(sessionID), "model context limit", { sessionID })
+    return limit !== undefined && Number.isFinite(limit) && limit > 0 ? limit : undefined
   }
 
   // ---------------------------------------------------------------- commands
@@ -1313,9 +1328,10 @@ export class GoalController {
     // controller and leaves no runtime state to resume. This additive marker survives store.flush() on dispose.
     record.pendingEvaluation = { turn, tools, condition: record.condition, phase: "evaluate", at: clock.now() }
     void this.commit(record)
-    const [usage, contextSize] = await Promise.all([
+    const [usage, contextSize, contextLimit] = await Promise.all([
       this.bestEffort(session.usage(sessionID), "usage", { sessionID }),
       this.contextSize(sessionID),
+      this.contextLimit(sessionID),
     ])
     // Per-turn spend: the delta against the previous reading (the arm-time reading seeds the first turn). Runtime-local — after a restore there is no previous reading, so the verdict carries no spend rather than a cumulative-since-set number.
     const turnSpend = usage && runtime.turnUsage ? diffUsage(usage, runtime.turnUsage) : undefined
@@ -1330,6 +1346,7 @@ export class GoalController {
     runtime.figures = {
       ...(spendSinceBaseline !== undefined ? { spend: spendSinceBaseline } : {}),
       ...(contextSize !== undefined ? { contextSize } : {}),
+      ...(contextLimit !== undefined ? { contextLimit } : {}),
     }
     const abort = new AbortController()
     runtime.abort = abort
@@ -3083,7 +3100,10 @@ export class GoalController {
         // context figure rides along from the runtime (the last measured estimate — the authoritative fresh
         // number for the finished record); absent a runtime it is simply omitted, never fabricated.
         const figures = this.runtimes.get(record.sessionID)?.figures
-        this.deps.emitter.changed(record.sessionID, this.snapshot(record.sessionID, diffUsage(usage, record.baseline), figures?.contextSize))
+        this.deps.emitter.changed(
+          record.sessionID,
+          this.snapshot(record.sessionID, diffUsage(usage, record.baseline), figures?.contextSize, figures?.contextLimit),
+        )
       })
       .catch((error) => this.deps.log.warn("final spend snapshot failed", { sessionID: record.sessionID, error: errorMessage(error) }))
       .finally(() => this.pendingUsage.delete(usageSnapshot))
@@ -3376,7 +3396,7 @@ export class GoalController {
     if (this.goals.get(record.sessionID) !== record) return
     const runtime = this.runtimes.get(record.sessionID)
     const figures = runtime?.figures
-    const snapshot = this.snapshot(record.sessionID, figures?.spend, figures?.contextSize)
+    const snapshot = this.snapshot(record.sessionID, figures?.spend, figures?.contextSize, figures?.contextLimit)
     if (runtime && snapshot) runtime.waitingPaint = snapshot.waiting
     this.deps.emitter.changed(record.sessionID, snapshot)
   }

@@ -180,3 +180,39 @@ describe("contextSize over RPC", () => {
     expect(out.goal?.contextSize).toBeUndefined()
   })
 })
+
+describe("contextLimit over RPC", () => {
+  test("get passes the controller-provided model window into the peek; a missing implementation passes none", async () => {
+    const calls: Array<[string, unknown, unknown, unknown]> = []
+    const withCtx: Stub = {
+      ...stub({ restored: true }),
+      contextLimit: async () => 150_000,
+      peekSnapshot: (async (sessionID: string, spend?: UsageSnapshot, contextSize?: number, contextLimit?: number) => {
+        calls.push([sessionID, spend, contextSize, contextLimit])
+        return { ...snapshot(), ...(contextLimit !== undefined ? { contextLimit } : {}) }
+      }) as Stub["peekSnapshot"],
+    }
+    const handlers = createRpcHandlers({ controller: withCtx, log: silentLog })
+    const out = await handlers.get({ sessionID: "ses_test" })
+    expect(calls[0]?.[3]).toBe(150_000)
+    expect(out.goal?.contextLimit).toBe(150_000)
+
+    const bare = stub({ restored: true })
+    const handlers2 = createRpcHandlers({ controller: bare, log: silentLog })
+    const out2 = await handlers2.get({ sessionID: "ses_test" })
+    expect(out2.goal?.contextLimit).toBeUndefined()
+  })
+
+  test("a failing model-window read still yields the snapshot (never a 500)", async () => {
+    const failing: Stub = {
+      ...stub({ restored: true }),
+      contextLimit: async () => {
+        throw new Error("catalog read exploded")
+      },
+    }
+    const handlers = createRpcHandlers({ controller: failing, log: silentLog })
+    const out = await handlers.get({ sessionID: "ses_test" })
+    expect(out.goal?.sessionID).toBe("ses_test")
+    expect(out.goal?.contextLimit).toBeUndefined()
+  })
+})

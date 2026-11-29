@@ -43,6 +43,8 @@ export interface ControllerDeps {
   readonly compactAtBoundary?: (sessionID: string, opts?: { force?: boolean; cold?: boolean }) => Promise<BoundaryCompactResult>
   /** Estimated model-visible context size in tokens, or undefined when unknown. Used to detect a landed boundary compaction. */
   readonly estimateContext?: (sessionID: string) => Promise<number | undefined>
+  /** The selected model's usable context window in tokens (OpenCode v2's `inputWindow(model.limit)`), or undefined when unknown. Feeds the HUD context meter. */
+  readonly contextLimit?: (sessionID: string) => Promise<number | undefined>
   /** Session context/messages for scoped transcript/artifact evidence checks (best-effort). */
   readonly context?: (sessionID: string) => Promise<readonly unknown[]>
   readonly clock: Clock
@@ -108,7 +110,7 @@ export interface Runtime {
   /** Cumulative usage reading from the previous evaluation turn (arm-time reading seeds it). Runtime-local like armUsage; a restored runtime drops it, so the first recorded verdict after a restore carries no turn spend — never estimated. */
   turnUsage?: UsageSnapshot
   /** Last host-measured figures, computed at evaluation time: spend vs the record baseline and the estimated prompt-context size. Carried by every `changed` snapshot this session emits until recomputed (compaction landing drops or replaces the context half — it describes a context the host just replaced). Runtime-local like armUsage; a restored runtime drops it. */
-  figures?: { readonly spend?: UsageSnapshot; readonly contextSize?: number }
+  figures?: { readonly spend?: UsageSnapshot; readonly contextSize?: number; readonly contextLimit?: number }
   /** Reuse cache for identical fresh verification-command results within the same evaluated turn/HEAD. */
   verifyCache?: { head?: string; turn: number; results: Map<string, import("../../core/types.ts").VerifyCheckEvidence> }
 }

@@ -496,11 +496,14 @@ export const HudCard = (props: {
           </box>
         )}
       </Show>
-      {/* context — the estimate against the auto-compact threshold, the same dial the boundary compaction reads. Omitted when the server cannot estimate (same contract as the dialog's context row); dropped by the row plan under a viewport ceiling, after spend. */}
+      {/* context — the estimate against the selected model's usable window (OpenCode v2's inputWindow(model.limit)), falling back to the auto-compact threshold when the model window is unknown. Omitted when the server cannot estimate (same contract as the dialog's context row); dropped by the row plan under a viewport ceiling, after spend. */}
       <Show when={plan().context && g().contextSize !== undefined}>
         {(() => {
           const size = () => g().contextSize as number
-          const meter = () => contextMeter(size(), g().compactAtTokens, CONTEXT_BAR_CELLS, ascii())
+          // Read against OpenCode's real model window when known; compactAtTokens is the plugin's own
+          // threshold and only a fallback, never the headline capacity.
+          const capacity = () => g().contextLimit ?? g().compactAtTokens
+          const meter = () => contextMeter(size(), capacity(), CONTEXT_BAR_CELLS, ascii())
           const hot = () => meter().hot
           const barFg = () => (mono() ? theme().text.base : hot() ? theme().text.feedback.warning.base : theme().text.feedback.info.base)
           const trailFg = () => (mono() ? theme().text.muted : hot() ? theme().text.feedback.warning.base : theme().text.muted)
@@ -510,7 +513,7 @@ export const HudCard = (props: {
           const marker = () => compactMarker(g().loopCompact, ascii())
           return (
             <Show
-              when={g().compactAtTokens !== undefined}
+              when={capacity() !== undefined}
               fallback={
                 <box flexDirection="row" gap={1}>
                   <text wrapMode="none" flexShrink={0} width={LABEL} fg={theme().text.faint}>
@@ -526,7 +529,7 @@ export const HudCard = (props: {
                   context
                 </text>
                 <text wrapMode="none" flexShrink={0} fg={barFg()}>{meter().text}</text>
-                <text wrapMode="none" fg={trailFg()}>{`~${formatTokens(size())} of ${formatTokens(g().compactAtTokens as number)} · ${meter().pct}%`}</text>
+                <text wrapMode="none" fg={trailFg()}>{`~${formatTokens(size())} of ${formatTokens(capacity() as number)} · ${meter().pct}%`}</text>
                 <Show when={marker()}>{(m) => <text wrapMode="none" flexShrink={0} fg={compactMarkerFg(theme(), m().tone, mono())}>{`· ${m().text}`}</text>}</Show>
               </box>
             </Show>
