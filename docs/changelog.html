@@ -65,6 +65,7 @@
 <!-- behavior-change: loop-v2-arm-retry — the post-commit stale race now parks the v2 arm dispatch on the loop-recovery timer instead of swallowing it, and an armDispatched flag prevents duplicate kickoff steers; a queued continuation steer is superseded by the arm so the next iteration starts with its own condition. Verified with the focused loop suite and the full gate. -->
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- changes:start -->
+<tr><td><code>2026-11-29 01:10 UTC</code></td><td>feat(reset-context): carry an optional handoff recap into the cold checkpoint</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 00:59 UTC</code></td><td>fix(loop): deliver the v2 kickoff when a wake owns the arm tail</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 00:36 UTC</code></td><td>fix(loop): hand the loop plan to the owner, not the evaluator</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 00:05 UTC</code></td><td>fix(prompter): dedupe propose candidates before paging</td><td>commit</td></tr>
@@ -94,11 +95,10 @@
 <tr><td><code>2026-11-28 05:18 UTC</code></td><td>docs(judge): describe the parented child and primary wake guard</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 05:02 UTC</code></td><td>Make the distilled planner text the single arming authority</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 04:18 UTC</code></td><td>fix(goal-loop): keep no-gap verdict text from arming the next iteration</td><td>commit</td></tr>
-<tr><td><code>2026-11-28 02:36 UTC</code></td><td>docs: fold changelog pending for drop-headless-driver-guidance</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-29 00:59 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="../LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-29 01:10 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 <!-- behavior-change: room-presence-protocol — `coordinator identify <session-id>` registers a live lease's messaging address (one per live lease, duplicates refused) and `coordinator peers [--json]` reports a read-only roster of live agents with session, claimed paths, status and FIFO turn. The roster is derived from existing lease state and the merge lock, so it adds no second registry, no lock and no writes; worktree isolation and FIFO merge ordering stay unchanged. -->
 <!-- behavior-change: drop-headless-driver-guidance — the `<opencode-cli>` first-turn guide no longer tells agents to install or drive the external opencode-headless plugin. Smoke-tests run the installed binary directly in a scratch directory, binary string extraction stays the host-truth route, and tmux `capture-pane -p` remains the zero-install fallback. -->
 </div><script src="app.js"></script></body></html>
