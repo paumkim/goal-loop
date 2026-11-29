@@ -4,9 +4,12 @@ This is the working plan for the tree reorganization. It lives in the tree so th
 split map and the phase order are findable rather than existing only in chat. Update it in each
 phase as paths actually change.
 
-> **Status (2026-11-28):** all phases, including the Group 2 source/test retarget, landed on `dev`. The handoff below is a completed historical record.
+> **Status (2026-11-29):** all phases, including the Group 2 source/test retarget, landed on `dev`. The handoff below is a completed historical record. A final readability pass (`repo-folder-structure-human-readable`) moved the loose `test/*.test.ts` files into named topic folders and added `STRUCTURE.md`.
 
 ## Progress
+
+- Phase 4 — done (2026-11-29, `repo-folder-structure-human-readable`): the 34 loose test files at the root of `test/` moved into `core/`, `docs/`, `plugin/`, `prompter/`, `release/`, `rubric/`, `runtime/`, `script/` and `spec/`. Relative imports and `import.meta.dir` depths were retargeted; three `file.ts:N` citations in `SPEC.md` were updated. `STRUCTURE.md` adds the plain-language tree map; README, AGENTS and this plan link it. Full `bun run check` green (2901 tests, 0 fail, wiring 38/38).
+- Accepted deviation for phase 4: the loose files at the root of `src/` and the root-level `.md` docs were deliberately NOT moved. `script/gate/build.ts` pins `src/tui.tsx`, `package.json` pins the root entry facades, and gates pin the root docs; moving them would break the published package and the checks. `STRUCTURE.md` explains each of those exceptions.
 
 - Phase 1 — done: root maps, `CONTRIBUTING.md`, `bunfig.toml`, `specs/README.md` and this plan.
 - Phase 2 — done: workstream log archived, checklist moved to `docs/audits/`, screenshots moved to

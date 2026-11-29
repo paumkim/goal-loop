@@ -71,6 +71,7 @@
 <!-- behavior-change: loop-v2-arm-retry — the post-commit stale race now parks the v2 arm dispatch on the loop-recovery timer instead of swallowing it, and an armDispatched flag prevents duplicate kickoff steers; a queued continuation steer is superseded by the arm so the next iteration starts with its own condition. Verified with the focused loop suite and the full gate. -->
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- changes:start -->
+<tr><td><code>2026-11-29 07:52 UTC</code></td><td>refactor(test): group loose tests into topic folders; add STRUCTURE.md</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 07:26 UTC</code></td><td>fix(runtime): gate threshold auto-compaction to reused sessions</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 07:21 UTC</code></td><td>refactor: give /goal and /goal-loop separate command folders</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 07:02 UTC</code></td><td>fix: re-arm evaluations abstained for late evidence</td><td>commit</td></tr>
@@ -100,7 +101,6 @@
 <tr><td><code>2026-11-28 09:53 UTC</code></td><td>refactor: archive workstream log and move audit and assets under docs</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 09:44 UTC</code></td><td>docs: add repository maps, contributing rules and reorg plan</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 09:15 UTC</code></td><td>fix(loop): bound no-gap contract with NO_GAP sentinel and close abort window</td><td>commit</td></tr>
-<tr><td><code>2026-11-28 08:36 UTC</code></td><td>fix(evaluator): wait for the planner instead of a verdict timer</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>

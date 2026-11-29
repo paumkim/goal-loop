@@ -152,6 +152,7 @@ Many settings can be overridden via environment variables (the nested `update` g
 
 | Concern | Home |
 | --- | --- |
+| Plain-language tour of every folder and file | [STRUCTURE.md](STRUCTURE.md) |
 | Install, quickstart, commands, config reference | this file |
 | Agent rules and coordinator protocol | `AGENTS.md`, `docs/parallel-work.md`, `docs/judge-flow.md` |
 | Contribution, release and PR rules | [CONTRIBUTING.md](CONTRIBUTING.md), `RELEASE-CHECKLIST.md` |
