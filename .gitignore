@@ -11,6 +11,7 @@ worktrees/
 .term/coordinator/.merge-lock/
 .term/coordinator/.state-stash.*
 .term/coordinator/.state.*
+.term/coordinator/advancement.jsonl
 worktree/wt-*
 .docs-watch-state.json
 .pkgtest-load/

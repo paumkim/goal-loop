@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+# Genuine-advancement checklist: compare a pre-merge tree with a merged tree.
+# Prints one JSON object with five yes/no items. The coordinator calls this
+# before it fast-forwards dev, so a change that does not advance the system is
+# refused with an explicit list of failed items.
+#
+# usage: advancement-checklist <repo> <old-ref> <new-ref> <slug> <green:yes|no>
+
+repo="${1:-}"
+old="${2:-}"
+new="${3:-}"
+slug="${4:-}"
+green="${5:-no}"
+
+if [ -z "$repo" ] || [ -z "$old" ] || [ -z "$new" ] || [ -z "$slug" ]; then
+  printf 'usage: advancement-checklist <repo> <old-ref> <new-ref> <slug> <green:yes|no>\n' >&2
+  exit 2
+fi
+if ! command -v jq >/dev/null 2>&1; then
+  printf 'error: jq is required for the advancement checklist\n' >&2
+  exit 2
+fi
+
+changed_files=$(git -C "$repo" diff --name-only "$old" "$new" 2>/dev/null || true)
+
+changed=no
+[ -n "$changed_files" ] && changed=yes
+
+# The declaration is a new behavior-change entry for this lease in the changelog.
+# merge-next folds .term/changelog-pending/<slug>.md into the page before this gate.
+declared=no
+if git -C "$repo" cat-file -e "${new}:docs/changelog.html" 2>/dev/null; then
+  new_body=$(git -C "$repo" show "${new}:docs/changelog.html" 2>/dev/null || true)
+  old_body=$(git -C "$repo" show "${old}:docs/changelog.html" 2>/dev/null || true)
+  marker="behavior-change: ${slug} "
+  if printf '%s' "$new_body" | grep -Fq "$marker" && ! printf '%s' "$old_body" | grep -Fq "$marker"; then
+    declared=yes
+  fi
+fi
+
+test_pattern='(^|/)(test|tests)/|\.test\.tsx?$'
+
+tested=no
+if printf '%s\n' "$changed_files" | grep -Eq "$test_pattern"; then
+  tested=yes
+fi
+
+count_matching() {
+  local ref="$1" pattern="$2" n
+  n=$(git -C "$repo" ls-tree -r --name-only "$ref" 2>/dev/null | grep -Ec "$pattern") || n=0
+  printf '%s' "$n"
+}
+
+count_gates() {
+  local ref="$1" n
+  n=$(git -C "$repo" ls-tree -r --name-only "$ref" -- script/gate 2>/dev/null | grep -c .) || n=0
+  printf '%s' "$n"
+}
+
+old_tests=$(count_matching "$old" "$test_pattern")
+new_tests=$(count_matching "$new" "$test_pattern")
+old_gates=$(count_gates "$old")
+new_gates=$(count_gates "$new")
+
+preserved=no
+if [ "$new_tests" -ge "$old_tests" ] && [ "$new_gates" -ge "$old_gates" ]; then
+  preserved=yes
+fi
+
+verdict=no
+if [ "$changed" = yes ] && [ "$declared" = yes ] && [ "$tested" = yes ] &&
+   [ "$preserved" = yes ] && [ "$green" = yes ]; then
+  verdict=yes
+fi
+
+jq -n \
+  --arg slug "$slug" --arg old "$old" --arg new "$new" --arg verdict "$verdict" \
+  --arg changed "$changed" --arg declared "$declared" --arg tested "$tested" \
+  --arg preserved "$preserved" --arg green "$green" \
+  --arg tests "$old_tests -> $new_tests" --arg gates "$old_gates -> $new_gates" \
+  '{
+    slug: $slug, old: $old, new: $new, verdict: $verdict,
+    checks: [
+      {id: "changed",   ok: $changed,   detail: (if $changed == "yes" then "merged tree differs from dev" else "no tracked change" end)},
+      {id: "declared",  ok: $declared,  detail: (if $declared == "yes" then "new behavior-change entry for " + $slug else "no new behavior-change entry for " + $slug end)},
+      {id: "tested",    ok: $tested,    detail: (if $tested == "yes" then "test file added or modified" else "no test file changed" end)},
+      {id: "preserved", ok: $preserved, detail: "test files " + $tests + ", gate scripts " + $gates},
+      {id: "green",     ok: $green,     detail: (if $green == "yes" then "check green on merged tree" else "check did not pass" end)}
+    ]
+  }'
