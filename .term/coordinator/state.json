@@ -9777,6 +9777,26 @@
       "submittedAt": "2026-11-29T19:24:41Z",
       "mergedAt": "2026-11-29T19:27:33Z",
       "mergedInto": "dev"
+    },
+    "loop-command-queue-cutover": {
+      "agent": "orchestrator",
+      "paths": "src,test,package.json,SPEC.md,docs,STRUCTURE.md,README.md,script",
+      "branch": "wt/loop-command-queue-cutover",
+      "worktree": "worktree/wt-loop-command-queue-cutover",
+      "status": "done",
+      "createdAt": "2026-11-29T19:42:11Z",
+      "activityAt": "2026-11-29T19:55:26Z",
+      "activity": "submitted loop-command-queue-cutover — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-29T19:42:11Z",
+      "submittedAt": "2026-11-29T19:55:26Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-29T19:55:26Z",
+      "forcedScopeFiles": [
+        "packages/loop/src/engine.ts"
+      ],
+      "mergedAt": "2026-11-29T19:58:13Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
