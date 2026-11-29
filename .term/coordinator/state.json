@@ -9668,13 +9668,28 @@
       "paths": "src/plugin/hooks.ts,src/session-reports.ts,test/runtime/session-reports.test.ts",
       "branch": "wt/session-reports-truncation-clarity",
       "worktree": "worktree/wt-session-reports-truncation-clarity",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-29T17:48:59Z",
       "activityAt": "2026-11-29T17:52:16Z",
       "activity": "submitted session-reports-truncation-clarity — awaiting merge",
       "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
       "sessionAt": "2026-11-29T17:48:59Z",
-      "submittedAt": "2026-11-29T17:52:16Z"
+      "submittedAt": "2026-11-29T17:52:16Z",
+      "mergedAt": "2026-11-29T18:21:55Z",
+      "mergedInto": "dev"
+    },
+    "keep-subagent-report-on-wake": {
+      "agent": "e02d58",
+      "paths": "src/hooks.ts,test/plugin/plugin.test.ts",
+      "branch": "wt/keep-subagent-report-on-wake",
+      "worktree": "worktree/wt-keep-subagent-report-on-wake",
+      "status": "submitted",
+      "createdAt": "2026-11-29T18:11:21Z",
+      "activityAt": "2026-11-29T18:16:02Z",
+      "activity": "submitted keep-subagent-report-on-wake — awaiting merge",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-29T18:11:21Z",
+      "submittedAt": "2026-11-29T18:16:02Z"
     }
   },
   "mergeLock": null,
