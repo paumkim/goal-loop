@@ -2784,6 +2784,54 @@ describe("/reset-context drops context in place", () => {
     }
   })
 
+  test("an optional recap becomes the only carried-forward checkpoint", async () => {
+    const { ctx, calls, hooks } = context(repository())
+    const recap = [
+      "STATE: wt/reset-context-recap-handoff, wiring recap into /reset-context",
+      "DIAGNOSIS: commands.ts set an empty string; hooks.ts copied it to an empty summary",
+      "MODEL: the slash command can carry the same five-field handoff as the tool",
+      "ACTION: built and verified on the lease branch",
+      "NEXT: merge and keep the plain no-argument cold path",
+    ].join("\n")
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const command = calls.commands.find((command: any) => command.name === "reset-context")
+      expect(command.description).toContain("STATE:")
+      expect(command.description).toContain("NEXT:")
+      await command.execute({ sessionID: "ses_1", prompt: { text: recap }, delivery: "steer" })
+      expect(calls.compacts).toEqual(["ses_1"])
+      const event: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(event)
+      expect(event.result?.summary).toBe(recap)
+      expect(event.result?.native).toBeUndefined()
+      expect(event.result?.metadata).toEqual({ recent: "" })
+      expect(calls.notices.some((notice: any) => notice.message.includes("only your recap"))).toBe(true)
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("an oversized recap refuses before marking or compacting", async () => {
+    const { ctx, calls, hooks } = context(repository())
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const command = calls.commands.find((command: any) => command.name === "reset-context")
+      let threw = false
+      try {
+        await command.execute({ sessionID: "ses_1", prompt: { text: "x".repeat(601) }, delivery: "steer" })
+      } catch {
+        threw = true
+      }
+      expect(threw).toBe(true)
+      expect(calls.compacts).toEqual([])
+      const event: any = { sessionID: "ses_1", result: undefined }
+      await hooks.compaction!(event)
+      expect(event.result).toBeUndefined()
+    } finally {
+      await dispose?.()
+    }
+  })
+
   test("the override is consumed once, so a later automatic compaction keeps the harness summary", async () => {
     const { ctx, calls, hooks } = context(repository())
     const dispose = await (plugin as any).setup(ctx)
