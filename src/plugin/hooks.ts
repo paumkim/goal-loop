@@ -621,24 +621,52 @@ export function startEventPump(deps: EventPumpDeps): void {
   // ---- event pump with reconnect
   const route = createRouter({ controller, background, log, compactor })
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
-  // sessionID -> identity of the last terminal event whose report was captured. Keying on the turn's
-  // event identity (not wall time) lets a new turn capture even seconds after the previous one, while
-  // a replayed terminal event for the same turn is still ignored.
+  // sessionID -> identity of the last terminal event whose report was *persisted*. Keying on the turn's
+  // event identity (not wall time) lets a new turn capture even seconds after the previous one, while a
+  // replayed terminal event for the same turn is still ignored. The mark is written only after the save
+  // succeeds, so a transient storage failure leaves the turn capturable on a replay instead of losing it
+  // forever to a dedup hit on a report that was never stored.
   const lastSessionReport = new Map<string, string>()
-  const captureSessionReport = (event: ServerEvent) => {
+  const captureSessionReport = async (event: ServerEvent): Promise<void> => {
     if (probe || !terminalTypes.has(event.type)) return
     const data = event.data as { sessionID?: unknown } | undefined
     const sessionID = typeof data?.sessionID === "string" ? data.sessionID : ""
     if (!sessionID) return
     const turnKey = event.id ?? (typeof event.durable?.seq === "number" ? `seq:${event.durable.seq}` : undefined)
     if (turnKey !== undefined && lastSessionReport.get(sessionID) === turnKey) return
-    if (turnKey !== undefined) lastSessionReport.set(sessionID, turnKey)
-    void (async () => {
-      const messages = await ctx.session.context({ sessionID } as Parameters<typeof ctx.session.context>[0])
-      const text = extractSessionReportText(messages as readonly unknown[])
-      if (!text) return
+    let messages: unknown
+    try {
+      messages = await ctx.session.context({ sessionID } as Parameters<typeof ctx.session.context>[0])
+    } catch (error) {
+      log.warn("session report context read failed", { sessionID, error: String(error) })
+      return
+    }
+    const text = extractSessionReportText(messages as readonly unknown[])
+    if (!text) return
+    try {
       await saveSessionReport(ctx.storage, { sessionID, at: systemClock.now(), text })
-    })().catch((error) => log.warn("session report capture failed", { sessionID, error: String(error) }))
+    } catch (error) {
+      log.warn("session report capture failed", { sessionID, error: String(error) })
+      return
+    }
+    if (turnKey !== undefined) lastSessionReport.set(sessionID, turnKey)
+    // The feed is pull-based: a stored report alone never reaches a parent that is not about to call
+    // goal_msg_read. Steer one wake into the owner after the save so it can pull the report now. No wake
+    // without a turnKey (a replay would have no dedupe and could loop), for a root session (it has no
+    // distinct owner — waking itself would feed its own next turn back into capture), or for harness
+    // children (the host already wakes their owner on completion).
+    if (turnKey === undefined || background.internalAgentOf(sessionID) !== undefined) return
+    try {
+      // Same owner address as `agentIdFor` / `goal_msg_read`: the parent reads its workers' feed. A root
+      // session is its own address and is skipped above. Steer the identical one-line wake `goal_msg_send`
+      // uses; goal_msg_read surfaces the stored report alongside any messages, so one wake covers both.
+      const info = await ctx.session.get({ sessionID }).catch(() => undefined) as { parentID?: unknown } | undefined
+      const address = info?.parentID
+      if (typeof address !== "string" || address === "" || address === sessionID) return
+      await ctx.session.prompt({ sessionID: address, text: MESSAGE_WAKE_TEXT, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
+    } catch (error) {
+      log.warn("session report wake failed", { sessionID, error: String(error) })
+    }
   }
   void (async () => {
     let backoff = 500
@@ -647,7 +675,7 @@ export function startEventPump(deps: EventPumpDeps): void {
         for await (const event of ctx.event.subscribe({ signal: lifetime.signal })) {
           backoff = 500
           route(event as ServerEvent)
-          captureSessionReport(event as ServerEvent)
+          await captureSessionReport(event as ServerEvent)
         }
       } catch (error) {
         if (lifetime.signal.aborted) break

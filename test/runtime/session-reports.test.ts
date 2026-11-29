@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
+import { MESSAGE_WAKE_TEXT } from "../../src/core/prompts.ts"
 import type { StoragePort } from "../../src/runtime/ports.ts"
 import {
   extractSessionReportText,
@@ -33,8 +34,20 @@ async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<voi
   if (!predicate()) throw new Error("timed out waiting for a session report")
 }
 
+interface FakeOptions {
+  /** parentID reported for the captured worker; undefined models a root session with no owner. */
+  readonly parentID?: string
+  /** Records every ctx.session.prompt (used to assert the report wake). */
+  readonly prompts?: Array<{ sessionID: string; text: string; delivery?: string }>
+  /** Emit each event this many times with the same id, modelling a replayed terminal event. */
+  readonly repeat?: number
+  /** Make the first storage.set throw once, modelling a transient write failure. */
+  readonly failFirstSet?: boolean
+}
+
 /** Enough of a host context to load the plugin and deliver terminal events. */
-function fakeContext(reportText: string, eventTypes: readonly string[]) {
+function fakeContext(reportText: string, eventTypes: readonly string[], options: FakeOptions = {}) {
+  const { parentID, prompts, repeat = 1, failFirstSet } = options
   const directory = mkdtempSync(join(tmpdir(), "goal-session-report-"))
   process.on("exit", () => rmSync(directory, { recursive: true, force: true }))
   const git = join(directory, ".git")
@@ -42,6 +55,17 @@ function fakeContext(reportText: string, eventTypes: readonly string[]) {
   writeFileSync(join(git, "HEAD"), "ref: refs/heads/dev\n")
   writeFileSync(join(git, "refs", "heads", "dev"), "0".repeat(40))
   const { port: storage, map } = memoryStorage()
+  if (failFirstSet) {
+    const realSet = storage.set
+    let first = true
+    storage.set = async (key, value) => {
+      if (first) {
+        first = false
+        throw new Error("transient storage failure")
+      }
+      await realSet(key, value)
+    }
+  }
   const tools: any[] = []
   const messages = [
     assistant([{ type: "tool", name: "bash" }, { type: "text", text: "working on it" }]),
@@ -53,9 +77,9 @@ function fakeContext(reportText: string, eventTypes: readonly string[]) {
     location: { directory },
     agent: { transform: async (fn: (editor: any) => void) => fn({ update: () => {} }) },
     session: {
-      prompt: async () => {},
+      prompt: async (input: any) => { void prompts?.push(input) },
       synthetic: async () => {},
-      get: async (input: any) => ({ id: input.sessionID, parentID: undefined, tokens: {} }),
+      get: async (input: any) => ({ id: input.sessionID, parentID, tokens: {} }),
       context: async () => messages,
       compact: async () => {},
       hook: async () => {},
@@ -73,7 +97,7 @@ function fakeContext(reportText: string, eventTypes: readonly string[]) {
     event: {
       subscribe: async function* () {
         for (const [i, type] of eventTypes.entries()) {
-          yield { id: `terminal-${i}`, type, data: { sessionID: "ses_worker" } }
+          for (let r = 0; r < repeat; r++) yield { id: `terminal-${i}`, type, data: { sessionID: "ses_worker" } }
         }
       },
     },
@@ -226,6 +250,61 @@ describe("automatic session reports in the plugin", () => {
     } finally {
       if (previous === undefined) delete process.env.OPENCODE_GOAL_PROBE
       else process.env.OPENCODE_GOAL_PROBE = previous
+    }
+  })
+
+  test("a captured report steers one wake into the owner, not the worker or the session itself", async () => {
+    const prompts: Array<{ sessionID: string; text: string; delivery?: string }> = []
+    const { ctx, map } = fakeContext("Built the parser.", ["session.execution.succeeded"], {
+      parentID: "ses_parent",
+      prompts,
+      repeat: 2,
+    })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      await new Promise((r) => setTimeout(r, 40))
+      const wakes = prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT)
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0]!.sessionID).toBe("ses_parent")
+      expect(wakes[0]!.delivery).toBe("steer")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("a root session's report does not wake the session itself", async () => {
+    const prompts: Array<{ sessionID: string; text: string; delivery?: string }> = []
+    const { ctx, map } = fakeContext("Root report", ["session.execution.succeeded"], { prompts })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      await new Promise((r) => setTimeout(r, 40))
+      expect(prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT)).toHaveLength(0)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("a transient storage failure leaves the turn capturable on a replay", async () => {
+    const prompts: Array<{ sessionID: string; text: string; delivery?: string }> = []
+    const { ctx, map } = fakeContext("Recovered report", ["session.execution.succeeded"], {
+      parentID: "ses_parent",
+      prompts,
+      repeat: 2,
+      failFirstSet: true,
+    })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      await new Promise((r) => setTimeout(r, 40))
+      const reports = [...map.entries()].filter(([key]) => key.startsWith(SESSION_REPORT_PREFIX))
+      expect(reports).toHaveLength(1)
+      expect((reports[0]![1] as { text: string }).text).toBe("Recovered report")
+      // The replay reached the new-report path (no stale dedup mark from the failed save), so the owner wakes.
+      expect(prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT).map((p) => p.sessionID)).toEqual(["ses_parent"])
+    } finally {
+      await dispose()
     }
   })
 })
