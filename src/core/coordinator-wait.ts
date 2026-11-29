@@ -17,6 +17,16 @@ import type { BackgroundPort } from "../runtime/ports.ts"
 /** Storage prefix for standby records, deliberately separate from goal records and agent messages. */
 export const STANDBY_PREFIX = "goal/standby/v1/"
 
+/**
+ * Durable merge obligation: written when a merge-turn wake is delivered and retired only when the lease lands.
+ * A delivered wake is not proof that the agent ran `merge-next` — the obligation keeps the session parked and
+ * lets the watcher re-wake a submitted-but-unmerged head, so a lost or ignored wake cannot stall the lease.
+ */
+export const MERGE_OBLIGATION_PREFIX = "goal/merge-obligation/v1/"
+
+/** Quiet period after a delivered wake before the watcher re-sends it while the lease is still unmerged. */
+export const MERGE_WAKE_REINTERVAL_MS = 60_000
+
 export interface StandbyRecord {
   /** Submitted lease the agent is waiting to land. */
   readonly slug: string
@@ -33,17 +43,23 @@ export interface StandbyRecord {
  */
 export const standbyKey = (sessionID: string, slug: string): string => `${STANDBY_PREFIX}${sessionID}/${slug}`
 
+/** Decode a `<session>/<slug>` key under a known prefix. Legacy keys carry only the session id. */
+function splitKey(key: string, prefix: string): { sessionID: string; slug?: string } | undefined {
+  if (!key.startsWith(prefix)) return undefined
+  const rest = key.slice(prefix.length)
+  const slash = rest.indexOf("/")
+  const sessionID = slash === -1 ? rest : rest.slice(0, slash)
+  if (!sessionID) return undefined
+  return slash === -1 ? { sessionID } : { sessionID, slug: rest.slice(slash + 1) || undefined }
+}
+
 /** Decode a standby key. Legacy keys carry only a session id, with the slug supplied by the record body. */
 export function standbySessionFromKey(key: string): string | undefined {
-  const rest = key.startsWith(STANDBY_PREFIX) ? key.slice(STANDBY_PREFIX.length) : ""
-  const slash = rest.indexOf("/")
-  return (slash === -1 ? rest : rest.slice(0, slash)) || undefined
+  return splitKey(key, STANDBY_PREFIX)?.sessionID
 }
 
 export function standbySlugFromKey(key: string): string | undefined {
-  const rest = key.startsWith(STANDBY_PREFIX) ? key.slice(STANDBY_PREFIX.length) : ""
-  const slash = rest.indexOf("/")
-  return slash === -1 ? undefined : rest.slice(slash + 1) || undefined
+  return splitKey(key, STANDBY_PREFIX)?.slug
 }
 
 export function isStandbyRecord(value: unknown): value is StandbyRecord {
@@ -52,11 +68,37 @@ export function isStandbyRecord(value: unknown): value is StandbyRecord {
   return typeof r.slug === "string" && r.slug !== "" && typeof r.address === "string" && typeof r.at === "number"
 }
 
+/** A standby record promoted to a merge obligation. `notifiedAt` is 0 until the first wake lands. */
+export interface MergeObligationRecord extends StandbyRecord {
+  readonly notifiedAt?: number
+}
+
+export const mergeObligationKey = (sessionID: string, slug: string): string => `${MERGE_OBLIGATION_PREFIX}${sessionID}/${slug}`
+
+export function mergeObligationSessionFromKey(key: string): string | undefined {
+  return splitKey(key, MERGE_OBLIGATION_PREFIX)?.sessionID
+}
+
+export function mergeObligationSlugFromKey(key: string): string | undefined {
+  return splitKey(key, MERGE_OBLIGATION_PREFIX)?.slug
+}
+
+export function isMergeObligation(value: unknown): value is MergeObligationRecord {
+  if (!isStandbyRecord(value)) return false
+  const notifiedAt = (value as MergeObligationRecord).notifiedAt
+  return notifiedAt === undefined || (typeof notifiedAt === "number" && Number.isFinite(notifiedAt))
+}
+
+export const obligationNotifiedAt = (record: MergeObligationRecord): number =>
+  typeof record.notifiedAt === "number" && Number.isFinite(record.notifiedAt) ? record.notifiedAt : 0
+
 /** Structural view of coordinator state; the CLI writes more fields, none of which matter to the wake check. */
 interface CoordinatorLease {
   readonly status?: unknown
   readonly submittedAt?: unknown
   readonly createdAt?: unknown
+  /** Session id registered by `coordinator identify` — the address a recovery wake can re-queue to. */
+  readonly agent?: unknown
 }
 export interface CoordinatorState {
   readonly leases?: Record<string, CoordinatorLease>
@@ -99,6 +141,15 @@ export function isMergeTurn(state: CoordinatorState, slug: string): boolean {
   if (!lease || lease.status !== "submitted") return false
   if (state.mergeLock !== null && state.mergeLock !== undefined) return false
   return fifoHead(state) === slug
+}
+
+/**
+ * Registered wake address of a lease. Recovery must not invent an address: only a session id registered on the
+ * lease by `coordinator identify` (automatic on claim) is safe to wake, and it uses the CLI's own charset.
+ */
+export function mergeWakeAddress(lease: CoordinatorLease | undefined): string | undefined {
+  const agent = lease?.agent
+  return typeof agent === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(agent) ? agent : undefined
 }
 
 /**

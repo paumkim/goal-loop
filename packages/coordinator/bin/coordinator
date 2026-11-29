@@ -2308,6 +2308,58 @@ do_queue() {
   return 0
 }
 
+# Read-only recovery sweep: the submitted lease whose wake the plugin watcher owes the owner.
+# A wake that was lost or ignored leaves a submitted lease at the FIFO head with no one landing it.
+# Report that lease with the exact command that lands it; never touch dev or a worktree here.
+do_recover() {
+  need_jq
+  ensure_state
+  read_config
+  local json=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --json) json=1; shift ;;
+      -h|--help)
+        printf 'usage: coordinator recover [--json]\n\n  Report the submitted lease waiting for its merge turn (FIFO head, no live merge lock), with the exact `merge-next` command that lands it. Read-only: this never touches dev or a worktree. The plugin watcher runs the same sweep mechanically and re-wakes a lease whose wake was lost.\n'
+        return 0 ;;
+      *)
+        printf 'unknown recover option: %s\n' "$1" >&2
+        return 1 ;;
+    esac
+  done
+
+  local locked rows bin
+  bin=$(basename "$0")
+  locked=$(merge_status_json 2>/dev/null | jq -r '.mergeInProgress // false' 2>/dev/null || printf 'false')
+  if [ "$locked" = "true" ]; then
+    rows='[]'
+  else
+    rows=$(jq -c --arg bin "$bin" '[ [ .leases | to_entries[] | select(.value.status == "submitted") ]
+        | sort_by(.value.submittedAt // .value.createdAt // "")
+        | .[0] | select(. != null)
+        | { slug: .key,
+            branch: (.value.branch // ("wt/" + .key)),
+            agent: (.value.agent // ""),
+            submittedAt: (.value.submittedAt // .value.createdAt // ""),
+            command: ($bin + " merge-next --wait --target " + .key) } ]' "$STATE_FILE" 2>/dev/null || printf '[]')
+  fi
+
+  if [ "$json" -eq 1 ]; then
+    printf '{"due":%s}\n' "$rows"
+    return 0
+  fi
+  printf 'merge recovery (submitted, unmerged, FIFO head):\n'
+  local n
+  n=$(printf '%s' "$rows" | jq 'length' 2>/dev/null || printf '0')
+  if [ "${n:-0}" -eq 0 ]; then
+    printf '  (none)\n'
+    return 0
+  fi
+  printf '%s' "$rows" | jq -r '.[] | [.slug, .branch, .agent, .submittedAt, .command] | @tsv' | while IFS=$'\t' read -r slug branch agent subm cmd; do
+    printf '  %s (%s, agent %s, submitted %s)\n      %s\n' "$(plain_text "$slug")" "$(plain_text "$branch")" "$(plain_text "$agent")" "$(plain_text "$subm")" "$(plain_text "$cmd")"
+  done
+}
+
 # Health checks for a repo driven by this coordinator. Exits 1 when any check FAILs.
 do_doctor() {
   need_jq
@@ -2753,6 +2805,7 @@ show_help() {
   printf '  merge-status                                        read-only merge lock view as JSON: mergeInProgress, holder, ageSeconds, recommendation\n'
   printf '  await-merge [--timeout SECONDS]                     poll the existing merge lock until free, then print merge-status JSON (exit 1 on timeout)\n'
   printf '  migrate-worktree-dir [--dry-run] [--with-live-leases]  move legacy worktrees/ to worktree/, repair git records and rewrite config/lease paths\n'
+  printf '  recover [--json]                                    report the submitted head lease awaiting its merge wake, with the merge-next command that lands it (read-only)\n'
   printf '  doctor [--json]                                     health checks: main checkout, worktree, node_modules, SPEC marker, merge lock; --json emits {ok,failures,checks:[{name,level,message}]}\n'
   printf '  identify <session-id> [--slug <lease>]              register your session id on your live lease so peers can message you\n'
   printf '  peers [--json]                                      read-only roster of live agents, their sessions, paths and merge turn\n'
@@ -2785,6 +2838,8 @@ main() {
       shift; do_status "$@" ;;
     queue)
       shift; do_queue "$@" ;;
+    recover)
+      shift; do_recover "$@" ;;
     doctor)
       shift; do_doctor "$@" ;;
     identify)

@@ -5,8 +5,15 @@ import { join } from "node:path"
 import {
   claimedSlugFromClaimOutput,
   fifoHead,
+  isMergeObligation,
   isMergeTurn,
   isStandbyRecord,
+  mergeObligationKey,
+  mergeObligationSessionFromKey,
+  mergeObligationSlugFromKey,
+  mergeWakeAddress,
+  MERGE_OBLIGATION_PREFIX,
+  obligationNotifiedAt,
   readCoordinatorState,
   STANDBY_PREFIX,
   standbyKey,
@@ -54,6 +61,28 @@ describe("coordinator standby", () => {
     expect(standbySlugFromKey(key)).toBeUndefined()
     expect(standbySessionFromKey(`${STANDBY_PREFIX}`)).toBeUndefined()
     expect(standbySessionFromKey("unrelated/key")).toBeUndefined()
+  })
+
+  test("a merge obligation is keyed separately and validated without a delivery stamp", () => {
+    const key = mergeObligationKey("ses_parent", "wake-recovery-slug")
+    expect(key).toBe(`${MERGE_OBLIGATION_PREFIX}ses_parent/wake-recovery-slug`)
+    expect(mergeObligationSessionFromKey(key)).toBe("ses_parent")
+    expect(mergeObligationSlugFromKey(key)).toBe("wake-recovery-slug")
+    expect(mergeObligationSessionFromKey(standbyKey("ses_parent", "wake-recovery-slug"))).toBeUndefined()
+    const record = { slug: "wake-recovery-slug", address: "ses_parent", at: 1 }
+    expect(isMergeObligation(record)).toBe(true)
+    expect(obligationNotifiedAt(record)).toBe(0)
+    expect(obligationNotifiedAt({ ...record, notifiedAt: 42 })).toBe(42)
+    expect(isMergeObligation({ ...record, notifiedAt: "soon" })).toBe(false)
+    expect(isMergeObligation({ slug: "", address: "ses_parent", at: 1 })).toBe(false)
+  })
+
+  test("recovery wakes only a lease with a registered session id", () => {
+    expect(mergeWakeAddress({ agent: "ses_parent:123" })).toBe("ses_parent:123")
+    expect(mergeWakeAddress({ agent: "" })).toBeUndefined()
+    expect(mergeWakeAddress({ agent: "bad id" })).toBeUndefined()
+    expect(mergeWakeAddress({ agent: 42 })).toBeUndefined()
+    expect(mergeWakeAddress(undefined)).toBeUndefined()
   })
 
   test("the FIFO head is the oldest submitted lease, not the oldest claim", () => {
