@@ -113,7 +113,7 @@ describe("signReportMarkdown", () => {
 
   test("carries the generation stamp, the probed directory, and the condition", () => {
     const report = signReportMarkdown(loopGoal([entry(1, "a".repeat(40))]), signOf([entry(1, "a".repeat(40))]), stamp, "/repo/dir")
-    expect(report).toContain("# /goal-loop record signatures")
+    expect(report).toContain("# /loop record signatures")
     expect(report).toContain(`- Generated: ${new Date(stamp).toISOString()}`)
     expect(report).toContain("- Repository: /repo/dir")
     expect(report).toContain("- Condition: ship the release notes")

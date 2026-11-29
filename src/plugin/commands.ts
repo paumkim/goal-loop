@@ -24,7 +24,7 @@ export async function registerCommands(deps: CommandDeps): Promise<void> {
       })
     addCommand("goal", GOAL_DESCRIPTION, false)
     // /loop is the only loop command. It uses the same handler and machinery as
-    // the retired /goal-loop name; no second registration is needed.
+    // the retired /loop name; no second registration is needed.
     addCommand("loop", LOOP_DESCRIPTION, true)
 
     editor.add({

@@ -1792,7 +1792,7 @@ function verifyRecord(goal, probe) {
 }
 function verifyReportMarkdown(goal, verification, nowMs, directory) {
   return renderRecordReport(goal, verification, {
-    title: "# /goal-loop record verification",
+    title: "# /loop record verification",
     columnHeader: "resolves",
     countsLine: `- Present: ${verification.present} \xB7 missing: ${verification.missing} \xB7 unknown: ${verification.unknown}`,
     footer: "Existence is not ancestry: a sha that resolves here may still belong to a rewritten history elsewhere. A sha that does not resolve is an unresolvable receipt, not proof of misconduct \u2014 the record says what HEAD was, this report says what the repository still holds. Unknown means git could not answer (no binary, not a repository, timed out) \u2014 never counted as missing. Existence is checked at the directory named above, at generation time, and says nothing about the working tree's cleanliness.",
@@ -1859,7 +1859,7 @@ function reachRecord(goal, probe) {
 }
 function reachReportMarkdown(goal, reach, nowMs, directory) {
   return renderRecordReport(goal, reach, {
-    title: "# /goal-loop record ancestry",
+    title: "# /loop record ancestry",
     columnHeader: "on this line",
     countsLine: `- On this line (ancestor of HEAD): ${reach.ancestors} \xB7 not on this line: ${reach.unreached} \xB7 unknown: ${reach.unknown}`,
     footer: "Not on this line is not misconduct: the sha may live on another branch, may have been rebased away, or this record may predate the merge that carried it. Existence is not ancestry, and ancestry is not content \u2014 a sha that belongs to this history may still carry a tree you have not read, and a sha that resolves here may still belong elsewhere. This report asks one question, per sha, of the repository at the directory named above, at generation time, and says nothing about which ref the work landed on, signatures, the working tree's cleanliness, or the content of any commit. Unknown means git could not answer (no binary, not a repository, unparseable sha, timed out) \u2014 never counted as \u201Cno\u201D.",
@@ -1927,7 +1927,7 @@ function signRecord(goal, probe) {
 }
 function signReportMarkdown(goal, sign, nowMs, directory) {
   return renderRecordReport(goal, sign, {
-    title: "# /goal-loop record signatures",
+    title: "# /loop record signatures",
     columnHeader: "under seal",
     countsLine: `- Under seal (git verified): ${sign.verified} \xB7 not under seal: ${sign.unverified} \xB7 unknown: ${sign.unknown}`,
     footer: "A signature attests integrity only as strongly as the key and the trust configured at the probed directory \u2014 git decides by its own rules. `verified` means git's configured rules accepted the commit's signature, nothing more, nothing less. Anything else \u2014 an unsigned commit, an expired or untrusted key, a bad signature \u2014 is `not under seal`, never proof of forgery; most commits are unsigned, and git's thresholds differ across machines and time. An unresolvable object has no signature to judge and reads `unknown`, never `not under seal`. Unknown means git could not answer (no binary, not a repository, unparseable sha, timed out) \u2014 never counted as \u201Cno\u201D. Existence is not ancestry, ancestry is not content, content is not intent \u2014 the EC and ED reports are the other halves, and none substitutes for another. This report asks one question, per sha, of the repository at the directory named above, at generation time \u2014 it says nothing about the key's origin, the author's intent, the commit's content, or the working tree's cleanliness.",
@@ -6477,7 +6477,7 @@ function attestSummaryLine(attestation) {
 function attestationReportMarkdown(result, nowMs, directory, fileName) {
   const stamp = stampOf(nowMs);
   const lines = [
-    "# /goal-loop sealed dossier attestation",
+    "# /loop sealed dossier attestation",
     "",
     `- Generated: ${stamp}`,
     `- Repository: ${directory}`,

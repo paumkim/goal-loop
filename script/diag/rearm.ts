@@ -3,7 +3,7 @@
  *
  * Run: bun script/diag/rearm.ts [--check]
  *
- * Every armed /goal-loop iteration re-reads the same evidence before touching
+ * Every armed /loop iteration re-reads the same evidence before touching
  * anything (AGENTS.md "Loop re-arm", docs/runtime.html "Re-read HEAD first"):
  *   git log --oneline -5, git status --short, git branch --show-current,
  *   plus coordinator status --json and git worktree list in a coordinator repo,

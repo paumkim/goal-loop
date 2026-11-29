@@ -113,7 +113,7 @@ function facts(input: EvaluationFacts, policy: CommitPolicy) {
  * that summary. No raw transcript dump — in a long-lived session that carried prior verdicts about other
  * conditions and a small model judged those instead of the armed one.
  *
- * `/goal-loop` is structurally different: the original goal is the constant objective, the armed condition is one
+ * `/loop` is structurally different: the original goal is the constant objective, the armed condition is one
  * numbered iteration (v1, v2, …) of it, and completed iterations ride as a compacted ledger (newest three, with an
  * explicit omitted count) instead of their old directives. No generation call, no new persisted field.
  */
@@ -257,7 +257,7 @@ export function summarizeInSession(input: LoopSummaryInput): string {
     ...summarizeFacts(input),
     ``,
     ...SUMMARY_ASK(input),
-    `</goal-loop-summary>`,
+    `</loop-summary>`,
   ].join("\n")
 }
 

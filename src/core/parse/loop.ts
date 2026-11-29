@@ -1,6 +1,6 @@
-/** `/goal-loop` parser only. Kept separate from the `/goal` parser so a change to one cannot touch the other. */
+/** `/loop` parser only. Kept separate from the `/goal` parser so a change to one cannot touch the other. */
 
-/** A leading `/goal-loop[-N|=N]` directive in a raw user prompt (the unknown-slash-command path). */
+/** A leading `/loop[-N|=N]` directive in a raw user prompt (the unknown-slash-command path). */
 export interface GoalLoopDirective {
   /** Everything after the directive token, trimmed: the objective/context. The directive and N are never part of it. */
   readonly objective: string
@@ -10,12 +10,12 @@ export interface GoalLoopDirective {
   readonly invalidCount?: string
 }
 
-/** `/goal-loop` · `/goal-loop-<N>` · `/goal-loop=<N>` at the very beginning of the message. N must be ASCII digits, 1..1000. */
-const GOAL_LOOP_DIRECTIVE = /^\/goal-loop(?:[-\=]([^\s]*))?(?=[\s]|$)/
+/** `/loop` · `/loop-<N>` · `/loop=<N>` at the very beginning of the message. N must be ASCII digits, 1..1000. */
+const GOAL_LOOP_DIRECTIVE = /^\/loop(?:[-\=]([^\s]*))?(?=[\s]|$)/
 
 /**
  * Parse a leading goal-loop directive out of raw prompt text. Returns undefined when the text does not start with one
- * (the `/goal` command, a plain prompt, `/goal-loopy ...`). Everything after the token is the objective; the count is
+ * (the `/goal` command, a plain prompt, `/loopy ...`). Everything after the token is the objective; the count is
  * never part of the completion condition. Surrounding whitespace before/after the token is ignored.
  * An invalid suffix does not throw and does not get guessed: `invalidCount` is set and the caller falls back to the default.
  */

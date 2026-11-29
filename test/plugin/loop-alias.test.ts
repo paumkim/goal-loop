@@ -1,6 +1,6 @@
 /**
  * Functional guard: /loop is the one registered loop command, bound to the
- * loop handler. The old /goal-loop name is retired, so no second name may be
+ * loop handler. The old /loop name is retired, so no second name may be
  * registered. This exercises registerCommands with a fake context and checks
  * the actual registered names, not source text.
  */

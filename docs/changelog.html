@@ -7,6 +7,7 @@
 <a href="index.html">Home</a><a href="architecture.html">Architecture</a><a href="runtime.html">Runtime</a><a href="config.html">Config</a><a href="core.html">Core</a><a href="install.html">Install</a><a href="changelog.html">Changelog</a>
 </aside>
 <main id="main"><h1>Changelog</h1>
+<!-- behavior-change: retire-goal-loop-command — `/loop` is now the only registered loop command: `registerCommands` no longer registers `/goal-loop`, so the retired name is not a slash command any more. The raw directive spelling moved with it: `/loop-<N>` / `/loop=N` are now parsed by `src/core/parse/loop.ts`, with docs, prompts, notices, artifact headers and tests updated to match. Every persisted loop field is unchanged. The wiring-audit command check pins `/loop` instead of the retired name, and focused plugin/TUI tests pin the registered names. -->
 <!-- behavior-change: separate-goal-goal-loop — `/goal` and `/goal-loop` now live in separate folders: command behavior in `src/plugin/goal/` and `src/plugin/goal-loop/`, with a registration-only facade at `src/plugin/commands.ts` and one shared arming kernel at `src/plugin/commands/shared.ts`. The two parsers live at `src/core/parse/goal.ts` and `src/core/parse/loop.ts` behind the `src/core/parse.ts` facade, and the raw loop directive handler moved out of `src/hooks.ts` into the loop folder. Both commands still arm the same state machine; a change to one command no longer edits the other's file. `test/command-separation.test.ts` pins folder ownership and the no-cross-import rule. -->
 <!-- behavior-change: abstention-rearm — a judge-gate `no-fresh-evidence` / `parent-active-no-summary` abstention no longer strands the goal on `active`: the controller re-reads the finished turn's transcript on a short bounded timer (1.5s, max four) and lands the verdict once the parent's late report is present. Permanent abstentions (`empty-condition`, `nested-headless`) stay inert. No goal state is mutated on the abstain path, and a new turn or a landed verdict clears the retry budget. Regression tests pin the re-judgment and the bound. -->
 <!-- behavior-change: full-codebase-optimization — three hot-path optimizations with no output change: normalizeReason memoizes on the trimmed key so whitespace variants share one bounded cache entry (memoizeBounded now exposes size()/clear()); the loop-advance backlog suggestion is async with an injectable reader so the growing ledger no longer blocks the event loop; and the status dialog's dossier memo depends only on the goal snapshot, sampling the clock untracked so a 15s tick no longer rebuilds the document, outline and match counts. Regression tests pin the cache key, the non-blocking read and the byte-identical dossier across a tick. -->
@@ -71,6 +72,7 @@
 <!-- behavior-change: loop-v2-arm-retry — the post-commit stale race now parks the v2 arm dispatch on the loop-recovery timer instead of swallowing it, and an armDispatched flag prevents duplicate kickoff steers; a queued continuation steer is superseded by the arm so the next iteration starts with its own condition. Verified with the focused loop suite and the full gate. -->
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- changes:start -->
+<tr><td><code>2026-11-29 11:19 UTC</code></td><td>fix(plugin): retire /goal-loop command in favor of /loop</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 10:50 UTC</code></td><td>fix(plugin): stop duplicate wake on subagent report capture</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 10:30 UTC</code></td><td>feat(loop): register /loop as out-of-box alias of /goal-loop</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 08:36 UTC</code></td><td>fix(plugin): collapse duplicate subagent-report wakes across plugin instances</td><td>commit</td></tr>
@@ -100,7 +102,6 @@
 <tr><td><code>2026-11-28 10:35 UTC</code></td><td>reorg: retarget docs, wiring and name-field pins after Group1 rename</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 10:27 UTC</code></td><td>reorg: extend docs ref candidates and exclude audits dir</td><td>commit</td></tr>
 <tr><td><code>2026-11-28 10:26 UTC</code></td><td>reorg(code): split oversized modules behind facades</td><td>commit</td></tr>
-<tr><td><code>2026-11-28 10:14 UTC</code></td><td>refactor: regroup scripts into script/{gate,render,release,diag}</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>

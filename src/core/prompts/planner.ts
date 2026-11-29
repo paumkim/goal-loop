@@ -24,7 +24,7 @@ export const LOOP_PLANNER_AGENT_TITLE = "Loop planner"
  * lives inside the evaluator session, so a weak role let it emit an evaluator report instead of
  * the next iteration's condition.
  */
-export const LOOP_PLANNER_SYSTEM_PROMPT = `You are the Loop planner of an armed /goal-loop. You are NOT the evaluator and NOT the worker.
+export const LOOP_PLANNER_SYSTEM_PROMPT = `You are the Loop planner of an armed /loop. You are NOT the evaluator and NOT the worker.
 
 Your only job: read the planning request in the next message and choose the next iteration's goal condition. That message is the authoritative contract; follow its output options exactly.
 
@@ -87,7 +87,7 @@ export function commitStatusSuffix(policy: CommitPolicy): string {
 }
 
 interface LoopPreamble {
-  /** 1-based iteration; 1 is the goal set by `/goal-loop` itself. */
+  /** 1-based iteration; 1 is the goal set by `/loop` itself. */
   readonly iteration: number
   readonly maxLoops: number
   readonly objective: string
@@ -123,7 +123,7 @@ function loopPreamble(loop: LoopPreamble): string[] {
 }
 
 /**
- * First turn: the condition itself is the directive. `loop` is set only for `/goal-loop` goals.
+ * First turn: the condition itself is the directive. `loop` is set only for `/loop` goals.
  * `planned` marks a condition distilled by the arm-time planner: the condition is already self-contained, so the
  * heuristic fuzzy / opencode-cli / coordinator essays are skipped entirely — that bloat is what the planner removes.
  */
@@ -198,7 +198,7 @@ export function loopContinuation(
 }
 
 /**
- * Re-anchor queued after a compaction lands on a live (`/goal-loop`) session. Compaction replaces history with a
+ * Re-anchor queued after a compaction lands on a live (`/loop`) session. Compaction replaces history with a
  * lossy summary; this restores the objective, the armed condition and the completed iterations from the plugin's
  * own record so the loop survives the cut. Queued (`resume: false`): it never wakes the session and never
  * interrupts an in-flight turn; the next steer the loop already dispatches carries it into the model's view.
@@ -219,7 +219,7 @@ export function loopReanchor(input: { iteration: number; maxLoops: number; objec
     ...AUDIT_AND_STOP,
     ``,
     `The compaction cut the thread, not the loop: keep working toward the armed condition. Do not wait for a user message.`,
-    `</goal-loop-reanchor>`,
+    `</loop-reanchor>`,
     DELEGATE_VERDICT,
   ].join("\n")
 }
@@ -345,7 +345,7 @@ const NEXT_GOAL_ASK = [
 const requiredCountAsk = (landed: number, maxLoops: number): string[] => [
   ``,
   `<required-count-override>`,
-  `This is a counted /goal-loop: ${landed} of ${maxLoops} required activations have landed, so ${maxLoops - landed} more are owed.`,
+  `This is a counted /loop: ${landed} of ${maxLoops} required activations have landed, so ${maxLoops - landed} more are owed.`,
   `LOOP_COMPLETE and NO_GAP are NOT accepted for this generation — the loop cannot close or defer before the count. Reply with ONE concrete next condition for the next owed activation: one line, under 300 characters, checkable from visible evidence at CURRENT HEAD, and not a restatement of the objective or of any completed condition.`,
   `If every feature gap is already closed, choose one concrete audit, verification or delivery step that produces fresh evidence for the constant objective. Do not reply LOOP_COMPLETE or NO_GAP and do not address the user.`,
   `</required-count-override>`,
@@ -378,7 +378,7 @@ export function nextGoalInSession(input: NextGoalInput): string {
     ``,
     ...NEXT_GOAL_ASK,
     ...(input.requiredCount ? requiredCountAsk(input.requiredCount.landed, input.requiredCount.maxLoops) : []),
-    `</goal-loop-next>`,
+    `</loop-next>`,
   ].join("\n")
 }
 

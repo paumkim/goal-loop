@@ -938,7 +938,7 @@ export function readUpdatePrefs(args, opts = {}) {
   const prefs = normalizePrefs(state.prefs);
   // A manually pinned `#dev` or SHA ref carries its channel in the pin itself. Without this
   // fallback, `channel` is derived but discarded, so `status` lies ("channel: main") and a bare
-  // `/goal-loop` update rewrites a dev pin to a stable tag, silently kicking the user off dev.
+  // `/loop` update rewrites a dev pin to a stable tag, silently kicking the user off dev.
   if (state.channel && !state.options?.update?.channel) prefs.channel = state.channel;
   return prefs;
 }
@@ -1052,7 +1052,7 @@ export async function resolveLatestRef(channel, opts = {}) {
 
 /**
  * Check GitHub for the channel's current ref and, unless --check/--dry-run, rewrite the config pin.
- * Network failures are reported, never thrown: a bare /goal-loop must not break the user's turn.
+ * Network failures are reported, never thrown: a bare /loop must not break the user's turn.
  */
 export async function update(args, opts = {}) {
   const checkOnly = args.includes("--check");
@@ -1121,7 +1121,7 @@ export function setUpdates(args, opts = {}) {
     return { code: 0, stdout: `dry-run: would set update mode to '${requested}' (channel ${prefs.channel})\n`, stderr: "" };
   }
   writeUpdatePrefs(args, opts, prefs);
-  return { code: 0, stdout: `updates: ${requested} (channel ${prefs.channel}); bare /goal-loop now ${requested === "off" ? "shows status only" : "checks for updates"}\n`, stderr: "" };
+  return { code: 0, stdout: `updates: ${requested} (channel ${prefs.channel}); bare /loop now ${requested === "off" ? "shows status only" : "checks for updates"}\n`, stderr: "" };
 }
 
 export function status(args, opts = {}) {
@@ -1219,7 +1219,7 @@ function usage() {
     "",
     "  main   newest stable release tag from GitHub (default)",
     "  dev    latest dev commit — fast, may break things",
-    "  off    never check for updates; bare /goal-loop stays a status request",
+    "  off    never check for updates; bare /loop stays a status request",
     "  --check     report whether an update exists; do not change the config",
     "  --global    per-machine config (default): $XDG_CONFIG_HOME/opencode or ~/.config/opencode",
     "  --project   the current directory's project config (opencode.json[c] or .opencode/opencode.json[c])",

@@ -1,5 +1,5 @@
 /**
- * Separation guard for the two commands. `/goal` and `/goal-loop` are different functionalities with
+ * Separation guard for the two commands. `/goal` and `/loop` are different functionalities with
  * different owners; these pins keep their code in separate files so a change to one cannot silently edit
  * the other. The shared arming kernel stays in `src/plugin/commands/shared.ts` and both parsers stay
  * reachable through the `src/core/parse.ts` facade, so no caller has to change when either side moves.
@@ -15,7 +15,7 @@ const ROOT = join(import.meta.dir, "..", "..")
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8")
 const exists = (path: string): boolean => existsSync(join(ROOT, path))
 
-describe("/goal and /goal-loop separation", () => {
+describe("/goal and /loop separation", () => {
   test("each command owns its own folder and files", () => {
     for (const path of [
       "src/plugin/goal/command.ts",
@@ -31,7 +31,7 @@ describe("/goal and /goal-loop separation", () => {
     expect(facadeGoal).toBe(parseGoalCommand)
     expect(facadeLoop).toBe(parseGoalLoopDirective)
     expect(parseGoalCommand("clear", 10)).toEqual({ type: "clear" })
-    expect(parseGoalLoopDirective("/goal-loop-3 build it")).toEqual({ objective: "build it", maxLoops: 3 })
+    expect(parseGoalLoopDirective("/loop-3 build it")).toEqual({ objective: "build it", maxLoops: 3 })
   })
 
   test("the two command surfaces do not import each other", () => {

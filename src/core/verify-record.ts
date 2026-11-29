@@ -87,7 +87,7 @@ export function verifyReportMarkdown(goal: GoalSnapshot, verification: RecordVer
     goal,
     verification,
     {
-      title: "# /goal-loop record verification",
+      title: "# /loop record verification",
       columnHeader: "resolves",
       countsLine: `- Present: ${verification.present} · missing: ${verification.missing} · unknown: ${verification.unknown}`,
       footer: "Existence is not ancestry: a sha that resolves here may still belong to a rewritten history elsewhere. A sha that does not resolve is an unresolvable receipt, not proof of misconduct — the record says what HEAD was, this report says what the repository still holds. Unknown means git could not answer (no binary, not a repository, timed out) — never counted as missing. Existence is checked at the directory named above, at generation time, and says nothing about the working tree's cleanliness.",

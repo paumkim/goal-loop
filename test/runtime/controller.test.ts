@@ -2813,7 +2813,7 @@ describe("repeated failure-signature escalation", () => {
   })
 })
 
-describe("parallel mixed /goal and /goal-loop sessions", () => {
+describe("parallel mixed /goal and /loop sessions", () => {
   function parallelHarness(options: Record<string, unknown> = {}, storage = new MemoryStorage()) {
     const clock = new FakeClock()
     const calls = { prompts: [] as any[], synthetic: [] as any[] }

@@ -21,7 +21,7 @@ Each folder owns one concern. A file's folder tells you its job before you open 
 
 | Folder | What lives there |
 | --- | --- |
-| `src/plugin/` | OpenCode plugin wiring: hooks, commands, `/goal`, `/goal-loop`, harness |
+| `src/plugin/` | OpenCode plugin wiring: hooks, commands, `/goal`, `/loop`, harness |
 | `src/core/` | Pure logic — parsing, config, dossiers, prompts, formatting. No stateful loop. |
 | `src/runtime/` | Stateful loop machinery — controller, evaluator, compactor, events, storage |
 | `src/prompter/` | The autonomous work loop that files, runs and verifies tasks |
@@ -37,7 +37,7 @@ Every test sits in a folder named after the part it checks. There are no loose t
 | --- | --- |
 | `test/core/` | Pure helpers: config, formatting, parsing, names |
 | `test/runtime/` | The stateful loop: controller, compactor, messaging, evaluator |
-| `test/plugin/` | Plugin wiring, `/goal` vs `/goal-loop`, cold replay |
+| `test/plugin/` | Plugin wiring, `/goal` vs `/loop`, cold replay |
 | `test/prompter/` | Autonomous work loop and its CLI |
 | `test/tui/` | Rendered UI, dialogs, HUD, snapshots |
 | `test/coordinator/` | Coordinator CLI: leases, worktrees, merges, messaging |
@@ -65,7 +65,7 @@ Every test sits in a folder named after the part it checks. There are no loose t
 ## "Where do I change…?"
 
 - **What `/goal` accepts** — `src/core/parse/goal.ts`, `src/plugin/goal/`
-- **What `/goal-loop` does after a win** — `src/plugin/goal-loop/`
+- **What `/loop` does after a win** — `src/plugin/goal-loop/`
 - **When context compaction happens** — `src/runtime/compactor.ts`
 - **How a verdict is judged** — `src/core/evaluator-agent.ts`, `src/runtime/evaluator.ts`
 - **A docs or SPEC gate that is failing** — `test/docs/`, `test/spec/`

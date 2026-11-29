@@ -168,7 +168,7 @@ export const selectBacklogSuggestion = async (
 
 /**
  * Workstream XLV — the arming-side no-new-gap gate, shared by the planner re-arm boundary (loopAdvance) and the
- * initial /goal-loop arm (arm()). Returns the matched ledger entry on a hit (exact normalized repeat, or token
+ * initial /loop arm (arm()). Returns the matched ledger entry on a hit (exact normalized repeat, or token
  * containment >= NEAR_DUP_CONTAINMENT / Jaccard >= NEAR_DUP_JACCARD against the normalized candidate), undefined otherwise. Never throws; the
  * empty candidate or an empty ledger can never match.
  */

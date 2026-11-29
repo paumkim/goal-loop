@@ -91,7 +91,7 @@ describe("parseAttestationAppendix", () => {
   })
 
   test("a plain export (no appendix) is unsealed, never attested", () => {
-    const parsed = parseAttestationAppendix("# /goal-loop record\n\nbookkeeping only\n")
+    const parsed = parseAttestationAppendix("# /loop record\n\nbookkeeping only\n")
     expect(parsed.kind).toBe("unsealed")
   })
 

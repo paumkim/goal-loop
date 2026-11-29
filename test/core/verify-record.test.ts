@@ -133,7 +133,7 @@ describe("verifyReportMarkdown", () => {
 
   test("carries the generation stamp, the probed directory, and the condition", () => {
     const report = verifyReportMarkdown(loopGoal([entry(1, "a".repeat(40))]), verificationOf([entry(1, "a".repeat(40))]), stamp, "/repo/dir")
-    expect(report).toContain("# /goal-loop record verification")
+    expect(report).toContain("# /loop record verification")
     expect(report).toContain(`- Generated: ${new Date(stamp).toISOString()}`)
     expect(report).toContain("- Repository: /repo/dir")
     expect(report).toContain("- Condition: ship the release notes")

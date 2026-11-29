@@ -1,4 +1,4 @@
-/** `/goal` parser only. Kept separate from the `/goal-loop` parser so a change to one cannot touch the other. */
+/** `/goal` parser only. Kept separate from the `/loop` parser so a change to one cannot touch the other. */
 
 export type GoalCommand =
   | { readonly type: "status" }

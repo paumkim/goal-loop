@@ -1,5 +1,5 @@
 /**
- * Arm-time planner. A raw `/goal` / `/goal-loop` body — often a pasted block from another model — is distilled by a
+ * Arm-time planner. A raw `/goal` / `/loop` body — often a pasted block from another model — is distilled by a
  * fresh child into one concise, self-contained condition before the worker ever sees it. That same distilled text is
  * the kickoff AND the armed condition: there is no second, JSON-shaped authority that could disagree with it. The
  * requester's own words are kept only as a folded provenance line in the transcript.

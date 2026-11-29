@@ -59,7 +59,7 @@ export interface GoalConfig {
   readonly compactAtTokens: number
   /** Request a host compaction at every loop-iteration boundary so the next version arms with a fresh context. Env OPENCODE_GOAL_COMPACT_ON_LOOP_ITERATION. */
   readonly compactOnLoopIteration: boolean
-  /** `/goal-loop` iteration cap; counts completed iterations. */
+  /** `/loop` iteration cap; counts completed iterations. */
   readonly maxLoops: number
   /** Token budget for the per-iteration summary and the next-goal generation; enforced as max(200, tokens) * 4 characters. */
   readonly maxLoopSummaryTokens: number

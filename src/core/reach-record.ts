@@ -89,7 +89,7 @@ export function reachReportMarkdown(goal: GoalSnapshot, reach: ReachVerification
     goal,
     reach,
     {
-      title: "# /goal-loop record ancestry",
+      title: "# /loop record ancestry",
       columnHeader: "on this line",
       countsLine: `- On this line (ancestor of HEAD): ${reach.ancestors} · not on this line: ${reach.unreached} · unknown: ${reach.unknown}`,
       footer: "Not on this line is not misconduct: the sha may live on another branch, may have been rebased away, or this record may predate the merge that carried it. Existence is not ancestry, and ancestry is not content — a sha that belongs to this history may still carry a tree you have not read, and a sha that resolves here may still belong elsewhere. This report asks one question, per sha, of the repository at the directory named above, at generation time, and says nothing about which ref the work landed on, signatures, the working tree's cleanliness, or the content of any commit. Unknown means git could not answer (no binary, not a repository, unparseable sha, timed out) — never counted as “no”.",

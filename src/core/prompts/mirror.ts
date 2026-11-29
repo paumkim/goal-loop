@@ -183,7 +183,7 @@ export const stripGoalContext = <T>(messages: ReadonlyArray<T>): T[] =>
 
 /**
  * While a goal is live, only the newest goal directive is state. Every older `<goal>` / `<goal-loop>` /
- * `<goal-continuation>` has been superseded: each arm re-states the armed condition and, for `/goal-loop`,
+ * `<goal-continuation>` has been superseded: each arm re-states the armed condition and, for `/loop`,
  * carries the previous summary plus a bounded version ledger. Keeping all of them makes long loops bloat the
  * worker's context with stale evaluator reasons. Keep the newest instruction, drop the older ones; all other
  * messages (including compaction checkpoints) are untouched. Notes are stripped separately by the hook.

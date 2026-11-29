@@ -653,7 +653,7 @@ describe("Evaluator.evaluate — novelty / advancement, forward-pointer gate (Wo
   const nativeFromBody = (body: string) => async () =>
     verdictFromNativeReport({ key: "native-report", body, state: "completed" })
   const transcriptWith = (messages: Array<[string, string]>) => [
-    { role: "user", content: "/goal-loop iteration 1 armed" },
+    { role: "user", content: "/loop iteration 1 armed" },
     ...messages.map(([role, content]) => ({ role, content })),
   ]
 

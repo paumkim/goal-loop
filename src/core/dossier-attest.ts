@@ -290,7 +290,7 @@ export function attestationReportMarkdown(
 ): string {
   const stamp = stampOf(nowMs)
   const lines: string[] = [
-    "# /goal-loop sealed dossier attestation",
+    "# /loop sealed dossier attestation",
     "",
     `- Generated: ${stamp}`,
     `- Repository: ${directory}`,
