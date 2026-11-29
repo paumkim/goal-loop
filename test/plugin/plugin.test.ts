@@ -1647,7 +1647,7 @@ describe("subagent reports reach a parent that has no goal of its own", () => {
     }
   })
 
-  test("a folded block is fresh when a new child is added, stale when unchanged", async () => {
+  test("a plain parent keeps a folded report on replay and when a new child is added", async () => {
     const { ctx, hooks } = context(repository())
     const dispose = await (plugin as any).setup(ctx)
     try {
@@ -1657,14 +1657,36 @@ describe("subagent reports reach a parent that has no goal of its own", () => {
       await hooks.context!(initial)
       expect(initial.messages).toEqual([own, first])
 
+      // The host wakes the parent once per report, and that wake turn presents the same report again. For a
+      // parent with no goal it must stay: it is the evidence the wake exists to assemble. Stripping it left
+      // the wake turn with no fresh user message and the model answered with zero output (silent report loss).
       const replay = contextEvent([own, first])
       await hooks.context!(replay)
-      expect(replay.messages).toEqual([own]) // same children — no new work, no fresh wake
+      expect(replay.messages).toEqual([own, first])
 
       const grown = folded("ses_a", "ses_b", "ses_c")
       const next = contextEvent([own, grown])
       await hooks.context!(next)
       expect(next.messages).toEqual([own, grown]) // ses_c arrived; do not hide it behind ses_a's id
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("a plain parent keeps its child's report as the trailing message on the wake turn", async () => {
+    const { ctx, hooks } = context(repository())
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const own = line("the user's own line")
+      const child = line(report("ses_worker", "the summary the host delivered"))
+      // First sight: the report arrived and the host admitted it into the parent's inbox.
+      await hooks.context!(contextEvent([own, child]))
+      // Second sight: the host's wake turn. The report must still be the last, fresh user message, otherwise
+      // the trailing-user repair refuses to re-add it and the model gets an old prompt and emits nothing.
+      const wake = contextEvent([own, child])
+      await hooks.context!(wake)
+      expect(wake.messages).toEqual([own, child])
+      expect(wake.messages[wake.messages.length - 1]).toEqual(child)
     } finally {
       await dispose?.()
     }
@@ -2131,7 +2153,7 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code.slice(code.indexOf("const planGoal =")).includes("cache: evaluatorChildBySession")).toBe(true)
     // Both children are dropped from model-bound context by id, not only by agent metadata.
     expect(code).toContain("background().internalAgentOf(id) !== undefined")
-    expect(code).toContain("return (live || !hadGoal) && fresh")
+    expect(code).toContain("return !hadGoal || (live && fresh)")
     // The digest still excludes harness-child reports so the judge scores fresh work, not the child's own words.
     expect(harness).toContain("!isPluginReport(message) && !isInternalChildReport(message)")
     expect(code).toContain("cache.set(sessionID, id)")
