@@ -1,0 +1,132 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Engine, type Config, type OpenCode } from "../src/engine.ts";
+import { Q } from "../src/queue.ts";
+
+class FakeAPI implements OpenCode {
+  children: { id: string; parent: string; agent: string }[] = [];
+  prompts: { session: string; text: string; delivery: string }[] = [];
+  alive = new Set<string>(["ses_parent"]);
+  childSeq = 0;
+  failCreate = false;
+
+  createChild(parent: string, agent: string) {
+    if (this.failCreate) throw new Error("createChild failed");
+    const id = `ses_child_${++this.childSeq}`;
+    this.children.push({ id, parent, agent });
+    this.alive.add(id);
+    return { id };
+  }
+  prompt(session: string, text: string, delivery: "queue" | "steer") {
+    this.prompts.push({ session, text, delivery });
+  }
+  sessionExists(id: string) { return this.alive.has(id); }
+}
+
+function setup(overrides: Partial<Config> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "loop-e-"));
+  const cfg: Config = {
+    parent: "ses_parent", dir, minQueue: 3, staleMs: 60_000,
+    plannerAgent: "general", planCooldownMs: 120_000, ...overrides,
+  };
+  const api = new FakeAPI();
+  let clock = 1_000_000;
+  const engine = new Engine(cfg, api, () => clock);
+  return { cfg, api, engine, advance: (ms: number) => (clock += ms), path: engine.queuePath };
+}
+
+describe("engine tick", () => {
+  test("empty queue spawns planner, does not dispatch work", () => {
+    const { engine, api } = setup();
+    const d = engine.tick();
+    expect(d.action).toBe("spawn-planner");
+    expect(api.children.length).toBe(1);
+    expect(api.children[0].agent).toBe("general");
+    expect(api.prompts.some((p) => p.delivery === "steer")).toBe(true);
+    expect(api.prompts.some((p) => p.session === "ses_parent")).toBe(false);
+  });
+
+  test("planner cooldown prevents a spawn storm", () => {
+    const { engine, api, advance } = setup({ minQueue: 3 });
+    engine.tick();               // spawns planner
+    advance(1_000);              // well inside cooldown
+    engine.tick();
+    expect(api.children.length).toBe(1);
+    advance(130_000);            // past cooldown
+    engine.tick();
+    expect(api.children.length).toBe(2);
+  });
+
+  test("queued goal is dispatched to parent with delivery queue", () => {
+    const { engine, api } = setup();
+    engine.add("do the thing");
+    engine.tick();
+    const toParent = api.prompts.filter((p) => p.session === "ses_parent");
+    expect(toParent.length).toBe(1);
+    expect(toParent[0].delivery).toBe("queue");
+    expect(toParent[0].text).toContain("do the thing");
+    expect(Q.count(engine.queuePath, "active")).toBe(1);
+  });
+
+  test("active goal blocks a second dispatch", () => {
+    const { engine, api } = setup();
+    engine.add("g1");
+    engine.tick();
+    api.prompts.length = 0;
+    expect(engine.tick().action).toBe("wait");
+    expect(api.prompts.filter((p) => p.session === "ses_parent").length).toBe(0);
+  });
+
+  test("crashed worker requeues stale and never prompts a dead session", () => {
+    const { engine, api, advance } = setup();
+    engine.add("g1");
+    engine.tick();                          // dispatched, now active
+    api.alive.delete("ses_parent");         // worker crashes
+    api.prompts.length = 0;
+    advance(120_000);                       // past stale threshold
+    const d = engine.tick();
+    expect(d.action).toBe("spawn-planner");
+    expect(Q.count(engine.queuePath, "queued")).toBe(1);
+    expect(api.prompts.filter((p) => p.session === "ses_parent").length).toBe(0);
+  });
+
+  test("planner create failure propagates without corrupting the queue", () => {
+    const { engine, api } = setup();
+    api.failCreate = true;
+    expect(() => engine.tick()).toThrow("createChild failed");
+    expect(Q.count(engine.queuePath, "queued")).toBe(0);
+    expect(Q.count(engine.queuePath, "planner")).toBe(0);
+  });
+
+  test("done marks complete then immediately dispatches next", () => {
+    const { engine, api } = setup({ minQueue: 1, planCooldownMs: 999_999 });
+    const first = engine.add("first");
+    engine.tick();
+    engine.add("second");
+    api.prompts.length = 0;
+    const d = engine.done(first.id, "finished");
+    expect(Q.count(engine.queuePath, "done")).toBe(1);
+    expect(d.action).toBe("work");
+    expect(api.prompts.some((p) => p.session === "ses_parent" && p.text.includes("second"))).toBe(true);
+  });
+
+  test("done on a non-active goal is ignored", () => {
+    const { engine } = setup();
+    expect(engine.done("nope", "x").action).toBe("idle");
+    expect(Q.count(engine.queuePath, "done")).toBe(0);
+  });
+
+  test("worker stays fed: while busy, queue is replenished", () => {
+    const { engine, api, advance } = setup({ minQueue: 3 });
+    engine.add("g1");
+    engine.tick();
+    expect(api.children.length).toBe(1); // planner spawned while worker busy
+    // planner appends three goals
+    engine.add("g2"); engine.add("g3"); engine.add("g4");
+    advance(1);
+    engine.tick();
+    expect(Q.count(engine.queuePath, "queued")).toBeGreaterThanOrEqual(2);
+  });
+});

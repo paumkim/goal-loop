@@ -1,0 +1,119 @@
+import { Engine, type Decision } from "./engine.ts";
+import { LiveOpenCode } from "./opencode.ts";
+import { loadConfig, initConfig } from "./config.ts";
+import { Q } from "./queue.ts";
+
+interface Args {
+  cmd: string;
+  rest: string[];
+  parent?: string;
+  min?: number;
+  staleMs?: number;
+  cooldownMs?: number;
+  agent?: string;
+  keep?: number;
+}
+
+function parse(argv: string[]): Args {
+  const [cmd, ...tail] = argv;
+  const out: Args = { cmd: cmd ?? "status", rest: [] };
+  for (let i = 0; i < tail.length; i++) {
+    const a = tail[i];
+    if (a === "--parent") out.parent = tail[++i];
+    else if (a === "--min") out.min = Number(tail[++i]);
+    else if (a === "--stale-ms") out.staleMs = Number(tail[++i]);
+    else if (a === "--cooldown-ms") out.cooldownMs = Number(tail[++i]);
+    else if (a === "--agent") out.agent = tail[++i];
+    else if (a === "--keep") out.keep = Number(tail[++i]);
+    else out.rest.push(a);
+  }
+  return out;
+}
+
+function usage(): void {
+  console.log(`loop — a queue that keeps the parent worker fed.
+
+Commands:
+  init --parent <ses_id> [--min 3] [--stale-ms 600000] [--cooldown-ms 120000] [--agent general]
+      Write config and create an empty queue.
+  add <text>              Add a goal (used by the planner subagent).
+  tick                    One event: stock queue, dispatch next goal if free.
+  done <id> "<summary>"   Mark a goal done, then dispatch next immediately.
+  status                  Show queue counts.
+  compact [--keep 20]     Trim old done goals and planner markers.
+
+Run from the repo that has .term/loop/config.json.`);
+}
+
+function main(): void {
+  const args = parse(process.argv.slice(2));
+  if (args.cmd === "help" || args.cmd === "--help" || args.cmd === "-h") {
+    usage();
+    return;
+  }
+
+  if (args.cmd === "init") {
+    if (!args.parent) throw new Error("loop init needs --parent <session-id>");
+    const cfg = initConfig({
+      parent: args.parent,
+      minQueue: args.min,
+      staleMs: args.staleMs,
+      planCooldownMs: args.cooldownMs,
+      plannerAgent: args.agent,
+    });
+    console.log(`loop: initialized ${cfg.dir} for parent ${cfg.parent}`);
+    return;
+  }
+
+  const cfg = loadConfig();
+  const engine = new Engine(cfg, new LiveOpenCode());
+
+  if (args.cmd === "add") {
+    const text = args.rest.join(" ").trim();
+    if (!text) throw new Error("loop add needs goal text");
+    const r = engine.add(text);
+    console.log(`loop: ${r.added ? "added" : "duplicate"} ${r.id} — ${text}`);
+    return;
+  }
+
+  if (args.cmd === "done") {
+    const [id, ...summaryParts] = args.rest;
+    if (!id) throw new Error("loop done needs a goal id");
+    const d = engine.done(id, summaryParts.join(" ").trim());
+    printDecision(d);
+    return;
+  }
+
+  if (args.cmd === "tick") {
+    printDecision(engine.tick());
+    return;
+  }
+
+  if (args.cmd === "status") {
+    const s = engine.status();
+    console.log(`loop: queued=${s.queued} active=${s.active} done=${s.done} dropped=${s.dropped}`);
+    console.log(`loop: queue=${s.goalFile}`);
+    return;
+  }
+
+  if (args.cmd === "compact") {
+    const r = Q.compact(engine.queuePath, args.keep ?? 20);
+    console.log(`loop: compacted — kept ${r.kept}, removed ${r.removed}`);
+    return;
+  }
+
+  usage();
+  process.exitCode = 1;
+}
+
+function printDecision(d: Decision): void {
+  console.log(`loop: ${d.action} — ${d.reason}`);
+  if (d.goal) console.log(`loop: goal ${d.goal.id}: ${d.goal.text}`);
+}
+
+try {
+  main();
+} catch (e) {
+  console.error(e instanceof Error ? e.message : String(e));
+  process.exitCode = 1;
+}
