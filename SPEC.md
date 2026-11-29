@@ -173,6 +173,7 @@ This file is the acceptance spec for the plugin as it ships today. The how and w
 > `startQueueLoop` (`src/plugin/goal-loop/queue-adapter.ts`), which resets `.term/loop/queue.jsonl`,
 > queues the objective as goal 1 and dispatches it with `delivery: "queue"`. The loop closes at a hard
 > `maxLoops` cap and has no evaluator-proposed next condition, so the snowball verdict loop is gone.
+> The raw `/loop[-N|=N]` prompt hook takes the same path; it no longer calls `arm()` either.
 > Items 11–18 below describe the retired judge-driven state machine and are preserved as history only.
 > The CLI equivalent is `loop start "<objective>" --parent <ses_id> [--max-loops N]`.
 

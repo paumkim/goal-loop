@@ -7,6 +7,7 @@ import type { GoalConfig } from "./core/config.ts"
 import type { GoalController } from "./runtime/controller.ts"
 import type { Evaluator } from "./runtime/evaluator.ts"
 import type { ArmInput } from "./harness.ts"
+import type { QueueStartInput, QueueStartResult } from "./plugin/goal-loop/queue-adapter.ts"
 import type { AgentMessaging } from "./runtime/messaging.ts"
 import { headlessReportName, headlessReportNameFromText } from "./runtime/background.ts"
 import { handleGoalLoopDirective } from "./plugin/goal-loop/raw-directive.ts"
@@ -33,6 +34,7 @@ interface HookDeps {
   readonly agentIdFor: (sessionID: string) => Promise<string>
   readonly handleBareLoop: (sessionID: string) => Promise<"update" | "status">
   readonly arm: (input: ArmInput) => Promise<{ text: string; status: string }>
+  readonly startQueueLoop: (input: QueueStartInput) => QueueStartResult
   /** sessionID -> handoff recap ("" for a plain /reset-context). Consumed once by the compaction hook. */
   readonly resetPending: Map<string, string>
   readonly isInjectedPrompt: (event: { readonly prompt?: unknown; readonly metadata?: unknown }) => boolean

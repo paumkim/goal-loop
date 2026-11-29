@@ -1,11 +1,11 @@
 /**
- * Raw `/goal-loop[-N|=N]` directive handling for the prompt hook. Moved out of the shared hooks file so
- * the loop's raw-prompt path is owned by the loop command; a change here cannot reach `/goal`.
+ * Raw `/loop[-N|=N]` directive handling for the prompt hook. The directive starts the same queue-driven
+ * loop as the registered command; it never arms the retired judge state machine.
  */
 import { CLEAR_ALIASES, parseGoalLoopDirective } from "../../core/parse.ts"
 import type { GoalConfig } from "../../core/config.ts"
 import type { GoalController } from "../../runtime/controller.ts"
-import type { ArmInput } from "../../harness.ts"
+import type { QueueStartInput, QueueStartResult } from "./queue-adapter.ts"
 
 export interface GoalLoopPromptEvent {
   readonly sessionID: string
@@ -17,13 +17,14 @@ export interface RawDirectiveDeps {
   readonly config: GoalConfig
   readonly controller: GoalController
   readonly handleBareLoop: (sessionID: string) => Promise<"update" | "status">
-  readonly arm: (input: ArmInput) => Promise<{ text: string; status: string }>
+  readonly startQueueLoop: (input: QueueStartInput) => QueueStartResult
+  readonly ctx: { readonly location: { readonly directory: string } }
 }
 
 /** Returns true when the prompt was a goal-loop directive and has been fully handled (including the strip
  *  for nested headless children). False means "not a directive" and the caller runs its normal prompt path. */
 export async function handleGoalLoopDirective(event: GoalLoopPromptEvent, deps: RawDirectiveDeps): Promise<boolean> {
-  const { nestedHeadless, config, controller, handleBareLoop, arm } = deps
+  const { nestedHeadless, config, controller, handleBareLoop, startQueueLoop, ctx } = deps
   const text = typeof event.prompt?.text === "string" ? event.prompt.text : ""
   const goalLoop = parseGoalLoopDirective(text)
   if (!goalLoop) return false
@@ -70,20 +71,15 @@ export async function handleGoalLoopDirective(event: GoalLoopPromptEvent, deps: 
     return true
   }
   const maxLoops = goalLoop.maxLoops ?? config.maxLoops
-  // One arm() for both paths: distil once, then admit that same text as the kickoff and arm it as the
-  // condition. The user's own words ride only as a provenance line, never as a competing instruction.
-  const originalPrompt = event.prompt.text
-  const { status } = await arm({
+  if (goalLoop.invalidCount !== undefined) controller.noteInvalidLoopCount(event.sessionID, goalLoop.invalidCount)
+  // Both admission paths now start the same bounded queue loop. The raw directive is stripped from the prompt:
+  // the engine dispatches goal 1 itself with `delivery: "queue"`, so this turn only acknowledges the start.
+  const { decision } = startQueueLoop({
     sessionID: event.sessionID,
-    raw: objective,
-    loop: true,
+    objective,
+    cwd: ctx.location.directory,
     maxLoops,
-    admitted: true,
-    setKickoff: (text) => { event.prompt.text = text },
-    ...(goalLoop.invalidCount !== undefined ? { invalidCount: goalLoop.invalidCount } : {}),
   })
-  // Workstream XLV: the arming-side no-new-gap gate refused (a terminal record was persisted and the notice
-  // fired). Restore the user's own line — the directive would tell the model a loop is armed when it is not.
-  if (status !== "active") event.prompt.text = originalPrompt
+  event.prompt.text = `Queue loop started for: ${objective}. Work the queued goal when it arrives. (${decision.reason})`
   return true
 }
