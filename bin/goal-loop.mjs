@@ -933,7 +933,14 @@ function commitStateChange(state, spec, options) {
 }
 
 export function readUpdatePrefs(args, opts = {}) {
-  return opts.prefs ? normalizePrefs(opts.prefs) : readPluginState(args, opts).prefs;
+  if (opts.prefs) return normalizePrefs(opts.prefs);
+  const state = readPluginState(args, opts);
+  const prefs = normalizePrefs(state.prefs);
+  // A manually pinned `#dev` or SHA ref carries its channel in the pin itself. Without this
+  // fallback, `channel` is derived but discarded, so `status` lies ("channel: main") and a bare
+  // `/goal-loop` update rewrites a dev pin to a stable tag, silently kicking the user off dev.
+  if (state.channel && !state.options?.update?.channel) prefs.channel = state.channel;
+  return prefs;
 }
 
 export function writeUpdatePrefs(args, opts, prefs) {
@@ -971,6 +978,10 @@ function compareSemver(a, b) {
   };
   const left = parts(a);
   const right = parts(b);
+  // Two equal stable versions are equal, not "a newer than b". Without this case the
+  // prerelease branch below reports 1 for identical tags, so a stable newest-tag sort can
+  // pick an arbitrary equal element instead of the first.
+  if (left.pre.length === 0 && right.pre.length === 0 && left.core.every((n, i) => n === right.core[i])) return 0;
   for (let i = 0; i < 3; i++) {
     const diff = left.core[i] - right.core[i];
     if (diff !== 0) return diff;

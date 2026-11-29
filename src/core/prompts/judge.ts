@@ -118,4 +118,4 @@ export const judgeMessageRequest = (from: string, body: string): string =>
  * lands twice still points at the right lease. Reverse only if standby resumes without a merge-step directive.
  */
 export const mergeTurnWakeText = (slug: string, bin = "coordinator"): string =>
-  `goal-loop: it is your merge turn for lease ${slug}. Run \`${bin} merge-next --wait --target ${slug}\` from the main repo, then confirm the lease is done with \`${bin} status --json\`. A submitted lease is only merge-ready, not done.`
+  `goal-loop: it is your merge turn for lease ${slug}. Run \`${bin} merge-next --wait --target ${slug}\` from the main repo, then confirm the lease is done with \`${bin} status --json --all\`. A submitted lease is only merge-ready, not done.`

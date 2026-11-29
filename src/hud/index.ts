@@ -86,8 +86,12 @@ export const compactMarker = (compact: LoopCompactState | undefined, ascii: bool
 export const waitingOnSubagents = (goal: GoalSnapshot): boolean =>
   goal.status === "active" && goal.evaluating !== true && (goal.waitingSubagents ?? 0) > 0
 
-const stateWord = (goal: GoalSnapshot): string => {
-  if (goal.status === "paused") return "paused"
+/**
+ * The active goal's activity word. One source for the pill, the card's `now` row, the dialog strip and
+ * the history rail: a delegated wait names its children at every zoom level, not only on the pill.
+ * Deliberately unchanged text for the pill's pinned frames.
+ */
+export const activityWord = (goal: GoalSnapshot): string => {
   if (goal.evaluating) return "checking"
   if (goal.waiting) {
     const count = goal.waitingSubagents ?? 0
@@ -99,6 +103,9 @@ const stateWord = (goal: GoalSnapshot): string => {
   return isRetryStuck(goal) ? "stuck" : "active"
 }
 
+const stateWord = (goal: GoalSnapshot): string =>
+  goal.status === "paused" ? "paused" : activityWord(goal)
+
 /** Boundary-compaction marker accent — the shared mapping behind the card's and the dialog's compaction-landed indicator. Mono drops the hue (the summary owns the words); color mode uses success/info for landed, warning for missed, faint for unresolvable. Structural theme so the card and the dialog share one mapping. */
 export const compactMarkerFg = <C>(theme: NeutralTheme<C>, tone: CompactMarkerTone, mono: boolean): C => {
   if (mono) return theme.text.muted
@@ -106,6 +113,67 @@ export const compactMarkerFg = <C>(theme: NeutralTheme<C>, tone: CompactMarkerTo
   if (tone === "landed") return (fb.success ?? fb.info).base
   if (tone === "missed") return fb.warning.base
   return theme.text.faint
+}
+
+/**
+ * One hidden-workflow row. The label is the stage, the text is the runtime truth the snapshot already
+ * carries, and the tone lets the card/dialog accent it without inventing state. These rows exist so the
+ * work the agent is doing (judge phase, delegated children, queued steer, compact backoff, verification
+ * receipt) stops living only in the transcript: if the user cannot see it, they forget it is happening.
+ */
+export interface WorkflowRow {
+  readonly label: string
+  readonly text: string
+  readonly tone: "info" | "warning" | "success"
+}
+
+/**
+ * Workflow stages a live snapshot can carry but the HUD does not paint today. Deliberately gated on
+ * fields ordinary/fixture goals never set, so an unremarkable goal renders byte-identically: no new
+ * row, no snapshot churn. Nothing here is guessed — every line comes from a persisted snapshot field.
+ */
+export const workflowRows = (goal: GoalSnapshot, ascii = false): readonly WorkflowRow[] => {
+  const rows: WorkflowRow[] = []
+  const pending = goal.pendingEvaluation
+  if (pending) {
+    rows.push({ label: "judge", text: `${pending.phase} pending · turn ${pending.turn} · ${pending.tools} tools`, tone: "info" })
+  } else if (goal.evaluating) {
+    rows.push({ label: "judge", text: "evaluating now", tone: "info" })
+  }
+  const children = goal.waitingSubagents ?? 0
+  if (children > 0) {
+    rows.push({ label: "children", text: `${children} ${children === 1 ? "subagent" : "subagents"} holding evaluation`, tone: "warning" })
+  }
+  if (goal.queued) {
+    rows.push({ label: "steer", text: "wake queued in the host inbox", tone: "info" })
+  }
+  const compact = goal.loopCompact
+  if (compact && compact.misses > 0) {
+    rows.push({ label: "compact", text: `${compact.misses} ${ascii ? "misses" : "miss\u00d7"} · iteration ${compact.iteration}`, tone: "warning" })
+  }
+  const verification = goal.lastVerification
+  if (verification) {
+    rows.push({
+      label: "verify",
+      // `missing` names required checks that never ran; it is not a subset of `checks`, so the raw
+      // subtraction can go negative. Clamp to the checks that actually have evidence.
+      text: `${Math.max(0, verification.checks.length - verification.missing.length)}/${verification.checks.length} checks${verification.pass ? ascii ? " ok" : " \u2713" : ""}`,
+      tone: verification.pass ? "success" : "warning",
+    })
+  }
+  return rows
+}
+
+/**
+ * Bounded one-line form of the workflow rows for the card's `now` row — the same facts, condensed to
+ * an inline badge so the card keeps its row count and its anchor arithmetic. ASCII mode drops glyphs.
+ */
+export const flowBadge = (goal: GoalSnapshot, ascii = false): string | undefined => {
+  const rows = workflowRows(goal, ascii)
+  if (rows.length === 0) return undefined
+  const glyph = (tone: WorkflowRow["tone"]): string =>
+    ascii ? tone === "warning" ? "!" : tone === "success" ? "+" : ">" : tone === "warning" ? "\u25c6" : tone === "success" ? "\u2713" : "\u25b8"
+  return rows.map((row) => `${glyph(row.tone)} ${row.label}`).join(ascii ? " | " : " \u00b7 ")
 }
 
 /**

@@ -200,6 +200,20 @@ describe("update", () => {
 });
 
 describe("channel and update mode", () => {
+  test("a manually pinned dev/SHA ref reports its channel without an explicit update option", () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home };
+    try {
+      fixture(f, "github:paumkim/goal-loop#dev");
+      expect(readUpdatePrefs([], opts)).toEqual({ channel: "dev", mode: "auto" });
+      fixture(f, "github:paumkim/goal-loop#abcdef1234567890abcdef1234567890abcdef12");
+      expect(readUpdatePrefs([], opts).channel).toBe("dev");
+      // An explicit option still wins over the ref-derived channel.
+      fixture(f, "github:paumkim/goal-loop#dev", { update: { channel: "main", mode: "off" } });
+      expect(readUpdatePrefs([], opts)).toEqual({ channel: "main", mode: "off" });
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
   test("switching to dev writes the option and pins the dev SHA in one atomic write", async () => {
     const f = fakeHome();
     const opts = { env: envFor(f.home, f.xdg), cwd: f.home, fetch: stubFetch(devRoutes()) };

@@ -359,7 +359,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         const parked = await parkStandby(toolContext.sessionID, slug, await agentIdFor(toolContext.sessionID))
         if (parked === "ready") {
           return {
-            content: `Lease ${slug} is already the merge head — no other lease is ahead. Land it in this turn: run \`coordinator merge-next --wait --target ${slug}\` from the main repo, then confirm it is done with \`coordinator status --json\`. No standby or wake message is needed.`,
+            content: `Lease ${slug} is already the merge head — no other lease is ahead. Land it in this turn: run \`coordinator merge-next --wait --target ${slug}\` from the main repo, then confirm it is done with \`coordinator status --json --all\`. No standby or wake message is needed.`,
           }
         }
         if (parked === "unavailable") {

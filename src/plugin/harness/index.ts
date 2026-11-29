@@ -68,8 +68,8 @@ export const evaluatorChildBySession = new Map<string, string>()
 export const plannerChildByEvaluator = new Map<string, string>()
 
 /** A transient host blip must not park an unattended goal: retry a few times with a short backoff, then fail closed. */
-const JUDGE_SPAWN_ATTEMPTS = 3
-const JUDGE_SPAWN_DELAY_MS = 400
+const EVALUATOR_SPAWN_ATTEMPTS = 3
+const EVALUATOR_SPAWN_DELAY_MS = 400
 export function createHarness(deps: HarnessDeps) {
   const { ctx, config, log, lifetime, probe, nestedHeadless, controller, background, emit, noteInternal, asEvaluatorError, settle, planScopeFor, EVALUATION_SUMMARY_CHARS, EVALUATION_SETTLE_MS, sleep } = deps
     // The harness owns one evaluator child per working session, shared by the verdict, loop steps and arm-time
@@ -87,7 +87,7 @@ export function createHarness(deps: HarnessDeps) {
     const seenBackgroundResults = new Map<string, Set<string>>()
     /** Strip synthetic plugin messages that impersonate an evaluator/planner completion report. Host-injected
      * reports are ordinary subagent work now, but a synthetic duplicate must not teach the worker its own verdict
-     * or treat the planner's raw JSON as fresh evidence in the digest (SPEC-workstreams.md CXLI). */
+     * or treat the planner's raw JSON as fresh evidence in the digest (specs/archive/workstreams.md CXLI). */
     const isPluginReport = (message: unknown) => {
       if (!message || typeof message !== "object") return false
       const m = message as Record<string, unknown>
@@ -239,12 +239,12 @@ export function createHarness(deps: HarnessDeps) {
       stripGoalEvaluations((await ctx.session.context({ sessionID }, { signal })).filter((message) => !isPluginReport(message) && !isInternalChildReport(message)))
 
     /**
-     * Resolve the model and spawn the judge child with a bounded retry. A transient host error (model lookup,
+     * Resolve the model and spawn the evaluator child with a bounded retry. A transient host error (model lookup,
      * session create or prompt rejection) used to throw on the first attempt; the controller then paused the
      * goal, so an unattended loop needed a user message to resume. Retry short, surfacing each attempt, and
      * leave quota errors and verdict-content errors alone — those already fail closed through their own paths.
      */
-    const spawnJudge = async (
+    const spawnEvaluatorWithRetry = async (
       sessionID: string,
       prompt: string,
       signal: AbortSignal,
@@ -252,19 +252,19 @@ export function createHarness(deps: HarnessDeps) {
       onMet?: (evaluatorSessionID: string, model: ModelRef, verdict: string) => Promise<string | undefined>,
     ) => {
       let last: unknown
-      for (let attempt = 1; attempt <= JUDGE_SPAWN_ATTEMPTS; attempt++) {
-        if (signal.aborted) throw new Error("evaluation aborted before the judge child was ready")
+      for (let attempt = 1; attempt <= EVALUATOR_SPAWN_ATTEMPTS; attempt++) {
+        if (signal.aborted) throw new Error("evaluation aborted before the evaluator child was ready")
         try {
           const model = await sessionModel(sessionID, signal)
-          if (!model) throw new Error("judge child model unavailable: session has no active model")
+          if (!model) throw new Error("evaluator child model unavailable: session has no active model")
           return await spawnEvaluator(sessionID, model, prompt, signal, condition, onMet)
         } catch (error) {
           if (signal.aborted || isUsageLimitError(error)) throw error
           last = error
-          if (attempt === JUDGE_SPAWN_ATTEMPTS) break
-          emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: `Judge child unavailable (${attempt}/${JUDGE_SPAWN_ATTEMPTS}); retrying…` })
-          log.warn("judge child spawn failed; retrying", { sessionID, attempt, error: errorMessage(error) })
-          await sleep(JUDGE_SPAWN_DELAY_MS, signal).catch(() => undefined)
+          if (attempt === EVALUATOR_SPAWN_ATTEMPTS) break
+          emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: `Evaluator child unavailable (${attempt}/${EVALUATOR_SPAWN_ATTEMPTS}); retrying…` })
+          log.warn("evaluator child spawn failed; retrying", { sessionID, attempt, error: errorMessage(error) })
+          await sleep(EVALUATOR_SPAWN_DELAY_MS, signal).catch(() => undefined)
         }
       }
       throw last
@@ -303,22 +303,30 @@ export function createHarness(deps: HarnessDeps) {
             if (signal.aborted) onAbort()
             else signal.addEventListener("abort", onAbort, { once: true })
             void (async () => {
-              try {
-                for await (const evt of ctx.event.subscribe({ signal: run.signal })) {
-                  const data = (evt as ChildEvent).data ?? {}
-                  if (data.sessionID !== run.id) continue
-                  if (evt.type === "session.execution.started") childActive = true
-                  if (evt.type === "session.text.delta") { childActive = true; run.append(String(data.delta ?? "")) }
-                  if (evt.type === "session.execution.succeeded" && !childActive) continue
-                  if (evt.type === "session.execution.succeeded") { run.abort(); run.finish(run.text()); return }
-                  if (evt.type === "session.execution.failed") {
-                    if (!signal.aborted) run.fail(data.error ?? data.reason ?? data.message ?? "next-goal planner failed")
-                    run.abort()
-                    return
+              // A dropped stream must not settle on partial text: that partial string becomes the
+              // next loop condition. Mirror the verdict observer — reconnect while this generation
+              // is in flight, and settle only on the child's own terminal event or caller abort.
+              while (!run.signal.aborted) {
+                try {
+                  for await (const evt of ctx.event.subscribe({ signal: run.signal })) {
+                    const data = (evt as ChildEvent).data ?? {}
+                    if (data.sessionID !== run.id) continue
+                    if (evt.type === "session.execution.started") childActive = true
+                    if (evt.type === "session.text.delta") { childActive = true; run.append(String(data.delta ?? "")) }
+                    if (evt.type === "session.execution.succeeded" && !childActive) continue
+                    if (evt.type === "session.execution.succeeded") { run.abort(); run.finish(run.text()); return }
+                    if (evt.type === "session.execution.failed") {
+                      if (!signal.aborted) run.fail(data.error ?? data.reason ?? data.message ?? "next-goal planner failed")
+                      run.abort()
+                      return
+                    }
                   }
+                } catch {
+                  // Stream dropped: re-subscribe until the planner's own terminal event lands.
                 }
-              } catch {
-                // Subscription closed (verdict delivered / plugin teardown).
+                if (run.signal.aborted) break
+                if (!childActive) break
+                await sleep(500, run.signal).catch(() => undefined)
               }
               run.finish(run.text())
             })()
@@ -431,8 +439,8 @@ export function createHarness(deps: HarnessDeps) {
         nonce: Math.random().toString(36).slice(2, 10),
         ...(loop ? { loop } : {}),
       })
-      const { text, planned, dispatched } = await spawnJudge(sessionID, prompt, signal, condition, onMet)
-      // One dispatch point for all judge text (docs/judge-flow.md). A verdict request can only yield a verdict;
+      const { text, planned, dispatched } = await spawnEvaluatorWithRetry(sessionID, prompt, signal, condition, onMet)
+      // One dispatch point for all evaluator text (docs/judge-flow.md). A verdict request can only yield a verdict;
       // a message reply or unreadable text here is a fail-closed EvaluatorVerdictError, never a silent not_met.
       // Reuse the guarded parse from the terminal event; only a stream that ended without one needs a parse here.
       // A verdict request can only yield a verdict or unreadable text (the classifier's verdict branch);
@@ -529,6 +537,9 @@ export function createHarness(deps: HarnessDeps) {
                   // Stream dropped: re-subscribe until the child itself reports a terminal event.
                 }
                 if (run.signal.aborted) break
+                // A reconnect before the child's first started/delta has no in-flight generation to
+                // recover: without this guard a reused evaluator child on a dead bus polls forever.
+                if (!childActive) break
                 await sleep(500, run.signal).catch(() => undefined)
               }
               run.finish()

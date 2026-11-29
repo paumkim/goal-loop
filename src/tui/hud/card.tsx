@@ -26,7 +26,7 @@ import { useTerminalDimensions } from "@opentui/solid"
 import type { JSX } from "@opentui/solid"
 import { cellWidth, formatDurationCoarse, formatSpend, formatTokens, goalGlyph, truncate, wrapLines } from "../../core/format.ts"
 import { LABEL, lastVerdict, renderPips, turnsSinceVerdict, verdictEntryGlyph, contextMeter, CONTEXT_BAR_CELLS } from "../../core/history.ts"
-import { isCompactHot, isRetryStuck, remediationFor, PIN_PREFIX, borderAccentColor, fixAccentColor, stateAccentColor, verdictEntryAccentColor, evaluatorHint, motionDisabled, compactMarker, compactMarkerFg, contextMenuRows, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_SUMMARY, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type ContextMenuRow } from "../../hud/index.ts"
+import { isCompactHot, isRetryStuck, remediationFor, PIN_PREFIX, borderAccentColor, fixAccentColor, stateAccentColor, verdictEntryAccentColor, evaluatorHint, motionDisabled, compactMarker, compactMarkerFg, activityWord, flowBadge, contextMenuRows, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_SUMMARY, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type ContextMenuRow } from "../../hud/index.ts"
 import { completedIterationCount, type GoalSnapshot } from "../../core/types.ts"
 import { Affordance } from "../../affordance.tsx"
 
@@ -49,20 +49,10 @@ export interface HudCardTheme {
   readonly background?: { readonly raised?: { readonly high?: ColorInput } }
 }
 
+// The card borrows the pill's activity word so a delegated wait names its children here too; terminal
+// statuses still render truthfully (achieved / impossible / cleared / failed).
 const stateWord = (goal: GoalSnapshot): string =>
-  goal.status === "paused"
-    ? "paused"
-    : goal.status === "active"
-      ? goal.evaluating
-        ? "checking"
-        : goal.waiting
-          ? "waiting"
-          : goal.queued
-            ? "queued"
-            : isRetryStuck(goal)
-              ? "stuck"
-              : "active"
-      : goal.status // terminal statuses render truthfully: achieved / impossible / cleared / failed
+  goal.status === "active" ? activityWord(goal) : goal.status
 /** Rows the context menu occupies (one per action row, fixed so the mount anchor never shifts mid-toggle). */
 const CONTEXT_MENU_ROWS = 6
 
@@ -484,6 +474,14 @@ export const HudCard = (props: {
         <Show when={looped() && (g().reanchorCount ?? 0) > 0}>
           <text wrapMode="none" flexShrink={0} fg={theme().text.faint}>{ascii() ? ` · re-anchor ${g().reanchorCount}` : ` · ⟲ ${g().reanchorCount}`}</text>
         </Show>
+        {/* Hidden workflow, made visible inline: judge phase, delegated children, queued steer, compact backoff,
+            verification receipt. In-flow on the `now` row so the card's row count and anchor stay unchanged;
+            absent for ordinary goals, so every pinned frame is byte-identical. */}
+        <Show when={flowBadge(g(), ascii())}>{(badge) => (
+          <text wrapMode="none" flexShrink={0} fg={mono() ? theme().text.base : theme().text.feedback.info.base} attributes={mono() ? undefined : TextAttributes.BOLD}>
+            {` · ${badge()}`}
+          </text>
+        )}</Show>
       </box>
       {/* spend — what this loop is costing, from the session usage RPC; omitted when the server cannot estimate (same contract as the dialog's spend row), and by the row plan under a viewport ceiling */}
       <Show when={plan().spend ? g().spend : undefined}>

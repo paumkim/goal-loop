@@ -12,11 +12,11 @@ can tell where a change belongs.
 | Frozen verification contract | `SPEC.md` ("Verification notes", "Appendix A") |
 | Per-slug append-only workstream notes | `SPEC.md` (`per-slug-workstreams` region) |
 | Historical workstream log, verbatim | `specs/archive/workstreams.md` (formerly `SPEC-workstreams.md`) |
-| Decisions and their rationale | `specs/decisions/` (planned) |
-| Current-state notes that are not acceptance criteria | `specs/current/` (planned) |
+| Decisions and their rationale | not yet created; interim owner is the `SPEC.md` workstream notes |
+| Current-state notes that are not acceptance criteria | not yet created; interim owner is `docs/` |
 | Install, quickstart, command and config reference | `README.md`, `docs/install.html`, `docs/config.html` |
-| Agent rules, coordinator protocol and gate contract | `AGENTS.md`, `docs/parallel-work.md`, `docs/judge-flow.md`, `package.json` |
-| Automation catalog | `script/README.md` (moving to `script/README.md`) |
+| Agent rules and coordinator protocol | `AGENTS.md`, `docs/parallel-work.md`, `docs/judge-flow.md` |
+| Gate contract and executable chain | `package.json` (`check`), `script/README.md` (catalog) |
 | Site pages, runbooks, audits and assets | `docs/` (see `docs/README.md`) |
 | Contribution, release and PR rules | `CONTRIBUTING.md`, `RELEASE-CHECKLIST.md` |
 | Reorganization plan and phase order | `docs/reorganization-plan.md` |

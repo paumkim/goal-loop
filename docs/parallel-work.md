@@ -128,7 +128,7 @@ rewrite the blocked leases' records: their old paths keep resolving exactly as b
 new worktree checkouts and git's repaired records use `worktree/`. The symlink is temporary — remove it
 once those leases land.
 
-## Check merge status before claim / submit / merge-next
+## Merge-status recommendation is automatic
 
 `coordinator merge-status` is a read-only view of the **existing** merge lock — it never takes
 the write lock and never changes state. It prints JSON:

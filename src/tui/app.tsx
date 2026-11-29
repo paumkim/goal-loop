@@ -35,7 +35,10 @@ import { parseChangedEvent, parseListGoalOutput, parseNotice, sameDirectory } fr
 type Entry = GoalSnapshotCacheEntry
 
 const TICK_MS = 15_000
-const ATTENTION_KINDS: ReadonlySet<string> = new Set(["achieved", "impossible", "failed", "paused"])
+// A judge-reply failure arrives as kind "error" (the hooks emitter), not as a terminal verdict. Without it
+// here, that notice was dropped for every session except the current one — the exact failure a worker needs
+// to see from another tab. Level alone cannot decide: status/info notices from peers stay quiet.
+const ATTENTION_KINDS: ReadonlySet<string> = new Set(["achieved", "impossible", "failed", "paused", "error"])
 
 /**
  * Setup-scope timer and disposer bookkeeping: one owner for the per-session intent fades, the terminal
@@ -75,6 +78,7 @@ const createTimerBookkeeping = () => {
       toolEventDisposers.push(...disposers)
     },
     startClock: (tick: () => void, ms: number): void => {
+      if (clockTimer) clearInterval(clockTimer)
       clockTimer = setInterval(tick, ms)
     },
     dispose: (): void => {
@@ -426,6 +430,9 @@ export default Plugin.define({
         return sessionID.slice(-12)
       }
     }
+    // The foreign-goals list has its own liveness flag. Sharing the OWN-get stale flag made a list failure
+    // print "snapshot unavailable" over a perfectly fresh local snapshot, while a stale list stayed silent.
+    const [dialogOthersStale, setDialogOthersStale] = createSignal(false)
     const refreshOthers = (): Promise<void> =>
       rpc.list({}).then((result) => {
         const goals = parseListGoalOutput(result)
@@ -433,14 +440,29 @@ export default Plugin.define({
           // An unusable payload is a failed refresh, not a successful empty list: say so in the
           // dialog instead of leaving the last-known foreign goals on screen as if they were fresh.
           logUiError("refresh-others", "unparseable foreign-goals payload")
-          setDialogNoticeStale(true)
+          setDialogOthersStale(true)
           return
         }
         setOthers(goals)
+        setDialogOthersStale(false)
       }).catch((error) => {
         logUiError("refresh-others", error)
-        setDialogNoticeStale(true)
+        setDialogOthersStale(true)
       })
+    /**
+     * Persistent signal trail. A toast fades in seconds and the transcript scrolls away, so judge-reply
+     * failures and retry/loop/steer notices used to be impossible to recall from the UI. Keep a bounded
+     * per-session tail of the notices that already arrive over RPC; the dialog paints the newest few.
+     * TUI-local and additive — absent in headless renders, so no pinned frame changes.
+     */
+    const NOTICE_TRAIL_CAP = 8
+    const [noticeTrail, setNoticeTrail] = createSignal<Readonly<Record<string, readonly Notice[]>>>({})
+    const noteNotice = (notice: Notice): void => {
+      setNoticeTrail((previous) => {
+        const tail = [...(previous[notice.sessionID] ?? []), notice].slice(-NOTICE_TRAIL_CAP)
+        return { ...previous, [notice.sessionID]: tail }
+      })
+    }
     const [statusDialogSession, setStatusDialogSession] = createSignal<string | undefined>(undefined)
     const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal(false)
     /** Loop-rail fold: controlled expand for the dialog's "N older iterations" row (keyboard parity with the click target). */
@@ -496,6 +518,8 @@ export default Plugin.define({
         expandedOthers: () => foreignMoreExpanded(),
         onToggleExpandedOthers: () => setForeignMoreExpanded((v) => !v),
         noticeStale: () => dialogNoticeStale(),
+        noticeOthersStale: () => dialogOthersStale(),
+        trail: () => noticeTrail()[sessionID] ?? [],
         others: others(),
         sessionLabel,
       }
@@ -542,6 +566,7 @@ export default Plugin.define({
       setHudSession(undefined)
       setIterationsExpanded(false)
       setDialogNoticeStale(false)
+      setDialogOthersStale(false)
       // Pull a fresh snapshot (with spend) so the dialog renders current data; the notice text stays the fallback.
       // If the RPC rejects or the payload cannot be parsed, say so in the dialog — never let stale chrome pass as fresh.
       void refresh(sessionID).then((fresh) => setDialogNoticeStale(!fresh)).catch(() => setDialogNoticeStale(true))
@@ -886,6 +911,7 @@ export default Plugin.define({
       }
     }
     const onNoticeInner = (notice: Notice) => {
+      noteNotice(notice)
       const here = currentSession() === notice.sessionID
       if (notice.kind === "status") {
         // formatStatus() repeats the title in its first line ("Goal active: ..."); the dialog renders from the live snapshot itself.
@@ -998,6 +1024,18 @@ export default Plugin.define({
       sleep: pumpSleep,
     })
 
+    // One re-pull per session at a time. The 15s stale-chrome tick must not stack a second pull on a
+    // hung first one: a late answer from the older pull can last-write-win through put() and roll a
+    // live pill back to stale chrome, hiding the current agent activity. The guard is local to this
+    // mount and cleared in finally so a rejected pull never black-holes a session forever.
+    const repulling = new Set<string>()
+    const repullStale = (sessionID: string): void => {
+      if (repulling.has(sessionID)) return
+      repulling.add(sessionID)
+      void refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID))
+        .finally(() => repulling.delete(sessionID))
+    }
+
     // Minute-resolution clock, ticking only while some goal is active.
     timers.startClock(() => {
       if (Object.values(entries()).some((entry) => entry.goal?.status === "active")) setNow(Date.now())
@@ -1009,12 +1047,8 @@ export default Plugin.define({
       // get the same treatment inside RECENT_TERMINAL_WINDOW_MS: a record cleared in another process
       // right after the goal went terminal re-arms the intake instead of painting phantom chrome forever.
       const staleNow = Date.now()
-      for (const sessionID of staleUnprovenSessionIDs(entries(), staleNow)) {
-        void refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID))
-      }
-      for (const sessionID of staleRecentlyTerminalSessionIDs(entries(), staleNow)) {
-        void refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID))
-      }
+      for (const sessionID of staleUnprovenSessionIDs(entries(), staleNow)) repullStale(sessionID)
+      for (const sessionID of staleRecentlyTerminalSessionIDs(entries(), staleNow)) repullStale(sessionID)
       // Expiry: a terminal record whose re-pull window has lapsed leaves the cache outright — palette
       // predicates, pill memos and every `entries()[sid]?.goal` consumer stop seeing the finished record
       // instead of staying enabled (or armed) on it forever. The session an open dialog renders is kept.

@@ -5,7 +5,7 @@
 ## Commands
 
 - `bun install`
-- `bun run check` — full gate (typecheck → tests → dist → compile → tui → docs → invariant → spec → wiring). Must pass before landing.
+- `bun run check` — full gate (typecheck → shell syntax → tests → dist → compile → tui → docs → invariant → version pins → spec → wiring). The executable chain is `package.json`; the catalog is `script/README.md`. Must pass before landing.
 - `bun test test/<name>.test.ts` — one suite.
 - `bun run compile` — rebuild `dist/tui.js` after any `src/tui.tsx` change. Never edit `tui.ts` or `dist/`.
 - `bun run e2e <empty-dir> [provider/model]` — live server + model, ~10 min.
@@ -17,7 +17,7 @@
 - `CONTRIBUTING.md` — dev, release and PR rules.
 - `specs/README.md` — authority map: which file owns each concern. `SPEC.md` is the live spec; `specs/archive/workstreams.md` is the historical archive.
 - `docs/README.md` — index of site pages, runbooks and audits. `script/README.md` — catalog of `script/gate`, `script/render`, `script/release` and `script/diag` automation.
-- `src/index.ts` — plugin `setup()`, the only wiring point. `/goal-loop <objective>` arms summarized next iterations until `maxLoops` / `LOOP_COMPLETE` / no-progress.
+- `src/index.ts` — re-export entry; the wiring implementation is `src/plugin/setup.ts`. `/goal-loop <objective>` arms summarized next iterations until `maxLoops` / `LOOP_COMPLETE` / no-progress.
 - `src/core/*` — pure (fs reads only). `src/runtime/*` — stateful; `controller.ts` is the state machine.
 - `src/tui.tsx` → `dist/tui.js`; `src/rpc.ts` — shared client contract.
 - `bin/goal-loop.mjs` — CLI install/channel/update/status. `src/prompter/*` + `bin/prompter.mjs` — autonomous work loop.

@@ -46,7 +46,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
-const WATCH_PATHS = ["docs", "src", "scripts", "README.md"];
+const WATCH_PATHS = ["docs", "src", "script", "README.md"];
 const LOG = ".docs-watch.log";
 const STATE = ".docs-watch-state.json";
 export const CHANGE_START = "<!-- changes:start -->";

@@ -32,7 +32,7 @@ exports[`full-frame snapshots (named layout states) HudCard · evaluating (the e
 "│                                                                               
 │  ◎ /goal-loop · v3/5                                                          
 │  condition  ship the release notes                  copy                      
-│  now        checking v3/5 ●●○○○ · 4 turns · 12m                               
+│  now        checking v3/5 ●●○○○ · 4 turns · 12m  · ▸ judge                    
 │  spend      278k in · 25k out · 96k cached · $0.42                            
 │  last       ✗ not met · this turn                                             
 │  why        Evaluator: docs build still fails                                 
@@ -60,7 +60,7 @@ exports[`full-frame snapshots (named layout states) HudCard · hot (compaction k
 "│                                                                               
 │  ◎ /goal-loop · v3/5                                                          
 │  condition  ship the release notes                  copy                      
-│  now        active v3/5 ●●○○○ · 4 turns · 12m                                 
+│  now        active v3/5 ●●○○○ · 4 turns · 12m  · ◆ compact                    
 │  spend      278k in · 25k out · 96k cached · $0.42                            
 │  last       ✗ not met · this turn                                             
 │  why        Evaluator: docs build still fails                                 
@@ -224,6 +224,7 @@ now         ◎  v1 · active · 0 turns · 3m elapsed
 
 exports[`full-frame snapshots (named layout states) StatusDialogBody · hot (the remediation row rides the dialog, not just the card) 1`] = `
 "overview  ·  ledger  ·  dossier                                        active  12m · 4 turns · v3/5 
+compact     2 miss× · iteration 3                                                                   
 goal        ship the release notes                                                         copy     
 evaluator   Evaluator: docs build still fails                                                       
 fix         compact pending 2/4 · send a message for a safe point · else set evaluator.             
@@ -245,7 +246,6 @@ why         ✓  met · turn 3 · 3m ago
             done                                                                                    
             ✗  not met · turn 5 · 1m ago                                                            
             not yet                                                                                 
-                                                                                                    
                                                                                                     
                                                                                                     
                                                                                                     
