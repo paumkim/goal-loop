@@ -10147,6 +10147,21 @@
       "submittedAt": "2026-11-30T01:37:30Z",
       "mergedAt": "2026-11-30T01:40:14Z",
       "mergedInto": "dev"
+    },
+    "hooks-evaluator-system-trim-failopen": {
+      "agent": "orchestrator",
+      "paths": "src/hooks.ts,test/plugin/plugin.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/hooks-evaluator-system-trim-failopen",
+      "worktree": "worktree/wt-hooks-evaluator-system-trim-failopen",
+      "status": "done",
+      "createdAt": "2026-11-30T01:42:58Z",
+      "activityAt": "2026-11-30T01:46:08Z",
+      "activity": "submitted hooks-evaluator-system-trim-failopen — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-30T01:42:58Z",
+      "submittedAt": "2026-11-30T01:46:08Z",
+      "mergedAt": "2026-11-30T01:48:51Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
