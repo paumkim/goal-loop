@@ -1413,6 +1413,7 @@ advancement_print() {
   printf '%s' "$rec" | jq -r \
     '"advancement checklist for " + .slug + ":",
      (.checks[] | "  [" + .ok + "] " + .id + " — " + .detail),
+     (.checks[] | select(.ok != "yes") | "      fix: " + (.fix // "see the check above")),
      "advancement: " + .verdict'
 }
 
@@ -1959,8 +1960,9 @@ do_merge_next() {
       advancement_append "$advancement_json"
       if [ "$(printf '%s' "$advancement_json" | jq -r '.verdict')" != "yes" ]; then
         advancement_failed=$(printf '%s' "$advancement_json" | jq -r '[.checks[] | select(.ok != "yes") | .id] | join(", ")')
+        advancement_fixes=$(printf '%s' "$advancement_json" | jq -r '[.checks[] | select(.ok != "yes") | "  - " + .id + ": " + (.fix // "see the check above")] | join("\n")')
         fail "advancement checklist is NO for $slug (failed: $advancement_failed); dev untouched" \
-          "make each failed item yes in the lease (add a behavior-change note, pin it with a test, keep existing tests/gates, get check green), commit, re-submit, then re-run coordinator merge-next"
+          "$(printf 'fix these in the lease, commit, then re-run: coordinator merge-next (the lease stays submitted; merge reads the branch tip — no re-submit needed)\n%s' "$advancement_fixes")"
       fi
     fi
   else
