@@ -10007,6 +10007,21 @@
       "sessionAt": "2026-11-30T00:26:04Z",
       "mergedAt": "2026-11-30T00:28:44Z",
       "mergedInto": "dev"
+    },
+    "branch-exists-matches-directory": {
+      "agent": "orchestrator",
+      "paths": "src/core/git.ts,test/coordinator/git.test.ts,SPEC.md,docs/changelog.html,dist/tui.js",
+      "branch": "wt/branch-exists-matches-directory",
+      "worktree": "worktree/wt-branch-exists-matches-directory",
+      "status": "done",
+      "createdAt": "2026-11-30T00:29:34Z",
+      "activityAt": "2026-11-30T00:31:37Z",
+      "activity": "submitted branch-exists-matches-directory — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-30T00:29:34Z",
+      "submittedAt": "2026-11-30T00:31:37Z",
+      "mergedAt": "2026-11-30T00:34:14Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
