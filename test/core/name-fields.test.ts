@@ -132,6 +132,6 @@ describe("SPEC naming declaration", () => {
     expect(read("src/plugin/setup.ts")).toContain("spawnEvaluator")
     expect(read("src/plugin/setup.ts")).not.toContain("pluginEvaluatorIDs")
     expect(read("src/runtime/evaluator.ts")).toContain("evaluatorGenerate")
-    expect(read("src/core/prompts/evaluator.ts")).toContain("armPlanScope")
+    expect(read("src/agents/prompts/evaluator.ts")).toContain("armPlanScope")
   })
 })

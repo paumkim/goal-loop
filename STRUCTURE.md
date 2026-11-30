@@ -22,6 +22,7 @@ Each folder owns one concern. A file's folder tells you its job before you open 
 | Folder | What lives there |
 | --- | --- |
 | `src/plugin/` | OpenCode plugin wiring: hooks, commands, `/goal`, `/loop`, harness |
+| `src/agents/` | Everything about goal-loop's agents: evaluator and planner identity/prompts (`evaluator.ts`, `planner.ts`, `prompts/`), host agent registration (`registry.ts`), the host-config reader (`config.ts`) and the opt-in foreground wrappers (`foreground.ts`). One entry point, `registerAgents(ctx)`. |
 | `src/core/` | Pure logic — parsing, config, dossiers, prompts, formatting. No stateful loop. Split into `foundation/`, `judging/`, `coordinator/`, `evidence/`, `telemetry/`, `ui/`, `errors/`, `provider/`, `parse/`, `prompts/`; see [src/core/README.md](src/core/README.md). |
 | `src/runtime/` | Stateful loop machinery — controller, evaluator, compactor, events, storage |
 | `src/tui/` | Terminal UI surfaces, dialogs, HUD card, render helpers |
@@ -65,7 +66,8 @@ Every test sits in a folder named after the part it checks. There are no loose t
 - **What `/goal` accepts** — `src/core/parse/goal.ts`, `src/plugin/goal/`
 - **What `/loop` does after a win** — `packages/loop/src/engine.ts` (the plugin only bridges to it in `src/plugin/goal-loop/queue-adapter.ts`)
 - **When context compaction happens** — `src/runtime/compactor.ts`
-- **How a verdict is judged** — `src/core/judging/evaluator-agent.ts`, `src/runtime/evaluator.ts`
+- **How a verdict is judged** — `src/agents/evaluator.ts`, `src/agents/prompts/evaluator.ts`, `src/runtime/evaluator.ts`
+- **Whether `task`/`shell` run in the foreground** — `src/agents/config.ts`, `src/agents/foreground.ts`
 - **A docs or SPEC gate that is failing** — `test/docs/`, `test/spec/`
 - **Anything about leases or merges** — `packages/coordinator/bin/coordinator`, `test/coordinator/`
 
