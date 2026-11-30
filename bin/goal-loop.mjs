@@ -1079,6 +1079,8 @@ export async function resolveLatestRef(channel, opts = {}) {
     }
   }
   if (!tag) {
+    // The version comes from the manifest on main, not from a Release: say so in the status line.
+    source = "main manifest";
     url = `${GITHUB_RAW}/main/package.json`;
     const data = await fetchJson(url, opts);
     const version = typeof data?.version === "string" ? data.version : "";
