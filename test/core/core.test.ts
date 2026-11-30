@@ -314,6 +314,20 @@ describe("classifyFailure", () => {
     expect(classifyFailure({ message: "weird thing" })).toEqual({ kind: "pause", label: "weird thing" })
     expect(classifyFailure(undefined).kind).toBe("pause")
   })
+  test("formatValue never throws on unserializable values", () => {
+    // src/core/errors.ts promises a never-throwing renderer while building an error.
+    expect(formatValue({ n: 12n })).toBe('{"n":"12n"}')
+    expect(formatValue([1n, 2n])).toBe('["1n","2n"]')
+    const circular: Record<string, unknown> = {}
+    circular.self = circular
+    expect(formatValue(circular)).toBe("[object Object]")
+    const hostile = { toJSON() { throw new Error("no json") } }
+    expect(formatValue(hostile)).toBe("[object Object]")
+    const unprintable = { toJSON() { throw new Error("no json") }, toString() { throw new Error("no text") } }
+    expect(formatValue(unprintable)).toBe("[unprintable value]")
+    const badFunction = Object.assign(() => {}, { toString: () => { throw new Error("no text") } })
+    expect(formatValue(badFunction)).toBe("[unprintable value]")
+  })
   // Parametrized taxonomy per src/core/errors.ts status + pattern order (402/404/413/408/500, hook, capacity, timeout).
   const cases: Array<[string, Parameters<typeof classifyFailure>[0], FailureClass]> = [
     ["402 credit bare", { status: 402 }, "fatal"],

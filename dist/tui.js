@@ -813,13 +813,24 @@ var totalVerdictCount = (goal) => (goal.historyDropped ?? 0) + (goal.history?.le
 var TERMINAL_RECORD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 // src/core/errors.ts
+function safeText(value) {
+  try {
+    return String(value);
+  } catch {
+    return "[unprintable value]";
+  }
+}
 function formatValue(value) {
   if (typeof value === "bigint")
     return `${value}n`;
   if (typeof value === "symbol" || typeof value === "function")
-    return String(value);
-  const json = JSON.stringify(value);
-  return json === undefined ? String(value) : json;
+    return safeText(value);
+  try {
+    const json = JSON.stringify(value, (_key, item) => typeof item === "bigint" ? `${item}n` : item);
+    return json === undefined ? safeText(value) : json;
+  } catch {
+    return safeText(value);
+  }
 }
 function errorMessage(error) {
   if (error instanceof Error)
