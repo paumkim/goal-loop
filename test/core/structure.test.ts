@@ -16,7 +16,7 @@ const CAP = 700
 /** Tracked debt: split further, then delete the entry. Sizes are wc -l at the time of recording. */
 const DEBT: Record<string, number> = {
   "src/tui/app.tsx": 726,
-  "src/runtime/controller/core.ts": 1136,
+  "src/runtime/controller/core.ts": 1036,
   "src/runtime/controller/evaluation.ts": 746,
 }
 
