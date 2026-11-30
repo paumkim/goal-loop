@@ -10082,6 +10082,21 @@
       "submittedAt": "2026-11-30T01:00:54Z",
       "mergedAt": "2026-11-30T01:03:35Z",
       "mergedInto": "dev"
+    },
+    "improvement-backlog-locale-tiebreak": {
+      "agent": "orchestrator",
+      "paths": "src/core/improvement-backlog.ts,test/docs/improvement-backlog.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/improvement-backlog-locale-tiebreak",
+      "worktree": "worktree/wt-improvement-backlog-locale-tiebreak",
+      "status": "done",
+      "createdAt": "2026-11-30T01:04:59Z",
+      "activityAt": "2026-11-30T01:08:39Z",
+      "activity": "submitted improvement-backlog-locale-tiebreak — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-30T01:04:59Z",
+      "submittedAt": "2026-11-30T01:08:39Z",
+      "mergedAt": "2026-11-30T01:11:19Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
