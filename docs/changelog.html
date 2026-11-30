@@ -77,6 +77,7 @@
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- behavior-change: drop-dead-controller-exports — behavior-preserving cleanup: the dead `runtime/controller/rpc.ts` re-export and the unused 11-constant re-export block in `controller/state.ts` are deleted, and seven module-private `src/core` exports are narrowed to file-local visibility. No runtime value or consumer import path changed; the `BacklogSuggestion` compatibility re-export in `runtime/ports.ts` stays. Verified with typecheck, full suite, spec/wiring/dist gates. -->
 <!-- changes:start -->
+<tr><td><code>2026-11-29 23:18 UTC</code></td><td>fix(prompter): compare canonical paths in the repo allowlist</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 20:04 UTC</code></td><td>fix(hud): use authoritative turn count in terminal acknowledgment pill</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 19:52 UTC</code></td><td>fix(updates): report main manifest as source when no tag or release exists</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 19:46 UTC</code></td><td>fix(hooks): keep judge system prefix when no identity marker matches</td><td>commit</td></tr>
@@ -106,7 +107,6 @@
 <tr><td><code>2026-11-29 16:17 UTC</code></td><td>refactor(loop): remove the dead judge-driven loop state machine</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 15:37 UTC</code></td><td>docs: fold changelog pending for coordinator-advancement-checklist</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 14:28 UTC</code></td><td>refactor: drop dead controller exports and narrow core visibility</td><td>commit</td></tr>
-<tr><td><code>2026-11-29 14:13 UTC</code></td><td>feat(loop): route the raw /loop directive through the queue loop</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>

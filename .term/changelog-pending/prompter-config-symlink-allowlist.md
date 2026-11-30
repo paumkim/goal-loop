@@ -1,0 +1,1 @@
+<!-- behavior-change: prompter-config-symlink-allowlist — the prompter repository allowlist now compares canonical (realpath) directories instead of spelling, so a symlink to an allowed repo is admitted and a symlink that leaves the allowlist is refused. -->
