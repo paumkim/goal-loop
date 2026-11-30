@@ -514,7 +514,7 @@ var shortSha = (sha) => {
   const flat = sha.trim();
   if (flat.length === 0)
     return GAP;
-  return flat.length > 7 ? flat.slice(0, 7) : flat;
+  return /^[0-9a-f]{8,}$/i.test(flat) ? flat.slice(0, 7) : flat;
 };
 var longestBacktickRun = (text, min) => {
   let longest = min;

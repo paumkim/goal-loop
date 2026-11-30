@@ -115,7 +115,9 @@ export const shortSha = (sha: string | undefined): string => {
   if (!sha) return GAP
   const flat = sha.trim()
   if (flat.length === 0) return GAP
-  return flat.length > 7 ? flat.slice(0, 7) : flat
+  // Only a hex sha is abbreviated. A long non-hex label (a legacy or odd writer) would be cut
+  // mid-name by an unconditional slice, so print it whole exactly as the doc promises.
+  return /^[0-9a-f]{8,}$/i.test(flat) ? flat.slice(0, 7) : flat
 }
 
 /** Longest backtick run in `text`, floored at `min` (0 for inline code, 2 for a fenced block). */
