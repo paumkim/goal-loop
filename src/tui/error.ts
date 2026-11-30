@@ -1,7 +1,7 @@
 /**
  * Plain-language error text for user-visible surfaces (toasts and the `/goal` dialog fallback).
  *
- * `src/core/errors.ts · errorMessage` is the repo's one extractor for "what does this thrown value
+ * `src/core/errors/index.ts · errorMessage` is the repo's one extractor for "what does this thrown value
  * say"; this module only decides what is SAFE TO SHOW. Stack frames and an `Error:` prefix never reach
  * the user, an object with no message never dumps as `[object Object]`, raw Node system codes get a
  * human phrase (and lose the host path), and the width is bounded so one bad filesystem error cannot

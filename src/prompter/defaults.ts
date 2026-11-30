@@ -24,7 +24,7 @@ export const DEFAULT_CONFIG: Config = {
   requireCleanTree: true,
 }
 
-/** Terminal goal statuses from goal-loop (src/core/types.ts). */
+/** Terminal goal statuses from goal-loop (src/core/foundation/types.ts). */
 export const TERMINAL_STATUSES: ReadonlySet<string> = new Set(["achieved", "impossible", "cleared", "failed"])
 export const SUCCESS_STATUS = "achieved"
 

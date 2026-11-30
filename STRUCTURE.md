@@ -29,21 +29,6 @@ Each folder owns one concern. A file's folder tells you its job before you open 
 
 A few files stay at the root of `src/` on purpose: `src/index.ts` is the plugin re-export entry and `src/tui.tsx` is the build entry that `script/gate/build.ts` compiles into `dist/tui.js`. Moving either would break the published package, which is why they are exempt from the folder rule. The remaining root files are thin facades that keep published import paths stable: `src/harness.ts`, `src/hud-card.tsx`, `src/status-dialog.tsx`, `src/tui-history.tsx`.
 Every folder under `src/` has a `README.md` that lists its files and what each one is for. Open the folder's README first; open a file second.
-### Where the extracted modules live now
-| Old path | New home |
-| --- | --- |
-| `src/hooks.ts` | `src/plugin/host-hooks.ts` |
-| `src/host-child.ts` | `src/plugin/host-child.ts` |
-| `src/rpc.ts` | `src/runtime/rpc.ts` |
-| `src/rpc-handlers.ts` | `src/runtime/rpc-handlers.ts` |
-| `src/session-reports.ts` | `src/runtime/session-reports.ts` |
-| `src/tui-actions.ts` | `src/tui/actions.ts` |
-| `src/tui-constants.ts` | `src/tui/constants.ts` |
-| `src/tui-error.ts` | `src/tui/error.ts` |
-| `src/tui-keymap.ts` | `src/tui/keymap.ts` |
-| `src/affordance.tsx` | `src/tui/affordance.tsx` |
-| `src/hud/index.ts` | `src/core/ui/hud.ts` |
-
 ## Tests — `test/`
 
 Every test sits in a folder named after the part it checks. There are no loose test files at the root of `test/`.

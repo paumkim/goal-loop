@@ -108,7 +108,7 @@ function head(text: string, max: number) {
   return `${text.slice(0, end)}\u2026 [${text.length - end} chars cut]`
 }
 
-function headTail(text: string, max: number) {
+function headTailUtf8(text: string, max: number) {
   if (text.length <= max) return text
   const cap = Math.max(1, Math.floor(max)) // a zero budget returns the cut marker plus a proven tail, never the whole input
   const front = safeFrontCut(text, Math.floor(cap * 0.25))
@@ -177,11 +177,11 @@ function renderAssistant(message: Unknown, options: Required<DigestOptions>): st
     const args = toolArgs(name, state.input, options.maxInputChars)
     const suffix = args ? ` ${args}` : ""
     if (state.status === "completed") {
-      const output = headTail(toolText(state.content), options.maxToolChars)
+      const output = headTailUtf8(toolText(state.content), options.maxToolChars)
       blocks.push(`[tool ${name}]${suffix}${output ? `\n  output:\n${indent(output)}` : ""}`)
     } else if (state.status === "error") {
       const error = (state.error ?? {}) as Unknown
-      const detail = headTail(str(error.message) || toolText(state.content), options.maxToolChars)
+      const detail = headTailUtf8(str(error.message) || toolText(state.content), options.maxToolChars)
       blocks.push(`[tool ${name} FAILED]${suffix}${detail ? `\n  error:\n${indent(detail)}` : ""}`)
     } else {
       blocks.push(`[tool ${name} ${str(state.status) || "pending"}]${suffix}`)
@@ -208,7 +208,7 @@ function renderMessage(message: unknown, options: Required<DigestOptions>): stri
       return renderAssistant(m, options)
     case "shell": {
       const output = (m.output ?? {}) as Unknown
-      return `[user shell] ${str(m.command)} (exit ${String(m.exit ?? "?")})\n${headTail(str(output.output), options.maxToolChars)}`
+      return `[user shell] ${str(m.command)} (exit ${String(m.exit ?? "?")})\n${headTailUtf8(str(output.output), options.maxToolChars)}`
     }
     case "compaction":
       return m.status === "completed" && str(m.summary) ? `EARLIER CONTEXT (summary):\n${str(m.summary)}` : ""
@@ -234,7 +234,7 @@ export function renderTranscript(messages: readonly unknown[], options: DigestOp
     if (!block) continue
     if (used + block.length + 2 > resolved.maxChars) {
       if (picked.length === 0) {
-        picked.push(headTail(block, resolved.maxChars))
+        picked.push(headTailUtf8(block, resolved.maxChars))
         used = resolved.maxChars
         continue
       }
@@ -317,7 +317,7 @@ export function renderParentSummary(
       if (!part || typeof part !== "object") continue
       if (part.type === "text") {
         const text = str(part.text).trim()
-        if (text) textBlocks.push(headTail(text, Math.min(resolved.maxToolChars, 800)))
+        if (text) textBlocks.push(headTailUtf8(text, Math.min(resolved.maxToolChars, 800)))
         continue
       }
       if (part.type !== "tool") continue
@@ -328,11 +328,11 @@ export function renderParentSummary(
       const args = toolArgs(name, state.input, resolved.maxInputChars)
       const suffix = args ? ` ${args}` : ""
       if (state.status === "completed") {
-        const output = headTail(toolText(state.content), resolved.maxToolChars)
+        const output = headTailUtf8(toolText(state.content), resolved.maxToolChars)
         toolBlocks.push(`[tool ${name}]${suffix}${output ? `\n  output:\n${indent(output)}` : ""}`)
       } else if (state.status === "error") {
         const error = (state.error ?? {}) as Unknown
-        const detail = headTail(str(error.message) || toolText(state.content), resolved.maxToolChars)
+        const detail = headTailUtf8(str(error.message) || toolText(state.content), resolved.maxToolChars)
         toolBlocks.push(`[tool ${name} FAILED]${suffix}${detail ? `\n  error:\n${indent(detail)}` : ""}`)
       } else {
         toolBlocks.push(`[tool ${name} ${str(state.status) || "pending"}]${suffix}`)
@@ -349,7 +349,7 @@ export function renderParentSummary(
     const block = blocks.join("\n\n")
     if (used + block.length + 2 > resolved.maxChars) {
       if (picked.length === 0) {
-        picked.push(headTail(block, resolved.maxChars))
+        picked.push(headTailUtf8(block, resolved.maxChars))
         used = resolved.maxChars
         continue
       }

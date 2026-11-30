@@ -2,7 +2,7 @@
  * Goal-history rendering for the `/goal` detail dialog: last verdict glyph, totals (evaluated turns,
  * elapsed), per-turn verdict counts and the evaluator verdict trail. Presentational only; every value
  * derives from the live `GoalSnapshot`. Theme tokens only — no borders, no hardcoded RGBA, no absolute
- * positioning. Pure layout math lives in `src/core/history.ts` (unit-tested).
+ * positioning. Pure layout math lives in `src/core/telemetry/history.ts` (unit-tested).
  */
 import { TextAttributes, type ColorInput } from "@opentui/core"
 import { For, Show, createSignal, onCleanup } from "solid-js"

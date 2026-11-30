@@ -964,7 +964,7 @@ describe("renderTranscript", () => {
     for (let cap = 1; cap <= 500; cap++) {
       wellFormed(renderTranscript(astralMessages, { maxChars: 100_000, maxToolChars: cap }))
     }
-    // Sweep the whole-transcript budget: a single oversized block is cut via headTail(block, maxChars),
+    // Sweep the whole-transcript budget: a single oversized block is cut via headTailUtf8(block, maxChars),
     // whose tail start lands on the embedded pair near maxChars=134.
     for (let budget = 1; budget <= 320; budget++) {
       wellFormed(renderTranscript(astralMessages, { maxChars: budget }))

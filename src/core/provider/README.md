@@ -12,5 +12,5 @@ One responsibility per file. If you are looking for the plugin's own retry sched
 | `retry.ts` | Chooses the wait. | `retryDelayMs` — the provider's stated wait when present, otherwise the caller's fallback. |
 | `index.ts` | Public surface. | Re-exports the four files above. |
 
-The rest of the code imports from `src/core/errors.ts`, which re-exports this folder, so moving
+The rest of the code imports from `src/core/errors/index.ts`, which re-exports this folder, so moving
 internals here never touches the call sites.

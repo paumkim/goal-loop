@@ -45,7 +45,7 @@ const num = (value: unknown): number => (typeof value === "number" && Number.isF
 
 /**
  * Total tokens billed in a UsageSnapshot. The runtime records five spend categories
- * (see src/core/types.ts UsageSnapshot and src/core/format.ts formatSpend); counting only
+ * (see src/core/foundation/types.ts UsageSnapshot and src/core/ui/format.ts formatSpend); counting only
  * input+output understates live usage whenever reasoning or cached tokens are nonzero, so a
  * task can blow past maxTokens without the live budget check ever firing.
  */
