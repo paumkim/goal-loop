@@ -40,6 +40,7 @@ const fullDeps = (findOpen?: () => boolean): { deps: DialogStatusDeps; spy: Spy 
     },
     copy: (text, sessionID, what) => {
       spy.copies.push([text, sessionID, what])
+      return true
     },
     flashCopied: () => {},
     scrollBy: () => {},

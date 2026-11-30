@@ -615,8 +615,7 @@ export default Plugin.define({
               pinned={() => isPinned(sessionID)}
               copied={statusCopied}
               onCopy={() => {
-                copyToClipboard(entries()[sessionID]?.goal?.condition ?? fallback, sessionID)
-                flashStatusCopied()
+                if (copyToClipboard(entries()[sessionID]?.goal?.condition ?? fallback, sessionID)) flashStatusCopied()
               }}
               onTogglePin={() => togglePin(sessionID)}
               onClear={() => requestClearGoal(sessionID)}
@@ -1129,7 +1128,7 @@ export default Plugin.define({
       dossier: { title: "dossier copied", message: "the goal dossier markdown is on the clipboard" },
       section: { title: "section copied", message: "the quoted dossier section is on the clipboard" },
     }
-    const copyToClipboard = (text: string, sessionID: string | undefined, what: CopyWhat = "condition") => {
+    const copyToClipboard = (text: string, sessionID: string | undefined, what: CopyWhat = "condition"): boolean => {
       try {
         const ok = context.renderer.copyToClipboardOSC52(text)
         const label = copyLabel[what]
@@ -1140,8 +1139,10 @@ export default Plugin.define({
           duration: TOAST_COPY_MS,
           sessionID,
         })
+        return ok
       } catch (error) {
         toastError("copy failed", error, sessionID)
+        return false
       }
     }
     const { exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, attestSealedDossierAction, reviewRecordAction, sealRecordAction, dossierIndexAction } = createDossierActions({

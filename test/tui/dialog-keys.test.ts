@@ -27,6 +27,7 @@ const spyDeps = (overrides: Partial<DialogStatusDeps> = {}): SpyDeps => {
     reason: () => "evaluator: not yet",
     copy: (text, sessionID, what) => {
       calls.copy.push([text, sessionID, what])
+      return true
     },
     flashCopied: () => {
       calls.flashCopied += 1
@@ -115,6 +116,20 @@ describe("dialogStatusCommands", () => {
     byId(absent)["goal.status.copy-evaluator-reason"]!.run()
     expect(absent.calls.copy).toEqual([])
     expect(absent.calls.flashCopied).toBe(0)
+  })
+
+  test("a refused clipboard copy attempts the write but never flashes the copied ack", () => {
+    const deps = spyDeps({ copy: (text, sessionID, what) => {
+      deps.calls.copy.push([text, sessionID, what])
+      return false
+    } })
+    byId(deps)["goal.status.copy"]!.run()
+    byId(deps)["goal.status.copy-evaluator-reason"]!.run()
+    expect(deps.calls.copy).toEqual([
+      ["make every iteration visible", "ses_1", undefined],
+      ["evaluator: not yet", "ses_1", "reason"],
+    ])
+    expect(deps.calls.flashCopied).toBe(0)
   })
 
   test("x toggles the older-iterations fold once per press", () => {

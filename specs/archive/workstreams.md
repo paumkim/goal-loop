@@ -10917,3 +10917,7 @@ Preserved verbatim from `SPEC.md`; the judge-driven state machine was removed on
     zero-tool iterations are recorded and never pause an armed loop (corrected 2026-11-18, Workstream XXXIX); restore keeps loop state; store round-trips loop
     fields; prompt builders carry the contract.
 
+
+<!-- workstream:ci-missing-node-and-untracked-dist:start -->
+### Follow-up (ci-missing-node-and-untracked-dist) — CI now exercises the published CLI under Node and rejects untracked dist files (2026-11-29). The check workflow previously installed only bun, so a regression in the Node-shebang CLI shipped undetected; it now pins `actions/setup-node@v4` and runs `node bin/goal-loop.mjs --version`. The dist sync step used `git diff`, which ignores untracked files; it now also runs `git ls-files --others --exclude-standard -- dist/`. The shipped CLI declaration `bin/goal-loop.d.mts` was outside the tsconfig program; it is now included, with `test/release/bin-types.test.ts` checking declared exports against real usage. `test/release/ci-workflow.test.ts` parses the workflow with `Bun.YAML` instead of matching source lines, so whitespace or key-order churn cannot hide a gate change. Reverting the workflow fails four structural tests. Verification: focused release tests, `bun run typecheck`, full `bun run check`.
+<!-- workstream:ci-missing-node-and-untracked-dist:end -->

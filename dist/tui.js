@@ -5466,8 +5466,8 @@ var dialogStatusCommands = (deps) => {
           const text = deps.condition();
           if (!text)
             return;
-          deps.copy(text, deps.session());
-          deps.flashCopied();
+          if (deps.copy(text, deps.session()))
+            deps.flashCopied();
         });
       }
     },
@@ -5484,8 +5484,8 @@ var dialogStatusCommands = (deps) => {
           const text = deps.reason();
           if (!text)
             return;
-          deps.copy(text, deps.session(), "reason");
-          deps.flashCopied();
+          if (deps.copy(text, deps.session(), "reason"))
+            deps.flashCopied();
         });
       }
     },
@@ -6426,8 +6426,8 @@ var app_default = Plugin.define({
                 pinned: () => isPinned(sessionID),
                 copied: statusCopied,
                 onCopy: () => {
-                  copyToClipboard(entries()[sessionID]?.goal?.condition ?? fallback, sessionID);
-                  flashStatusCopied();
+                  if (copyToClipboard(entries()[sessionID]?.goal?.condition ?? fallback, sessionID))
+                    flashStatusCopied();
                 },
                 onTogglePin: () => togglePin(sessionID),
                 onClear: () => requestClearGoal(sessionID)
@@ -6877,8 +6877,10 @@ var app_default = Plugin.define({
           duration: TOAST_COPY_MS,
           sessionID
         });
+        return ok;
       } catch (error) {
         toastError("copy failed", error, sessionID);
+        return false;
       }
     };
     const {
