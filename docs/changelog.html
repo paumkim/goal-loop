@@ -80,6 +80,7 @@
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- behavior-change: drop-dead-controller-exports — behavior-preserving cleanup: the dead `runtime/controller/rpc.ts` re-export and the unused 11-constant re-export block in `controller/state.ts` are deleted, and seven module-private `src/core` exports are narrowed to file-local visibility. No runtime value or consumer import path changed; the `BacklogSuggestion` compatibility re-export in `runtime/ports.ts` stays. Verified with typecheck, full suite, spec/wiring/dist gates. -->
 <!-- changes:start -->
+<tr><td><code>2026-11-30 04:11 UTC</code></td><td>docs: drop the removed autonomous work loop from the historical record</td><td>commit</td></tr>
 <tr><td><code>2026-11-30 03:43 UTC</code></td><td>chore: remove the unused prompter autonomous work loop</td><td>commit</td></tr>
 <tr><td><code>2026-11-30 03:18 UTC</code></td><td>docs: remove completed reorganization plan and fix stale test paths</td><td>commit</td></tr>
 <tr><td><code>2026-11-30 03:09 UTC</code></td><td>chore: remove the unused root prompts/ library</td><td>commit</td></tr>
@@ -109,7 +110,6 @@
 <tr><td><code>2026-11-29 18:37 UTC</code></td><td>fix(format): count newlines, wrap on any whitespace, guard non-finite width in wrapLines</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 18:31 UTC</code></td><td>fix(git): require loose ref to be a file in branchExists</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 18:25 UTC</code></td><td>fix(errors): make formatValue never throw on unserializable values</td><td>commit</td></tr>
-<tr><td><code>2026-11-29 18:18 UTC</code></td><td>fix(spec-anchors): scope append to the writable region and fail fast on inversion</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
