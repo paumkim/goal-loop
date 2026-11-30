@@ -17,14 +17,12 @@ import {
   type NoticeLevel, type PauseCause, // may not become its own line: docs cite controller.ts:68 for the epoch field
   type UsageSnapshot,
   type VerdictEntry,
-  type VerdictVerificationMatrix,
 } from "../../core/foundation/types.ts"
-import type { BackgroundWork, Delivery, EvaluationResult, PromptAttachments } from "../ports.ts"
+import type { BackgroundWork, Delivery, PromptAttachments } from "../ports.ts"
 import { readLoggedTerminalGoalIDs } from "../../core/telemetry/learning-log.ts"
 import { sameDirectory } from "../store.ts"
 import { CONTINUE_RETRY_MS } from "./loop.ts"
 import type { ControllerDeps, InterruptReason, Runtime } from "./state.ts"
-import type { VerifyHost } from "./verify.ts"
 import type { ControllerHost } from "./host.ts"
 import * as Records from "./records.ts"
 import * as Persistence from "./persistence.ts"
@@ -71,15 +69,6 @@ export class GoalController {
 
   constructor(private readonly deps: ControllerDeps) {
     this.newId = deps.newId ?? (() => crypto.randomUUID())
-    // The facade keeps every extracted method name as a live delegator on the prototype. The ones below are
-    // internal to their module now (never reached through the host), so touch them here to keep them genuine
-    // members rather than dead declarations the compiler would prune under noUnusedLocals.
-    void [
-      this.snapshotRecord, this.appendLearning, this.landVerdict, this.recoverStaleVerdict,
-      this.disarmEvaluationTimer, this.gateCandidateVerdict, this.dispatchPostVerdict, this.verifyHost,
-      this.evaluationFailed, this.checkin, this.ensureDeferredState, this.retryDeferredBackgroundCheck,
-      this.preserveToolsOnStaleDrop, this.syncWaitingPaint,
-    ]
   }
 
   // ---------------------------------------------------------------- extracted modules (thin delegators)
@@ -159,10 +148,6 @@ export class GoalController {
 
   activeCondition(sessionID: string): string | undefined {
     return Records.activeCondition(this.host(), sessionID)
-  }
-
-  private snapshotRecord(record: GoalRecord, runtime: Runtime | undefined, spend?: UsageSnapshot, contextSize?: number, contextLimit?: number): GoalSnapshot {
-    return Records.snapshotRecord(this.host(), record, runtime, spend, contextSize, contextLimit)
   }
 
   private async bestEffort<T>(read: Promise<T>, scope: string, extra: Record<string, unknown> = {}): Promise<T | undefined> {
@@ -317,10 +302,6 @@ export class GoalController {
     return Learning.learningLogFile(this.host(), directory)
   }
 
-  private appendLearning(record: GoalRecord, label: string, context: { iteration?: number; turn?: number }, build: (now: number) => import("../../core/telemetry/learning-log.ts").LearningEntry[]): void {
-    Learning.appendLearning(this.host(), record, label, context, build)
-  }
-
   private writeLearningGoalTerminal(record: GoalRecord): void {
     Learning.writeLearningGoalTerminal(this.host(), record)
   }
@@ -343,67 +324,6 @@ export class GoalController {
     return Evaluation.evaluate(this.host(), record, runtime, epoch, tools, ownerInFlight)
   }
 
-  private landVerdict(
-    record: GoalRecord,
-    tools: number,
-    turn: number,
-    stall: number,
-    result: EvaluationResult,
-    turnSpend: UsageSnapshot | undefined,
-    verificationMatrix: VerdictVerificationMatrix | undefined,
-  ): VerdictEntry {
-    return Evaluation.landVerdict(this.host(), record, tools, turn, stall, result, turnSpend, verificationMatrix)
-  }
-
-  private recoverStaleVerdict(
-    record: GoalRecord,
-    runtime: Runtime,
-    tools: number,
-    turn: number,
-    stall: number,
-    result: EvaluationResult,
-    turnSpend: UsageSnapshot | undefined,
-    directory: string,
-    verificationMatrix?: VerdictVerificationMatrix,
-  ): void {
-    Evaluation.recoverStaleVerdict(this.host(), record, runtime, tools, turn, stall, result, turnSpend, directory, verificationMatrix)
-  }
-
-  private disarmEvaluationTimer(runtime: Runtime): void {
-    Evaluation.disarmEvaluationTimer(this.host(), runtime)
-  }
-
-  private async gateCandidateVerdict(
-    record: GoalRecord,
-    runtime: Runtime,
-    epoch: number,
-    tools: number,
-    turn: number,
-    result: EvaluationResult,
-  ): Promise<{ result: EvaluationResult; matrix?: VerdictVerificationMatrix; stale: boolean }> {
-    return Evaluation.gateCandidateVerdict(this.host(), record, runtime, epoch, tools, turn, result)
-  }
-
-  private async dispatchPostVerdict(
-    record: GoalRecord,
-    tools: number,
-    turn: number,
-    stall: number,
-    result: EvaluationResult,
-    verdictEntry: VerdictEntry,
-  ): Promise<void> {
-    return Evaluation.dispatchPostVerdict(this.host(), record, tools, turn, stall, result, verdictEntry)
-  }
-
-  /** Bind the free-function verification routines to exactly the controller capabilities they use. */
-  private verifyHost(): VerifyHost {
-    return Evaluation.verifyHost(this.host())
-  }
-
-  private evaluationFailed(record: GoalRecord, runtime: Runtime, tools: number, error: unknown) {
-    Evaluation.evaluationFailed(this.host(), record, runtime, tools, error)
-  }
-
   private handleFailure(record: GoalRecord, runtime: Runtime, failure: Classified, providerDetail = ""): void {
     Evaluation.handleFailure(this.host(), record, runtime, failure, providerDetail)
   }
@@ -416,28 +336,12 @@ export class GoalController {
     Evaluation.armCheckin(this.host(), record, runtime, previous)
   }
 
-  private async checkin(record: GoalRecord, runtime: Runtime, previous: BackgroundWork) {
-    return Evaluation.checkin(this.host(), record, runtime, previous)
-  }
-
   private async resolveBackgroundAndEvaluate(record: GoalRecord, runtime: Runtime, epoch: number, tools: number): Promise<void> {
     return Evaluation.resolveBackgroundAndEvaluate(this.host(), record, runtime, epoch, tools)
   }
 
-  private ensureDeferredState(record: GoalRecord, runtime: Runtime): void {
-    Evaluation.ensureDeferredState(this.host(), record, runtime)
-  }
-
   private scheduleBusyRetry(record: GoalRecord, runtime: Runtime): void {
     Evaluation.scheduleBusyRetry(this.host(), record, runtime)
-  }
-
-  private async retryDeferredBackgroundCheck(record: GoalRecord, runtime: Runtime): Promise<void> {
-    return Evaluation.retryDeferredBackgroundCheck(this.host(), record, runtime)
-  }
-
-  private preserveToolsOnStaleDrop(record: GoalRecord, runtime: Runtime, tools: number, phase: string): void {
-    Evaluation.preserveToolsOnStaleDrop(this.host(), record, runtime, tools, phase)
   }
 
   private logStaleDrop(record: GoalRecord, runtime: Runtime, epoch: number, phase: string): void {
@@ -473,10 +377,6 @@ export class GoalController {
 
   onSessionDeleted(sessionID: string) {
     Events.onSessionDeleted(this.host(), sessionID)
-  }
-
-  private syncWaitingPaint(sessionID: string): void {
-    Events.syncWaitingPaint(this.host(), sessionID)
   }
 
   // ---------------------------------------------------------------- session location
