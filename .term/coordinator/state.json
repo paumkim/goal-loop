@@ -315,6 +315,39 @@
       ],
       "mergedAt": "2026-11-30T08:30:53Z",
       "mergedInto": "dev"
+    },
+    "agents-grouping-foreground-default": {
+      "agent": "build",
+      "paths": "src/agents,src/plugin/agents.ts,src/plugin/setup.ts,src/core/judging/evaluator-agent.ts,src/core/judging/planner.ts,src/core/prompts/evaluator.ts,src/core/prompts/planner.ts,test/agents,opencode.json.example,docs/config.html,docs/changelog.html,STRUCTURE.md,SPEC.md",
+      "branch": "wt/agents-grouping-foreground-default",
+      "worktree": "worktree/wt-agents-grouping-foreground-default",
+      "status": "done",
+      "createdAt": "2026-11-30T10:23:07Z",
+      "activityAt": "2026-11-30T10:40:49Z",
+      "activity": "submitted agents-grouping-foreground-default — awaiting merge",
+      "session": "ses_dd406db37ffe9r8oXEUG0WubcO",
+      "sessionAt": "2026-11-30T10:23:07Z",
+      "submittedAt": "2026-11-30T10:40:49Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-30T10:40:49Z",
+      "forcedScopeFiles": [
+        "test/core/name-fields.test.ts",
+        "test/plugin/loop-admission-contract.test.ts"
+      ],
+      "mergedAt": "2026-11-30T10:44:10Z",
+      "mergedInto": "dev"
+    },
+    "agent-message-email-wake": {
+      "agent": "build",
+      "paths": "src/core/prompts/mirror.ts,src/core/prompts/index.ts,src/core/prompts.ts,src/plugin/hooks/messaging.ts,src/plugin/hooks/tools.ts,src/runtime/messaging.ts,test/core/core.test.ts,test/plugin/plugin.test.ts,test/rubric/rubric-controller.test.ts,test/runtime/session-reports.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/agent-message-email-wake",
+      "worktree": "worktree/wt-agent-message-email-wake",
+      "status": "claimed",
+      "createdAt": "2026-11-30T10:41:11Z",
+      "activityAt": "2026-11-30T10:41:11Z",
+      "activity": "claimed agent-message-email-wake — ready for work",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-30T10:41:11Z"
     }
   },
   "mergeLock": null,
