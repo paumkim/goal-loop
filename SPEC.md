@@ -1643,7 +1643,6 @@ auto-rebase mean parallel SPEC.md commits land without a hand-resolved conflict.
 
 <!-- per-slug-workstreams:start -->
 <!-- workstream:waiting-for-subagent-indicator:start -->
-
 ### Follow-up (waiting-for-subagent-indicator) — the waiting pill names its subagents (2026-11-25)
 
 The ambient pill's `waiting` state was a hollow ring plus the bare word `waiting`: the parent had gone quiet for background work, but the indicator never said *what* it was waiting on. The deferral path already knows the answer — `background.busy()` reports the delegated subagent count — but that count never reached the read model.
@@ -1653,21 +1652,17 @@ The ambient pill's `waiting` state was a hollow ring plus the bare word `waiting
 The TUI swaps the leading glyph to the existing `delegating` icon through the same `withIntentGlyph` swap used by live task tools, so the state icon and the activity icon are the same cell. The activity word is not painted here — the state word already carries the message — so the line stays inside its existing cell budget. A new `waitingOnSubagents` predicate in `src/core/hud.ts` owns the glyph-swap decision and is pinned by tests alongside the state-word forms and the persisted count in `test/intent-icons.test.ts` and `test/controller.test.ts`. Verdict gating, check-ins and loop advance are unchanged.
 <!-- workstream:waiting-for-subagent-indicator:end -->
 <!-- workstream:raw-kickoff-waits-for-planner:start -->
-
 The arm-time planner has no countdown: planGoal releases the caller only on the evaluator child's own terminal event (succeeded / failed / interrupted), re-subscribing if the event stream drops; plugin teardown is the only abort. No 30s budget or 5-minute ceiling cancels the child prompt or warns mid-plan, so a slow generation yields its full summary report and the raw /goal kickoff cannot land before it. Stale terminal events from a reused child are ignored until a started/delta event proves this generation is live. A /goal opening mid-check-in re-checks the planning window after the busy check, and no continuation steer is dispatched while planning is active.
 <!-- workstream:raw-kickoff-waits-for-planner:end -->
 <!-- workstream:fix-over-engineering-findings:start -->
-
 ### Follow-up (fix-over-engineering-findings) — all audit findings fixed: shared host-child lifecycle, slim server setup, split dossier/controller/TUI hot spots, factored coordinator merge phases. Rendered dossier output is byte-identical; full `bun run check` green.
 <!-- workstream:fix-over-engineering-findings:end -->
 <!-- workstream:remove-nested-headless-evaluator:start -->
-
 ### remove-nested-headless-evaluator — one judge, owned by the live terminal (2026-11-25)
 
 A nested `opencode-headless` child can share its goal owner's working directory and plugin storage. Arming a goal there started a second evaluator on the same work: the judge ran with a different system prefix and a different digest, so the live TUI could rule `met` while the headless child ruled `not_met`, and each harness-child completion report woke the owner into another turn and another verdict. `isNestedHeadless` detects the driver's `OPENCODE_HEADLESS_DEPTH >= 1` marker. Nested workers no longer arm a goal from a `/goal` command or a raw `/loop` directive — the directive becomes plain work text — and `nativeVerdict` abstains for an adopted record so no judge or planner child is spawned there. Top-level headless runs (prompter, e2e) are unchanged; their goals and evaluators still work as before. The `nested-headless` abstention settles no goal state.
 <!-- workstream:remove-nested-headless-evaluator:end -->
 <!-- workstream:proactive-parent-messaging:start -->
-
 Workers now surface `goal_msg_send` / `goal_msg_read` proactively when another parent session is alive. `BackgroundTracker.otherParentAddresses()` derives distinct peer parent ids from immutable `session.created` links (in-memory, read-only) and the context hook injects one static line — no message bodies, no peer ids, no storage scan. `goal_msg_send` wakes the recipient parent with a one-line `ctx.session.prompt` steer on every real message, including while a turn is executing or background work is active, so the message is delivered immediately instead of waiting for the turn to end; ack-only mail stays inert and a refused wake is retried. Durable per-parent inboxes and probe read-only behavior are unchanged.
 <!-- workstream:proactive-parent-messaging:end -->
 <!-- workstream:universal-improvement-pass:start -->
@@ -2058,6 +2053,10 @@ The standby watcher used to delete a parked record before sending the merge-turn
 <!-- workstream:improvement-backlog-locale-tiebreak:start -->
 ### Follow-up (improvement-backlog-locale-tiebreak) — `src/core/improvement-backlog.ts` `selectNextBacklogItem` now breaks final id ties by code-unit/byte order (`a.id < b.id ? -1 : a.id > b.id ? 1 : 0`) instead of `localeCompare`. ICU collation varies by locale and platform (e.g. lowercase "z" sorts before uppercase "Z" under en-US), which made planner selection non-reproducible across machines even though the documented order is a stable id order; byte order matches the sibling FIFO comparator in `coordinator-wait.ts`. Tests pin the "z"/"Z" tie in both input orders (2026-11-29). Verification: `bun test test/docs/improvement-backlog.test.ts`, `bun run check`.
 <!-- workstream:improvement-backlog-locale-tiebreak:end -->
+<!-- workstream:prompter-git-suggested-merge-unquoted:start -->
+
+### Follow-up (prompter-git-suggested-merge-unquoted) — `src/prompter/git.ts` `suggestedMergeCommand` now single-quotes the working directory and branch it interpolates into the suggested merge command (with embedded single quotes escaped as `'\\''`), so a path containing a space or a quote produces a command that works when pasted. Both the coordinator `merge-next` branch and the plain `git merge --no-ff` branch are quoted. Tests pin space-containing paths on both branches and an embedded single quote (2026-11-29). Verification: `bun test test/prompter/prompter-git.test.ts`, `bun run check`.
+<!-- workstream:prompter-git-suggested-merge-unquoted:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. Follow-up (wake-turn-double-eval-guard): the host injects a child's completion into the owner before the child's `execution.succeeded` reaches the router, so the wake turn can already be in flight when the suppression stamp is set; the router now tracks in-flight owner executions and marks an already-running wake as `wakeRunning` at the child's terminal event, so a late event can no longer let that turn's `succeeded` spawn a second judge for the same verdict. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped, including when the owner starts before the child's terminal event.
 ## Historical workstreams
@@ -2067,3 +2066,4 @@ workstream → lease slug → one-line summary index at its top. Workstream numb
 sessions; the lease slug is the stable key. `test/spec-role-split.test.ts` caps this file at 2,070
 lines and requires every workstream heading to live in exactly one of the two files — rotate old
 "Recent workstreams" entries into the archive rather than growing this file.
+

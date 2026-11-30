@@ -281,3 +281,5 @@
 <!-- behavior-change: prompter-intfrom-partial-numeric — integer config fields now reject partially numeric strings ("5abc") instead of silently parsing their numeric prefix; whole integer spellings still parse and clamp. -->
 
 <!-- behavior-change: improvement-backlog-locale-tiebreak — backlog id ties now break by byte order instead of locale-sensitive localeCompare, making planner selection reproducible across locales/platforms. -->
+
+<!-- behavior-change: prompter-git-suggested-merge-unquoted — suggested merge commands now single-quote the working directory and branch, so paths/branches with spaces (or quotes) produce a pasteable command. -->

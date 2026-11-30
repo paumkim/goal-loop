@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { addWorktree, aheadCount, branchExists, isAncestor, isRepo, removeWorktree, tipAheadOf, trackedDirty } from "../../src/prompter/git.ts"
+import { addWorktree, aheadCount, branchExists, isAncestor, isRepo, removeWorktree, suggestedMergeCommand, tipAheadOf, trackedDirty } from "../../src/prompter/git.ts"
 
 const run = (cwd: string, args: string[]): void => {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" })
@@ -20,6 +20,33 @@ const makeRepo = (): string => {
   run(repo, ["commit", "-q", "-m", "init"])
   return repo
 }
+
+describe("suggestedMergeCommand", () => {
+  test("quotes paths and branches containing spaces", () => {
+    const cwd = "/tmp/my projects/goal-loop"
+    expect(suggestedMergeCommand(cwd, "dev", "wt/feature branch")).toBe(
+      `cd '${cwd}' && git merge --no-ff 'wt/feature branch'   # into dev`,
+    )
+  })
+
+  test("quotes the path on the coordinator branch too", () => {
+    const repo = makeRepo()
+    // A real repo with the coordinator binary present selects the coordinator branch.
+    const cwd = join(repo, "space dir")
+    mkdirSync(join(cwd, "packages", "coordinator", "bin"), { recursive: true })
+    writeFileSync(join(cwd, "packages", "coordinator", "bin", "coordinator"), "")
+    expect(suggestedMergeCommand(cwd, "dev", "wt/topic")).toBe(
+      `cd '${cwd}' && ./packages/coordinator/bin/coordinator merge-next   # task branch: wt/topic`,
+    )
+    rmSync(repo, { recursive: true, force: true })
+  })
+
+  test("escapes embedded single quotes", () => {
+    expect(suggestedMergeCommand("/tmp/o'brien", "dev", "wt/topic")).toBe(
+      `cd '/tmp/o'\\''brien' && git merge --no-ff 'wt/topic'   # into dev`,
+    )
+  })
+})
 
 describe("git helpers", () => {
   test("detects repos and tracked dirt", () => {
