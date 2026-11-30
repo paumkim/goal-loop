@@ -303,3 +303,5 @@
 <!-- behavior-change: agents-grouping-foreground-default — agent identity, prompts, host registration, the host-config reader and the opt-in foreground wrappers are grouped under src/agents/ behind named re-export facades; task/bash now stay foreground only when the host config explicitly sets subagent.background or shell.background to false. -->
 
 <!-- behavior-change: agent-message-email-wake — an incoming agent message now arrives in the receiving TUI as an email-like letter inside OpenCode's native steer box: From, To, the body and a reply hint, with no goal_msg_read discovery call. The delivered messages are drained on a successful steer, so the unread hint stops reappearing; goal_msg_read stays the manual fallback for mail that never woke a session. -->
+
+<!-- behavior-change: agent-message-header-label — an agent-message wake now opens with the literal first line [Agent Message] before From, so the receiving agent can distinguish an agent-to-agent message from a user turn in the shared native steer container. The rest of the block is unchanged. -->

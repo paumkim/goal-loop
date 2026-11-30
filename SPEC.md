@@ -1484,27 +1484,6 @@ where its contract is defined in the current tree:
   configured/legacy checks win over goal-declared repeats.
 
 ## Recent workstreams
-## Workstream no-achieved-while-subagents-active — a met verdict cannot settle a goal while subagents run (2026-11-24)
-
-The worker ended its turn with two subagents still in flight. `resolveBackgroundAndEvaluate` saw zero background
-work (events landing late, a busy-check retry exhausting to its no-check fallback, or a restored pending
-evaluation), called `evaluate()`, and a candidate `met` went straight through the zero-tool and verifier gates to
-`settleTerminal(record, "achieved")` while the footer still showed `2 subagents`. The worker-facing contract
-(`DELEGATE_VERDICT`) promises that goal-loop detects active sessions and defers its verdict, so the terminal flip
-contradicted the guidance the worker had just followed.
-
-`evaluate()` now re-checks `background.busy()` at the acceptance boundary before persisting any owed step or
-spawning a judge. Active subagents or shells defer the turn through `defer()` — the same waiting paint, check-in
-schedule and `onBackgroundDrained` re-run as a turn-end deferral; a failed busy check retries with bounded
-backoff instead of evaluating blind. Turn tools are carried across the deferral, so nothing is lost and the
-eventual evaluation scores the complete work. Judge, planner and work-unit children are parentless or
-evidence-only, so they cannot self-defer.
-
-Verification: `test/controller.test.ts` pins that a `met` seen while two subagents are active does not spawn a
-judge or flip the pill, and that the drain re-evaluates the same turn to `achieved`; a second test exhausts the
-busy-check retries with work still active and asserts the fallback cannot settle the goal. Focused controller
-suite 113 pass / 0 fail.
-
 ## Provider-compaction divider — a plugin-only fix (provider-compaction-self-contained, 2026-11-24)
 
 The upstream host TUI renders a completed compaction carrying `native.messages` as
@@ -2057,6 +2036,10 @@ The standby watcher used to delete a parked record before sending the merge-turn
 
 ### Follow-up (agent-message-email-wake) — an incoming goal-loop message now arrives as an email-like letter inside OpenCode's native steer-input box (2026-11-30). `formatMessageWake` in `src/core/prompts/mirror.ts` renders `From:`, `To:`, the body and a `— reply: goal_msg_send to <sender>` line; `deliverMessageWake` in `src/plugin/hooks/messaging.ts` peeks the recipient inbox, formats every non-ack message into one steer and, only after the host accepts that steer, drains exactly those delivered ids via `AgentMessaging.drainDelivered`. The receiving agent reads the body on the next turn with no `goal_msg_read` discovery call, and the delivered mail no longer reappears in the "N unread" context hint. The `ctx.session.prompt({ delivery: "steer" })` call, retry cap, owner fallback, wake-claim dedupe, probe behavior and inert acks are unchanged; `goal_msg_read` remains the manual fallback for mail that never woke a live session. No TUI component, config or host patch was added. Tests in `test/core/core.test.ts` pin the exact block and `test/plugin/plugin.test.ts` pins that the steer text carries the body, that the inbox is drained, that undelivered mail still shows the unread hint, and that the restart replay keeps the same format. Verification: `bun run check`.
 <!-- workstream:agent-message-email-wake:end -->
+<!-- workstream:agent-message-header-label:start -->
+
+### Follow-up (agent-message-header-label) — an incoming agent-message wake now opens with the literal first line `[Agent Message]`, before `From:` (2026-11-30). OpenCode renders agent-to-agent wakes and user turns in the same native steer-input container; the leading label makes the provenance unambiguous at a glance. The rest of `formatMessageWake` is byte-for-byte unchanged: `From:`, `To:`, the body and `— reply: goal_msg_send to <sender>`; delivery still uses `ctx.session.prompt({ delivery: "steer" })`, drains only the delivered ids after the host accepts the steer, and leaves `goal_msg_read` as the manual fallback. Tests pin the first line and the unchanged remainder; the assertion is red on the tree before this change. Verification: `bun run check`.
+<!-- workstream:agent-message-header-label:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. Follow-up (wake-turn-double-eval-guard): the host injects a child's completion into the owner before the child's `execution.succeeded` reaches the router, so the wake turn can already be in flight when the suppression stamp is set; the router now tracks in-flight owner executions and marks an already-running wake as `wakeRunning` at the child's terminal event, so a late event can no longer let that turn's `succeeded` spawn a second judge for the same verdict. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped, including when the owner starts before the child's terminal event.
 ## Historical workstreams

@@ -217,6 +217,7 @@ export const PEER_PARENTS_HINT =
  * never receives this text — it gets judgeMessageRequest.
  */
 export const formatMessageWake = (message: AgentMessage): string =>
+  `[Agent Message]\n` +
   `From: ${message.from}\n` +
   `To:   ${message.to}\n` +
   `\n` +
