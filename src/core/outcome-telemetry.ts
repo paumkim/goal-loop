@@ -175,9 +175,15 @@ export function summarizeOutcomeTelemetry(entries: readonly LearningEntry[]): Ou
     if (key && start !== undefined && end !== undefined && end >= start) greenDurations.push(end - start)
   }
   greenDurations.sort((a, b) => a - b)
-  const medianMs = greenDurations.length
-    ? greenDurations[Math.floor(greenDurations.length / 2)]
-    : undefined
+  const mid = Math.floor(greenDurations.length / 2)
+  // The telemetry labels this value a median, so an even count must average the two middle
+  // durations. Taking only the upper one overstates time-to-green; odd counts keep the middle.
+  const medianMs =
+    greenDurations.length === 0
+      ? undefined
+      : greenDurations.length % 2 === 1
+        ? greenDurations[mid]
+        : (greenDurations[mid - 1]! + greenDurations[mid]!) / 2
 
   const failureThemes: FailureTheme[] = sortedCounts(themeCounts)
     .slice(0, MAX_THEMES)
