@@ -38,10 +38,9 @@ The classifier never judges a message reply as a verdict and never sends a verdi
 
 The shared evaluator child is parented to the goal owner. OpenCode folds a parented child's completion into the owner's transcript, but that folded turn is internal plumbing, not a work turn:
 
-- The router (`src/runtime/events.ts`) owns the `childParents` / `wakePending` / `wakeRunning` guard. It is on the primary verdict path.
-- `childParents` (child id → parent id), populated from `session.created`.
-- `wakePending` (owner id → stamp), set on a parented evaluator child's `session.execution.succeeded`.
-- `wakeRunning` (owner ids), set on the owner's next `session.execution.started` when a stamp is inside the short window and no continuation steer is active; that turn's `succeeded` is then dropped without judging. A continuation steer for a live goal is real work and is never dropped. A fresh execution with no pending stamp clears any stale `wakeRunning` mark.
+- The router (`src/runtime/events.ts`) judges a turn only once its provider stream has been quiet for `STREAM_IDLE_MS`. A terminal `session.execution.succeeded` is not the judge trigger: it can arrive while the final report is still streaming, and judging there would read half-written text.
+- Streaming deltas and tool calls are the liveness signal; each one pushes the turn end out by one idle window. When no activity arrives for the window, the router evaluates once, then drains background work.
+- A failed, interrupted or deleted execution drops its pending idle timer: there is no report to judge.
 - The judge digest filters child reports with `isPluginReport` / `isInternalChildReport` / `withoutSubagentReports`, so a child's folded completion is never scored as the owner's evidence.
 
 No synthetic wake is injected for a message reply: the message is delivered by prompting the judge child directly with `judgeMessageRequest`.
@@ -51,7 +50,7 @@ No synthetic wake is injected for a message reply: the message is delivered by p
 - Gone: top-level / parentless judge sessions, second-level judges, container sessions, the worker-delegation prompt, and the native-report routing helpers. The primary verdict has no direct `parseVerdict` fallback.
 - Kept: `MESSAGE_WAKE_TEXT` and its "call goal_msg_read / goal_msg_send" instruction — this is the **worker-to-worker** messaging wake, not a judge path. The judge child is never given it and cannot act on it.
 - Kept: generate-hook tool stripping for judge children as belt-and-braces alongside the deny-all `evaluator` agent. A small model that answers the rubric with a tool call yields no text; removing tools prevents the stall without relying on prose.
-- Kept: `childParents` + `wakePending` + `wakeRunning` and the short window — these are judge-specific wake suppression and are required by the parented child.
+- Kept: one judge trigger per turn — the router's stream-idle window (`STREAM_IDLE_MS`) — so a folded child completion cannot become a second verdict.
 - Kept: the `observe`-based event-stream read in each `spawnHostChild` caller, rather than a read inside `spawnHostChild` itself.
 - Kept: nested-headless worker protection. A nested headless instance is a worker, never a goal owner: it does not arm a goal, does not spawn an evaluator, and abstains from judging. This is what guarantees the judge always runs in the live terminal's session tree; it is not a headless judge mode.
 
@@ -61,5 +60,5 @@ No synthetic wake is injected for a message reply: the message is delivered by p
 2. The judge child is never a top-level or headless session; it always lives in the worker's session family and is visible in the terminal.
 3. The judge child has no tools at any point (deny-all agent plus generate-hook stripping).
 4. A message request can never produce a goal verdict; a verdict request can never be delivered as a chat reply.
-5. A folded child completion is filtered from the judge digest and its wake is suppressed; the owner's genuine turns and continuation steers are judged.
+5. A folded child completion is filtered from the judge digest and cannot trigger a second verdict; the owner's genuine turns and continuation steers are judged when their stream goes quiet.
 6. Unreadable judge text never yields a verdict, produces one diagnostic notice, and pauses the goal so the worker is not re-armed against a judge it cannot repair.

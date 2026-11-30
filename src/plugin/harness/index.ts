@@ -40,13 +40,13 @@ interface HarnessDeps {
   readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>
 }
 
-/** One arming entry point for the command and prompt-hook paths: distill -> kickoff -> arm, written once. */
+/** The harness arming step: distil -> kickoff -> arm. The /goal command path is its only caller. */
 export interface ArmInput extends PromptAttachments {
   readonly sessionID: string
   readonly raw: string
   readonly delivery?: Delivery
-  /** Command path wiring: index.ts keeps the controller dispatch at the composition root. */
-  readonly dispatch?: (input: Parameters<GoalController["command"]>[0]) => Promise<void>
+  /** Injected by the only caller; the harness never reaches the controller directly. */
+  readonly dispatch: (input: Parameters<GoalController["command"]>[0]) => Promise<void>
 }
 
 /** One harness subagent child per working session, reused by the verdict and the arm-time plan generation. */
@@ -134,8 +134,8 @@ export function createHarness(deps: HarnessDeps) {
         noteInternal: (child, agent) => noteInternal(child, agent),
         sessionID,
         // Parented to the worker: the evaluator is a real child session and shows in the terminal's subagents
-        // view while it runs. The event router's childParents/wakePending/wakeRunning guard suppresses the
-        // folded completion turn; the verdict text itself is read from this child's own event stream.
+        // view while it runs. The router judges only on stream idle, so a folded completion cannot trigger a
+        // second verdict; the verdict text itself is read from this child's own event stream.
         parentID: sessionID,
         agentID: EVALUATOR_AGENT_ID,
         title: EVALUATOR_AGENT_TITLE,
@@ -442,8 +442,7 @@ export function createHarness(deps: HarnessDeps) {
     if (planned) armedPlanScopes.set(input.sessionID, { condition: text, scope: planned.scope })
     else armedPlanScopes.delete(input.sessionID)
     const provenance = provenanceLine(text, input.raw)
-    const dispatch = input.dispatch ?? ((args: Parameters<GoalController["command"]>[0]) => controller().command(args))
-    await dispatch({
+    await input.dispatch({
       sessionID: input.sessionID,
       text: input.raw, // command classification only; the condition below is the single source of truth
       condition: text,
