@@ -435,6 +435,27 @@
       "submittedAt": "2026-11-30T13:46:12Z",
       "mergedAt": "2026-11-30T14:00:42Z",
       "mergedInto": "dev"
+    },
+    "single-evaluator-identity": {
+      "agent": "orchestrator",
+      "paths": "src/agents/registry.ts,src/agents/planner.ts,src/core/judging/planner.ts,src/plugin/harness/index.ts,src/plugin/host-hooks.ts,src/agents/README.md,src/core/judging/README.md,docs/config.html,docs/changelog.html,SPEC.md,test/plugin/loop-admission-contract.test.ts,test/plugin/plugin.test.ts,test/runtime/controller.test.ts,test/core/name-fields.test.ts,test/core/priority-two-planner.test.ts,test/core/plan-scope.test.ts,test/rubric",
+      "branch": "wt/single-evaluator-identity",
+      "worktree": "worktree/wt-single-evaluator-identity",
+      "status": "done",
+      "createdAt": "2026-11-30T14:20:27Z",
+      "activityAt": "2026-11-30T14:42:50Z",
+      "activity": "submitted single-evaluator-identity — awaiting merge",
+      "session": "ses_e01980432ffeAH131lZh3cpOVz",
+      "sessionAt": "2026-11-30T14:20:27Z",
+      "submittedAt": "2026-11-30T14:42:50Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-30T14:42:50Z",
+      "forcedScopeFiles": [
+        "src/plugin/setup.ts",
+        "test/runtime/hooks-unread-fail-closed.test.ts"
+      ],
+      "mergedAt": "2026-11-30T14:53:40Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
