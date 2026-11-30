@@ -9962,6 +9962,21 @@
       "submittedAt": "2026-11-30T00:02:57Z",
       "mergedAt": "2026-11-30T00:05:36Z",
       "mergedInto": "dev"
+    },
+    "legacy-migration-drops-options": {
+      "agent": "orchestrator",
+      "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts,docs/changelog.html,SPEC.md",
+      "branch": "wt/legacy-migration-drops-options",
+      "worktree": "worktree/wt-legacy-migration-drops-options",
+      "status": "done",
+      "createdAt": "2026-11-30T00:07:40Z",
+      "activityAt": "2026-11-30T00:11:46Z",
+      "activity": "submitted legacy-migration-drops-options — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-30T00:07:40Z",
+      "submittedAt": "2026-11-30T00:11:46Z",
+      "mergedAt": "2026-11-30T00:14:29Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
