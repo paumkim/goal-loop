@@ -2911,7 +2911,6 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       expect(wakes[0].text.split("\n")[0]).toBe("[Agent Message]")
       expect(wakes[0].text).toContain("From: ses_parent_A")
       expect(wakes[0].text).toContain("To:   ses_parent_B")
-      expect(wakes[0].text).toContain("Automated agent delivery — not from the user, not a reply to your last question.")
       expect(wakes[0].text).toContain("secret body for the steer box")
       expect(wakes[0].text).toContain("— reply: goal_msg_send to ses_parent_A")
       expect(wakes[0].text).not.toContain("goal_msg_read")

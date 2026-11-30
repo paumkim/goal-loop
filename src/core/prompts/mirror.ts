@@ -234,8 +234,6 @@ export const formatMessageWake = (message: AgentMessage): string =>
   `From: ${message.from}\n` +
   `To:   ${message.to}\n` +
   `\n` +
-  `Automated agent delivery — not from the user, not a reply to your last question.\n` +
-  `\n` +
   `${message.text}\n` +
   `\n` +
   `— reply: goal_msg_send to ${message.from}`
