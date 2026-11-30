@@ -1,1 +1,0 @@
-<!-- behavior-change: copy-flash-on-success — the status dialog's copy chords and card copy button now show the in-modal "✓ copied" acknowledgment only when the clipboard write succeeds, so a refused clipboard no longer contradicts its "copy unavailable" toast. -->
