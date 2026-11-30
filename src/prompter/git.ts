@@ -54,9 +54,12 @@ export const removeWorktree = (cwd: string, worktree: string): GitResult =>
 
 export const deleteBranch = (cwd: string, branch: string): GitResult => git(cwd, ["branch", "-D", branch])
 
+/** Single-quote a value for safe interpolation into a shell command the human will paste. */
+const shellQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`
+
 /** Best-effort merge command for the human reviewer, respecting the coordinator when present. */
 export const suggestedMergeCommand = (cwd: string, base: string, branch: string): string => {
   const coordinator = path.join(cwd, "packages", "coordinator", "bin", "coordinator")
-  if (existsSync(coordinator)) return `cd ${cwd} && ./packages/coordinator/bin/coordinator merge-next   # task branch: ${branch}`
-  return `cd ${cwd} && git merge --no-ff ${branch}   # into ${base}`
+  if (existsSync(coordinator)) return `cd ${shellQuote(cwd)} && ./packages/coordinator/bin/coordinator merge-next   # task branch: ${branch}`
+  return `cd ${shellQuote(cwd)} && git merge --no-ff ${shellQuote(branch)}   # into ${base}`
 }

@@ -93,7 +93,7 @@ describe("approve", () => {
     const result = approve(task(repo, topic), config, repo, stateFile, deps)
     expect(result.ok).toBe(false)
     expect(result.message).toContain(`commit ${topic.slice(0, 12)} is not on dev yet`)
-    expect(result.message).toContain("git merge --no-ff autonomy/t1")
+    expect(result.message).toContain("git merge --no-ff 'autonomy/t1'")
     expect(result.message).toContain("Then re-run: prompter approve t1")
   })
 
