@@ -22,6 +22,14 @@ describe("driver live budget enforcement", () => {
     expect(liveBudgetStop(config, null)).toBeUndefined()
   })
 
+  test("cache and reasoning tokens count toward the live token cap", () => {
+    const limited = { ...config, maxSpendUsd: 0, maxTokens: 100 }
+    // input+output alone is 80 (under cap); adding reasoning/cacheRead/cacheWrite makes 105 (over).
+    const record = { status: "active", spend: { cost: 0, input: 40, output: 40, reasoning: 10, cacheRead: 10, cacheWrite: 5 } }
+    expect(extractResult(record).tokens).toBe(105)
+    expect(liveBudgetStop(limited, record)).toMatch(/tokens/)
+  })
+
   test("a breach forces a failed result even when the goal reached a terminal achieved", () => {
     const result = extractResult(overBudget)
     expect(result.status).toBe("achieved")
@@ -32,15 +40,16 @@ describe("driver live budget enforcement", () => {
 })
 
 describe("driver result extraction", () => {
-  test("reads status, turns, cost, and tokens from a goal record", () => {
+  test("reads status, turns, cost, and all five token categories from a goal record", () => {
     const result = extractResult({
       status: "achieved", reason: "done", turns: 7,
-      spend: { cost: 0.42, input: 1000, output: 200, cacheRead: 50, cacheWrite: 10 },
+      spend: { cost: 0.42, input: 1000, output: 200, reasoning: 40, cacheRead: 50, cacheWrite: 10 },
     })
     expect(result.status).toBe("achieved")
     expect(result.turns).toBe(7)
     expect(result.costUsd).toBeCloseTo(0.42)
-    expect(result.tokens).toBe(1200)
+    // 1000 input + 200 output + 40 reasoning + 50 cacheRead + 10 cacheWrite = 1300.
+    expect(result.tokens).toBe(1300)
   })
 
   test("fails closed on missing or malformed records", () => {
