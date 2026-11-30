@@ -391,6 +391,21 @@
       ],
       "mergedAt": "2026-11-30T13:08:32Z",
       "mergedInto": "dev"
+    },
+    "agent-message-wake-clean-format": {
+      "agent": "orchestrator",
+      "paths": "src/core/prompts/mirror.ts,test/core/core.test.ts,test/plugin/plugin.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/agent-message-wake-clean-format",
+      "worktree": "worktree/wt-agent-message-wake-clean-format",
+      "status": "done",
+      "createdAt": "2026-11-30T13:22:41Z",
+      "activityAt": "2026-11-30T13:25:57Z",
+      "activity": "submitted agent-message-wake-clean-format — awaiting merge",
+      "session": "ses_e01980432ffeAH131lZh3cpOVz",
+      "sessionAt": "2026-11-30T13:22:41Z",
+      "submittedAt": "2026-11-30T13:25:57Z",
+      "mergedAt": "2026-11-30T13:29:01Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
