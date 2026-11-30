@@ -10097,6 +10097,26 @@
       "submittedAt": "2026-11-30T01:08:39Z",
       "mergedAt": "2026-11-30T01:11:19Z",
       "mergedInto": "dev"
+    },
+    "prompter-git-suggested-merge-unquoted": {
+      "agent": "orchestrator",
+      "paths": "src/prompter/git.ts,test/prompter/prompter-git.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/prompter-git-suggested-merge-unquoted",
+      "worktree": "worktree/wt-prompter-git-suggested-merge-unquoted",
+      "status": "done",
+      "createdAt": "2026-11-30T01:13:02Z",
+      "activityAt": "2026-11-30T01:21:14Z",
+      "activity": "submitted prompter-git-suggested-merge-unquoted — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-30T01:13:02Z",
+      "submittedAt": "2026-11-30T01:21:14Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-30T01:21:14Z",
+      "forcedScopeFiles": [
+        "test/prompter/prompter-review.test.ts"
+      ],
+      "mergedAt": "2026-11-30T01:23:57Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
