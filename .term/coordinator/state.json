@@ -10198,6 +10198,21 @@
       ],
       "mergedAt": "2026-11-30T02:07:13Z",
       "mergedInto": "dev"
+    },
+    "prompter-config-symlink-allowlist": {
+      "agent": "build",
+      "paths": "src,test,docs,SPEC.md,specs,dist,script,prompts,AGENTS.md,README.md,STRUCTURE.md",
+      "branch": "wt/prompter-config-symlink-allowlist",
+      "worktree": "worktree/wt-prompter-config-symlink-allowlist",
+      "status": "done",
+      "createdAt": "2026-11-30T05:15:48Z",
+      "activityAt": "2026-11-30T05:19:48Z",
+      "activity": "submitted prompter-config-symlink-allowlist — awaiting merge",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-30T05:15:48Z",
+      "submittedAt": "2026-11-30T05:19:48Z",
+      "mergedAt": "2026-11-30T05:22:29Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
