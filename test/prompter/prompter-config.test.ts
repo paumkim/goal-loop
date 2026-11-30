@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DEFAULT_CONFIG } from "../../src/prompter/defaults.ts"
@@ -85,6 +85,44 @@ describe("config", () => {
     expect(isRepoAllowed(config, "/repos/other")).toBe(false)
     // An empty whitelist is unrestricted — the default for local, single-repo use.
     expect(isRepoAllowed({ ...config, allowedRepos: [] }, "/repos/other")).toBe(true)
+  })
+
+  test("isRepoAllowed compares real directories, so symlinks agree with their targets", () => {
+    const root = mkdtempSync(join(tmpdir(), "prompter-symlink-"))
+    try {
+      const allowed = join(root, "allowed")
+      const outside = join(root, "outside")
+      mkdirSync(allowed)
+      mkdirSync(outside)
+      const allowedLink = join(root, "allowed-link")
+      const outsideLink = join(root, "outside-link")
+      symlinkSync(allowed, allowedLink)
+      symlinkSync(outside, outsideLink)
+
+      const config = normalize(mergeConfig(DEFAULT_CONFIG, { allowedRepos: [allowed] }), root)
+      // A symlink to an allowed repo is the same directory and must be admitted.
+      expect(isRepoAllowed(config, allowedLink)).toBe(true)
+      expect(isRepoAllowed(config, allowed)).toBe(true)
+      // A symlink out of the allowlist is the outside directory and must be refused.
+      expect(isRepoAllowed(config, outsideLink)).toBe(false)
+      expect(isRepoAllowed(config, outside)).toBe(false)
+
+      // An allowlist entry that is itself a symlink names the real target, so both spellings agree.
+      const linkConfig = normalize(mergeConfig(DEFAULT_CONFIG, { allowedRepos: [allowedLink] }), root)
+      expect(isRepoAllowed(linkConfig, allowed)).toBe(true)
+      expect(isRepoAllowed(linkConfig, allowedLink)).toBe(true)
+      expect(isRepoAllowed(linkConfig, outside)).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("isRepoAllowed falls back to the resolved path for a not-yet-created allowlist entry", () => {
+    const missing = "/definitely/not/created/prompter-repo"
+    const config = normalize(mergeConfig(DEFAULT_CONFIG, { allowedRepos: [missing] }), missing)
+    expect(config.allowedRepos).toEqual([missing])
+    expect(isRepoAllowed(config, missing)).toBe(true)
+    expect(isRepoAllowed(config, `${missing}/elsewhere`)).toBe(false)
   })
 
   test("loadConfig reads config file then env, with env winning", () => {

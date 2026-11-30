@@ -1,10 +1,22 @@
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync } from "node:fs"
 import path from "node:path"
 import { DEFAULT_CONFIG } from "./defaults.ts"
 import type { Config } from "./types.ts"
 import { boolFrom, intFrom, numberFrom, parseModel, strFrom } from "./util.ts"
 
 type Raw = Record<string, unknown>
+
+/**
+ * Canonical path of a directory: the realpath when it exists, otherwise the resolved path.
+ * A not-yet-created directory has no realpath, so callers can still configure it ahead of time.
+ */
+const canonicalPath = (value: string): string => {
+  try {
+    return realpathSync(value)
+  } catch {
+    return path.resolve(value)
+  }
+}
 
 /** Merge a partial raw config over defaults. Pure; validation happens in `normalize`. */
 export const mergeConfig = (base: Config, raw: Raw): Config => ({
@@ -69,7 +81,7 @@ export const normalize = (config: Config, repo: string): Config => {
     throw new Error("config: branchPrefix must be a simple relative prefix")
   }
   const resolvedStops = config.stopFiles.map((p) => (path.isAbsolute(p) ? p : path.resolve(repo, p)))
-  const resolvedRepos = config.allowedRepos.map((p) => path.resolve(repo, p))
+  const resolvedRepos = config.allowedRepos.map((p) => canonicalPath(path.resolve(repo, p)))
   const resolvedLibrary = path.isAbsolute(config.promptLibrary)
     ? config.promptLibrary
     : path.resolve(repo, config.promptLibrary)
@@ -94,12 +106,13 @@ export const normalize = (config: Config, repo: string): Config => {
 }
 
 /**
- * True when a repo may be operated on. An empty whitelist is unrestricted; otherwise the resolved repo path
- * must be one of the configured entries. A CLI `--repo` flag must never rewrite this list — that would let the
- * flag silently defeat the guard it is supposed to be checked against.
+ * True when a repo may be operated on. An empty whitelist is unrestricted; otherwise the repo's canonical
+ * path must match a configured entry, so a symlink to an allowed repo is allowed and a symlink out of the
+ * allowlist is not. A CLI `--repo` flag must never rewrite this list — that would let the flag silently
+ * defeat the guard it is supposed to be checked against.
  */
 export const isRepoAllowed = (config: Config, repo: string): boolean =>
-  config.allowedRepos.length === 0 || config.allowedRepos.includes(path.resolve(repo))
+  config.allowedRepos.length === 0 || config.allowedRepos.some((entry) => canonicalPath(entry) === canonicalPath(repo))
 
 /** Read one JSON config object; a missing file contributes no overrides. */
 const readConfigFile = (configPath: string): Raw => {
