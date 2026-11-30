@@ -40,11 +40,30 @@ describe("/loop admission wiring", () => {
     expect(shared).toContain("executeArming")
   })
 
-  test("no loop-planner agent id survives in agent registration", () => {
+  test("only the Evaluator is registered: one visible agent that plans and judges", () => {
     const agents = read("src/agents/registry.ts")
-    expect(agents).toContain("PLANNER_AGENT_ID")
     expect(agents).toContain("EVALUATOR_AGENT_ID")
+    expect(agents.match(/editor\.update\(/g) ?? []).toHaveLength(1)
+    expect(agents).toContain("agent.name = asAgentName(\"Evaluator\")")
+    expect(agents).toContain("agent.hidden = false")
+    expect(agents).toContain("Plans the armed /goal condition and judges")
+    expect(agents).not.toContain("PLANNER_AGENT_ID")
     expect(agents).not.toContain("LOOP_PLANNER_AGENT_ID")
     expect(agents).not.toContain("LOOP_PLANNER")
+  })
+
+  test("the arm-time plan is a completion kind, not a second agent, so the first work-turn wake survives", () => {
+    const planner = read("src/agents/planner.ts")
+    const harness = read("src/plugin/harness/index.ts")
+    // The plan bypasses evaluator-completion suppression with a non-agent completion-kind marker.
+    expect(planner).toContain('PLAN_COMPLETION_KIND = "goal-loop-plan"')
+    expect(planner).not.toContain("PLANNER_AGENT_ID")
+    expect(harness).toContain("internalAgent: PLAN_COMPLETION_KIND")
+    expect(harness).not.toContain("PLANNER_AGENT_ID")
+    // The marker must never equal the single agent id: then the wake guard would swallow the work turn again.
+    expect("goal-loop-plan").not.toBe("evaluator")
+    // The /goal kernel arms the kickoff on the owner's own session, so the wake still reaches the first work turn.
+    expect(harness).toContain("await dispatch({")
+    expect(harness).toContain("parentID: sessionID")
   })
 })

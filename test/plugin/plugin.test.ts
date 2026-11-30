@@ -7,7 +7,7 @@ import { COLD_REPLAY, RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../../src/index.t
 import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../../src/core/judging/evaluator-agent.ts"
 import { standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
 import { AGENT_MESSAGE_INTERPRETATION, mergeTurnWakeText, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
-import { PLANNER_AGENT_ID } from "../../src/core/judging/planner.ts"
+import { PLAN_COMPLETION_KIND } from "../../src/core/judging/planner.ts"
 
 /** The reply line is the stable marker of an email-like message wake; the body itself varies. */
 const isMessageWake = (prompt: { text?: unknown }): boolean =>
@@ -807,12 +807,12 @@ describe("the standing coordinator activation rule", () => {
     }
   })
 
-  test("judge and planner children never receive the standing worker rule", async () => {
+  test("the harness child never receives the standing worker rule", async () => {
     const directory = coordinatorRepository()
     const { ctx, hooks } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      for (const agent of [EVALUATOR_AGENT_ID, PLANNER_AGENT_ID]) {
+      for (const agent of [EVALUATOR_AGENT_ID]) {
         const event = {
           sessionID: `ses_${agent}`,
           agent,
@@ -1787,7 +1787,7 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     }
   })
 
-  test("harness children share one session.create helper; the arm-time planner folds into the owner", () => {
+  test("harness children share one session.create helper; the arm-time plan folds into the owner", () => {
     const root = join(import.meta.dir, "..", "..")
     const read = (path: string) => readFileSync(join(root, path), "utf8")
     const host = read("src/plugin/setup.ts")
@@ -1823,11 +1823,12 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code).toContain("evaluatorChildBySession.clear()")
     expect(code).not.toContain("judgeChildBySession.clear()")
     // Every harness child registers its id + agent identity once, centrally in the shared child helper, so a
-    // verdict or arm cannot self-defer behind plugin machinery. The arm-time planner overrides the tag because
-    // the event router only suppresses evaluator completions.
+    // verdict or arm cannot self-defer behind plugin machinery. There is one agent identity; the arm-time plan
+    // overrides the tag with a completion kind because the wake guard suppresses only evaluator completions.
     expect(code).toContain("agentID: EVALUATOR_AGENT_ID")
     expect(code).toContain("noteInternal(id, internalAgent ?? agentID)")
-    expect(code).toContain("internalAgent: PLANNER_AGENT_ID")
+    expect(code).toContain("internalAgent: PLAN_COMPLETION_KIND")
+    expect(harness).not.toContain("PLANNER_AGENT_ID")
     // The router judges a turn only when its provider stream goes idle; the terminal event no longer decides.
     expect(events).toContain("session.text.delta")
     expect(events).not.toContain("internalAgent === EVALUATOR_AGENT_ID")
@@ -1839,7 +1840,7 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code.match(/delivery: "queue"/g) ?? []).toHaveLength(0)
     expect(code.match(/resume: false/g) ?? []).toHaveLength(0)
     expect(code).toContain("isSubagentReport(m.metadata, EVALUATOR_AGENT_ID)")
-    expect(code).toContain("isSubagentReport(m.metadata, PLANNER_AGENT_ID)")
+    expect(code).toContain("isSubagentReport(m.metadata, PLAN_COMPLETION_KIND)")
     // One arm() in the shared command kernel distils the raw /goal body; that one text is both the kickoff
     // and the armed condition, and the requester's own words survive only as a provenance line.
     expect(read("src/plugin/commands/shared.ts")).toContain("await arm({")
@@ -2117,7 +2118,7 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
       const created: any[] = []
       ;(ctx.session as any).create = async (input: any) => {
         created.push(input)
-        return { id: input.agent === EVALUATOR_AGENT_ID || input.agent === PLANNER_AGENT_ID ? "ses_child" : "ses_judge" }
+        return { id: input.agent === EVALUATOR_AGENT_ID ? "ses_child" : "ses_judge" }
       }
       const childCalls: any[] = []
       ;(ctx.session as any).prompt = async (input: any) => {
@@ -2187,15 +2188,20 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
         // The planner shares the parented evaluator child: the harness consumes the plan from this child's own
         // event stream to arm the goal; the folded completion turn is dropped by the wake guard.
         await waitFor(() => childCalls.length >= 2)
-        // One child session for the whole goal: the arm plan and the verdict share it, no planner-only session.
+        // One child session and one agent identity for the whole goal: the arm plan and the verdict share it.
         expect(created).toHaveLength(1)
         expect(created[0]).toMatchObject({ agent: EVALUATOR_AGENT_ID, parentID: "ses_1" })
+        expect(PLAN_COMPLETION_KIND).not.toBe(EVALUATOR_AGENT_ID) // a completion kind, never a second agent id
         // No queued synthetic is admitted to the working session (a synthetic is durable parent-inbox input).
-        expect(calls.prompts.some((p: any) => p.metadata?.agent === PLANNER_AGENT_ID)).toBe(false)
+        expect(calls.prompts.some((p: any) => p.metadata?.agent === PLAN_COMPLETION_KIND)).toBe(false)
         expect(calls.prompts.some((p: any) => p.type === "synthetic" || p.metadata?.source === "subagent")).toBe(false)
         // The distilled text is both the kickoff condition and the armed condition; the requester's own words
         // survive only as one provenance line in front of the directive, never as a competing kickoff.
         const kickoff = calls.prompts.find((p: any) => p.sessionID === "ses_1")
+        // First /goal work-turn wake regression: with a single registered agent the plan completion must not be
+        // suppressed as an evaluator completion, so the distilled kickoff still lands on the owner's own session.
+        expect(kickoff).toBeDefined()
+        expect(kickoff?.sessionID).toBe("ses_1")
         expect(kickoff?.text).toContain("the parser is correct")
         expect(kickoff?.text.split("\n")[0]).toBe("Original request (provenance only): raw goal body pasted by a user plus a second pasted line")
         expect(kickoff?.text).not.toContain("raw goal body pasted by a user\nplus a second pasted line")
@@ -2348,7 +2354,7 @@ describe("harness-owned child reports reach the worker like normal subagent work
     const { ctx, calls, hooks, storage } = context(directory)
     ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
     ;(ctx.session as any).context = async () => [evidence("fresh evidence: the file contains ok")]
-    ;(ctx.session as any).create = async (input: any) => ({ id: input.agent === EVALUATOR_AGENT_ID ? "ses_judge" : "ses_planner" })
+    ;(ctx.session as any).create = async (input: any) => ({ id: input.agent === EVALUATOR_AGENT_ID ? "ses_judge" : "ses_worker" })
     let judged = false
     ;(ctx.session as any).prompt = async (input: any) => {
       if (input.sessionID === "ses_judge") judged = true

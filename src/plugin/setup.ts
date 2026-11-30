@@ -306,7 +306,7 @@ export default Plugin.define({
       EVALUATION_SETTLE_MS,
       sleep: abortableSleep,
     })
-    const { evaluatorChildren, plannerChildren, seenBackgroundResults, isPluginReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, arm } = harness
+    const { evaluatorChildren, seenBackgroundResults, isPluginReport, isInjectedPrompt, spawnEvaluator, evaluatorContext, nativeVerdict, sessionModel, arm } = harness
 
     const evaluator = new Evaluator(
       {
@@ -469,7 +469,6 @@ export default Plugin.define({
       startQueueLoop,
       resetPending,
       isInjectedPrompt,
-      plannerChildren,
       evaluatorChildren,
       seenBackgroundResults,
       isPluginReport,

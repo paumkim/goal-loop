@@ -11,7 +11,6 @@ import type { AgentMessaging } from "../runtime/messaging.ts"
 import { headlessReportName, headlessReportNameFromText } from "../runtime/background.ts"
 import { handleGoalLoopDirective } from "./goal-loop/raw-directive.ts"
 import { EVALUATOR_AGENT_ID } from "../core/judging/evaluator-agent.ts"
-import { PLANNER_AGENT_ID } from "../core/judging/planner.ts"
 import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER } from "../core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "../core/prompts.ts"
 
@@ -35,7 +34,6 @@ interface HookDeps {
   /** sessionID -> handoff recap ("" for a plain /reset-context). Consumed once by the compaction hook. */
   readonly resetPending: Map<string, string>
   readonly isInjectedPrompt: (event: { readonly prompt?: unknown; readonly metadata?: unknown }) => boolean
-  readonly plannerChildren: Set<string>
   readonly evaluatorChildren: Set<string>
   readonly seenBackgroundResults: Map<string, Set<string>>
   readonly isPluginReport: (message: unknown) => boolean
@@ -43,7 +41,7 @@ interface HookDeps {
 }
 
 export async function registerHooks(deps: HookDeps): Promise<void> {
-  const { ctx, config, controller, evaluator, messaging, background, agentIdFor, resetPending, isInjectedPrompt, plannerChildren, evaluatorChildren, seenBackgroundResults, isPluginReport, coldReplay } = deps
+  const { ctx, config, controller, evaluator, messaging, background, agentIdFor, resetPending, isInjectedPrompt, evaluatorChildren, seenBackgroundResults, isPluginReport, coldReplay } = deps
     // ---- hooks
     // OpenCode's own compaction prompt always summarizes the conversation, so an instruction from the user to carry
     // nothing over cannot change its output. /reset-context marks the session; setting `result` here makes the host
@@ -78,9 +76,9 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         background.settleHeadless(event.sessionID, settledName)
         void controller.onBackgroundDrained()
       }
-      // Harness-owned children are prompted by the plugin itself (judge/planner generations), not by the user.
+      // Harness-owned children are prompted by the plugin itself (verdict/plan generations), not by the user.
       // Their prompts must never re-arm a goal or resume a paused one in that session.
-      if (plannerChildren.has(event.sessionID) || evaluatorChildren.has(event.sessionID)) return
+      if (evaluatorChildren.has(event.sessionID)) return
       // An injected wake is not a user decision: no arming, no resume, no check-in reset. Without this guard,
       // every child report injected while the parent session was moving flipped a paused goal back to active.
       if (isInjectedPrompt(event)) return
@@ -91,25 +89,20 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       if (await handleGoalLoopDirective(event, deps)) return
       controller.onUserPrompt(event.sessionID)
     })
-    // Evaluator-only shaping of judge-child generations. The child already runs on the plugin's deny-all
-    // `evaluator` agent, but belt-and-braces: a small judge that answers the rubric with a tool call yields no
-    // text, so all three repair attempts come back empty and the goal stalls on `unreadable verdict after 3
-    // attempts: ""`. STRICT_REPAIR's "do not call tools" is only prose; the tools must actually be removed for
-    // the request. Deleting in place (the documented SDK mutation pattern) is safe: the surrounding context hook
-    // already edits system/messages for these requests. Non-evaluator generations keep their tools untouched.
+    // Evaluator-only shaping of harness-child generations. The child already runs on the plugin's deny-all
+    // `evaluator` agent (verdicts and arm-time plans share it), but belt-and-braces: a small child that answers
+    // with a tool call yields no text, so all three repair attempts come back empty and the goal stalls on
+    // `unreadable verdict after 3 attempts: ""`. STRICT_REPAIR's "do not call tools" is only prose; the tools must
+    // actually be removed for the request. Deleting in place (the documented SDK mutation pattern) is safe: the
+    // surrounding context hook already edits system/messages for these requests. Workers keep their tools.
     await ctx.session.hook("generate", (event) => {
-      // Only judge children are toolless. A user prompt admitted while an evaluation is in flight must keep its
+      // Only harness children are toolless. A user prompt admitted while an evaluation is in flight must keep its
       // own tools — the parent is no longer the generation surface, so its inflight flag is irrelevant here.
-      if (!evaluatorChildren.has(event.sessionID) && !plannerChildren.has(event.sessionID)) return
-      // Delete in place (the documented SDK mutation pattern). Planner children keep early return: they must
-      // never inherit the evaluator's maxTokens even if a session is momentarily in both sets.
-      const stripTools = () => { for (const name of Object.keys(event.tools)) delete event.tools[name] }
-      if (plannerChildren.has(event.sessionID)) {
-        stripTools()
-        return
-      }
+      if (!evaluatorChildren.has(event.sessionID)) return
+      // Delete in place (the documented SDK mutation pattern). There is one agent identity; the arm-time plan
+      // rides the same child, so it inherits the same output cap and toolless shape as a verdict generation.
       event.options.maxTokens = config.evaluator.maxOutputTokens
-      stripTools()
+      for (const name of Object.keys(event.tools)) delete event.tools[name]
     })
     // One context hook, up to three injections: the standing system reminder (config-gated), the
     // one-shot post-compaction re-anchor (never gated — the ground truth must reach the model even
@@ -122,7 +115,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // CXXXVIII trims the judge's system prefix to its own identity so a ~7k-token AGENTS.md/SPEC.md block cannot
       // drown the rubric on small models (it caused foreign verdicts on 9router-go/KiloCode-Free). The trim is NOT
       // safe for the built-in `opencode` provider: that gateway rejects a trimmed judge in ~6ms with
-      // `provider.free-limit` 429 while the worker and planner on the same model keep running. Keep the full host
+      // `provider.free-limit` 429 while the worker and the plan generation on the same model keep running. Keep the full host
       // prefix for `opencode` children; every other provider keeps the narrow CXXXVIII prefix. The per-turn
       // <goal-evaluation> prompt carries the role and output contract either way.
       const agentID = typeof event.agent === "string" ? event.agent : ""
@@ -138,10 +131,9 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         if (kept.length > 0) sys.splice(0, sys.length, ...kept)
       }
       // One round-trip instead of two serial awaits: the durable goal-record check and the session address
-      // lookup are independent and both are needed on every worker request. Judge/planner children have no
-      // mailbox, so they keep only the cheap storage read and never pay for agentIdFor.
-      const workerRequest =
-        agentID !== EVALUATOR_AGENT_ID && agentID !== PLANNER_AGENT_ID
+      // lookup are independent and both are needed on every worker request. The harness child has no mailbox, so
+      // it keeps only the cheap storage read and never pays for agentIdFor.
+      const workerRequest = agentID !== EVALUATOR_AGENT_ID
       const [hadGoal, prefetchedAddress] = await Promise.all([
         controller.hasRecord(event.sessionID),
         workerRequest ? agentIdFor(event.sessionID) : Promise.resolve(undefined),
@@ -149,7 +141,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // Standing activation rule: in a coordinator repo every worker request carries the claim-before-edit
       // flow, not only requests that happen to have a live goal and the system reminder enabled. Without this,
       // an agent can start editing on dev directly (no lease, no worktree) and never sees the rule until a goal
-      // is armed. Judge and planner children never edit files, so they keep their own prompts clean.
+      // is armed. The harness child never edits files, so it keeps its own prompt clean.
       const standingPolicy = controller.commitForSession(event.sessionID)
       if (workerRequest && standingPolicy.required && standingPolicy.mode === "coordinator") {
         event.system.push({ type: "text", text: coordinatorFlow(standingPolicy) })
@@ -234,8 +226,8 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // Unread hint and peer-parent signal for agent-to-agent messages. The unread nudge tells the recipient
       // to pull its inbox with goal_msg_read; the peer line surfaces goal_msg_send/read proactively when
       // another parent is alive, so workers coordinate without waiting to be told. Neither copies a message
-      // body into context, so a retried generation cannot consume one twice. Judge/planner children get
-      // neither (no tools, no mailbox).
+      // body into context, so a retried generation cannot consume one twice. Harness children get neither
+      // (no tools, no mailbox).
       if (workerRequest) {
         const address = prefetchedAddress ?? event.sessionID
         // The interpretation rule is unconditional: it must be in place before any wake lands, so a

@@ -37,7 +37,6 @@ async function contextHook(messaging: unknown, address: (id: string) => Promise<
     arm: async () => ({ text: "fix the parser", status: "active" }),
     resetPending: new Set(),
     isInjectedPrompt: () => false,
-    plannerChildren: new Set(),
     evaluatorChildren: new Set(),
     seenBackgroundResults: new Map(),
     isPluginReport: () => false,
@@ -55,14 +54,15 @@ const contextEvent = (agent = "build") => ({
 })
 
 describe("unread hint fails closed", () => {
-  test("a worker request performs exactly one address lookup; judge and planner pay none", async () => {
+  test("a worker request performs exactly one address lookup; the harness child pays none", async () => {
     let lookups = 0
     const count = async () => 0
     const hook = await contextHook({ count }, async () => { lookups++; return "ses_parent" })
     await hook(contextEvent())
     expect(lookups).toBe(1)
+    // One agent identity: both verdict and plan generations run on the Evaluator child.
     await hook(contextEvent("evaluator"))
-    await hook(contextEvent("planner"))
+    await hook(contextEvent("evaluator"))
     expect(lookups).toBe(1)
   })
 

@@ -1,14 +1,20 @@
 /**
- * Arm-time planner. A raw `/goal` / `/loop` body — often a pasted block from another model — is distilled by a
- * fresh child into one concise, self-contained condition before the worker ever sees it. That same distilled text is
- * the kickoff AND the armed condition: there is no second, JSON-shaped authority that could disagree with it. The
- * requester's own words are kept only as a folded provenance line in the transcript.
+ * Arm-time planner role. A raw `/goal` body — often a pasted block from another model — is distilled by the reused
+ * Evaluator child into one concise, self-contained condition before the worker ever sees it. That same distilled
+ * text is the kickoff AND the armed condition: there is no second, JSON-shaped authority that could disagree with it.
+ * The requester's own words are kept only as a folded provenance line in the transcript. Planning is a generation
+ * kind, not a second registered agent; the contract below rides in the request text.
  *
  * The planner is deliberately cheap: one short plain-text reply, no tools, no transcript, no heuristics. Short,
  * single-line goals need no distillation at all and are armed directly.
  */
-export const PLANNER_AGENT_ID = "planner"
-export const PLANNER_AGENT_TITLE = "Goal planner"
+/**
+ * Completion-kind marker for the arm-time plan generation on the shared Evaluator child. It is NOT an agent id:
+ * only the Evaluator is registered with the host. The wake guard suppresses completions tagged with the evaluator
+ * agent id, so the plan generation is tagged with this non-agent marker instead — otherwise its completion would
+ * be swallowed and the owner's first `/goal` work turn would never wake (SPEC: goal-flow-e2e-reliability).
+ */
+export const PLAN_COMPLETION_KIND = "goal-loop-plan"
 
 /** Hard ceiling on the distilled condition. Long enough for a real task, short enough to never bloat a turn. */
 export const PLANNED_CONDITION_MAX_CHARS = 2_000
@@ -29,9 +35,9 @@ Rules:
 - Plain text only: no JSON, no markdown, no prose around the two lines.`
 
 /**
- * The full child prompt: role and output contract + raw body. The arm-time plan runs on the same reused subagent
- * child as the verdict and loop steps, whose agent identity is the evaluator, so the generation must carry the
- * planner's own contract instead of relying on a separate planner agent's system prompt.
+ * The full child prompt: role and output contract + raw body. The arm-time plan runs on the same reused Evaluator
+ * child as the verdict and loop steps, so the generation must carry the planner's own contract in its text instead
+ * of relying on a separate agent's system prompt.
  */
 export function planGoalRequest(raw: string): string {
   return `${PLANNER_SYSTEM_PROMPT}\n\nTurn the raw goal below into that condition.\n\n<raw>\n${raw}\n</raw>`
