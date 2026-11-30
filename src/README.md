@@ -15,7 +15,6 @@ Application source. One folder per concern; a file's folder tells you its job be
 | --- | --- |
 | `core/` | See `core/README.md`. |
 | `plugin/` | See `plugin/README.md`. |
-| `prompter/` | See `prompter/README.md`. |
 | `runtime/` | See `runtime/README.md`. |
 | `tui/` | See `tui/README.md`. |
 

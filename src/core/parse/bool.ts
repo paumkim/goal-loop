@@ -1,6 +1,6 @@
-/** Shared boolean classifier (config, env flags and the prompter CLI), not command-specific. */
+/** Shared boolean classifier (config and env flags), not command-specific. */
 
-/** Canonical boolean spellings — the single source of truth shared by config, env flags and the prompter CLI. */
+/** Canonical boolean spellings — the single source of truth shared by config and env flags. */
 const BOOL_TRUE = ["1", "true", "yes", "on"]
 const BOOL_FALSE = ["0", "false", "no", "off"]
 

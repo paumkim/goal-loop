@@ -21,7 +21,7 @@
 ## Layout
 
 - `README.md` — "Repository map": the concern-to-directory index for the whole tree. `STRUCTURE.md` — the plain-language tour: what each folder is for and where to find things.
-- `test/` — every test sits in a folder named after the part it checks (`core`, `runtime`, `plugin`, `prompter`, `tui`, `coordinator`, `docs`, `spec`, `script`, `release`, `rubric`); no loose test files at the root.
+- `test/` — every test sits in a folder named after the part it checks (`core`, `runtime`, `plugin`, `tui`, `coordinator`, `docs`, `spec`, `script`, `release`, `rubric`); no loose test files at the root.
 - `CONTRIBUTING.md` — dev, release and PR rules.
 - `specs/README.md` — authority map: which file owns each concern. `SPEC.md` is the live spec; `specs/archive/workstreams.md` is the historical archive.
 - `docs/README.md` — index of site pages, runbooks and audits. `script/README.md` — catalog of `script/gate`, `script/render`, `script/release` and `script/diag` automation.
@@ -29,7 +29,7 @@
 - `src/plugin/goal/` and `src/plugin/goal-loop/` — one folder per command: edit the command you mean to change. `src/plugin/commands.ts` only registers and delegates; `src/plugin/commands/shared.ts` is the `/goal` arming kernel; `/loop` starts the queue loop instead. `src/core/parse/goal.ts` and `src/core/parse/loop.ts` are the two parsers behind the `src/core/parse.ts` facade.
 - `src/core/*` — pure (fs reads only). `src/runtime/*` — stateful; `controller.ts` is the state machine.
 - `src/tui.tsx` → `dist/tui.js`; `src/runtime/rpc.ts` — shared client contract.
-- `bin/goal-loop.mjs` — CLI install/channel/update/status. `src/prompter/*` + `bin/prompter.mjs` — autonomous work loop.
+- `bin/goal-loop.mjs` — CLI install/channel/update/status.
 - Imports use `.ts` extensions; types via `import type`.
 
 ## Rules

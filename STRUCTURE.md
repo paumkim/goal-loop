@@ -24,7 +24,6 @@ Each folder owns one concern. A file's folder tells you its job before you open 
 | `src/plugin/` | OpenCode plugin wiring: hooks, commands, `/goal`, `/loop`, harness |
 | `src/core/` | Pure logic — parsing, config, dossiers, prompts, formatting. No stateful loop. Split into `foundation/`, `judging/`, `coordinator/`, `evidence/`, `telemetry/`, `ui/`, `errors/`, `provider/`, `parse/`, `prompts/`; see [src/core/README.md](src/core/README.md). |
 | `src/runtime/` | Stateful loop machinery — controller, evaluator, compactor, events, storage |
-| `src/prompter/` | The autonomous work loop that files, runs and verifies tasks |
 | `src/tui/` | Terminal UI surfaces, dialogs, HUD card, render helpers |
 
 A few files stay at the root of `src/` on purpose: `src/index.ts` is the plugin re-export entry and `src/tui.tsx` is the build entry that `script/gate/build.ts` compiles into `dist/tui.js`. Moving either would break the published package, which is why they are exempt from the folder rule. The remaining root files are thin facades that keep published import paths stable: `src/harness.ts`, `src/hud-card.tsx`, `src/status-dialog.tsx`, `src/tui-history.tsx`.
@@ -38,7 +37,6 @@ Every test sits in a folder named after the part it checks. There are no loose t
 | `test/core/` | Pure helpers: config, formatting, parsing, names |
 | `test/runtime/` | The stateful loop: controller, compactor, messaging, evaluator |
 | `test/plugin/` | Plugin wiring, `/goal` vs `/loop`, cold replay |
-| `test/prompter/` | Autonomous work loop and its CLI |
 | `test/tui/` | Rendered UI, dialogs, HUD, snapshots |
 | `test/coordinator/` | Coordinator CLI: leases, worktrees, merges, messaging |
 | `test/docs/` | Docs gates: coverage, line references, freshness |
@@ -57,7 +55,7 @@ Every test sits in a folder named after the part it checks. There are no loose t
 | `specs/` | Authority map and archived workstream history |
 | `packages/coordinator/` | The coordinator binary and its README |
 | `packages/loop/` | The bounded queue-driven loop: engine, queue, CLI and tests |
-| `bin/` | Shipped CLIs: `goal-loop`, `prompter`, `loop` (`packages/loop/bin/loop.mjs`) |
+| `bin/` | Shipped CLIs: `goal-loop`, `loop` (`packages/loop/bin/loop.mjs`) |
 | `dist/` | Generated TUI bundle — never edit by hand |
 | `worktree/` | One worktree per coordinator lease; not source code |
 | `.term/` | Runtime state and coordinator ledger; not source code |

@@ -80,7 +80,7 @@ describe("classifyTodoCandidates", () => {
 
   test("ignores lowercase status literals and marker-shaped template tokens", () => {
     const result = classifyTodoCandidates([
-      file("src/prompter/backlog.ts", 'const status = "todo"; const tmp = ".XXXXXX"'),
+      file("src/plugin/commands/shared.ts", 'const status = "todo"; const tmp = ".XXXXXX"'),
     ])
     expect(result.beforeCount).toBe(0)
     expect(result.candidates).toEqual([])

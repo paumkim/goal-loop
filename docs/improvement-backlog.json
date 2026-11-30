@@ -354,7 +354,7 @@
       "finding": "src/tui.tsx animated() and transientNow() both build pillMotionNeeded with the same four flags (evaluating, hot, flashing, landing); animated() only adds working. The shared object is constructed twice.",
       "improvement": "Build one transientFlags() object and spread it into both pillMotionNeeded calls, keeping the shared flags computed identically and the working flag local to animated(). Regenerate dist/tui.js with bun run compile; render tests cover the pill.",
       "evidence": [
-        "Explore audit 2026-11-23 (scripts/bin/prompter + TUI surface): both call sites were read and confirmed identical apart from working.",
+        "Explore audit 2026-11-23 (bin + TUI surface): both call sites were read and confirmed identical apart from working.",
         "Landed 2026-11-24 on wt/clarity-consistency-performance: motionFlags() feeds breath and crest predicates; dist/tui.js regenerated; full check green."
       ],
       "dedupeKeys": [
@@ -476,7 +476,6 @@
         "evaluator-mode-consensus-docs",
         "second-vote-mode-wording"
       ],
-      "related": [],
       "updatedAt": "2026-11-24T22:20:00Z"
     },
     {
@@ -576,8 +575,7 @@
       ],
       "dedupeKeys": [
         "final-tally-singular-forms"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "done",
@@ -598,9 +596,6 @@
       "dedupeKeys": [
         "empty-env-defeats-config",
         "blank-env-precedence"
-      ],
-      "related": [
-        "prompter-config-symlink-allowlist"
       ],
       "updatedAt": "2026-11-27T13:09:47Z"
     },
@@ -641,8 +636,7 @@
       ],
       "dedupeKeys": [
         "branch-exists-directory-false-positive"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "open",
@@ -793,8 +787,7 @@
       ],
       "dedupeKeys": [
         "backlog-double-validation"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "open",
@@ -914,9 +907,6 @@
       ],
       "dedupeKeys": [
         "attest-crlf-normalization"
-      ],
-      "related": [
-        "prompter-backlog-crlf"
       ]
     },
     {
@@ -935,8 +925,7 @@
       ],
       "dedupeKeys": [
         "artifact-hash-memory"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "open",
@@ -1018,8 +1007,7 @@
       ],
       "dedupeKeys": [
         "todo-before-count-scope"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "done",
@@ -1059,8 +1047,7 @@
       ],
       "dedupeKeys": [
         "learning-log-double-sha-lookup"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "open",
@@ -1142,8 +1129,7 @@
       ],
       "dedupeKeys": [
         "sanitize-nesting-depth"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "open",
@@ -1162,8 +1148,7 @@
       ],
       "dedupeKeys": [
         "best-effort-no-op"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "open",
@@ -1268,7 +1253,6 @@
       "dedupeKeys": [
         "backlog-suggestion-one-type"
       ],
-      "related": [],
       "updatedAt": "2026-11-27T14:45:55Z"
     },
     {
@@ -1289,8 +1273,7 @@
       ],
       "dedupeKeys": [
         "compact-retry-magic-two"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "open",
@@ -1307,8 +1290,7 @@
       ],
       "dedupeKeys": [
         "quota-pattern-duplication"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "open",
@@ -1370,8 +1352,7 @@
       ],
       "dedupeKeys": [
         "instruction-tag-single-source"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "done",
@@ -1411,8 +1392,7 @@
       ],
       "dedupeKeys": [
         "failure-signature-comment"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "open",
@@ -1429,8 +1409,7 @@
       ],
       "dedupeKeys": [
         "dialog-key-count-doc"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "done",
@@ -1496,8 +1475,7 @@
       ],
       "dedupeKeys": [
         "explicit-undefined-reason-key"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "done",
@@ -1556,8 +1534,7 @@
       ],
       "dedupeKeys": [
         "load-live-test-only"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "done",
@@ -1823,8 +1800,7 @@
       ],
       "dedupeKeys": [
         "session-report-throttle"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "open",
@@ -1842,8 +1818,7 @@
       ],
       "dedupeKeys": [
         "native-verdict-ctx-shadow"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "open",
@@ -2247,8 +2222,7 @@
       ],
       "dedupeKeys": [
         "verdict-color-alias-duplication"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "open",
@@ -2314,321 +2288,6 @@
       "related": [
         "refresh-others-swallows-errors"
       ]
-    },
-    {
-      "status": "done",
-      "id": "review-verify-crashes-on-spawn-failure",
-      "title": "prompter approve --verify throws when the verify process cannot start",
-      "category": "correctness",
-      "priority": 1,
-      "impact": "high",
-      "risk": "low",
-      "finding": "src/prompter/review.ts reports a failed verification by trimming stderr or stdout. When spawnSync fails to start the shell or the process is killed by a signal, both streams are null and the trim call throws a TypeError, so approve crashes with an uncaught error instead of returning a failed review result.",
-      "improvement": "Implemented in priority-one-backlog-fixes. Fall back through stderr, stdout, spawn error message and a literal unknown error before trimming. Add a test whose verify command cannot be spawned and one killed by a signal, asserting a failed result rather than a throw.",
-      "evidence": [
-        "src/prompter/review.ts: (check.stderr || check.stdout).trim() on a failed spawnSync.",
-        "spawnSync sets both streams to null when error is set.",
-        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
-      ],
-      "dedupeKeys": [
-        "approve-verify-null-trim"
-      ],
-      "related": [
-        "recover-running-stale-text"
-      ],
-      "updatedAt": "2026-11-27T13:09:47Z"
-    },
-    {
-      "status": "done",
-      "id": "recover-running-stale-text",
-      "title": "recoverRunning writes markers from the original backlog text",
-      "category": "correctness",
-      "priority": 1,
-      "impact": "high",
-      "risk": "low",
-      "finding": "src/prompter/cli.ts recoverRunning keeps an updated variable as it rewrites markers, but finds each task line by parsing the original text parameter instead of the updated value. With two tasks left running by a crashed tick, the second rewrite uses line indices from the unmodified text, so its marker can land on the wrong line or be dropped and the backlog is corrupted.",
-      "improvement": "Implemented in priority-one-backlog-fixes. Parse the updated text on each iteration, or resolve all lines once before rewriting. Add a test with two running tasks in one backlog asserting both markers land on their own lines.",
-      "evidence": [
-        "src/prompter/cli.ts recoverRunning: const line = parseBacklog(text).find(...) while writing into updated.",
-        "The loop can run more than once because byStatus returns every running state.",
-        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
-      ],
-      "dedupeKeys": [
-        "recover-running-stale-parse"
-      ],
-      "related": [
-        "prompter-backlog-crlf"
-      ],
-      "updatedAt": "2026-11-27T13:09:47Z"
-    },
-    {
-      "status": "done",
-      "id": "driver-poll-ignores-server-crash",
-      "title": "The driver poll loop never notices that the server died",
-      "category": "correctness",
-      "priority": 1,
-      "impact": "high",
-      "risk": "low",
-      "finding": "src/prompter/driver.ts waits for server startup, then polls the goal RPC until terminal status, budget, timeout or abort. The loop never checks the server error or exit code, so a mid-task crash turns every later poll into a logged failure while the loop keeps sleeping until the per-task wall clock expires, which defaults to twenty minutes.",
-      "improvement": "Implemented in priority-one-backlog-fixes. Check the server error and exit code at the top of the loop and break with a diagnostic reason the moment the child is gone. Add a test that kills the stub server mid-task and asserts a fast failure with the crash reason.",
-      "evidence": [
-        "src/prompter/driver.ts poll loop checks stop, signal and wall clock only.",
-        "Each poll failure is caught and logged, so the loop never exits on them.",
-        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
-      ],
-      "dedupeKeys": [
-        "driver-poll-server-crash"
-      ],
-      "related": [
-        "driver-random-port-collision"
-      ],
-      "updatedAt": "2026-11-27T13:09:47Z"
-    },
-    {
-      "status": "open",
-      "id": "driver-random-port-collision",
-      "title": "The test server port is random with no retry on a busy port",
-      "category": "correctness",
-      "priority": 2,
-      "impact": "medium",
-      "risk": "low",
-      "finding": "src/prompter/driver.ts picks the server port as a random offset in a two-hundred-port window and never checks whether it is free. On a collision the server fails to bind and the task stalls until the startup timeout, which makes intermittent failures under concurrent prompter instances look like hangs.",
-      "improvement": "Ask the host for an ephemeral port (bind port zero and read the assigned port), or retry with a different port when startup fails. Add a test that occupies the first candidate port and asserts the next attempt succeeds.",
-      "evidence": [
-        "src/prompter/driver.ts: TEST_SERVER_PORT_BASE + Math.floor(Math.random() * TEST_SERVER_PORT_SPAN).",
-        "No EADDRINUSE handling after spawn."
-      ],
-      "dedupeKeys": [
-        "driver-port-collision"
-      ],
-      "related": [
-        "driver-poll-ignores-server-crash",
-        "e2e-random-port-and-signal-flush"
-      ]
-    },
-    {
-      "status": "open",
-      "id": "driver-token-count-partial",
-      "title": "The token budget counts only input and output tokens",
-      "category": "correctness",
-      "priority": 2,
-      "impact": "medium",
-      "risk": "low",
-      "finding": "src/prompter/driver.ts sums input and output into the tokens field used by the live budget check, ignoring reasoning, cache-read and cache-write tokens. A task can therefore exceed the configured token budget while the reported usage stays under it, and the breach check never fires.",
-      "improvement": "Sum every spend category the record exposes, or document the exclusion and rename the field to make clear it is a partial count. Add a test with reasoning and cache tokens pushing usage past the cap.",
-      "evidence": [
-        "src/prompter/driver.ts extractResult: tokens = input + output.",
-        "liveBudgetStop compares that partial total against maxTokens."
-      ],
-      "dedupeKeys": [
-        "driver-token-partial-count"
-      ],
-      "related": [
-        "driver-poll-ignores-server-crash"
-      ]
-    },
-    {
-      "status": "open",
-      "id": "driver-once-close-finish-event",
-      "title": "Log-stream shutdown waits for finish instead of close",
-      "category": "correctness",
-      "priority": 3,
-      "impact": "low",
-      "risk": "low",
-      "finding": "src/prompter/driver.ts onceClose resolves on the finish event. A write stream that was never written to, or already closed, never emits finish, so shutdown always falls through to the two-second timeout and every task pays that delay.",
-      "improvement": "Resolve on close, or short-circuit when writableFinished is already true. Add a test that an unwritten stream shuts down without waiting.",
-      "evidence": [
-        "src/prompter/driver.ts onceClose: stream.once(finish, resolve).",
-        "The caller races it against a two-second sleep."
-      ],
-      "dedupeKeys": [
-        "driver-finish-vs-close"
-      ],
-      "related": [
-        "e2e-random-port-and-signal-flush"
-      ]
-    },
-    {
-      "status": "done",
-      "id": "cli-repo-space-form-unsupported",
-      "title": "--repo accepts only the equals form",
-      "category": "correctness",
-      "priority": 2,
-      "impact": "medium",
-      "risk": "low",
-      "finding": "src/prompter/cli.ts parseArgs recognizes only --repo=value. A space-separated --repo path is recorded as a flag and the path falls into the positional list, where resolveRepo reads the last positional as the repository and the command receives a different argument than the user wrote.",
-      "improvement": "Look ahead for --repo without an equals sign and consume the next token, erroring when it is missing. Add CLI tests for both forms. FIXED: accept --repo <path> as well as --repo=<path>.",
-      "evidence": [
-        "src/prompter/cli.ts parseArgs: only the startsWith --repo= branch sets repoFlag.",
-        "resolveRepo reads positional.at(-1).",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): accept --repo <path> as well as --repo=<path>."
-      ],
-      "dedupeKeys": [
-        "cli-repo-space-separated"
-      ],
-      "related": [
-        "cli-reject-bypasses-killswitch"
-      ]
-    },
-    {
-      "status": "done",
-      "id": "cli-reject-bypasses-killswitch",
-      "title": "prompter reject ignores the kill switch",
-      "category": "safety",
-      "priority": 2,
-      "impact": "medium",
-      "risk": "low",
-      "finding": "src/prompter/cli.ts routes approve through the review path, which refuses when the kill switch is engaged, but the reject case calls the reject helper directly after only checking that the task exists. With the kill switch on, reject still rewrites the state file and the backlog marker, which is exactly the mutation the switch is supposed to stop.",
-      "improvement": "Check the kill switch in the reject path with the same helper approve uses, and refuse with a clear message. Add a CLI test that reject under an engaged switch leaves state and backlog unchanged.",
-      "evidence": [
-        "src/prompter/cli.ts approve goes through the review path that checks the kill switch.",
-        "src/prompter/cli.ts reject loads state and calls reject with no switch check.",
-        "Fixed in workstream cli-reject-bypasses-killswitch (2026-11-29): reject now takes the same ReviewDeps as approve and refuses before any mutation when the kill switch is engaged; the CLI passes the live exists/env deps; a test pins that state and backlog are unchanged under PROMPTER_STOP."
-      ],
-      "dedupeKeys": [
-        "reject-ignores-kill-switch"
-      ],
-      "related": [
-        "cli-repo-space-form-unsupported"
-      ]
-    },
-    {
-      "status": "open",
-      "id": "prompter-config-symlink-allowlist",
-      "title": "The repository allowlist resolves paths without resolving symlinks",
-      "category": "safety",
-      "priority": 2,
-      "impact": "medium",
-      "risk": "low",
-      "finding": "src/prompter/config.ts normalizes allowedRepos and the requested repository with path.resolve, which does not resolve symlinks. A symlinked path to an allowed repository is denied, and a symlink that points outside the allowed set can be allowed if the allowlist entry itself is a symlink, so the guard does not consistently describe the real directory being operated on.",
-      "improvement": "Resolve both sides with realpathSync (falling back to the resolved path when the target does not exist yet) before comparison. Add tests for an allowed path reached through a symlink and for a symlink pointing outside the allowlist.",
-      "evidence": [
-        "src/prompter/config.ts normalize maps allowedRepos through path.resolve.",
-        "isRepoAllowed compares path.resolve(repo) against that list."
-      ],
-      "dedupeKeys": [
-        "allowlist-symlink-bypass"
-      ],
-      "related": [
-        "blank-env-overrides-verify-command"
-      ]
-    },
-    {
-      "status": "open",
-      "id": "prompter-config-file-field-dead",
-      "title": "The configFile setting is never used to locate the config",
-      "category": "cleanup",
-      "priority": 4,
-      "impact": "low",
-      "risk": "low",
-      "finding": "src/prompter/config.ts merges configFile from the environment and the file but loadConfig always builds the path from DEFAULT_CONFIG.configFile. Changing the setting has no effect, which is a trap for anyone trying to relocate the config.",
-      "improvement": "Use the merged configFile when resolving the path, or remove the field and document the fixed location. Prefer removal if relocation is not intended.",
-      "evidence": [
-        "src/prompter/config.ts loadConfig: path.join(root, DEFAULT_CONFIG.configFile).",
-        "configFile is merged into the Config type."
-      ],
-      "dedupeKeys": [
-        "prompter-config-file-dead"
-      ],
-      "related": []
-    },
-    {
-      "status": "done",
-      "id": "prompter-backlog-crlf",
-      "title": "The backlog parser splits on bare newlines",
-      "category": "correctness",
-      "priority": 4,
-      "impact": "low",
-      "risk": "low",
-      "finding": "src/prompter/backlog.ts splits on a newline, so a CRLF backlog leaves a trailing carriage return in each raw line. Objectives are trimmed, but rewriting a marker normalizes that single line to LF, producing mixed line endings and noisy diffs.",
-      "improvement": "Split on the CRLF-aware pattern and keep the original line terminator when rewriting. Add a CRLF fixture test asserting the file keeps its endings. FIXED: split backlog on /\\r?\\n/.",
-      "evidence": [
-        "src/prompter/backlog.ts parseBacklog: text.split(newline).",
-        "writeLineStatus rejoins with bare newlines.",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): split backlog on /\\r?\\n/."
-      ],
-      "dedupeKeys": [
-        "prompter-backlog-crlf-split"
-      ],
-      "related": [
-        "dossier-attest-crlf-not-normalized"
-      ]
-    },
-    {
-      "status": "open",
-      "id": "prompter-git-suggested-merge-unquoted",
-      "title": "Suggested merge commands interpolate unquoted paths",
-      "category": "correctness",
-      "priority": 4,
-      "impact": "low",
-      "risk": "low",
-      "finding": "src/prompter/git.ts builds suggested merge commands by interpolating the working directory, branch and base without quoting. A repository path containing a space produces a command that fails when pasted, and the suggestion is the only guidance a reviewer gets.",
-      "improvement": "Quote every interpolated value in the suggested command and add a test with a path containing a space.",
-      "evidence": [
-        "src/prompter/git.ts suggestedMergeCommand: cd ${cwd} && git merge --no-ff ${branch}."
-      ],
-      "dedupeKeys": [
-        "suggested-merge-unquoted-paths"
-      ],
-      "related": []
-    },
-    {
-      "status": "open",
-      "id": "prompter-intfrom-partial-numeric",
-      "title": "intFrom accepts partially numeric strings",
-      "category": "correctness",
-      "priority": 4,
-      "impact": "low",
-      "risk": "low",
-      "finding": "src/prompter/util.ts intFrom parses integers with parseInt, which accepts a numeric prefix and ignores the rest. A configured value such as 5abc silently becomes 5 instead of raising the invalid-value error the helper exists to produce.",
-      "improvement": "Require the whole string to be numeric, for example with a Number conversion plus an integer check, and keep the existing clamp. Add tests for 5abc and for a numeric string.",
-      "evidence": [
-        "src/prompter/util.ts intFrom: Number.parseInt(String(value), 10).",
-        "The helper throws invalidValue only when the result is not finite."
-      ],
-      "dedupeKeys": [
-        "intfrom-partial-numeric"
-      ],
-      "related": []
-    },
-    {
-      "status": "open",
-      "id": "driver-plugin-pin-silent-skip",
-      "title": "An existing plugin config in the worktree silently skips the pin",
-      "category": "correctness",
-      "priority": 4,
-      "impact": "low",
-      "risk": "low",
-      "finding": "src/prompter/driver.ts writes the intended plugin configuration only when the file does not exist. A stale file left by a partially failed earlier run is accepted as-is, so the task can run against a different plugin version with no warning.",
-      "improvement": "Compare the existing file with the intended content and warn when they differ, or rewrite it when it was produced by an earlier run. Add a test with a pre-existing divergent file.",
-      "evidence": [
-        "src/prompter/driver.ts: if (!existsSync(file)) writeFileSync(file, intended)."
-      ],
-      "dedupeKeys": [
-        "plugin-pin-silent-skip"
-      ],
-      "related": [
-        "driver-random-port-collision"
-      ]
-    },
-    {
-      "status": "done",
-      "id": "await-run-task-single-use",
-      "title": "awaitRunTask has one caller",
-      "category": "cleanup",
-      "priority": 4,
-      "impact": "low",
-      "risk": "low",
-      "finding": "src/prompter/cli.ts defines awaitRunTask for exactly one call site. The indirection adds a hop without sharing behavior, so a reader has to open a second location to see what the command does.",
-      "improvement": "Inline the helper at its call site. No behavior change. FIXED: inline the single-use helper.",
-      "evidence": [
-        "src/prompter/cli.ts awaitRunTask: one definition and one call.",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): inline the single-use helper."
-      ],
-      "dedupeKeys": [
-        "await-run-task-inline"
-      ],
-      "related": []
     },
     {
       "status": "done",
@@ -2867,32 +2526,6 @@
       ],
       "dedupeKeys": [
         "installer-temp-and-home"
-      ],
-      "related": [
-        "prompter-bin-runtime-and-error"
-      ]
-    },
-    {
-      "status": "done",
-      "id": "prompter-bin-runtime-and-error",
-      "title": "The prompter launcher hard-codes bun and hides spawn failures",
-      "category": "cli",
-      "priority": 2,
-      "impact": "medium",
-      "risk": "low",
-      "finding": "bin/prompter.mjs declares a bun shebang and re-executes process.execPath, so the shipped prompter bin cannot run on a Node-only install and reports nothing useful when the child cannot start, because it exits with the status or one and never inspects the spawn error or signal.",
-      "improvement": "Either ship a Node-compatible launcher or document bun as a hard requirement and enforce it with a clear message. Report spawn error and signal before exiting. Add a smoke test that runs the bin with a missing runtime. FIXED: surface spawn errors from launcher.",
-      "evidence": [
-        "bin/prompter.mjs shebang targets bun and spawns process.execPath.",
-        "process.exit(result.status ?? 1) ignores result.error and result.signal.",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): surface spawn errors from launcher."
-      ],
-      "dedupeKeys": [
-        "prompter-bin-runtime"
-      ],
-      "related": [
-        "install-tmp-bun-leak-and-empty-home",
-        "ci-missing-node-and-untracked-dist"
       ]
     },
     {
@@ -2914,29 +2547,7 @@
         "ci-node-and-dist-untracked"
       ],
       "related": [
-        "prompter-bin-runtime-and-error",
         "test-coverage-gaps-entrypoints"
-      ]
-    },
-    {
-      "status": "open",
-      "id": "docs-install-prompter-claim",
-      "title": "The install page claims prompter is available from the plugin install",
-      "category": "docs",
-      "priority": 4,
-      "impact": "low",
-      "risk": "low",
-      "finding": "docs/install.html states that installing the plugin makes the prompter binary available, but install.sh installs only the goal-loop CLI. prompter is exposed only when the package is installed through a package manager or used from a clone.",
-      "improvement": "Correct the page to state how prompter becomes available, or extend the installer to place it on PATH. Add the claim to a docs test if one exists.",
-      "evidence": [
-        "docs/install.html: prompter binary availability sentence.",
-        "install.sh installs only the goal-loop CLI under the bin directory."
-      ],
-      "dedupeKeys": [
-        "install-page-prompter-claim"
-      ],
-      "related": [
-        "prompter-bin-runtime-and-error"
       ]
     },
     {
@@ -2954,8 +2565,7 @@
       ],
       "dedupeKeys": [
         "release-checklist-naming"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "done",
@@ -3269,11 +2879,11 @@
       "priority": 2,
       "impact": "medium",
       "risk": "low",
-      "finding": "scripts/invariant-sweep.ts treats only src/core and src/runtime as behavior-changing paths. Edits to the plugin entry, hooks, the TUI, the prompter, the CLI bins or the coordinator binary pass the gate without any spec or changelog update, so the standing invariant is narrower than the code it protects.",
-      "improvement": "Expand the behavior prefixes to the shipped entrypoints (index, hooks, tui files, prompter, bin, coordinator) or classify behavior paths by extension and directory with an explicit allowlist of documentation-only paths. Add tests asserting each newly covered path trips the gate.",
+      "finding": "scripts/invariant-sweep.ts treats only src/core and src/runtime as behavior-changing paths. Edits to the plugin entry, hooks, the TUI, the CLI bins or the coordinator binary pass the gate without any spec or changelog update, so the standing invariant is narrower than the code it protects.",
+      "improvement": "Expand the behavior prefixes to the shipped entrypoints (index, hooks, tui files, bin, coordinator) or classify behavior paths by extension and directory with an explicit allowlist of documentation-only paths. Add tests asserting each newly covered path trips the gate.",
       "evidence": [
         "scripts/invariant-sweep.ts BEHAVIOR_PREFIXES lists src/core/ and src/runtime/ only.",
-        "Shipped behavior also lives in src/index.ts, src/plugin/host-hooks.ts, src/tui*.tsx, src/prompter and the coordinator binary."
+        "Shipped behavior also lives in src/index.ts, src/plugin/host-hooks.ts, src/tui*.tsx and the coordinator binary."
       ],
       "dedupeKeys": [
         "invariant-sweep-scope"
@@ -3297,8 +2907,7 @@
       ],
       "dedupeKeys": [
         "coordinator-bench-exit-status"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "done",
@@ -3317,8 +2926,7 @@
       ],
       "dedupeKeys": [
         "render-dialog-bench-zero"
-      ],
-      "related": []
+      ]
     },
     {
       "status": "open",
@@ -3337,10 +2945,6 @@
       ],
       "dedupeKeys": [
         "e2e-port-signal-poll"
-      ],
-      "related": [
-        "driver-random-port-collision",
-        "driver-once-close-finish-event"
       ]
     },
     {

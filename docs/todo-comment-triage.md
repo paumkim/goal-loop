@@ -49,11 +49,10 @@ The 167 broad matches are all false positives or historical/definitional referen
 | `docs/audits/over-engineering-checklist.md` | 1 | Standing rule: `No TODO / FIXME / HACK / XXX markers in src, bin, scripts, packages.` Keep. |
 
 The word-boundary scans narrow this further: the 19 case-sensitive matches are 15 workstream-log
-lines plus the four definitional references above. The 26 case-insensitive matches add four
-`"todo"` status/tool-name literals (`src/prompter/backlog.ts`,
-`test/docs/improvement-backlog.test.ts`, `test/tui/intent-icons.test.ts`,
-`test/prompter/prompter-backlog.test.ts`) and two lowercase quoted `todo` lines in
-`SPEC-workstreams.md`. None is a marker comment.
+lines plus the four definitional references above. The 26 case-insensitive matches add two
+`"todo"` status/tool-name literals (`test/docs/improvement-backlog.test.ts`,
+`test/tui/intent-icons.test.ts`) and two lowercase quoted `todo` lines in
+`specs/archive/workstreams.md`. None is a marker comment.
 
 Binary asset hits (`assets/goal-status.png`, `assets/goal-verifier.png`, `assets/goal-workflow.png`)
 are byte coincidences; `-I` excludes them.

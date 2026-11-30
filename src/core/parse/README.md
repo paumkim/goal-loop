@@ -4,7 +4,7 @@ Command parsers. One file per input grammar (`/goal` body, `/loop` modifiers, bo
 
 | File | What it is |
 | --- | --- |
-| `bool.ts` | Shared boolean classifier (config, env flags and the prompter CLI), not command-specific. |
+| `bool.ts` | Shared boolean classifier (config and env flags), not command-specific. |
 | `goal.ts` | `/goal` parser only. |
 | `loop.ts` | `/loop` parser only. |
 

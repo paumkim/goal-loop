@@ -48,11 +48,11 @@ always scores the host verdict and `mode` selects the independent/session genera
 
 | Surface | Registered | Dispatched | Verdict |
 |---|---|---|---|
-| `goal` | `index.ts` | `controller.command` at `index.ts`; e2e and prompter drivers | wired |
+| `goal` | `index.ts` | `controller.command` at `index.ts`; e2e driver | wired |
 | `goal-loop` | `index.ts` | loop branch + bare directive at `index.ts` | wired |
 | `reset-context` | `index.ts` | consumed by the compaction hook at `index.ts` | wired |
 | `parse` controls `status`/`clear`/`set`/`invalid` | `core/parse.ts` | `controller.ts` | wired |
-| RPC `get`/`list`/`status`/`clear` | `rpc.ts`, handlers `rpc-handlers.ts` | `ctx.rpc.register` at `index.ts`; TUI/e2e/prompter clients | wired, contract and handler sets match exactly |
+| RPC `get`/`list`/`status`/`clear` | `rpc.ts`, handlers `rpc-handlers.ts` | `ctx.rpc.register` at `index.ts`; TUI/e2e clients | wired, contract and handler sets match exactly |
 | events `changed`/`notice` | `rpc.ts` | emitted `index.ts`, subscribed `tui.tsx` | wired, re-subscribes with backoff |
 
 No handler is defined without a registration, no caller names a missing method, and subscriptions are

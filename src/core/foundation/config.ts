@@ -99,7 +99,7 @@ export const MAX_BUSY_RETRIES = 5
 
 /**
  * True inside a nested opencode-headless child instance. The headless driver stamps
- * `OPENCODE_HEADLESS_DEPTH` with the child's nesting depth (>=1); top-level runs (prompter, e2e,
+ * `OPENCODE_HEADLESS_DEPTH` with the child's nesting depth (>=1); top-level runs (e2e,
  * a user-launched server) carry no such marker. A nested worker shares the goal owner's working
  * directory and plugin storage, so arming a goal there would run a second evaluator on the same
  * work — with a different judge prefix and digest — while the goal owner's live judge is already

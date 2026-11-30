@@ -8,7 +8,6 @@ Tests, grouped by the part they check. One folder per source concern.
 | `core/` | See `core/README.md`. |
 | `docs/` | See `docs/README.md`. |
 | `plugin/` | See `plugin/README.md`. |
-| `prompter/` | See `prompter/README.md`. |
 | `release/` | See `release/README.md`. |
 | `rubric/` | See `rubric/README.md`. |
 | `runtime/` | See `runtime/README.md`. |

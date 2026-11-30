@@ -127,7 +127,6 @@
   "bin": {
     "goal-loop": "./bin/goal-loop.mjs",
     "opencode-goal": "./bin/goal-loop.mjs",
-    "prompter": "./bin/prompter.mjs",
     "loop": "./packages/loop/bin/loop.mjs"
   }
 }
