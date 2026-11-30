@@ -1763,25 +1763,21 @@ Report dedup keyed only on the reused child `sessionID`, so after the first gene
 `renderParentSummary` attached `[parent report]` only to the last assistant message. A turn can end on an assistant message that only calls a tool (a final check), leaving the closing interpretation in the previous assistant message; the judge then saw only tool output and could read ambiguous evidence (a merge-next against a different lease) as a failed condition. The digest now locates the newest text-bearing assistant message and keeps its report beside the tool evidence; earlier narration stays dropped so prior conditions cannot be re-imported. `test/core.test.ts` pins the tool-only-final-message case alongside the existing final-report and stale-narration guards.
 <!-- workstream:tool-only-final-report:end -->
 <!-- workstream:wake-running-stale-arm-turn:start -->
-
 ### Follow-up (wake-running-stale-arm-turn) — a lost wake cannot swallow the armed next iteration's first turn (2026-11-26)
 
 The event router marked `wakeRunning` when an evaluator child's completion woke the owner. If that wake turn's `succeeded` was lost (reconnect), the flag lingered: the next `execution.started` — the kickoff the loop planner just armed for the next version — had no pending wake, so the flag was never cleared and its `succeeded` was swallowed as if it were still the wake turn. The just-armed goal then stayed `active` with no evaluation. A new execution without a pending wake now clears any stale `wakeRunning` flag, so the armed iteration's work is judged and the loop keeps advancing. `test/internal-wake.test.ts` pins the lost-wake-then-armed-turn sequence alongside the existing wake and continuation cases.
 <!-- workstream:wake-running-stale-arm-turn:end -->
 <!-- workstream:lost-continuation-start-recovery:start -->
-
 ### Follow-up (lost-continuation-start-recovery) — a continuation's own turn is judged when its start event is lost (2026-11-26)
 
 `awaitingExecution` marks a dispatched steer so a late `succeeded` from the previous turn is dropped as a straggler, and `execution.started` clears it. When that started event is lost (restart/reconnect), the mark stayed set and every later `succeeded` was dropped — the armed next goal never got judged and stayed `active`. The controller now records the tool-call count at dispatch; new tool work after it proves the `succeeded` belongs to the continuation's own turn, so that turn is evaluated with only its own tools while genuine pre-start stragglers are still dropped. `test/controller.test.ts` pins both sides.
 <!-- workstream:lost-continuation-start-recovery:end -->
 <!-- workstream:planner-reuses-evaluator-child:start -->
-
 ### Follow-up (planner-reuses-evaluator-child) — arm-time planning runs on the reused subagent child (2026-11-26)
 
 The arm-time planner created its own `plannerChildBySession` child session, separate from the reused evaluator subagent child that serves verdicts and loop steps. Planning a new goal therefore opened a second session instead of continuing on the child that already holds the goal's work. `planGoal` now spawns on `evaluatorChildBySession` with the evaluator identity, and `planGoalRequest` carries the planner role and JSON contract so the shared child produces the plan; `plannerChildBySession` is gone. `test/plugin.test.ts` pins one child create for both the arm plan and the verdict, and `test/core.test.ts` pins the self-contained plan request.
 <!-- workstream:planner-reuses-evaluator-child:end -->
 <!-- workstream:hot-reload-no-stale-writes:start -->
-
 ### Follow-up (hot-reload-no-stale-writes) — a disposed plugin instance cannot overwrite a restored goal (2026-11-26)
 A hot reload leaves in-flight events and async completions aimed at the old instance after the new one has restored the same durable goal. `commit`, `emit` and `notify` had no `disposed` guard, so those late events could persist stale in-memory state and repaint the pill, breaking the new instance silently. Writes and notices now stop at dispose; only the pending spend/prune writes the dispose itself awaits may land before its storage flush. `test/controller.test.ts` pins that late prompts and interrupts on a disposed controller leave storage and notices unchanged.
 <!-- workstream:hot-reload-no-stale-writes:end -->
@@ -2057,6 +2053,10 @@ The standby watcher used to delete a parked record before sending the merge-turn
 
 ### Follow-up (hooks-evaluator-system-trim-failopen) — `src/hooks.ts` now leaves the judge's system prefix untouched when no entry carries the evaluator identity marker, instead of splicing every entry away and sending the request with an empty `system` array. The normal third-party trim to the identity entry and the full-prefix opencode path are unchanged. Tests pin the no-marker shape against a copied fixture, so mutation of the passed array cannot mask the regression (2026-11-29). Verification: `bun test test/plugin/plugin.test.ts`, `bun run check`.
 <!-- workstream:hooks-evaluator-system-trim-failopen:end -->
+<!-- workstream:resolve-latest-ref-source-label:start -->
+
+### Follow-up (resolve-latest-ref-source-label) — `bin/goal-loop.mjs` `resolveLatestRef` now sets the source label to `main manifest` when it falls back to `package.json` on main; previously it kept `latest release` from the failed release attempt and the status line falsely credited a Release. Tag and release labels are unchanged. The fallback test asserts the corrected source (2026-11-29). Verification: `bun test test/script/updates.test.ts`, `bun run check`.
+<!-- workstream:resolve-latest-ref-source-label:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. Follow-up (wake-turn-double-eval-guard): the host injects a child's completion into the owner before the child's `execution.succeeded` reaches the router, so the wake turn can already be in flight when the suppression stamp is set; the router now tracks in-flight owner executions and marks an already-running wake as `wakeRunning` at the child's terminal event, so a late event can no longer let that turn's `succeeded` spawn a second judge for the same verdict. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped, including when the owner starts before the child's terminal event.
 ## Historical workstreams

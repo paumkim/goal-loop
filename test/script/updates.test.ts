@@ -113,7 +113,7 @@ describe("channel ref resolution", () => {
   test("main falls back to package.json on the raw main branch when no tags or release exist", async () => {
     const r = await resolveLatestRef("main", { fetch: stubFetch({ "/tags": new Error("HTTP 404"), "/releases/latest": new Error("HTTP 404"), "/main/package.json": { version: "1.4.2" } }) } as never);
     expect(r.ref).toBe("v1.4.2");
-    expect(r.source).toBe("latest release");
+    expect(r.source).toBe("main manifest");
   });
 
   test("dev pins the latest commit SHA, not a floating branch name", async () => {
