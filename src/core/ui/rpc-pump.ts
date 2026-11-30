@@ -21,7 +21,7 @@ export const RPC_RESUBSCRIBE_DELAY_MS = 1_000
 
 interface RpcPumpOptions {
   /** Event stream name, for diagnostics only. */
-  readonly name: "changed" | "notice"
+  readonly name: "changed" | "notice" | "tab"
   /** Abort the pump (plugin teardown). */
   readonly signal: AbortSignal
   /** Open a fresh subscription. Ends when the shared connection drops; may throw instead. */

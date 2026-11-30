@@ -5966,6 +5966,13 @@ var GoalRpc = Rpc.define({
         },
         required: ["sessionID", "kind", "level", "title", "message"]
       }
+    },
+    tab: {
+      schema: {
+        type: "object",
+        properties: { sessionID: { type: "string" } },
+        required: ["sessionID"]
+      }
     }
   }
 });
@@ -6869,6 +6876,13 @@ var createRpcPump = (deps) => {
         deps.onNotice(notice);
     } catch {}
   };
+  const handleTabEvent = (event) => {
+    try {
+      const sessionID = event?.data?.sessionID;
+      if (typeof sessionID === "string" && sessionID)
+        deps.onTab(sessionID);
+    } catch {}
+  };
   const pumpSleep = (ms, signal) => new Promise((resolve) => {
     if (signal.aborted)
       return resolve();
@@ -6895,6 +6909,13 @@ var createRpcPump = (deps) => {
     signal: controller.signal,
     subscribe: () => deps.subscribe("notice", controller.signal),
     handle: handleNoticeEvent,
+    sleep: pumpSleep
+  });
+  pumpRpcEvent({
+    name: "tab",
+    signal: controller.signal,
+    subscribe: () => deps.subscribe("tab", controller.signal),
+    handle: handleTabEvent,
     sleep: pumpSleep
   });
   return { abort: () => controller.abort() };
@@ -7369,6 +7390,11 @@ var app_default = Plugin.define({
       statusDialogOpen,
       refreshOthers,
       onNotice: notices.onNotice,
+      onTab: (sessionID) => {
+        try {
+          context.ui.tabs.open(sessionID);
+        } catch {}
+      },
       catchUp: reconnectCatchUp
     });
     const repulling = new Set;

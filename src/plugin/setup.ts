@@ -329,6 +329,9 @@ export default Plugin.define({
 
     // RPC is registered after the controller exists; events emitted before that are simply dropped.
     let emit: EmitterPort = { changed: () => {}, notice: () => {} }
+    // Stable forwarder for the `tab` event (new-session tabs). Tools hold `(id) => emitTab(id)`, so the
+    // late assignment after rpc.register is picked up without a mutable emitter capture.
+    let emitTab: (sessionID: string) => void = () => {}
     const emitter: EmitterPort = {
       changed: (sessionID, goal) => emit.changed(sessionID, goal),
       notice: (notice) => emit.notice(notice),
@@ -372,6 +375,7 @@ export default Plugin.define({
       resetPending,
       recapMaxLines: RECAP_MAX_LINES,
       recapMaxChars: RECAP_MAX_CHARS,
+      emitTab: (sessionID) => emitTab(sessionID),
     })
     await registerToolHooks({
       ctx,
@@ -421,6 +425,7 @@ export default Plugin.define({
     // ---- RPC for clients (status line, dialogs, palette actions)
     const rpc = await ctx.rpc.register(GoalRpc, createRpcHandlers({ controller, log }))
     const quiet = (error: unknown) => log.warn("goal event emit failed", { error: String(error) })
+    emitTab = (sessionID) => void rpc.events.emit("tab", { sessionID }).catch(quiet)
     // Backstop mirror of the latest snapshot: the TUI reads it when both RPC paths are wedged (see core/mirror.ts).
     // Disabled in probe mode (read-only storage) and by OPENCODE_GOAL_MIRROR=0; best-effort, never throws.
     const mirrorEnabled = !probe && process.env.OPENCODE_GOAL_MIRROR !== "0"

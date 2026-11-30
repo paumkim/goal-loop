@@ -16,7 +16,7 @@
 - `bun test test/<name>.test.ts` — one suite.
 - `bun run compile` — rebuild `dist/tui.js` after any `src/tui.tsx` change. Never edit `tui.ts` or `dist/`.
 - `bun run e2e <empty-dir> [provider/model]` — live server + model, ~10 min.
-- `bun run tabs` — one-screen roster of the open session tabs in this project (count, title, id, busy/idle, child agents). `bun run tabs new <title> [prompt]` creates and starts a new tab (new session); `bun run tabs open <id|title|#N> [prompt]` resumes an older tab with its context. Use this to find or open a tab instead of guessing session IDs.
+- Start a new tab with the `tab_new` tool (`{ title, prompt? }`): one in-process host call, no CLI spawn, so it is instant. `bun run tabs` stays the human roster/attach: one-screen roster of the open session tabs in this project (count, title, id, busy/idle, child agents). `bun run tabs new <title> [prompt]` creates and starts a new tab (new session); `bun run tabs open <id|title|#N> [prompt]` resumes an older tab with its context. Use these to find or open a tab instead of guessing session IDs.
 
 ## Layout
 
