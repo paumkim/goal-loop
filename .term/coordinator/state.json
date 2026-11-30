@@ -10067,6 +10067,21 @@
       "submittedAt": "2026-11-30T00:54:32Z",
       "mergedAt": "2026-11-30T00:57:12Z",
       "mergedInto": "dev"
+    },
+    "prompter-intfrom-partial-numeric": {
+      "agent": "orchestrator",
+      "paths": "src/prompter/util.ts,test/prompter/prompter-config.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/prompter-intfrom-partial-numeric",
+      "worktree": "worktree/wt-prompter-intfrom-partial-numeric",
+      "status": "done",
+      "createdAt": "2026-11-30T00:58:53Z",
+      "activityAt": "2026-11-30T01:00:54Z",
+      "activity": "submitted prompter-intfrom-partial-numeric — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-30T00:58:53Z",
+      "submittedAt": "2026-11-30T01:00:54Z",
+      "mergedAt": "2026-11-30T01:03:35Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
