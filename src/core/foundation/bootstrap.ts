@@ -79,10 +79,15 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
 
 // Re-export workflow helpers for direct use/tests.
 export {
+  adrVerticalSliceTemplate,
   appendGitignoreRules,
+  boundaryCheckTemplate,
+  conventionsTemplate,
   docsReadmeTemplate,
   ensureGoalRuntimeLayout,
+  ensureMaintenanceScaffold,
   ensureWorkflowDocs,
+  glossaryTemplate,
   maintainerTemplate,
   specTemplate,
 } from "./workflow.ts"
