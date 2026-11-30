@@ -1317,7 +1317,7 @@ finding names the workstream that resolves it. Line numbers refer to the tree at
   pending request whose ended-event path already counted it (mark the pending with the count time/flag), or drop the ended-event increment
   and let arms count alone. Decide in the fix workstream and pin with a test: one no-op ended event + one arm = misses exactly 1.
   Resolution: Workstream AC — single-source accounting via the `missesCountedAtEvent` one-shot flag; pin test added (fails pre-fix, passes post-fix).
-- **A-2 (medium) — `src/runtime/controller/core.ts:2457` — planner-armed conditions bypass the configured length limit.**
+- **A-2 (medium) — `src/runtime/controller/core.ts:1941` — planner-armed conditions bypass the configured length limit.**
   `Prompt.parseNextCondition(reply)` is called with the library default (2000 chars) while user-set conditions respect
   `config.maxConditionChars`. A `maxConditionChars: 100` configuration still arms 2000-char planner conditions.
   Proposed fix: pass `config.maxConditionChars` (clamped to the parser's accepted range) as `maxChars`.
@@ -1332,7 +1332,7 @@ finding names the workstream that resolves it. Line numbers refer to the tree at
   contradicts the documented discipline that plain goals never reach the boundary-compaction path (see `COMPACT_MISS_CAP` comment in
   `src/core/foundation/types.ts`). Proposed fix: restrict the restore-time fan-out to `record.loopEnabled` records (or document plain-goal compaction at restore if intended); pin with a test.
   Resolution: Workstream AJ — fan-out restricted to armed loops; plain goals never compact at restore.
-- **A-5 (medium) — `src/runtime/controller/core.ts:2459-2464` — the repeat-condition guard is punctuation-sensitive.** The loop's
+- **A-5 (medium) — `src/runtime/controller/core.ts:1943-1948` — the repeat-condition guard is punctuation-sensitive.** The loop's
   `completed` normalization strips whitespace and lowercases, but does not strip punctuation, so a planner offering
   `"Fix the flaky test."` after `"fix the flaky test"` was completed arms the same work again — the exact failure mode the guard exists
   to stop ("keeps offering the already-completed condition" never fires on near-identical strings). Proposed fix: normalize more
@@ -1353,12 +1353,12 @@ finding names the workstream that resolves it. Line numbers refer to the tree at
   `onUserPrompt`, `evaluationFailed`, `handleFailure` (intentional fire-and-forget there, results superseded by the next commit) — but the
   set path is the one place a lost write silently un-sets the goal. Proposed fix: `await this.commit(record)` in `set()`.
   Resolution: Workstream AI — set() awaits the initial commit; pin test added.
-- **A-9 (medium) — `src/runtime/store.ts:63-66`, `src/runtime/controller/core.ts:2312-2322` — `finish()` re-saves the record via
+- **A-9 (medium) — `src/runtime/store.ts:63-66`, `src/runtime/controller/core.ts:1795-1806` — `finish()` re-saves the record via
   `store.save` directly, bypassing `commit()`'s no-op cache.** The final spend snapshot is written with the pre-`final` serialized string
   still in `lastCommit`; correctness survives (the next identical `commit()` re-saves), but the cache invariant "lastCommit mirrors the
   durable state" is broken. Proposed fix: route the final save through `commit()` (set `record.final` then `await this.commit(record)`).
   Resolution: Workstream AK — snapshot re-save routes through commit; no-op cache invariant restored.
-- **A-10 (low) — `src/runtime/controller/core.ts:2312-2322` — final spend snapshot is fire-and-forget with no retry.** If the snapshot save
+- **A-10 (low) — `src/runtime/controller/core.ts:1795-1806` — final spend snapshot is fire-and-forget with no retry.** If the snapshot save
   fails it is only logged; the record on disk lacks `final` and `/goal` history loses spend. Acceptable: the error is logged and the
   snapshot is best-effort — waived with reason (spend snapshot is informational, not load-bearing for loop correctness).
 - **A-11 (low) — `src/tui.tsx` — `entries()` map is never pruned.** Sessions that go terminal (or are deleted) stay in the map for the

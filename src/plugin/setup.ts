@@ -27,7 +27,7 @@ import { withFileSink } from "../core/telemetry/file-log.ts"
 import { registerAgents } from "./agents.ts"
 import { startQueueLoop } from "./goal-loop/queue-adapter.ts"
 import { createBareLoopHandler, registerCommands } from "./commands.ts"
-import { registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks.ts"
+import { registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
 
 const PLUGIN_ID = "goal-loop"
 

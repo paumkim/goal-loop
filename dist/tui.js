@@ -5836,6 +5836,141 @@ var GoalRpc = Rpc.define({
   }
 });
 
+// src/tui/intent.ts
+var AGENT_ICONS = {
+  thinking: { nerd: "\uDB81\uDEA9", ascii: "*", label: "Thinking" },
+  reading: { nerd: "\uDB80\uDE1E", ascii: "?", label: "Reading" },
+  writing: { nerd: "\uDB80\uDFEB", ascii: "~", label: "Editing" },
+  executing: { nerd: "\uF489", ascii: "$", label: "Running" },
+  web: { nerd: "\uDB81\uDD9F", ascii: "@", label: "Fetching" },
+  memory: { nerd: "\uDB80\uDEDA", ascii: "#", label: "Context" },
+  waiting: { nerd: "\uDB80\uDFE4", ascii: "!", label: "Approval" },
+  done: { nerd: "\uDB80\uDD2C", ascii: "+", label: "Done" },
+  error: { nerd: "\uDB80\uDD56", ascii: "x", label: "Failed" },
+  delegating: { nerd: "\uF0C0", ascii: "&", label: "Delegating" }
+};
+var READ = /read|grep|find|ls|cat|glob|inspect/;
+var WRITE = /write|edit|patch|replace|create|delete/;
+var EXEC = /bash|exec|run|shell|test|build/;
+var WEB = /web|search|fetch|curl|http|scrape/;
+var MEMORY = /memory|rag|embed|compact|history/;
+var DELEGATE = /task|subagent|delegate|spawn|agent/;
+var resolveToolIntent = (toolName) => {
+  const name = typeof toolName === "string" ? toolName.toLowerCase() : "";
+  if (DELEGATE.test(name))
+    return "delegating";
+  if (READ.test(name))
+    return "reading";
+  if (WRITE.test(name))
+    return "writing";
+  if (EXEC.test(name))
+    return "executing";
+  if (WEB.test(name))
+    return "web";
+  if (MEMORY.test(name))
+    return "memory";
+  return "thinking";
+};
+var intentGlyph = (intent, ascii = false) => (AGENT_ICONS[intent] ?? AGENT_ICONS.thinking)[ascii ? "ascii" : "nerd"];
+var withIntentGlyph = (text, intent, ascii = false) => ({
+  glyph: intentGlyph(intent, ascii),
+  rest: text.slice(1)
+});
+var activityWord2 = (intent) => (AGENT_ICONS[intent] ?? AGENT_ICONS.thinking).label.toLowerCase();
+var activityBadgeCells = (intent) => cellWidth(` ${activityWord2(intent)} `);
+var intentAccent = (intent) => {
+  switch (intent) {
+    case "reading":
+    case "web":
+    case "delegating":
+      return "info";
+    case "writing":
+    case "executing":
+    case "waiting":
+      return "warning";
+    case "done":
+      return "success";
+    case "error":
+      return "error";
+    default:
+      return "muted";
+  }
+};
+var NO_ACTIVITY = { calls: {}, notice: undefined };
+var applyIntentSignal = (map, signal) => {
+  const current = map[signal.sessionID] ?? NO_ACTIVITY;
+  let next;
+  switch (signal.type) {
+    case "tool-input":
+      next = { calls: { ...current.calls, [signal.callID]: resolveToolIntent(signal.name) }, notice: undefined };
+      break;
+    case "tool-progress":
+      next = signal.callID in current.calls ? current : { calls: { ...current.calls, [signal.callID]: "executing" }, notice: current.notice };
+      break;
+    case "tool-success": {
+      if (!(signal.callID in current.calls)) {
+        next = current;
+        break;
+      }
+      const calls = { ...current.calls };
+      delete calls[signal.callID];
+      next = { calls, notice: current.notice };
+      break;
+    }
+    case "tool-failed": {
+      const calls = { ...current.calls };
+      delete calls[signal.callID];
+      next = { calls, notice: "error" };
+      break;
+    }
+    case "permission-asked":
+      next = { calls: current.calls, notice: "waiting" };
+      break;
+    case "permission-replied":
+      next = current.notice === "waiting" ? { calls: current.calls, notice: undefined } : current;
+      break;
+    case "execution-started":
+      next = { calls: {}, notice: "thinking" };
+      break;
+    case "execution-succeeded":
+      next = { calls: {}, notice: "done" };
+      break;
+    case "execution-failed":
+      next = { calls: {}, notice: "error" };
+      break;
+    case "execution-interrupted":
+      next = NO_ACTIVITY;
+      break;
+  }
+  if (next === current)
+    return map;
+  return { ...map, [signal.sessionID]: next };
+};
+var intentForActivity = (activity) => {
+  if (!activity)
+    return;
+  if (activity.notice)
+    return activity.notice;
+  const ids = Object.keys(activity.calls);
+  const newest = ids[ids.length - 1];
+  return newest === undefined ? undefined : activity.calls[newest];
+};
+var pillActivityIntent = (live, snapshot) => snapshot !== undefined && waitingOnSubagents(snapshot) ? "delegating" : live;
+var INTENT_TTL_MS = 4000;
+var fadeNotice = (map, sessionID) => {
+  const current = map[sessionID];
+  if (current === undefined || current.notice === undefined)
+    return map;
+  return { ...map, [sessionID]: { calls: current.calls, notice: undefined } };
+};
+var NOTICE_SIGNALS = new Set([
+  "permission-asked",
+  "execution-started",
+  "execution-succeeded",
+  "execution-failed",
+  "tool-failed"
+]);
+
 // src/tui/app.tsx
 var TICK_MS = 15000;
 var ATTENTION_KINDS = new Set(["achieved", "impossible", "failed", "paused", "error"]);
@@ -5923,222 +6058,6 @@ var ClampedColumn = (props) => {
     return _el$;
   })();
 };
-var AGENT_ICONS = {
-  thinking: {
-    nerd: "\uDB81\uDEA9",
-    ascii: "*",
-    label: "Thinking"
-  },
-  reading: {
-    nerd: "\uDB80\uDE1E",
-    ascii: "?",
-    label: "Reading"
-  },
-  writing: {
-    nerd: "\uDB80\uDFEB",
-    ascii: "~",
-    label: "Editing"
-  },
-  executing: {
-    nerd: "\uF489",
-    ascii: "$",
-    label: "Running"
-  },
-  web: {
-    nerd: "\uDB81\uDD9F",
-    ascii: "@",
-    label: "Fetching"
-  },
-  memory: {
-    nerd: "\uDB80\uDEDA",
-    ascii: "#",
-    label: "Context"
-  },
-  waiting: {
-    nerd: "\uDB80\uDFE4",
-    ascii: "!",
-    label: "Approval"
-  },
-  done: {
-    nerd: "\uDB80\uDD2C",
-    ascii: "+",
-    label: "Done"
-  },
-  error: {
-    nerd: "\uDB80\uDD56",
-    ascii: "x",
-    label: "Failed"
-  },
-  delegating: {
-    nerd: "\uF0C0",
-    ascii: "&",
-    label: "Delegating"
-  }
-};
-var READ = /read|grep|find|ls|cat|glob|inspect/;
-var WRITE = /write|edit|patch|replace|create|delete/;
-var EXEC = /bash|exec|run|shell|test|build/;
-var WEB = /web|search|fetch|curl|http|scrape/;
-var MEMORY = /memory|rag|embed|compact|history/;
-var DELEGATE = /task|subagent|delegate|spawn|agent/;
-var resolveToolIntent = (toolName) => {
-  const name = typeof toolName === "string" ? toolName.toLowerCase() : "";
-  if (DELEGATE.test(name))
-    return "delegating";
-  if (READ.test(name))
-    return "reading";
-  if (WRITE.test(name))
-    return "writing";
-  if (EXEC.test(name))
-    return "executing";
-  if (WEB.test(name))
-    return "web";
-  if (MEMORY.test(name))
-    return "memory";
-  return "thinking";
-};
-var intentGlyph = (intent, ascii = false) => (AGENT_ICONS[intent] ?? AGENT_ICONS.thinking)[ascii ? "ascii" : "nerd"];
-var withIntentGlyph = (text, intent, ascii = false) => ({
-  glyph: intentGlyph(intent, ascii),
-  rest: text.slice(1)
-});
-var activityWord2 = (intent) => (AGENT_ICONS[intent] ?? AGENT_ICONS.thinking).label.toLowerCase();
-var activityBadgeCells = (intent) => cellWidth(` ${activityWord2(intent)} `);
-var intentAccent = (intent) => {
-  switch (intent) {
-    case "reading":
-    case "web":
-    case "delegating":
-      return "info";
-    case "writing":
-    case "executing":
-    case "waiting":
-      return "warning";
-    case "done":
-      return "success";
-    case "error":
-      return "error";
-    default:
-      return "muted";
-  }
-};
-var NO_ACTIVITY = {
-  calls: {},
-  notice: undefined
-};
-var applyIntentSignal = (map, signal) => {
-  const current = map[signal.sessionID] ?? NO_ACTIVITY;
-  let next;
-  switch (signal.type) {
-    case "tool-input":
-      next = {
-        calls: {
-          ...current.calls,
-          [signal.callID]: resolveToolIntent(signal.name)
-        },
-        notice: undefined
-      };
-      break;
-    case "tool-progress":
-      next = signal.callID in current.calls ? current : {
-        calls: {
-          ...current.calls,
-          [signal.callID]: "executing"
-        },
-        notice: current.notice
-      };
-      break;
-    case "tool-success": {
-      if (!(signal.callID in current.calls)) {
-        next = current;
-        break;
-      }
-      const calls = {
-        ...current.calls
-      };
-      delete calls[signal.callID];
-      next = {
-        calls,
-        notice: current.notice
-      };
-      break;
-    }
-    case "tool-failed": {
-      const calls = {
-        ...current.calls
-      };
-      delete calls[signal.callID];
-      next = {
-        calls,
-        notice: "error"
-      };
-      break;
-    }
-    case "permission-asked":
-      next = {
-        calls: current.calls,
-        notice: "waiting"
-      };
-      break;
-    case "permission-replied":
-      next = current.notice === "waiting" ? {
-        calls: current.calls,
-        notice: undefined
-      } : current;
-      break;
-    case "execution-started":
-      next = {
-        calls: {},
-        notice: "thinking"
-      };
-      break;
-    case "execution-succeeded":
-      next = {
-        calls: {},
-        notice: "done"
-      };
-      break;
-    case "execution-failed":
-      next = {
-        calls: {},
-        notice: "error"
-      };
-      break;
-    case "execution-interrupted":
-      next = NO_ACTIVITY;
-      break;
-  }
-  if (next === current)
-    return map;
-  return {
-    ...map,
-    [signal.sessionID]: next
-  };
-};
-var intentForActivity = (activity) => {
-  if (!activity)
-    return;
-  if (activity.notice)
-    return activity.notice;
-  const ids = Object.keys(activity.calls);
-  const newest = ids[ids.length - 1];
-  return newest === undefined ? undefined : activity.calls[newest];
-};
-var pillActivityIntent = (live, snapshot) => snapshot !== undefined && waitingOnSubagents(snapshot) ? "delegating" : live;
-var INTENT_TTL_MS = 4000;
-var fadeNotice = (map, sessionID) => {
-  const current = map[sessionID];
-  if (current === undefined || current.notice === undefined)
-    return map;
-  return {
-    ...map,
-    [sessionID]: {
-      calls: current.calls,
-      notice: undefined
-    }
-  };
-};
-var NOTICE_SIGNALS = new Set(["permission-asked", "execution-started", "execution-succeeded", "execution-failed", "tool-failed"]);
 var app_default = Plugin.define({
   id: "goal-loop.tui",
   setup(context) {

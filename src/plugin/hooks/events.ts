@@ -1,0 +1,78 @@
+/** Event pump: subscribes to the server event stream and captures per-session reports. */
+import type { Plugin } from "@opencode/plugin"
+import type { Logger } from "../../runtime/ports.ts"
+import type { GoalController } from "../../runtime/controller.ts"
+import type { BackgroundTracker } from "../../runtime/background.ts"
+import type { AutoCompactor } from "../../runtime/compactor.ts"
+import type { ServerEvent } from "../../runtime/events.ts"
+import { systemClock } from "../../runtime/ports.ts"
+import { abortableSleep } from "../../core/foundation/abort-sleep.ts"
+import { createRouter } from "../../runtime/events.ts"
+import { extractSessionReportText, saveSessionReport } from "../../runtime/session-reports.ts"
+
+export interface EventPumpDeps {
+  readonly ctx: Plugin.Context
+  readonly log: Logger
+  readonly probe: boolean
+  readonly lifetime: AbortController
+  readonly controller: GoalController
+  readonly background: BackgroundTracker
+  readonly compactor: AutoCompactor
+}
+
+export function startEventPump(deps: EventPumpDeps): void {
+  const { ctx, log, probe, lifetime, controller, background, compactor } = deps
+  // ---- event pump with reconnect
+  const route = createRouter({ controller, background, log, compactor })
+  const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
+  // sessionID -> identity of the last terminal event whose report was *persisted*. Keying on the turn's
+  // event identity (not wall time) lets a new turn capture even seconds after the previous one, while a
+  // replayed terminal event for the same turn is still ignored. The mark is written only after the save
+  // succeeds, so a transient storage failure leaves the turn capturable on a replay instead of losing it
+  // forever to a dedup hit on a report that was never stored.
+  const lastSessionReport = new Map<string, string>()
+  const captureSessionReport = async (event: ServerEvent): Promise<void> => {
+    if (probe || !terminalTypes.has(event.type)) return
+    const data = event.data as { sessionID?: unknown } | undefined
+    const sessionID = typeof data?.sessionID === "string" ? data.sessionID : ""
+    if (!sessionID) return
+    const turnKey = event.id ?? (typeof event.durable?.seq === "number" ? `seq:${event.durable.seq}` : undefined)
+    if (turnKey !== undefined && lastSessionReport.get(sessionID) === turnKey) return
+    let messages: unknown
+    try {
+      messages = await ctx.session.context({ sessionID } as Parameters<typeof ctx.session.context>[0])
+    } catch (error) {
+      log.warn("session report context read failed", { sessionID, error: String(error) })
+      return
+    }
+    const text = extractSessionReportText(messages as readonly unknown[])
+    if (!text) return
+    try {
+      await saveSessionReport(ctx.storage, { sessionID, at: systemClock.now(), text })
+    } catch (error) {
+      log.warn("session report capture failed", { sessionID, error: String(error) })
+      return
+    }
+    if (turnKey !== undefined) lastSessionReport.set(sessionID, turnKey)
+    // Capture is storage-only. The host already folds a finished child's <background-result> into the
+    // parent's next request, so steering a MESSAGE_WAKE_TEXT here duplicated that notification (once per
+    // plugin instance). The report stays pullable through goal_msg_read / goal_session_reports.
+  }
+  void (async () => {
+    let backoff = 500
+    while (!lifetime.signal.aborted) {
+      try {
+        for await (const event of ctx.event.subscribe({ signal: lifetime.signal })) {
+          backoff = 500
+          route(event as ServerEvent)
+          await captureSessionReport(event as ServerEvent)
+        }
+      } catch (error) {
+        if (lifetime.signal.aborted) break
+        log.warn("event stream dropped; reconnecting", { error: String(error) })
+      }
+      await abortableSleep(backoff, lifetime.signal)
+      backoff = Math.min(backoff * 2, 15_000)
+    }
+  })()
+}
