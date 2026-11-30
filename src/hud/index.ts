@@ -366,7 +366,10 @@ export const terminalPill = (goal: GoalSnapshot, elapsed: number, ascii: boolean
   if (!tone) return undefined
   const glyph = terminalGlyph(goal.status, ascii)
   const word = goal.status === "achieved" ? "achieved" : goal.status
-  const turns = goal.turns > 0 ? ` · ${goal.turns} turn${goal.turns === 1 ? "" : "s"}` : ""
+  // Use the same authoritative count as the live pill: a restored/re-armed snapshot can carry a
+  // turns counter behind its verdict trail, and the ack must not show a smaller number a moment later.
+  const turnCount = currentTurnCount(goal)
+  const turns = turnCount > 0 ? ` · ${turnCount} turn${turnCount === 1 ? "" : "s"}` : ""
   const span = `${formatDurationCoarse(elapsed)}${turns}`
   const text = `${glyph} goal ${word} · ${span}`
   if (budget !== undefined && Number.isFinite(budget)) {

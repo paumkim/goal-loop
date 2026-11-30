@@ -490,10 +490,13 @@ describe("terminalPill", () => {
     expect(model?.text).toBe(`◌ goal impossible · 30m · 9 turns`)
   })
 
-  test("a failed goal renders the failure tone and zero-turn goals omit the turns segment", () => {
-    const model = terminalPill(plainGoal({ status: "failed", turns: 0, elapsedMs: 1000 * 60 * 2 }), 1000 * 60 * 2)
+  test("a failed goal renders the failure tone and a goal with no verdict trail omits the turns segment", () => {
+    const model = terminalPill(plainGoal({ status: "failed", turns: 0, history: [], elapsedMs: 1000 * 60 * 2 }), 1000 * 60 * 2)
     expect(model?.tone).toBe("failed")
     expect(model?.text).toBe(`✗ goal failed · 2m`)
+    // A counters-behind-trail snapshot shows the trail's count, matching the live pill.
+    const trailLed = terminalPill(plainGoal({ status: "failed", turns: 0, elapsedMs: 1000 * 60 * 2 }), 1000 * 60 * 2)
+    expect(trailLed?.text).toBe(`✗ goal failed · 2m · 3 turns`)
   })
 
   test("a width budget caps the acknowledgment — it never paints past the cells it is given", () => {
