@@ -12,7 +12,7 @@ import { headlessReportName, headlessReportNameFromText } from "../runtime/backg
 import { handleGoalLoopDirective } from "./goal-loop/raw-directive.ts"
 import { EVALUATOR_AGENT_ID } from "../core/judging/evaluator-agent.ts"
 import { PLANNER_AGENT_ID } from "../core/judging/planner.ts"
-import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, systemReminder, TERMINAL_REMINDER } from "../core/prompts.ts"
+import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER } from "../core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "../core/prompts.ts"
 
 interface HookDeps {
@@ -238,6 +238,9 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // neither (no tools, no mailbox).
       if (workerRequest) {
         const address = prefetchedAddress ?? event.sessionID
+        // The interpretation rule is unconditional: it must be in place before any wake lands, so a
+        // "[Agent Message]" turn is never mistaken for a user instruction or a reply to the last question.
+        event.system.push({ type: "text", text: AGENT_MESSAGE_INTERPRETATION })
         // Fail closed on a transient storage read error: one bounded retry, then a conservative nudge instead
         // of silently reporting an empty inbox. A real empty inbox stays silent, so the hint remains a signal.
         let unread: number | undefined

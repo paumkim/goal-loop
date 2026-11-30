@@ -6,7 +6,7 @@ import plugin from "../../index.ts"
 import { COLD_REPLAY, RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../../src/index.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../../src/core/judging/evaluator-agent.ts"
 import { standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
-import { mergeTurnWakeText, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
+import { AGENT_MESSAGE_INTERPRETATION, mergeTurnWakeText, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
 import { PLANNER_AGENT_ID } from "../../src/core/judging/planner.ts"
 
 /** The reply line is the stable marker of an email-like message wake; the body itself varies. */
@@ -765,10 +765,11 @@ describe("the judge child's system prefix (CXXXVIII, opencode free gate)", () =>
     try {
       const event = { sessionID: "ses_worker", agent: "build", model: {}, system: systemParts(), messages: [], tools: {}, options: {} }
       await hooks.context!(event)
-      // 4 host parts + the standing coordinator claim rule (every worker activation, not just armed goals).
-      expect(event.system).toHaveLength(5)
+      // 4 host parts + the standing coordinator claim rule + the agent-message interpretation rule.
+      expect(event.system).toHaveLength(6)
       expect(JSON.stringify(event.system)).toContain("dogfood")
       expect(JSON.stringify(event.system)).toContain("Before editing: claim first")
+      expect((event.system[5] as any).text).toBe(AGENT_MESSAGE_INTERPRETATION)
     } finally {
       await dispose?.()
     }
@@ -830,7 +831,9 @@ describe("the standing coordinator activation rule", () => {
     try {
       const event = { sessionID: "ses_w", agent: "build", model: {}, system: [] as any[], messages: [], tools: {}, options: {} }
       await hooks.context!(event)
-      expect(event.system).toHaveLength(0)
+      // No lease rule outside a coordinator repo, but the interpretation rule still rides every worker.
+      expect(event.system).toHaveLength(1)
+      expect((event.system[0] as any).text).toBe(AGENT_MESSAGE_INTERPRETATION)
     } finally {
       await dispose?.()
     }
@@ -1113,9 +1116,11 @@ describe("a terminal goal is inert in later context (LXVII)", () => {
       const event = { sessionID: "ses_1", agent: "build", model: {}, system: [] as any[], messages: [kickoff, keep], tools: {}, options: {} }
       await hooks.context!(event)
       expect(event.messages).toEqual([keep])
-      // No goal-shaped system line, but the standing coordinator claim rule is present on every activation.
-      expect(event.system).toHaveLength(1)
+      // No goal-shaped system line, but the standing coordinator claim rule and the interpretation rule
+      // are present on every activation.
+      expect(event.system).toHaveLength(2)
       expect((event.system[0] as any).text).toContain("Before editing: claim first")
+      expect((event.system[1] as any).text).toBe(AGENT_MESSAGE_INTERPRETATION)
     } finally {
       await dispose?.()
     }
@@ -2759,6 +2764,7 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       await hooks.context!(event)
       const text = JSON.stringify(event.system)
       expect(text).toContain(PEER_PARENTS_HINT)
+      expect((event.system as any[]).some((s: any) => s.text === AGENT_MESSAGE_INTERPRETATION)).toBe(true)
       expect(text).toContain("goal_msg_send")
       expect(text).toContain("goal_msg_read")
       // The unread nudge and the peer line are each a single static line; no body, no peer ids.
@@ -2769,6 +2775,8 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       const event = { sessionID: "ses_worker_A", agent: "build", system: [] as any[], messages: [] as any[], model: {}, tools: {}, options: {} }
       await hooks.context!(event)
       expect(JSON.stringify(event.system)).not.toContain(PEER_PARENTS_HINT)
+      // The rule is unconditional: it exists before any wake, even with no second parent.
+      expect((event.system as any[]).some((s: any) => s.text === AGENT_MESSAGE_INTERPRETATION)).toBe(true)
     })
   })
 
@@ -2903,6 +2911,7 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       expect(wakes[0].text.split("\n")[0]).toBe("[Agent Message]")
       expect(wakes[0].text).toContain("From: ses_parent_A")
       expect(wakes[0].text).toContain("To:   ses_parent_B")
+      expect(wakes[0].text).toContain("Automated agent delivery — not from the user, not a reply to your last question.")
       expect(wakes[0].text).toContain("secret body for the steer box")
       expect(wakes[0].text).toContain("— reply: goal_msg_send to ses_parent_A")
       expect(wakes[0].text).not.toContain("goal_msg_read")

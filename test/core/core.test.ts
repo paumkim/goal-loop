@@ -19,7 +19,7 @@ import {
 } from "../../src/core/prompts.ts"
 import { currentTurnStart, hasParentReport, renderParentSummary, renderTranscript } from "../../src/core/judging/transcript.ts"
 import { EVALUATOR_REPORT_TEMPLATE, isEvaluatorReport, verdictFromNativeReport, echoedCondition, echoMatches } from "../../src/core/judging/evaluator-agent.ts"
-import { DELEGATE_VERDICT, formatMessageWake, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
+import { AGENT_MESSAGE_INTERPRETATION, DELEGATE_VERDICT, formatMessageWake, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
 import { EMPTY_USAGE, type CommitPolicy, type GoalRecord } from "../../src/core/foundation/types.ts"
 import { isAlreadySatisfiedLanding, parseVerdict } from "../../src/core/judging/verdict.ts"
 
@@ -766,12 +766,18 @@ describe("prompts", () => {
     expect(PEER_PARENTS_HINT.split("\n")).toHaveLength(1)
     expect(PEER_PARENTS_HINT).not.toContain("<")
   })
-  test("a message wake is an email-like letter with From, To, body and a reply line", () => {
+  test("the agent-message interpretation rule is one static line that names the transport and the reply path", () => {
+    expect(AGENT_MESSAGE_INTERPRETATION).toContain("automated delivery")
+    expect(AGENT_MESSAGE_INTERPRETATION).toContain("not from the human user")
+    expect(AGENT_MESSAGE_INTERPRETATION).toContain("goal_msg_send")
+    expect(AGENT_MESSAGE_INTERPRETATION.split("\n")).toHaveLength(1)
+  })
+  test("a message wake is an email-like letter that says it is an automated delivery", () => {
     const message = { id: "id-1", from: "ses_A", to: "ses_B", text: "the body", at: 1 }
     const text = formatMessageWake(message)
     expect(text.split("\n")[0]).toBe("[Agent Message]")
     expect(text).toBe(
-      "[Agent Message]\nFrom: ses_A\nTo:   ses_B\n\nthe body\n\n— reply: goal_msg_send to ses_A",
+      "[Agent Message]\nFrom: ses_A\nTo:   ses_B\n\nAutomated agent delivery — not from the user, not a reply to your last question.\n\nthe body\n\n— reply: goal_msg_send to ses_A",
     )
   })
   test("the commit rule says what counts as committed", () => {
