@@ -265,3 +265,5 @@
 <!-- behavior-change: driver-token-count-partial — the prompter's live token budget now counts reasoning and cache tokens in addition to input and output, matching the runtime UsageSnapshot and formatSpend; previously a task could exceed maxTokens while the live breach check stayed green. Tests pin the full five-category sum and a cache/reasoning push past the cap. -->
 
 <!-- behavior-change: legacy-migration-drops-options — `goal-loop install` now rewrites a pre-rename plugin specifier in place, preserving object-form entry options and comments, and migrates the bare `opencode-goalv2` name instead of reporting it already installed; configs with both old and new specs collapse to one entry. Tests pin option/comment preservation, bare-name migration, and post-migration idempotence. -->
+
+<!-- behavior-change: spec-anchors-inverted-region — the SPEC anchor tool now fails fast on inverted per-slug region markers and refuses to append to a slug marker outside the writable region, preventing stray historical anchors from being overwritten. Tests pin out-of-region refusal and inversion-only diagnostics. -->

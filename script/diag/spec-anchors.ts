@@ -30,25 +30,38 @@ export const REGION_START = "<!-- per-slug-workstreams:start -->";
 export const REGION_END = "<!-- per-slug-workstreams:end -->";
 const startOf = (slug: string) => `<!-- workstream:${slug}:start -->`;
 const endOf = (slug: string) => `<!-- workstream:${slug}:end -->`;
+const validSlug = (slug: string) => Boolean(slug) && !/[^A-Za-z0-9._-]/.test(slug);
+
+/** Offsets of the single writable region; throws when it is missing or inverted. */
+function regionBounds(spec: string): { start: number; end: number } {
+  const start = spec.indexOf(REGION_START);
+  const end = spec.indexOf(REGION_END);
+  if (start === -1 || end === -1 || end < start) {
+    throw new Error("SPEC.md is missing the per-slug-workstreams region");
+  }
+  return { start, end };
+}
 
 /** Insert an empty anchor for `slug` just before the region end. Idempotent. */
 export function ensureAnchor(spec: string, slug: string): string {
-  if (!slug || /[^A-Za-z0-9._-]/.test(slug)) throw new Error(`invalid slug: ${slug}`);
-  const regionStart = spec.indexOf(REGION_START);
-  const regionEnd = spec.indexOf(REGION_END);
-  if (regionStart === -1 || regionEnd === -1 || regionEnd < regionStart) {
-    throw new Error("SPEC.md is missing the per-slug-workstreams region");
-  }
+  if (!validSlug(slug)) throw new Error(`invalid slug: ${slug}`);
+  const { end: regionEnd } = regionBounds(spec);
   if (spec.includes(startOf(slug))) return spec;
   const block = `${startOf(slug)}\n${endOf(slug)}\n`;
   return `${spec.slice(0, regionEnd)}${block}${spec.slice(regionEnd)}`;
 }
 
-/** Replace only `slug`'s block content with `content`. Throws when the anchor is absent. */
+/**
+ * Replace only `slug`'s block content with `content`. Throws when the anchor is absent or
+ * sits outside the writable region: append must never overwrite prose in the historical
+ * workstreams, or a stray marker from another document that happens to use the same slug.
+ */
 export function appendAnchor(spec: string, slug: string, content: string): string {
-  const start = spec.indexOf(startOf(slug));
-  const end = spec.indexOf(endOf(slug));
-  if (start === -1 || end === -1 || end < start) throw new Error(`no anchor for slug: ${slug}`);
+  if (!validSlug(slug)) throw new Error(`invalid slug: ${slug}`);
+  const { start: regionStart, end: regionEnd } = regionBounds(spec);
+  const start = spec.indexOf(startOf(slug), regionStart);
+  const end = start === -1 ? -1 : spec.indexOf(endOf(slug), start);
+  if (start === -1 || end === -1 || end >= regionEnd) throw new Error(`no anchor for slug: ${slug}`);
   const bodyStart = start + startOf(slug).length;
   const body = content.endsWith("\n") ? content : `${content}\n`;
   return `${spec.slice(0, bodyStart)}\n\n${body}${spec.slice(end)}`;
@@ -76,7 +89,12 @@ export function validateAnchors(spec: string): string[] {
   if (regionStart === -1) problems.push("missing per-slug-workstreams region start");
   if (regionEnd === -1) problems.push("missing per-slug-workstreams region end");
   if (problems.length) return problems;
-  if (regionEnd! < regionStart!) problems.push("per-slug-workstreams region markers are inverted");
+  if (regionEnd! < regionStart!) {
+    problems.push("per-slug-workstreams region markers are inverted");
+    // Slicing with the end before the start yields an empty region, hiding real anchor
+    // problems behind the inversion. Report the inversion alone and stop here.
+    return problems;
+  }
   const region = spec.slice(regionStart!, regionEnd!);
   const starts = [...region.matchAll(/<!-- workstream:([^:]+):start -->/g)].map((m) => m[1]!);
   const ends = [...region.matchAll(/<!-- workstream:([^:]+):end -->/g)].map((m) => m[1]!);

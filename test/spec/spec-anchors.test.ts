@@ -46,6 +46,18 @@ describe("appendAnchor", () => {
   test("throws when the slug has no anchor", () => {
     expect(() => appendAnchor(base(), "ghost", "x")).toThrow(/no anchor/)
   })
+
+  test("refuses an identical marker pair outside the writable region", () => {
+    const spec = `# SPEC\n<!-- workstream:rogue:start -->\n<!-- workstream:rogue:end -->\n${REGION_START}\n${REGION_END}\n`
+    expect(() => appendAnchor(spec, "rogue", "outside")).toThrow(/no anchor/)
+  })
+
+  test("refuses an invalid slug and a missing or inverted region", () => {
+    expect(() => appendAnchor(base(), "bad slug", "x")).toThrow(/invalid slug/)
+    expect(() => appendAnchor("# no region\n", "a", "x")).toThrow(/region/)
+    const inverted = `# SPEC\n${REGION_END}\n${REGION_START}\n`
+    expect(() => appendAnchor(inverted, "a", "x")).toThrow(/region/)
+  })
 })
 
 describe("validateAnchors", () => {
@@ -63,5 +75,10 @@ describe("validateAnchors", () => {
   test("listAnchors returns only balanced slugs", () => {
     const spec = base("<!-- workstream:a:start -->\nonly start\n<!-- workstream:b:start -->\n<!-- workstream:b:end -->\n")
     expect(listAnchors(spec)).toEqual(["b"])
+  })
+
+  test("reports inverted markers alone without diagnosing an empty region", () => {
+    const spec = `# SPEC\n${REGION_END}\n<!-- workstream:a:start -->\nunbalanced\n${REGION_START}\n`
+    expect(validateAnchors(spec)).toEqual(["per-slug-workstreams region markers are inverted"])
   })
 })
