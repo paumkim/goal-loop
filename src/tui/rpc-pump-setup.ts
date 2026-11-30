@@ -17,7 +17,7 @@ import type { GoalSnapshot, Notice } from "../core/foundation/types.ts"
 
 export interface RpcPumpDeps {
   /** Open a fresh subscription on the shared bus (routed through the caller's RPC bridge). */
-  readonly subscribe: (name: "changed" | "notice", signal: AbortSignal) => AsyncIterable<unknown>
+  readonly subscribe: (name: "changed" | "notice" | "tab", signal: AbortSignal) => AsyncIterable<unknown>
   /** This plugin instance's directory; a foreign record's `changed` event is dropped. */
   readonly directory: () => string | undefined
   /** Feed a parsed snapshot into the normal intake. */
@@ -27,6 +27,8 @@ export interface RpcPumpDeps {
   readonly refreshOthers: () => void
   /** Handle a parsed notice. */
   readonly onNotice: (notice: Notice) => void
+  /** Open a `tab` event's session as a real tab in the strip (never focuses the user's current tab). */
+  readonly onTab: (sessionID: string) => void
   /** Convergence pull run after every reconnect; the gap may have swallowed events. */
   readonly catchUp: () => void
 }
@@ -62,6 +64,14 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
       // Same.
     }
   }
+  const handleTabEvent = (event: unknown) => {
+    try {
+      const sessionID = (event as { data?: { sessionID?: unknown } } | null | undefined)?.data?.sessionID
+      if (typeof sessionID === "string" && sessionID) deps.onTab(sessionID)
+    } catch {
+      // A malformed event must not take the plugin's render tree down.
+    }
+  }
   const pumpSleep = (ms: number, signal: AbortSignal) =>
     new Promise<void>((resolve) => {
       if (signal.aborted) return resolve()
@@ -88,6 +98,13 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
     signal: controller.signal,
     subscribe: () => deps.subscribe("notice", controller.signal),
     handle: handleNoticeEvent,
+    sleep: pumpSleep,
+  })
+  void pumpRpcEvent({
+    name: "tab",
+    signal: controller.signal,
+    subscribe: () => deps.subscribe("tab", controller.signal),
+    handle: handleTabEvent,
     sleep: pumpSleep,
   })
   return { abort: () => controller.abort() }

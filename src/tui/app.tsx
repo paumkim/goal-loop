@@ -476,9 +476,9 @@ export default Plugin.define({
       subscribe: (name, signal) => rpc.events.subscribe(name, { signal }),
       directory: () => context.location?.directory,
       put,
-      statusDialogOpen,
-      refreshOthers,
+      statusDialogOpen, refreshOthers,
       onNotice: notices.onNotice,
+      onTab: (sessionID) => { try { context.ui.tabs.open(sessionID) } catch { /* tabs disabled or older host */ } },
       catchUp: reconnectCatchUp,
     })
 

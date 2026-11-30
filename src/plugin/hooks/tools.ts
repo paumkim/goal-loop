@@ -27,10 +27,11 @@ export interface ToolDeps {
   readonly resetPending: Map<string, string>
   readonly recapMaxLines: number
   readonly recapMaxChars: number
+  readonly emitTab: (sessionID: string) => void
 }
 
 export async function registerTools(deps: ToolDeps): Promise<void> {
-  const { ctx, probe, coordinatorStatePath, session, messaging, agentIdFor, replyViaJudge, deliverMessageWake, pendingMessageWakes, parkStandby, resetPending, recapMaxLines, recapMaxChars } = deps
+  const { ctx, probe, coordinatorStatePath, session, messaging, agentIdFor, replyViaJudge, deliverMessageWake, pendingMessageWakes, parkStandby, resetPending, recapMaxLines, recapMaxChars, emitTab } = deps
   await ctx.tool.transform((editor) => {
     editor.add({
       name: "goal_msg_send",
@@ -209,6 +210,38 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         return {
           content: `Standby registered for ${slug}. End your turn — the system will message you when your merge turn arrives, then run coordinator merge-next --wait --target ${slug} from the main repo.`,
         }
+      },
+    })
+    editor.add({
+      name: "tab_new",
+      description:
+        "Start a new top-level session tab instantly, in-process: one host call, no CLI spawn and no process " +
+        "startup. `title` names the tab; `prompt` optionally queues its first turn. The created tab is top-level " +
+        "(never a subagent child); open it with the printed `opencode --session <id>` command.",
+      input: {
+        type: "object",
+        properties: {
+          title: { type: "string", description: "Tab title" },
+          prompt: { type: "string", description: "Optional first prompt to queue in the new tab" },
+        },
+        required: ["title"],
+      } as const,
+      async execute(input) {
+        const title = typeof (input as { title?: unknown }).title === "string" ? (input as { title: string }).title.trim() : ""
+        if (!title) return { content: "tab_new needs a non-empty `title`." }
+        // Probe mode is read-only; refuse before creating anything so a probing agent cannot mutate host state.
+        if (probe) return { content: "tab_new is unavailable in probe (read-only) mode; no tab was created." }
+        // In-process host call: `parentID: null` forces a top-level tab rather than a subagent child.
+        const info = await ctx.session.create({ title, location: { directory: ctx.location.directory }, parentID: null })
+        const prompt = typeof (input as { prompt?: unknown }).prompt === "string" ? (input as { prompt: string }).prompt : ""
+        if (prompt.trim()) await ctx.session.prompt({ sessionID: info.id, text: prompt, delivery: "queue" })
+        // Surface the new session as a real tab in the TUI strip. Best-effort: a failed emit must not fail the tool.
+        try {
+          emitTab(info.id)
+        } catch {
+          // The RPC bus may be unavailable (headless, tabs disabled); the session still exists.
+        }
+        return { content: `Created tab "${title}" (${info.id}). Open it with: opencode --session ${info.id}` }
       },
     })
   })

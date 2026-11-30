@@ -1,0 +1,86 @@
+import { describe, expect, test } from "bun:test"
+import plugin from "../../index.ts"
+import { repository, context } from "./helpers"
+
+describe("tab_new (instant in-process tab)", () => {
+  const toolContext = (sessionID: string) => ({
+    sessionID,
+    agent: "goal-loop",
+    messageID: "msg_tab",
+    id: "call_tab",
+    signal: new AbortController().signal,
+    progress: async () => {},
+  })
+
+  /** Register real tools through the plugin, find `tab_new`, and run it against one fake context. */
+  const withTool = async (fn: (tool: any, world: ReturnType<typeof context>) => Promise<void>) => {
+    const world = context(repository())
+    const dispose = await (plugin as any).setup(world.ctx)
+    try {
+      const tool = world.calls.tools.find((t: any) => t.name === "tab_new")
+      expect(tool).toBeDefined()
+      await fn(tool, world)
+    } finally {
+      await dispose()
+    }
+  }
+
+  test("creates a top-level tab in-process and queues an optional prompt", async () => {
+    await withTool(async (tool, { ctx, calls }) => {
+      const result = await tool.execute({ title: "  Feature work  ", prompt: "start the thing" }, toolContext("ses_agent"))
+      // One in-process host create: title trimmed, project directory, and parentID null to force a top-level tab.
+      expect(calls.creates).toHaveLength(1)
+      expect(calls.creates[0]).toEqual({ title: "Feature work", location: { directory: ctx.location.directory }, parentID: null })
+      // The first prompt is queued on the created session, not steered into the caller's turn.
+      expect(calls.prompts).toEqual([{ sessionID: "ses_created_1", text: "start the thing", delivery: "queue" }])
+      // The new session is announced on the RPC bus so the TUI can open it as a real tab.
+      expect(calls.notices).toContainEqual({ name: "tab", sessionID: "ses_created_1" })
+      expect(result.content).toContain("ses_created_1")
+      expect(result.content).toContain("Feature work")
+    })
+  })
+
+  test("no prompt means no prompt call", async () => {
+    await withTool(async (tool, { calls }) => {
+      const result = await tool.execute({ title: "Bare tab" }, toolContext("ses_agent"))
+      expect(calls.creates).toHaveLength(1)
+      expect(calls.prompts).toHaveLength(0)
+      expect(result.content).toContain("ses_created_1")
+    })
+  })
+
+  test("an empty prompt is treated as absent", async () => {
+    await withTool(async (tool, { calls }) => {
+      await tool.execute({ title: "Bare tab", prompt: "   " }, toolContext("ses_agent"))
+      expect(calls.creates).toHaveLength(1)
+      expect(calls.prompts).toHaveLength(0)
+    })
+  })
+
+  test("empty or whitespace title is refused and creates nothing", async () => {
+    await withTool(async (tool, { calls }) => {
+      const empty = await tool.execute({ title: "" }, toolContext("ses_agent"))
+      const blank = await tool.execute({ title: "   " }, toolContext("ses_agent"))
+      expect(calls.creates).toHaveLength(0)
+      expect(calls.prompts).toHaveLength(0)
+      expect(empty.content).toContain("non-empty `title`")
+      expect(blank.content).toContain("non-empty `title`")
+    })
+  })
+
+  test("probe (read-only) mode refuses and creates nothing", async () => {
+    const previous = process.env.OPENCODE_GOAL_PROBE
+    process.env.OPENCODE_GOAL_PROBE = "1"
+    try {
+      await withTool(async (tool, { calls }) => {
+        const result = await tool.execute({ title: "Blocked", prompt: "nope" }, toolContext("ses_agent"))
+        expect(calls.creates).toHaveLength(0)
+        expect(calls.prompts).toHaveLength(0)
+        expect(result.content).toContain("probe")
+      })
+    } finally {
+      if (previous === undefined) delete process.env.OPENCODE_GOAL_PROBE
+      else process.env.OPENCODE_GOAL_PROBE = previous
+    }
+  })
+})

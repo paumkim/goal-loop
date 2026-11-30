@@ -54,5 +54,12 @@ export const GoalRpc = Rpc.define({
         required: ["sessionID", "kind", "level", "title", "message"],
       },
     },
+    tab: {
+      schema: {
+        type: "object",
+        properties: { sessionID: { type: "string" } },
+        required: ["sessionID"],
+      },
+    },
   },
 })
