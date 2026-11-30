@@ -22,19 +22,19 @@ import { DialogFooter, type HudCardTheme } from "./hud/card.tsx"
 import { scrollbarTrackOptions, type HostScrollbarTheme } from "../core/ui/scrollbar.ts"
 import { motionDisabled, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs, expiredTerminalSessionIDs, TERMINAL_ACK_MS, ACK_FLASH_MS } from "../core/ui/hud.ts"
 import { dropSessions, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
-import { pumpRpcEvent } from "../core/ui/rpc-pump.ts"
 import { createGoalMirror } from "../core/judging/mirror.ts"
 import { createDossierActions } from "./actions.ts"
 import { registerGlobalKeymap } from "./keymap.ts"
 import { COPY_ACK_MS, TOAST_COPY_MS, TOAST_DIALOG_ERROR_MS, TOAST_ERROR_MS } from "./constants.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
 import { dialogStatusCommands } from "../core/ui/dialog-keys.ts"
-import { parseChangedEvent, parseListGoalOutput, parseNotice, sameDirectory } from "../core/coordinator/wire.ts"
+import { parseListGoalOutput } from "../core/coordinator/wire.ts"
 import { applyIntentSignal, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type IntentSignal, type ActivityMap } from "./intent.ts"
 import { createTimerBookkeeping, logUiError, refreshThenStorage, elapsedOf } from "./app-helpers.ts"
 import { createHudView } from "./mount.tsx"
 import { createSessionCache } from "./session-cache.ts"
 import { createNotices } from "./notices.ts"
+import { createRpcPump } from "./rpc-pump-setup.ts"
 export { refreshThenStorage }
 
 type Entry = GoalSnapshotCacheEntry
@@ -460,46 +460,8 @@ export default Plugin.define({
       sessionTitle: (sessionID) => context.data.session.get(sessionID)?.title,
     })
 
-    /**
-     * Reconnecting pumps for the RPC event streams. The one-shot `events.on` subscriptions they replace
-     * die permanently the moment the harness's shared event connection drops (a service handoff or a
-     * dropped stream): the `@opencode/client` wrapper iterates the shared stream once and never re-opens
-     * it, so a goal left mid-"checking" never receives the verdict's `changed` event again and the pill
-     * strands until the whole TUI restarts (observed live: 77 consecutive HTTP 500s on /api/rpc/goal/get
-     * in the background service, and zero `rpc.goal.changed` deliveries, over 26 minutes on 2026-11-17).
-     * The pumps re-open the stream with a small backoff and run a catch-up re-pull after every reconnect,
-     * so the pill converges to the server's truth within ~a second of the bus reviving instead of never.
-     * A globalThis generation guard aborts a previous TUI plugin generation's pumps on re-setup, so the
-     * pumps never multiply across hot reloads.
-     */
-    const pumpController = new AbortController()
-    const PUMP_GENERATION_KEY = "__opencodeGoalTuiRpcPump__"
-    const pumpGeneration = (globalThis as Record<string, unknown>)[PUMP_GENERATION_KEY]
-    if (pumpGeneration instanceof AbortController) pumpGeneration.abort()
-    ;(globalThis as Record<string, unknown>)[PUMP_GENERATION_KEY] = pumpController
-    const handleChangedEvent = (event: unknown) => {
-      try {
-        const parsed = parseChangedEvent((event as { data?: unknown } | null | undefined)?.data)
-        // Defense-in-depth: a bus that ever crosses processes/directories must not paint another
-        // project's record onto this one (the RPC read paths enforce the same directory scope).
-        // Fail open when this instance has no directory to compare against; null-goal clears carry
-        // no directory and pass through.
-        const local = context.location?.directory
-        if (parsed && parsed.goal && local && !sameDirectory(parsed.goal.directory, local)) return
-        if (parsed) put(parsed.sessionID, parsed.goal)
-        if (statusDialogOpen()) void refreshOthers()
-      } catch {
-        // A malformed event must not take the plugin's render tree down.
-      }
-    }
-    const handleNoticeEvent = (event: unknown) => {
-      try {
-        const notice = parseNotice((event as { data?: unknown } | null | undefined)?.data)
-        if (notice) notices.onNotice(notice)
-      } catch {
-        // Same.
-      }
-    }
+    // Reconnect catch-up: after the bus revives, re-read the server's truth for every cached live/null
+    // entry (bounded by the entries cache) and refresh the dialog's foreign block while it is open.
     const reconnectCatchUp = () => {
       // A reconnect may have swallowed events; re-read the server's truth for every cached live/null entry.
       // Bounded by the entries cache (ENTRY_CAP) and runs at most once per reconnect.
@@ -508,33 +470,16 @@ export default Plugin.define({
       }
       if (statusDialogOpen()) void refreshOthers()
     }
-    const pumpSleep = (ms: number, signal: AbortSignal) =>
-      new Promise<void>((resolve) => {
-        if (signal.aborted) return resolve()
-        const timer = setTimeout(() => {
-          signal.removeEventListener("abort", onAbort)
-          resolve()
-        }, ms)
-        const onAbort = () => {
-          clearTimeout(timer)
-          resolve()
-        }
-        signal.addEventListener("abort", onAbort, { once: true })
-      })
-    void pumpRpcEvent({
-      name: "changed",
-      signal: pumpController.signal,
-      subscribe: () => rpc.events.subscribe("changed", { signal: pumpController.signal }),
-      handle: handleChangedEvent,
+    // Reconnecting pumps for the `changed` and `notice` streams: they survive a dropped shared connection
+    // and run the catch-up above on every reconnect (see src/tui/rpc-pump-setup.ts).
+    const rpcPump = createRpcPump({
+      subscribe: (name, signal) => rpc.events.subscribe(name, { signal }),
+      directory: () => context.location?.directory,
+      put,
+      statusDialogOpen,
+      refreshOthers,
+      onNotice: notices.onNotice,
       catchUp: reconnectCatchUp,
-      sleep: pumpSleep,
-    })
-    void pumpRpcEvent({
-      name: "notice",
-      signal: pumpController.signal,
-      subscribe: () => rpc.events.subscribe("notice", { signal: pumpController.signal }),
-      handle: handleNoticeEvent,
-      sleep: pumpSleep,
     })
 
     // One re-pull per session at a time. The 15s stale-chrome tick must not stack a second pull on a
@@ -769,7 +714,7 @@ export default Plugin.define({
 
     return () => {
       timers.dispose()
-      pumpController.abort()
+      rpcPump.abort()
       setTerminalAcks({})
       setFlashing(new Set<string>())
       setStatusDialogOpen(false)

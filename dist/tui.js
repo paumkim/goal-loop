@@ -4766,54 +4766,6 @@ var applySnapshot = (entries, sessionID, goal, nowMs, keep, cap = ENTRY_CAP) => 
   return pruneSnapshotEntries(next, keep, cap);
 };
 
-// src/core/foundation/abort-sleep.ts
-var abortableSleep = (ms, signal) => new Promise((resolve) => {
-  if (signal.aborted) {
-    resolve();
-    return;
-  }
-  const onAbort = () => {
-    clearTimeout(timer);
-    resolve();
-  };
-  const timer = setTimeout(() => {
-    signal.removeEventListener("abort", onAbort);
-    resolve();
-  }, ms);
-  signal.addEventListener("abort", onAbort, { once: true });
-});
-
-// src/core/ui/rpc-pump.ts
-var RPC_RESUBSCRIBE_DELAY_MS = 1000;
-var pumpRpcEvent = async (options) => {
-  const { name, signal, subscribe, handle, catchUp, log } = options;
-  const sleep = options.sleep ?? abortableSleep;
-  while (!signal.aborted) {
-    try {
-      for await (const event of subscribe()) {
-        if (signal.aborted)
-          return;
-        try {
-          handle(event);
-        } catch (error) {
-          log?.("rpc event handler failed", { name, error: errorMessage(error) });
-        }
-      }
-      log?.("rpc event stream ended", { name });
-    } catch (error) {
-      log?.("rpc event stream dropped", { name, error: errorMessage(error) });
-    }
-    if (signal.aborted)
-      return;
-    try {
-      catchUp?.();
-    } catch (error) {
-      log?.("rpc catch-up failed", { name, error: errorMessage(error) });
-    }
-    await sleep(RPC_RESUBSCRIBE_DELAY_MS, signal);
-  }
-};
-
 // src/core/judging/mirror.ts
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync as writeFileSync2 } from "fs";
 import { tmpdir } from "os";
@@ -6842,6 +6794,112 @@ var createNotices = (deps) => {
   return { trail: noticeTrail, sessionLabel, onNotice };
 };
 
+// src/core/foundation/abort-sleep.ts
+var abortableSleep = (ms, signal) => new Promise((resolve) => {
+  if (signal.aborted) {
+    resolve();
+    return;
+  }
+  const onAbort = () => {
+    clearTimeout(timer);
+    resolve();
+  };
+  const timer = setTimeout(() => {
+    signal.removeEventListener("abort", onAbort);
+    resolve();
+  }, ms);
+  signal.addEventListener("abort", onAbort, { once: true });
+});
+
+// src/core/ui/rpc-pump.ts
+var RPC_RESUBSCRIBE_DELAY_MS = 1000;
+var pumpRpcEvent = async (options) => {
+  const { name, signal, subscribe, handle, catchUp, log } = options;
+  const sleep = options.sleep ?? abortableSleep;
+  while (!signal.aborted) {
+    try {
+      for await (const event of subscribe()) {
+        if (signal.aborted)
+          return;
+        try {
+          handle(event);
+        } catch (error) {
+          log?.("rpc event handler failed", { name, error: errorMessage(error) });
+        }
+      }
+      log?.("rpc event stream ended", { name });
+    } catch (error) {
+      log?.("rpc event stream dropped", { name, error: errorMessage(error) });
+    }
+    if (signal.aborted)
+      return;
+    try {
+      catchUp?.();
+    } catch (error) {
+      log?.("rpc catch-up failed", { name, error: errorMessage(error) });
+    }
+    await sleep(RPC_RESUBSCRIBE_DELAY_MS, signal);
+  }
+};
+
+// src/tui/rpc-pump-setup.ts
+var createRpcPump = (deps) => {
+  const controller = new AbortController;
+  const PUMP_GENERATION_KEY = "__opencodeGoalTuiRpcPump__";
+  const generation = globalThis[PUMP_GENERATION_KEY];
+  if (generation instanceof AbortController)
+    generation.abort();
+  globalThis[PUMP_GENERATION_KEY] = controller;
+  const handleChangedEvent = (event) => {
+    try {
+      const parsed = parseChangedEvent(event?.data);
+      const local = deps.directory();
+      if (parsed && parsed.goal && local && !sameDirectory(parsed.goal.directory, local))
+        return;
+      if (parsed)
+        deps.put(parsed.sessionID, parsed.goal);
+      if (deps.statusDialogOpen())
+        deps.refreshOthers();
+    } catch {}
+  };
+  const handleNoticeEvent = (event) => {
+    try {
+      const notice = parseNotice(event?.data);
+      if (notice)
+        deps.onNotice(notice);
+    } catch {}
+  };
+  const pumpSleep = (ms, signal) => new Promise((resolve) => {
+    if (signal.aborted)
+      return resolve();
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  pumpRpcEvent({
+    name: "changed",
+    signal: controller.signal,
+    subscribe: () => deps.subscribe("changed", controller.signal),
+    handle: handleChangedEvent,
+    catchUp: deps.catchUp,
+    sleep: pumpSleep
+  });
+  pumpRpcEvent({
+    name: "notice",
+    signal: controller.signal,
+    subscribe: () => deps.subscribe("notice", controller.signal),
+    handle: handleNoticeEvent,
+    sleep: pumpSleep
+  });
+  return { abort: () => controller.abort() };
+};
+
 // src/tui/app.tsx
 var TICK_MS = 15000;
 var ClampedColumn = (props) => {
@@ -7295,31 +7353,6 @@ var app_default = Plugin.define({
       notify: (input) => context.attention.notify(input),
       sessionTitle: (sessionID) => context.data.session.get(sessionID)?.title
     });
-    const pumpController = new AbortController;
-    const PUMP_GENERATION_KEY = "__opencodeGoalTuiRpcPump__";
-    const pumpGeneration = globalThis[PUMP_GENERATION_KEY];
-    if (pumpGeneration instanceof AbortController)
-      pumpGeneration.abort();
-    globalThis[PUMP_GENERATION_KEY] = pumpController;
-    const handleChangedEvent = (event) => {
-      try {
-        const parsed = parseChangedEvent(event?.data);
-        const local = context.location?.directory;
-        if (parsed && parsed.goal && local && !sameDirectory(parsed.goal.directory, local))
-          return;
-        if (parsed)
-          put(parsed.sessionID, parsed.goal);
-        if (statusDialogOpen())
-          refreshOthers();
-      } catch {}
-    };
-    const handleNoticeEvent = (event) => {
-      try {
-        const notice = parseNotice(event?.data);
-        if (notice)
-          notices.onNotice(notice);
-      } catch {}
-    };
     const reconnectCatchUp = () => {
       for (const sessionID of staleUnprovenSessionIDs(entries(), Date.now(), 0)) {
         refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID));
@@ -7327,39 +7360,16 @@ var app_default = Plugin.define({
       if (statusDialogOpen())
         refreshOthers();
     };
-    const pumpSleep = (ms, signal) => new Promise((resolve) => {
-      if (signal.aborted)
-        return resolve();
-      const timer = setTimeout(() => {
-        signal.removeEventListener("abort", onAbort);
-        resolve();
-      }, ms);
-      const onAbort = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-      signal.addEventListener("abort", onAbort, {
-        once: true
-      });
-    });
-    pumpRpcEvent({
-      name: "changed",
-      signal: pumpController.signal,
-      subscribe: () => rpc.events.subscribe("changed", {
-        signal: pumpController.signal
+    const rpcPump = createRpcPump({
+      subscribe: (name, signal) => rpc.events.subscribe(name, {
+        signal
       }),
-      handle: handleChangedEvent,
-      catchUp: reconnectCatchUp,
-      sleep: pumpSleep
-    });
-    pumpRpcEvent({
-      name: "notice",
-      signal: pumpController.signal,
-      subscribe: () => rpc.events.subscribe("notice", {
-        signal: pumpController.signal
-      }),
-      handle: handleNoticeEvent,
-      sleep: pumpSleep
+      directory: () => context.location?.directory,
+      put,
+      statusDialogOpen,
+      refreshOthers,
+      onNotice: notices.onNotice,
+      catchUp: reconnectCatchUp
     });
     const repulling = new Set;
     const repullStale = (sessionID) => {
@@ -7583,7 +7593,7 @@ var app_default = Plugin.define({
     });
     return () => {
       timers.dispose();
-      pumpController.abort();
+      rpcPump.abort();
       setTerminalAcks({});
       setFlashing(new Set);
       setStatusDialogOpen(false);
