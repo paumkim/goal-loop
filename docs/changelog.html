@@ -267,3 +267,5 @@
 <!-- behavior-change: legacy-migration-drops-options — `goal-loop install` now rewrites a pre-rename plugin specifier in place, preserving object-form entry options and comments, and migrates the bare `opencode-goalv2` name instead of reporting it already installed; configs with both old and new specs collapse to one entry. Tests pin option/comment preservation, bare-name migration, and post-migration idempotence. -->
 
 <!-- behavior-change: spec-anchors-inverted-region — the SPEC anchor tool now fails fast on inverted per-slug region markers and refuses to append to a slug marker outside the writable region, preventing stray historical anchors from being overwritten. Tests pin out-of-region refusal and inversion-only diagnostics. -->
+
+<!-- behavior-change: format-value-throws-on-nested-bigint — formatValue no longer throws on nested bigints, circular structures or hostile toJSON/toString implementations; nested bigints render with the same `n` suffix as top-level ones and other unserializable values fall back to safe text. -->

@@ -6,11 +6,28 @@ import type { FailureInfo } from "./types.ts"
  * JSON — instead of each throw site quoting by hand. Its few unserializable inputs get a stable
  * textual fallback, so the helper never throws while building an error.
  */
+function safeText(value: unknown): string {
+  try {
+    return String(value)
+  } catch {
+    return "[unprintable value]"
+  }
+}
+
 export function formatValue(value: unknown): string {
   if (typeof value === "bigint") return `${value}n`
-  if (typeof value === "symbol" || typeof value === "function") return String(value)
-  const json = JSON.stringify(value)
-  return json === undefined ? String(value) : json
+  if (typeof value === "symbol" || typeof value === "function") return safeText(value)
+  try {
+    // JSON.stringify throws on bigints nested inside an object and on circular structures.
+    // Render nested bigints with the same `n` suffix as the top-level case.
+    const json = JSON.stringify(value, (_key, item: unknown) =>
+      typeof item === "bigint" ? `${item}n` : item,
+    )
+    return json === undefined ? safeText(value) : json
+  } catch {
+    // A circular structure or a throwing toJSON must not break error construction.
+    return safeText(value)
+  }
 }
 
 /** Extracts a readable message from an unknown thrown value. */
