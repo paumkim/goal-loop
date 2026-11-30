@@ -190,11 +190,14 @@ function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number): VerifyChe
     const typeRaw = typeof v.type === "string" ? v.type.trim().toLowerCase() : "custom"
     const type = (VERIFY_CHECK_TYPES.has(typeRaw) ? typeRaw : "custom") as VerifyCheckType
     const idRaw = typeof v.id === "string" ? v.id.trim() : ""
+    // Explicit ids go through the same collision guard as generated ones: resolveVerifyChecks
+    // dedupes first-wins, so a repeated explicit id would silently drop an otherwise-valid check.
     let id = idRaw
-    if (!id) {
+    if (!id || usedIds.has(id)) {
+      const base = id || type
       let suffix = out.length + 1
-      while (usedIds.has(`${type}-${suffix}`)) suffix++
-      id = `${type}-${suffix}`
+      while (usedIds.has(`${base}-${suffix}`)) suffix++
+      id = `${base}-${suffix}`
     }
     const when = v.when === "broad" ? "broad" : "always"
     const required = v.required === false ? false : true

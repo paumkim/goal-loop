@@ -275,4 +275,21 @@ describe("config defaults — documented vs code", () => {
       ["custom-3", "echo second"],
     ])
   })
+
+  test("duplicate explicit check ids are suffixed so both required checks survive", () => {
+    const cfg = resolveConfig({
+      evaluator: {
+        verifyChecks: [
+          { id: "same", type: "custom", command: "echo first" },
+          { id: "same", type: "custom", command: "echo second" },
+        ],
+      },
+    }, {})
+    expect(cfg.evaluator.verifyChecks.map((c) => c.id)).toEqual(["same", "same-2"])
+    const resolved = resolveVerifyChecks({ configured: cfg.evaluator.verifyChecks, condition: "" })
+    expect(resolved.checks.map((c) => [c.id, c.command])).toEqual([
+      ["same", "echo first"],
+      ["same-2", "echo second"],
+    ])
+  })
 })
