@@ -288,17 +288,6 @@ function matchesPluginEntry(el) {
   return SPECS.some((spec) => elementMatchesSpec(el, spec));
 }
 
-/** True when the parsed config carries an entry from the pre-rename repository slug. */
-function hasLegacyRepoEntry(text) {
-  try {
-    const root = parseJsonc(text);
-    const prop = findPluginsProperty(root);
-    return prop?.value?.type === "array" && prop.value.elements.some(isLegacyRepoEntry);
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Split the span between an array's last element (or `[`) and `]` into the
  * comment/comma material to keep and the newline+indent that sits on the
@@ -681,6 +670,56 @@ function missingEntryOutcome(file, dryRun) {
 const skeleton = (spec = PLUGIN_SPEC) =>
   `{\n  "$schema": "${SCHEMA_URL}",\n  "plugins": [\n    ${JSON.stringify(spec)}\n  ]\n}\n`;
 
+/**
+ * True for entries install must replace with the current spec: the pre-rename github slug
+ * (bare string or `{ package }`) and the bare package name v1.1.0 wrote. `matchesPluginEntry`
+ * deliberately keeps that bare name for uninstall/status back-compat, so install needs its
+ * own predicate to recognise it as a migration instead of an existing install.
+ */
+function isLegacyInstallEntry(el) {
+  const spec = entrySpec(el);
+  return spec !== null && (LEGACY_REPO_SPEC.test(spec) || spec === PLUGIN_PACKAGE);
+}
+
+/**
+ * Rewrite legacy plugin entries' specifiers in place to PLUGIN_SPEC, leaving every other byte
+ * of the entry — especially `options` on the object form — untouched. The old installer
+ * deleted the entry and appended a bare spec, silently dropping those options. A config that
+ * carried both a legacy and a current entry is collapsed to one: an object form (which can
+ * hold options) wins over a bare string, otherwise the first entry wins.
+ */
+function migrateLegacyPluginText(text) {
+  let current = text;
+  let changed = false;
+  for (;;) {
+    const root = parseJsonc(current);
+    const prop = findPluginsProperty(root);
+    if (!prop || prop.value.type !== "array") break;
+    const el = prop.value.elements.find(isLegacyInstallEntry);
+    if (!el) break;
+    const pkg = el.type === "object"
+      ? el.properties.find((pr) => pr.key === "package" && pr.value.type === "string")
+      : null;
+    const start = pkg ? pkg.value.start : el.start;
+    const end = pkg ? pkg.value.end : el.end;
+    current = current.slice(0, start) + JSON.stringify(PLUGIN_SPEC) + current.slice(end);
+    changed = true;
+  }
+  if (!changed) return { text, changed: false };
+  for (;;) {
+    const root = parseJsonc(current);
+    const prop = findPluginsProperty(root);
+    if (!prop || prop.value.type !== "array") break;
+    const arr = prop.value;
+    const dupes = arr.elements.filter(matchesGoalLoopEntry);
+    if (dupes.length <= 1) break;
+    const keep = dupes.find((el) => el.type === "object") ?? dupes[0];
+    const drop = [...dupes].reverse().find((el) => el !== keep);
+    current = removeLastElement(current, arr, drop);
+  }
+  return { text: current, changed: true };
+}
+
 export function install(args, opts = {}) {
   const dryRun = args.includes("--dry-run");
   const scope = resolveScope(args, opts);
@@ -697,24 +736,24 @@ export function install(args, opts = {}) {
     return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
   }
   const text = readFileSync(file, "utf8");
-  // A config written by the pre-rename installer carries the old repository slug. Replace
-  // it in place: leaving it means the old tag keeps loading, adding the new spec next to
-  // it means two copies of the plugin.
-  const migrating = hasLegacyRepoEntry(text);
-  const result = addPluginText(migrating ? removePluginText(text).text : text);
-  if (result.already && !migrating) {
+  // A config written by the pre-rename installer carries the old repository slug. Rewrite
+  // the specifier in place so object-form entries keep their options (the old delete-and-add
+  // path dropped them), and treat the bare v1.1.0 package name as a migration too.
+  const migrated = migrateLegacyPluginText(text);
+  const result = addPluginText(migrated.text);
+  if (result.already && !migrated.changed) {
     out.push(`already installed (${file}); nothing to do`);
     return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
   }
   if (!dryRun) {
     const bak = backupFile(file, text); // bytes identical to the edit base
     writeFileAtomic(file, result.text);
-    out.push(migrating
-      ? `updated ${file}: replaced the pre-rename github:paumkim/opencode-goalv2 specifier with ${PLUGIN_SPEC}; restart opencode (backup: ${bak})`
+    out.push(migrated.changed
+      ? `updated ${file}: replaced the pre-rename plugin specifier with ${PLUGIN_SPEC}; restart opencode (backup: ${bak})`
       : `installed ${PLUGIN_SPEC} in ${file}; restart opencode (backup: ${bak})`);
   } else {
-    out.push(migrating
-      ? `dry-run: would replace the pre-rename github:paumkim/opencode-goalv2 specifier with ${PLUGIN_SPEC} in ${file}`
+    out.push(migrated.changed
+      ? `dry-run: would replace the pre-rename plugin specifier with ${PLUGIN_SPEC} in ${file}`
       : `dry-run: would add ${PLUGIN_SPEC} to ${file}`);
   }
   return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };

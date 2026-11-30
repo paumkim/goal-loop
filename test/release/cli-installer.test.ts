@@ -1061,6 +1061,57 @@ describe("pre-rename repository slug (opencode-goalv2 → goal-loop)", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("install migrates an object-form legacy entry without dropping its options", () => {
+    const home = fakeHome();
+    const config = `{
+  // keep this comment
+  "model": "test/model",
+  "plugins": [
+    { "package": "${OLD}", "options": { "coordinator": true, "update": { "channel": "dev" } } } // entry comment
+  ]
+}
+`;
+    const file = writeGlobalConfig(home, "opencode.jsonc", config);
+    const r = install([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("replaced the pre-rename");
+    const text = readFileSync(file, "utf8");
+    expect(text).not.toContain(OLD);
+    expect(text).toContain("// keep this comment");
+    expect(text).toContain("// entry comment");
+    // Only the specifier changes: options and every other byte survive the in-place rewrite.
+    expect(text).toContain(`{ "package": "${PLUGIN_SPEC}", "options": { "coordinator": true, "update": { "channel": "dev" } } }`);
+    expect(text).toContain('"model": "test/model"');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("install migrates the bare v1.1.0 package name instead of reporting it installed", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(
+      home,
+      "opencode.json",
+      `{\n  "model": "test/model",\n  "plugins": [ "${PLUGIN_PACKAGE}" ]\n}\n`,
+    );
+    const r = install([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("replaced the pre-rename");
+    expect(r.stdout).not.toContain("already installed");
+    const text = readFileSync(file, "utf8");
+    expect(JSON.parse(text).plugins).toEqual([PLUGIN_SPEC]);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("install is idempotent after migration: a second run reports already installed", () => {
+    const home = fakeHome();
+    writeGlobalConfig(home, "opencode.json", `{\n  "plugins": [ "${PLUGIN_PACKAGE}" ]\n}\n`);
+    install([], { env: envFor(home), cwd: home });
+    const before = readFileSync(`${home}/.config/opencode/opencode.json`, "utf8");
+    const r = install([], { env: envFor(home), cwd: home });
+    expect(r.stdout).toContain("already installed");
+    expect(readFileSync(`${home}/.config/opencode/opencode.json`, "utf8")).toBe(before);
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("uninstall removes a config written by the pre-rename installer", () => {
     const home = fakeHome();
     const file = writeGlobalConfig(
