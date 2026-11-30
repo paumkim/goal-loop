@@ -140,6 +140,12 @@ describe("buildLoopDossier", () => {
     expect(shortSha(undefined)).toBe(GAP)
     expect(shortSha("abc1234def")).toBe("abc1234")
     expect(shortSha("abc")).toBe("abc")
+    // non-hex labels print whole even when longer than seven cells — never cut mid-name
+    expect(shortSha("not-a-hex-sha-identifier-abcdef")).toBe("not-a-hex-sha-identifier-abcdef")
+    expect(shortSha("legacy-label")).toBe("legacy-label")
+    // hex abbreviations still hold, including uppercase shas
+    expect(shortSha("ABC1234DEF")).toBe("ABC1234")
+    expect(shortSha("abcdef1234567890abcdef1234567890abcdef12")).toBe("abcdef1")
     expect(inlineCode("plain")).toBe("`plain`")
     expect(inlineCode("a`b")).toBe("`` a`b ``")
     expect(fenceBlock("plain")[0]).toBe("```")

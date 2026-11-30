@@ -49,7 +49,7 @@ describe("cleanup behavior pins (audited against the pre-cleanup revision)", () 
 
   test("dossier naming and quoting keep their shapes", () => {
     expect(artifactName("stem", 1_800_000_000_000, 2)).toBe("goal-stem-20270115-080000-3.md")
-    expect(shortSha("abcdefghijk")).toBe("abcdefg")
+    expect(shortSha("abcdef1234567890")).toBe("abcdef1")
     expect(inlineCode("a `tick` and ``double``")).toBe("``` a `tick` and ``double`` ```")
   })
 
