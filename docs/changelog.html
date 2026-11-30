@@ -77,6 +77,7 @@
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- behavior-change: drop-dead-controller-exports — behavior-preserving cleanup: the dead `runtime/controller/rpc.ts` re-export and the unused 11-constant re-export block in `controller/state.ts` are deleted, and seven module-private `src/core` exports are narrowed to file-local visibility. No runtime value or consumer import path changed; the `BacklogSuggestion` compatibility re-export in `runtime/ports.ts` stays. Verified with typecheck, full suite, spec/wiring/dist gates. -->
 <!-- changes:start -->
+<tr><td><code>2026-11-29 23:39 UTC</code></td><td>fix(tui): flash the copied ack only after a successful clipboard write</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 23:29 UTC</code></td><td>docs: fold changelog pending for driver-ephemeral-port</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 23:27 UTC</code></td><td>fix(prompter): bind an ephemeral port for the test server</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 23:21 UTC</code></td><td>docs: fold changelog pending for prompter-config-symlink-allowlist</td><td>commit</td></tr>
@@ -106,7 +107,6 @@
 <tr><td><code>2026-11-29 16:45 UTC</code></td><td>docs: fold changelog pending for legacy-loop-removal</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 16:44 UTC</code></td><td>docs: leave the removal declaration to the pending fold</td><td>commit</td></tr>
 <tr><td><code>2026-11-29 16:21 UTC</code></td><td>docs: neutralize retired-loop prose in the shared prompt</td><td>commit</td></tr>
-<tr><td><code>2026-11-29 16:18 UTC</code></td><td>refactor(loop): remove the dead judge-driven loop state machine</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
