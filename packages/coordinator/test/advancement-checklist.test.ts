@@ -99,6 +99,10 @@ describe("merge-next advancement gate", () => {
     const result = runCoord(wt, ["merge-next"], { COORDINATOR_CHECK_CMD: "true" })
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("advancement checklist is NO")
+    // The refusal names the file (and line) to edit and does not send the agent through a re-submit.
+    expect(result.stderr).toContain("docs/changelog.html:")
+    expect(result.stderr).toContain("coordinator merge-next")
+    expect(result.stderr).not.toContain("re-submit, then")
     const state = JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
     expect(state.leases["bad-lease"].status).toBe("submitted")
     expect(git(dir, "ls-tree", "-r", "--name-only", "dev", "--", "test/new.test.ts")).toBe("")
@@ -144,5 +148,32 @@ describe("advancement-checklist", () => {
     const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
     expect(rec.verdict).toBe("no")
     expect(okMap(rec).preserved).toBe("no")
+  })
+
+  test("a changelog larger than the pipe buffer still finds the declaration (SIGPIPE regression)", () => {
+    const { dir, old } = fixture()
+    const pad = "x".repeat(120_000) // one line larger than a 64 KiB pipe buffer
+    // Marker first, then the bulk: old `printf | grep -q` hits the marker, exits, and dies of
+    // SIGPIPE on the remaining bytes under `pipefail` — a false "no". Pure-bash matching fixes it.
+    writeFileSync(join(dir, "docs", "changelog.html"), `<!-- behavior-change: my-lease — advances X. -->\n${pad}\n`)
+    writeFileSync(join(dir, "test", "big.test.ts"), "test('big', () => {})\n")
+    git(dir, "add", "-A")
+    git(dir, "commit", "-qm", "big")
+    const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
+    expect(okMap(rec).declared).toBe("yes")
+    expect(rec.verdict).toBe("yes")
+  })
+
+  test("a failed declaration points at docs/changelog.html and the line to edit", () => {
+    const { dir, old } = fixture()
+    writeFileSync(join(dir, "docs", "changelog.html"), "<html><!-- changes:start --><!-- changes:end --></html>\n")
+    writeFileSync(join(dir, "test", "nodecl.test.ts"), "test('nodecl', () => {})\n")
+    git(dir, "add", "-A")
+    git(dir, "commit", "-qm", "no-decl")
+    const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
+    const decl = rec.checks.find((c: any) => c.id === "declared")
+    expect(decl.ok).toBe("no")
+    expect(decl.fix).toContain("docs/changelog.html:")
+    expect(decl.fix).toContain("behavior-change: my-lease")
   })
 })
