@@ -122,6 +122,14 @@ describe("branchExists", () => {
     writeFileSync(join(root, ".git", "packed-refs"), `${"0".repeat(40)} refs/heads/dev\n`)
     expect(branchExists(join(root, ".git"), "dev")).toBe(true)
   })
+  test("a nested branch does not make its parent directory look like a branch", () => {
+    // Git stores refs/heads/a/b as a directory `a`, which existsSync would mistake for branch `a`.
+    const root = repo([], "main")
+    mkdirSync(join(root, ".git", "refs", "heads", "a"), { recursive: true })
+    writeFileSync(join(root, ".git", "refs", "heads", "a", "b"), `${"0".repeat(40)}\n`)
+    expect(branchExists(join(root, ".git"), "a/b")).toBe(true)
+    expect(branchExists(join(root, ".git"), "a")).toBe(false)
+  })
 })
 
 describe("resolveCommitPolicy", () => {
