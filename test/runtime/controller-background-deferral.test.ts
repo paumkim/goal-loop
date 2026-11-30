@@ -1,0 +1,250 @@
+import { beforeEach, describe, expect, test } from "bun:test"
+import type { BackgroundWork, EvaluationResult } from "../../src/runtime/ports.ts"
+import { SID, flush, harness, met, notMet } from "./controller-harness.ts"
+
+describe("GoalController", () => {
+  let h: ReturnType<typeof harness>
+  beforeEach(() => {
+    h = harness()
+  })
+
+  test("background work defers evaluation and arms check-ins with backoff", async () => {
+    await h.set()
+    h.setWork({ subagents: 1, shells: 0 })
+    await h.turn()
+    expect(h.requests).toHaveLength(0)
+    expect(h.controller.snapshot(SID)?.waiting).toBeTrue()
+    await h.clock.advance(29 * 60_000)
+    expect(h.calls.synthetic).toHaveLength(0)
+    await h.clock.advance(60_000)
+    expect(h.calls.synthetic).toHaveLength(1)
+    expect(h.calls.synthetic[0].text).toContain("1 subagent")
+    // The check-in turn ends with work still running: next check-in after 2x the interval.
+    await h.turn(0)
+    await h.clock.advance(59 * 60_000)
+    expect(h.calls.synthetic).toHaveLength(1)
+    await h.clock.advance(60_000)
+    expect(h.calls.synthetic).toHaveLength(2)
+    // Background finished: the next turn is evaluated, carrying earlier tool use.
+    h.setWork({ subagents: 0, shells: 0 })
+    h.verdicts.push(notMet())
+    await h.turn(0)
+    expect(h.requests).toHaveLength(1)
+    expect(h.controller.get(SID)?.stall).toBe(0)
+  })
+
+  test("a check-in armed during a background deferral does not wake the parent while the judge is still running", async () => {
+    await h.set()
+    h.setWork({ subagents: 1, shells: 0 })
+    await h.turn() // deferred on the subagent; the first check-in is armed
+    expect(h.calls.synthetic).toHaveLength(0)
+
+    // Background work drains and a slow judge starts. The check-in from the deferral must be disarmed so it
+    // cannot fire mid-evaluation and wake the parent before the verdict and its continuation land.
+    h.setWork({ subagents: 0, shells: 0 })
+    let deliver!: (result: EvaluationResult) => void
+    const gated = new Promise<EvaluationResult>((resolve) => { deliver = resolve })
+    h.verdicts.push(() => gated)
+    const drained = h.controller.onBackgroundDrained()
+    await flush()
+    expect(h.controller.snapshot(SID)?.evaluating).toBeTrue()
+
+    // The old check-in's due time arrives while the judge has not delivered its verdict.
+    await h.clock.advance(30 * 60_000)
+    expect(h.calls.synthetic).toHaveLength(0)
+    expect(h.notices.some((n) => n.kind === "checkin")).toBeFalse()
+
+    // The verdict lands: its continuation is the one and only wake.
+    deliver(notMet("still failing"))
+    await drained
+    await flush()
+    expect(h.requests).toHaveLength(1)
+    expect(h.calls.synthetic).toHaveLength(1)
+  })
+
+  test("an arm-time planner suspends a leftover check-in until planning completes", async () => {
+    await h.set()
+    h.setWork({ subagents: 1, shells: 0 })
+    await h.turn() // deferred on the subagent; the first check-in is armed
+    expect(h.clock.pending).toBe(1)
+
+    // A fresh /goal distils its condition in a planner child before arm() replaces the record. The old
+    // check-in must not wake the parent while that planner is still running.
+    h.controller.showPlanning(SID, "raw objective")
+    expect(h.clock.pending).toBe(0)
+    await h.clock.advance(30 * 60_000)
+    expect(h.calls.synthetic).toHaveLength(0)
+    expect(h.notices.some((n) => n.kind === "checkin")).toBeFalse()
+
+    // No replacement was armed (the plan failed): the still-live wait gets a fresh check-in back.
+    h.controller.endPlanning(SID)
+    expect(h.clock.pending).toBe(1)
+    await h.clock.advance(30 * 60_000)
+    expect(h.calls.synthetic).toHaveLength(1)
+    expect(h.notices.some((n) => n.kind === "checkin")).toBeTrue()
+  })
+
+  test("a check-in armed mid-plan still waits for the arm-time planner", async () => {
+    await h.set()
+    h.setWork({ subagents: 1, shells: 0 })
+    await h.turn()
+    h.controller.showPlanning(SID, "raw objective")
+    // A turn event that lands during the planning window can re-arm the check-in after showPlanning cleared it.
+    await h.turn()
+    expect(h.clock.pending).toBe(1)
+
+    await h.clock.advance(30 * 60_000)
+    expect(h.calls.synthetic).toHaveLength(0)
+    expect(h.notices.some((n) => n.kind === "checkin")).toBeFalse()
+
+    h.controller.endPlanning(SID)
+    await h.clock.advance(30 * 60_000)
+    expect(h.calls.synthetic).toHaveLength(1)
+  })
+
+  test("a check-in resolving after the planning window opened does not steer the parent with the old goal", async () => {
+    await h.set()
+    h.setWork({ subagents: 1, shells: 0 })
+    await h.turn()
+    expect(h.clock.pending).toBe(1)
+
+    // The timer fires and checkin() is waiting on the busy check when a fresh /goal opens the planning window.
+    let releaseBusy!: (work: BackgroundWork) => void
+    h.setBusyFn(() => new Promise<BackgroundWork>((resolve) => { releaseBusy = resolve }))
+    await h.clock.advance(30 * 60_000)
+    h.controller.showPlanning(SID, "raw objective")
+    releaseBusy({ subagents: 1, shells: 0 })
+    h.setBusyFn(undefined)
+    await flush()
+
+    expect(h.calls.synthetic).toHaveLength(0)
+    expect(h.notices.some((n) => n.kind === "checkin")).toBeFalse()
+    // The check was pushed out, not lost: once planning fails the old wait keeps its schedule.
+    h.controller.endPlanning(SID)
+    expect(h.clock.pending).toBe(1)
+    await h.clock.advance(30 * 60_000)
+    expect(h.calls.synthetic).toHaveLength(1)
+  })
+
+  test("a deferred goal flips to active on session heartbeats and back to waiting when the session goes quiet — instantly, with no clock tick", async () => {
+    await h.set()
+    h.setWork({ subagents: 1, shells: 0 })
+    await h.turn() // turn ends with the subagent still busy: deferral set, pill waiting
+    expect(h.controller.snapshot(SID)?.waiting).toBeTrue()
+    expect(h.changes.at(-1)?.waiting).toBeTrue()
+
+    // A new user turn / synthetic continuation starts: the main session is working again. The indicator
+    // flips to active ON THIS EVENT — no clock advance, no evaluation, no background drain.
+    const before = h.changes.length
+    h.controller.onExecutionStarted(SID)
+    expect(h.controller.snapshot(SID)?.waiting).toBeFalse()
+    expect(h.changes.length).toBe(before + 1)
+    expect(h.changes.at(-1)?.waiting).toBeFalse()
+    // The deferral is untouched: evaluation is still held back and the persisted twin is still there.
+    expect(h.requests).toHaveLength(0)
+    expect(typeof h.controller.get(SID)?.waitingSince).toBe("number")
+
+    // Many tool calls are many heartbeats but only one paint flip — no changed-event spam per call.
+    h.controller.onToolCalled(SID)
+    h.controller.onToolCalled(SID)
+    expect(h.controller.snapshot(SID)?.waiting).toBeFalse()
+    expect(h.changes.length).toBe(before + 1)
+
+    // The turn ends with the subagent still busy: the pill flips straight back to waiting on this event.
+    await h.controller.onExecutionSucceeded(SID)
+    await flush()
+    expect(h.controller.snapshot(SID)?.waiting).toBeTrue()
+    expect(h.changes.at(-1)?.waiting).toBeTrue()
+    expect(h.requests).toHaveLength(0)
+  })
+
+  test("a tool call alone flips a deferred pill to active even when the execution-start event was missed", async () => {
+    await h.set()
+    h.setWork({ subagents: 1, shells: 0 })
+    await h.turn()
+    expect(h.controller.snapshot(SID)?.waiting).toBeTrue()
+    const before = h.changes.length
+    // No execution-started event — simulate a restart/reconnect that swallowed it. The tool event is still
+    // a heartbeat proving the main session is active, so the pill must not stay stuck on `waiting`.
+    h.controller.onToolCalled(SID)
+    expect(h.controller.snapshot(SID)?.waiting).toBeFalse()
+    expect(h.changes.at(-1)?.waiting).toBeFalse()
+    expect(h.changes.length).toBe(before + 1)
+  })
+
+  test("retries evaluation when the busy check errors instead of skipping permanently", async () => {
+    await h.set()
+    h.setBusyError(new Error("busy check failed"))
+    await h.turn()
+    expect(h.requests).toHaveLength(0)
+    expect(h.controller.snapshot(SID)?.waiting).toBeTrue()
+    expect(h.notices.some((n) => n.kind === "retry" && n.message.includes("Could not check background work state"))).toBeTrue()
+
+    h.setBusyError(undefined)
+    h.verdicts.push(notMet("recovered"))
+    await h.clock.advance(15_000)
+    expect(h.requests).toHaveLength(1)
+    expect(h.controller.snapshot(SID)?.waiting).toBeFalse()
+  })
+
+  test("a met verdict defers while subagents are still running at evaluation time", async () => {
+    await h.set()
+    // The turn-end busy check sees no work; the two subagents become visible only when evaluation starts.
+    let checks = 0
+    h.setBusyFn(async () => (++checks === 1 ? { subagents: 0, shells: 0 } : { subagents: 2, shells: 0 }))
+    h.verdicts.push(met("reports are still in"))
+    await h.turn()
+    expect(h.requests).toHaveLength(0)
+    expect(h.controller.get(SID)?.status).toBe("active")
+    expect(h.controller.snapshot(SID)?.waiting).toBeTrue()
+    expect(h.notices.some((n) => n.kind === "achieved")).toBeFalse()
+
+    // Once they drain, the same turn is evaluated and the verdict can land.
+    h.setBusyFn(undefined)
+    h.setWork({ subagents: 0, shells: 0 })
+    await h.controller.onBackgroundDrained()
+    await flush()
+    expect(h.requests).toHaveLength(1)
+    expect(h.controller.get(SID)?.status).toBe("achieved")
+  })
+
+  test("concurrent background-drain triggers coalesce into a single busy sweep", async () => {
+    await h.set()
+    let checks = 0
+    h.setBusyFn(async () => { checks++; return { subagents: 2, shells: 0 } })
+    h.verdicts.push(met("still in"))
+    await h.turn()
+    expect(h.controller.snapshot(SID)?.waiting).toBeTrue()
+    const afterTurn = checks
+
+    let release!: (work: BackgroundWork) => void
+    h.setBusyFn(() => { checks++; return new Promise<BackgroundWork>((resolve) => { release = resolve }) })
+    // A burst of shell/session events used to start one full scan + busy check each.
+    const drains = Array.from({ length: 50 }, () => h.controller.onBackgroundDrained())
+    expect(checks - afterTurn).toBe(1)
+
+    h.verdicts.push(met("drained"))
+    h.setBusyFn(async () => { checks++; return { subagents: 0, shells: 0 } })
+    release({ subagents: 0, shells: 0 })
+    await Promise.all(drains)
+    await flush()
+    // One sweep: no extra busy checks from the 49 duplicate triggers. evaluate() adds one final check.
+    expect(checks - afterTurn).toBe(2)
+    expect(h.controller.get(SID)?.status).toBe("achieved")
+  })
+
+  test("an exhausted busy-check retry cannot settle a goal whose subagents are still running", async () => {
+    await h.set()
+    h.setWork({ subagents: 2, shells: 0 })
+    h.setBusyError(new Error("busy check failed"))
+    await h.turn()
+    expect(h.requests).toHaveLength(0)
+    for (const ms of [15_000, 60_000, 240_000, 300_000, 300_000]) await h.clock.advance(ms)
+    // The fallback evaluates without a busy check; make the check readable again while work is still active.
+    h.setBusyError(undefined)
+    await h.clock.advance(300_000)
+    expect(h.requests).toHaveLength(0)
+    expect(h.controller.get(SID)?.status).toBe("active")
+  })
+
+})
