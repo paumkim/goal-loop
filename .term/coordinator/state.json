@@ -529,6 +529,26 @@
       "submittedAt": "2026-11-30T20:12:57Z",
       "mergedAt": "2026-11-30T20:16:02Z",
       "mergedInto": "dev"
+    },
+    "maintenance-scaffold-nits": {
+      "agent": "build",
+      "paths": "AGENTS.md,CONVENTIONS.md,GLOSSARY.md,SPEC.md,docs/changelog.html,docs/adr,scripts,src/core/foundation/bootstrap.ts,src/core/foundation/workflow.ts,test/core/maintenance-scaffold.test.ts",
+      "branch": "wt/maintenance-scaffold-nits",
+      "worktree": "worktree/wt-maintenance-scaffold-nits",
+      "status": "done",
+      "createdAt": "2026-11-30T20:23:53Z",
+      "activityAt": "2026-11-30T20:39:34Z",
+      "activity": "submitted maintenance-scaffold-nits — awaiting merge",
+      "session": "ses_dd1df4926ffelCmUWfburXDG9O",
+      "sessionAt": "2026-11-30T20:23:53Z",
+      "submittedAt": "2026-11-30T20:39:34Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-30T20:39:34Z",
+      "forcedScopeFiles": [
+        "script/check-boundaries.mjs"
+      ],
+      "mergedAt": "2026-11-30T20:43:34Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
