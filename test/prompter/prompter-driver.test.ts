@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { budgetStoppedResult, extractResult, isTerminal, liveBudgetStop, writeLogLine } from "../../src/prompter/driver.ts"
+import { createServer } from "node:net"
+import { budgetStoppedResult, extractResult, isTerminal, liveBudgetStop, pickFreePort, writeLogLine } from "../../src/prompter/driver.ts"
 import { DEFAULT_CONFIG } from "../../src/prompter/defaults.ts"
 import { GoalRpc } from "../../src/prompter/goal-rpc.ts"
 import { reviewLines } from "../../src/prompter/review.ts"
@@ -83,6 +84,33 @@ describe("driver result extraction", () => {
     expect(isTerminal("failed")).toBe(true)
     expect(isTerminal("active")).toBe(false)
     expect(isTerminal(undefined)).toBe(false)
+  })
+
+  test("pickFreePort hands out a port the server can actually bind", async () => {
+    const port = await pickFreePort()
+    expect(Number.isInteger(port)).toBe(true)
+    expect(port).toBeGreaterThan(0)
+    const server = createServer()
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject)
+      server.listen(port, "127.0.0.1", resolve)
+    })
+    expect(server.address()).toMatchObject({ port })
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  })
+
+  test("pickFreePort avoids a port already held by another server", async () => {
+    const occupied = await pickFreePort()
+    const holder = createServer()
+    await new Promise<void>((resolve, reject) => {
+      holder.once("error", reject)
+      holder.listen(occupied, "127.0.0.1", resolve)
+    })
+    try {
+      for (let i = 0; i < 5; i++) expect(await pickFreePort()).not.toBe(occupied)
+    } finally {
+      await new Promise<void>((resolve) => holder.close(() => resolve()))
+    }
   })
 
   test("reviewLines lists only in-review tasks with branch evidence", () => {

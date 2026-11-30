@@ -1,0 +1,1 @@
+<!-- behavior-change: driver-ephemeral-port — the prompter test server now asks the OS for an unused loopback port instead of picking a random one from a fixed range, so concurrent runs cannot collide on a busy port and stall until the startup timeout. -->
