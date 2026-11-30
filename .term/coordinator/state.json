@@ -10258,6 +10258,26 @@
       "submittedAt": "2026-11-30T05:57:12Z",
       "mergedAt": "2026-11-30T06:00:02Z",
       "mergedInto": "dev"
+    },
+    "reorg-split-modules": {
+      "agent": "orchestrator",
+      "paths": "src,test,docs,SPEC.md,STRUCTURE.md,script,rpc.ts",
+      "branch": "wt/reorg-split-modules",
+      "worktree": "worktree/wt-reorg-split-modules",
+      "status": "done",
+      "createdAt": "2026-11-30T08:02:56Z",
+      "activityAt": "2026-11-30T08:22:17Z",
+      "activity": "submitted reorg-split-modules — awaiting merge",
+      "session": "ses_dd4f353f2ffeT7MYnCyqkRgR5L",
+      "sessionAt": "2026-11-30T08:02:56Z",
+      "submittedAt": "2026-11-30T08:22:17Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-30T08:22:17Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-11-30T08:30:53Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
