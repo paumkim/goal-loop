@@ -120,6 +120,7 @@
 <!-- behavior-change: prompter-config-symlink-allowlist — the prompter repository allowlist now compares canonical (realpath) directories instead of spelling, so a symlink to an allowed repo is admitted and a symlink that leaves the allowlist is refused. -->
 <!-- behavior-change: driver-ephemeral-port — the prompter test server now asks the OS for an unused loopback port instead of picking a random one from a fixed range, so concurrent runs cannot collide on a busy port and stall until the startup timeout. -->
 <!-- behavior-change: copy-flash-on-success — the status dialog's copy chords and card copy button now show the in-modal "✓ copied" acknowledgment only when the clipboard write succeeds, so a refused clipboard no longer contradicts its "copy unavailable" toast. -->
+<!-- behavior-change: loop-numeric-config-guard — the bounded loop now rejects malformed numeric config values (NaN, null, strings) and falls back to defaults, so a bad CLI flag or config.json entry can no longer disable the hard maxLoops cap. -->
 <script src="app.js"></script></body></html>
 
 <!-- behavior-change: XCIV loop indicator visible at every cap -->
