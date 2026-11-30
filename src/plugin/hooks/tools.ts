@@ -70,8 +70,8 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         const [from, address] = await Promise.all([fromLookup, agentIdFor(to)])
         // Wake on every real message. The old empty -> non-empty guard stranded a mailbox forever when one
         // wake was lost (host restart) or refused: later messages saw unread mail and skipped their wake.
-        // The message is durable and goal_msg_read drains the whole inbox at once, so an extra prompt is
-        // harmless; only acks stay inert, otherwise two sessions would ack each other forever.
+        // The steer now carries the bodies and drains them on success, so goal_msg_read stays the manual
+        // fallback; only acks stay inert, otherwise two sessions would ack each other forever.
         const retry = pendingMessageWakes.get(address)
         const message = await messaging.send(from, address, text, ack)
         let wake = ack ? "; ack (no wake)" : ""

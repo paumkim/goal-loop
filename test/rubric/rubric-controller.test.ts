@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { resolveConfig } from "../../src/core/foundation/config.ts"
-import { MESSAGE_WAKE_TEXT } from "../../src/core/prompts.ts"
+
 import { SESSION_REPORT_PREFIX } from "../../src/runtime/session-reports.ts"
 import plugin from "../../index.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
@@ -219,7 +219,7 @@ describe("rubric plugin fixes", () => {
         await read.execute({}, toolContext(SID))
         const before = calls.prompts.length
         await send.execute({ to: SID, text: "probe" }, toolContext("ses_other"))
-        return calls.prompts.slice(before).find((p: any) => p.text === MESSAGE_WAKE_TEXT)?.delivery
+        return calls.prompts.slice(before).find((p: any) => String(p.text).includes("probe"))?.delivery
       }
       // Every real message wake steers into the running turn, regardless of standby activity.
       expect(await wakeDelivery()).toBe("steer")
