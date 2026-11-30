@@ -5,7 +5,6 @@ import type { GoalController } from "../../runtime/controller.ts"
 import type { AgentMessaging } from "../../runtime/messaging.ts"
 import type { MergeObligationRecord, StandbyRecord } from "../../core/coordinator/coordinator-wait.ts"
 import { systemClock } from "../../runtime/ports.ts"
-import { mergeTurnWakeText } from "../../core/prompts.ts"
 import {
   fifoHead,
   isMergeObligation,
@@ -16,6 +15,7 @@ import {
   mergeObligationSlugFromKey,
   MERGE_OBLIGATION_PREFIX,
   MERGE_WAKE_REINTERVAL_MS,
+  mergeTurnWakeText,
   mergeWakeAddress,
   obligationNotifiedAt,
   readCoordinatorState,

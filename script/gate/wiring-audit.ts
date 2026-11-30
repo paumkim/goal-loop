@@ -118,6 +118,12 @@ for (const [id, file] of [["env-documented-readme", "README.md"], ["env-document
   check(id, missing.length === 0, missing.length ? `undocumented: ${missing.join(", ")}` : `${envNames.size}/${envNames.size} vars documented`)
 }
 
+// ---- 6. coordinator merge wake is a one-shot gate directive -------------------------------------------
+pattern("merge-wake-one-shot-text", "src/core/coordinator/coordinator-wait.ts", /Merge now — no pre-checks/)
+pattern("merge-wake-first-and-only", "src/core/coordinator/coordinator-wait.ts", /as your first and only action/)
+pattern("merge-wake-owned-by-gate", "src/plugin/hooks/standby.ts", /mergeTurnWakeText\(slug, bin\)/)
+pattern("merge-wake-verbatim-on-read", "src/plugin/hooks/messaging.ts", /isMergeTurnWakeText/)
+
 // ---- report -------------------------------------------------------------------------------------------
 for (const c of checks) console.log(`${c.ok ? "PASS" : "FAIL"}  ${c.id.padEnd(34)} ${c.detail}`)
 const failed = checks.filter((c) => !c.ok).length

@@ -7,10 +7,12 @@ import {
   fifoHead,
   isMergeObligation,
   isMergeTurn,
+  isMergeTurnWakeText,
   isStandbyRecord,
   mergeObligationKey,
   mergeObligationSessionFromKey,
   mergeObligationSlugFromKey,
+  mergeTurnWakeText,
   mergeWakeAddress,
   MERGE_OBLIGATION_PREFIX,
   obligationNotifiedAt,
@@ -180,6 +182,18 @@ describe("coordinator standby", () => {
     expect(await wrapped.busy("ses_busy")).toEqual({ subagents: 3, shells: 1 })
     parked.delete("ses_waiting")
     expect(await wrapped.busy("ses_waiting")).toEqual({ subagents: 0, shells: 1 })
+  })
+
+  test("the merge wake is a one-shot directive that names the lease", () => {
+    const wake = mergeTurnWakeText("lease-a", "packages/coordinator/bin/coordinator")
+    expect(wake).toContain("goal-loop: it is your merge turn for lease lease-a")
+    expect(wake).toContain("Merge now — no pre-checks")
+    expect(wake).toContain("as your first and only action")
+    expect(wake).toContain("`packages/coordinator/bin/coordinator merge-next --wait --target lease-a`")
+    expect(wake).toContain("do not check git branch, status, spec or merge-status first")
+    expect(isMergeTurnWakeText(wake)).toBe(true)
+    expect(isMergeTurnWakeText("[Agent Message]\nFrom: ses_a\n\nthe body")).toBe(false)
+    expect(mergeTurnWakeText("lease-b")).toContain("merge-next --wait --target lease-b")
   })
 
   test("unreadable or malformed coordinator state never yields a turn", async () => {

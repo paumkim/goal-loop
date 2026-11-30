@@ -88,9 +88,8 @@ export const judgeMessageRequest = (from: string, body: string): string =>
   "Reply to this message in plain text. Call no tools. Do not emit a Verdict or met line."
 
 /**
- * Wake line for a submitted agent whose lease has reached the coordinator's merge turn. Carries the slug so the
- * resumed turn can act without first draining an inbox; the same text is also queued as a message, so a wake that
- * lands twice still points at the right lease. Reverse only if standby resumes without a merge-step directive.
+ * Wake line for a submitted agent whose lease has reached the coordinator's merge turn. The one-shot directive
+ * lives in the coordinator gate (`coordinator-wait.ts`), which owns the wake; this re-export keeps the public
+ * prompt path stable. The text names the slug and directs a single `merge-next` action with no pre-checks.
  */
-export const mergeTurnWakeText = (slug: string, bin = "coordinator"): string =>
-  `goal-loop: it is your merge turn for lease ${slug}. Run \`${bin} merge-next --wait --target ${slug}\` from the main repo, then confirm the lease is done with \`${bin} status --json --all\`. A submitted lease is only merge-ready, not done.`
+export { mergeTurnWakeText } from "../coordinator/coordinator-wait.ts"
