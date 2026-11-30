@@ -10177,6 +10177,27 @@
       "submittedAt": "2026-11-30T01:52:43Z",
       "mergedAt": "2026-11-30T01:55:34Z",
       "mergedInto": "dev"
+    },
+    "hud-terminal-pill-turn-count": {
+      "agent": "orchestrator",
+      "paths": "src/hud/index.ts,test/spec/spec-intro-glyphs.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/hud-terminal-pill-turn-count",
+      "worktree": "worktree/wt-hud-terminal-pill-turn-count",
+      "status": "done",
+      "createdAt": "2026-11-30T01:56:53Z",
+      "activityAt": "2026-11-30T02:04:27Z",
+      "activity": "submitted hud-terminal-pill-turn-count — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-30T01:56:53Z",
+      "submittedAt": "2026-11-30T02:04:27Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-30T02:04:27Z",
+      "forcedScopeFiles": [
+        "dist/tui.js",
+        "test/tui/tui-hud.test.tsx"
+      ],
+      "mergedAt": "2026-11-30T02:07:13Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
