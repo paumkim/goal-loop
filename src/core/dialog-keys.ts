@@ -64,8 +64,12 @@ export interface DialogStatusDeps {
   readonly condition: () => string | undefined
   /** The dialog goal's reason, when the snapshot has one. */
   readonly reason: () => string | undefined
-  /** Clipboard write; mirrors the host's copyToClipboard argument order. `what` defaults to "condition". */
-  readonly copy: (text: string, sessionID: string | undefined, what?: "condition" | "reason" | "summary") => void
+  /**
+   * Clipboard write; mirrors the host's copyToClipboard argument order. `what` defaults to "condition".
+   * Returns whether the write succeeded, so the caller flashes the in-modal ack only on success; a
+   * refused clipboard already surfaces its own toast and must not also claim the copy worked.
+   */
+  readonly copy: (text: string, sessionID: string | undefined, what?: "condition" | "reason" | "summary") => boolean
   /** In-modal acknowledgment — the footer's `[copied]` flip. */
   readonly flashCopied: () => void
   /** Scroll the dialog body by a signed cell delta (negative = up). */
@@ -134,8 +138,7 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
         safeRun(() => {
           const text = deps.condition()
           if (!text) return
-          deps.copy(text, deps.session())
-          deps.flashCopied()
+          if (deps.copy(text, deps.session())) deps.flashCopied()
         })
       },
     },
@@ -151,8 +154,7 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
         safeRun(() => {
           const text = deps.reason()
           if (!text) return
-          deps.copy(text, deps.session(), "reason")
-          deps.flashCopied()
+          if (deps.copy(text, deps.session(), "reason")) deps.flashCopied()
         })
       },
     },
