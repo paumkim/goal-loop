@@ -217,8 +217,9 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // (no tools, no mailbox).
       if (workerRequest) {
         const address = prefetchedAddress ?? event.sessionID
-        // The interpretation rule is unconditional: it must be in place before any wake lands, so a
-        // "[Agent Message]" turn is never mistaken for a user instruction or a reply to the last question.
+        // The interpretation rule is unconditional: it must be in place before any wake lands, so an ordinary
+        // "[Agent Message]" turn is read as peer information and only an explicitly relayed work order is
+        // treated as user-authorized.
         event.system.push({ type: "text", text: AGENT_MESSAGE_INTERPRETATION })
         // Fail closed on a transient storage read error: one bounded retry, then a conservative nudge instead
         // of silently reporting an empty inbox. A real empty inbox stays silent, so the hint remains a signal.
