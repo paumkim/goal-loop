@@ -22,6 +22,7 @@ there.
 
 | Workstream | Lease slug | Summary |
 | --- | --- | --- |
+| no-achieved-while-subagents-active | `no-achieved-while-subagents-active` | met verdict is deferred while subagents are active, re-evaluated after drain |
 | evaluator-goal-achieved-planner | `evaluator-goal-achieved-planner` | report Goal Achieved. without waking the parent; plan loops in the evaluator child |
 | planner-parentless-completion | `planner-parentless-completion` | arm-time planner never wakes the working session |
 | merge-churn-reduction-rebase-fifo-anchors-pending | `merge-churn-reduction-rebase-fifo-anchors-pending` | wait-rebase, FIFO landing and append-only spec anchors |
@@ -10921,3 +10922,23 @@ Preserved verbatim from `SPEC.md`; the judge-driven state machine was removed on
 <!-- workstream:ci-missing-node-and-untracked-dist:start -->
 ### Follow-up (ci-missing-node-and-untracked-dist) — CI now exercises the published CLI under Node and rejects untracked dist files (2026-11-29). The check workflow previously installed only bun, so a regression in the Node-shebang CLI shipped undetected; it now pins `actions/setup-node@v4` and runs `node bin/goal-loop.mjs --version`. The dist sync step used `git diff`, which ignores untracked files; it now also runs `git ls-files --others --exclude-standard -- dist/`. The shipped CLI declaration `bin/goal-loop.d.mts` was outside the tsconfig program; it is now included, with `test/release/bin-types.test.ts` checking declared exports against real usage. `test/release/ci-workflow.test.ts` parses the workflow with `Bun.YAML` instead of matching source lines, so whitespace or key-order churn cannot hide a gate change. Reverting the workflow fails four structural tests. Verification: focused release tests, `bun run typecheck`, full `bun run check`.
 <!-- workstream:ci-missing-node-and-untracked-dist:end -->
+## Workstream no-achieved-while-subagents-active — a met verdict cannot settle a goal while subagents run (2026-11-24)
+
+The worker ended its turn with two subagents still in flight. `resolveBackgroundAndEvaluate` saw zero background
+work (events landing late, a busy-check retry exhausting to its no-check fallback, or a restored pending
+evaluation), called `evaluate()`, and a candidate `met` went straight through the zero-tool and verifier gates to
+`settleTerminal(record, "achieved")` while the footer still showed `2 subagents`. The worker-facing contract
+(`DELEGATE_VERDICT`) promises that goal-loop detects active sessions and defers its verdict, so the terminal flip
+contradicted the guidance the worker had just followed.
+
+`evaluate()` now re-checks `background.busy()` at the acceptance boundary before persisting any owed step or
+spawning a judge. Active subagents or shells defer the turn through `defer()` — the same waiting paint, check-in
+schedule and `onBackgroundDrained` re-run as a turn-end deferral; a failed busy check retries with bounded
+backoff instead of evaluating blind. Turn tools are carried across the deferral, so nothing is lost and the
+eventual evaluation scores the complete work. Judge, planner and work-unit children are parentless or
+evidence-only, so they cannot self-defer.
+
+Verification: `test/controller.test.ts` pins that a `met` seen while two subagents are active does not spawn a
+judge or flip the pill, and that the drain re-evaluates the same turn to `achieved`; a second test exhausts the
+busy-check retries with work still active and asserts the fallback cannot settle the goal. Focused controller
+suite 113 pass / 0 fail.

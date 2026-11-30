@@ -2900,6 +2900,7 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
       const wakes = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")
       expect(wakes).toHaveLength(1)
       expect(wakes[0].delivery).toBe("steer")
+      expect(wakes[0].text.split("\n")[0]).toBe("[Agent Message]")
       expect(wakes[0].text).toContain("From: ses_parent_A")
       expect(wakes[0].text).toContain("To:   ses_parent_B")
       expect(wakes[0].text).toContain("secret body for the steer box")
