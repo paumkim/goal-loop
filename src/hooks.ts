@@ -128,12 +128,14 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       const agentID = typeof event.agent === "string" ? event.agent : ""
       if (agentID === EVALUATOR_AGENT_ID && event.model?.providerID !== "opencode" && Array.isArray(event.system)) {
         const sys = event.system
-        for (let i = sys.length - 1; i >= 0; i--) {
-          const text = (sys[i] as { text?: unknown } | undefined)?.text
-          if (typeof text !== "string" || !text.includes("You are the Evaluator, a subagent shipped by the goal-loop plugin")) {
-            sys.splice(i, 1)
-          }
-        }
+        const identity = "You are the Evaluator, a subagent shipped by the goal-loop plugin"
+        const kept = sys.filter((entry) => {
+          const text = (entry as { text?: unknown } | undefined)?.text
+          return typeof text === "string" && text.includes(identity)
+        })
+        // A host shape that carries the role elsewhere must not end up with an empty system array:
+        // no match means leave the prefix untouched rather than dropping the output contract.
+        if (kept.length > 0) sys.splice(0, sys.length, ...kept)
       }
       // One round-trip instead of two serial awaits: the durable goal-record check and the session address
       // lookup are independent and both are needed on every worker request. Judge/planner children have no

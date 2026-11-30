@@ -287,3 +287,5 @@
 <!-- behavior-change: config-duplicate-explicit-verify-ids — duplicate explicit verify-check ids are now suffixed instead of silently dropped, so both configured checks survive resolution. -->
 
 <!-- behavior-change: record-reason-explicit-undefined — a verdict with an empty reason no longer leaves an own reason key holding undefined on the record; the key is removed. -->
+
+<!-- behavior-change: hooks-evaluator-system-trim-failopen — the judge system-prefix trim now leaves the prefix intact when no entry carries the identity marker, instead of sending an empty system array. -->

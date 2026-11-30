@@ -718,6 +718,24 @@ describe("the judge child's system prefix (CXXXVIII, opencode free gate)", () =>
     }
   })
 
+  test("evaluator children keep the original prefix when no entry carries the identity marker", async () => {
+    const directory = repository()
+    const { ctx, hooks } = context(directory)
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const original = [
+        { type: "text", text: "Project rules from AGENTS.md: dogfood, dev branch, merge to main." },
+        { type: "text", text: "# Your Model\n- Name: Hy4 flash Free" },
+      ]
+      const event = { sessionID: "ses_judge", agent: EVALUATOR_AGENT_ID, model: { providerID: "9router-go", id: "KiloCode-Free" }, system: original.map((part) => ({ ...part })), messages: [], tools: {}, options: {} }
+      await hooks.context!(event)
+      // Fail open: an unrecognized host shape keeps its system prompt instead of being emptied.
+      expect(event.system).toEqual(original)
+    } finally {
+      await dispose?.()
+    }
+  })
+
   test("evaluator children keep the full host prefix on the opencode provider (free-tier gate)", async () => {
     const directory = repository()
     const { ctx, hooks } = context(directory)
