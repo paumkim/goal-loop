@@ -4,6 +4,7 @@
  * could sit unnoticed. The hook now retries once and fails closed with a conservative nudge.
  */
 import { describe, expect, test } from "bun:test"
+import { AGENT_MESSAGE_INTERPRETATION } from "../../src/core/prompts.ts"
 import { registerHooks } from "../../src/plugin/host-hooks.ts"
 import { AgentMessaging } from "../../src/runtime/messaging.ts"
 import type { Clock, StoragePort } from "../../src/runtime/ports.ts"
@@ -109,7 +110,9 @@ describe("unread hint fails closed", () => {
     const event = contextEvent()
     await hook(event)
     expect(calls).toBe(1)
-    expect(event.system).toHaveLength(0)
+    // No unread nudge for an empty inbox, but the standing interpretation rule rides every worker activation.
+    expect(event.system).toHaveLength(1)
+    expect(event.system[0]!.text).toBe(AGENT_MESSAGE_INTERPRETATION)
   })
 
   test("a real AgentMessaging read failure reaches the conservative nudge", async () => {
