@@ -31,7 +31,7 @@ import { COPY_ACK_MS, TOAST_COPY_MS, TOAST_DIALOG_ERROR_MS, TOAST_ERROR_MS, TOAS
 import { GoalRpc } from "../runtime/rpc.ts"
 import { dialogStatusCommands } from "../core/ui/dialog-keys.ts"
 import { parseChangedEvent, parseListGoalOutput, parseNotice, sameDirectory } from "../core/coordinator/wire.ts"
-import { withIntentGlyph, activityWord, activityBadgeCells, intentAccent, applyIntentSignal, intentForActivity, pillActivityIntent, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type AgentIntent, type IntentSignal, type ActivityMap } from "./intent.ts"
+import { withIntentGlyph, intentWord, activityBadgeCells, intentAccent, applyIntentSignal, intentForActivity, pillActivityIntent, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type AgentIntent, type IntentSignal, type ActivityMap } from "./intent.ts"
 import { createTimerBookkeeping, logUiError, refreshThenStorage, elapsedOf } from "./app-helpers.ts"
 export { refreshThenStorage }
 
@@ -974,7 +974,7 @@ export default Plugin.define({
         // the state text keeps its own neutral color and documented degradation ladder.
         const activityWordText = (): string => {
           const intent = pillIntent()
-          return intent ? ` ${activityWord(intent)} ` : ""
+          return intent ? ` ${intentWord(intent)} ` : ""
         }
         const glyphColor = (): ColorInput => {
           const intent = pillIntent()

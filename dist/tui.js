@@ -6065,8 +6065,8 @@ var withIntentGlyph = (text, intent, ascii = false) => ({
   glyph: intentGlyph(intent, ascii),
   rest: text.slice(1)
 });
-var activityWord2 = (intent) => (AGENT_ICONS[intent] ?? AGENT_ICONS.thinking).label.toLowerCase();
-var activityBadgeCells = (intent) => cellWidth(` ${activityWord2(intent)} `);
+var intentWord = (intent) => (AGENT_ICONS[intent] ?? AGENT_ICONS.thinking).label.toLowerCase();
+var activityBadgeCells = (intent) => cellWidth(` ${intentWord(intent)} `);
 var intentAccent = (intent) => {
   switch (intent) {
     case "reading":
@@ -7128,7 +7128,7 @@ var app_default = Plugin.define({
         };
         const activityWordText = () => {
           const intent = pillIntent();
-          return intent ? ` ${activityWord2(intent)} ` : "";
+          return intent ? ` ${intentWord(intent)} ` : "";
         };
         const glyphColor = () => {
           const intent = pillIntent();
@@ -7523,13 +7523,13 @@ export {
   NOTICE_SIGNALS,
   NO_ACTIVITY,
   activityBadgeCells,
-  activityWord2 as activityWord,
   applyIntentSignal,
   app_default as default,
   fadeNotice,
   intentAccent,
   intentForActivity,
   intentGlyph,
+  intentWord,
   pillActivityIntent,
   refreshThenStorage,
   resolveToolIntent,

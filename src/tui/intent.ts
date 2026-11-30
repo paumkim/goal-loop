@@ -91,12 +91,12 @@ export const withIntentGlyph = (text: string, intent: AgentIntent, ascii: boolea
  * label so the glyph and the word can never drift apart; the label is the one place a human can tell
  * "reading" from "thinking" when the font is plain ASCII and color is off.
  */
-export const activityWord = (intent: AgentIntent): string =>
+export const intentWord = (intent: AgentIntent): string =>
   (AGENT_ICONS[intent] ?? AGENT_ICONS.thinking).label.toLowerCase()
 
 /** Cells the activity word claims from the pill budget: the word plus its leading and trailing spaces. */
 export const activityBadgeCells = (intent: AgentIntent): number =>
-  cellWidth(` ${activityWord(intent)} `)
+  cellWidth(` ${intentWord(intent)} `)
 
 /** Theme-token key for the glyph's accent. The renderer resolves the key; no raw color escapes this module. */
 export const intentAccent = (intent: AgentIntent): "muted" | "info" | "warning" | "error" | "success" => {

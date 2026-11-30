@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import stringWidth from "string-width"
-import { AGENT_ICONS, INTENT_TTL_MS, NO_ACTIVITY, NOTICE_SIGNALS, activityBadgeCells, activityWord, applyIntentSignal, fadeNotice, intentAccent, intentForActivity, intentGlyph, pillActivityIntent, resolveToolIntent, withIntentGlyph, type AgentIntent, type ActivityMap, type IntentSignal } from "../../src/tui.tsx"
+import { AGENT_ICONS, INTENT_TTL_MS, NO_ACTIVITY, NOTICE_SIGNALS, activityBadgeCells, intentWord, applyIntentSignal, fadeNotice, intentAccent, intentForActivity, intentGlyph, pillActivityIntent, resolveToolIntent, withIntentGlyph, type AgentIntent, type ActivityMap, type IntentSignal } from "../../src/tui.tsx"
 import { pillModel, waitingOnSubagents } from "../../src/core/ui/hud.ts"
 import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
@@ -72,12 +72,12 @@ describe("AGENT_ICONS", () => {
       expect(AGENT_ICONS[intent].label.length).toBeGreaterThan(0)
       // The word is the lowercased label so the glyph and the word can never drift, and the badge
       // reserves exactly that word plus its two padding spaces from the pill's cell budget.
-      expect(activityWord(intent)).toBe(AGENT_ICONS[intent].label.toLowerCase())
-      expect(activityBadgeCells(intent)).toBe(stringWidth(` ${activityWord(intent)} `))
+      expect(intentWord(intent)).toBe(AGENT_ICONS[intent].label.toLowerCase())
+      expect(activityBadgeCells(intent)).toBe(stringWidth(` ${intentWord(intent)} `))
     }
     // Background delegation must read as a word, never as a silent thinking face.
-    expect(activityWord(resolveToolIntent("task"))).toBe("delegating")
-    expect(activityWord(resolveToolIntent("subagent"))).toBe("delegating")
+    expect(intentWord(resolveToolIntent("task"))).toBe("delegating")
+    expect(intentWord(resolveToolIntent("subagent"))).toBe("delegating")
   })
 })
 
@@ -327,7 +327,7 @@ describe("waiting-for-subagent pill", () => {
     expect(pillModel(activeWithWorkers, 300_000, false, 80)!.text).toContain("goal active")
     const intent = pillActivityIntent("done", activeWithWorkers)
     expect(intent).toBe("delegating")
-    expect(activityWord(intent!)).toBe("delegating")
+    expect(intentWord(intent!)).toBe("delegating")
     expect(activityBadgeCells(intent!)).toBe(stringWidth(" delegating "))
   })
 
