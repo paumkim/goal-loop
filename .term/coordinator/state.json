@@ -9992,6 +9992,21 @@
       "submittedAt": "2026-11-30T00:18:54Z",
       "mergedAt": "2026-11-30T00:21:34Z",
       "mergedInto": "dev"
+    },
+    "format-value-throws-on-nested-bigint": {
+      "agent": "orchestrator",
+      "paths": "src/core/errors.ts,test/core/core.test.ts,SPEC.md,docs/changelog.html,dist/tui.js",
+      "branch": "wt/format-value-throws-on-nested-bigint",
+      "worktree": "worktree/wt-format-value-throws-on-nested-bigint",
+      "status": "done",
+      "createdAt": "2026-11-30T00:26:04Z",
+      "activityAt": "2026-11-30T00:26:04Z",
+      "activity": "submitted format-value-throws-on-nested-bigint — awaiting merge",
+      "submittedAt": "2026-11-30T00:26:04Z",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-30T00:26:04Z",
+      "mergedAt": "2026-11-30T00:28:44Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
