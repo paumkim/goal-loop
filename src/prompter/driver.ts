@@ -1,6 +1,7 @@
 import { OpenCode } from "@opencode/client"
 import { spawn } from "node:child_process"
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { createServer } from "node:net"
 import path from "node:path"
 import { errorMessage } from "../core/errors.ts"
 import { logPath, money, parseModel, short, sleep } from "./util.ts"
@@ -10,9 +11,26 @@ import type { Config, TaskResult } from "./types.ts"
 
 export const isTerminal = (status: string | undefined): boolean => !!status && TERMINAL_STATUSES.has(status)
 
-/** Ephemeral test-server port range: base + [0, span). Named so the range is adjustable in one place. */
-const TEST_SERVER_PORT_BASE = 4700
-const TEST_SERVER_PORT_SPAN = 200
+/**
+ * Ask the OS for an unused loopback port. A random port from a fixed range collides between
+ * concurrent prompter runs; on a collision the spawned server cannot bind and the task stalls
+ * until the startup timeout looks like a hang. Binding port zero returns a port that is free at
+ * spawn time, which is all the harness needs before it hands the port to the child server.
+ */
+export const pickFreePort = (): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const probe = createServer()
+    probe.once("error", reject)
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address()
+      if (!address || typeof address === "string") {
+        probe.close(() => reject(new Error("could not determine an ephemeral port")))
+        return
+      }
+      const port = address.port
+      probe.close(() => resolve(port))
+    })
+  })
 
 /**
  * Best-effort write to the append-only log. A SIGTERM can close the stream while the spawned server still has
@@ -104,7 +122,7 @@ export const runTask = async (input: RunTaskInput): Promise<TaskResult> => {
     }
   }
 
-  const port = TEST_SERVER_PORT_BASE + Math.floor(Math.random() * TEST_SERVER_PORT_SPAN)
+  const port = await pickFreePort()
   const baseUrl = `http://127.0.0.1:${port}`
   const password = crypto.randomUUID()
   const headers = { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}` }
