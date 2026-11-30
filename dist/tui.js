@@ -213,27 +213,31 @@ function stripLoneSurrogates(text) {
   return out;
 }
 function wrapLines(text, width) {
-  const max = Math.max(1, Math.floor(width));
-  let lines = 1;
-  let used = 0;
-  for (const word of text.split(" ")) {
-    if (word === "")
-      continue;
-    const w = cellWidth(word);
-    const sep = used === 0 ? 0 : 1;
-    if (used > 0 && used + sep + w > max) {
-      lines += 1;
-      used = 0;
-    }
-    if (w > max) {
-      const extra = Math.floor((w - 1) / max);
-      lines += extra;
-      used = w % max === 0 ? max : w % max;
-    } else {
-      used += (used === 0 ? 0 : 1) + w;
+  const max = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1;
+  let lines = 0;
+  for (const line of text.split(`
+`)) {
+    lines += 1;
+    let used = 0;
+    for (const word of line.split(/\s+/)) {
+      if (word === "")
+        continue;
+      const w = cellWidth(word);
+      const sep = used === 0 ? 0 : 1;
+      if (used > 0 && used + sep + w > max) {
+        lines += 1;
+        used = 0;
+      }
+      if (w > max) {
+        const extra = Math.floor((w - 1) / max);
+        lines += extra;
+        used = w % max === 0 ? max : w % max;
+      } else {
+        used += (used === 0 ? 0 : 1) + w;
+      }
     }
   }
-  return lines;
+  return Math.max(1, lines);
 }
 var GOAL_GLYPH = "\u25CE";
 var GOAL_GLYPH_ASCII = "*";
