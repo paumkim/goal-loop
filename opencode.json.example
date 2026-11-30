@@ -1,4 +1,11 @@
 {
+  // Host-level foreground behavior (optional). Unset or true keeps OpenCode v2's stock
+  // background behavior; a manual true is never overridden. Uncomment a key and set it to
+  // false to make goal-loop run that tool in the foreground:
+  //   subagent -> wait for the child and return its final assistant text
+  //   shell    -> force background: false with a 24-hour timeout (no 2-minute auto-background)
+  // "subagent": { "background": false },
+  // "shell": { "background": false },
   "plugins": [
     {
       "package": "/path/to/goal-loop",

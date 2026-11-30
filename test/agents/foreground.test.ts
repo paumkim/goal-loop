@@ -1,0 +1,133 @@
+/** The opt-in foreground wrappers: default is a no-op; opt-in restores v1 task/shell behavior. */
+import { describe, expect, test } from "bun:test"
+import {
+  FOREGROUND_TIMEOUT_MS,
+  applyForeground,
+  assistantTextFromEvent,
+  createSubagentTextBuffer,
+  type ToolEditor,
+  type ToolInfo,
+} from "../../src/agents/foreground.ts"
+const tool = (name: string, execute: ToolInfo["execute"]): ToolInfo => ({ name, execute })
+function editorWith(tools: Record<string, ToolInfo>) {
+  const updates: string[] = []
+  const editor: ToolEditor = {
+    get(id) {
+      const found = tools[id]
+      return found ? { ...found, id } : undefined
+    },
+    update(id, update) {
+      updates.push(id)
+      update(tools[id]!)
+    },
+  }
+  return { editor, updates, tools }
+}
+const noShell = { waitExit: async () => {} }
+describe("foreground wrappers", () => {
+  test("stock settings leave every tool untouched", () => {
+    const original = async () => ({})
+    const { editor, updates, tools } = editorWith({
+      subagent: tool("subagent", original),
+      task: tool("task", original),
+      shell: tool("shell", original),
+      bash: tool("bash", original),
+    })
+    applyForeground(
+      editor,
+      { subagentForeground: false, shellForeground: false },
+      { subagent: { wait: async () => {}, latestText: () => undefined }, shell: noShell },
+    )
+    expect(updates).toEqual([])
+    expect(tools.subagent!.execute).toBe(original)
+    expect(tools.shell!.execute).toBe(original)
+  })
+  test("subagent wrapper waits for the child and returns its final text", async () => {
+    const waited: string[] = []
+    const buffer = createSubagentTextBuffer()
+    buffer.ingest({
+      type: "message.updated",
+      properties: { sessionID: "ses_child", info: { type: "assistant", content: [{ type: "text", text: "child answer" }] } },
+    })
+    const { editor, tools } = editorWith({
+      subagent: tool("subagent", async () => ({ output: { sessionID: "ses_child" } })),
+    })
+    applyForeground(
+      editor,
+      { subagentForeground: true, shellForeground: false },
+      {
+        subagent: {
+          wait: async (sessionID) => {
+            waited.push(sessionID)
+          },
+          latestText: buffer.latest,
+        },
+        shell: noShell,
+      },
+    )
+    const result = await tools.subagent!.execute({}, {})
+    expect(waited).toEqual(["ses_child"])
+    expect(result.output).toBe("child answer")
+    expect((result.metadata as Record<string, unknown>).foreground).toBe(true)
+  })
+  test("subagent wrapper covers the task alias and falls back when no text was buffered", async () => {
+    const { editor, updates, tools } = editorWith({
+      task: tool("task", async () => ({ output: { sessionID: "ses_child" } })),
+    })
+    applyForeground(
+      editor,
+      { subagentForeground: true, shellForeground: false },
+      { subagent: { wait: async () => {}, latestText: () => undefined }, shell: noShell },
+    )
+    expect(updates).toEqual(["task"])
+    const result = await tools.task!.execute({}, {})
+    expect(result.output).toBe("Subagent completed without a text response.")
+  })
+  test("shell wrapper forces background false and the long timeout", async () => {
+    const seen: Record<string, unknown>[] = []
+    const exits: string[] = []
+    const { editor, tools } = editorWith({
+      shell: tool("shell", async (input) => {
+        seen.push(input as Record<string, unknown>)
+        return { output: { shellID: "sh1", output: "partial", outputPath: "/tmp/sh1.log" }, metadata: { status: "running" } }
+      }),
+    })
+    applyForeground(
+      editor,
+      { subagentForeground: false, shellForeground: true },
+      {
+        subagent: { wait: async () => {}, latestText: () => undefined },
+        shell: {
+          waitExit: async (shellID) => {
+            exits.push(shellID)
+          },
+          readOutput: () => "final output",
+        },
+      },
+    )
+    const result = await tools.shell!.execute({ command: "make", background: true }, {})
+    expect(seen[0]).toEqual({ command: "make", background: false, timeout: FOREGROUND_TIMEOUT_MS })
+    expect(exits).toEqual(["sh1"])
+    expect((result.output as Record<string, unknown>).output).toBe("final output")
+    expect((result.metadata as Record<string, unknown>).status).toBe("completed")
+  })
+  test("shell wrapper covers the bash alias", () => {
+    const { editor, updates } = editorWith({ bash: tool("bash", async () => ({})) })
+    applyForeground(
+      editor,
+      { subagentForeground: false, shellForeground: true },
+      { subagent: { wait: async () => {}, latestText: () => undefined }, shell: noShell },
+    )
+    expect(updates).toEqual(["bash"])
+  })
+})
+describe("event parsing", () => {
+  test("only assistant text parts count", () => {
+    expect(assistantTextFromEvent({ properties: { info: { type: "user", content: [{ type: "text", text: "hi" }] } } })).toBeUndefined()
+    expect(
+      assistantTextFromEvent({
+        properties: { info: { type: "assistant", content: [{ type: "text", text: "a" }, { type: "text", text: "b" }] } },
+      }),
+    ).toBe("a\n\nb")
+  })
+})

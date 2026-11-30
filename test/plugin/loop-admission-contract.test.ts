@@ -41,7 +41,7 @@ describe("/loop admission wiring", () => {
   })
 
   test("no loop-planner agent id survives in agent registration", () => {
-    const agents = read("src/plugin/agents.ts")
+    const agents = read("src/agents/registry.ts")
     expect(agents).toContain("PLANNER_AGENT_ID")
     expect(agents).toContain("EVALUATOR_AGENT_ID")
     expect(agents).not.toContain("LOOP_PLANNER_AGENT_ID")
