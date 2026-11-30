@@ -25,6 +25,15 @@ export const writeLogLine = (stream: { writable: boolean; write(chunk: string): 
 
 const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0)
 
+/**
+ * Total tokens billed in a UsageSnapshot. The runtime records five spend categories
+ * (see src/core/types.ts UsageSnapshot and src/core/format.ts formatSpend); counting only
+ * input+output understates live usage whenever reasoning or cached tokens are nonzero, so a
+ * task can blow past maxTokens without the live budget check ever firing.
+ */
+const totalTokens = (spend: Record<string, unknown>): number =>
+  num(spend.input) + num(spend.output) + num(spend.reasoning) + num(spend.cacheRead) + num(spend.cacheWrite)
+
 /** Extract the outcome from a goal-loop record. Pure; unit-tested without a server. */
 export const extractResult = (record: unknown): TaskResult => {
   const r = (record && typeof record === "object" ? record : {}) as Record<string, unknown>
@@ -34,7 +43,7 @@ export const extractResult = (record: unknown): TaskResult => {
     reason: typeof r.reason === "string" ? r.reason : "",
     turns: num(r.turns),
     costUsd: num(spend.cost),
-    tokens: num(spend.input) + num(spend.output),
+    tokens: totalTokens(spend),
   }
 }
 
