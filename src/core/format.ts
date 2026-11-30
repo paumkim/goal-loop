@@ -97,31 +97,41 @@ export function stripLoneSurrogates(text: string): string {
 
 /**
  * Rows a `wrapMode="word"` cell needs to paint `text` at `width` terminal cells. Greedy word wrap on
- * single spaces (the card's remediation grammar), width measured with stringWidth, never mid-word.
- * A word longer than the line hard-breaks across as many rows as it needs. An empty string paints one
- * line. Matches the card's `flexGrow` cell, which wraps at spaces and hard-breaks what cannot fit.
+ * any whitespace run (the card's remediation grammar), width measured with stringWidth, never
+ * mid-word. A word longer than the line hard-breaks across as many rows as it needs. An explicit
+ * newline forces a new row even when the following text would fit, matching the cell's paint. An
+ * empty string paints one line. Matches the card's `flexGrow` cell, which wraps at whitespace and
+ * hard-breaks what cannot fit.
  */
 export function wrapLines(text: string, width: number): number {
-  const max = Math.max(1, Math.floor(width))
-  let lines = 1
-  let used = 0
-  for (const word of text.split(" ")) {
-    if (word === "") continue
-    const w = cellWidth(word)
-    const sep = used === 0 ? 0 : 1
-    if (used > 0 && used + sep + w > max) {
-      lines += 1
-      used = 0
-    }
-    if (w > max) {
-      const extra = Math.floor((w - 1) / max)
-      lines += extra
-      used = w % max === 0 ? max : w % max
-    } else {
-      used += (used === 0 ? 0 : 1) + w
+  // A non-finite width is a corrupt measurement, not "unbounded": NaN made every comparison false
+  // and returned one line no matter the text. Clamp to the same one-cell minimum the finite path uses
+  // so the count stays deterministic.
+  const max = Number.isFinite(width) ? Math.max(1, Math.floor(width)) : 1
+  let lines = 0
+  // A newline paints a new row in the cell regardless of how little text follows it, so count each
+  // explicit line separately rather than folding the whole string into one wrapping pass.
+  for (const line of text.split("\n")) {
+    lines += 1
+    let used = 0
+    for (const word of line.split(/\s+/)) {
+      if (word === "") continue
+      const w = cellWidth(word)
+      const sep = used === 0 ? 0 : 1
+      if (used > 0 && used + sep + w > max) {
+        lines += 1
+        used = 0
+      }
+      if (w > max) {
+        const extra = Math.floor((w - 1) / max)
+        lines += extra
+        used = w % max === 0 ? max : w % max
+      } else {
+        used += (used === 0 ? 0 : 1) + w
+      }
     }
   }
-  return lines
+  return Math.max(1, lines)
 }
 
 /**

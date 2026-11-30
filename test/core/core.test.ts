@@ -1270,6 +1270,25 @@ describe("wrapLines", () => {
     // 30 CJK glyphs = 60 cells; at 49 cells per line that is two lines, never one
     expect(wrapLines("床".repeat(30), 49)).toBe(2)
   })
+
+  test("an explicit newline forces a row even when the text would otherwise fit", () => {
+    // The old split-on-space measured the whole string as one word and returned one row.
+    expect(wrapLines("line one\nline two", 49)).toBe(2)
+    expect(wrapLines("a\n\n\nb", 49)).toBe(4)
+    expect(wrapLines("short\n" + "b".repeat(100), 49)).toBe(4) // second line hard-breaks into three rows
+  })
+
+  test("any whitespace run separates words, so tabs wrap like spaces", () => {
+    expect(wrapLines("a\tb", 1)).toBe(2) // the tab separates two words that no longer fit on one cell
+    expect(wrapLines("aa\tbb", 5)).toBe(1)
+  })
+
+  test("a non-finite width is clamped to the finite minimum instead of collapsing every comparison", () => {
+    // NaN previously made `used + sep + w > max` always false, so any text returned one line.
+    expect(wrapLines("a", NaN)).toBe(1)
+    expect(wrapLines("abcd", NaN)).toBe(4)
+    expect(wrapLines("ab cd", Infinity)).toBeGreaterThan(1)
+  })
 })
 
 describe("formatSpend", () => {

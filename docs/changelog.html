@@ -271,3 +271,5 @@
 <!-- behavior-change: format-value-throws-on-nested-bigint — formatValue no longer throws on nested bigints, circular structures or hostile toJSON/toString implementations; nested bigints render with the same `n` suffix as top-level ones and other unserializable values fall back to safe text. -->
 
 <!-- behavior-change: branch-exists-matches-directory — branchExists no longer reports a branch as existing when only a directory of nested refs shares its name (refs/heads/a/b no longer makes branch `a` appear to exist). -->
+
+<!-- behavior-change: format-wrap-lines-ignores-newlines — wrapLines counts embedded newlines as forced rows, wraps on any whitespace run, and clamps non-finite widths so NaN no longer collapses every input to one line. -->
