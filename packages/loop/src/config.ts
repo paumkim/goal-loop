@@ -11,6 +11,13 @@ export const DEFAULTS = {
   maxLoops: 5,
 } as const;
 
+/**
+ * A finite number or the default. JSON and CLI flags can deliver NaN, null or a string; a NaN cap
+ * would make every `completed >= maxLoops` comparison false and silently remove the loop's hard stop.
+ */
+const numeric = (value: unknown, fallback: number): number =>
+  typeof value === "number" && Number.isFinite(value) ? value : fallback;
+
 export function configPath(cwd = process.cwd()): string {
   return `${cwd}/${DEFAULTS.dir}/config.json`;
 }
@@ -29,11 +36,11 @@ export function loadConfig(cwd = process.cwd()): Config {
   return {
     parent: raw.parent,
     dir: raw.dir ?? `${cwd}/${DEFAULTS.dir}`,
-    minQueue: raw.minQueue ?? DEFAULTS.minQueue,
-    staleMs: raw.staleMs ?? DEFAULTS.staleMs,
+    minQueue: numeric(raw.minQueue, DEFAULTS.minQueue),
+    staleMs: numeric(raw.staleMs, DEFAULTS.staleMs),
     plannerAgent: raw.plannerAgent ?? DEFAULTS.plannerAgent,
-    planCooldownMs: raw.planCooldownMs ?? DEFAULTS.planCooldownMs,
-    maxLoops: raw.maxLoops ?? DEFAULTS.maxLoops,
+    planCooldownMs: numeric(raw.planCooldownMs, DEFAULTS.planCooldownMs),
+    maxLoops: numeric(raw.maxLoops, DEFAULTS.maxLoops),
   };
 }
 
@@ -53,11 +60,11 @@ export function initConfig(args: InitArgs): Config {
   const cfg: Config = {
     parent: args.parent,
     dir,
-    minQueue: args.minQueue ?? DEFAULTS.minQueue,
-    staleMs: args.staleMs ?? DEFAULTS.staleMs,
+    minQueue: numeric(args.minQueue, DEFAULTS.minQueue),
+    staleMs: numeric(args.staleMs, DEFAULTS.staleMs),
     plannerAgent: args.plannerAgent ?? DEFAULTS.plannerAgent,
-    planCooldownMs: args.planCooldownMs ?? DEFAULTS.planCooldownMs,
-    maxLoops: args.maxLoops ?? DEFAULTS.maxLoops,
+    planCooldownMs: numeric(args.planCooldownMs, DEFAULTS.planCooldownMs),
+    maxLoops: numeric(args.maxLoops, DEFAULTS.maxLoops),
   };
   mkdirSync(dirname(configPath(cwd)), { recursive: true });
   writeFileSync(configPath(cwd), JSON.stringify(cfg, null, 2) + "\n");

@@ -1,0 +1,1 @@
+<!-- behavior-change: loop-numeric-config-guard — the bounded loop now rejects malformed numeric config values (NaN, null, strings) and falls back to defaults, so a bad CLI flag or config.json entry can no longer disable the hard maxLoops cap. -->
