@@ -1,3 +1,0 @@
-# Normalize Formatting and Lint
-
-Bring this repository into conformance with its own formatter and linter configuration without changing behavior. Discover the tooling and config from manifests and scripts, then run the canonical check command to record the violation baseline. Apply the repository's own fix command to source files it owns, leaving generated, vendored, and minified files excluded. Fix remaining violations by hand only when the rule is unambiguous and behavior-preserving, and never weaken lint rules to reduce the count. Show me the final violation count and confirm the checks still pass.

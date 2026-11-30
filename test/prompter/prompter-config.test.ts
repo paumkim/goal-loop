@@ -10,7 +10,7 @@ describe("config", () => {
     expect(DEFAULT_CONFIG.maxTasksPerTick).toBe(1)
     expect(DEFAULT_CONFIG.maxSpendUsd).toBe(2)
     expect(DEFAULT_CONFIG.requireCleanTree).toBe(true)
-    expect(DEFAULT_CONFIG.prompts).toEqual(["maintenance/autonomous-maintainer.md"])
+    expect(DEFAULT_CONFIG.prompts).toEqual([])
   })
 
   test("mergeConfig applies partial overrides and clamps ranges", () => {
@@ -57,14 +57,14 @@ describe("config", () => {
 
   test("normalize resolves relative paths and validates model", () => {
     const config = normalize(mergeConfig(DEFAULT_CONFIG, {
-      promptLibrary: "./prompts",
+      promptLibrary: "./library",
       plugin: "./plugin",
       stopFiles: ["STOP"],
       allowedRepos: ["."],
       stateFile: "journal.jsonl",
       model: "opencode/deepseek-v4.1-flash-free",
     }), "/repo")
-    expect(config.promptLibrary).toBe("/repo/prompts")
+    expect(config.promptLibrary).toBe("/repo/library")
     expect(config.plugin).toBe("/repo/plugin")
     expect(config.stopFiles).toEqual(["/repo/STOP"])
     expect(config.allowedRepos).toEqual(["/repo"])

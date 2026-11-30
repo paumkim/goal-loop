@@ -43,7 +43,7 @@ refs.test.ts` CANDIDATE_DIRS was retargeted to `script` only by the landed reorg
   `RELEASE-CHECKLIST.md`, `packages/coordinator/bin/coordinator`, and the listed path-pinning tests.
 - **Group 2 — Code** (lease `repo-reorg-code`): `src/`, `dist/`, `bin/`, and every test file not owned
   by Group 1, including `test/docs-line-refs.test.ts`.
-- `prompts/` and the rest of `packages/coordinator/` are unchanged by this plan.
+- The rest of `packages/coordinator/` is unchanged by this plan.
 
 ## Target tree
 
@@ -75,7 +75,7 @@ refs.test.ts` CANDIDATE_DIRS was retargeted to `script` only by the landed reorg
 │   ├── parallel-work.md, judge-flow.md, wiring-audit.md, todo-comment-triage.md
 │   ├── audits/
 │   └── assets/
-├── prompts/, bin/, dist/, packages/coordinator/   # unchanged
+├── bin/, dist/, packages/coordinator/   # unchanged
 └── test/
 ```
 

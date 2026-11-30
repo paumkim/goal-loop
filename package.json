@@ -48,7 +48,6 @@
     "packages/loop/src",
     "packages/loop/README.md",
     "packages/loop/package.json",
-    "prompts",
     "install.sh"
   ],
   "engines": {

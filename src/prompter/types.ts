@@ -39,9 +39,9 @@ export interface Config {
   readonly baseBranch: string
   /** Task branch prefix; the short task id is appended. */
   readonly branchPrefix: string
-  /** Absolute path to the prompt library root (the `prompts/` directory). */
+  /** Absolute path to an optional user-supplied prompt library root; empty means none. */
   readonly promptLibrary: string
-  /** Prompt files under promptLibrary used as workflow guidance. */
+  /** Optional prompt files under promptLibrary used as workflow guidance; empty means none. */
   readonly prompts: readonly string[]
   /** goal-loop plugin path/module spec. Empty means rely on global opencode config. */
   readonly plugin: string

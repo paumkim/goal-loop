@@ -75,7 +75,6 @@ export const envOverrides = (env: NodeJS.ProcessEnv): Raw => {
 
 /** Resolve relative paths and validate cross-field constraints. */
 export const normalize = (config: Config, repo: string): Config => {
-  if (config.prompts.length === 0) throw new Error("config: prompts must contain at least one prompt file")
   if (config.model) parseModel(config.model)
   if (config.branchPrefix.includes("..") || path.isAbsolute(config.branchPrefix)) {
     throw new Error("config: branchPrefix must be a simple relative prefix")

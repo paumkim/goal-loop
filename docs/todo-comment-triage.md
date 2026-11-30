@@ -46,7 +46,6 @@ The 167 broad matches are all false positives or historical/definitional referen
 | `test/plugin.test.ts`, `test/core.test.ts`, `src/plugin/host-hooks.ts`, `src/runtime/controller.ts` | 8 | Roman numerals in test names and explanatory comments (`CXXX`, `LXXXVII`, `XXXVII`, `CXXXVIII`). |
 | `bun.lock` | 3 | `XXX` inside base64 integrity hashes. Dependency lockfile — out of scope. |
 | `docs/improvement-backlog.json` | 3 | Workstream labels plus the word `TODO/FIXME` inside a **done** item's historical `improvement` text. Not a marker comment. |
-| `prompts/maintenance/todo-triage.md`, `prompts/README.md` | 3 | This maintenance prompt's own definition and its index link. Keep. |
 | `checklist/over-engineering-checklist.md` | 1 | Standing rule: `No TODO / FIXME / HACK / XXX markers in src, bin, scripts, packages.` Keep. |
 
 The word-boundary scans narrow this further: the 19 case-sensitive matches are 15 workstream-log

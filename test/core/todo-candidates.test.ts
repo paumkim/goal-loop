@@ -27,12 +27,12 @@ describe("classifyTodoCandidates", () => {
       file("SPEC.md", "// TODO: this is an append-only workstream label, not debt (XXXV, XXX)"),
       file("docs/changelog.html", "<!-- TODO: historical entry XXXVIII -->"),
       file("bun.lock", '"pkg": "sha512-XXXabcDEF+/=abcdefghijklmnopqrstuvwxyz"'),
-      file("prompts/maintenance/todo-triage.md", "TODO/FIXME/HACK/XXX are the four markers this task triages."),
+      file("docs/audits/todo-audit.md", "TODO/FIXME/HACK/XXX are the four markers this task triages."),
     ]
     const result = classifyTodoCandidates(files)
 
     // Ten raw word-boundary markers across every supplied file: the "before" count precedes the
-    // path exclusion (3 in src, 2 in SPEC, 1 in the changelog, 4 in the prompts definition).
+    // path exclusion (3 in src, 2 in SPEC, 1 in the changelog, 4 in the excluded audit definition).
     expect(result.beforeCount).toBe(10)
     expect(result.afterCount).toBe(2)
     expect(result.candidates.map((candidate) => candidate.marker)).toEqual(["TODO", "FIXME"])

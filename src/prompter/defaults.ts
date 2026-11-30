@@ -1,16 +1,13 @@
-import path from "node:path"
 import type { Config } from "./types.ts"
 
-/** Bundled prompt library: resolves from this source file to <package-root>/prompts. */
-const DEFAULT_PROMPT_LIBRARY = path.resolve(import.meta.dir, "..", "..", "prompts")
 
 export const DEFAULT_CONFIG: Config = {
   backlog: "AUTONOMY.md",
   configFile: ".prompter/config.json",
   baseBranch: "dev",
   branchPrefix: "autonomy/",
-  promptLibrary: DEFAULT_PROMPT_LIBRARY,
-  prompts: ["maintenance/autonomous-maintainer.md"],
+  promptLibrary: "",
+  prompts: [],
   plugin: "",
   maxTasksPerTick: 1,
   maxSpendUsd: 2,
@@ -49,8 +46,8 @@ export const CONFIG_TEMPLATE = {
   backlog: "AUTONOMY.md",
   baseBranch: "dev",
   branchPrefix: "autonomy/",
-  promptLibrary: DEFAULT_PROMPT_LIBRARY,
-  prompts: ["maintenance/autonomous-maintainer.md"],
+  promptLibrary: "",
+  prompts: [],
   model: "",
   maxTasksPerTick: 1,
   maxSpendUsd: 2,

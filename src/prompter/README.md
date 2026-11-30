@@ -8,7 +8,7 @@ The autonomous work loop: intake, safety, review, apply, CLI and its state.
 | `backlog.ts` | — |
 | `cli.ts` | — |
 | `config.ts` | Config resolution and defaults; canonical unions are re-exported from here. |
-| `defaults.ts` | Bundled prompt library: resolves from this source file to <package-root>/prompts. |
+| `defaults.ts` | Config defaults; no bundled prompt library. |
 | `driver.ts` | — |
 | `git.ts` | — |
 | `goal-rpc.ts` | Mirrors goal-loop's shared RPC contract so prompter needs no source import from that repo — and, crucially, no *runtime* import of… |

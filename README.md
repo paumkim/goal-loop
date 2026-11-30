@@ -158,7 +158,7 @@ Many settings can be overridden via environment variables (the nested `update` g
 | Gate, render, release and diagnostic scripts | `script/README.md` |
 | Plugin, core, runtime, TUI and prompter | `src/`, `bin/`, `dist/` |
 | `/goal` vs `/loop` command code | `src/plugin/goal/`, `src/plugin/goal-loop/`; `/loop` bridges to the queue loop in `packages/loop/src/` |
-| Agent prompts and coordinator binary | `prompts/`, `packages/coordinator/` |
+| Coordinator binary | `packages/coordinator/` |
 | Reorganization plan and phase order | `docs/reorganization-plan.md` |
 
 ## Documentation

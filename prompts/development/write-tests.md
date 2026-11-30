@@ -1,3 +1,0 @@
-# Write Tests for Existing Behavior
-
-Add focused tests that lock in the real behavior of <area> in this project and cover meaningful gaps. Choose high-value behaviors, favoring critical paths, edge cases, and regression-prone logic over a coverage number. Confirm the intended behavior from code, docs, and existing tests before writing assertions, and report ambiguity instead of encoding a wrong expectation. Write deterministic, isolated tests in the project's style, named by behavior, covering happy path, edge cases, and failure modes. Keep them fast without weakening existing tests or adding sleeps and broad retries, and tell me which gaps you left uncovered.
