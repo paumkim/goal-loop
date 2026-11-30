@@ -32,6 +32,8 @@ import { GoalRpc } from "../runtime/rpc.ts"
 import { dialogStatusCommands } from "../core/ui/dialog-keys.ts"
 import { parseChangedEvent, parseListGoalOutput, parseNotice, sameDirectory } from "../core/coordinator/wire.ts"
 import { withIntentGlyph, activityWord, activityBadgeCells, intentAccent, applyIntentSignal, intentForActivity, pillActivityIntent, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type AgentIntent, type IntentSignal, type ActivityMap } from "./intent.ts"
+import { createTimerBookkeeping, logUiError, refreshThenStorage, elapsedOf } from "./app-helpers.ts"
+export { refreshThenStorage }
 
 type Entry = GoalSnapshotCacheEntry
 
@@ -40,97 +42,6 @@ const TICK_MS = 15_000
 // here, that notice was dropped for every session except the current one — the exact failure a worker needs
 // to see from another tab. Level alone cannot decide: status/info notices from peers stay quiet.
 const ATTENTION_KINDS: ReadonlySet<string> = new Set(["achieved", "impossible", "failed", "paused", "error"])
-
-/**
- * Setup-scope timer and disposer bookkeeping: one owner for the per-session intent fades, the terminal
- * acknowledgments, the in-dialog copy ack, the clock tick and the tool-event subscriptions. The
- * callbacks stay at their call sites — only the scheduling, tracking and teardown move here.
- */
-const createTimerBookkeeping = () => {
-  const intentTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  const terminalTimers = new Set<ReturnType<typeof setTimeout>>()
-  const toolEventDisposers: Array<() => void> = []
-  let statusCopiedTimer: ReturnType<typeof setTimeout> | undefined
-  let clockTimer: ReturnType<typeof setInterval> | undefined
-  return {
-    /** Restart one session's notice-fade timer; the expiry callback is the caller's signal update. */
-    noteIntent: (sessionID: string, ms: number, onExpire: () => void): void => {
-      const pending = intentTimers.get(sessionID)
-      if (pending !== undefined) clearTimeout(pending)
-      intentTimers.set(sessionID, setTimeout(() => {
-        intentTimers.delete(sessionID)
-        onExpire()
-      }, ms))
-    },
-    /** Self-terminating terminal acknowledgment: it removes itself from the tracked set when it fires. */
-    noteTerminal: (ms: number, onExpire: () => void): void => {
-      const timer = setTimeout(() => {
-        terminalTimers.delete(timer)
-        onExpire()
-      }, ms)
-      terminalTimers.add(timer)
-    },
-    /** One replaceable in-dialog copy acknowledgment. */
-    noteStatusCopy: (ms: number, onExpire: () => void): void => {
-      if (statusCopiedTimer) clearTimeout(statusCopiedTimer)
-      statusCopiedTimer = setTimeout(onExpire, ms)
-    },
-    trackDisposers: (...disposers: Array<() => void>): void => {
-      toolEventDisposers.push(...disposers)
-    },
-    startClock: (tick: () => void, ms: number): void => {
-      if (clockTimer) clearInterval(clockTimer)
-      clockTimer = setInterval(tick, ms)
-    },
-    dispose: (): void => {
-      if (clockTimer) clearInterval(clockTimer)
-      for (const dispose of toolEventDisposers) dispose()
-      for (const pending of intentTimers.values()) clearTimeout(pending)
-      intentTimers.clear()
-      if (statusCopiedTimer) clearTimeout(statusCopiedTimer)
-      for (const pending of terminalTimers) clearTimeout(pending)
-      terminalTimers.clear()
-    },
-  }
-}
-
-/**
- * Keep the full error — stack included — in the host log, while only `userFacingError()` text reaches
- * the user. Previously the dialog toast and the render fallback PAINTED the raw stack; that leaked raw
- * frames (and host paths) into the panel. Logging here preserves the diagnostic that was shown, and the
- * try/catch keeps a broken console from taking the UI down.
- */
-const logUiError = (where: string, error: unknown): void => {
-  try {
-    console.error(`goal-loop: ${where}`, error)
-  } catch {
-    // Logging must never take the UI down.
-  }
-}
-
-/**
- * One ordered re-pull: the RPC answer first, the mirror only when that answer failed. The mirror is a
- * best-effort copy of an earlier emission; reading it alongside (or after) a slow RPC let a stale
- * snapshot win the last-write race and roll the chrome back on reconnect and every stale tick. This is
- * the same posture `ensure` already takes, lifted to the two fire-and-forget paths. Both steps are
- * guarded, so the helper never rejects: callers can fire it without a `.catch`.
- */
-export const refreshThenStorage = async (refresh: () => Promise<boolean>, refreshFromStorage: () => Promise<boolean>): Promise<boolean> => {
-  try {
-    if (await refresh()) return true
-  } catch {
-    // A failed pull is exactly the case the mirror backstops.
-  }
-  try {
-    return await refreshFromStorage()
-  } catch {
-    return false
-  }
-}
-
-/** Elapsed wall time for display: the record's elapsed plus the idle time since the snapshot arrived (live goals only). */
-const elapsedOf = (g: GoalSnapshot, receivedAt: number | undefined, nowMs: number) =>
-  g.status === "active" ? g.elapsedMs + Math.max(0, nowMs - (receivedAt ?? nowMs)) : g.elapsedMs
 
 /**
  * Host xlarge dialogs size to their content and can outgrow the terminal; clamping the column to the
