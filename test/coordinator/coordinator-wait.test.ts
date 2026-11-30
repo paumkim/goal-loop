@@ -123,6 +123,9 @@ describe("coordinator standby", () => {
     expect(isMergeTurn(state(), "later")).toBe(false)
     expect(isMergeTurn(state(), "working")).toBe(false)
     expect(isMergeTurn(state(), "missing")).toBe(false)
+    // Busy gate: a live merge lock suppresses the wake entirely, so the parked session gets no
+    // instruction to re-check or poll and simply stays parked until the gate is free again.
+    expect(isMergeTurn(state({ mergeLock: { holder: "other" } }), "earlier")).toBe(false)
   })
 
   test("a lease already at the merge head needs no standby wake", () => {

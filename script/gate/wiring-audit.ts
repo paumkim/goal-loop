@@ -124,6 +124,20 @@ pattern("merge-wake-first-and-only", "src/core/coordinator/coordinator-wait.ts",
 pattern("merge-wake-owned-by-gate", "src/plugin/hooks/standby.ts", /mergeTurnWakeText\(slug, bin\)/)
 pattern("merge-wake-verbatim-on-read", "src/plugin/hooks/messaging.ts", /isMergeTurnWakeText/)
 
+// The retired "drain the merge queue yourself" path must not survive next to the one-shot rule.
+const plannerSrc = read("src/agents/prompts/planner.ts")
+const waitSrc = read("src/core/coordinator/coordinator-wait.ts")
+check(
+  "retired-poll-directive-absent",
+  !/on that wake, run/.test(plannerSrc) && !/drain the merge queue/.test(waitSrc),
+  "no retired poll-the-queue directive in the agent flow or the gate",
+)
+check(
+  "one-shot-wake-single-path",
+  /NOT MERGE HEAD/.test(plannerSrc) && /MERGE HEAD/.test(plannerSrc) && /first and only action/.test(plannerSrc),
+  "planner states exactly two branches: park or one-shot merge",
+)
+
 // ---- report -------------------------------------------------------------------------------------------
 for (const c of checks) console.log(`${c.ok ? "PASS" : "FAIL"}  ${c.id.padEnd(34)} ${c.detail}`)
 const failed = checks.filter((c) => !c.ok).length
