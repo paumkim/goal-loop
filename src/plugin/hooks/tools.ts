@@ -2,14 +2,12 @@
 import type { Plugin } from "@opencode/plugin"
 import type { Logger, SessionPort } from "../../runtime/ports.ts"
 import type { AgentMessaging } from "../../runtime/messaging.ts"
-import type { BackgroundTracker, HeadlessToolEvent } from "../../runtime/background.ts"
 import {
   loadSessionReports,
   renderSessionReports,
   SESSION_REPORT_DIGEST_CHARS,
   SESSION_REPORT_MAX_CHARS,
 } from "../../runtime/session-reports.ts"
-import { headlessToolSignal } from "../../runtime/background.ts"
 import { registerSessionOnLease } from "../../core/coordinator/coordinator-identity.ts"
 import { claimedSlugFromClaimOutput, standbySlugFromSubmitOutput } from "../../core/coordinator/coordinator-wait.ts"
 import { evaluatorChildBySession } from "../../harness.ts"
@@ -219,30 +217,18 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
 export interface ToolHookDeps {
   readonly ctx: Plugin.Context
   readonly log: Logger
-  readonly background: BackgroundTracker
   readonly agentIdFor: (sessionID: string) => Promise<string>
   readonly parkStandby: (sessionID: string, slug: string, address: string) => Promise<ParkResult>
   readonly coordinatorBin: string | undefined
 }
 
 export async function registerToolHooks(deps: ToolHookDeps): Promise<void> {
-  const { ctx, log, background, agentIdFor, parkStandby, coordinatorBin } = deps
+  const { ctx, log, agentIdFor, parkStandby, coordinatorBin } = deps
   // Delegation-flow integration: a worker that submits through the coordinator is parked automatically, even
   // if it never calls goal_standby — unless its lease is already the merge head, in which case the live worker
   // lands it in the current turn. The submit output is the same durable signal the CLI prints on success;
   // a failed call or a mere transcript mention cannot park a session.
   await ctx.tool.hook("execute.after", (event) => {
-    // A headless child runs in another OpenCode process, so its sessions and shells never reach this host's
-    // event stream. The tool hook is the only in-process signal that the owner delegated work: a background
-    // dispatch returns `{ status: "running" }` immediately, and its name stays pending until the headless
-    // plugin injects the settled report. Counting it as a worker keeps the verdict gate from judging a turn
-    // whose agents are still running — the failure in screenshot 123706, where the evaluator nudged a parent
-    // that was still waiting on five dispatched agents.
-    const signal = headlessToolSignal(event as unknown as HeadlessToolEvent)
-    if (signal !== undefined) {
-      if (signal.started) background.noteHeadless(signal.sessionID, signal.name)
-      else background.settleHeadless(signal.sessionID, signal.name)
-    }
     if (event.status !== "completed" || !/\b(shell|bash)\b/.test(event.tool)) return
     const submitted = standbySlugFromSubmitOutput(event.result)
     if (submitted) {
