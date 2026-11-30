@@ -342,12 +342,15 @@
       "paths": "src/core/prompts/mirror.ts,src/core/prompts/index.ts,src/core/prompts.ts,src/plugin/hooks/messaging.ts,src/plugin/hooks/tools.ts,src/runtime/messaging.ts,test/core/core.test.ts,test/plugin/plugin.test.ts,test/rubric/rubric-controller.test.ts,test/runtime/session-reports.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/agent-message-email-wake",
       "worktree": "worktree/wt-agent-message-email-wake",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-11-30T10:41:11Z",
-      "activityAt": "2026-11-30T10:41:11Z",
-      "activity": "claimed agent-message-email-wake — ready for work",
+      "activityAt": "2026-11-30T10:51:19Z",
+      "activity": "submitted agent-message-email-wake — awaiting merge",
       "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
-      "sessionAt": "2026-11-30T10:41:11Z"
+      "sessionAt": "2026-11-30T10:41:11Z",
+      "submittedAt": "2026-11-30T10:51:19Z",
+      "mergedAt": "2026-11-30T10:54:25Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
