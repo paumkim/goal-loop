@@ -10037,6 +10037,21 @@
       "submittedAt": "2026-11-30T00:37:55Z",
       "mergedAt": "2026-11-30T00:40:32Z",
       "mergedInto": "dev"
+    },
+    "dossier-short-sha-doc-drift": {
+      "agent": "orchestrator",
+      "paths": "src/core/dossier.ts,test/core/dossier.test.ts,test/prompter/cleanup-behavior-pins.test.ts,SPEC.md,docs/changelog.html,dist/tui.js",
+      "branch": "wt/dossier-short-sha-doc-drift",
+      "worktree": "worktree/wt-dossier-short-sha-doc-drift",
+      "status": "done",
+      "createdAt": "2026-11-30T00:45:24Z",
+      "activityAt": "2026-11-30T00:48:16Z",
+      "activity": "submitted dossier-short-sha-doc-drift — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-30T00:45:24Z",
+      "submittedAt": "2026-11-30T00:48:16Z",
+      "mergedAt": "2026-11-30T00:50:55Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
