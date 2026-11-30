@@ -12,27 +12,29 @@ import type { ScrollBoxRenderable } from "@opentui/core"
 import { TextAttributes, type ColorInput } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import type { JSX } from "@opentui/solid"
-import { createMemo, createSignal, createEffect, onCleanup, Show, ErrorBoundary } from "solid-js"
+import { createSignal, ErrorBoundary } from "solid-js"
 import { goalGlyph } from "../core/ui/format.ts"
 import { buildLoopDossier } from "../core/evidence/dossier.ts"
-import { isLive, isPlanningSnapshot, type GoalSnapshot, type Notice } from "../core/foundation/types.ts"
+import { isLive, type GoalSnapshot } from "../core/foundation/types.ts"
 import { userFacingError } from "./error.ts"
 import { StatusDialogBody, foreignLiveRows, FOREIGN_ROWS_VISIBLE } from "./dialog/status.tsx"
-import { HudCard, hudCardRows, pinBudget, DialogFooter, type HudCardTheme } from "./hud/card.tsx"
+import { DialogFooter, type HudCardTheme } from "./hud/card.tsx"
 import { scrollbarTrackOptions, type HostScrollbarTheme } from "../core/ui/scrollbar.ts"
-import { pillModel, pinSuffix, motionDisabled, terminalPill, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs, expiredTerminalSessionIDs, TERMINAL_ACK_MS, ACK_FLASH_MS, pillMotionNeeded, breathCrest, BREATH_PHASE_MS, isRetryStuck, achievedAckAccentColor, contextMenuRows, nextMenuIndex, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type NeutralTheme } from "../core/ui/hud.ts"
-import { preserveCarriedFields, applySnapshot, goalsEqual, dropSessions, shouldKeepPlanningPlaceholder, isStalePlanningPull, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
-import { makeGoalRefresh } from "../core/ui/repull.ts"
-import { pumpRpcEvent } from "../core/ui/rpc-pump.ts"
+import { motionDisabled, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs, expiredTerminalSessionIDs, TERMINAL_ACK_MS, ACK_FLASH_MS } from "../core/ui/hud.ts"
+import { dropSessions, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { createGoalMirror } from "../core/judging/mirror.ts"
 import { createDossierActions } from "./actions.ts"
 import { registerGlobalKeymap } from "./keymap.ts"
-import { COPY_ACK_MS, TOAST_COPY_MS, TOAST_DIALOG_ERROR_MS, TOAST_ERROR_MS, TOAST_NOTICE_MS, TOAST_WARNING_MS } from "./constants.ts"
+import { COPY_ACK_MS, TOAST_COPY_MS, TOAST_DIALOG_ERROR_MS, TOAST_ERROR_MS } from "./constants.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
 import { dialogStatusCommands } from "../core/ui/dialog-keys.ts"
-import { parseChangedEvent, parseListGoalOutput, parseNotice, sameDirectory } from "../core/coordinator/wire.ts"
-import { withIntentGlyph, intentWord, activityBadgeCells, intentAccent, applyIntentSignal, intentForActivity, pillActivityIntent, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type AgentIntent, type IntentSignal, type ActivityMap } from "./intent.ts"
+import { parseListGoalOutput } from "../core/coordinator/wire.ts"
+import { applyIntentSignal, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type IntentSignal, type ActivityMap } from "./intent.ts"
 import { createTimerBookkeeping, logUiError, refreshThenStorage, elapsedOf } from "./app-helpers.ts"
+import { createHudView } from "./mount.tsx"
+import { createSessionCache } from "./session-cache.ts"
+import { createNotices } from "./notices.ts"
+import { createRpcPump } from "./rpc-pump-setup.ts"
 export { refreshThenStorage }
 
 type Entry = GoalSnapshotCacheEntry
@@ -41,7 +43,6 @@ const TICK_MS = 15_000
 // A judge-reply failure arrives as kind "error" (the hooks emitter), not as a terminal verdict. Without it
 // here, that notice was dropped for every session except the current one — the exact failure a worker needs
 // to see from another tab. Level alone cannot decide: status/info notices from peers stay quiet.
-const ATTENTION_KINDS: ReadonlySet<string> = new Set(["achieved", "impossible", "failed", "paused", "error"])
 
 /**
  * Host xlarge dialogs size to their content and can outgrow the terminal; clamping the column to the
@@ -101,13 +102,6 @@ export default Plugin.define({
       context.data.on("session.execution.failed", (event) => noteSignal({ type: "execution-failed", sessionID: event.data.sessionID })),
       context.data.on("session.execution.interrupted", (event) => noteSignal({ type: "execution-interrupted", sessionID: event.data.sessionID })),
     )
-    const sessionLabel = (sessionID: string): string => {
-      try {
-        return context.data.session.get(sessionID)?.title ?? sessionID
-      } catch {
-        return sessionID.slice(-12)
-      }
-    }
     // The foreign-goals list has its own liveness flag. Sharing the OWN-get stale flag made a list failure
     // print "snapshot unavailable" over a perfectly fresh local snapshot, while a stale list stayed silent.
     const [dialogOthersStale, setDialogOthersStale] = createSignal(false)
@@ -127,20 +121,6 @@ export default Plugin.define({
         logUiError("refresh-others", error)
         setDialogOthersStale(true)
       })
-    /**
-     * Persistent signal trail. A toast fades in seconds and the transcript scrolls away, so judge-reply
-     * failures and retry/queue-loop/steer notices used to be impossible to recall from the UI. Keep a bounded
-     * per-session tail of the notices that already arrive over RPC; the dialog paints the newest few.
-     * TUI-local and additive — absent in headless renders, so no pinned frame changes.
-     */
-    const NOTICE_TRAIL_CAP = 8
-    const [noticeTrail, setNoticeTrail] = createSignal<Readonly<Record<string, readonly Notice[]>>>({})
-    const noteNotice = (notice: Notice): void => {
-      setNoticeTrail((previous) => {
-        const tail = [...(previous[notice.sessionID] ?? []), notice].slice(-NOTICE_TRAIL_CAP)
-        return { ...previous, [notice.sessionID]: tail }
-      })
-    }
     const [statusDialogSession, setStatusDialogSession] = createSignal<string | undefined>(undefined)
     const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal(false)
     /** View tab: `overview` paints the goal's state at a glance; `ledger` the iteration history at full length; `dossier` the whole record as rendered Markdown. TUI-local, like the pin registry — the strip in the body flips it, the `t` chord cycles it. */
@@ -151,12 +131,6 @@ export default Plugin.define({
     // the keymap factory reads this signal, and closing the dialog resets it so chords re-arm at once.
     const [statusFindOpen, setStatusFindOpen] = createSignal(false)
     const [scrollRef, setScrollRef] = createSignal<ScrollBoxRenderable | undefined>(undefined)
-    const requested = new Set<string>()
-    // Bound the one-shot marker set: unlike the entries cache it has no cap, so a long-lived TUI over
-    // months of session churn would grow it without limit. Clearing wholesale is safe — a re-ensured
-    // session just re-pulls once through the same path.
-    const REQUESTED_CAP = 256
-
     const statusBody = (sessionID: string, fallback: string) => {
       const entry = () => entries()[sessionID]
       const goal = () => entry()?.goal ?? undefined
@@ -190,9 +164,9 @@ export default Plugin.define({
         onToggleExpandedOthers: () => setForeignMoreExpanded((v) => !v),
         noticeStale: () => dialogNoticeStale(),
         noticeOthersStale: () => dialogOthersStale(),
-        trail: () => noticeTrail()[sessionID] ?? [],
+        trail: () => notices.trail()[sessionID] ?? [],
         others: others(),
-        sessionLabel,
+        sessionLabel: notices.sessionLabel,
       }
       return <StatusDialogBody {...bodyProps} onFindOpenChange={setStatusFindOpen} />
     }
@@ -233,8 +207,8 @@ export default Plugin.define({
       // priority-100 Esc layer must not compete with the modal's own), so opening the dialog
       // takes the card down here at the one point every caller passes through — openDashboard,
       // and the /goal / palette `status` notice path, which bypasses openDashboard entirely.
-      setContextOpen(false)
-      setHudSession(undefined)
+      hud.setContextOpen(false)
+      hud.setHudSession(undefined)
       setDialogNoticeStale(false)
       setDialogOthersStale(false)
       // Pull a fresh snapshot (with spend) so the dialog renders current data; the notice text stays the fallback.
@@ -290,12 +264,12 @@ export default Plugin.define({
             <DialogFooter
               theme={context.theme as unknown as HudCardTheme}
               mono={reducedColor}
-              pinned={() => isPinned(sessionID)}
+              pinned={() => hud.isPinned(sessionID)}
               copied={statusCopied}
               onCopy={() => {
                 if (copyToClipboard(entries()[sessionID]?.goal?.condition ?? fallback, sessionID)) flashStatusCopied()
               }}
-              onTogglePin={() => togglePin(sessionID)}
+              onTogglePin={() => hud.togglePin(sessionID)}
               onClear={() => requestClearGoal(sessionID)}
             />
           </ClampedColumn>
@@ -346,10 +320,10 @@ export default Plugin.define({
     const [flashing, setFlashing] = createSignal<ReadonlySet<string>>(new Set())
     const releaseCompletion = (sessionID: string) => {
       try {
-        if (getHudSession() === sessionID) setHudSession(undefined)
-        setContextOpen(false)
-        setContextIndex(0)
-        dropPin(sessionID)
+        if (hud.getHudSession() === sessionID) hud.setHudSession(undefined)
+        hud.setContextOpen(false)
+        hud.setContextIndex(0)
+        hud.dropPin(sessionID)
       } catch {}
     }
     const noteTerminal = (sessionID: string, goal: GoalSnapshot) => {
@@ -395,9 +369,18 @@ export default Plugin.define({
      * Resolves false when the payload is malformed — the caller treats it exactly like a rejection (stale
      * chrome must never pass as fresh), and the next tick retries.
      */
-    const refresh = makeGoalRefresh({
-      get: (sessionID) => rpc.get({ sessionID }, at(sessionID)),
-      put: (sessionID, goal) => put(sessionID, goal, true),
+    // The snapshot cache: `put` (intake), `ensure` (lazy first view) and `refresh` (ordered re-pull).
+    // The storage fallback is passed as a thunk so `ensure` can reach `refreshFromStorage` even though
+    // it is defined just below, and `refreshFromStorage` calls the `put` this factory returns.
+    const { refresh, put, ensure } = createSessionCache({
+      fetch: (sessionID) => rpc.get({ sessionID }, at(sessionID)),
+      entries,
+      setEntries,
+      statusDialogSession,
+      releaseCompletion,
+      noteTerminal,
+      dropTerminal,
+      refreshFromStorage: (sessionID) => refreshFromStorage(sessionID),
     })
 
     // `OPENCODE_GOAL_MIRROR=0` disables the mirror on BOTH sides. The server plugin already stops writing when the
@@ -423,74 +406,6 @@ export default Plugin.define({
       } catch {
         return false
       }
-    }
-
-    // When a planning placeholder was last seen per session. A re-pull's answer can be composed while
-    // the planner still had no record and delivered after the arm event; this grace window keeps that
-    // stale answer from being read as the freshly armed goal's completion. TUI-local, like the pin.
-    const planningSeenAt = new Map<string, number>()
-
-    const put = (sessionID: string, goal: GoalSnapshot | null, fromPull = false) => {
-      // Completion-moment detection runs before the entries update: a live→terminal transition
-      // arms the acknowledgment pill, a fresh live goal disarms any stale one. Best-effort.
-      let planningInFlight = false
-      try {
-        const previous = entries()[sessionID]?.goal
-        if (isPlanningSnapshot(goal, sessionID)) {
-          planningSeenAt.set(sessionID, Date.now())
-          if (planningSeenAt.size > 64) planningSeenAt.clear()
-        }
-        // The arm-time planner's bar is a live placeholder with no server record. A re-pull while the
-        // planner runs (or a late one after the arm event) resolves null or a stale terminal record;
-        // reading that as the placeholder's completion is what flashed a stale completion, closed the
-        // HUD and dropped the indicator. Keep the placeholder until the real arm snapshot lands.
-        planningInFlight = shouldKeepPlanningPlaceholder(previous, goal, sessionID, fromPull)
-        // Same stale answer, delivered after arm: the cache now holds the real record, so identify it
-        // by the planning window instead. Only pull-sourced answers are suppressed — a `changed`
-        // event (including a user's `cleared`) is always authoritative.
-        if (!planningInFlight && fromPull && isStalePlanningPull(planningSeenAt.get(sessionID), goal, Date.now())) planningInFlight = true
-        // An identical snapshot changes nothing — skip re-arming so the ack window stays 45s from the transition.
-        const unchanged = previous && goal ? goalsEqual(previous, goal) : false
-        const wasLive = previous != null && isLive(previous.status)
-        const nowTerminal = goal !== null && goal !== undefined && !isLive(goal.status)
-        const gone = goal === null || goal === undefined || nowTerminal
-        if (!planningInFlight && !unchanged && wasLive && gone) {
-          // Every live→terminal (or cleared) intake releases the HUD arm, the context menu and the pin —
-          // whether or not an acknowledgment pill arms. Nothing from the finished goal sticks around to
-          // swallow Esc, re-open the card or re-pin its condition onto the next arm in this session.
-          releaseCompletion(sessionID)
-          if (goal && goal.status !== "cleared") noteTerminal(sessionID, goal)
-        } else if (goal && isLive(goal.status)) {
-          dropTerminal(sessionID)
-        }
-      } catch {
-        // The acknowledgment is chrome; a failed probe must not break snapshot intake.
-      }
-      // Keep the live bar painted: a null/stale re-pull must not replace the placeholder in the cache
-      // or the pill unmounts. The real arm snapshot has a different id and flows through normally.
-      if (planningInFlight) return
-      // The `get` RPC pull carries the context estimate and spend; `changed` events usually do not — carry both forward.
-      const mergedGoal = preserveCarriedFields(entries()[sessionID]?.goal, goal)
-      const mergedNow = Date.now()
-      return setEntries((previous) => applySnapshot(previous, sessionID, mergedGoal, mergedNow, statusDialogSession()))
-    }
-
-    /** Lazily fetches a session's goal the first time a view asks for it; events keep it fresh afterwards. */
-    const ensure = (sessionID: string) => {
-      if (requested.has(sessionID)) return
-      if (requested.size >= REQUESTED_CAP) requested.clear()
-      requested.add(sessionID)
-      // makeGoalRefresh resolves false on a malformed payload — release the marker on either failure
-      // so the next render retries instead of black-holing this session's pill forever.
-      refresh(sessionID)
-        .then((ok) => {
-          if (!ok) {
-            requested.delete(sessionID)
-            // RPC lost, but the persisted record may still answer: storage is not proxied through the RPC bridge.
-            void refreshFromStorage(sessionID).catch(() => {})
-          }
-        })
-        .catch(() => requested.delete(sessionID))
     }
 
     const live = (sessionID: string | undefined) => {
@@ -535,90 +450,18 @@ export default Plugin.define({
         sessionID,
       })
     }
-    const onNotice = (notice: Notice) => {
-      try {
-        onNoticeInner(notice)
-      } catch {
-        safeToast({ title: "goal plugin notice handler failed", message: "see logs", variant: "error", duration: TOAST_WARNING_MS })
-      }
-    }
-    const onNoticeInner = (notice: Notice) => {
-      noteNotice(notice)
-      const here = currentSession() === notice.sessionID
-      if (notice.kind === "status") {
-        // formatStatus() repeats the title in its first line ("Goal active: ..."); the dialog renders from the live snapshot itself.
-        // Always open the detail view for the session the notice carries: the notice is the response to an explicit
-        // /goal (or palette) action, so the sessionID identifies where to point it; the previous current-tab gate could
-        // swallow the response entirely when the TUI route did not match.
-        showStatusDialog(notice.sessionID, notice.message)
-        return
-      }
-      const important = ATTENTION_KINDS.has(notice.kind)
-      if (!here && !important) return
-      // Passing sessionID lets the host offer an "Open" action when the notice belongs to a session family
-      // that is not currently open (see the plugin toast adapter in the host sources, plugin/api.tsx).
-      safeToast({
-        title: `${goalGlyph(motionDisabled(process.env))} ${notice.title}`,
-        message: notice.message,
-        variant: notice.level,
-        sessionID: notice.sessionID,
-        duration: notice.level === "error" || notice.level === "warning" ? TOAST_WARNING_MS : TOAST_NOTICE_MS,
-      })
-      if (important)
-        try {
-          // Best-effort like the toast: a host-side notify failure (renderer gone, OS notification
-          // refused, attention subsystem detached) must never surface as an unhandled rejection.
-          void context.attention.notify({
-            title: `OpenCode \u00B7 ${notice.title}`,
-            message: notice.message,
-            notification: { when: "blurred" },
-            sound: { name: notice.kind === "achieved" ? "done" : "error", when: "blurred" },
-          }).catch(() => {})
-        } catch {
-          // Attention is best-effort; the toast already landed.
-        }
-    }
+    // Notice delivery: the dialog's persistent trail, the toast/attention fan-out, and session labels.
+    // The RPC list subscription and dialog opener are injected by this root.
+    const notices = createNotices({
+      showStatusDialog,
+      currentSession,
+      safeToast,
+      notify: (input) => context.attention.notify(input),
+      sessionTitle: (sessionID) => context.data.session.get(sessionID)?.title,
+    })
 
-    /**
-     * Reconnecting pumps for the RPC event streams. The one-shot `events.on` subscriptions they replace
-     * die permanently the moment the harness's shared event connection drops (a service handoff or a
-     * dropped stream): the `@opencode/client` wrapper iterates the shared stream once and never re-opens
-     * it, so a goal left mid-"checking" never receives the verdict's `changed` event again and the pill
-     * strands until the whole TUI restarts (observed live: 77 consecutive HTTP 500s on /api/rpc/goal/get
-     * in the background service, and zero `rpc.goal.changed` deliveries, over 26 minutes on 2026-11-17).
-     * The pumps re-open the stream with a small backoff and run a catch-up re-pull after every reconnect,
-     * so the pill converges to the server's truth within ~a second of the bus reviving instead of never.
-     * A globalThis generation guard aborts a previous TUI plugin generation's pumps on re-setup, so the
-     * pumps never multiply across hot reloads.
-     */
-    const pumpController = new AbortController()
-    const PUMP_GENERATION_KEY = "__opencodeGoalTuiRpcPump__"
-    const pumpGeneration = (globalThis as Record<string, unknown>)[PUMP_GENERATION_KEY]
-    if (pumpGeneration instanceof AbortController) pumpGeneration.abort()
-    ;(globalThis as Record<string, unknown>)[PUMP_GENERATION_KEY] = pumpController
-    const handleChangedEvent = (event: unknown) => {
-      try {
-        const parsed = parseChangedEvent((event as { data?: unknown } | null | undefined)?.data)
-        // Defense-in-depth: a bus that ever crosses processes/directories must not paint another
-        // project's record onto this one (the RPC read paths enforce the same directory scope).
-        // Fail open when this instance has no directory to compare against; null-goal clears carry
-        // no directory and pass through.
-        const local = context.location?.directory
-        if (parsed && parsed.goal && local && !sameDirectory(parsed.goal.directory, local)) return
-        if (parsed) put(parsed.sessionID, parsed.goal)
-        if (statusDialogOpen()) void refreshOthers()
-      } catch {
-        // A malformed event must not take the plugin's render tree down.
-      }
-    }
-    const handleNoticeEvent = (event: unknown) => {
-      try {
-        const notice = parseNotice((event as { data?: unknown } | null | undefined)?.data)
-        if (notice) onNotice(notice)
-      } catch {
-        // Same.
-      }
-    }
+    // Reconnect catch-up: after the bus revives, re-read the server's truth for every cached live/null
+    // entry (bounded by the entries cache) and refresh the dialog's foreign block while it is open.
     const reconnectCatchUp = () => {
       // A reconnect may have swallowed events; re-read the server's truth for every cached live/null entry.
       // Bounded by the entries cache (ENTRY_CAP) and runs at most once per reconnect.
@@ -627,33 +470,16 @@ export default Plugin.define({
       }
       if (statusDialogOpen()) void refreshOthers()
     }
-    const pumpSleep = (ms: number, signal: AbortSignal) =>
-      new Promise<void>((resolve) => {
-        if (signal.aborted) return resolve()
-        const timer = setTimeout(() => {
-          signal.removeEventListener("abort", onAbort)
-          resolve()
-        }, ms)
-        const onAbort = () => {
-          clearTimeout(timer)
-          resolve()
-        }
-        signal.addEventListener("abort", onAbort, { once: true })
-      })
-    void pumpRpcEvent({
-      name: "changed",
-      signal: pumpController.signal,
-      subscribe: () => rpc.events.subscribe("changed", { signal: pumpController.signal }),
-      handle: handleChangedEvent,
+    // Reconnecting pumps for the `changed` and `notice` streams: they survive a dropped shared connection
+    // and run the catch-up above on every reconnect (see src/tui/rpc-pump-setup.ts).
+    const rpcPump = createRpcPump({
+      subscribe: (name, signal) => rpc.events.subscribe(name, { signal }),
+      directory: () => context.location?.directory,
+      put,
+      statusDialogOpen,
+      refreshOthers,
+      onNotice: notices.onNotice,
       catchUp: reconnectCatchUp,
-      sleep: pumpSleep,
-    })
-    void pumpRpcEvent({
-      name: "notice",
-      signal: pumpController.signal,
-      subscribe: () => rpc.events.subscribe("notice", { signal: pumpController.signal }),
-      handle: handleNoticeEvent,
-      sleep: pumpSleep,
     })
 
     // One re-pull per session at a time. The 15s stale-chrome tick must not stack a second pull on a
@@ -690,107 +516,10 @@ export default Plugin.define({
       if (statusDialogOpen()) void refreshOthers()
     }, TICK_MS)
 
-    // One-per-session pin registry: a pinned condition is appended (truncated) to the ambient pill so it
-    // stays visible on the jump row no matter how far the conversation scrolls. Lives at setup scope so the
-    // pill, the HUD card and the /goal dialog all read one source. TUI-local by design — a pin is a view
-    // preference, not goal state.
-    const [pinned, setPinned] = createSignal<ReadonlySet<string>>(new Set())
-    const isPinned = (sessionID: string | undefined) => Boolean(sessionID && pinned().has(sessionID))
-    const togglePin = (sessionID: string | undefined) => {
-      if (!sessionID) return
-      setPinned((previous) => {
-        const next = new Set(previous)
-        if (next.has(sessionID)) next.delete(sessionID)
-        else next.add(sessionID)
-        return next
-      })
-    }
-    // A pin belongs to the goal it was set on: when the goal completes (or is cleared) the pin drops with it,
-    // so a finished goal never silently re-attaches its condition to a new request or new version the next arm.
-    const dropPin = (sessionID: string | undefined) => {
-      if (!sessionID) return
-      setPinned((previous) => {
-        if (!previous.has(sessionID)) return previous
-        const next = new Set(previous)
-        next.delete(sessionID)
-        return next
-      })
-    }
-    // Reduced motion: no breath, no animation. Evaluated once — a user toggling NO_COLOR mid-session gets it on next launch.
-    const motionOk = !motionDisabled(process.env)
     // Reduced color: NO_COLOR / TERM=dumb also drop the plugin's chromatic accents (weight and glyphs carry meaning). Same env predicate as the motion guard.
-    const reducedColor = !motionOk
-    // The breath phase (0..3). Advances on a slow 600ms tick only while the goal is alive; the dot
-    // itself is the only cell that changes. Static (never mounted) under reduced motion.
-    const [breathPhase, setBreathPhase] = createSignal(0)
-
-    // Claims the empty left side of the host's jump-to-latest row (the 1-row strip directly above the
-    // input prompt) for the ambient goal pill: a zero-flow absolute 1-row box at top={-1}. The pill and
-    // the card are ONE accordion surface — the pill is the persistent stripe (the panel's bottom seam
-    // when open), and left click toggles the compact HUD card (level b — the composer-grammar card
-    // expanding upward above the jump row); right click opens the full `/goal` dashboard (level c —
-    // same host dialog as `goal.status`). Pinning the condition
-    // (card `[pin]` button or `p` in the dialog) appends it to the pill so it survives conversation scroll.
-    // The card is dismissible with Esc (keymap layer below), its esc button, or another left click on the pill.
-    // When the goal ends, a live→terminal transition leaves a 45s acknowledgment pill on the jump row
-    // (see noteTerminal / terminalPill) instead of the pill blinking out; `cleared` stays silent.
-    const [getHudSession, setHudSession] = createSignal<string | undefined>(undefined)
+    const reducedColor = motionDisabled(process.env)
     // In-modal copy acknowledgment: host toasts do not render above the modal, so the footer's copy button (and the `c` chord) flip its label to ✓ copied for a beat instead.
     const [statusCopied, setStatusCopied] = createSignal(false)
-    // Right-click context menu on the HUD card: TUI-local view state like the pin and the card itself.
-    const [contextOpen, setContextOpen] = createSignal(false)
-    // The keyboard arm of the open menu: ↑/↓ move a selection index over the same five rows the mouse paints (disabled rows are skipped — the inert-row contract), enter activates, esc collapses the menu before the card. Reset to the first row on every open.
-    const [contextIndex, setContextIndex] = createSignal(0)
-    // One row source for both arms: the painted rows (menuRows on the card) and the up/down/Enter rows
-    // are this same function's output. Its predicates mirror the mouse grammar the card used to compute
-    // on its own — data AND the host's action wiring — so a row can never be clickable but Enter-dead (or
-    // the reverse). This mount wires both actions unconditionally, so the wiring half is two explicit
-    // booleans passed in from here, not a defensive recheck of functions that are always defined.
-    const MENU_WIRING = { copy: true, dossier: true } as const
-    const contextRowsFor = (sessionID: string | undefined, wiring: typeof MENU_WIRING) => {
-      try {
-        const goal = sessionID ? entries()[sessionID]?.goal : undefined
-        return contextMenuRows({
-          hasReason: Boolean(goal?.reason) && wiring.copy,
-          hasDossier: Boolean(goal) && wiring.copy && wiring.dossier,
-        })
-      } catch {
-        return contextMenuRows({ hasReason: false, hasDossier: false })
-      }
-    }
-    const activateContextMenu = (sessionID: string | undefined) => {
-      try {
-        if (!sessionID) return
-        const goal = entries()[sessionID]?.goal
-        const rows = contextRowsFor(sessionID, MENU_WIRING)
-        const row = rows[contextIndex()] ?? rows[0]
-        if (!row || !row.enabled) return
-        switch (row.id) {
-          case CONTEXT_MENU_COPY_CONDITION:
-            if (goal?.condition) copyToClipboard(goal.condition, sessionID)
-            break
-          case CONTEXT_MENU_COPY_REASON:
-            if (goal?.reason) copyToClipboard(goal.reason, sessionID, "reason")
-            break
-          case CONTEXT_MENU_COPY_DOSSIER:
-            if (goal) copyToClipboard(buildLoopDossier(goal, Date.now()), sessionID, "dossier")
-            break
-          case CONTEXT_MENU_SAVE_DOSSIER:
-            exportDossier(sessionID, goal)
-            break
-          case CONTEXT_MENU_CLEAR:
-            setContextOpen(false)
-            setHudSession(undefined)
-            requestClearGoal(sessionID)
-            return
-        }
-        // Menu actions collapse the menu, mirroring the mouse path (menuAction in HudCard).
-        setContextOpen(false)
-        setContextIndex(0)
-      } catch {
-        // A dead snapshot must never take the key event down.
-      }
-    }
     // The dialog header's esc affordance hovers like every other clickable row: brightened + boldened. Setup-scope because the dialog closure is not a component.
     const [statusEscHovered, setStatusEscHovered] = createSignal(false)
     const flashStatusCopied = () => {
@@ -875,362 +604,27 @@ export default Plugin.define({
         // Dialog reporting handles its own errors.
       }
     }
-    context.ui.slot({
-      append: "session.composer.top",
-      render: (props) => {
-        const [hovered, setHovered] = createSignal(false)
-        const goal = createMemo(() => {
-          try {
-            return live(props.sessionID)
-          } catch {
-            return undefined
-          }
-        })
-        // Completion moment: a live→terminal transition leaves a short-lived acknowledgment
-        // snapshot behind so the pill does not blink out (see noteTerminal).
-        const terminal = () => {
-          try {
-            return props.sessionID ? terminalAcks()[props.sessionID]?.goal : undefined
-          } catch {
-            return undefined
-          }
-        }
-        const showing = () => goal() ?? terminal()
-        const elapsed = () => {
-          try {
-            const g = goal()
-            if (!g || !props.sessionID) return 0
-            return elapsedOf(g, entries()[props.sessionID]?.receivedAt, now())
-          } catch {
-            return 0
-          }
-        }
-        // One derivation behind the glyph, the word, the accent and the budget: the same activity intent
-        // paints all four, so a delegated wait cannot show a delegating icon with a stale `done` word.
-        const pillIntent = (): AgentIntent | undefined => pillActivityIntent(activeIntent(), goal())
-        // A live activity word is a separate text node on the same pill row; its cells must come out
-        // of the pinned condition's budget too, or a pin + badge paints past the mount.
-        const badgeCells = () => {
-          const intent = pillIntent()
-          return intent ? activityBadgeCells(intent) : 0
-        }
-        const pill = () => {
-          try {
-            const g = goal()
-            // Budget the label to the measured terminal cells: 1-cell right margin (no left padding —
-          // the leading icon begins the line at cell 0, one rail with the card's hanging bar),
-          // minus the caret cell (▴/▾) that trails the pill on the same row.
-          // Walks the degradation ladder (retry → turns) before truncating the core,
-          // so an 80-column floor never clips the state the pill exists to show.
-          // A live activity word shares the same row as the state text, so it must come out of the
-          // same budget: the state degrades through its existing ladder instead of clipping the word.
-          const budget = Math.max(8, mountWidthOr() - 1 - 2 - badgeCells()) // -1: the 1-cell right margin; -2: the caret cell rides the same row
-          if (g) return pillModel(g, elapsed(), motionDisabled(process.env), budget, motionOk ? breathPhase() : undefined)
-            const t = terminal()
-            // The acknowledgment renders the frozen final elapsed; the goal is over, no extrapolation.
-            // Same cell budget as the live pill: the ack never paints past the row either.
-            return t ? terminalPill(t, t.elapsedMs, motionDisabled(process.env), budget) : undefined
-          } catch {
-            return undefined
-          }
-        }
-        const dimensions = useTerminalDimensions()
-        const pinnedNow = () => isPinned(props.sessionID)
-        // No leading affordance: the dot begins the line (Workstream XV). The click contract stays —
-        // left click toggles the card, right click opens the detail view — it just is not advertised by chrome.
-        const pillText = () => {
-          const model = pill()
-          if (!model) return ""
-          const base = model.text
-          if (!pinnedNow()) return base
-          const g = goal()
-          // The pinned condition rides the jump row so it stays visible while the conversation scrolls;
-          // truncated to whatever cells remain after the state prefix.
-          return g ? base + pinSuffix(g.condition, pinBudget(mountWidthOr(), base, badgeCells()), motionDisabled(process.env)) : base
-        }
-        // A live tool intent replaces ONLY the pill's leading cell. The breath wave underneath is still what
-        // pillModel paints, so the ring, the waiting ring, the stuck dot and the terminal acknowledgments keep
-        // their documented grammar — state outranks activity. The override is suppressed on anything but a
-        // working, live goal: a paused/waiting/queued/stuck/terminal pill must never borrow a tool's icon.
-        const activeIntent = (): AgentIntent | undefined => {
-          const intent = props.sessionID ? intentForActivity(activity()[props.sessionID]) : undefined
-          if (!intent) return undefined
-          const g = goal()
-          if (!g || g.status !== "active" || isRetryStuck(g) || g.waiting === true || g.queued === true) return undefined
-          return intent
-        }
-        // Split the single leading cell from the rest of the line so the icon can carry its own accent color.
-        // withIntentGlyph owns the swap contract; without a live intent the HUD's own glyph stays untouched.
-        // A parent with workers pending keeps the delegation icon through every heartbeat of the wait,
-        // instead of falling back to the hollow ring/active breath when `waiting` flips with the last result.
-        const pillCells = (): { readonly glyph: string; readonly rest: string } => {
-          const text = pillText()
-          const override = pillIntent()
-          if (!override) return { glyph: text.slice(0, 1), rest: text.slice(1) }
-          return withIntentGlyph(text, override, motionDisabled(process.env))
-        }
-        // The glyph alone is cryptic (a PUA codepoint without a patched font, or a bare ASCII mark under
-        // NO_COLOR), so the same colored cell spells the activity out in words. The word is budgeted above;
-        // the state text keeps its own neutral color and documented degradation ladder.
-        const activityWordText = (): string => {
-          const intent = pillIntent()
-          return intent ? ` ${intentWord(intent)} ` : ""
-        }
-        const glyphColor = (): ColorInput => {
-          const intent = pillIntent()
-          if (!intent || motionDisabled(process.env)) return color()
-          switch (intentAccent(intent)) {
-            case "info": return context.theme.text.feedback.info.base
-            case "warning": return context.theme.text.feedback.warning.base
-            case "success": return context.theme.text.feedback.success?.base ?? context.theme.text.feedback.info.base
-            case "error": return context.theme.text.feedback.error?.base ?? context.theme.text.feedback.warning.base
-            default: return context.theme.text.muted
-          }
-        }
-        // The breath: the ring swells through `◦ ○ ◎ ○` on a 2.4s cycle (crest = ◎) — presence, not animation.
-        // It runs while the goal is genuinely alive (working, evaluating or the just-achieved flash)
-        // and never otherwise — waiting, paused, stuck and terminal states are static. The crest phase
-        // is the only beat that may carry bold (evaluating / flash); plain working never goes bold.
-        // Under reduced motion (NO_COLOR / TERM=dumb) the dot paints its static resting face and
-        // weight goes permanently to evaluating.
-        const workingNow = () => {
-          const g = goal()
-          return g !== undefined && g.status === "active" && g.waiting !== true && !isRetryStuck(g)
-        }
-        // The four transient flags are shared by the breath predicate and the crest predicate; only the
-        // breath adds plain working. One helper keeps their reactive reads and their OR inputs identical.
-        const motionFlags = () => {
-          const g = goal()
-          return {
-            evaluating: g?.evaluating === true,
-            flashing: props.sessionID !== undefined && flashing().has(props.sessionID),
-          }
-        }
-        const animated = () => pillMotionNeeded({ ...motionFlags(), working: workingNow() })
-        createEffect(() => {
-          // The pill is always painted while showing() (it is the accordion's persistent stripe, see
-          // the mount below), so the breath advances whenever the goal is alive — open or closed.
-          if (animated() && motionOk) {
-            const timer = setInterval(() => setBreathPhase((phase) => (phase + 1) % 4), BREATH_PHASE_MS)
-            onCleanup(() => clearInterval(timer))
-            return
-          }
-          setBreathPhase(0)
-        })
-        // The crest beat belongs to the transients, never to plain working: an evaluating / flash
-        // goal flexes at the top of the breath; an armed-and-working goal does not.
-        const transientNow = () => pillMotionNeeded(motionFlags())
-        const pillAttrs = () => {
-          const hoverBold = hovered() ? TextAttributes.BOLD : 0
-          // Reduced motion: no phase ever advances, so weight goes permanently to evaluating —
-          // the mono contract keeps weight as a first-class channel.
-          const peak = motionOk ? breathCrest(breathPhase()) && transientNow() : motionFlags().evaluating
-          const attrs = hoverBold | (peak ? TextAttributes.BOLD : 0)
-          return attrs === 0 ? undefined : attrs
-        }
-        const color = () => {
-          if (reducedColor) return context.theme.text.muted
-          const tone = pill()?.tone
-          if (tone === "paused" || tone === "retrying" || tone === "impossible") return context.theme.text.feedback.warning.base
-          if (tone === "failed") return context.theme.text.feedback.error?.base ?? context.theme.text.feedback.warning.base
-          if (tone === "evaluating" || tone === "waiting") return context.theme.text.feedback.info.base
-          // The completion flash speaks the ledger grammar: worked met flashes green on hosts exposing success, satisfied-at-HEAD stays info blue — absent data never upgrades the paint.
-          if (tone === "achieved") return achievedAckAccentColor(context.theme as unknown as NeutralTheme<ColorInput>, (terminal() ?? goal())?.history, false)
-          return context.theme.text.muted
-        }
-        // The card mounts inside the composer (the v2 sidebar sits beside it), so the width is the
-        // mount's own resolved width — measured off the outer absolute box and snapped on every layout
-        // change (sidebar toggle, terminal resize). useTerminalDimensions() is the full screen, sidebar
-        // included; painting at that width ran the card out past the composer into the sidebar region,
-        // flush-clipped mid-sentence with no ellipsis. The anchor (top={-(1 + cardRows())}), the row plan and
-        // the painted card all agree on this number.
-        const [mountWidth, setMountWidth] = createSignal<number | undefined>(undefined)
-        const mountWidthOr = () => mountWidth() ?? dimensions().width
-        const cardFor = () => {
-          const g = showing()
-          return g && getHudSession() === props.sessionID ? g : undefined
-        }
-        // Drop the measured mount width when the card disarms: the probe box unmounts with the card,
-        // so a composer resize while the HUD is closed goes unobserved. Without the reset, re-arming
-        // paints one layout pass at the stale width (the card into the sidebar region on a shrink)
-        // until the probe's first onSizeChange snaps it back. With it, re-open waits for a fresh measure.
-        createEffect(() => {
-          if (!cardFor()) setMountWidth(undefined)
-        })
-        // Viewport ceiling for the card: one row for the host slot above the prompt, one for the global status line;
-        // the row plan drops teaching rows to fit (mirror of ClampedColumn's `height - 1`, with an 8-row floor).
-        const maxCardRows = () => Math.max(8, dimensions().height - 2)
-        // The panel's body yields one row to the pill stripe beneath it (the accordion's bottom seam),
-        // so the total footprint (pill row + body) never exceeds the old one-budget ceiling.
-        const maxBodyRows = () => Math.max(8, maxCardRows() - 1)
-        // The anchor must measure the same width the card paints with (the mount's width) or the reserved
-        // rows drift from the painted rows on wide terminals.
-        const cardRows = () => {
-          const g = cardFor()
-          return g ? hudCardRows(g, contextOpen(), maxBodyRows(), mountWidthOr()) : 0
-        }
-        const toggleHud = () => {
-          try {
-            // While the status dialog owns the screen the pill is a no-op — arming the card
-            // behind the modal re-creates the dialog-behind-card layering bug.
-            if (statusDialogOpen()) return
-            setContextOpen(false)
-            setHudSession((current) => (props.sessionID && current === props.sessionID ? undefined : props.sessionID))
-          } catch {}
-        }
-        return (
-          <ErrorBoundary fallback={() => <box />}>
-          <Show when={showing()}>
-            {/* The accordion: the pill is the persistent stripe on the jump row and the panel's
-                bottom seam — always mounted while showing(). The leading icon begins the line at
-                cell 0 (no left padding): it shares the left accent rail with the card's hanging bar
-                and the composer's own left bar. Left click toggles the card open or
-                closed (the panel expands upward from the pill, anchored at top={-(1 + cardRows())});
-                right click opens the dashboard. The caret cell rides the same row: ▴ when the panel
-                is collapsed (its content hidden above), ▾ when open (click again to collapse). */}
-            <box
-              position="absolute"
-              top={-1}
-              left={0}
-              height={1}
-              paddingLeft={0}
-              flexDirection="row"
-              onMouseOver={() => setHovered(true)}
-              onMouseOut={() => setHovered(false)}
-              onMouseUp={(event) => {
-                try {
-                  if (!props.sessionID) return
-                  // Right click opens the dashboard directly; left click toggles the card; other buttons are inert.
-                  if (event.button === 2) openDashboard(props.sessionID)
-                  else if (event.button === 0) toggleHud()
-                } catch {}
-              }}
-            >
-              <text fg={glyphColor()} wrapMode="none" flexShrink={0} attributes={pillAttrs()}>
-                {pillCells().glyph}{activityWordText()}
-              </text>
-              <text fg={color()} wrapMode="none" attributes={pillAttrs()}>
-                {pillCells().rest}
-              </text>
-              <text fg={context.theme.text.faint} wrapMode="none" flexShrink={0}>{cardFor() ? " ▾" : " ▴"}</text>
-            </box>
-            {/* The accordion's expanding panel: collapses to the persistent pill stripe above, expands
-                upward from it. The pill is the panel's bottom seam when open — top={-(1 + cardRows())}
-                anchors the body one row above the pill's top={-1} stripe, zIndex=10 keeps it opaque. */}
-            <Show when={cardFor()}>
-              {(g) => (
-                <box
-                  position="absolute"
-                  top={-(1 + cardRows())}
-                  left={0}
-                  right={0}
-                  height={cardRows()}
-                  zIndex={10}
-                  ref={(el) => {
-                    // This box is the mount's width probe: left=0 right=0 resolves to exactly the
-                    // mount, so snapshot it at creation and snap it on every layout pass (sidebar
-                    // toggle, terminal resize). It must NOT sit behind the width-dependent gate —
-                    // mounting it is what sets the width.
-                    el.onSizeChange = () => {
-                      const w = el.width
-                      if (w > 0) setMountWidth(w)
-                    }
-                    const w = el.width
-                    if (w > 0) setMountWidth(w)
-                  }}
-                >
-                  {/* The card itself waits for the mount's own width: painting at the terminal's
-                      width while the composer sits beside the sidebar is the bug this fixes. */}
-                  <Show when={mountWidth() !== undefined}>
-                  <HudCard
-                    goal={g()}
-                    width={mountWidthOr()}
-                    theme={context.theme as unknown as HudCardTheme}
-                    mono={reducedColor}
-                    elapsedMs={elapsed}
-                    onClose={() => { setContextOpen(false); setHudSession(undefined) }}
-                    onDetails={() => { setContextOpen(false); openDashboard(props.sessionID) }}
-                    onClear={() => {
-                      setContextOpen(false)
-                      setHudSession(undefined)
-                      requestClearGoal(props.sessionID)
-                    }}
-                    onCopyCondition={(condition) => copyToClipboard(condition, props.sessionID)}
-                    contextOpen={contextOpen()}
-                    maxRows={maxBodyRows()}
-                    onToggleContext={() => setContextOpen((v) => { const next = !v; if (next) setContextIndex(0); return next })}
-                    menuSelected={() => contextIndex()}
-                    menuRows={() => contextRowsFor(getHudSession(), MENU_WIRING)}
-                    onCloseMenu={() => { setContextOpen(false); setContextIndex(0) }}
-                    onCopyReason={(reason) => copyToClipboard(reason, props.sessionID, "reason")}
-                    onCopyDossier={() => { const g = entries()[props.sessionID]?.goal; if (g) copyToClipboard(buildLoopDossier(g, Date.now()), props.sessionID, "dossier") }}
-                    onSaveDossier={() => exportDossier(props.sessionID, entries()[props.sessionID]?.goal)}
-                    pinned={pinnedNow()}
-                    onTogglePin={() => togglePin(props.sessionID)}
-                  />
-                  </Show>
-                </box>
-              )}
-            </Show>
-          </Show>
-          </ErrorBoundary>
-        )
-      },
+    // The ambient mount: the persistent pill stripe and its expanding HUD card, with their TUI-local
+    // view state (pin registry, armed card session, context menu, breath). It renders through
+    // `context.ui.slot` and owns the two HUD keymap layers; the dialog and completion intake read its
+    // shared accessors below.
+    const hud = createHudView({
+      context,
+      entries,
+      now,
+      live,
+      terminalAcks,
+      flashing,
+      activity,
+      statusDialogOpen,
+      reducedColor,
+      openDashboard,
+      copyToClipboard,
+      requestClearGoal,
+      exportDossier,
     })
-
-    // Esc dismisses the compact HUD card. Same posture as the dialog scroll layer: only enabled
-    // while the card is open, so it never intercepts prompt editing; the host's modal layers own Esc otherwise.
-    // It also disarms while the status dialog owns the screen — the deeper zoom level eats Esc first (no priority contest).
-    context.keymap.layer(() => ({
-      mode: "global",
-      priority: 100,
-      enabled: () => getHudSession() !== undefined && !statusDialogOpen(),
-      commands: [
-        {
-          id: "goal.hud.dismiss",
-          title: "Goal HUD: dismiss",
-          group: "Goal",
-          bind: "escape",
-          enabled: () => getHudSession() !== undefined && !statusDialogOpen(),
-          run: () => { try { if (contextOpen()) { setContextOpen(false); setContextIndex(0) } else { setHudSession(undefined) } } catch {} },
-        },
-      ],
-    }))
-
-    // ↑/↓/enter over the card's context menu — the keyboard twin of right-click + left-click. Enabled
-    // only while the menu is open (and the dialog does not own the screen), so the keys never intercept
-    // prompt editing; esc rides the dismiss layer above, which collapses the menu before the card.
-    context.keymap.layer(() => ({
-      mode: "global",
-      priority: 100,
-      enabled: () => getHudSession() !== undefined && !statusDialogOpen() && contextOpen(),
-      commands: [
-        {
-          id: "goal.hud.menu-up",
-          title: "Goal HUD menu: move up",
-          group: "Goal",
-          bind: "up",
-          enabled: () => contextOpen(),
-          run: () => { try { setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession(), MENU_WIRING))) } catch {} },
-        },
-        {
-          id: "goal.hud.menu-down",
-          title: "Goal HUD menu: move down",
-          group: "Goal",
-          bind: "down",
-          enabled: () => contextOpen(),
-          run: () => { try { setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession(), MENU_WIRING))) } catch {} },
-        },
-        {
-          id: "goal.hud.menu-activate",
-          title: "Goal HUD menu: activate the selected row",
-          group: "Goal",
-          bind: "enter",
-          enabled: () => contextOpen(),
-          run: () => activateContextMenu(getHudSession()),
-        },
-      ],
-    }))
+    context.ui.slot({ append: "session.composer.top", render: hud.render })
+    hud.registerLayers(context.keymap)
 
     // Scrolling keys and the pin toggle for the status dialog. Plain arrow keys are safe here: the
     // commands are only enabled while the dialog is open, so they never intercept prompt editing.
@@ -1247,7 +641,7 @@ export default Plugin.define({
         open: statusDialogOpen,
         findOpen: statusFindOpen,
         session: statusDialogSession,
-        togglePin,
+        togglePin: hud.togglePin,
         // No iteration rail remains; the chord is a no-op until core/dialog-keys.ts drops it.
         toggleExpanded: () => {},
         condition: () => {
@@ -1301,9 +695,9 @@ export default Plugin.define({
       currentSession,
       entries,
       statusDialogOpen,
-      setContextOpen: (value) => setContextOpen(value),
-      setHudSession: (value) => setHudSession(value),
-      togglePin,
+      setContextOpen: (value) => hud.setContextOpen(value),
+      setHudSession: (value) => hud.setHudSession(value),
+      togglePin: hud.togglePin,
       copyToClipboard,
       requestStatus,
       requestClearGoal,
@@ -1320,7 +714,7 @@ export default Plugin.define({
 
     return () => {
       timers.dispose()
-      pumpController.abort()
+      rpcPump.abort()
       setTerminalAcks({})
       setFlashing(new Set<string>())
       setStatusDialogOpen(false)

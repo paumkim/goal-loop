@@ -1,0 +1,287 @@
+import { describe, expect, test } from "bun:test"
+import plugin from "../../index.ts"
+import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
+import { PLAN_COMPLETION_KIND } from "../../src/core/judging/planner.ts"
+import { repository, context, judgeVerdict, evidence, waitFor } from "./helpers"
+
+describe("judge and planner child prompts must wake their own execution (CXLII P0)", () => {
+  test("the judge child is prompted with { sessionID, text } and no resume opt-out before its verdict lands", async () => {
+    const directory = repository()
+    const { ctx, calls, storage } = context(directory, { model: "provider/model" })
+    ;(ctx.session as any).context = async () => [evidence("fresh evidence: bun run check green at current HEAD")]
+    ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
+    ;(ctx.session as any).create = async () => ({ id: "ses_judge" })
+    const judgeCalls: any[] = []
+    ;(ctx.session as any).prompt = async (input: any) => {
+      if (input.sessionID === "ses_judge") judgeCalls.push(input)
+      else void calls.prompts.push(input)
+    }
+    ;(ctx as any).event = {
+      subscribe: async function* () {
+        for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await new Promise((r) => setImmediate(r))
+        yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
+        await new Promise((r) => setImmediate(r))
+        yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+        yield { type: "session.text.delta", data: { sessionID: "ses_judge", delta: judgeVerdict() } }
+        yield { type: "session.execution.succeeded", data: { sessionID: "ses_judge" } }
+      },
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const goal = calls.commands.find((command: any) => command.name === "goal")
+      await goal.execute({ sessionID: "ses_1", prompt: { text: "the parser is correct" }, delivery: "steer" })
+      await waitFor(() => (storage.get("goal/v1/ses_1") as any)?.status === "achieved")
+      expect((storage.get("goal/v1/ses_1") as any)?.status).toBe("achieved")
+      expect(judgeCalls.length).toBe(1)
+      expect(judgeCalls[0]).toMatchObject({ sessionID: "ses_judge" })
+      expect(typeof judgeCalls[0].text).toBe("string")
+      expect(judgeCalls[0].text).toContain("<goal-evaluation>")
+      // The host only wakes execution when resume !== false. A judge admitted with a resume opt-out never runs,
+      // so no terminal event arrives and the verdict only survives via the external timeout — this pin fails there.
+      expect("resume" in judgeCalls[0]).toBe(false)
+      expect(judgeCalls[0].resume).toBeUndefined()
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("the planner is a child of the worker, prompted without a resume opt-out, and never delivers early", async () => {
+    const directory = repository()
+    const { ctx, calls, hooks, storage } = context(directory, { model: "provider/model" })
+    const previous = process.env.NODE_ENV
+    process.env.NODE_ENV = "production" // planGoal deliberately skips under bun test; this pin needs the real path.
+    try {
+      ;(ctx.session as any).context = async () => [evidence("fresh evidence: bun run check green at current HEAD")]
+      ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
+      const created: any[] = []
+      ;(ctx.session as any).create = async (input: any) => {
+        created.push(input)
+        return { id: input.agent === EVALUATOR_AGENT_ID ? "ses_child" : "ses_judge" }
+      }
+      const childCalls: any[] = []
+      ;(ctx.session as any).prompt = async (input: any) => {
+        if (input.sessionID === "ses_child" || input.sessionID === "ses_child") childCalls.push(input)
+        else void calls.prompts.push(input)
+      }
+      // Hold the planner's terminal event: while planning is in flight — even well past a minute — neither the
+      // host nor the plugin may deliver the user's kickoff into the working session.
+      let releasePlan!: () => void
+      const planGate = new Promise<void>((resolve) => { releasePlan = resolve })
+      let subscriptions = 0
+      const tick = () => new Promise((r) => setImmediate(r))
+      // One child session serves the arm plan and the verdict. Subscriptions: event pump, plan, verdict.
+      ;(ctx as any).event = {
+        subscribe: () => {
+          const mine = ++subscriptions
+          if (mine === 1) return (async function* () {
+            // The event pump routes the whole stream to the controller: the worker turn is judged from here.
+            for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_child"); i++) await tick()
+            await planGate
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: "the parser is correct\nSCOPE: code" } }
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
+            for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
+            yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
+            await tick()
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: judgeVerdict({ verdict: "not_met" }) } }
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
+            await new Promise(() => {})
+          })()
+          if (mine === 2) return (async function* () {
+            for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_child"); i++) await tick()
+            await planGate
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: "the parser is correct\nSCOPE: code" } }
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
+            for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
+            yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
+            await tick()
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+            await new Promise(() => {})
+          })()
+          return (async function* () {
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: judgeVerdict({ verdict: "not_met" }) } }
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
+            await new Promise(() => {})
+          })()
+        },
+      }
+      const dispose = await (plugin as any).setup(ctx)
+      try {
+        const goal = calls.commands.find((command: any) => command.name === "goal")
+        const executing = goal.execute({ sessionID: "ses_1", prompt: { text: "raw goal body pasted by a user\nplus a second pasted line" }, delivery: "steer" })
+        await waitFor(() => childCalls.length >= 1)
+        // The planner is still running: no user message, directive or completion may reach the parent yet.
+        expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")).toHaveLength(0)
+        releasePlan()
+        await executing
+        // not_met keeps the goal live, so a planner completion report is admitted to the working transcript.
+        await waitFor(() => (storage.get("goal/v1/ses_1") as any)?.status === "active")
+        const plannerCall = childCalls.find((c) => c.sessionID === "ses_child")
+        expect(plannerCall).toBeDefined()
+        expect(typeof plannerCall.text).toBe("string")
+        expect(plannerCall.text).toContain("<raw>")
+        // Same P0 pin as the judge: no resume opt-out may suppress the planner child's execution.
+        expect("resume" in plannerCall).toBe(false)
+        expect(plannerCall.resume).toBeUndefined()
+        // The planner shares the parented evaluator child: the harness consumes the plan from this child's own
+        // event stream to arm the goal; the folded completion turn is dropped by the wake guard.
+        await waitFor(() => childCalls.length >= 2)
+        // One child session and one agent identity for the whole goal: the arm plan and the verdict share it.
+        expect(created).toHaveLength(1)
+        expect(created[0]).toMatchObject({ agent: EVALUATOR_AGENT_ID, parentID: "ses_1" })
+        expect(PLAN_COMPLETION_KIND).not.toBe(EVALUATOR_AGENT_ID) // a completion kind, never a second agent id
+        // No queued synthetic is admitted to the working session (a synthetic is durable parent-inbox input).
+        expect(calls.prompts.some((p: any) => p.metadata?.agent === PLAN_COMPLETION_KIND)).toBe(false)
+        expect(calls.prompts.some((p: any) => p.type === "synthetic" || p.metadata?.source === "subagent")).toBe(false)
+        // The distilled text is both the kickoff condition and the armed condition; the requester's own words
+        // survive only as one provenance line in front of the directive, never as a competing kickoff.
+        const kickoff = calls.prompts.find((p: any) => p.sessionID === "ses_1")
+        // First /goal work-turn wake regression: with a single registered agent the plan completion must not be
+        // suppressed as an evaluator completion, so the distilled kickoff still lands on the owner's own session.
+        expect(kickoff).toBeDefined()
+        expect(kickoff?.sessionID).toBe("ses_1")
+        expect(kickoff?.text).toContain("the parser is correct")
+        expect(kickoff?.text.split("\n")[0]).toBe("Original request (provenance only): raw goal body pasted by a user plus a second pasted line")
+        expect(kickoff?.text).not.toContain("raw goal body pasted by a user\nplus a second pasted line")
+        expect((storage.get("goal/v1/ses_1") as any)?.condition).toBe("the parser is correct")
+        // Regression: the host's planner completion stays in the parent transcript beside the raw request, even
+        // though the planner is a harness child registered by id. Both children are single-level (no depth-2).
+        const line = (text: string) => ({ role: "user", content: [{ type: "text", text }] })
+        const raw = line("raw goal body pasted by a user")
+        const report = line('<background-result kind="subagent" sessionID="ses_child" state="completed" description="Evaluator">Condition: the parser is correct</background-result>')
+        const contextEvent: any = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: [raw, report], tools: {}, options: {} }
+        await hooks.context!(contextEvent)
+        expect(contextEvent.messages).toEqual([raw, report])
+      } finally {
+        await dispose?.()
+      }
+    } finally {
+      if (previous === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = previous
+    }
+  })
+})
+
+describe("the raw goal is delivered only after the planner is really done", () => {
+  test("a long planner run is not cut off by a timer; its report lands only after the child finishes", async () => {
+    const directory = repository()
+    const { ctx, calls, storage } = context(directory, { model: "provider/model" })
+    const previousEnv = process.env.NODE_ENV
+    const originalTimeout = AbortSignal.timeout
+    process.env.NODE_ENV = "production" // planGoal deliberately skips under bun test; this pin needs the real path.
+    // If any planner countdown remains, shortening it here makes the regression fail fast instead of after 30s.
+    ;(AbortSignal as any).timeout = (ms: number) => originalTimeout.call(AbortSignal, ms === 30_000 ? 10 : ms)
+    try {
+      ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
+      ;(ctx.session as any).create = async () => ({ id: "ses_child" })
+      const childCalls: any[] = []
+      let childSignal: AbortSignal | undefined
+      ;(ctx.session as any).prompt = async (input: any, options: any) => {
+        if (input.sessionID === "ses_child") {
+          childCalls.push(input)
+          childSignal = options?.signal
+        } else void calls.prompts.push(input)
+      }
+      let releasePlan!: () => void
+      const planGate = new Promise<void>((resolve) => { releasePlan = resolve })
+      const tick = () => new Promise((r) => setImmediate(r))
+      let subscriptions = 0
+      ;(ctx as any).event = {
+        subscribe: () => {
+          const mine = ++subscriptions
+          if (mine === 1) return (async function* () { await new Promise(() => {}) })()
+          if (mine === 2) return (async function* () {
+            for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_child"); i++) await tick()
+            await planGate
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: "the refined condition\nSCOPE: code" } }
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
+            for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
+            yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+            await new Promise(() => {})
+          })()
+          return (async function* () { await new Promise(() => {}) })()
+        },
+      }
+      const dispose = await (plugin as any).setup(ctx)
+      try {
+        const goal = calls.commands.find((command: any) => command.name === "goal")
+        const executing = goal.execute({ sessionID: "ses_1", prompt: { text: "raw pasted goal body\nwith a second pasted line" }, delivery: "steer" })
+        for (let i = 0; i < 1000 && childSignal === undefined; i++) await tick()
+        // Well past the old soft budget: no countdown may cancel the child's generation, warn the user,
+        // or release the raw kickoff before the evaluator has produced its summary report.
+        await new Promise((r) => setTimeout(r, 50))
+        expect(childSignal?.aborted).toBe(false)
+        expect(calls.notices.some((n: any) => typeof n.message === "string" && n.message.includes("taking longer than expected"))).toBe(false)
+        expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")).toHaveLength(0)
+        expect(storage.has("goal/v1/ses_1")).toBe(false)
+        // Delivery follows the child's own terminal event, not a timer.
+        releasePlan()
+        await executing
+        expect((storage.get("goal/v1/ses_1") as any)?.condition).toBe("the refined condition")
+        // The distilled condition rides the directive; the raw request is only a leading provenance line.
+        expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")[0].text).toContain("the refined condition")
+        expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")[0].text.split("\n")[0]).toBe("Original request (provenance only): raw pasted goal body with a second pasted line")
+      } finally {
+        await dispose?.()
+      }
+    } finally {
+      ;(AbortSignal as any).timeout = originalTimeout
+      if (previousEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = previousEnv
+    }
+  })
+
+  test("a dropped planner event stream re-subscribes instead of delivering the raw kickoff", async () => {
+    const directory = repository()
+    const { ctx, calls, storage } = context(directory, { model: "provider/model" })
+    const previousEnv = process.env.NODE_ENV
+    process.env.NODE_ENV = "production"
+    try {
+      ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
+      ;(ctx.session as any).create = async () => ({ id: "ses_child" })
+      const childCalls: any[] = []
+      ;(ctx.session as any).prompt = async (input: any) => {
+        if (input.sessionID === "ses_child") childCalls.push(input)
+        else void calls.prompts.push(input)
+      }
+      let subscribers = 0
+      let releasePlan!: () => void
+      const planGate = new Promise<void>((resolve) => { releasePlan = resolve })
+      const tick = () => new Promise((r) => setImmediate(r))
+      ;(ctx as any).event = {
+        subscribe: async function* () {
+          const mine = ++subscribers
+          for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_child"); i++) await tick()
+          if (mine === 1) {
+            // Stream drops mid-plan, before any terminal event. The old code treated this as completion.
+            yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: "{" } }
+            return
+          }
+          await planGate
+          yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: "the later condition\nSCOPE: code" } }
+          yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
+          for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
+          yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
+          yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+          for (let i = 0; i < 1000; i++) await tick()
+        },
+      }
+      const dispose = await (plugin as any).setup(ctx)
+      try {
+        const goal = calls.commands.find((command: any) => command.name === "goal")
+        const executing = goal.execute({ sessionID: "ses_1", prompt: { text: "raw pasted goal body\nwith a second pasted line" }, delivery: "steer" })
+        await waitFor(() => subscribers >= 2)
+        expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")).toHaveLength(0)
+        releasePlan()
+        await executing
+        expect((storage.get("goal/v1/ses_1") as any)?.condition).toBe("the later condition")
+      } finally {
+        await dispose?.()
+      }
+    } finally {
+      if (previousEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = previousEnv
+    }
+  })
+})

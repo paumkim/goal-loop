@@ -33,12 +33,13 @@ const checks: Check[] = []
 const check = (id: string, ok: boolean, detail: string): void => {
   checks.push({ id, ok, detail })
 }
-/** A pattern must occur in a named file at least `min` times. */
-const pattern = (id: string, file: string, re: RegExp, min = 1): void => {
-  const src = read(file)
+/** A pattern must occur in a named file, or anywhere under a named directory, at least `min` times. */
+const pattern = (id: string, target: string, re: RegExp, min = 1): void => {
+  const files = statSync(join(ROOT, target)).isDirectory() ? walk(target) : [target]
+  const src = files.map(read).join("\n")
   const global = new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`)
   const count = (src.match(global) ?? []).length
-  check(id, count >= min, `${file}: ${count} match(es) of ${re}; need >= ${min}`)
+  check(id, count >= min, `${target}: ${count} match(es) of ${re}; need >= ${min}`)
 }
 
 // ---- 1. every documented GoalConfig field has at least one consumer outside config.ts -----------------
@@ -57,16 +58,16 @@ check("config-fields-consumed", zeroFields.length === 0,
   zeroFields.length ? `no consumer for: ${zeroFields.join(", ")}` : `${CONFIG_FIELDS.length}/${CONFIG_FIELDS.length} fields have a consumer`)
 
 // Nested fields that are easy to parse but easy to forget to honor.
-pattern("learning-enabled-guard", "src/runtime/controller/core.ts", /if \(!learning\?\.enabled\) return undefined/)
-pattern("learning-path-consumer", "src/runtime/controller/core.ts", /typeof learning\.path === "string"/)
+pattern("learning-enabled-guard", "src/runtime/controller", /if \(!learning\?\.enabled\) return undefined/)
+pattern("learning-path-consumer", "src/runtime/controller", /typeof learning\.path === "string"/)
 pattern("update-channel-consumer", "src/plugin/goal-loop/bare.ts", /config\.update\.channel/)
 pattern("update-mode-consumer", "src/plugin/goal-loop/bare.ts", /config\.update\.mode !== "auto"/, 2)
 pattern("commit-enabled-off", "src/core/coordinator/git.ts", /if \(!request\.enabled\) return \{ required: false/)
 
 // ---- 2. every toggle's OFF branch is reachable --------------------------------------------------------
-pattern("maxTurns-zero-disables", "src/runtime/controller/core.ts", /config\.maxTurns > 0/, 2)
-pattern("stallTurns-zero-disables", "src/runtime/controller/core.ts", /config\.stallTurns > 0/)
-pattern("maxRetries-zero-disables", "src/runtime/controller/core.ts", /config\.maxRetries > 0/, 2)
+pattern("maxTurns-zero-disables", "src/runtime/controller", /config\.maxTurns > 0/, 2)
+pattern("stallTurns-zero-disables", "src/runtime/controller", /config\.stallTurns > 0/)
+pattern("maxRetries-zero-disables", "src/runtime/controller", /config\.maxRetries > 0/, 2)
 pattern("system-reminder-on", "src/plugin/host-hooks.ts", /if \(config\.systemReminder\)/)
 pattern("consensus-two-branch", "src/runtime/evaluator.ts", /this\.config\.consensus !== 2/)
 

@@ -60,8 +60,12 @@ const goal = (): GoalSnapshot => ({
 const TERMINAL = 80
 const MAX_ROWS = 40
 
-describe("the src/tui.tsx wiring that makes the pill the accordion header (source contract)", () => {
-  const tui = readFileSync(join(import.meta.dir, "../../src/tui/app.tsx"), "utf8")
+describe("the mount wiring that makes the pill the accordion header (source contract)", () => {
+  const tui = readFileSync(join(import.meta.dir, "../../src/tui/mount.tsx"), "utf8")
+  test("the composition root mounts the extracted pill view", () => {
+    const root = readFileSync(join(import.meta.dir, "../../src/tui/app.tsx"), "utf8")
+    expect(root).toContain("render: hud.render")
+  })
 
   test("the pill mount is NOT gated on the card being closed — it is the persistent stripe", () => {
     // The pill's absolute box (top={-1}) must never sit inside <Show when={!cardFor()}>: the pill
