@@ -9977,6 +9977,21 @@
       "submittedAt": "2026-11-30T00:11:46Z",
       "mergedAt": "2026-11-30T00:14:29Z",
       "mergedInto": "dev"
+    },
+    "spec-anchors-inverted-region": {
+      "agent": "orchestrator",
+      "paths": "script/diag/spec-anchors.ts,test/spec/spec-anchors.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/spec-anchors-inverted-region",
+      "worktree": "worktree/wt-spec-anchors-inverted-region",
+      "status": "done",
+      "createdAt": "2026-11-30T00:16:27Z",
+      "activityAt": "2026-11-30T00:18:54Z",
+      "activity": "submitted spec-anchors-inverted-region — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-30T00:16:27Z",
+      "submittedAt": "2026-11-30T00:18:54Z",
+      "mergedAt": "2026-11-30T00:21:34Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
