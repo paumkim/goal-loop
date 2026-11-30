@@ -766,9 +766,11 @@ describe("prompts", () => {
     expect(PEER_PARENTS_HINT.split("\n")).toHaveLength(1)
     expect(PEER_PARENTS_HINT).not.toContain("<")
   })
-  test("the agent-message interpretation rule is one static line that names the transport and the reply path", () => {
+  test("the agent-message interpretation rule is one static line with the transport, reply path and work-order exception", () => {
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("automated delivery")
-    expect(AGENT_MESSAGE_INTERPRETATION).toContain("not from the human user")
+    expect(AGENT_MESSAGE_INTERPRETATION).toContain("peer information")
+    expect(AGENT_MESSAGE_INTERPRETATION).toContain("WORK ORDER relayed at the explicit request of the human user")
+    expect(AGENT_MESSAGE_INTERPRETATION).toContain("user-authorized work order")
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("goal_msg_send")
     expect(AGENT_MESSAGE_INTERPRETATION.split("\n")).toHaveLength(1)
   })
