@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { resolveConfig } from "../../src/core/foundation/config.ts"
 import { finalReportDirective } from "../../src/core/prompts.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
-import { PLANNER_AGENT_ID } from "../../src/core/judging/planner.ts"
+import { PLAN_COMPLETION_KIND } from "../../src/core/judging/planner.ts"
 import { isUsageLimitError } from "../../src/core/errors/index.ts"
 import type { CommitPolicy, GoalSnapshot, Notice, UsageSnapshot } from "../../src/core/foundation/types.ts"
 import { BackgroundTracker } from "../../src/runtime/background.ts"
@@ -1261,20 +1261,21 @@ describe("background tracker", () => {
     tracker.executionStarted(id)
   }
 
-  test("the evaluator and arm-time /goal planner children do not count as delegated workers", async () => {
+  test("the evaluator verdict and arm-time plan children do not count as delegated workers", async () => {
     const tracker = new BackgroundTracker({ parentOf: async () => SID })
     startChild(tracker, "judge")
-    startChild(tracker, "planner")
+    startChild(tracker, "plan")
     startChild(tracker, "worker")
-    // Before registration every running descendant is a subagent, the evaluator and planner included.
+    // Before registration every running descendant is a subagent, the harness children included.
     expect(await tracker.busy(SID)).toEqual({ subagents: 3, shells: 0 })
 
-    // The plugin registers each internal child by id with its agent identity (the judge recognizes itself).
+    // The plugin registers each internal child by id. Both the verdict and the arm-time plan run on the single
+    // Evaluator agent; the plan tag is a completion kind, never a second agent identity.
     tracker.noteInternal("judge", EVALUATOR_AGENT_ID)
-    tracker.noteInternal("planner", PLANNER_AGENT_ID)
+    tracker.noteInternal("plan", PLAN_COMPLETION_KIND)
     expect(await tracker.busy(SID)).toEqual({ subagents: 1, shells: 0 })
     expect(tracker.internalAgentOf("judge")).toBe(EVALUATOR_AGENT_ID)
-    expect(tracker.internalAgentOf("planner")).toBe(PLANNER_AGENT_ID)
+    expect(tracker.internalAgentOf("plan")).toBe(PLAN_COMPLETION_KIND)
     expect(tracker.internalAgentOf("worker")).toBeUndefined()
 
     // A failed busy check would still fail closed; only the real worker keeps the verdict deferred.

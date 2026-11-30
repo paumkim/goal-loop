@@ -126,7 +126,13 @@ describe("SPEC naming declaration", () => {
       expect(text, `${file}: judgeGenerate`).not.toMatch(/\bjudgeGenerate\b/)
       expect(text, `${file}: asJudgeError`).not.toMatch(/\basJudgeError\b/)
       expect(text, `${file}: armScope`).not.toMatch(/\barmScope\b/)
+      expect(text, `${file}: PLANNER_AGENT_ID`).not.toMatch(/\bPLANNER_AGENT_ID\b/)
+      expect(text, `${file}: plannerChildren`).not.toMatch(/\bplannerChildren\b/)
     }
+    // One agent identity: the arm-time plan is a completion kind on the Evaluator child, not a second agent.
+    expect(read("src/agents/registry.ts")).not.toContain("PLANNER_AGENT_ID")
+    expect(read("src/agents/planner.ts")).toContain("PLAN_COMPLETION_KIND")
+    expect(read("src/plugin/harness/index.ts")).toContain("PLAN_COMPLETION_KIND")
     expect(read("src/plugin/setup.ts")).toContain("evaluatorChildren")
     expect(read("src/plugin/setup.ts")).toContain("nativeVerdict")
     expect(read("src/plugin/setup.ts")).toContain("spawnEvaluator")

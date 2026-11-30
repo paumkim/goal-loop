@@ -1,10 +1,10 @@
 /**
- * Thin facade kept so existing imports keep working. The arm-time planner now lives in
- * `src/agents/planner.ts`.
+ * Thin facade kept so existing imports keep working. The arm-time planner role lives in
+ * `src/agents/planner.ts`. There is no planner agent: planning runs on the Evaluator child and
+ * `PLAN_COMPLETION_KIND` marks it as a plan generation, not an evaluator completion.
  */
 export {
-  PLANNER_AGENT_ID,
-  PLANNER_AGENT_TITLE,
+  PLAN_COMPLETION_KIND,
   PLANNED_CONDITION_MAX_CHARS,
   PLAN_SKIP_MAX_CHARS,
   PLANNER_SYSTEM_PROMPT,
