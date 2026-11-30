@@ -8,7 +8,7 @@
  * backoff, runs the catch-up pull after every reconnect (before it sleeps), and stops on teardown.
  */
 import { describe, expect, test } from "bun:test"
-import { pumpRpcEvent, RPC_RESUBSCRIBE_DELAY_MS } from "../../src/core/rpc-pump.ts"
+import { pumpRpcEvent, RPC_RESUBSCRIBE_DELAY_MS } from "../../src/core/ui/rpc-pump.ts"
 
 /** An async iterator factory draining a shared queue: each iteration yields what is left, so reconnects can be scripted independently of drains. */
 const scripted = <T>(items: readonly T[], options?: { readonly throwAtEnd?: unknown }) => {

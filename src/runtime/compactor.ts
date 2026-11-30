@@ -1,4 +1,4 @@
-import { truncate } from "../core/format.ts"
+import { truncate } from "../core/ui/format.ts"
 import type { Clock, EmitterPort, Logger } from "./ports.ts"
 
 interface CompactorDeps {

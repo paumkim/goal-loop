@@ -1,6 +1,6 @@
-import { truncate } from "../format.ts"
-import { stripReasoningControl } from "../sanitize.ts"
-import type { CommitPolicy } from "../types.ts"
+import { truncate } from "../ui/format.ts"
+import { stripReasoningControl } from "../ui/sanitize.ts"
+import type { CommitPolicy } from "../foundation/types.ts"
 
 /** Escape closing goal-family tags so a quoted directive cannot break out of its wrapper. */
 export const escape = (text: string) => text.replace(/<\/(goal[\w-]*)>/gi, "<\\/$1>")

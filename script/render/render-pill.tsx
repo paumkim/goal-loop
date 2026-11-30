@@ -14,8 +14,8 @@
  */
 import { RGBA, TextAttributes } from "@opentui/core"
 import { testRender } from "@opentui/solid"
-import { pillModel, terminalPill, breathCrest, type NeutralTheme } from "../../src/core/hud.ts"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import { pillModel, terminalPill, breathCrest, type NeutralTheme } from "../../src/core/ui/hud.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 import { widthFlag } from "./width-flag.ts"
 import { PALETTE } from "./render-theme.ts"
 import { monoFlag } from "./render-fixtures.ts"

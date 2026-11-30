@@ -6,10 +6,10 @@
  * pure seam, so it is deliberately not duplicated with a brittle source-text assertion.
  */
 import { describe, expect, test } from "bun:test"
-import { COPY_ACK_MS } from "../../src/tui-constants.ts"
+import { COPY_ACK_MS } from "../../src/tui/constants.ts"
 import { verdictRowKey } from "../../src/tui-history.tsx"
-import { registerGlobalKeymap } from "../../src/tui-keymap.ts"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import { registerGlobalKeymap } from "../../src/tui/keymap.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 type KeymapDeps = Parameters<typeof registerGlobalKeymap>[0]
 type Command = { readonly id: string; readonly enabled: () => boolean }

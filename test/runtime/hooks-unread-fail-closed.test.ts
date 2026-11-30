@@ -4,7 +4,7 @@
  * could sit unnoticed. The hook now retries once and fails closed with a conservative nudge.
  */
 import { describe, expect, test } from "bun:test"
-import { registerHooks } from "../../src/hooks.ts"
+import { registerHooks } from "../../src/plugin/host-hooks.ts"
 import { AgentMessaging } from "../../src/runtime/messaging.ts"
 import type { Clock, StoragePort } from "../../src/runtime/ports.ts"
 

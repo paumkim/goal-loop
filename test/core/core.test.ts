@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { isInheritModelValue, parseModelRef, resolveConfig } from "../../src/core/config.ts"
-import { classifyFailure, formatValue, isNotFoundError, type FailureClass } from "../../src/core/errors.ts"
-import { diffUsage, elideAtWordBoundary, formatCost, formatDuration, formatDurationCoarse, formatSpend, formatStatus, formatTokens, outcomeStory, stripControls, stripLoneSurrogates, truncate, wrapLines } from "../../src/core/format.ts"
+import { isInheritModelValue, parseModelRef, resolveConfig } from "../../src/core/foundation/config.ts"
+import { classifyFailure, formatValue, isNotFoundError, type FailureClass } from "../../src/core/errors/index.ts"
+import { diffUsage, elideAtWordBoundary, formatCost, formatDuration, formatDurationCoarse, formatSpend, formatStatus, formatTokens, outcomeStory, stripControls, stripLoneSurrogates, truncate, wrapLines } from "../../src/core/ui/format.ts"
 import stringWidth from "string-width"
 import { parseGoalCommand, parseGoalLoopDirective } from "../../src/core/parse.ts"
-import { PLAN_SKIP_MAX_CHARS, PLANNED_CONDITION_MAX_CHARS, needsDistillation, parsePlanReply, planGoalRequest, provenanceLine } from "../../src/core/planner.ts"
+import { PLAN_SKIP_MAX_CHARS, PLANNED_CONDITION_MAX_CHARS, needsDistillation, parsePlanReply, planGoalRequest, provenanceLine } from "../../src/core/judging/planner.ts"
 import {
   checkin,
   compactGoalInstructions,
@@ -17,11 +17,11 @@ import {
   strategyEscalation,
   systemReminder,
 } from "../../src/core/prompts.ts"
-import { currentTurnStart, hasParentReport, renderParentSummary, renderTranscript } from "../../src/core/transcript.ts"
-import { EVALUATOR_REPORT_TEMPLATE, isEvaluatorReport, verdictFromNativeReport, echoedCondition, echoMatches } from "../../src/core/evaluator-agent.ts"
+import { currentTurnStart, hasParentReport, renderParentSummary, renderTranscript } from "../../src/core/judging/transcript.ts"
+import { EVALUATOR_REPORT_TEMPLATE, isEvaluatorReport, verdictFromNativeReport, echoedCondition, echoMatches } from "../../src/core/judging/evaluator-agent.ts"
 import { DELEGATE_VERDICT, MESSAGE_WAKE_TEXT, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
-import { EMPTY_USAGE, type CommitPolicy, type GoalRecord } from "../../src/core/types.ts"
-import { isAlreadySatisfiedLanding, parseVerdict } from "../../src/core/verdict.ts"
+import { EMPTY_USAGE, type CommitPolicy, type GoalRecord } from "../../src/core/foundation/types.ts"
+import { isAlreadySatisfiedLanding, parseVerdict } from "../../src/core/judging/verdict.ts"
 
 const COMMIT: CommitPolicy = { required: true, branch: "dev", reason: "test" }
 /** Test-only fixture: the no-git policy is a stub for prompt assertions, not a production export. */
@@ -315,7 +315,7 @@ describe("classifyFailure", () => {
     expect(classifyFailure(undefined).kind).toBe("pause")
   })
   test("formatValue never throws on unserializable values", () => {
-    // src/core/errors.ts promises a never-throwing renderer while building an error.
+    // src/core/errors/index.ts promises a never-throwing renderer while building an error.
     expect(formatValue({ n: 12n })).toBe('{"n":"12n"}')
     expect(formatValue([1n, 2n])).toBe('["1n","2n"]')
     const circular: Record<string, unknown> = {}
@@ -328,7 +328,7 @@ describe("classifyFailure", () => {
     const badFunction = Object.assign(() => {}, { toString: () => { throw new Error("no text") } })
     expect(formatValue(badFunction)).toBe("[unprintable value]")
   })
-  // Parametrized taxonomy per src/core/errors.ts status + pattern order (402/404/413/408/500, hook, capacity, timeout).
+  // Parametrized taxonomy per src/core/errors/index.ts status + pattern order (402/404/413/408/500, hook, capacity, timeout).
   const cases: Array<[string, Parameters<typeof classifyFailure>[0], FailureClass]> = [
     ["402 credit bare", { status: 402 }, "fatal"],
     ["402 payment required", { status: 402, message: "Payment Required" }, "fatal"],
@@ -1595,11 +1595,11 @@ describe("native evaluator verdict", () => {
         content: [{
           type: "tool",
           name: "bash",
-          state: { status: "completed", input: { command: "bun test src/core/transcript.ts" }, content: [{ type: "text", text: "12 pass 0 fail" }] },
+          state: { status: "completed", input: { command: "bun test src/core/judging/transcript.ts" }, content: [{ type: "text", text: "12 pass 0 fail" }] },
         }],
       },
     ], { maxChars: 4_000 })
-    expect(text).toContain("command: bun test src/core/transcript.ts")
+    expect(text).toContain("command: bun test src/core/judging/transcript.ts")
     expect(text).not.toContain('{"command"')
     expect(text).toContain("output:")
     expect(text).toContain("12 pass 0 fail")

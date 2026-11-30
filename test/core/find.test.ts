@@ -5,7 +5,7 @@
  * offsets. Segments always tile the original line; assertions here pin that.
  */
 import { describe, expect, test } from "bun:test"
-import { findMatches, countMatches, segmentLine, matchLabel } from "../../src/core/find.ts"
+import { findMatches, countMatches, segmentLine, matchLabel } from "../../src/core/ui/find.ts"
 
 const dossierLike = [
   "Loop dossier",

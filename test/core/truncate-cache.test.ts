@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import stringWidth from "string-width"
-import { truncate } from "../../src/core/format.ts"
+import { truncate } from "../../src/core/ui/format.ts"
 
 const seg = new Intl.Segmenter("en", { granularity: "grapheme" })
 const w = (s: string) => stringWidth(s)

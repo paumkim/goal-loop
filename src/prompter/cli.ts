@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { errorMessage, formatValue } from "../core/errors.ts"
+import { errorMessage, formatValue } from "../core/errors/index.ts"
 import path from "node:path"
 import { markBacklog, recordOutcome } from "./apply.ts"
 import { parseBacklog, selectNextTask, summarizeBacklog, writeLineStatus } from "./backlog.ts"

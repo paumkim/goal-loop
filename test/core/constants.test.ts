@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { BOUNDARY_DROP_FACTOR, BOUNDARY_MIN_TOKENS, COMPACT_COOLDOWN_MS } from "../../src/core/constants.ts"
+import { BOUNDARY_DROP_FACTOR, BOUNDARY_MIN_TOKENS, COMPACT_COOLDOWN_MS } from "../../src/core/foundation/constants.ts"
 
 // The boundary-compaction constants are the single source of truth shared by the controller
 // (evidence checks) and the compactor (request cooldown, minimum size).

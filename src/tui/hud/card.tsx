@@ -24,11 +24,11 @@ import { TextAttributes, type ColorInput } from "@opentui/core"
 import { createSignal, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
 import type { JSX } from "@opentui/solid"
-import { cellWidth, formatDurationCoarse, formatSpend, formatTokens, goalGlyph, truncate, wrapLines } from "../../core/format.ts"
-import { LABEL, lastVerdict, turnsSinceVerdict, verdictEntryGlyph, contextMeter, CONTEXT_BAR_CELLS } from "../../core/history.ts"
-import { isRetryStuck, remediationFor, PIN_PREFIX, borderAccentColor, fixAccentColor, stateAccentColor, verdictEntryAccentColor, evaluatorHint, motionDisabled, activityWord, flowBadge, contextMenuRows, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type ContextMenuRow } from "../../hud/index.ts"
-import type { GoalSnapshot } from "../../core/types.ts"
-import { Affordance } from "../../affordance.tsx"
+import { cellWidth, formatDurationCoarse, formatSpend, formatTokens, goalGlyph, truncate, wrapLines } from "../../core/ui/format.ts"
+import { LABEL, lastVerdict, turnsSinceVerdict, verdictEntryGlyph, contextMeter, CONTEXT_BAR_CELLS } from "../../core/telemetry/history.ts"
+import { isRetryStuck, remediationFor, PIN_PREFIX, borderAccentColor, fixAccentColor, stateAccentColor, verdictEntryAccentColor, evaluatorHint, motionDisabled, activityWord, flowBadge, contextMenuRows, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type ContextMenuRow } from "../../core/ui/hud.ts"
+import type { GoalSnapshot } from "../../core/foundation/types.ts"
+import { Affordance } from "../affordance.tsx"
 
 /** Structural subset of the host theme the card paints with; anything ColorInput-typed fits. Extra tokens degrade to sensible defaults. */
 export interface HudCardTheme {

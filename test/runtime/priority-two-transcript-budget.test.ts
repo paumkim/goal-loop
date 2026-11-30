@@ -1,6 +1,6 @@
 /** A configured transcript budget must reach renderTranscript without a hidden 20k floor. */
 import { describe, expect, test } from "bun:test"
-import { resolveConfig } from "../../src/core/config.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
 

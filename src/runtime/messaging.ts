@@ -12,7 +12,7 @@
  * durable per-inbox queue: send appends, read drains.
  */
 import type { Clock, StoragePort } from "./ports.ts"
-import { enqueueSerialized } from "../core/serial-queue.ts"
+import { enqueueSerialized } from "../core/foundation/serial-queue.ts"
 
 /** Storage prefix, deliberately separate from `goal/v1/` goal records. */
 export const MESSAGE_PREFIX = "goal/msg/v1/"

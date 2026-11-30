@@ -9,7 +9,7 @@ import { Plugin, PluginContextProvider, usePlugin } from "@opencode/plugin/tui"
 import { ensureRuntimePluginSupport } from "@opentui/solid/runtime-plugin-support/configure"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
-import { formatValue } from "../../src/core/errors.ts"
+import { formatValue } from "../../src/core/errors/index.ts"
 
 const target = process.argv[2]
 if (!target) throw new Error("usage: bun script/gate/tui-load-check.ts <tui entry>")

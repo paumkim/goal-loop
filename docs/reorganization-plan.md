@@ -106,7 +106,7 @@ refs.test.ts` CANDIDATE_DIRS was retargeted to `script` only by the landed reorg
    rewrite the four README screenshot URLs. Update the pins in `test/spec-role-split.test.ts` and
    `test/over-engineering-checklist.test.ts`, the `SPEC.md` pointer text, and the `docs/README.md`
    and `README.md` maps. Group 2 adds `docs/audits/` to `EXCLUDED_PREFIXES` in
-   `src/core/todo-candidates.ts`. Verify focused tests, then full `bun run check`.
+   `src/core/telemetry/todo-candidates.ts`. Verify focused tests, then full `bun run check`.
 3. **Script reorg** — rename `scripts/` → `script/` and group into `gate/`, `render/`, `release/`,
    `diag/`; update `package.json`, `script/README.md`, `AGENTS.md`, `docs/README.md`,
    `version-pins.ts` `PIN_PATHS`, `docs-watch.ts` literal `scripts/` strings, the listed tests,

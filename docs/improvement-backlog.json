@@ -19,7 +19,7 @@
       "evidence": [
         "Goal-loop blind spot #1 (2026-11-20): met can hinge on transcript evidence + configured checks but miss system health dimensions.",
         "SPEC.md Workstream LXXVI/LXXX+: evaluator accepts only fresh evidence; verifyCommand gate is optional and command-specific.",
-        "Workstream LXXXVIII (2026-11-20): src/core/config.ts/types.ts/wire.ts/prompts.ts, src/runtime/controller.ts, src/core/dossier.ts record and render per-check matrix evidence; tests cover pass/fail/unscoped/broad/legacy cases; bun run check exit 0 on merge commit.",
+        "Workstream LXXXVIII (2026-11-20): src/core/foundation/config.ts/types.ts/wire.ts/prompts.ts, src/runtime/controller.ts, src/core/evidence/dossier.ts record and render per-check matrix evidence; tests cover pass/fail/unscoped/broad/legacy cases; bun run check exit 0 on merge commit.",
         "Follow-up (2026-11-20): reduced honest limits with goal-declared verify directives parsed/merged from condition (structured verify: syntax), deterministic runtime coverage policy (rubric-independent) for broad/scope required checks, concurrent command execution with cap/reuse-caching/timing metadata, and explicit command|artifact|either evidence modes with artifact patterns (no narration fallback); tests cover NL parse/malformed, deterministic unscoped rejection, parallel/reuse, artifact-vs-command, backward compat; bun run check exit 0."
       ],
       "dedupeKeys": [
@@ -45,8 +45,8 @@
       "improvement": "Maintain a machine-readable backlog/ledger in-repo (findings, impact, risk, evidence, status, dedupe keys). Have the planner select the highest-value unblocked item and de-duplicate against completed conditions/history. Feed from audits, failing checks, TODO/FIXME, and telemetry.",
       "evidence": [
         "Goal-loop blind spot #3 (2026-11-20): no durable prioritized backlog; planning relies on summaries/hints.",
-        "This iteration seeds docs/improvement-backlog.json and src/core/improvement-backlog.ts.",
-        "Mechanism shipped: src/core/improvement-backlog.ts (validate/parse/dedupe/select) plus docs/improvement-backlog.json and src/runtime/controller.ts selectBacklogSuggestion() de-duplicating against completed conditions/history and feeding NextGoalRequest.backlogSuggestion; pinned by test/improvement-backlog.test.ts and test/loop.test.ts."
+        "This iteration seeds docs/improvement-backlog.json and src/core/telemetry/improvement-backlog.ts.",
+        "Mechanism shipped: src/core/telemetry/improvement-backlog.ts (validate/parse/dedupe/select) plus docs/improvement-backlog.json and src/runtime/controller.ts selectBacklogSuggestion() de-duplicating against completed conditions/history and feeding NextGoalRequest.backlogSuggestion; pinned by test/improvement-backlog.test.ts and test/loop.test.ts."
       ],
       "dedupeKeys": [
         "persistent-backlog",
@@ -68,11 +68,11 @@
       "risk": "medium",
       "status": "done",
       "finding": "Activity is not always meaningful progress; repeated not-met evaluations could cycle on the same strategy/failure without runtime escalation.",
-      "improvement": "Implemented runtime repeated failure-signature detection for goal/loop evaluations (src/core/failure-signature.ts): consecutive same-signature not_met verdicts (default threshold 3) are detected from verdict history, including structured verification-matrix/legacy gate failures and normalized reason gaps. On detection the controller escalates by pausing with pauseCause=repeated_failure and an explicit strategy-rotation/diagnostic/block reason instead of re-arming the same approach (src/runtime/controller.ts), with HUD/wire/types support and tests.",
+      "improvement": "Implemented runtime repeated failure-signature detection for goal/loop evaluations (src/core/judging/failure-signature.ts): consecutive same-signature not_met verdicts (default threshold 3) are detected from verdict history, including structured verification-matrix/legacy gate failures and normalized reason gaps. On detection the controller escalates by pausing with pauseCause=repeated_failure and an explicit strategy-rotation/diagnostic/block reason instead of re-arming the same approach (src/runtime/controller.ts), with HUD/wire/types support and tests.",
       "evidence": [
         "Goal-loop blind spot #4 (2026-11-20): repeated not-met loops may cycle on the same strategy without learning from repeated failure signatures.",
-        "src/core/failure-signature.ts computes verification/reason signatures and detects trailing repeated not_met runs; src/runtime/controller.ts pauses on detection instead of continueWith.",
-        "src/core/types.ts, src/core/wire.ts, src/core/hud.ts add repeated_failure pause cause/remediation.",
+        "src/core/judging/failure-signature.ts computes verification/reason signatures and detects trailing repeated not_met runs; src/runtime/controller.ts pauses on detection instead of continueWith.",
+        "src/core/foundation/types.ts, src/core/coordinator/wire.ts, src/core/ui/hud.ts add repeated_failure pause cause/remediation.",
         "test/failure-signature.test.ts and test/controller.test.ts cover signature detection, verification failures, and controller escalation/block behavior; bun run check expected/passing for this iteration."
       ],
       "dedupeKeys": [
@@ -125,7 +125,7 @@
       "evidence": [
         "Goal-loop blind spot #5 (2026-11-20): evaluator/judge is a single point of failure.",
         "src/core/prompts.ts contains the evaluator rubric; evaluator.verifyCommand is optional.",
-        "Already landed on dev before this audit: src/core/prompts.ts carries the adversarial falsify-met self-check, evidence-type/verifier-corroboration rule; evaluator.consensus (1|2) is wired in src/runtime/evaluator.ts and src/core/config.ts; pinned by test/core.test.ts."
+        "Already landed on dev before this audit: src/core/prompts.ts carries the adversarial falsify-met self-check, evidence-type/verifier-corroboration rule; evaluator.consensus (1|2) is wired in src/runtime/evaluator.ts and src/core/foundation/config.ts; pinned by test/core.test.ts."
       ],
       "dedupeKeys": [
         "evaluator-rubric",
@@ -175,7 +175,7 @@
       "evidence": [
         "Goal-loop blind spot #7 (2026-11-20): safety and change-risk classification.",
         "Autonomous loops can edit src/runtime, coordinator, install/release paths without explicit risk tiers.",
-        "Already landed on dev before this audit: src/core/change-risk.ts implements surface matchers/tiers and formatStrictGateNotice; src/runtime/controller.ts surfaceChangeRiskStrictGate() surfaces the strict-gate notice; pinned by test/change-risk.test.ts."
+        "Already landed on dev before this audit: src/core/coordinator/change-risk.ts implements surface matchers/tiers and formatStrictGateNotice; src/runtime/controller.ts surfaceChangeRiskStrictGate() surfaces the strict-gate notice; pinned by test/change-risk.test.ts."
       ],
       "dedupeKeys": [
         "risk-classification",
@@ -201,7 +201,7 @@
       "evidence": [
         "Goal-loop blind spot #8 (2026-11-20): limited learning from history.",
         "Records retain verdict/history/spend fields but lack aggregated failure taxonomy and recurrence tracking.",
-        "Workstream CV (2026-11-20): src/core/outcome-telemetry.ts aggregates the JSONL learning journal into failure taxonomy, time-to-green, recurring conditions and terminal/verdict counts; src/core/learning-log.ts shares one best-effort parser; src/runtime/controller.ts injects the formatted block through the existing learnings channel; test/outcome-telemetry.test.ts (13 tests) covers parsing, grouping, pairing, formatting/budget and prompt injection; bun run check exit 0."
+        "Workstream CV (2026-11-20): src/core/telemetry/outcome-telemetry.ts aggregates the JSONL learning journal into failure taxonomy, time-to-green, recurring conditions and terminal/verdict counts; src/core/telemetry/learning-log.ts shares one best-effort parser; src/runtime/controller.ts injects the formatted block through the existing learnings channel; test/outcome-telemetry.test.ts (13 tests) covers parsing, grouping, pairing, formatting/budget and prompt injection; bun run check exit 0."
       ],
       "dedupeKeys": [
         "outcome-telemetry",
@@ -222,8 +222,8 @@
       "impact": "low",
       "risk": "low",
       "status": "done",
-      "finding": "src/core/learning-log.ts:120 chooses between two object literals that are identical whenever sha is truthy, so the lastVerify/command/code condition can never change the emitted entry.",
-      "improvement": "Collapsed the dead ternary in src/core/learning-log.ts to a single last-history sha guard; both former arms emitted the same object. Added a regression case pinning that a non-zero lastVerify code still records the terminal sha.",
+      "finding": "src/core/telemetry/learning-log.ts:120 chooses between two object literals that are identical whenever sha is truthy, so the lastVerify/command/code condition can never change the emitted entry.",
+      "improvement": "Collapsed the dead ternary in src/core/telemetry/learning-log.ts to a single last-history sha guard; both former arms emitted the same object. Added a regression case pinning that a non-zero lastVerify code still records the terminal sha.",
       "evidence": [
         "Explore research 2026-11-22: both ternary arms return the same object when sha is truthy.",
         "test/learning-log.test.ts:93,139,164 already assert sha on terminal entries."
@@ -245,7 +245,7 @@
       "impact": "low",
       "risk": "low",
       "status": "done",
-      "finding": "src/core/outcome-telemetry.ts:139 re-checks isRecord(entry) inside a loop that already continues on !isRecord(entry) at line 121, so the inner guard is unreachable-false.",
+      "finding": "src/core/telemetry/outcome-telemetry.ts:139 re-checks isRecord(entry) inside a loop that already continues on !isRecord(entry) at line 121, so the inner guard is unreachable-false.",
       "improvement": "Call normalizeReason(asString(entry.reason)) directly; add a plain-object turn_verdict with verdict=not_met and assert its reason still lands in failureThemes.",
       "evidence": [
         "Explore research 2026-11-22: loop entry filter guarantees isRecord for the whole body.",
@@ -268,7 +268,7 @@
       "impact": "low",
       "risk": "low",
       "status": "done",
-      "finding": "src/core/wire.ts:266-269 documents narrowing the goal RPC result but sits above parseListGoalOutput; the real narrow, parseGetGoalOutput (line 285), has no doc of its own.",
+      "finding": "src/core/coordinator/wire.ts:266-269 documents narrowing the goal RPC result but sits above parseListGoalOutput; the real narrow, parseGetGoalOutput (line 285), has no doc of its own.",
       "improvement": "Move that comment block directly above parseGetGoalOutput; leave the list-parser comment in place. Comments only.",
       "evidence": [
         "Explore research 2026-11-22: doc block describes a function 16 lines below its current position."
@@ -287,7 +287,7 @@
       "impact": "low",
       "risk": "low",
       "status": "done",
-      "finding": "src/core/hud.ts:166-167 and :332-339 carry two adjacent doc blocks on pillModel and terminalPill, splitting each helper's contract across redundant comments.",
+      "finding": "src/core/ui/hud.ts:166-167 and :332-339 carry two adjacent doc blocks on pillModel and terminalPill, splitting each helper's contract across redundant comments.",
       "improvement": "Merge each pair into one block, keeping the budget paragraphs and the reduced-motion/glyph notes. Comments only; no exported name or signature changes.",
       "evidence": [
         "Explore research 2026-11-22: two adjacent doc blocks precede each helper.",
@@ -307,7 +307,7 @@
       "impact": "low",
       "risk": "low",
       "status": "done",
-      "finding": "src/core/verdict.ts · lenientFields constructs one verdict-field and one reason RegExp per call on the strict-JSON-failure repair path. Precompiling all patterns at module load was benchmarked and reverted: 2000 lenient parseVerdict calls, best of 20 rounds, 2.50 ms baseline vs 2.51 ms precompiled — no measurable win. The allocation is negligible next to the segment/replace work in the repair path.",
+      "finding": "src/core/judging/verdict.ts · lenientFields constructs one verdict-field and one reason RegExp per call on the strict-JSON-failure repair path. Precompiling all patterns at module load was benchmarked and reverted: 2000 lenient parseVerdict calls, best of 20 rounds, 2.50 ms baseline vs 2.51 ms precompiled — no measurable win. The allocation is negligible next to the segment/replace work in the repair path.",
       "improvement": "No code change. Keep the per-call RegExp construction; do not repeat this experiment without a hotter benchmark. Harness: /tmp/opencode/bench-lenient.ts (2000 calls, best of 20). A broken early variant that used ([sS]*?) instead of ([\\s\\S]*?) measured 2.34 ms — that was a correctness bug, not a speedup, and must not be cited as evidence.",
       "evidence": [
         "2026-11-23 benchmark: baseline 2.50 ms / 2000 calls; precompiled 2.51 ms / 2000 calls (best of 20); reverted, no commit shipped.",
@@ -328,13 +328,13 @@
       "impact": "medium",
       "risk": "medium",
       "status": "done",
-      "finding": "src/core/verify-record.ts, reach-record.ts and sign-record.ts mirror each other function-for-function: the *Probe type, the *Record map/catch/count sweep, statusCell, the report markdown/summary/ack segments and the *Outcome Pick shapes. dossier-seal.ts:74-76 and dossier-review.ts:97-99 repeat the same three verify/reach/sign cell helpers.",
+      "finding": "src/core/evidence/verify-record.ts, reach-record.ts and sign-record.ts mirror each other function-for-function: the *Probe type, the *Record map/catch/count sweep, statusCell, the report markdown/summary/ack segments and the *Outcome Pick shapes. dossier-seal.ts:74-76 and dossier-review.ts:97-99 repeat the same three verify/reach/sign cell helpers.",
       "improvement": "Extract one generic sweep/report helper parameterized by the labels and the three honest-report strings; keep every exported wrapper name and every rendered report byte identical. Counting and ack logic is already pinned by test/verify-record.test.ts, test/reach-record.test.ts and test/sign-record.test.ts.",
       "evidence": [
         "Explore audit 2026-11-23 (core/runtime surface): the three modules were compared line by line and are function-for-function twins.",
         "test/verify-record.test.ts, test/reach-record.test.ts, test/sign-record.test.ts pin each report string and the counting behavior.",
         "Repo precedent: recent wt/ leases repeatedly applied this exact pattern (share task-status constants, share in_review guard, share artifactName).",
-        "Landed 2026-11-24 on wt/clarity-consistency-performance: shared sweep/report/summary/ack/cell core in src/core/record-attestation.ts; 237 byte-comparisons matched; full check green (157 files, 2408 tests)."
+        "Landed 2026-11-24 on wt/clarity-consistency-performance: shared sweep/report/summary/ack/cell core in src/core/evidence/record-attestation.ts; 237 byte-comparisons matched; full check green (157 files, 2408 tests)."
       ],
       "dedupeKeys": [
         "attestation-recorder-twins",
@@ -393,7 +393,7 @@
       "impact": "low",
       "risk": "low",
       "status": "done",
-      "finding": "src/core/types.ts:246 completedConditionCount has no production caller; only its definition, a doc reference at types.ts:442 and test/completed-condition-ledger.test.ts use it. Production paths use boundCompletedConditions plus .length (controller.ts:726,2168).",
+      "finding": "src/core/foundation/types.ts:246 completedConditionCount has no production caller; only its definition, a doc reference at types.ts:442 and test/completed-condition-ledger.test.ts use it. Production paths use boundCompletedConditions plus .length (controller.ts:726,2168).",
       "improvement": "Delete the export and its self-test, and fix the doc reference. Pure subtraction; no runtime behavior changes.",
       "evidence": [
         "Explore audit 2026-11-23 (core/runtime surface): repo-wide grep found no src/ caller.",
@@ -414,7 +414,7 @@
       "impact": "high",
       "risk": "medium",
       "status": "done",
-      "finding": "src/core/entries.ts shouldKeepPlanningPlaceholder() returns true for ANY non-live next snapshot while the cached goal is a planning placeholder, and src/tui.tsx put() returns before setEntries on that flag. apply()'s no-new-gap refusal emits a terminal achieved record straight to `changed`; in that arm path no live snapshot ever follows, so the phantom queued HUD/pill never converges. The comment claiming `changed` events are never suppressed is only true for the isStalePlanningPull branch.",
+      "finding": "src/core/telemetry/entries.ts shouldKeepPlanningPlaceholder() returns true for ANY non-live next snapshot while the cached goal is a planning placeholder, and src/tui.tsx put() returns before setEntries on that flag. apply()'s no-new-gap refusal emits a terminal achieved record straight to `changed`; in that arm path no live snapshot ever follows, so the phantom queued HUD/pill never converges. The comment claiming `changed` events are never suppressed is only true for the isStalePlanningPull branch.",
       "improvement": "Gate shouldKeepPlanningPlaceholder on fromPull for terminal records, or let a terminal snapshot whose setAt postdates the placeholder replace it. Add a regression in test/entries.test.ts: an authoritative terminal snapshot with a different id must return false. Regenerate dist/tui.js with bun run compile.",
       "evidence": [
         "Read-only audit 2026-11-23 of commits 0acda52 / 83779c1 (TUI first-arm HUD fixes).",
@@ -487,11 +487,11 @@
       "impact": "medium",
       "risk": "medium",
       "status": "done",
-      "finding": "The pre-verdict gate in src/core/evaluation-gate.ts abstains before the judge child is spawned, so a request assembled by this repo can never be judged empty. The host still owns the judge child session and can inject a bare <goal-evaluation> (empty <condition>, no evidence) as a direct prompt to that child; verdictFromNativeReport (src/core/evaluator-agent.ts) tolerates a missing condition echo, so such a reply can be accepted as this turn's verdict. Unverified: whether the harness can do this without any event reaching events.ts — no live injection run was performed.",
+      "finding": "The pre-verdict gate in src/core/judging/evaluation-gate.ts abstains before the judge child is spawned, so a request assembled by this repo can never be judged empty. The host still owns the judge child session and can inject a bare <goal-evaluation> (empty <condition>, no evidence) as a direct prompt to that child; verdictFromNativeReport (src/core/judging/evaluator-agent.ts) tolerates a missing condition echo, so such a reply can be accepted as this turn's verdict. Unverified: whether the harness can do this without any event reaching events.ts — no live injection run was performed.",
       "improvement": "Implemented in 67cf014 (fix(evaluator): fail closed on an explicit empty condition echo). verdictFromNativeReport now compares a present echo with expectedCondition and rejects an explicitly empty echoed condition, so a harness-injected bare <goal-evaluation> cannot be accepted as this turn's verdict; verdicts that omit the echo remain accepted so genuine small-model replies do not stall the loop. A regression in test/core.test.ts pins the empty-echo rejection.",
       "evidence": [
-        "67cf014 (2026-11-24): src/core/evaluator-agent.ts verdictFromNativeReport rejects a present-but-empty echo and checks a non-empty echo against expectedCondition; test/core.test.ts regression.",
-        "Current HEAD src/core/evaluator-agent.ts:109-129 still enforces the empty-echo failure and the echo-equality guard."
+        "67cf014 (2026-11-24): src/core/judging/evaluator-agent.ts verdictFromNativeReport rejects a present-but-empty echo and checks a non-empty echo against expectedCondition; test/core.test.ts regression.",
+        "Current HEAD src/core/judging/evaluator-agent.ts:109-129 still enforces the empty-echo failure and the echo-equality guard."
       ],
       "dedupeKeys": [
         "injected-bare-judge-request",
@@ -512,13 +512,13 @@
       "risk": "low",
       "status": "done",
       "finding": "The TODO/FIXME/HACK/XXX triage at dev 2eed46c found zero actionable marker comments in tracked source, config, or docs (167 broad token matches were all Roman-numeral workstream labels, mktemp .XXXXXX templates, base64 integrity hashes, binary asset bytes, or historical/definitional references). The done item persistent-prioritized-backlog-dedup claims the ledger is fed from audits, failing checks, TODO/FIXME, and telemetry, but SPEC-workstreams.md honest limits state that automatic feeding was out of scope and remains unimplemented, and that backlog state is not auto-updated when work lands. The planner therefore still relies on hand-seeded items.",
-      "improvement": "Shipped a read-only marker classifier (src/core/todo-candidates.ts) that counts raw TODO/FIXME/HACK/XXX matches before filtering and emits only actionable marker comments after excluding Roman-numeral workstream labels, mktemp templates, base64 hashes, lockfiles, binary assets and task-definition files. scripts/todo-triage-audit.ts prints before/after counts plus candidate JSON without writing. docs/improvement-backlog.json gains an opt-in todoFeed.enabled flag (off by default); when enabled, the controller feeds de-duplicated candidates into the planner hint using normalizeDedupeKey against ledger ids/dedupe keys and completed conditions/history, bounded to eight hints. No verification or commit gate changed, and the shipped ledger keeps the feed off.",
+      "improvement": "Shipped a read-only marker classifier (src/core/telemetry/todo-candidates.ts) that counts raw TODO/FIXME/HACK/XXX matches before filtering and emits only actionable marker comments after excluding Roman-numeral workstream labels, mktemp templates, base64 hashes, lockfiles, binary assets and task-definition files. scripts/todo-triage-audit.ts prints before/after counts plus candidate JSON without writing. docs/improvement-backlog.json gains an opt-in todoFeed.enabled flag (off by default); when enabled, the controller feeds de-duplicated candidates into the planner hint using normalizeDedupeKey against ledger ids/dedupe keys and completed conditions/history, bounded to eight hints. No verification or commit gate changed, and the shipped ledger keeps the feed off.",
       "evidence": [
         "TODO/FIXME/HACK/XXX triage 2026-11-25 (lease todo-comment-triage): docs/todo-comment-triage.md records 167 broad / 19 word-boundary matches and 0 actionable marker comments; this is the one larger follow-up promoted from that triage.",
         "SPEC-workstreams.md:6440,6452 honest limits: no automatic feeding from audits, failing checks, TODO/FIXME, or telemetry yet; backlog state is not auto-updated when work lands.",
-        "docs/improvement-backlog.json item persistent-prioritized-backlog-dedup (done) lists 'Feed from audits, failing checks, TODO/FIXME, and telemetry' in its improvement text but shipped only src/core/improvement-backlog.ts, this ledger, and controller selectBacklogSuggestion().",
-        "src/core/improvement-backlog.ts already provides validateImprovementBacklog, findBacklogDedupeMatches, and selectNextBacklogItem; reuse them instead of reimplementing dedupe or selection.",
-        "Lease todo-marker-backlog-feeder (2026-11-26): src/core/todo-candidates.ts + scripts/todo-triage-audit.ts + opt-in planner hint; test/todo-candidates.test.ts pins classification/dedupe/collection and test/loop.test.ts pins enabled/disabled/already-done cases; bun run check exit 0."
+        "docs/improvement-backlog.json item persistent-prioritized-backlog-dedup (done) lists 'Feed from audits, failing checks, TODO/FIXME, and telemetry' in its improvement text but shipped only src/core/telemetry/improvement-backlog.ts, this ledger, and controller selectBacklogSuggestion().",
+        "src/core/telemetry/improvement-backlog.ts already provides validateImprovementBacklog, findBacklogDedupeMatches, and selectNextBacklogItem; reuse them instead of reimplementing dedupe or selection.",
+        "Lease todo-marker-backlog-feeder (2026-11-26): src/core/telemetry/todo-candidates.ts + scripts/todo-triage-audit.ts + opt-in planner hint; test/todo-candidates.test.ts pins classification/dedupe/collection and test/loop.test.ts pins enabled/disabled/already-done cases; bun run check exit 0."
       ],
       "dedupeKeys": [
         "todo-feeding",
@@ -541,11 +541,11 @@
       "priority": 1,
       "impact": "high",
       "risk": "low",
-      "finding": "src/core/format.ts elideAtWordBoundary sets budget = maxChars - 1 with the comment that one code unit is reserved for the elision marker, then appends three ASCII dots. Every elided string can exceed the documented hard cap by two code units. The tiny-cap branch (budget <= 0) returns three dots, so maxChars 1 or 2 also overflows. The doc block claims the output is at most maxChars code units and that the marker is a single U+2026 character: the doc contradicts the code and itself.",
+      "finding": "src/core/ui/format.ts elideAtWordBoundary sets budget = maxChars - 1 with the comment that one code unit is reserved for the elision marker, then appends three ASCII dots. Every elided string can exceed the documented hard cap by two code units. The tiny-cap branch (budget <= 0) returns three dots, so maxChars 1 or 2 also overflows. The doc block claims the output is at most maxChars code units and that the marker is a single U+2026 character: the doc contradicts the code and itself.",
       "improvement": "Refuted at HEAD in priority-one-backlog-fixes: elideAtWordBoundary already used the single U+2026 marker with a matching one-unit budget, so there was no cap overflow and the doc agreed with the code. Applying the literal three-dot change broke six existing core.test.ts assertions and was reverted; core.test.ts stayed at 195 pass / 0 fail. Reserve the real marker width: budget = maxChars - 3. For tiny caps return a repeated dot capped at maxChars so 1 and 2 stay in bounds. Rewrite the doc to name ASCII dots and state the guarantee once. Add a table-driven test at caps 1, 2, 3, 4 and 20 asserting output length <= maxChars.",
       "evidence": [
-        "src/core/format.ts elideAtWordBoundary: budget = maxChars - 1, comment reserves one code unit for the marker.",
-        "src/core/format.ts doc: output is at most maxChars code units and ends with the elision marker U+2026.",
+        "src/core/ui/format.ts elideAtWordBoundary: budget = maxChars - 1, comment reserves one code unit for the marker.",
+        "src/core/ui/format.ts doc: output is at most maxChars code units and ends with the elision marker U+2026.",
         "The output feeds prompt budgets: MAX_STEER_REASON_CHARS in src/core/prompts.ts and the loop-summary budget in src/runtime/controller.ts.",
         "priority-one-backlog-fixes (2026-11-27): finding refuted against HEAD source and six existing assertions; no change landed."
       ],
@@ -587,12 +587,12 @@
       "priority": 1,
       "impact": "high",
       "risk": "low",
-      "finding": "src/core/config.ts resolveVerifyMatrix and the learning-path resolution use nullish coalescing between an env var and the configured option. When the variable is set but empty, which is what a bare export produces, the empty string wins over the configured value and the blank is then treated as unset, so a configured verifyCommand disappears and verification is disabled. The same shape drops a configured learning path.",
+      "finding": "src/core/foundation/config.ts resolveVerifyMatrix and the learning-path resolution use nullish coalescing between an env var and the configured option. When the variable is set but empty, which is what a bare export produces, the empty string wins over the configured value and the blank is then treated as unset, so a configured verifyCommand disappears and verification is disabled. The same shape drops a configured learning path.",
       "improvement": "Implemented in priority-one-backlog-fixes. Treat a blank env value as absent: use the existing non-empty-first pattern already used for the model sources (find the first source whose trimmed value is non-empty) for verifyCommand, verifyTimeoutMs, verifyProfile, verifyConcurrency and learningPath. Add a config test that exports the variable as empty and asserts the configured values survive.",
       "evidence": [
-        "src/core/config.ts resolveVerifyMatrix: env.OPENCODE_GOAL_VERIFY_COMMAND ?? evaluator.verifyCommand, then str(..., empty fallback).",
-        "src/core/config.ts: env.OPENCODE_GOAL_LEARNING_LOG_PATH ?? learning.path ?? options.learningLogPath.",
-        "src/core/config.ts model resolution already implements the correct pattern: find the first source whose trimmed value is non-empty.",
+        "src/core/foundation/config.ts resolveVerifyMatrix: env.OPENCODE_GOAL_VERIFY_COMMAND ?? evaluator.verifyCommand, then str(..., empty fallback).",
+        "src/core/foundation/config.ts: env.OPENCODE_GOAL_LEARNING_LOG_PATH ?? learning.path ?? options.learningLogPath.",
+        "src/core/foundation/config.ts model resolution already implements the correct pattern: find the first source whose trimmed value is non-empty.",
         "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
       "dedupeKeys": [
@@ -612,11 +612,11 @@
       "priority": 2,
       "impact": "medium",
       "risk": "medium",
-      "finding": "src/core/git.ts resolveCommitPolicy calls detectCoordinator with repository.root. Inside a linked worktree that is the wt/<slug> directory, where .term/coordinator/config.json does not exist, so the detection either fails or loses devBranch and worktreeDir and silently falls back to defaults. The module already exports coordinatorRoot, which anchors on the main checkout, and src/index.ts uses it.",
+      "finding": "src/core/coordinator/git.ts resolveCommitPolicy calls detectCoordinator with repository.root. Inside a linked worktree that is the wt/<slug> directory, where .term/coordinator/config.json does not exist, so the detection either fails or loses devBranch and worktreeDir and silently falls back to defaults. The module already exports coordinatorRoot, which anchors on the main checkout, and src/index.ts uses it.",
       "improvement": "Call detectCoordinator(coordinatorRoot(repository), coordinatorBin) so the config is read from the main checkout. Add a test that creates a linked worktree and asserts devBranch and worktreeDir come from the main checkout config.",
       "evidence": [
-        "src/core/git.ts resolveCommitPolicy: const detected = detectCoordinator(repository.root, coordinatorBin).",
-        "src/core/git.ts coordinatorRoot documents that coordinator state lives at the main checkout.",
+        "src/core/coordinator/git.ts resolveCommitPolicy: const detected = detectCoordinator(repository.root, coordinatorBin).",
+        "src/core/coordinator/git.ts coordinatorRoot documents that coordinator state lives at the main checkout.",
         "src/index.ts resolves coordinator state through the main-root helper."
       ],
       "dedupeKeys": [
@@ -634,10 +634,10 @@
       "priority": 3,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/git.ts branchExists uses existsSync on refs/heads/<branch>. Git stores branch names with slashes as nested directories, so when only refs/heads/a/b exists, existsSync(refs/heads/a) is true and the function reports that branch a exists.",
+      "finding": "src/core/coordinator/git.ts branchExists uses existsSync on refs/heads/<branch>. Git stores branch names with slashes as nested directories, so when only refs/heads/a/b exists, existsSync(refs/heads/a) is true and the function reports that branch a exists.",
       "improvement": "Use statSync and require isFile() for the loose-ref probe, keeping the packed-refs scan unchanged. Add a test with a nested branch name.",
       "evidence": [
-        "src/core/git.ts branchExists: if (existsSync(join(dir, refs, heads, branch))) return true."
+        "src/core/coordinator/git.ts branchExists: if (existsSync(join(dir, refs, heads, branch))) return true."
       ],
       "dedupeKeys": [
         "branch-exists-directory-false-positive"
@@ -652,11 +652,11 @@
       "priority": 3,
       "impact": "medium",
       "risk": "low",
-      "finding": "src/core/errors.ts formatValue special-cases only a top-level bigint before calling JSON.stringify. A nested bigint or a circular structure makes JSON.stringify throw, which turns a handled validation error into an uncaught crash inside error construction. The doc comment promises the helper never throws while building an error.",
+      "finding": "src/core/errors/index.ts formatValue special-cases only a top-level bigint before calling JSON.stringify. A nested bigint or a circular structure makes JSON.stringify throw, which turns a handled validation error into an uncaught crash inside error construction. The doc comment promises the helper never throws while building an error.",
       "improvement": "Wrap the stringify in a try/catch and fall back to String(value), or pass a replacer that maps BigInt to string and tracks seen objects. Add tests for nested bigint and a circular object.",
       "evidence": [
-        "src/core/errors.ts formatValue doc: so the helper never throws while building an error.",
-        "src/core/errors.ts formatValue body calls JSON.stringify without a guard."
+        "src/core/errors/index.ts formatValue doc: so the helper never throws while building an error.",
+        "src/core/errors/index.ts formatValue body calls JSON.stringify without a guard."
       ],
       "dedupeKeys": [
         "format-value-throws"
@@ -673,10 +673,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/errors.ts classifyFailure picks error.message before error.type using nullish coalescing. An empty-string message is not nullish, so a usable type is skipped and the label becomes unknown error.",
+      "finding": "src/core/errors/index.ts classifyFailure picks error.message before error.type using nullish coalescing. An empty-string message is not nullish, so a usable type is skipped and the label becomes unknown error.",
       "improvement": "Use a blank-aware first-non-empty selection, matching the model-source pattern in config.ts. Add a case with message set to empty string and a valid type. FIXED: treat blank/whitespace error message as absent.",
       "evidence": [
-        "src/core/errors.ts classifyFailure: error?.message ?? error?.type ?? unknown error.",
+        "src/core/errors/index.ts classifyFailure: error?.message ?? error?.type ?? unknown error.",
         "Fixed in workstream fix-rubric-29-flaws (2026-11-27): treat blank/whitespace error message as absent."
       ],
       "dedupeKeys": [
@@ -694,11 +694,11 @@
       "priority": 2,
       "impact": "medium",
       "risk": "low",
-      "finding": "src/core/planner.ts parsePlan documents that it takes the first balanced JSON object, but implements text.indexOf of the opening brace and text.lastIndexOf of the closing brace. When a model reply contains two JSON objects, or a brace in prose, the slice spans both and either fails to parse or parses the wrong object. The caller then silently falls back to the raw goal text instead of the planned condition.",
+      "finding": "src/core/judging/planner.ts parsePlan documents that it takes the first balanced JSON object, but implements text.indexOf of the opening brace and text.lastIndexOf of the closing brace. When a model reply contains two JSON objects, or a brace in prose, the slice spans both and either fails to parse or parses the wrong object. The caller then silently falls back to the raw goal text instead of the planned condition.",
       "improvement": "Implemented in priority-two-backlog-fixes. Reuse the balanced-object scanner already used by the verdict parser (a small generator/helper that walks braces and returns each balanced span), and accept the first span that validates. Add tests for prose with a brace, prose with two objects, and a fenced code block.",
       "evidence": [
-        "src/core/planner.ts parsePlan doc: take the first balanced JSON object.",
-        "src/core/planner.ts parsePlan body: indexOf open brace, lastIndexOf close brace, JSON.parse(slice).",
+        "src/core/judging/planner.ts parsePlan doc: take the first balanced JSON object.",
+        "src/core/judging/planner.ts parsePlan body: indexOf open brace, lastIndexOf close brace, JSON.parse(slice).",
         "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
       "dedupeKeys": [
@@ -717,11 +717,11 @@
       "priority": 2,
       "impact": "medium",
       "risk": "low",
-      "finding": "src/core/verdict.ts lenientFields returns undefined from the whole function when a key sits at an object-key position but its value does not normalize. Because it returns instead of continuing, a reply such as a verdict key holding in_progress followed by a met key never reaches the later key. The repair path then reports no verdict even though one is present.",
+      "finding": "src/core/judging/verdict.ts lenientFields returns undefined from the whole function when a key sits at an object-key position but its value does not normalize. Because it returns instead of continuing, a reply such as a verdict key holding in_progress followed by a met key never reaches the later key. The repair path then reports no verdict even though one is present.",
       "improvement": "Implemented in priority-two-backlog-fixes. Continue to the next field pattern and the next occurrence instead of returning, keeping the object-key guard. Add a regression with two keys where the first value is unrecognized and the second is met, plus one where neither is recognized.",
       "evidence": [
-        "src/core/verdict.ts lenientFields: if (!verdict) return undefined inside the per-field loop.",
-        "src/core/verdict.ts comment above the loop says every occurrence must be scanned.",
+        "src/core/judging/verdict.ts lenientFields: if (!verdict) return undefined inside the per-field loop.",
+        "src/core/judging/verdict.ts comment above the loop says every occurrence must be scanned.",
         "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
       "dedupeKeys": [
@@ -740,12 +740,12 @@
       "priority": 2,
       "impact": "medium",
       "risk": "low",
-      "finding": "src/core/wire.ts isGoalSnapshot validates nearly every optional field but skips waitingSubagents and pendingEvaluation. A malformed snapshot that carries a string in waitingSubagents, or a corrupt pendingEvaluation object, passes the structural check and reaches HUD arithmetic and the resume path, which can paint NaN subagent counts or resume an owed evaluation from wrong data.",
+      "finding": "src/core/coordinator/wire.ts isGoalSnapshot validates nearly every optional field but skips waitingSubagents and pendingEvaluation. A malformed snapshot that carries a string in waitingSubagents, or a corrupt pendingEvaluation object, passes the structural check and reaches HUD arithmetic and the resume path, which can paint NaN subagent counts or resume an owed evaluation from wrong data.",
       "improvement": "Implemented in priority-two-backlog-fixes. Add finite-number validation for waitingSubagents and a small isPendingEvaluation guard (turn, tools, condition, phase, at) mirroring the existing isLastVerification shape. Add wire tests with both fields malformed.",
       "evidence": [
-        "src/core/wire.ts isGoalSnapshot validates loop, spend, context and verify fields but not waitingSubagents or pendingEvaluation.",
-        "src/core/hud.ts reads waitingSubagents for the pill waiting text.",
-        "src/core/types.ts declares pendingEvaluation with turn, tools, condition, phase and at.",
+        "src/core/coordinator/wire.ts isGoalSnapshot validates loop, spend, context and verify fields but not waitingSubagents or pendingEvaluation.",
+        "src/core/ui/hud.ts reads waitingSubagents for the pill waiting text.",
+        "src/core/foundation/types.ts declares pendingEvaluation with turn, tools, condition, phase and at.",
         "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
       "dedupeKeys": [
@@ -764,11 +764,11 @@
       "priority": 2,
       "impact": "medium",
       "risk": "medium",
-      "finding": "src/core/workflow.ts ensureGitRepoStartup calls ensureCoordinatorWorkplaceLayout unconditionally once it sees a .git directory. That call creates .term/coordinator/config.json and state.json plus the worktree directory, which is exactly what coordinator detection looks for, so starting the plugin in a plain repository converts it into a coordinator repository and changes the commit policy on later turns.",
+      "finding": "src/core/foundation/workflow.ts ensureGitRepoStartup calls ensureCoordinatorWorkplaceLayout unconditionally once it sees a .git directory. That call creates .term/coordinator/config.json and state.json plus the worktree directory, which is exactly what coordinator detection looks for, so starting the plugin in a plain repository converts it into a coordinator repository and changes the commit policy on later turns.",
       "improvement": "Seed coordinator layout only when a coordinator marker already exists (config.json, state.json, or the coordinator binary under packages/coordinator/bin), or when an explicit option requests it. Add a test asserting a plain repo gets no .term/coordinator after startup.",
       "evidence": [
-        "src/core/workflow.ts ensureGitRepoStartup: const coord = ensureCoordinatorWorkplaceLayout(projectRoot), unconditional after the .git check.",
-        "src/core/git.ts detectCoordinator keys on the files that function creates."
+        "src/core/foundation/workflow.ts ensureGitRepoStartup: const coord = ensureCoordinatorWorkplaceLayout(projectRoot), unconditional after the .git check.",
+        "src/core/coordinator/git.ts detectCoordinator keys on the files that function creates."
       ],
       "dedupeKeys": [
         "coordinator-autoseed-plain-repo"
@@ -785,10 +785,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/improvement-backlog.ts inspectImprovementBacklog calls parseImprovementBacklog, which throws on any validation issue, and then calls validateImprovementBacklog again on the same unmodified value. The validation field it returns is therefore always ok, and the controller guard that reads it is dead.",
+      "finding": "src/core/telemetry/improvement-backlog.ts inspectImprovementBacklog calls parseImprovementBacklog, which throws on any validation issue, and then calls validateImprovementBacklog again on the same unmodified value. The validation field it returns is therefore always ok, and the controller guard that reads it is dead.",
       "improvement": "Drop the second call and the validation field, keeping parseImprovementBacklog as the gate. Update the controller caller and the test that reads inspection.validation.",
       "evidence": [
-        "src/core/improvement-backlog.ts inspectImprovementBacklog calls parse then validate.",
+        "src/core/telemetry/improvement-backlog.ts inspectImprovementBacklog calls parse then validate.",
         "src/runtime/controller.ts guards on inspected.validation.ok after a parse that already threw."
       ],
       "dedupeKeys": [
@@ -804,10 +804,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/improvement-backlog.ts selectNextBacklogItem uses localeCompare on ids as the final tiebreak. ICU collation varies by locale and platform, so two machines can select different items when priority, impact and risk are equal, which makes planner behaviour non-reproducible even though the doc promises a stable id order.",
-      "improvement": "Compare code units directly (a < b ? -1 : a > b ? 1 : 0) or pass an explicit locale. Same fix applies to the FIFO ordering in src/core/coordinator-wait.ts.",
+      "finding": "src/core/telemetry/improvement-backlog.ts selectNextBacklogItem uses localeCompare on ids as the final tiebreak. ICU collation varies by locale and platform, so two machines can select different items when priority, impact and risk are equal, which makes planner behaviour non-reproducible even though the doc promises a stable id order.",
+      "improvement": "Compare code units directly (a < b ? -1 : a > b ? 1 : 0) or pass an explicit locale. Same fix applies to the FIFO ordering in src/core/coordinator/coordinator-wait.ts.",
       "evidence": [
-        "src/core/improvement-backlog.ts selectNextBacklogItem: return a.id.localeCompare(b.id)."
+        "src/core/telemetry/improvement-backlog.ts selectNextBacklogItem: return a.id.localeCompare(b.id)."
       ],
       "dedupeKeys": [
         "locale-dependent-tiebreak"
@@ -824,10 +824,10 @@
       "priority": 2,
       "impact": "medium",
       "risk": "low",
-      "finding": "src/core/coordinator-wait.ts fifoHead documents that it matches the coordinator jq sort_by order, which is byte order, but compares with localeCompare. Timestamps that differ in punctuation or case can order differently in ICU than in jq, so the TypeScript side can believe a different lease is the FIFO head than the bash side and wake the wrong session.",
+      "finding": "src/core/coordinator/coordinator-wait.ts fifoHead documents that it matches the coordinator jq sort_by order, which is byte order, but compares with localeCompare. Timestamps that differ in punctuation or case can order differently in ICU than in jq, so the TypeScript side can believe a different lease is the FIFO head than the bash side and wake the wrong session.",
       "improvement": "Implemented in priority-two-backlog-fixes. Compare with plain < and > on the strings, matching byte order. Add a test with timestamps whose ICU and byte order differ.",
       "evidence": [
-        "src/core/coordinator-wait.ts fifoHead: localeCompare with a doc claim of jq sort_by parity.",
+        "src/core/coordinator/coordinator-wait.ts fifoHead: localeCompare with a doc claim of jq sort_by parity.",
         "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
       "dedupeKeys": [
@@ -846,10 +846,10 @@
       "priority": 3,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/dossier.ts verifyCell counts passing required checks as the numerator but falls back to the total check count for the denominator. When every check is optional the numerator is always zero while the denominator is non-zero, so a run whose optional checks all passed still renders 0/N pass.",
+      "finding": "src/core/evidence/dossier.ts verifyCell counts passing required checks as the numerator but falls back to the total check count for the denominator. When every check is optional the numerator is always zero while the denominator is non-zero, so a run whose optional checks all passed still renders 0/N pass.",
       "improvement": "When no check is required, count passing scoped optional checks in the numerator and label the cell as optional, or print a count of passed optional checks. Add a dossier test with an all-optional matrix. FIXED: use required-check count as verify-cell denominator.",
       "evidence": [
-        "src/core/dossier.ts verifyCell: pass over required checks divided by required length or total length.",
+        "src/core/evidence/dossier.ts verifyCell: pass over required checks divided by required length or total length.",
         "Fixed in workstream fix-rubric-29-flaws (2026-11-27): use required-check count as verify-cell denominator."
       ],
       "dedupeKeys": [
@@ -867,10 +867,10 @@
       "priority": 3,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/dossier-attest.ts keys its seen set on the raw sha string. A short seven-character sha and the full forty-character sha of the same commit are different keys, so the same commit is listed twice and probed twice, inflating the unique and sealedClean counts.",
+      "finding": "src/core/evidence/dossier-attest.ts keys its seen set on the raw sha string. A short seven-character sha and the full forty-character sha of the same commit are different keys, so the same commit is listed twice and probed twice, inflating the unique and sealedClean counts.",
       "improvement": "Normalize shas to lowercase full form before the seen check, or dedupe on the probe result identity. Add a test with short and full shas of one commit.",
       "evidence": [
-        "src/core/dossier-attest.ts: seen.has(row.sha) on raw strings."
+        "src/core/evidence/dossier-attest.ts: seen.has(row.sha) on raw strings."
       ],
       "dedupeKeys": [
         "attest-sha-normalization"
@@ -887,10 +887,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/dossier.ts shortSha documents that non-hex shas print whole, but the body slices any string longer than seven characters without testing for hex, so long non-hex identifiers are truncated mid-name.",
+      "finding": "src/core/evidence/dossier.ts shortSha documents that non-hex shas print whole, but the body slices any string longer than seven characters without testing for hex, so long non-hex identifiers are truncated mid-name.",
       "improvement": "Gate the slice on a hex test (/^[0-9a-f]{8,}$/i) and return the input otherwise. Add a test with a long non-hex label.",
       "evidence": [
-        "src/core/dossier.ts shortSha: flat.length > 7 ? flat.slice(0, 7) : flat, with a doc claiming a hex test."
+        "src/core/evidence/dossier.ts shortSha: flat.length > 7 ? flat.slice(0, 7) : flat, with a doc claiming a hex test."
       ],
       "dedupeKeys": [
         "short-sha-doc-code-drift"
@@ -907,10 +907,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/dossier-attest.ts splits markdown on a bare newline, while dossier-view and dossier-outline first normalize CRLF. On a CRLF file, heading prefixes and gap detection see a trailing carriage return, so a heading match or a gap check can fail even though the content is identical.",
+      "finding": "src/core/evidence/dossier-attest.ts splits markdown on a bare newline, while dossier-view and dossier-outline first normalize CRLF. On a CRLF file, heading prefixes and gap detection see a trailing carriage return, so a heading match or a gap check can fail even though the content is identical.",
       "improvement": "Normalize CRLF before splitting, matching the sibling parsers. Add a CRLF fixture to the attestation test.",
       "evidence": [
-        "src/core/dossier-attest.ts splits on the literal newline; dossier-view and dossier-outline normalize CRLF first."
+        "src/core/evidence/dossier-attest.ts splits on the literal newline; dossier-view and dossier-outline normalize CRLF first."
       ],
       "dedupeKeys": [
         "attest-crlf-normalization"
@@ -927,10 +927,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/dossier-index.ts reads each artifact into memory to compute its byte length and sha256. A directory holding large dossiers spikes memory and blocks the event loop, although only a stat and a streaming hash are needed.",
+      "finding": "src/core/evidence/dossier-index.ts reads each artifact into memory to compute its byte length and sha256. A directory holding large dossiers spikes memory and blocks the event loop, although only a stat and a streaming hash are needed.",
       "improvement": "Use statSync for the byte length and hash the file as a stream. Keep the same output shape and add a test asserting the recorded size and digest for a multi-megabyte fixture. FIXED: bounded chunked hash instead of whole-file read.",
       "evidence": [
-        "src/core/dossier-index.ts: readFileSync of each artifact before hashing.",
+        "src/core/evidence/dossier-index.ts: readFileSync of each artifact before hashing.",
         "Fixed in workstream fix-rubric-29-flaws (2026-11-27): bounded chunked hash instead of whole-file read."
       ],
       "dedupeKeys": [
@@ -946,11 +946,11 @@
       "priority": 3,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/format.ts wrapLines splits only on spaces, so an input containing newlines is measured as a single row and the caller under-counts the painted height. A non-finite width passes Math.max and Math.floor unchanged, and every width comparison then yields the one-line fallback.",
+      "finding": "src/core/ui/format.ts wrapLines splits only on spaces, so an input containing newlines is measured as a single row and the caller under-counts the painted height. A non-finite width passes Math.max and Math.floor unchanged, and every width comparison then yields the one-line fallback.",
       "improvement": "Split on any whitespace run so embedded newlines start a new row, and guard with Number.isFinite(width) before flooring. Add tests with a newline, a tab and a NaN width.",
       "evidence": [
-        "src/core/format.ts wrapLines splits on a space only.",
-        "src/core/format.ts wrapLines floors and clamps the width without a finite check."
+        "src/core/ui/format.ts wrapLines splits on a space only.",
+        "src/core/ui/format.ts wrapLines floors and clamps the width without a finite check."
       ],
       "dedupeKeys": [
         "wrap-lines-newline-height"
@@ -967,10 +967,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/outcome-telemetry.ts normalizeReason checks for blankness with a trimmed copy but then passes the original string to the bounded memo. Two reasons that differ only in surrounding whitespace occupy two entries and never share a normalized key, defeating the memo for exactly the repeated-reason case it was added for.",
+      "finding": "src/core/telemetry/outcome-telemetry.ts normalizeReason checks for blankness with a trimmed copy but then passes the original string to the bounded memo. Two reasons that differ only in surrounding whitespace occupy two entries and never share a normalized key, defeating the memo for exactly the repeated-reason case it was added for.",
       "improvement": "Memoize on the trimmed string. Add a test asserting that two whitespace variants produce the same normalized key and one cache entry.",
       "evidence": [
-        "src/core/outcome-telemetry.ts normalizeReason guards with asString(reason) then calls normalizeReasonMemo(reason).",
+        "src/core/telemetry/outcome-telemetry.ts normalizeReason guards with asString(reason) then calls normalizeReasonMemo(reason).",
         "The doc above the memo says it is keyed by the raw string and that blanks are rejected before the key.",
         "Fixed in workstream full-codebase-optimization (2026-11-29): normalizeReason passes the asString-trimmed value to the memo; a test clears normalizeReasonMemo and asserts padded and bare reasons share one entry."
       ],
@@ -989,10 +989,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/outcome-telemetry.ts computes the median by flooring half the length and indexing. For an even number of durations that returns the lower of the two middle values, which is not the statistical median the telemetry block presents.",
+      "finding": "src/core/telemetry/outcome-telemetry.ts computes the median by flooring half the length and indexing. For an even number of durations that returns the lower of the two middle values, which is not the statistical median the telemetry block presents.",
       "improvement": "Average the two middle values for even lengths, or document the field as a lower median and name it accordingly. Add a test with four durations.",
       "evidence": [
-        "src/core/outcome-telemetry.ts median helper indexes with Math.floor(length / 2)."
+        "src/core/telemetry/outcome-telemetry.ts median helper indexes with Math.floor(length / 2)."
       ],
       "dedupeKeys": [
         "time-to-green-lower-median"
@@ -1009,10 +1009,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/todo-candidates.ts documents beforeCount as the raw marker matches before filtering, but the excluded-path check runs first and skips the file entirely. The audit therefore reports a smaller raw total than the repository actually contains and the before-to-after ratio is understated.",
+      "finding": "src/core/telemetry/todo-candidates.ts documents beforeCount as the raw marker matches before filtering, but the excluded-path check runs first and skips the file entirely. The audit therefore reports a smaller raw total than the repository actually contains and the before-to-after ratio is understated.",
       "improvement": "Move the excluded-path check after the marker tally, or restate the field as markers outside excluded paths. Pin the intended meaning with a test that includes a lockfile. FIXED: count raw markers before path exclusion.",
       "evidence": [
-        "src/core/todo-candidates.ts classifyTodoCandidates: isExcludedPath continue precedes beforeCount accumulation.",
+        "src/core/telemetry/todo-candidates.ts classifyTodoCandidates: isExcludedPath continue precedes beforeCount accumulation.",
         "The doc string calls beforeCount the raw count before filtering.",
         "Fixed in workstream fix-rubric-29-flaws (2026-11-27): count raw markers before path exclusion."
       ],
@@ -1029,10 +1029,10 @@
       "priority": 2,
       "impact": "medium",
       "risk": "low",
-      "finding": "src/core/learning-log.ts computes elapsedMs as the iteration end minus record.startedAt. For iteration three the value is the whole goal duration, but the field name and the rendered metrics line present it as the duration of that iteration, so learned timing is wrong by an order of magnitude on long loops.",
+      "finding": "src/core/telemetry/learning-log.ts computes elapsedMs as the iteration end minus record.startedAt. For iteration three the value is the whole goal duration, but the field name and the rendered metrics line present it as the duration of that iteration, so learned timing is wrong by an order of magnitude on long loops.",
       "improvement": "Implemented in priority-two-backlog-fixes. Derive the per-iteration start from the previous loop entry end time, falling back to record.startedAt for the first iteration, matching the iteration duration already computed for history. Add a test with three iterations asserting each elapsed value.",
       "evidence": [
-        "src/core/learning-log.ts: elapsedMs: Math.max(0, entry.endedAt - record.startedAt).",
+        "src/core/telemetry/learning-log.ts: elapsedMs: Math.max(0, entry.endedAt - record.startedAt).",
         "The learning entry is rendered as a duration beside the iteration number.",
         "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
@@ -1052,10 +1052,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/learning-log.ts calls record.history.at(-1) twice in one spread, once for the guard and once for the value. The duplicated lookup is harmless but obscures the single-guard intent and invites drift.",
+      "finding": "src/core/telemetry/learning-log.ts calls record.history.at(-1) twice in one spread, once for the guard and once for the value. The duplicated lookup is harmless but obscures the single-guard intent and invites drift.",
       "improvement": "Bind const sha = record.history.at(-1)?.sha once and spread from it. No behaviour change.",
       "evidence": [
-        "src/core/learning-log.ts: history.at(-1)?.sha tested and then read again in the same expression."
+        "src/core/telemetry/learning-log.ts: history.at(-1)?.sha tested and then read again in the same expression."
       ],
       "dedupeKeys": [
         "learning-log-double-sha-lookup"
@@ -1070,11 +1070,11 @@
       "priority": 3,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/hud.ts terminalPill formats goal.turns directly, while pillModel formats currentTurnCount, which takes the larger of the verdict total and the turn counter. A terminal snapshot whose verdict total exceeds the counter therefore shows a smaller number in the acknowledgment pill than the live pill showed a moment earlier.",
+      "finding": "src/core/ui/hud.ts terminalPill formats goal.turns directly, while pillModel formats currentTurnCount, which takes the larger of the verdict total and the turn counter. A terminal snapshot whose verdict total exceeds the counter therefore shows a smaller number in the acknowledgment pill than the live pill showed a moment earlier.",
       "improvement": "Use currentTurnCount in terminalPill as well. Add a test where the verdict count exceeds turns and assert both pills agree.",
       "evidence": [
-        "src/core/hud.ts pillModel: const count = currentTurnCount(goal).",
-        "src/core/hud.ts terminalPill: goal.turns used directly."
+        "src/core/ui/hud.ts pillModel: const count = currentTurnCount(goal).",
+        "src/core/ui/hud.ts terminalPill: goal.turns used directly."
       ],
       "dedupeKeys": [
         "terminal-pill-turn-count"
@@ -1091,10 +1091,10 @@
       "priority": 3,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/verify-matrix.ts builds hasTypedScoped from any check whose type is not custom or whose id is not the legacy verify-command, then uses it to decide whether the broad-goal typed-coverage warning applies. A matrix made only of non-legacy custom checks satisfies the predicate while carrying no typed check, so the warning is suppressed or mislabeled.",
+      "finding": "src/core/evidence/verify-matrix.ts builds hasTypedScoped from any check whose type is not custom or whose id is not the legacy verify-command, then uses it to decide whether the broad-goal typed-coverage warning applies. A matrix made only of non-legacy custom checks satisfies the predicate while carrying no typed check, so the warning is suppressed or mislabeled.",
       "improvement": "Redefine the predicate to test for at least one typed check, or rename it to describe the legacy-only case and add a separate typed predicate. Add cases for a custom-only matrix and a mixed matrix.",
       "evidence": [
-        "src/core/verify-matrix.ts: hasTypedScoped = some(type !== custom or id !== verify-command).",
+        "src/core/evidence/verify-matrix.ts: hasTypedScoped = some(type !== custom or id !== verify-command).",
         "The same file separately filters typed checks for the coverage warning."
       ],
       "dedupeKeys": [
@@ -1112,11 +1112,11 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/verify-matrix.ts computes and returns requiredTypes on the policy object, but no module outside the file consumes it; the controller recomputes its own filter. The exported field is dead surface that suggests a consumer that does not exist.",
+      "finding": "src/core/evidence/verify-matrix.ts computes and returns requiredTypes on the policy object, but no module outside the file consumes it; the controller recomputes its own filter. The exported field is dead surface that suggests a consumer that does not exist.",
       "improvement": "Drop requiredTypes from the returned type, or have the controller consume it instead of recomputing. Keep broadGoal, which does have consumers. FIXED: remove dead requiredTypes field and producer.",
       "evidence": [
-        "src/core/verify-matrix.ts: requiredTypes returned from the policy builder.",
-        "No consumer outside src/core/verify-matrix.ts reads requiredTypes.",
+        "src/core/evidence/verify-matrix.ts: requiredTypes returned from the policy builder.",
+        "No consumer outside src/core/evidence/verify-matrix.ts reads requiredTypes.",
         "Fixed in workstream fix-rubric-29-flaws (2026-11-27): remove dead requiredTypes field and producer."
       ],
       "dedupeKeys": [
@@ -1134,11 +1134,11 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/sanitize.ts matches paired reasoning tags with a non-greedy pattern, so a nested tag pair closes at the first closer and leaves a stray closer that the later passes must clean up. The eight-pass bound keeps the result correct for realistic output but the cost and the residual text depend on nesting depth.",
+      "finding": "src/core/ui/sanitize.ts matches paired reasoning tags with a non-greedy pattern, so a nested tag pair closes at the first closer and leaves a stray closer that the later passes must clean up. The eight-pass bound keeps the result correct for realistic output but the cost and the residual text depend on nesting depth.",
       "improvement": "Document the nesting limitation explicitly, or count depth in a hand-written scanner. Add a nested-tag fixture asserting the stripped result.",
       "evidence": [
-        "src/core/sanitize.ts PAIRED_RE uses a non-greedy body between open and close tags.",
-        "src/core/sanitize.ts MAX_PASSES bounds repeat passes at eight."
+        "src/core/ui/sanitize.ts PAIRED_RE uses a non-greedy body between open and close tags.",
+        "src/core/ui/sanitize.ts MAX_PASSES bounds repeat passes at eight."
       ],
       "dedupeKeys": [
         "sanitize-nesting-depth"
@@ -1153,12 +1153,12 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/changed-paths.ts wraps collection in a try/catch when bestEffort is set, but createGitRun already swallows every git failure and returns undefined, so the call never throws and both branches are identical. Callers that pass bestEffort believe they are opting into tolerance while non-bestEffort callers get no failure signal at all.",
+      "finding": "src/core/coordinator/changed-paths.ts wraps collection in a try/catch when bestEffort is set, but createGitRun already swallows every git failure and returns undefined, so the call never throws and both branches are identical. Callers that pass bestEffort believe they are opting into tolerance while non-bestEffort callers get no failure signal at all.",
       "improvement": "Delete bestEffort and the try/catch, or make createGitRun rethrow when bestEffort is false so the option means something. Update the change-risk caller and tests.",
       "evidence": [
-        "src/core/changed-paths.ts createGitRun catches per-command errors and returns undefined.",
-        "src/core/changed-paths.ts collectChangedPaths branches on options.bestEffort around a call that cannot throw.",
-        "src/core/change-risk.ts passes bestEffort true."
+        "src/core/coordinator/changed-paths.ts createGitRun catches per-command errors and returns undefined.",
+        "src/core/coordinator/changed-paths.ts collectChangedPaths branches on options.bestEffort around a call that cannot throw.",
+        "src/core/coordinator/change-risk.ts passes bestEffort true."
       ],
       "dedupeKeys": [
         "best-effort-no-op"
@@ -1173,10 +1173,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/config.ts parseVerifyChecks guards only generated ids against the used set. A duplicate explicit id is pushed twice, and a later first-wins dedupe in resolveVerifyChecks silently drops the second check, so a configured check disappears without a diagnostic even though the comment above claims collisions are handled so a valid required check is never dropped.",
+      "finding": "src/core/foundation/config.ts parseVerifyChecks guards only generated ids against the used set. A duplicate explicit id is pushed twice, and a later first-wins dedupe in resolveVerifyChecks silently drops the second check, so a configured check disappears without a diagnostic even though the comment above claims collisions are handled so a valid required check is never dropped.",
       "improvement": "Route explicit ids through the same used-id guard: skip and report, or suffix the duplicate, instead of pushing it. Extend the config test with two explicit checks sharing an id.",
       "evidence": [
-        "src/core/config.ts parseVerifyChecks: usedIds guards generated ids only.",
+        "src/core/foundation/config.ts parseVerifyChecks: usedIds guards generated ids only.",
         "The comment claims collisions never cost an otherwise-valid required check."
       ],
       "dedupeKeys": [
@@ -1194,10 +1194,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/bootstrap.ts ensureCoordinatorLayout documents two roots but immediately voids pluginRoot, and nothing outside the module calls it; startup uses ensureStartupScaffold instead. The dead export carries an unused parameter and a result field that is never populated on this path.",
+      "finding": "src/core/foundation/bootstrap.ts ensureCoordinatorLayout documents two roots but immediately voids pluginRoot, and nothing outside the module calls it; startup uses ensureStartupScaffold instead. The dead export carries an unused parameter and a result field that is never populated on this path.",
       "improvement": "Delete the export and its parameter, or wire it into startup if it was meant to be the coordinator seeding path. Keep the tests only if the symbol stays. FIXED: remove dead export, type and imports.",
       "evidence": [
-        "src/core/bootstrap.ts ensureCoordinatorLayout voids pluginRoot on its first line.",
+        "src/core/foundation/bootstrap.ts ensureCoordinatorLayout voids pluginRoot on its first line.",
         "No production caller; src/index.ts uses ensureStartupScaffold.",
         "Fixed in workstream fix-rubric-29-flaws (2026-11-27): remove dead export, type and imports."
       ],
@@ -1216,10 +1216,10 @@
       "priority": 3,
       "impact": "medium",
       "risk": "low",
-      "finding": "src/core/dossier-export.ts, dossier-index.ts, dossier-review.ts, dossier-seal.ts and spend-ledger.ts each carry a byte-identical while-exists/create-or-throw loop that differs only in the name builder and the error string. Any change to the collision policy, such as a cap or a different suffix scheme, must be applied five times.",
+      "finding": "src/core/evidence/dossier-export.ts, dossier-index.ts, dossier-review.ts, dossier-seal.ts and spend-ledger.ts each carry a byte-identical while-exists/create-or-throw loop that differs only in the name builder and the error string. Any change to the collision policy, such as a cap or a different suffix scheme, must be applied five times.",
       "improvement": "Extract one writeExclusive(dir, nameFor, content) helper into a shared core module and call it from all five sites, keeping every generated filename byte-identical. Assert the emitted names in the existing per-exporter tests.",
       "evidence": [
-        "src/core/dossier-export.ts: existsSync loop with an EEXIST continue.",
+        "src/core/evidence/dossier-export.ts: existsSync loop with an EEXIST continue.",
         "The same loop appears in dossier-index.ts, dossier-review.ts, dossier-seal.ts and spend-ledger.ts."
       ],
       "dedupeKeys": [
@@ -1237,11 +1237,11 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/dossier-outline.ts and src/core/dossier-view.ts each define their own fenceRun helper with the same body, so fence handling can drift between the outline and the view of the same markdown.",
-      "improvement": "Implemented in e5d0bd3 (refactor(dossier): share one fenceRun helper between outline and view). fenceRun is exported once from src/core/dossier.ts and imported by both dossier-outline.ts and dossier-view.ts; output is unchanged and test/dossier-view.test.ts pins the result.",
+      "finding": "src/core/evidence/dossier-outline.ts and src/core/evidence/dossier-view.ts each define their own fenceRun helper with the same body, so fence handling can drift between the outline and the view of the same markdown.",
+      "improvement": "Implemented in e5d0bd3 (refactor(dossier): share one fenceRun helper between outline and view). fenceRun is exported once from src/core/evidence/dossier.ts and imported by both dossier-outline.ts and dossier-view.ts; output is unchanged and test/dossier-view.test.ts pins the result.",
       "evidence": [
-        "e5d0bd3 (2026-11-26): src/core/dossier.ts exports fenceRun; dossier-outline.ts and dossier-view.ts import it; test/dossier-view.test.ts updated.",
-        "Current HEAD: src/core/dossier.ts:111 exports fenceRun; both consumers import it at their :14."
+        "e5d0bd3 (2026-11-26): src/core/evidence/dossier.ts exports fenceRun; dossier-outline.ts and dossier-view.ts import it; test/dossier-view.test.ts updated.",
+        "Current HEAD: src/core/evidence/dossier.ts:111 exports fenceRun; both consumers import it at their :14."
       ],
       "dedupeKeys": [
         "fence-run-duplicate"
@@ -1260,10 +1260,10 @@
       "impact": "low",
       "risk": "low",
       "finding": "src/runtime/ports.ts and src/core/prompts.ts each declare a BacklogSuggestion interface with the same fields, including a duplicated comment about the summary token budget. A field added to one can be silently missing from the other, and the planner prompt path already passes values across both declarations.",
-      "improvement": "Implemented in 9186504 (chore: dedupe BacklogSuggestion into one core type). The interface now lives once in src/core/types.ts; src/runtime/ports.ts and src/core/prompts.ts import and re-export it, so both former export paths resolve unchanged. Typecheck and test/spec-role-split.test.ts pin the single declaration.",
+      "improvement": "Implemented in 9186504 (chore: dedupe BacklogSuggestion into one core type). The interface now lives once in src/core/foundation/types.ts; src/runtime/ports.ts and src/core/prompts.ts import and re-export it, so both former export paths resolve unchanged. Typecheck and test/spec-role-split.test.ts pin the single declaration.",
       "evidence": [
-        "9186504 (2026-11-26): src/core/types.ts declares BacklogSuggestion once; ports.ts and prompts.ts import and re-export it; test/spec-role-split.test.ts updated.",
-        "Current HEAD: src/core/types.ts:4 has the sole interface; src/runtime/ports.ts:5-6 and src/core/prompts.ts:4-5 re-export it."
+        "9186504 (2026-11-26): src/core/foundation/types.ts declares BacklogSuggestion once; ports.ts and prompts.ts import and re-export it; test/spec-role-split.test.ts updated.",
+        "Current HEAD: src/core/foundation/types.ts:4 has the sole interface; src/runtime/ports.ts:5-6 and src/core/prompts.ts:4-5 re-export it."
       ],
       "dedupeKeys": [
         "backlog-suggestion-one-type"
@@ -1279,12 +1279,12 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/hud.ts and src/runtime/controller.ts both compare a retry counter against the literal 2, while the named constant COMPACT_MISS_RETRY exists for that policy. Raising the retry allowance in the constant leaves the HUD and the controller on the old value.",
+      "finding": "src/core/ui/hud.ts and src/runtime/controller.ts both compare a retry counter against the literal 2, while the named constant COMPACT_MISS_RETRY exists for that policy. Raising the retry allowance in the constant leaves the HUD and the controller on the old value.",
       "improvement": "Import COMPACT_MISS_RETRY at both sites. Add a test that changes the constant and asserts both paths follow it. FIXED: share COMPACT_MISS_RETRY from core constants.",
       "evidence": [
-        "src/core/hud.ts compares against the literal 2.",
+        "src/core/ui/hud.ts compares against the literal 2.",
         "src/runtime/controller.ts compares against the literal 2.",
-        "src/core/constants.ts exports COMPACT_MISS_RETRY.",
+        "src/core/foundation/constants.ts exports COMPACT_MISS_RETRY.",
         "Fixed in workstream fix-rubric-29-flaws (2026-11-27): share COMPACT_MISS_RETRY from core constants."
       ],
       "dedupeKeys": [
@@ -1300,10 +1300,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/errors.ts defines QUOTA_CODE and FREE_USAGE_ERROR as separate patterns that share the same free-usage alternation. Both were edited in the same change, so a new provider error string must be added twice or one branch will miss it.",
+      "finding": "src/core/errors/index.ts defines QUOTA_CODE and FREE_USAGE_ERROR as separate patterns that share the same free-usage alternation. Both were edited in the same change, so a new provider error string must be added twice or one branch will miss it.",
       "improvement": "Build one pattern and compose the second from it, keeping the exported names. Add a case for a newly added provider phrase.",
       "evidence": [
-        "src/core/errors.ts QUOTA_CODE and FREE_USAGE_ERROR both encode free-usage phrases."
+        "src/core/errors/index.ts QUOTA_CODE and FREE_USAGE_ERROR both encode free-usage phrases."
       ],
       "dedupeKeys": [
         "quota-pattern-duplication"
@@ -1322,7 +1322,7 @@
       "improvement": "Clamp once at config load and read the value directly, or bind one local const in the controller. Add a test asserting a configured value of 99 executes at most eight checks concurrently.",
       "evidence": [
         "src/runtime/controller.ts applies Math.max(1, Math.min(8, Math.floor(...))) at two sites.",
-        "src/core/config.ts already clamps verifyConcurrency to the same range."
+        "src/core/foundation/config.ts already clamps verifyConcurrency to the same range."
       ],
       "dedupeKeys": [
         "verify-concurrency-clamp"
@@ -1343,7 +1343,7 @@
       "improvement": "Implemented in priority-two-backlog-fixes. Remove the duplicated floor and rely on the config clamp (or clamp once at load with the intended minimum). Add a config test asserting a value of 4000 reaches the renderer.",
       "evidence": [
         "src/runtime/controller.ts: Math.max(20_000, config.evaluator.maxTranscriptChars).",
-        "src/core/config.ts clamps maxTranscriptChars with a 4000 minimum and a 20000 default.",
+        "src/core/foundation/config.ts clamps maxTranscriptChars with a 4000 minimum and a 20000 default.",
         "priority-two-backlog-fixes (2026-11-27): implemented with a focused regression test; full bun run check green before landing."
       ],
       "dedupeKeys": [
@@ -1362,11 +1362,11 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/prompts.ts holds INSTRUCTION_TAGS while src/core/transcript.ts holds a separate alternation matching goal, goal-continuation, goal-retry and goal-checkin. Adding a tag, as several recent changes did, requires two edits and one can be missed; the transcript regex still happens to match goal-loop only because a word boundary fires before the hyphen.",
+      "finding": "src/core/prompts.ts holds INSTRUCTION_TAGS while src/core/judging/transcript.ts holds a separate alternation matching goal, goal-continuation, goal-retry and goal-checkin. Adding a tag, as several recent changes did, requires two edits and one can be missed; the transcript regex still happens to match goal-loop only because a word boundary fires before the hyphen.",
       "improvement": "Export one tag list plus a derived regex from src/core/prompts.ts and import it in transcript.ts. Add a test that a newly added tag is recognized by both.",
       "evidence": [
         "src/core/prompts.ts defines INSTRUCTION_TAGS.",
-        "src/core/transcript.ts defines its own alternation of the same tags."
+        "src/core/judging/transcript.ts defines its own alternation of the same tags."
       ],
       "dedupeKeys": [
         "instruction-tag-single-source"
@@ -1381,10 +1381,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/coordinator-wait.ts exports needsStandby as a negated isMergeTurn, and its only caller is the parkStandby check. The alias adds a second name for one boolean and hides the actual predicate at the call site.",
+      "finding": "src/core/coordinator/coordinator-wait.ts exports needsStandby as a negated isMergeTurn, and its only caller is the parkStandby check. The alias adds a second name for one boolean and hides the actual predicate at the call site.",
       "improvement": "Delete the alias and negate isMergeTurn at the call site. No behavior change. FIXED: inline the alias at its one caller.",
       "evidence": [
-        "src/core/coordinator-wait.ts needsStandby returns the negation of isMergeTurn.",
+        "src/core/coordinator/coordinator-wait.ts needsStandby returns the negation of isMergeTurn.",
         "src/index.ts is the only caller.",
         "Fixed in workstream fix-rubric-29-flaws (2026-11-27): inline the alias at its one caller."
       ],
@@ -1403,10 +1403,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/failure-signature.ts carries a paragraph describing a bounded memo keyed by raw text as though it were defined in that module, but the code is an alias for the shared normalizeConditionText, which is memoized in format.ts.",
+      "finding": "src/core/judging/failure-signature.ts carries a paragraph describing a bounded memo keyed by raw text as though it were defined in that module, but the code is an alias for the shared normalizeConditionText, which is memoized in format.ts.",
       "improvement": "Replace the paragraph with one line pointing at the shared memo in format.ts. Comments only.",
       "evidence": [
-        "src/core/failure-signature.ts normalize is an alias for normalizeConditionText.",
+        "src/core/judging/failure-signature.ts normalize is an alias for normalizeConditionText.",
         "The comment above it describes a local bounded memo."
       ],
       "dedupeKeys": [
@@ -1422,10 +1422,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/dialog-keys.ts documents ten core commands plus four digits, m and t as sixteen, then adds plus the view chord and arrives at seventeen. The view chord is t, already counted, so the arithmetic in the doc is wrong.",
+      "finding": "src/core/ui/dialog-keys.ts documents ten core commands plus four digits, m and t as sixteen, then adds plus the view chord and arrives at seventeen. The view chord is t, already counted, so the arithmetic in the doc is wrong.",
       "improvement": "State the count once, without the extra plus clause. Comments only.",
       "evidence": [
-        "src/core/dialog-keys.ts doc: ten core commands, sixteen with both wired plus the view chord."
+        "src/core/ui/dialog-keys.ts doc: ten core commands, sixteen with both wired plus the view chord."
       ],
       "dedupeKeys": [
         "dialog-key-count-doc"
@@ -1687,7 +1687,7 @@
       "improvement": "Serialize generations per session with a promise chain in host-child, or give the planner its own child session, and make the active set refcounted. Add a test that runs a planner call concurrently with a judge call and asserts both receive their own text.",
       "evidence": [
         "src/harness.ts both spawn paths pass cache: evaluatorChildBySession.",
-        "src/host-child.ts active.add(id) on start and active.delete(id) on finish.",
+        "src/plugin/host-child.ts active.add(id) on start and active.delete(id) on finish.",
         "src/harness.ts observers skip events whose sessionID is not the run id, but both runs share the id."
       ],
       "dedupeKeys": [
@@ -1710,7 +1710,7 @@
       "evidence": [
         "src/harness.ts planGoal promptRejected only calls run.fail.",
         "src/harness.ts spawnEvaluator promptRejected calls run.abort.",
-        "src/host-child.ts race resolves on promptRejected, so the caller returns before the loop stops."
+        "src/plugin/host-child.ts race resolves on promptRejected, so the caller returns before the loop stops."
       ],
       "dedupeKeys": [
         "planner-observe-leak"
@@ -1750,10 +1750,10 @@
       "priority": 3,
       "impact": "low",
       "risk": "low",
-      "finding": "src/host-child.ts deletes the cache entry when a generation fails or aborts so the next attempt creates a fresh child, but the abandoned child session is never removed and nothing in src/ calls session.delete. Repeated judge failures accumulate orphan child sessions in the host session list.",
+      "finding": "src/plugin/host-child.ts deletes the cache entry when a generation fails or aborts so the next attempt creates a fresh child, but the abandoned child session is never removed and nothing in src/ calls session.delete. Repeated judge failures accumulate orphan child sessions in the host session list.",
       "improvement": "Best-effort delete the abandoned child session when dropping it from the cache, or document that reaping is the host responsibility and add a bounded reuse policy. Add a test that a failed generation leaves no cached id and attempts a delete.",
       "evidence": [
-        "src/host-child.ts: cache.delete when failure or aborted.",
+        "src/plugin/host-child.ts: cache.delete when failure or aborted.",
         "No session.delete call anywhere in src/."
       ],
       "dedupeKeys": [
@@ -1853,10 +1853,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/hooks.ts removes every system entry whose text does not contain the evaluator identity sentence. If a future host shape carries the role elsewhere, every entry is removed and the judge request goes out with an empty system array, losing the output contract instead of failing loudly.",
+      "finding": "src/plugin/host-hooks.ts removes every system entry whose text does not contain the evaluator identity sentence. If a future host shape carries the role elsewhere, every entry is removed and the judge request goes out with an empty system array, losing the output contract instead of failing loudly.",
       "improvement": "If no entry matches the identity marker, keep the original array rather than emptying it. Add a test with a system array that lacks the marker.",
       "evidence": [
-        "src/hooks.ts: entries without the marker are spliced out unconditionally."
+        "src/plugin/host-hooks.ts: entries without the marker are spliced out unconditionally."
       ],
       "dedupeKeys": [
         "evaluator-system-trim-failopen"
@@ -1873,11 +1873,11 @@
       "priority": 1,
       "impact": "high",
       "risk": "low",
-      "finding": "src/tui-actions.ts passes process.cwd() as the repository directory to all nine dossier actions (export, verify, reach, sign, seal, review, spend, index and attest). The TUI host process can be started in a different directory from the goal session directory, so exports land in the wrong tree and git probes (sha existence, ancestry, signatures) query the wrong repository.",
+      "finding": "src/tui/actions.ts passes process.cwd() as the repository directory to all nine dossier actions (export, verify, reach, sign, seal, review, spend, index and attest). The TUI host process can be started in a different directory from the goal session directory, so exports land in the wrong tree and git probes (sha existence, ancestry, signatures) query the wrong repository.",
       "improvement": "Implemented in priority-one-backlog-fixes. Thread the goal session directory through the action dependencies, or read context.location.directory from the host, and use it in every action. Add a render test that stubs a goal whose directory differs from cwd and asserts the action uses the goal directory.",
       "evidence": [
-        "src/tui-actions.ts: exportLoopDossier(goal, Date.now(), process.cwd()).",
-        "src/tui-actions.ts: eight further actions resolve directory = process.cwd().",
+        "src/tui/actions.ts: exportLoopDossier(goal, Date.now(), process.cwd()).",
+        "src/tui/actions.ts: eight further actions resolve directory = process.cwd().",
         "GoalSnapshot carries directory, which the actions ignore.",
         "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
       ],
@@ -1922,10 +1922,10 @@
       "priority": 1,
       "impact": "high",
       "risk": "low",
-      "finding": "src/core/dialog-keys.ts binds p, x, c, r, m, t and the digits in a global priority layer gated only on the status dialog being open. The dossier tab opens a find input, but those characters are consumed by the dialog commands before the input sees them, so a query containing any of them can never be typed.",
+      "finding": "src/core/ui/dialog-keys.ts binds p, x, c, r, m, t and the digits in a global priority layer gated only on the status dialog being open. The dossier tab opens a find input, but those characters are consumed by the dialog commands before the input sees them, so a query containing any of them can never be typed.",
       "improvement": "Implemented in priority-one-backlog-fixes. Gate the single-letter and digit binds on the find field not being open (the component already exposes findOpen), or disable that layer while an input has focus. Add a keymap test that opens find and asserts the characters reach the input.",
       "evidence": [
-        "src/core/dialog-keys.ts: single-letter binds in a global mode layer.",
+        "src/core/ui/dialog-keys.ts: single-letter binds in a global mode layer.",
         "src/status-dialog.tsx tracks findOpen and focuses the find ref.",
         "No binding consults findOpen.",
         "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
@@ -2078,7 +2078,7 @@
       "improvement": "Have copyToClipboard return a boolean and flash only on success. Add a test with a clipboard that refuses.",
       "evidence": [
         "src/tui.tsx dialog footer onCopy: copyToClipboard then flashStatusCopied with no result check.",
-        "src/core/dialog-keys.ts copy handler follows the same pattern."
+        "src/core/ui/dialog-keys.ts copy handler follows the same pattern."
       ],
       "dedupeKeys": [
         "copy-flash-on-failure"
@@ -2115,11 +2115,11 @@
       "priority": 2,
       "impact": "medium",
       "risk": "low",
-      "finding": "src/tui-keymap.ts and src/core/dialog-keys.ts wrap key-handler state updates in empty catch blocks. A genuine fault, such as a disposed signal or a bad state transition, is swallowed with no log and no user-visible notice, so the key simply does nothing and nothing records why.",
+      "finding": "src/tui/keymap.ts and src/core/ui/dialog-keys.ts wrap key-handler state updates in empty catch blocks. A genuine fault, such as a disposed signal or a bad state transition, is swallowed with no log and no user-visible notice, so the key simply does nothing and nothing records why.",
       "improvement": "Route the handlers through one error-boundary helper that logs once through the UI logger and shows a transient notice. Add a test that a throwing handler logs rather than disappearing.",
       "evidence": [
-        "src/tui-keymap.ts: empty catch blocks around handler bodies.",
-        "src/core/dialog-keys.ts: the same posture across its command table."
+        "src/tui/keymap.ts: empty catch blocks around handler bodies.",
+        "src/core/ui/dialog-keys.ts: the same posture across its command table."
       ],
       "dedupeKeys": [
         "keymap-swallowed-exceptions"
@@ -2218,10 +2218,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/tui-keymap.ts gives goal.clear and goal.pin.toggle the identical enabled expression Boolean(live(currentSession())). The duplication is exact, so a change to the enablement rule must be applied twice.",
+      "finding": "src/tui/keymap.ts gives goal.clear and goal.pin.toggle the identical enabled expression Boolean(live(currentSession())). The duplication is exact, so a change to the enablement rule must be applied twice.",
       "improvement": "Define one predicate constant in the table and reuse it. No behavior change. FIXED: shared hasLiveSession helper.",
       "evidence": [
-        "src/tui-keymap.ts: the same enabled arrow appears on two entries.",
+        "src/tui/keymap.ts: the same enabled arrow appears on two entries.",
         "Fixed in workstream fix-rubric-29-flaws (2026-11-27): shared hasLiveSession helper."
       ],
       "dedupeKeys": [
@@ -2301,11 +2301,11 @@
       "priority": 3,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/learning-log.ts and src/core/mirror.ts both end their write paths with an explicit swallow comment. The posture is deliberate so logging cannot break the caller, but nothing records the drop, so a permanently unwritable learning directory silently loses every lesson and no diagnostic ever surfaces.",
+      "finding": "src/core/telemetry/learning-log.ts and src/core/judging/mirror.ts both end their write paths with an explicit swallow comment. The posture is deliberate so logging cannot break the caller, but nothing records the drop, so a permanently unwritable learning directory silently loses every lesson and no diagnostic ever surfaces.",
       "improvement": "Count drops or emit one throttled warning through the existing logger so the first failure is visible. Keep the never-throw posture. Add a test that an unwritable path logs once. FIXED: log swallowed write failures.",
       "evidence": [
-        "src/core/learning-log.ts: explicit swallow on append failure.",
-        "src/core/mirror.ts: the same posture on write.",
+        "src/core/telemetry/learning-log.ts: explicit swallow on append failure.",
+        "src/core/judging/mirror.ts: the same posture on write.",
         "Fixed in workstream fix-rubric-29-flaws (2026-11-27): log swallowed write failures."
       ],
       "dedupeKeys": [
@@ -3273,7 +3273,7 @@
       "improvement": "Expand the behavior prefixes to the shipped entrypoints (index, hooks, tui files, prompter, bin, coordinator) or classify behavior paths by extension and directory with an explicit allowlist of documentation-only paths. Add tests asserting each newly covered path trips the gate.",
       "evidence": [
         "scripts/invariant-sweep.ts BEHAVIOR_PREFIXES lists src/core/ and src/runtime/ only.",
-        "Shipped behavior also lives in src/index.ts, src/hooks.ts, src/tui*.tsx, src/prompter and the coordinator binary."
+        "Shipped behavior also lives in src/index.ts, src/plugin/host-hooks.ts, src/tui*.tsx, src/prompter and the coordinator binary."
       ],
       "dedupeKeys": [
         "invariant-sweep-scope"
@@ -3397,7 +3397,7 @@
       "improvement": "Derive the count at read time (or drop the number), correct the field name, and label the remaining measurements with the commit they were taken at. FIXED: replace hardcoded test count with non-drifting text.",
       "evidence": [
         "docs/wiring-audit.md quotes a test total that trails the current gate output.",
-        "The commit field is named differently in src/core/config.ts.",
+        "The commit field is named differently in src/core/foundation/config.ts.",
         "Fixed in workstream fix-rubric-29-flaws (2026-11-27): replace hardcoded test count with non-drifting text."
       ],
       "dedupeKeys": [
@@ -3415,7 +3415,7 @@
       "priority": 2,
       "impact": "medium",
       "risk": "low",
-      "finding": "test/plugin.test.ts (the \"single-level children\" pin around line 2050) reads src/index.ts, src/harness.ts, src/host-child.ts and src/hooks.ts, strips comments and asserts raw substrings such as toContain(\"cache.set(sessionID, id)\") and an exact count of session.create( and parentID: sessionID. The pin passes whenever the text is present and fails on any rename or reformat, even when the wiring is correct. It cannot catch the bug it claims to protect against, because a call moved into a dead branch keeps the same text. test/ci-workflow.test.ts applies the same line-regex posture to the workflow YAML, so a valid flow-style rewrite breaks it while a structurally wrong file can pass.",
+      "finding": "test/plugin.test.ts (the \"single-level children\" pin around line 2050) reads src/index.ts, src/harness.ts, src/plugin/host-child.ts and src/plugin/host-hooks.ts, strips comments and asserts raw substrings such as toContain(\"cache.set(sessionID, id)\") and an exact count of session.create( and parentID: sessionID. The pin passes whenever the text is present and fails on any rename or reformat, even when the wiring is correct. It cannot catch the bug it claims to protect against, because a call moved into a dead branch keeps the same text. test/ci-workflow.test.ts applies the same line-regex posture to the workflow YAML, so a valid flow-style rewrite breaks it while a structurally wrong file can pass.",
       "improvement": "Replace source-grep pins with behavioral tests that drive the harness and the event router and assert observable effects (one child created, verdict wake dropped, report excluded from the digest). For the workflow, parse YAML with the existing dependency if present, or assert via a small structural model, and keep one text test only for the documented bun-version pin. Add a lint that forbids new readFileSync of src/ inside tests.",
       "evidence": [
         "test/plugin.test.ts:2050-2070 reads four source files and asserts toContain on internal call text.",
@@ -3529,10 +3529,10 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/hud.ts places the doc block for hudArmEnabled immediately before the compactMarkerFg doc and function, so the arm rule is documented on top of the compaction-marker export and hudArmEnabled appears undocumented. A reader of the generated docs or the source attributes the arming rule to the wrong symbol.",
+      "finding": "src/core/ui/hud.ts places the doc block for hudArmEnabled immediately before the compactMarkerFg doc and function, so the arm rule is documented on top of the compaction-marker export and hudArmEnabled appears undocumented. A reader of the generated docs or the source attributes the arming rule to the wrong symbol.",
       "improvement": "Move the hudArmEnabled doc block down to sit directly above hudArmEnabled. Comments only.",
       "evidence": [
-        "src/core/hud.ts: the hudArmEnabled doc text is followed by the compactMarkerFg doc and const before hudArmEnabled is declared."
+        "src/core/ui/hud.ts: the hudArmEnabled doc text is followed by the compactMarkerFg doc and const before hudArmEnabled is declared."
       ],
       "dedupeKeys": [
         "hud-orphaned-arm-doc"
@@ -3549,11 +3549,11 @@
       "priority": 4,
       "impact": "low",
       "risk": "low",
-      "finding": "src/core/outcome-telemetry.ts defines normalizeCondition as a function that only returns normalizeReason(condition), and it has exactly one caller (the learning-entry fold). The alias adds a second name for the same normalization and hides at the call site that both the reason and the condition go through the same memoized path.",
+      "finding": "src/core/telemetry/outcome-telemetry.ts defines normalizeCondition as a function that only returns normalizeReason(condition), and it has exactly one caller (the learning-entry fold). The alias adds a second name for the same normalization and hides at the call site that both the reason and the condition go through the same memoized path.",
       "improvement": "Call normalizeReason directly at the single call site and delete normalizeCondition. No behavior change.",
       "evidence": [
-        "src/core/outcome-telemetry.ts:91-93 normalizeCondition forwards to normalizeReason.",
-        "src/core/outcome-telemetry.ts:154 is the only call site."
+        "src/core/telemetry/outcome-telemetry.ts:91-93 normalizeCondition forwards to normalizeReason.",
+        "src/core/telemetry/outcome-telemetry.ts:154 is the only call site."
       ],
       "dedupeKeys": [
         "normalize-condition-alias"

@@ -4,7 +4,7 @@
  * key patterns were precompiled instead of rebuilt per call.
  */
 import { describe, expect, test } from "bun:test"
-import { verdictFromNativeReport } from "../../src/core/evaluator-agent.ts"
+import { verdictFromNativeReport } from "../../src/core/judging/evaluator-agent.ts"
 
 const candidate = (body: string) => ({ key: "ses_test", body, state: "completed" as const })
 

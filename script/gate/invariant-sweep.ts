@@ -27,7 +27,7 @@
  * `formatOk`) are exported for unit tests; I/O lives in `main()` which runs only
  * under `import.meta.main`.
  */
-import { collectChangedPaths as collectChangedPathsCore, pathsOf } from "../../src/core/changed-paths.ts"
+import { collectChangedPaths as collectChangedPathsCore, pathsOf } from "../../src/core/coordinator/changed-paths.ts"
 
 /** Paths that constitute a behavior change requiring spec/changelog alignment. */
 const BEHAVIOR_PREFIXES = ["src/core/", "src/runtime/"] as const

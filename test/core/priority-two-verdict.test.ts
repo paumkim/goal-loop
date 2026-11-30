@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { parseVerdict } from "../../src/core/verdict.ts"
+import { parseVerdict } from "../../src/core/judging/verdict.ts"
 
 describe("lenient verdict keeps scanning after an unrecognized value", () => {
   test("an unrecognized first value does not hide a later met key", () => {

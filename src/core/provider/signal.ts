@@ -1,0 +1,128 @@
+/**
+ * One provider response, normalized, with the raw material kept so callers can show the provider's own
+ * words instead of a rewrite.
+ *
+ * Providers disagree about the shape: OpenAI nests `{ error: { message, type, code } }`, Anthropic uses
+ * `{ type: "error", error: { type, message } }`, Google uses `{ error: { code, message, status } }`,
+ * and errors may also arrive as a plain thrown `Error`, a string, or a streamed SSE error object.
+ * `readProviderSignal` flattens every shape into this one record without editing the text.
+ */
+
+/** Milliseconds per unit in a `Retry-After` style duration (`12ms`, `1.5s`, `2m`, `1h`). */
+const UNIT_MS: Record<string, number> = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 }
+
+/** How long a provider asked us to wait, in milliseconds, or `undefined` when it did not say. */
+export interface ProviderSignal {
+  readonly status?: number
+  /** Provider machine code, e.g. `insufficient_quota`, `rate_limit_error`, `RESOURCE_EXHAUSTED`. */
+  readonly code?: string
+  /** Provider error type, e.g. `error`, `overloaded_error`. */
+  readonly type?: string
+  /** The provider's own sentence, verbatim. */
+  readonly message?: string
+  /** The untouched error body, so a caller can print it exactly if `message` is empty. */
+  readonly raw?: unknown
+  /** `Retry-After` / `x-ratelimit-reset` converted to milliseconds. */
+  readonly retryAfterMs?: number
+}
+
+type Loose = Record<string, unknown>
+
+const asRecord = (value: unknown): Loose | undefined =>
+  typeof value === "object" && value !== null ? (value as Loose) : undefined
+
+const firstString = (...values: unknown[]): string | undefined => {
+  for (const value of values) if (typeof value === "string" && value.trim() !== "") return value
+  return undefined
+}
+
+/** A numeric status/code field, accepting `"429"` as well as `429`. */
+const asNumber = (value: unknown): number | undefined => {
+  if (typeof value === "number" && Number.isFinite(value)) return value
+  if (typeof value === "string" && /^\s*\d+\s*$/.test(value)) return Number(value)
+  return undefined
+}
+
+/**
+ * Parse a `Retry-After` or `x-ratelimit-reset*` value.
+ *
+ * Accepts seconds (`20`), a duration (`12ms`, `1.5s`, `2m`, `1h`), an HTTP date
+ * (`Wed, 21 Oct 2026 07:28:00 GMT`) and an ISO timestamp. Returns milliseconds, never negative, or
+ * `undefined` when the value is not a wait.
+ */
+export function parseRetryAfter(value: unknown, now = Date.now()): number | undefined {
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? Math.floor(value * 1_000) : undefined
+  if (typeof value !== "string") return undefined
+  const text = value.trim()
+  if (!text) return undefined
+  // Duration with an explicit unit: 12ms, 1.5s, 2m, 1h.
+  const duration = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)$/i.exec(text)
+  if (duration) {
+    const amount = Number(duration[1])
+    const unit = duration[2]?.toLowerCase() ?? ""
+    const factor = UNIT_MS[unit]
+    if (Number.isFinite(amount) && factor !== undefined) return Math.max(0, Math.round(amount * factor))
+    return undefined
+  }
+  // Plain number: the HTTP spec defines Retry-After seconds as an integer.
+  if (/^\d+(?:\.\d+)?$/.test(text)) return Math.max(0, Math.round(Number(text) * 1_000))
+  // HTTP date or ISO timestamp.
+  const at = Date.parse(text)
+  if (!Number.isNaN(at)) return Math.max(0, at - now)
+  return undefined
+}
+
+/** Case-insensitive header read; arrays take the first value. */
+function header(headers: Loose | undefined, name: string): string | undefined {
+  if (!headers) return undefined
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() !== name) continue
+    if (Array.isArray(value)) return firstString(value[0])
+    return firstString(value)
+  }
+  return undefined
+}
+
+/** The provider's stated wait across the header names the common vendors use, first match wins. */
+function retryAfterFromHeaders(headers: Loose | undefined, now: number): number | undefined {
+  for (const name of [
+    "retry-after",
+    "retry-after-ms",
+    "x-ratelimit-reset-requests",
+    "x-ratelimit-reset-tokens",
+    "x-ratelimit-reset",
+    "anthropic-ratelimit-requests-reset",
+    "anthropic-ratelimit-tokens-reset",
+  ]) {
+    const wait = parseRetryAfter(header(headers, name), now)
+    if (wait !== undefined) return wait
+  }
+  return undefined
+}
+
+/**
+ * Flatten one thrown value (or `FailureInfo`) plus optional response headers into a `ProviderSignal`.
+ * Nothing here rewrites the provider's message; `render.ts` is the only place that decides how to show it.
+ */
+export function readProviderSignal(error: unknown, headers?: unknown, now = Date.now()): ProviderSignal {
+  const fromHeaders = retryAfterFromHeaders(asRecord(headers), now)
+  if (typeof error === "string") {
+    return { message: error, raw: error, ...(fromHeaders !== undefined ? { retryAfterMs: fromHeaders } : {}) }
+  }
+  const record = asRecord(error)
+  if (!record) return fromHeaders !== undefined ? { retryAfterMs: fromHeaders } : {}
+  const nested = asRecord(record.error)
+  const status = asNumber(record.status) ?? asNumber(nested?.status)
+  const code = firstString(record.code, nested?.code)
+  const type = firstString(record.type, record.name, nested?.type)
+  const message = firstString(record.message, nested?.message, record.detail, record.error, record.reason)
+  const retryAfterMs = status === undefined ? fromHeaders : (fromHeaders ?? parseRetryAfter(record.retryAfterMs, now))
+  return {
+    ...(status !== undefined ? { status } : {}),
+    ...(code !== undefined ? { code } : {}),
+    ...(type !== undefined ? { type } : {}),
+    ...(message !== undefined ? { message } : {}),
+    raw: error,
+    ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+  }
+}

@@ -1,12 +1,12 @@
 /**
  * The dialog's advertised keyboard — the `p` / `x` / `c` / `r` chords and the four scroll keys —
- * with the host subtracted. The commands are the pure factory from src/core/dialog-keys.ts (the
+ * with the host subtracted. The commands are the pure factory from src/core/ui/dialog-keys.ts (the
  * same array the TUI spreads into context.keymap.layer), so a binding regression or a lost catch
  * fails here, not in someone's key event. The layer-level reachability gate (`enabled`) and each
  * command's own gate are both pinned: closed dialog → nothing reachable, by contract.
  */
 import { describe, expect, test } from "bun:test"
-import { DIALOG_LINE_CELLS, DIALOG_PAGE_CELLS, SCROLL_END, dialogStatusCommands, safeRun, type DialogStatusDeps } from "../../src/core/dialog-keys.ts"
+import { DIALOG_LINE_CELLS, DIALOG_PAGE_CELLS, SCROLL_END, dialogStatusCommands, safeRun, type DialogStatusDeps } from "../../src/core/ui/dialog-keys.ts"
 
 interface SpyDeps extends DialogStatusDeps {
   readonly calls: { togglePin: (string | undefined)[]; toggleExpanded: number; copy: [string, string | undefined, string | undefined][]; flashCopied: number; scrollBy: number[]; scrollTo: number[] }

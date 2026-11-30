@@ -83,13 +83,13 @@ describe("worktree/ rename: no stale worktrees defaults or paths", () => {
     const config = JSON.parse(readRepo(".term/coordinator/config.json"))
     expect(config.worktreeDir).toBe("worktree")
 
-    const gitSource = readRepo("src/core/git.ts")
+    const gitSource = readRepo("src/core/coordinator/git.ts")
     expect(gitSource).toContain('worktreeDir = "worktree"')
     expect(gitSource).toContain('worktreeDir: "worktree"')
     expect(gitSource).not.toContain('worktreeDir = "worktrees"')
     expect(gitSource).not.toContain('worktreeDir: "worktrees"')
 
-    const workflow = readRepo("src/core/workflow.ts")
+    const workflow = readRepo("src/core/foundation/workflow.ts")
     expect(workflow).toContain('join(projectRoot, "worktree")')
     expect(workflow).not.toContain('join(projectRoot, "worktrees")')
     expect(workflow).toContain('"worktree/"')

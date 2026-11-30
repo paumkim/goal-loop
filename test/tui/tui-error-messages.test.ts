@@ -5,7 +5,7 @@
  * the catch site, not rendered.
  */
 import { describe, expect, test } from "bun:test"
-import { userFacingError, USER_ERROR_MAX_LENGTH } from "../../src/tui-error.ts"
+import { userFacingError, USER_ERROR_MAX_LENGTH } from "../../src/tui/error.ts"
 
 describe("userFacingError", () => {
   test("an Error shows its plain message, never its stack frames or an 'Error:' prefix", () => {

@@ -11,7 +11,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { parseBool } from "../../src/core/parse.ts"
-import { resolveConfig } from "../../src/core/config.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
 import { boolFrom } from "../../src/prompter/util.ts"
 
 // ---- Pre-consolidation oracles (verbatim from the pre-change files) ----

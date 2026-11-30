@@ -4,8 +4,8 @@
  * cover the painted result; these pin the data contract and the ASCII demotion without a renderer.
  */
 import { describe, expect, test } from "bun:test"
-import { activityWord, flowBadge, workflowRows } from "../../src/hud/index.ts"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import { activityWord, flowBadge, workflowRows } from "../../src/core/ui/hud.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const goal = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
   version: 1,

@@ -1,12 +1,12 @@
 /**
- * Unit tests for `src/core/dossier-outline.ts` — the pure section slicer behind the dialog's
+ * Unit tests for `src/core/evidence/dossier-outline.ts` — the pure section slicer behind the dialog's
  * outline rail. Fixtures are hand-written string literals except the two builder-backed cases,
  * which assert the outline of a real `buildLoopDossier` document.
  */
 import { describe, expect, test } from "bun:test"
-import type { GoalSnapshot, UsageSnapshot } from "../../src/core/types.ts"
-import { buildLoopDossier } from "../../src/core/dossier.ts"
-import { dossierOutline, DOSSIER_OUTLINE_LABEL_MAX } from "../../src/core/dossier-outline.ts"
+import type { GoalSnapshot, UsageSnapshot } from "../../src/core/foundation/types.ts"
+import { buildLoopDossier } from "../../src/core/evidence/dossier.ts"
+import { dossierOutline, DOSSIER_OUTLINE_LABEL_MAX } from "../../src/core/evidence/dossier-outline.ts"
 import stringWidth from "string-width"
 
 const DOC = [

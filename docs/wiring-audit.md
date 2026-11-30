@@ -21,7 +21,7 @@ numbers: lines drift on every edit, while the audit script is the authority for 
 
 ## 1. Configuration toggles — all 26 fields consumed
 
-Every field of `GoalConfig` (`src/core/config.ts`) has at least one consumer outside its own module,
+Every field of `GoalConfig` (`src/core/foundation/config.ts`) has at least one consumer outside its own module,
 and every OFF/ZERO branch is reachable. Representative evidence:
 
 | Toggle | ON path | OFF / ZERO path | Evidence |

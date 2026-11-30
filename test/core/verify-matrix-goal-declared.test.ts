@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { computeScopePolicy, parseGoalDeclaredChecks, resolveVerifyChecks, evaluateCoveragePolicy } from "../../src/core/verify-matrix.ts"
-import { VERIFY_CHECK_TYPES, type VerifyCheckType } from "../../src/core/types.ts"
-import type { VerifyCheckType as TCanonical, VerifyEvidenceMode as ECanonical, VerifyCheckSource as SCanonical } from "../../src/core/types.ts"
-import type { VerifyCheckType as TConfig, VerifyEvidenceMode as EConfig } from "../../src/core/config.ts"
-import type { VerifyEvidenceMode as EMatrix, VerifyCheckSource as SMatrix } from "../../src/core/verify-matrix.ts"
+import { computeScopePolicy, parseGoalDeclaredChecks, resolveVerifyChecks, evaluateCoveragePolicy } from "../../src/core/evidence/verify-matrix.ts"
+import { VERIFY_CHECK_TYPES, type VerifyCheckType } from "../../src/core/foundation/types.ts"
+import type { VerifyCheckType as TCanonical, VerifyEvidenceMode as ECanonical, VerifyCheckSource as SCanonical } from "../../src/core/foundation/types.ts"
+import type { VerifyCheckType as TConfig, VerifyEvidenceMode as EConfig } from "../../src/core/foundation/config.ts"
+import type { VerifyEvidenceMode as EMatrix, VerifyCheckSource as SMatrix } from "../../src/core/evidence/verify-matrix.ts"
 
 /** Compile-time identity: the re-exported aliases must be the very same union as the canonical one. */
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false

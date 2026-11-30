@@ -1,26 +1,31 @@
 /**
- * The evaluator child completes with a host `<subagent>` report that wakes its owner. That wake is plumbing:
- * judging it spawned a second evaluator and a continuation steer after the verdict had already landed. Only that
- * one wake turn is dropped. The arm-time /goal planner completes before the raw kickoff, so its wake must NOT
- * swallow the first work turn, while a folded evaluator report must not be judged as a second goal turn.
- * Worker reports still wake and are judged.
+ * A turn is judged only when its provider stream goes idle. `session.execution.succeeded` is bookkeeping,
+ * not a judge trigger: it can arrive while the final report is still streaming. These tests pin the
+ * stream-idle trigger and the activity resets that keep a working turn from being judged early.
  */
 import { describe, expect, test } from "bun:test"
-import { createRouter } from "../../src/runtime/events.ts"
+import { createRouter, STREAM_IDLE_MS } from "../../src/runtime/events.ts"
 import { createHarness, evaluatorChildBySession } from "../../src/harness.ts"
 
-function harness() {
-  const calls = { succeeded: [] as string[], started: [] as string[], drained: 0 }
-  const internal = new Map<string, string>()
-  /** Sessions with a controller-dispatched continuation steer pending (continueWith sets awaitingExecution). */
-  const awaiting = new Set<string>()
+const idle = () => new Promise((r) => setTimeout(r, STREAM_IDLE_MS + 40))
+
+function router() {
+  const calls = {
+    succeeded: [] as string[],
+    started: [] as string[],
+    tools: [] as string[],
+    failed: [] as string[],
+    interrupted: [] as string[],
+    drained: 0,
+  }
   const controller = {
     noteSessionDirectory: () => {},
-    ownerActive: (id: string) => awaiting.has(id),
+    ownerActive: () => false,
     onExecutionStarted: (id: string) => void calls.started.push(id),
+    onToolCalled: (id: string) => void calls.tools.push(id),
     onExecutionSucceeded: (id: string) => void calls.succeeded.push(id),
-    onExecutionFailed: () => {},
-    onExecutionInterrupted: () => {},
+    onExecutionFailed: (id: string) => void calls.failed.push(id),
+    onExecutionInterrupted: (id: string) => void calls.interrupted.push(id),
     onBackgroundDrained: () => void calls.drained++,
     onSessionDeleted: () => {},
     onSessionMoved: () => {},
@@ -30,7 +35,7 @@ function harness() {
     executionEnded: () => {},
     sessionCreated: () => {},
     sessionDeleted: () => {},
-    internalAgentOf: (id: string) => internal.get(id),
+    internalAgentOf: () => undefined,
   }
   const compactor = {
     onSessionDeleted: () => {},
@@ -39,123 +44,58 @@ function harness() {
   }
   const log = { info: () => {}, warn: () => {}, error: () => {} }
   const route = createRouter({ controller: controller as any, background: background as any, log: log as any, compactor: compactor as any })
-  const event = (type: string, sessionID: string, extra: Record<string, unknown> = {}) => ({
-    id: `${type}-${sessionID}-${calls.started.length}-${calls.succeeded.length}-${Math.random()}`,
-    type,
-    data: { sessionID, ...extra },
-  })
-  return { route, calls, internal, awaiting, event }
+  let n = 0
+  const event = (type: string, sessionID: string, extra: Record<string, unknown> = {}) => ({ id: `e-${n++}`, type, data: { sessionID, ...extra } })
+  return { route, calls, event }
 }
 
-describe("the event router drops only harness-child wake turns", () => {
-  test("an evaluator child's completion wake is not judged again", () => {
-    const { route, calls, internal, event } = harness()
-    route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
-    internal.set("ses_judge", "evaluator")
-    route(event("session.execution.succeeded", "ses_judge"))
+describe("the router judges on stream idle, never on a terminal event", () => {
+  test("a succeeded event with no streamed text does not judge", async () => {
+    const { route, calls, event } = router()
     route(event("session.execution.started", "ses_owner"))
     route(event("session.execution.succeeded", "ses_owner"))
-    expect(calls.succeeded).toEqual(["ses_judge"])
+    await new Promise((r) => setTimeout(r, 120))
+    expect(calls.succeeded).toEqual([])
   })
 
-  test("a wake turn that starts before the child's terminal event is not judged again", () => {
-    const { route, calls, internal, event } = harness()
-    route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
-    internal.set("ses_judge", "evaluator")
-    // The host folds the completion into the owner's inbox first: the wake turn is already running when
-    // the child's terminal event reaches the router. The old guard stamped wakePending only on that
-    // event, so the owner's started saw nothing and its succeeded spawned a second judge.
+  test("the turn is judged once its own text stream goes idle", async () => {
+    const { route, calls, event } = router()
     route(event("session.execution.started", "ses_owner"))
-    route(event("session.execution.succeeded", "ses_judge"))
+    route(event("session.text.delta", "ses_owner", { delta: "the report" }))
     route(event("session.execution.succeeded", "ses_owner"))
-    expect(calls.succeeded).toEqual(["ses_judge"])
-  })
-
-  test("a continuation wake that starts before the child's terminal event is still judged", () => {
-    const { route, calls, internal, awaiting, event } = harness()
-    route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
-    internal.set("ses_judge", "evaluator")
-    awaiting.add("ses_owner")
-    route(event("session.execution.started", "ses_owner"))
-    route(event("session.execution.succeeded", "ses_judge"))
-    route(event("session.execution.succeeded", "ses_owner"))
-    expect(calls.succeeded).toEqual(["ses_judge", "ses_owner"])
-  })
-
-  test("a continuation carrying the evaluator wake is judged, not swallowed", () => {
-    const { route, calls, internal, awaiting, event } = harness()
-    route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
-    internal.set("ses_judge", "evaluator")
-    route(event("session.execution.succeeded", "ses_judge"))
-    // continueWith marks the goal-continuation steer before the host starts its execution; the child report and
-    // the steer therefore arrive in the same wake turn. That turn is real work and must reach evaluation.
-    awaiting.add("ses_owner")
-    route(event("session.execution.started", "ses_owner"))
-    route(event("session.execution.succeeded", "ses_owner"))
-    expect(calls.succeeded).toEqual(["ses_judge", "ses_owner"])
-  })
-
-  test("an arm-time planner's completion does not swallow the kickoff turn", () => {
-    const { route, calls, internal, event } = harness()
-    route(event("session.created", "ses_planner", { parentID: "ses_owner" }))
-    internal.set("ses_planner", "planner")
-    route(event("session.execution.succeeded", "ses_planner"))
-    route(event("session.execution.started", "ses_owner"))
-    route(event("session.execution.succeeded", "ses_owner"))
-    expect(calls.succeeded).toEqual(["ses_planner", "ses_owner"])
-  })
-
-  test("a real worker's completion wake still reaches evaluation", () => {
-    const { route, calls, event } = harness()
-    route(event("session.created", "ses_worker", { parentID: "ses_owner" }))
-    route(event("session.execution.succeeded", "ses_worker"))
-    route(event("session.execution.started", "ses_owner"))
-    route(event("session.execution.succeeded", "ses_owner"))
-    expect(calls.succeeded).toEqual(["ses_worker", "ses_owner"])
-  })
-
-  test("an ordinary owner turn is still evaluated", () => {
-    const { route, calls, event } = harness()
-    route(event("session.execution.started", "ses_owner"))
-    route(event("session.execution.succeeded", "ses_owner"))
+    expect(calls.succeeded).toEqual([])
+    await idle()
     expect(calls.succeeded).toEqual(["ses_owner"])
   })
 
-  test("a parented evaluator's folded owner wake is not judged as a second turn", () => {
-    const { route, calls, internal, event } = harness()
-    route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
-    internal.set("ses_judge", "evaluator")
-    // The evaluator is a real child of the owner, so it appears in the terminal's subagents view. Its
-    // completion folds into the owner; the wake guard marks that turn as plumbing and drops its succeeded.
-    route(event("session.execution.succeeded", "ses_judge"))
-    route(event("session.execution.started", "ses_owner"))
-    route(event("session.execution.succeeded", "ses_owner"))
-    expect(calls.succeeded).toEqual(["ses_judge"])
+  test("a later delta pushes the turn end out instead of judging the first segment", async () => {
+    const { route, calls, event } = router()
+    route(event("session.text.delta", "ses_owner", { delta: "segment one" }))
+    await new Promise((r) => setTimeout(r, 300))
+    route(event("session.text.delta", "ses_owner", { delta: "segment two" }))
+    expect(calls.succeeded).toEqual([])
+    await idle()
+    expect(calls.succeeded).toEqual(["ses_owner"])
   })
 
-  test("a lost wake succeeded cannot swallow the armed next iteration's turn", () => {
-    const { route, calls, internal, event } = harness()
-    route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
-    internal.set("ses_judge", "evaluator")
-    route(event("session.execution.succeeded", "ses_judge"))
-    route(event("session.execution.started", "ses_owner")) // the wake turn; its succeeded is lost
-    // The goal continuation steers a fresh turn. No wake is pending, so this is real work: even though the
-    // earlier wake's succeeded never arrived, its flag must not swallow this turn's evaluation.
-    route(event("session.execution.started", "ses_owner"))
-    route(event("session.execution.succeeded", "ses_owner"))
-    expect(calls.succeeded).toEqual(["ses_judge", "ses_owner"])
+  test("a tool call is activity: it delays the judge until the tool and the stream both stop", async () => {
+    const { route, calls, event } = router()
+    route(event("session.text.delta", "ses_owner", { delta: "running a check" }))
+    await new Promise((r) => setTimeout(r, 300))
+    route(event("session.tool.called", "ses_owner"))
+    expect(calls.tools).toEqual(["ses_owner"])
+    expect(calls.succeeded).toEqual([])
+    await idle()
+    expect(calls.succeeded).toEqual(["ses_owner"])
   })
 
-  test("an interrupted wake cannot swallow the next genuine turn", () => {
-    const { route, calls, internal, event } = harness()
-    route(event("session.created", "ses_judge", { parentID: "ses_owner" }))
-    internal.set("ses_judge", "evaluator")
-    route(event("session.execution.succeeded", "ses_judge"))
-    route(event("session.execution.started", "ses_owner"))
+  test("a failed or interrupted execution drops the pending judge", async () => {
+    const { route, calls, event } = router()
+    route(event("session.text.delta", "ses_owner", { delta: "partial" }))
     route(event("session.execution.interrupted", "ses_owner", { reason: "user" }))
-    route(event("session.execution.started", "ses_owner"))
-    route(event("session.execution.succeeded", "ses_owner"))
-    expect(calls.succeeded).toEqual(["ses_judge", "ses_owner"])
+    await idle()
+    expect(calls.succeeded).toEqual([])
+    expect(calls.interrupted).toEqual(["ses_owner"])
   })
 })
 

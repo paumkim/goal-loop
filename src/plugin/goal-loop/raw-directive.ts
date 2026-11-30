@@ -3,7 +3,7 @@
  * loop as the registered command; it never arms the retired judge state machine.
  */
 import { CLEAR_ALIASES, parseGoalLoopDirective } from "../../core/parse.ts"
-import type { GoalConfig } from "../../core/config.ts"
+import type { GoalConfig } from "../../core/foundation/config.ts"
 import type { GoalController } from "../../runtime/controller.ts"
 import type { QueueStartInput, QueueStartResult } from "./queue-adapter.ts"
 

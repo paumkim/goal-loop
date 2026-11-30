@@ -4,11 +4,11 @@
  * The controller-level behavior is exercised end to end in test/loop.test.ts.
  */
 import { describe, expect, test } from "bun:test"
-import type { GoalSnapshot, UsageSnapshot, Verdict, VerdictEntry } from "../../src/core/types.ts"
-import { boundVerdictHistory, totalVerdictCount, MAX_VERDICT_HISTORY_ENTRIES } from "../../src/core/types.ts"
-import { buildLoopDossier } from "../../src/core/dossier.ts"
-import { remediationFor } from "../../src/core/hud.ts"
-import { attestationAppendix } from "../../src/core/dossier-seal.ts"
+import type { GoalSnapshot, UsageSnapshot, Verdict, VerdictEntry } from "../../src/core/foundation/types.ts"
+import { boundVerdictHistory, totalVerdictCount, MAX_VERDICT_HISTORY_ENTRIES } from "../../src/core/foundation/types.ts"
+import { buildLoopDossier } from "../../src/core/evidence/dossier.ts"
+import { remediationFor } from "../../src/core/ui/hud.ts"
+import { attestationAppendix } from "../../src/core/evidence/dossier-seal.ts"
 
 const verdict = (turn: number, kind: Verdict = "not_met"): VerdictEntry => ({
   turn,

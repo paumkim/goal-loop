@@ -14,13 +14,13 @@
 <section id="state"><h2>State machine</h2>
 <p><code>set → active → evaluate → continue / met / impossible; paused / failed / cleared</code> (<code>src/runtime/controller/core.ts · GoalController</code>).</p>
 <div class="tablewrap"><table><thead><tr><th>State</th><th>Meaning</th><th>Source</th></tr></thead><tbody>
-<tr><td><span class="chip a">active</span></td><td>Goal live, turns run and evaluate</td><td><code>src/core/types.ts · GoalStatus</code></td></tr>
+<tr><td><span class="chip a">active</span></td><td>Goal live, turns run and evaluate</td><td><code>src/core/foundation/types.ts · GoalStatus</code></td></tr>
 <tr><td><span class="chip w">paused</span></td><td>Paused; a user message resumes it. Interrupt (user), an explicit maxTurns cap, or the stall guard pauses it</td><td><code>src/runtime/controller.ts</code></td></tr>
 <tr><td><span class="chip ok">achieved</span></td><td>Verdict <code>met</code></td><td><code>src/runtime/controller/core.ts · evaluate()/finish()</code></td></tr>
 <tr><td><span class="chip e">impossible</span></td><td>Verdict <code>impossible</code></td><td><code>src/runtime/controller/core.ts · evaluate()/finish()</code></td></tr>
 <tr><td><span class="chip">cleared</span></td><td>User cleared or replaced</td><td><code>src/runtime/controller/core.ts · clear()</code>, <code>src/runtime/controller/core.ts · arm()</code></td></tr>
 <tr><td><span class="chip e">failed</span></td><td>Fatal error, must fix first (terminal, distinct from cleared)</td><td><code>src/runtime/controller/core.ts · handleFailure()</code></td></tr></tbody></table></div>
-<p>Live states: <code>active</code>, <code>paused</code> (<code>src/core/types.ts · LIVE_STATUSES</code>).</p></section>
+<p>Live states: <code>active</code>, <code>paused</code> (<code>src/core/foundation/types.ts · LIVE_STATUSES</code>).</p></section>
 <section id="ports"><h2>Ports</h2><p>Controller depends only on narrow ports, so core stays host-agnostic (<code>src/runtime/ports.ts</code>). <code>SessionPort</code>, <code>EvaluatorPort</code>, <code>VerifierPort</code>, <code>BackgroundPort</code>, <code>StoragePort</code>, <code>EmitterPort</code>, <code>Clock</code>, <code>Logger</code> (<code>src/runtime/ports.ts · SessionPort</code>).</p></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#diagram">Data flow</a></li><li><a href="#state">State machine</a></li><li><a href="#ports">Ports</a></li></ul></aside>
 </div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-11-29 16:18 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer><script src="app.js"></script></body></html>

@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import stringWidth from "string-width"
-import { cellWidth } from "../../src/core/format.ts"
+import { cellWidth } from "../../src/core/ui/format.ts"
 
 describe("cellWidth cached width", () => {
   test("matches string-width byte-for-byte across representative inputs, including repeats", () => {

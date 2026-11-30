@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
-import { mergeObligationKey, standbyKey, STANDBY_PREFIX } from "../../src/core/coordinator-wait.ts"
+import { mergeObligationKey, standbyKey, STANDBY_PREFIX } from "../../src/core/coordinator/coordinator-wait.ts"
 
 function repository(): string {
   const dir = mkdtempSync(join(tmpdir(), "goal-standby-reentry-"))

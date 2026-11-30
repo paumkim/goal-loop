@@ -161,7 +161,7 @@ function stringWidth(string, options = {}) {
   return width;
 }
 
-// src/core/format.ts
+// src/core/ui/format.ts
 var TEXT_MEMO_LIMIT = 4096;
 function memoizeBounded(fn, limit) {
   const cache = new Map;
@@ -363,11 +363,11 @@ function truncateUncached(text, max, ellipsis = "\u2026") {
   return `${out.replace(/\s+$/, "")}${ellipsis}`;
 }
 
-// src/core/dossier.ts
+// src/core/evidence/dossier.ts
 import { writeFileSync } from "fs";
 import { join } from "path";
 
-// src/core/history.ts
+// src/core/telemetry/history.ts
 var LABEL = 10;
 var BAR_FILLED = "\u2588";
 var BAR_EMPTY = "\u2591";
@@ -467,7 +467,7 @@ function contextMeter(size, capacity, cells = CONTEXT_BAR_CELLS, ascii = false) 
   };
 }
 
-// src/core/dossier.ts
+// src/core/evidence/dossier.ts
 var GAP = "\u2014";
 var recordStatusCell = (status, positive, negative) => status === positive ? "yes" : status === negative ? "no" : "unknown";
 var conditionCellOf = (condition) => {
@@ -795,7 +795,7 @@ function buildLoopDossier(goal, nowMs) {
 `);
 }
 
-// src/core/types.ts
+// src/core/foundation/types.ts
 var PLANNING_SNAPSHOT_PREFIX = "planning-";
 var planningSnapshotId = (sessionID) => `${PLANNING_SNAPSHOT_PREFIX}${sessionID}`;
 var isPlanningSnapshot = (goal, sessionID) => goal?.id === planningSnapshotId(sessionID);
@@ -815,8 +815,11 @@ var VERIFY_CHECK_SOURCES = new Set(["configured", "legacy", "goal-declared"]);
 var VERIFY_RUN_STATES = new Set(["executed", "artifact", "reused", "skipped"]);
 var totalVerdictCount = (goal) => (goal.historyDropped ?? 0) + (goal.history?.length ?? 0);
 var TERMINAL_RECORD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
-
-// src/core/errors.ts
+// src/core/provider/classify.ts
+var FREE_USAGE_CODE = String.raw`freeusage(?:limit|error)(?:error)?`;
+var QUOTA_CODE = new RegExp(String.raw`\b(?:(?:rate|tpm|usage|free|request)[_-]*)+(?:limit|quota)(?:[_-]*(?:error|exceeded|reached|hit|exhausted))*\b|\b${FREE_USAGE_CODE}\b|\btoo[_-]*many[_-]*requests\b|\bquota[_-]*(?:exceeded|reached|exhausted)\b|\binsufficient[_-]*quota\b`, "i");
+var FREE_USAGE_ERROR = new RegExp(String.raw`\b${FREE_USAGE_CODE}\b|\bfree[\s_-]*usage[\s_-]*limit[\s_-]*error\b`, "i");
+// src/core/errors/index.ts
 function safeText(value) {
   try {
     return String(value);
@@ -843,11 +846,8 @@ function errorMessage(error) {
     return String(error.message);
   return String(error);
 }
-var FREE_USAGE_CODE = String.raw`freeusage(?:limit|error)(?:error)?`;
-var QUOTA_CODE = new RegExp(String.raw`\b(?:(?:rate|tpm|usage|free|request)[_-]*)+(?:limit|quota)(?:[_-]*(?:error|exceeded|reached|hit|exhausted))*\b|\b${FREE_USAGE_CODE}\b|\btoo[_-]*many[_-]*requests\b|\bquota[_-]*(?:exceeded|reached|exhausted)\b|\binsufficient[_-]*quota\b`, "i");
-var FREE_USAGE_ERROR = new RegExp(String.raw`\b${FREE_USAGE_CODE}\b|\bfree[\s_-]*usage[\s_-]*limit[\s_-]*error\b`, "i");
 
-// src/tui-error.ts
+// src/tui/error.ts
 var USER_ERROR_MAX_LENGTH = 200;
 var STACK_FRAME = /^\s*at\s+/;
 var ERROR_PREFIX = /^(?:[A-Za-z][A-Za-z0-9]*Error):\s*/;
@@ -876,7 +876,7 @@ import { createElement as _$createElement3, setProp as _$setProp3, insertNode as
 import { For as For2, Show as Show2, createEffect, createMemo, createSignal as createSignal2, onCleanup as onCleanup2, untrack } from "solid-js";
 import { TextAttributes as TextAttributes3 } from "@opentui/core";
 
-// src/core/find.ts
+// src/core/ui/find.ts
 var FOLD_MEMO_LIMIT = 8192;
 var fold = memoizeBounded((text) => text.toLowerCase(), FOLD_MEMO_LIMIT);
 var contains = (foldText, foldQuery) => foldText.includes(foldQuery);
@@ -934,7 +934,7 @@ var matchLabel = (count) => {
   return `${n} ${n === 1 ? "match" : "matches"}`;
 };
 
-// src/hud/index.ts
+// src/core/ui/hud.ts
 var RETRY_HOT_THRESHOLD = 3;
 var isRetryStuck = (goal) => goal.retries >= RETRY_HOT_THRESHOLD;
 var currentTurnCount = (goal) => Math.max(totalVerdictCount(goal), nonNegative(goal.turns));
@@ -1196,7 +1196,7 @@ var evaluatorHint = (goal) => {
   return { card: EVALUATOR_HINT_CARD, full: EVALUATOR_HINT_FULL };
 };
 
-// src/core/dossier-view.ts
+// src/core/evidence/dossier-view.ts
 var dossierLines = (markdown) => {
   const lines = markdown.replace(/\r\n?/g, `
 `).split(`
@@ -1260,7 +1260,7 @@ var dossierLines = (markdown) => {
   return out;
 };
 
-// src/core/dossier-outline.ts
+// src/core/evidence/dossier-outline.ts
 var DOSSIER_OUTLINE_LABEL_MAX = 12;
 var slugOf = (text) => {
   const slug = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -1334,10 +1334,10 @@ var dossierOutline = (markdown) => {
   return out;
 };
 
-// src/core/verify-record.ts
+// src/core/evidence/verify-record.ts
 import { execFileSync } from "child_process";
 
-// src/core/record-attestation.ts
+// src/core/evidence/record-attestation.ts
 function recordShaMentions(goal) {
   const mentions = [];
   const index = new Map;
@@ -1434,7 +1434,7 @@ function recordCellHelpers() {
   };
 }
 
-// src/core/verify-record.ts
+// src/core/evidence/verify-record.ts
 var GIT_TIMEOUT_MS = 1e4;
 function gitCatFileProbe(cwd) {
   return (sha) => {
@@ -1498,7 +1498,7 @@ function verifyAckSegment(verification, ascii) {
   });
 }
 
-// src/core/reach-record.ts
+// src/core/evidence/reach-record.ts
 import { execFileSync as execFileSync2 } from "child_process";
 var REACH_TIMEOUT_MS = 1e4;
 function gitAncestorProbe(cwd) {
@@ -1565,7 +1565,7 @@ function reachAckSegment(reach, ascii) {
   });
 }
 
-// src/core/sign-record.ts
+// src/core/evidence/sign-record.ts
 import { execFileSync as execFileSync3 } from "child_process";
 var SIGN_TIMEOUT_MS = 1e4;
 function gitSignProbe(cwd) {
@@ -1633,10 +1633,10 @@ function signAckSegment(sign, ascii) {
   });
 }
 
-// src/core/dossier-seal.ts
+// src/core/evidence/dossier-seal.ts
 import { resolve as resolve2 } from "path";
 
-// src/core/dossier-export.ts
+// src/core/evidence/dossier-export.ts
 import { resolve } from "path";
 var MAX_EXPORT_ATTEMPTS = 100;
 var dossierExportName = (nowMs, attempt = 0) => artifactName("dossier", nowMs, attempt);
@@ -1648,7 +1648,7 @@ function exportLoopDossier(goal, nowMs, dir) {
   return { path, bytes, attempts };
 }
 
-// src/core/dossier-seal.ts
+// src/core/evidence/dossier-seal.ts
 var sealedDossierName = (nowMs, attempt = 0) => artifactName("dossier-sealed", nowMs, attempt);
 var { verifyCell: verifyCell2, reachCell, signCell } = recordCellHelpers();
 var cleanShaCount = (verification, reach, sign) => {
@@ -1749,7 +1749,7 @@ import { createElement as _$createElement2, setProp as _$setProp2, insert as _$i
 import { TextAttributes as TextAttributes2 } from "@opentui/core";
 import { For, Show, createSignal, onCleanup } from "solid-js";
 
-// src/affordance.tsx
+// src/tui/affordance.tsx
 import { createElement as _$createElement, setProp as _$setProp, memo as _$memo, insert as _$insert, effect as _$effect } from "@opentui/solid";
 import { TextAttributes } from "@opentui/core";
 var Affordance = (props) => {
@@ -1775,7 +1775,7 @@ var Affordance = (props) => {
   })();
 };
 
-// src/tui-constants.ts
+// src/tui/constants.ts
 var COPY_ACK_MS = 1600;
 var SWEEP_ACK_MS = 2400;
 var TOAST_DIALOG_ERROR_MS = 30000;
@@ -4457,14 +4457,14 @@ var HudCard = (props) => {
   })();
 };
 
-// src/core/scrollbar.ts
+// src/core/ui/scrollbar.ts
 var scrollbarTrackOptions = (theme, mono) => {
   const raised = theme.background?.raised?.high;
   const thumb = mono ? theme.text.base : theme.text.muted;
   return raised === undefined ? { foregroundColor: thumb } : { backgroundColor: raised, foregroundColor: thumb };
 };
 
-// src/core/entries.ts
+// src/core/telemetry/entries.ts
 var stripVolatile = (key, value) => key === "elapsedMs" ? undefined : value;
 var CHEAP_KEYS = [
   "version",
@@ -4577,7 +4577,7 @@ var applySnapshot = (entries, sessionID, goal, nowMs, keep, cap = ENTRY_CAP) => 
   return pruneSnapshotEntries(next, keep, cap);
 };
 
-// src/core/wire.ts
+// src/core/coordinator/wire.ts
 var sameDirectory = (a, b) => {
   const norm = (p) => p.replace(/[\\/]+/g, "/").replace(/\/$/, "");
   const left = norm(a);
@@ -4725,7 +4725,7 @@ var parseNotice = (value) => {
   return { sessionID, kind, level, title, message };
 };
 
-// src/core/repull.ts
+// src/core/ui/repull.ts
 var makeGoalRefresh = (deps) => async (sessionID) => {
   const output = parseGetGoalOutput(await deps.get(sessionID));
   if (!output)
@@ -4734,7 +4734,7 @@ var makeGoalRefresh = (deps) => async (sessionID) => {
   return true;
 };
 
-// src/core/abort-sleep.ts
+// src/core/foundation/abort-sleep.ts
 var abortableSleep = (ms, signal) => new Promise((resolve) => {
   if (signal.aborted) {
     resolve();
@@ -4751,7 +4751,7 @@ var abortableSleep = (ms, signal) => new Promise((resolve) => {
   signal.addEventListener("abort", onAbort, { once: true });
 });
 
-// src/core/rpc-pump.ts
+// src/core/ui/rpc-pump.ts
 var RPC_RESUBSCRIBE_DELAY_MS = 1000;
 var pumpRpcEvent = async (options) => {
   const { name, signal, subscribe, handle, catchUp, log } = options;
@@ -4782,7 +4782,7 @@ var pumpRpcEvent = async (options) => {
   }
 };
 
-// src/core/mirror.ts
+// src/core/judging/mirror.ts
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync as writeFileSync2 } from "fs";
 import { tmpdir } from "os";
 import { join as join2 } from "path";
@@ -4842,11 +4842,11 @@ var createGoalMirror = (dir = join2(tmpdir(), "goal-loop-mirror")) => {
   return { write, remove, read };
 };
 
-// src/tui-actions.ts
+// src/tui/actions.ts
 import { readFileSync as readFileSync2, readdirSync as readdirSync2, statSync } from "fs";
 import { join as join4 } from "path";
 
-// src/core/dossier-review.ts
+// src/core/evidence/dossier-review.ts
 import { resolve as resolve3 } from "path";
 var reviewName = (nowMs, attempt = 0) => artifactName("dossier-review", nowMs, attempt);
 var { verifyCell: verifyCell3, reachCell: reachCell2, signCell: signCell2 } = recordCellHelpers();
@@ -4934,7 +4934,7 @@ function reviewSummaryLine(review) {
   return `review written: ${review.clean} of ${review.unique} shas clean on all three questions`;
 }
 
-// src/core/dossier-index.ts
+// src/core/evidence/dossier-index.ts
 import { createHash } from "crypto";
 import { closeSync, openSync, readSync, readdirSync } from "fs";
 import { join as join3, resolve as resolve4 } from "path";
@@ -5055,7 +5055,7 @@ function dossierIndexSummaryLine(result) {
   return `dossier index written: ${result.artifacts} artifact${result.artifacts === 1 ? "" : "s"}, ${result.artifactBytes} bytes${skipped}`;
 }
 
-// src/core/dossier-attest.ts
+// src/core/evidence/dossier-attest.ts
 var ANSWERS = new Set(["yes", "no", "unknown"]);
 var cellAnswer = (raw) => {
   const flat = raw.trim().toLowerCase();
@@ -5246,7 +5246,7 @@ function selectNewestSealedDossier(entries) {
   return best?.name;
 }
 
-// src/tui-actions.ts
+// src/tui/actions.ts
 function createDossierActions(deps) {
   const { safeToast, toastError } = deps;
   const directoryFor = (goal) => goal?.directory || deps.directory || process.cwd();
@@ -5411,7 +5411,7 @@ function createDossierActions(deps) {
   return { exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, attestSealedDossierAction, reviewRecordAction, sealRecordAction, dossierIndexAction };
 }
 
-// src/core/dialog-keys.ts
+// src/core/ui/dialog-keys.ts
 var DIALOG_LINE_CELLS = 3;
 var DIALOG_PAGE_CELLS = 15;
 var SCROLL_END = Number.MAX_SAFE_INTEGER;
@@ -5611,7 +5611,8 @@ var dialogStatusCommands = (deps) => {
     }
   ];
 };
-// src/tui-keymap.ts
+
+// src/tui/keymap.ts
 function registerGlobalKeymap(deps) {
   const { addLayer, live, currentSession, entries, statusDialogOpen, setContextOpen, setHudSession, togglePin, copyToClipboard, requestStatus, requestClearGoal, runDossierAction, exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, sealRecordAction, attestSealedDossierAction, reviewRecordAction, dossierIndexAction } = deps;
   const hasLiveSession = () => Boolean(live(currentSession()));
@@ -5782,7 +5783,7 @@ function registerGlobalKeymap(deps) {
   }));
 }
 
-// src/rpc.ts
+// src/runtime/rpc.ts
 import { Rpc } from "@opencode/plugin/rpc";
 var sessionInput = {
   type: "object",

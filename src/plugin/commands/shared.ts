@@ -5,7 +5,7 @@
  */
 import type { Plugin } from "@opencode/plugin"
 import { parseGoalCommand } from "../../core/parse.ts"
-import type { GoalConfig } from "../../core/config.ts"
+import type { GoalConfig } from "../../core/foundation/config.ts"
 import type { GoalController } from "../../runtime/controller.ts"
 import type { EmitterPort, SessionPort } from "../../runtime/ports.ts"
 import type { ArmInput } from "../../harness.ts"

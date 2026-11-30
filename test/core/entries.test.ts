@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { ENTRY_CAP, bumpReceivedAt, goalsEqual, preserveCarriedFields, pruneSnapshotEntries, terminalStampOf, dropSessions, shouldKeepPlanningPlaceholder, isStalePlanningPull, PLANNING_PULL_GRACE_MS, type GoalSnapshotCacheEntry } from "../../src/core/entries.ts"
-import { planningSnapshotId, type GoalSnapshot, type GoalStatus } from "../../src/core/types.ts"
+import { ENTRY_CAP, bumpReceivedAt, goalsEqual, preserveCarriedFields, pruneSnapshotEntries, terminalStampOf, dropSessions, shouldKeepPlanningPlaceholder, isStalePlanningPull, PLANNING_PULL_GRACE_MS, type GoalSnapshotCacheEntry } from "../../src/core/telemetry/entries.ts"
+import { planningSnapshotId, type GoalSnapshot, type GoalStatus } from "../../src/core/foundation/types.ts"
 
 const snap = (status: GoalStatus): GoalSnapshot =>
   ({ version: 1, status, sessionID: "ses", condition: "c", setAt: 0, startedAt: 0, turns: 0, stall: 0, retries: 0, checkins: 0, baseline: { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }, history: [], elapsedMs: 0 }) as unknown as GoalSnapshot

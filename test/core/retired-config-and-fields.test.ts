@@ -5,9 +5,9 @@
  * the host rejects anywhere in an RPC payload.
  */
 import { describe, expect, test } from "bun:test"
-import { DEFAULTS } from "../../src/core/config.ts"
-import { isGoalSnapshot, stripUndefined } from "../../src/core/wire.ts"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import { DEFAULTS } from "../../src/core/foundation/config.ts"
+import { isGoalSnapshot, stripUndefined } from "../../src/core/coordinator/wire.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const RETIRED_CONFIG = ["compactOnLoopIteration", "maxLoopSummaryTokens"] as const
 const RETIRED_FIELDS = ["loopEnabled", "loopIteration", "loopObjective", "loopMaxLoops", "loopHistory", "loopNotProgress", "loopCompact", "reanchorCount"] as const

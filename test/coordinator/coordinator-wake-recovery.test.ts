@@ -8,7 +8,7 @@ import {
   MERGE_OBLIGATION_PREFIX,
   standbyKey,
   STANDBY_PREFIX,
-} from "../../src/core/coordinator-wait.ts"
+} from "../../src/core/coordinator/coordinator-wait.ts"
 import { startStandbyWatcher } from "../../src/plugin/hooks.ts"
 
 const SCRIPT = join(import.meta.dir, "..", "..", "packages", "coordinator", "bin", "coordinator")

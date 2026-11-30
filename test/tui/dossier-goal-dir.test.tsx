@@ -11,10 +11,10 @@ import { RGBA } from "@opentui/core"
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createDossierActions } from "../../src/tui-actions.ts"
+import { createDossierActions } from "../../src/tui/actions.ts"
 import { HudCard, type HudCardTheme } from "../../src/hud-card.tsx"
-import { exportSealedDossier } from "../../src/core/dossier-seal.ts"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import { exportSealedDossier } from "../../src/core/evidence/dossier-seal.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const theme: HudCardTheme = {
   text: {

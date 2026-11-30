@@ -6,7 +6,7 @@
  * still fire the moment it closes.
  */
 import { describe, expect, test } from "bun:test"
-import { dialogStatusCommands, type DialogStatusDeps } from "../../src/core/dialog-keys.ts"
+import { dialogStatusCommands, type DialogStatusDeps } from "../../src/core/ui/dialog-keys.ts"
 
 /** Every single-letter or digit chord the dialog factory can emit. */
 const CHARS = ["p", "x", "c", "r", "m", "t", "1", "2", "3", "4"] as const

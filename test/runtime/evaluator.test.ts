@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { resolveConfig } from "../../src/core/config.ts"
-import { verdictFromNativeReport } from "../../src/core/evaluator-agent.ts"
-import type { CommitPolicy } from "../../src/core/types.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
+import { verdictFromNativeReport } from "../../src/core/judging/evaluator-agent.ts"
+import type { CommitPolicy } from "../../src/core/foundation/types.ts"
 import type { EvaluationRequest, EvaluationResult } from "../../src/runtime/ports.ts"
 import { EvaluationError, Evaluator, EvaluatorVerdictError } from "../../src/runtime/evaluator.ts"
 import { REPAIR, STRICT_REPAIR } from "../../src/core/prompts.ts"
-import { EVALUATOR_REPORT_TEMPLATE, EVALUATOR_SYSTEM_PROMPT } from "../../src/core/evaluator-agent.ts"
+import { EVALUATOR_REPORT_TEMPLATE, EVALUATOR_SYSTEM_PROMPT } from "../../src/core/judging/evaluator-agent.ts"
 
 const SID = "ses_test"
 const COMMIT: CommitPolicy = { required: false, branch: "dev", mode: "direct", reason: "test" }

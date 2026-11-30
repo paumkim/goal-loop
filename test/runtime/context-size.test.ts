@@ -4,7 +4,7 @@
  * controller's restored `estimateContext` dependency, so this coverage stays live.
  */
 import { describe, expect, test } from "bun:test"
-import { estimateContextTokens } from "../../src/core/context-size.ts"
+import { estimateContextTokens } from "../../src/core/judging/context-size.ts"
 
 const assistant = (tokens?: Record<string, unknown>) => ({ type: "assistant", ...(tokens ? { tokens } : {}) })
 

@@ -10,7 +10,7 @@ import {
   validateImprovementBacklog,
   type ImprovementBacklog,
   type ImprovementBacklogItem,
-} from "../../src/core/improvement-backlog.ts"
+} from "../../src/core/telemetry/improvement-backlog.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 

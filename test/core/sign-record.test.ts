@@ -14,8 +14,8 @@ import {
   signAckSegment,
   signSummaryLine,
   type SignProbe,
-} from "../../src/core/sign-record.ts"
-import type { GoalSnapshot, VerdictEntry } from "../../src/core/types.ts"
+} from "../../src/core/evidence/sign-record.ts"
+import type { GoalSnapshot, VerdictEntry } from "../../src/core/foundation/types.ts"
 
 const goal = (history: readonly VerdictEntry[] | undefined): GoalSnapshot =>
   ({

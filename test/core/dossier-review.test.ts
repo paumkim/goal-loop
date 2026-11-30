@@ -17,9 +17,9 @@ import {
   reviewName,
   reviewSummaryLine,
   reviewVerdict,
-} from "../../src/core/dossier-review.ts"
-import { buildLoopDossier } from "../../src/core/dossier.ts"
-import type { GoalSnapshot, VerdictEntry } from "../../src/core/types.ts"
+} from "../../src/core/evidence/dossier-review.ts"
+import { buildLoopDossier } from "../../src/core/evidence/dossier.ts"
+import type { GoalSnapshot, VerdictEntry } from "../../src/core/foundation/types.ts"
 
 const now = 1_800_000_000_000 // 2027-01-15T08:00:00Z — a fixed clock keeps every assertion deterministic
 const shaA = "a".repeat(40)

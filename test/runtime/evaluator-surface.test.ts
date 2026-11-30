@@ -5,8 +5,8 @@
  * the surviving method still constructs and runs — not just that two names vanished from a class.
  */
 import { describe, expect, test } from "bun:test"
-import { resolveConfig } from "../../src/core/config.ts"
-import type { CommitPolicy } from "../../src/core/types.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
+import type { CommitPolicy } from "../../src/core/foundation/types.ts"
 import type { EvaluationRequest } from "../../src/runtime/ports.ts"
 import { Evaluator } from "../../src/runtime/evaluator.ts"
 

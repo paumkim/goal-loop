@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import type { GoalSnapshot, UsageSnapshot } from "../../src/core/types.ts"
-import type { RpcGoalController } from "../../src/rpc-handlers.ts"
-import { createRpcHandlers } from "../../src/rpc-handlers.ts"
+import type { GoalSnapshot, UsageSnapshot } from "../../src/core/foundation/types.ts"
+import type { RpcGoalController } from "../../src/runtime/rpc-handlers.ts"
+import { createRpcHandlers } from "../../src/runtime/rpc-handlers.ts"
 
 const silentLog = { info() {}, warn() {}, error() {} }
 

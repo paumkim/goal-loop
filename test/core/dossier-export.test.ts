@@ -2,9 +2,9 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { dossierExportName, exportLoopDossier, MAX_EXPORT_ATTEMPTS } from "../../src/core/dossier-export.ts"
-import { buildLoopDossier } from "../../src/core/dossier.ts"
-import type { GoalSnapshot, UsageSnapshot } from "../../src/core/types.ts"
+import { dossierExportName, exportLoopDossier, MAX_EXPORT_ATTEMPTS } from "../../src/core/evidence/dossier-export.ts"
+import { buildLoopDossier } from "../../src/core/evidence/dossier.ts"
+import type { GoalSnapshot, UsageSnapshot } from "../../src/core/foundation/types.ts"
 
 const now = 1_800_000_000_000 // 2027-01-15T06:40:00Z — a fixed clock keeps every assertion deterministic
 const zero: UsageSnapshot = { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }

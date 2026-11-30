@@ -43,7 +43,7 @@ The 167 broad matches are all false positives or historical/definitional referen
 | `packages/coordinator/bin/coordinator` | 11 | `mktemp` templates such as `.state.XXXXXX`, not markers. |
 | `SPEC.md` | 9 | Roman-numeral workstream labels (`XXXV`, `XXXVI`, `XXXIX`) in historical resolutions. |
 | `docs/changelog.html` | 8 | Roman-numeral workstream labels inside pending/behavior-change HTML comments. |
-| `test/plugin.test.ts`, `test/core.test.ts`, `src/hooks.ts`, `src/runtime/controller.ts` | 8 | Roman numerals in test names and explanatory comments (`CXXX`, `LXXXVII`, `XXXVII`, `CXXXVIII`). |
+| `test/plugin.test.ts`, `test/core.test.ts`, `src/plugin/host-hooks.ts`, `src/runtime/controller.ts` | 8 | Roman numerals in test names and explanatory comments (`CXXX`, `LXXXVII`, `XXXVII`, `CXXXVIII`). |
 | `bun.lock` | 3 | `XXX` inside base64 integrity hashes. Dependency lockfile — out of scope. |
 | `docs/improvement-backlog.json` | 3 | Workstream labels plus the word `TODO/FIXME` inside a **done** item's historical `improvement` text. Not a marker comment. |
 | `prompts/maintenance/todo-triage.md`, `prompts/README.md` | 3 | This maintenance prompt's own definition and its index link. Keep. |
@@ -67,7 +67,7 @@ The done item `persistent-prioritized-backlog-dedup` claims the ledger is fed fr
 checks, TODO/FIXME, and telemetry, but the honest limits at `SPEC-workstreams.md:6440,6452` record
 that automatic feeding was out of scope and remains unimplemented. The promoted item carries the
 finding, a concrete opt-in implementation path (a read-only classifier first, then planner wiring
-reusing `src/core/improvement-backlog.ts`), four evidence citations, and dedupe keys, so a later
+reusing `src/core/telemetry/improvement-backlog.ts`), four evidence citations, and dedupe keys, so a later
 iteration can act on it without re-deriving this triage. No marker comment itself was large enough
 to promote.
 

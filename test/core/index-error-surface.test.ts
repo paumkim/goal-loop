@@ -20,7 +20,7 @@ describe("plugin update-check user-facing error surface", () => {
   })
 
   test("the update-check failure notice uses the shared plain-language formatter with operation context", () => {
-    expect(code).toContain('from "../../tui-error.ts"')
+    expect(code).toContain('from "../../tui/error.ts"')
     expect(code).toContain("Could not check for updates. ${userFacingError(error)}")
   })
 })

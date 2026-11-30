@@ -50,7 +50,7 @@ const CONFIG_FIELDS = [
   "learning", "update", "commit",
 ] as const
 
-const consumerSources = walk("src").filter((f) => f !== "src/core/config.ts")
+const consumerSources = walk("src").filter((f) => f !== "src/core/foundation/config.ts")
 const consumerText = consumerSources.map(read).join("\n")
 const zeroFields = CONFIG_FIELDS.filter((field) => !new RegExp(`\\b${field}\\b`).test(consumerText))
 check("config-fields-consumed", zeroFields.length === 0,
@@ -61,13 +61,13 @@ pattern("learning-enabled-guard", "src/runtime/controller/core.ts", /if \(!learn
 pattern("learning-path-consumer", "src/runtime/controller/core.ts", /typeof learning\.path === "string"/)
 pattern("update-channel-consumer", "src/plugin/goal-loop/bare.ts", /config\.update\.channel/)
 pattern("update-mode-consumer", "src/plugin/goal-loop/bare.ts", /config\.update\.mode !== "auto"/, 2)
-pattern("commit-enabled-off", "src/core/git.ts", /if \(!request\.enabled\) return \{ required: false/)
+pattern("commit-enabled-off", "src/core/coordinator/git.ts", /if \(!request\.enabled\) return \{ required: false/)
 
 // ---- 2. every toggle's OFF branch is reachable --------------------------------------------------------
 pattern("maxTurns-zero-disables", "src/runtime/controller/core.ts", /config\.maxTurns > 0/, 2)
 pattern("stallTurns-zero-disables", "src/runtime/controller/core.ts", /config\.stallTurns > 0/)
 pattern("maxRetries-zero-disables", "src/runtime/controller/core.ts", /config\.maxRetries > 0/, 2)
-pattern("system-reminder-on", "src/hooks.ts", /if \(config\.systemReminder\)/)
+pattern("system-reminder-on", "src/plugin/host-hooks.ts", /if \(config\.systemReminder\)/)
 pattern("consensus-two-branch", "src/runtime/evaluator.ts", /this\.config\.consensus !== 2/)
 
 // The fixed defect: the mirror flag must gate BOTH the server write and the TUI read.
@@ -82,15 +82,15 @@ pattern("command-reset-context-registered", "src/plugin/commands.ts", /name: "re
 pattern("command-dispatched", "src/plugin/commands/shared.ts", /await controller\.command\(\{/)
 
 for (const method of ["get", "list", "status", "clear"] as const) {
-  pattern(`rpc-${method}-declared`, "src/rpc.ts", new RegExp(`\\b${method}: \\{`))
-  pattern(`rpc-${method}-handled`, "src/rpc-handlers.ts", new RegExp(`const ${method} = `))
+  pattern(`rpc-${method}-declared`, "src/runtime/rpc.ts", new RegExp(`\\b${method}: \\{`))
+  pattern(`rpc-${method}-handled`, "src/runtime/rpc-handlers.ts", new RegExp(`const ${method} = `))
 }
 pattern("rpc-registered-at-startup", "src/plugin/setup.ts", /ctx\.rpc\.register\(GoalRpc, createRpcHandlers/)
 pattern("rpc-changed-event-emitted", "src/plugin/setup.ts", /rpc\.events\.emit\("changed"/)
 pattern("rpc-notice-event-emitted", "src/plugin/setup.ts", /rpc\.events\.emit\("notice"/)
 
 // ---- 4. status-dialog keymap is defined and mounted ----------------------------------------------------
-const dialogKeys = read("src/core/dialog-keys.ts")
+const dialogKeys = read("src/core/ui/dialog-keys.ts")
 const binds = [...dialogKeys.matchAll(/bind: "([^"]+)"/g)].map((m) => m[1]!)
 const expectedBinds = ["p", "x", "c", "r", "up", "down", "pageup", "pagedown", "home", "end"]
 const missingBinds = expectedBinds.filter((b) => !binds.includes(b))

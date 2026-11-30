@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { branchExists, coordinatorRoot, currentBranch, detectCoordinator, findRepository, headSha, resolveCommitPolicy, resolveProjectRoot } from "../../src/core/git.ts"
+import { branchExists, coordinatorRoot, currentBranch, detectCoordinator, findRepository, headSha, resolveCommitPolicy, resolveProjectRoot } from "../../src/core/coordinator/git.ts"
 
 /** A throwaway directory that is removed when the test ends. */
 function scratch(): string {

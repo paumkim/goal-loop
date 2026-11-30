@@ -1,7 +1,7 @@
 /** Agent registration for the server plugin: the evaluator and the arm-time planner. */
 import type { Plugin, Agent } from "@opencode/plugin"
-import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../core/evaluator-agent.ts"
-import { PLANNER_AGENT_ID, PLANNER_AGENT_TITLE, PLANNER_SYSTEM_PROMPT } from "../core/planner.ts"
+import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../core/judging/evaluator-agent.ts"
+import { PLANNER_AGENT_ID, PLANNER_AGENT_TITLE, PLANNER_SYSTEM_PROMPT } from "../core/judging/planner.ts"
 
 /** The host brands display names; both names below are fixed plugin literals, not user input. */
 const asAgentName = (name: string) => name as Agent.Info["name"]

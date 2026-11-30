@@ -28,7 +28,7 @@
 - `src/index.ts` — re-export entry; the wiring implementation is `src/plugin/setup.ts`. `/loop <objective>` starts the queue loop in `packages/loop` through `src/plugin/goal-loop/queue-adapter.ts`.
 - `src/plugin/goal/` and `src/plugin/goal-loop/` — one folder per command: edit the command you mean to change. `src/plugin/commands.ts` only registers and delegates; `src/plugin/commands/shared.ts` is the `/goal` arming kernel; `/loop` starts the queue loop instead. `src/core/parse/goal.ts` and `src/core/parse/loop.ts` are the two parsers behind the `src/core/parse.ts` facade.
 - `src/core/*` — pure (fs reads only). `src/runtime/*` — stateful; `controller.ts` is the state machine.
-- `src/tui.tsx` → `dist/tui.js`; `src/rpc.ts` — shared client contract.
+- `src/tui.tsx` → `dist/tui.js`; `src/runtime/rpc.ts` — shared client contract.
 - `bin/goal-loop.mjs` — CLI install/channel/update/status. `src/prompter/*` + `bin/prompter.mjs` — autonomous work loop.
 - Imports use `.ts` extensions; types via `import type`.
 
@@ -58,4 +58,4 @@ Agent intent is still required for: choosing the goal and its acceptance criteri
 
 ## Where the detail lives
 
-Full protocol: `SPEC.md`, `README.md` ("Repository map"), `specs/README.md` (authority map), `docs/parallel-work.md`, `docs/judge-flow.md`. Contributor and release rules: `CONTRIBUTING.md`, `RELEASE-CHECKLIST.md`. Reorganization plan: `docs/reorganization-plan.md`. Config options and env vars: `src/core/config.ts`. Install/config pages: `docs/install.html`, `docs/config.html`.
+Full protocol: `SPEC.md`, `README.md` ("Repository map"), `specs/README.md` (authority map), `docs/parallel-work.md`, `docs/judge-flow.md`. Contributor and release rules: `CONTRIBUTING.md`, `RELEASE-CHECKLIST.md`. Reorganization plan: `docs/reorganization-plan.md`. Config options and env vars: `src/core/foundation/config.ts`. Install/config pages: `docs/install.html`, `docs/config.html`.

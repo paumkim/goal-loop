@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs"
 
 const rawSource =
   readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8") +
-  readFileSync(new URL("../../src/tui-actions.ts", import.meta.url), "utf8")
+  readFileSync(new URL("../../src/tui/actions.ts", import.meta.url), "utf8")
 // Comments must not be able to satisfy a source-level assertion.
 const source = rawSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
 
@@ -22,7 +22,7 @@ describe("src/tui.tsx user-facing error surfaces", () => {
   })
 
   test("routes every failed-action toast and both stack sites through the shared formatter", () => {
-    expect(source).toContain('from "../tui-error.ts"')
+    expect(source).toContain('from "./error.ts"')
     // 12 action toasts go through toastError; the dialog catch and the render fallback call the
     // formatter directly (one call is inside toastError itself, one in a doc comment).
     const toastCalls = source.match(/toastError\(/g)?.length ?? 0

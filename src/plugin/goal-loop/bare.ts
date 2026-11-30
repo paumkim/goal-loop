@@ -1,9 +1,9 @@
 /** Bare `/loop` handler: deferred update check / status. Owned by the loop command, never imported by `/goal`. */
 import type { Plugin } from "@opencode/plugin"
-import type { GoalConfig } from "../../core/config.ts"
+import type { GoalConfig } from "../../core/foundation/config.ts"
 import type { GoalController } from "../../runtime/controller.ts"
 import type { EmitterPort } from "../../runtime/ports.ts"
-import { userFacingError } from "../../tui-error.ts"
+import { userFacingError } from "../../tui/error.ts"
 import { update as cliUpdate } from "../../../bin/goal-loop.mjs"
 
 export interface BareLoopDeps {

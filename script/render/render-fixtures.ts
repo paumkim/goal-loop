@@ -3,7 +3,7 @@
  * `files`). The reduced-color flag and the verdict-trail mapper were repeated in four and two
  * fixtures respectively; one copy keeps the arms byte-identical.
  */
-import type { GoalSnapshot, Verdict } from "../../src/core/types.ts"
+import type { GoalSnapshot, Verdict } from "../../src/core/foundation/types.ts"
 
 /** Ask for reduced color and set NO_COLOR before any component reads it. */
 export const monoFlag = (args: readonly string[] = process.argv.slice(2)): boolean => {

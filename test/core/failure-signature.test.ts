@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { normalizeConditionText } from "../../src/core/format.ts"
+import { normalizeConditionText } from "../../src/core/ui/format.ts"
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
@@ -15,7 +15,7 @@ import {
   recognizeNoProgress,
   strategyForRepeat,
   summarizeFailureSignature,
-} from "../../src/core/failure-signature.ts"
+} from "../../src/core/judging/failure-signature.ts"
 
 describe("normalizeConditionText", () => {
   test("matches the canonical fold byte-for-byte, including no-op collapse removal", () => {

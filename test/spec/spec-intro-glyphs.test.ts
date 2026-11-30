@@ -9,8 +9,8 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { breathGlyph, contextMenuRows, pillModel, terminalPill } from "../../src/core/hud.ts"
-import type { GoalSnapshot, UsageSnapshot } from "../../src/core/types.ts"
+import { breathGlyph, contextMenuRows, pillModel, terminalPill } from "../../src/core/ui/hud.ts"
+import type { GoalSnapshot, UsageSnapshot } from "../../src/core/foundation/types.ts"
 
 const intro = readFileSync(join(import.meta.dir, "..", "..", "SPEC.md"), "utf8").split("\n## Acceptance criteria")[0]!
 

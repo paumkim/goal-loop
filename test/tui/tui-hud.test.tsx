@@ -1,5 +1,5 @@
 /**
- * Headless tests for the HUD: pure model helpers in src/core/hud.ts (pill label/tone,
+ * Headless tests for the HUD: pure model helpers in src/core/ui/hud.ts (pill label/tone,
  * failure-first-class remediation) and the compact card in
  * src/hud-card.tsx, including real mouse clicks via the test renderer's mock mouse.
  * Card clicks are hit-test assertions: the callbacks must fire at the cell the label occupies.
@@ -9,11 +9,11 @@ import { testRender } from "@opentui/solid"
 import { RGBA, TextAttributes } from "@opentui/core"
 import type { JSX } from "@opentui/solid"
 import { HudCard, hudCardRows, cardRowPlan, CARD_VERTICAL_PADDING, cardWidth, pinBudget, footerCopyLabel, footerPinLabel, footerButtonCells, dialogFooterTier, DIALOG_FOOTER_FULL_HINT, DIALOG_FOOTER_SHORT_HINT, type HudCardTheme } from "../../src/hud-card.tsx"
-import { pillModel, currentTurnCount, breathGlyph, breathCrest, BREATH_PERIOD_MS, BREATH_PHASE_MS, BREATH_REST, hudArmEnabled, remediationFor, pinSuffix, motionDisabled, terminalPill, TERMINAL_ACK_MS, ACK_FLASH_MS, pillMotionNeeded, stateAccentColor, borderAccentColor, verdictAccentColor, verdictEntryAccentColor, achievedAckAccentColor, fixAccentColor, evaluatorHint, EVALUATOR_HINT_CARD, EVALUATOR_HINT_FULL, contextMenuRows, nextMenuIndex, CONTEXT_MENU_CLEAR, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs, expiredTerminalSessionIDs, STALE_LIVE_ENTRY_MS, RECENT_TERMINAL_WINDOW_MS } from "../../src/core/hud.ts"
+import { pillModel, currentTurnCount, breathGlyph, breathCrest, BREATH_PERIOD_MS, BREATH_PHASE_MS, BREATH_REST, hudArmEnabled, remediationFor, pinSuffix, motionDisabled, terminalPill, TERMINAL_ACK_MS, ACK_FLASH_MS, pillMotionNeeded, stateAccentColor, borderAccentColor, verdictAccentColor, verdictEntryAccentColor, achievedAckAccentColor, fixAccentColor, evaluatorHint, EVALUATOR_HINT_CARD, EVALUATOR_HINT_FULL, contextMenuRows, nextMenuIndex, CONTEXT_MENU_CLEAR, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs, expiredTerminalSessionIDs, STALE_LIVE_ENTRY_MS, RECENT_TERMINAL_WINDOW_MS } from "../../src/core/ui/hud.ts"
 import stringWidth from "string-width"
-import { GOAL_GLYPH, goalGlyph } from "../../src/core/format.ts"
+import { GOAL_GLYPH, goalGlyph } from "../../src/core/ui/format.ts"
 import { HistoryBlock } from "../../src/tui-history.tsx"
-import type { GoalSnapshot, Verdict } from "../../src/core/types.ts"
+import type { GoalSnapshot, Verdict } from "../../src/core/foundation/types.ts"
 
 const theme: HudCardTheme = {
   text: {

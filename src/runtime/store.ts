@@ -1,7 +1,7 @@
-import { isLive, selectTerminalRecordsToPrune, type GoalRecord } from "../core/types.ts"
-import { sameDirectory } from "../core/wire.ts"
+import { isLive, selectTerminalRecordsToPrune, type GoalRecord } from "../core/foundation/types.ts"
+import { sameDirectory } from "../core/coordinator/wire.ts"
 import type { StoragePort } from "./ports.ts"
-import { enqueueSerialized } from "../core/serial-queue.ts"
+import { enqueueSerialized } from "../core/foundation/serial-queue.ts"
 
 // Re-exported from core/wire.ts (the boundary-validation module) so existing importers and tests keep working.
 export { sameDirectory }

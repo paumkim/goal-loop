@@ -13,7 +13,7 @@ import {
   SESSION_REPORT_DIGEST_CHARS,
   SESSION_REPORT_MAX_CHARS,
   SESSION_REPORT_PREFIX,
-} from "../../src/session-reports.ts"
+} from "../../src/runtime/session-reports.ts"
 
 function memoryStorage(): { port: StoragePort; map: Map<string, unknown> } {
   const map = new Map<string, unknown>()

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { GoalRecord } from "../../src/core/types.ts"
+import type { GoalRecord } from "../../src/core/foundation/types.ts"
 import type { StoragePort } from "../../src/runtime/ports.ts"
 import { GoalStore, keyFor, sameDirectory } from "../../src/runtime/store.ts"
 

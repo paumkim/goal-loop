@@ -19,7 +19,7 @@ import { join, relative } from "node:path"
 const ROOT = join(import.meta.dir, "..", "..")
 
 /** Root-relative first, then the source-tree fallbacks for refs written without a directory prefix (`git.ts:146`). */
-const CANDIDATE_DIRS = [".", "src", "src/core", "src/runtime", "src/core/prompts", "src/runtime/controller", "src/plugin", "src/plugin/harness", "src/tui", "src/hud", "test", "script", "bin", "docs"]
+const CANDIDATE_DIRS = [".", "src", "src/core", "src/core/foundation", "src/core/judging", "src/core/coordinator", "src/core/evidence", "src/core/telemetry", "src/core/ui", "src/core/errors", "src/core/prompts", "src/runtime", "src/runtime/controller", "src/plugin", "src/plugin/harness", "src/tui", "test", "script", "bin", "docs"]
 
 const resolve = (ref: string): string | undefined => {
   for (const dir of CANDIDATE_DIRS) {
@@ -366,7 +366,7 @@ describe("docs inline-citation contract", () => {
  * cannot land unnoticed, and if a module ever genuinely needs one, this pin forces the citation
  * contracts to be taught re-export resolution in the same change instead of silently weakening
  * them. Root entry surfaces (`index.ts` re-exports `src/index.ts`, `rpc.ts` wildcard-re-exports
- * `src/rpc.ts`) are out of scope because docs citations only ever name `src/`/`packages/` modules.
+ * `src/runtime/rpc.ts`) are out of scope because docs citations only ever name `src/`/`packages/` modules.
  *
  * Textual by design, like the rest of this file: strings and comments are blanked before the scan
  * so prose mentioning the construct (or a commented-out example) cannot trip it — only code can.

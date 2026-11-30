@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { BAR_CELLS, CONTEXT_BAR_CELLS, PIP_CELLS, SPARK_MAX_CELLS, contextMeter, contextSparkline, barCaption, durationShares, lastVerdict, localTime, paceEstimate, pauseDiagnostics, relativeTime, renderBar, renderPips, trailWindow, turnsSinceVerdict, verdictCounts, verdictEntryGlyph, verdictGlyph, verdictStreak } from "../../src/core/history.ts"
-import type { VerdictEntry } from "../../src/core/types.ts"
-import { nonNegative } from "../../src/core/format.ts"
+import { BAR_CELLS, CONTEXT_BAR_CELLS, PIP_CELLS, SPARK_MAX_CELLS, contextMeter, contextSparkline, barCaption, durationShares, lastVerdict, localTime, paceEstimate, pauseDiagnostics, relativeTime, renderBar, renderPips, trailWindow, turnsSinceVerdict, verdictCounts, verdictEntryGlyph, verdictGlyph, verdictStreak } from "../../src/core/telemetry/history.ts"
+import type { VerdictEntry } from "../../src/core/foundation/types.ts"
+import { nonNegative } from "../../src/core/ui/format.ts"
 
 describe("nonNegative", () => {
   test("matches the former inline clamp for finite, negative, non-finite and boundary inputs", () => {

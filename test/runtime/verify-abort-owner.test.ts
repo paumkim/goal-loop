@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { resolveConfig } from "../../src/core/config.ts"
-import type { GoalSnapshot, Notice } from "../../src/core/types.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
+import type { GoalSnapshot, Notice } from "../../src/core/foundation/types.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
 import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, StoragePort, VerifyRequest, VerifyResult } from "../../src/runtime/ports.ts"
 import { GoalStore } from "../../src/runtime/store.ts"

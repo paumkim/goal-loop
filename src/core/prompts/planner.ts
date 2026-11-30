@@ -1,8 +1,8 @@
-import { isOpencodeCliCondition, opencodeCliGuide } from "../opencode-cli.ts"
-import { elideAtWordBoundary, formatDuration } from "../format.ts"
+import { isOpencodeCliCondition, opencodeCliGuide } from "../ui/opencode-cli.ts"
+import { elideAtWordBoundary, formatDuration } from "../ui/format.ts"
 import { escape, commitRuleSentence } from "./shared.ts"
 import { DELEGATE_VERDICT, isFuzzyCondition } from "./judge.ts"
-import type { CommitPolicy } from "../types.ts"
+import type { CommitPolicy } from "../foundation/types.ts"
 
 /**
  * Bound an evaluator reason before it rides a session steer. A verbose verdict repeated verbatim every turn is pure

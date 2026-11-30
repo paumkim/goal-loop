@@ -3,8 +3,8 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { resolveConfig } from "../../src/core/config.ts"
-import { parseLearningEntries, serializeLearningEntry, type LearningEntry } from "../../src/core/learning-log.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
+import { parseLearningEntries, serializeLearningEntry, type LearningEntry } from "../../src/core/telemetry/learning-log.ts"
 import {
   DEFAULT_TELEMETRY_MAX_CHARS,
   PROMPT_LEARNINGS_MAX_CHARS,
@@ -14,11 +14,11 @@ import {
   normalizeReason,
   normalizeReasonMemo,
   summarizeOutcomeTelemetry,
-} from "../../src/core/outcome-telemetry.ts"
+} from "../../src/core/telemetry/outcome-telemetry.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
 import type { BackgroundWork, Clock, EvaluationResult, StoragePort } from "../../src/runtime/ports.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
-import type { GoalStatus, UsageSnapshot } from "../../src/core/types.ts"
+import type { GoalStatus, UsageSnapshot } from "../../src/core/foundation/types.ts"
 
 const flush = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve()

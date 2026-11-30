@@ -6,11 +6,11 @@
  * marker count ("before") alongside the actionable marker-comment count ("after"), with the
  * surviving candidates as JSON. It never writes to the repository.
  *
- * The classifier lives in src/core/todo-candidates.ts so the planner's opt-in feed and this
+ * The classifier lives in src/core/telemetry/todo-candidates.ts so the planner's opt-in feed and this
  * audit share the same exclusions and de-dupe rules.
  */
 import { join } from "node:path";
-import { triageTrackedFiles } from "../../src/core/todo-candidates.ts";
+import { triageTrackedFiles } from "../../src/core/telemetry/todo-candidates.ts";
 
 const root = join(import.meta.dir, "..", "..");
 const result = triageTrackedFiles(root);

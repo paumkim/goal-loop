@@ -78,9 +78,9 @@ describe("diagnose", () => {
   })
 
   test("fails when only docs/changelog.html is missing", () => {
-    expect(diagnose(["src/core/types.ts", "SPEC.md"])).toEqual([
+    expect(diagnose(["src/core/foundation/types.ts", "SPEC.md"])).toEqual([
       "docs/changelog.html not updated for src/core|src/runtime behavior changes",
-      "behavior changes: src/core/types.ts",
+      "behavior changes: src/core/foundation/types.ts",
     ])
   })
 })

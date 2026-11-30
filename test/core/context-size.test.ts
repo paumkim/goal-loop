@@ -7,7 +7,7 @@
  * to a known, finite number the moment a post-compaction step exists.
  */
 import { describe, expect, test } from "bun:test"
-import { estimateContextTokens, inputWindow } from "../../src/core/context-size.ts"
+import { estimateContextTokens, inputWindow } from "../../src/core/judging/context-size.ts"
 
 
 const assistant = (input: number, cacheRead = 0, cacheWrite = 0) => ({

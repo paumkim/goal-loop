@@ -3,8 +3,8 @@
  * strips <background-result> messages before it builds judge evidence and the summaryReported gate signal.
  */
 import { describe, expect, test } from "bun:test"
-import { evaluationAbstention } from "../../src/core/evaluation-gate.ts"
-import { currentTurnStart, hasParentReport, renderParentSummary, withoutSubagentReports } from "../../src/core/transcript.ts"
+import { evaluationAbstention } from "../../src/core/judging/evaluation-gate.ts"
+import { currentTurnStart, hasParentReport, renderParentSummary, withoutSubagentReports } from "../../src/core/judging/transcript.ts"
 
 const steer = { type: "user", text: "<goal-checkin>still working?</goal-checkin>", metadata: { source: "goal" } }
 const childReport = (body: string) => ({

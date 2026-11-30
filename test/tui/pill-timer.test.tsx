@@ -14,13 +14,13 @@
 import { describe, expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
 import type { JSX } from "@opentui/solid"
-import { resolveConfig } from "../../src/core/config.ts"
-import type { CommitPolicy, GoalSnapshot, Notice, UsageSnapshot } from "../../src/core/types.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
+import type { CommitPolicy, GoalSnapshot, Notice, UsageSnapshot } from "../../src/core/foundation/types.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
 import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, StoragePort } from "../../src/runtime/ports.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
-import { applySnapshot, bumpReceivedAt, type GoalSnapshotCacheEntry } from "../../src/core/entries.ts"
-import { pillModel, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs } from "../../src/core/hud.ts"
+import { applySnapshot, bumpReceivedAt, type GoalSnapshotCacheEntry } from "../../src/core/telemetry/entries.ts"
+import { pillModel, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs } from "../../src/core/ui/hud.ts"
 
 // ------------------------------------------------------------- clock + storage doubles
 

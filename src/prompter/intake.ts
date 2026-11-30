@@ -11,7 +11,7 @@
  * stripped from the objective before a task is dispatched, so status rewrites cannot leak
  * bookkeeping into the goal condition.
  */
-import { elideAtWordBoundary } from "../core/format.ts"
+import { elideAtWordBoundary } from "../core/ui/format.ts"
 import type { BacklogLine } from "./types.ts"
 
 export type Severity = "P1" | "P2" | "P3" | "P4"

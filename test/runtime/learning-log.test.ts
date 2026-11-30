@@ -3,9 +3,9 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { resolveConfig } from "../../src/core/config.ts"
-import { appendLearningEntry, buildGoalTerminalLearningEntry, buildSessionOutcomeLearningEntry, formatRecentLearnings, readLearningEntriesTail, readLoggedTerminalGoalIDs, readRecentLearnings, serializeLearningEntry } from "../../src/core/learning-log.ts"
-import type { GoalRecord, UsageSnapshot } from "../../src/core/types.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
+import { appendLearningEntry, buildGoalTerminalLearningEntry, buildSessionOutcomeLearningEntry, formatRecentLearnings, readLearningEntriesTail, readLoggedTerminalGoalIDs, readRecentLearnings, serializeLearningEntry } from "../../src/core/telemetry/learning-log.ts"
+import type { GoalRecord, UsageSnapshot } from "../../src/core/foundation/types.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
 import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, StoragePort } from "../../src/runtime/ports.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
@@ -124,7 +124,7 @@ describe("learning-log core", () => {
   })
 
   test("buildTurnVerdictLearningEntry captures per-turn verdicts and lessons", () => {
-    const { buildTurnVerdictLearningEntry } = require("../../src/core/learning-log.ts") as typeof import("../../src/core/learning-log.ts")
+    const { buildTurnVerdictLearningEntry } = require("../../src/core/telemetry/learning-log.ts") as typeof import("../../src/core/telemetry/learning-log.ts")
     const record = baseRecord({ status: "active", condition: "add tests" })
     const verdictEntry = {
       turn: 1,
@@ -265,7 +265,7 @@ describe("learning-log core", () => {
   })
 
   test("formatRecentLearnings never splits a surrogate pair at the character budget", () => {
-    const { formatRecentLearnings: fmt } = require("../../src/core/learning-log.ts") as typeof import("../../src/core/learning-log.ts")
+    const { formatRecentLearnings: fmt } = require("../../src/core/telemetry/learning-log.ts") as typeof import("../../src/core/telemetry/learning-log.ts")
     const lesson = `x${"\u{1F389}".repeat(400)}y`
     const out = fmt([{ kind: "goal_armed", ts: "2026-01-01T00:00:00Z", lesson }], 120)
     expect(out.length).toBeLessThan(lesson.length)

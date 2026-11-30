@@ -10,7 +10,7 @@ The rules below are enforced by the binary, not by trust.
 
 1. `coordinator claim <task> --agent <you> --paths <scope>` claims a lease and creates
    `wt/<slug>` plus `worktree/wt-<slug>`. `--paths` is a comma-separated scope:
-   `packages/coordinator/**`, `src/core/types.ts`, `test`, `.`. A `**` suffix matches the
+   `packages/coordinator/**`, `src/core/foundation/types.ts`, `test`, `.`. A `**` suffix matches the
    whole subtree; a bare path matches the file or the directory it names.
    Claiming an existing lease, or paths overlapping a live lease's scope, needs `--force`.
    Overlaps against already-merged (`done`) leases never block.

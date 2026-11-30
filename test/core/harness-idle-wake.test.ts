@@ -1,6 +1,6 @@
 /** nativeVerdict must not summon a judge for an idle parent woken only by a delegated child's report. */
 import { describe, expect, test } from "bun:test"
-import { resolveConfig } from "../../src/core/config.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
 import { createHarness } from "../../src/harness.ts"
 
 const SID = "ses_1"

@@ -14,8 +14,8 @@ import {
   reachAckSegment,
   reachSummaryLine,
   type ReachProbe,
-} from "../../src/core/reach-record.ts"
-import type { GoalSnapshot, VerdictEntry } from "../../src/core/types.ts"
+} from "../../src/core/evidence/reach-record.ts"
+import type { GoalSnapshot, VerdictEntry } from "../../src/core/foundation/types.ts"
 
 const goal = (history: readonly VerdictEntry[] | undefined): GoalSnapshot =>
   ({

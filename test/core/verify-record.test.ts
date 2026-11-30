@@ -15,9 +15,9 @@ import {
   verifyAckSegment,
   verifySummaryLine,
   type RecordProbe,
-} from "../../src/core/verify-record.ts"
-import { conditionCellOf } from "../../src/core/dossier.ts"
-import type { GoalSnapshot, VerdictEntry } from "../../src/core/types.ts"
+} from "../../src/core/evidence/verify-record.ts"
+import { conditionCellOf } from "../../src/core/evidence/dossier.ts"
+import type { GoalSnapshot, VerdictEntry } from "../../src/core/foundation/types.ts"
 
 const goal = (history: readonly VerdictEntry[] | undefined): GoalSnapshot =>
   ({

@@ -4,8 +4,8 @@
  * heading — the dossier is record bookkeeping, not a plan for the next loop activation.
  */
 import { describe, expect, test } from "bun:test"
-import type { GoalSnapshot, UsageSnapshot } from "../../src/core/types.ts"
-import { buildLoopDossier } from "../../src/core/dossier.ts"
+import type { GoalSnapshot, UsageSnapshot } from "../../src/core/foundation/types.ts"
+import { buildLoopDossier } from "../../src/core/evidence/dossier.ts"
 
 const now = 1_800_000_000_000
 const zero: UsageSnapshot = { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }

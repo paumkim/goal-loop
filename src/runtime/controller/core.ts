@@ -1,13 +1,13 @@
-import { MAX_BUSY_RETRIES } from "../../core/config.ts"
-import { classifyChangeRisk, collectChangeSetPaths, formatStrictGateNotice, STRICT_GATE_NOTICE_TITLE } from "../../core/change-risk.ts"
-import { classifyFailure, errorMessage, isNotFoundError, isUsageLimitError } from "../../core/errors.ts"
-import { ABSTENTION_REASON, evaluationAbstention } from "../../core/evaluation-gate.ts"
-import { diffUsage, formatDuration, formatStatus, outcomeStory, statusLabel, stripControls, truncate } from "../../core/format.ts"
+import { MAX_BUSY_RETRIES } from "../../core/foundation/config.ts"
+import { classifyChangeRisk, collectChangeSetPaths, formatStrictGateNotice, STRICT_GATE_NOTICE_TITLE } from "../../core/coordinator/change-risk.ts"
+import { classifyFailure, errorMessage, isNotFoundError, isUsageLimitError, providerReason, readProviderSignal, retryDelayMs } from "../../core/errors/index.ts"
+import { ABSTENTION_REASON, evaluationAbstention } from "../../core/judging/evaluation-gate.ts"
+import { diffUsage, formatDuration, formatStatus, outcomeStory, statusLabel, stripControls, truncate } from "../../core/ui/format.ts"
 import { parseGoalCommand } from "../../core/parse.ts"
-import { isAlreadySatisfiedLanding } from "../../core/verdict.ts"
+import { isAlreadySatisfiedLanding } from "../../core/judging/verdict.ts"
 import * as Prompt from "../../core/prompts.ts"
-import { renderTranscript } from "../../core/transcript.ts"
-import { artifactEvidenceSatisfied, checkReuseKey, computeScopePolicy, currentHead, evaluateCoveragePolicy, resolveVerifyChecks } from "../../core/verify-matrix.ts"
+import { renderTranscript } from "../../core/judging/transcript.ts"
+import { artifactEvidenceSatisfied, checkReuseKey, computeScopePolicy, currentHead, evaluateCoveragePolicy, resolveVerifyChecks } from "../../core/evidence/verify-matrix.ts"
 import {
   EMPTY_USAGE, MAX_IN_MEMORY_TERMINAL_GOAL_ENTRIES,
   isLive,
@@ -24,17 +24,17 @@ import {
   type VerdictEntry,
   type VerdictVerificationMatrix,
   type VerifyCheckEvidence,
-} from "../../core/types.ts"
+} from "../../core/foundation/types.ts"
 import type { BackgroundWork, Delivery, EvaluationResult, PromptAttachments } from "../ports.ts"
 import { EvaluatorVerdictError } from "../evaluator.ts"
 import { isAbsolute, join } from "node:path"
-import { appendLearningEntry, buildGoalArmedLearningEntry, buildGoalTerminalLearningEntry, buildSessionOutcomeLearningEntry, buildTurnVerdictLearningEntry, readLearningEntriesTail, readLoggedTerminalGoalIDs, type LearningEntry } from "../../core/learning-log.ts"
-import { formatLearningsForPrompt } from "../../core/outcome-telemetry.ts"
-import { FAILURE_SIGNATURE_REPEAT_THRESHOLD, failureEscalationReason, persistFailureDiagnosticArtifact, recognizeNoProgress, strategyForRepeat } from "../../core/failure-signature.ts"
-import { resolveProjectRoot } from "../../core/git.ts"
-import { isWindowsDrivePathOnPosix } from "../../core/wire.ts"
+import { appendLearningEntry, buildGoalArmedLearningEntry, buildGoalTerminalLearningEntry, buildSessionOutcomeLearningEntry, buildTurnVerdictLearningEntry, readLearningEntriesTail, readLoggedTerminalGoalIDs, type LearningEntry } from "../../core/telemetry/learning-log.ts"
+import { formatLearningsForPrompt } from "../../core/telemetry/outcome-telemetry.ts"
+import { FAILURE_SIGNATURE_REPEAT_THRESHOLD, failureEscalationReason, persistFailureDiagnosticArtifact, recognizeNoProgress, strategyForRepeat } from "../../core/judging/failure-signature.ts"
+import { resolveProjectRoot } from "../../core/coordinator/git.ts"
+import { isWindowsDrivePathOnPosix } from "../../core/coordinator/wire.ts"
 import { sameDirectory } from "../store.ts"
-import { stripUndefined } from "../../core/wire.ts"
+import { stripUndefined } from "../../core/coordinator/wire.ts"
 // Concern modules: shared helpers/constants, each with exactly one owner.
 import { ABSTENTION_RETRY_MS, backoffMs, clampedVerifyConcurrency, CONTINUE_RETRY_MS, MAX_ABSTENTION_RETRIES, MAX_CHECKIN_BACKOFF_FACTOR, PAUSE_RETRY_MS, RETRY_BASE_MS, REEVALUATE_BASE_MS } from "./loop.ts"
 import { PRODUCING_CONDITION } from "./verdict.ts"
@@ -814,7 +814,7 @@ export class GoalController {
     runtime.toolCalls = 0
     runtime.dropStragglerSucceeded = true
     // Queued flips only when continueWith dispatches the retry steer, not during backoff while no continuation is in flight.
-    this.handleFailure(record, runtime, classifyFailure(error))
+    this.handleFailure(record, runtime, classifyFailure(error), providerReason(readProviderSignal(error)))
   }
 
   onExecutionInterrupted(sessionID: string, reason: InterruptReason) {
@@ -1990,9 +1990,10 @@ export class GoalController {
     })
   }
 
-  private handleFailure(record: GoalRecord, runtime: Runtime, failure: ReturnType<typeof classifyFailure>) {
+  private handleFailure(record: GoalRecord, runtime: Runtime, failure: ReturnType<typeof classifyFailure>, providerDetail = "") {
+    const detail = providerDetail.trim()
     if (failure.kind === "fatal") {
-      const reason = `Goal failed after an unrecoverable error: ${failure.label}. Run /goal again to continue.`
+      const reason = `Goal failed after an unrecoverable error: ${failure.label}${detail ? ` — ${detail}` : ""}. Run /goal again to continue.`
       record.failureLabel = failure.label
       void this.settleTerminal(record, "failed", { kind: "failed", level: "error", title: "Goal failed", reason })
       return
@@ -2005,10 +2006,14 @@ export class GoalController {
       return
     }
     // Rate/usage-limit windows clear on their own, so a fixed long backoff beats burning evaluations;
-    // transient errors use capped exponential backoff. Both retry forever.
-    const delay = failure.kind === "pause" ? PAUSE_RETRY_MS : backoffMs(RETRY_BASE_MS, 4, record.retries - 1)
+    // transient errors use capped exponential backoff. Both retry forever. The provider's own
+    // Retry-After / x-ratelimit-reset note wins when it sent one; this schedule is the fallback.
+    const fallback = failure.kind === "pause" ? PAUSE_RETRY_MS : backoffMs(RETRY_BASE_MS, 4, record.retries - 1)
+    const delay = retryDelayMs(failure.retryAfterMs === undefined ? {} : { retryAfterMs: failure.retryAfterMs }, fallback)
     this.commit(record)
-    this.notify(record.sessionID, "retry", "warning", "Goal still active", `Turn failed (${failure.label}); retrying in ${formatDuration(delay)}.`)
+    // The provider's own sentence rides verbatim; the label is only the short tag.
+    const summary = detail ? `${failure.label}: ${detail}` : failure.label
+    this.notify(record.sessionID, "retry", "warning", "Goal still active", `Turn failed (${summary}); retrying in ${formatDuration(delay)}.`)
     this.schedule(runtime, delay, () => {
       if (this.goals.get(record.sessionID) !== record || record.status !== "active" || this.running.has(record.sessionID)) return
       void this.continueWith(record, {

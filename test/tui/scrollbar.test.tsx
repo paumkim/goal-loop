@@ -1,5 +1,5 @@
 /**
- * Unit + headless-render tests for the dialog scrollbar chrome (`src/core/scrollbar.ts` and the
+ * Unit + headless-render tests for the dialog scrollbar chrome (`src/core/ui/scrollbar.ts` and the
  * host-owned scrollbox wiring in `src/tui.tsx`). The scrollbar is opentui's native Slider —
  * drag the thumb, click the track to page, wheel scrolls as before — this suite pins the two
  * things we own: which tones the two cells paint, and that the drag/jump grammar actually
@@ -12,7 +12,7 @@
 import { describe, expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
 import { RGBA, type ScrollBoxRenderable } from "@opentui/core"
-import { scrollbarTrackOptions, type HostScrollbarTheme } from "../../src/core/scrollbar.ts"
+import { scrollbarTrackOptions, type HostScrollbarTheme } from "../../src/core/ui/scrollbar.ts"
 
 /** The host's real palette shape: a nested `background.raised.high`, not a flat color. */
 const hostTheme: HostScrollbarTheme<RGBA> = {

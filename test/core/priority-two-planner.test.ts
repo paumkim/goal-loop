@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { PLANNED_CONDITION_MAX_CHARS, needsDistillation, parsePlanReply } from "../../src/core/planner.ts"
+import { PLANNED_CONDITION_MAX_CHARS, needsDistillation, parsePlanReply } from "../../src/core/judging/planner.ts"
 
 const plan = "Reply briefly.\nSCOPE: trivial"
 

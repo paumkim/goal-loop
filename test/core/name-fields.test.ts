@@ -14,7 +14,7 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { resolveConfig } from "../../src/core/config.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
 const ROOT = join(import.meta.dir, "..", "..")
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8")
 const pkg = JSON.parse(read("package.json")) as {
@@ -46,7 +46,7 @@ describe("name fields", () => {
     expect(read("dist/tui.js")).not.toContain("opencode-goal.tui")
   })
   test("the mirror directory is goal-loop-mirror in code and in the config docs", () => {
-    expect(read("src/core/mirror.ts")).toContain('join(tmpdir(), "goal-loop-mirror")')
+    expect(read("src/core/judging/mirror.ts")).toContain('join(tmpdir(), "goal-loop-mirror")')
     expect(read("docs/config.html")).toContain("/goal-loop-mirror/")
   })
   test("the docs search index advertises the goal-loop CLI, not a removed npm global install", () => {
@@ -86,10 +86,10 @@ describe("SPEC naming declaration", () => {
     }
     expect(existsSync(join(ROOT, "bin/goal-loop.mjs"))).toBe(true)
     expect(read("src/tui/app.tsx")).toContain("goal-loop.tui")
-    expect(read("src/core/mirror.ts")).toContain("goal-loop-mirror")
+    expect(read("src/core/judging/mirror.ts")).toContain("goal-loop-mirror")
   })
   test("shipped code carries no pre-rename product name outside the declared legacy surface", () => {
-    for (const file of ["src/plugin/setup.ts", "src/tui/app.tsx", "src/core/mirror.ts", "dist/tui.js", "bin/goal-loop.mjs"]) {
+    for (const file of ["src/plugin/setup.ts", "src/tui/app.tsx", "src/core/judging/mirror.ts", "dist/tui.js", "bin/goal-loop.mjs"]) {
       const text = read(file)
       expect(text, file).not.toContain("opencode-goal.tui")
       expect(text, file).not.toContain("opencode-goal-mirror")
@@ -100,7 +100,7 @@ describe("SPEC naming declaration", () => {
     expect(pkg.bin["opencode-goal"]).toBe("./bin/goal-loop.mjs")
     expect(read("bin/goal-loop.mjs")).toContain('export const PLUGIN_PACKAGE = "opencode-goalv2"')
     expect(read("bin/goal-loop.mjs")).toContain("github:paumkim/goal-loop#v")
-    expect(read("src/core/config.ts")).toContain("OPENCODE_GOAL_")
+    expect(read("src/core/foundation/config.ts")).toContain("OPENCODE_GOAL_")
   })
 
   test("evaluator vocabulary: judge is a prose verb, checking is UI-only, identifiers use evaluator", () => {
@@ -112,12 +112,12 @@ describe("SPEC naming declaration", () => {
     for (const file of [
       "src/index.ts",
       "src/runtime/evaluator.ts",
-      "src/core/evaluator-agent.ts",
+      "src/core/judging/evaluator-agent.ts",
       "src/core/prompts.ts",
       "src/plugin/setup.ts",
       "src/plugin/harness/index.ts",
       "src/core/prompts/evaluator.ts",
-      "src/hud/index.ts",
+      "src/core/ui/hud.ts",
     ]) {
       const text = read(file)
       expect(text, `${file}: judgeChildren`).not.toMatch(/\bjudgeChildren\b/)

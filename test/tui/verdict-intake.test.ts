@@ -6,10 +6,10 @@
  * parseChangedEvent, then the entries-store transition, then the pill's tone/text.
  */
 import { describe, expect, test } from "bun:test"
-import { applySnapshot, type GoalSnapshotCacheEntry } from "../../src/core/entries.ts"
-import { isGoalSnapshot, parseChangedEvent } from "../../src/core/wire.ts"
-import { pillModel } from "../../src/core/hud.ts"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import { applySnapshot, type GoalSnapshotCacheEntry } from "../../src/core/telemetry/entries.ts"
+import { isGoalSnapshot, parseChangedEvent } from "../../src/core/coordinator/wire.ts"
+import { pillModel } from "../../src/core/ui/hud.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const now = 1_800_000_000_000
 const baseline = { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }

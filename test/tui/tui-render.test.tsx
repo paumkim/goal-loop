@@ -13,8 +13,8 @@ import type { JSX } from "@opentui/solid"
 import { StatusDialogBody } from "../../src/status-dialog.tsx"
 import { DialogFooter, HudCard, hudCardRows } from "../../src/hud-card.tsx"
 import { HistoryBlock, type HistoryTheme } from "../../src/tui-history.tsx"
-import { contextMenuRows, type ContextMenuRow } from "../../src/core/hud.ts"
-import type { GoalSnapshot, VerdictEntry } from "../../src/core/types.ts"
+import { contextMenuRows, type ContextMenuRow } from "../../src/core/ui/hud.ts"
+import type { GoalSnapshot, VerdictEntry } from "../../src/core/foundation/types.ts"
 
 const theme: HistoryTheme = {
   text: {

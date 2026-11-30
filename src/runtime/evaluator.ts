@@ -1,16 +1,16 @@
-import type { GoalConfig } from "../core/config.ts"
+import type { GoalConfig } from "../core/foundation/config.ts"
 import {
   evaluateIndependently,
   REPAIR,
   STRICT_REPAIR,
   type EvaluationFacts,
 } from "../core/prompts.ts"
-import { renderTranscript } from "../core/transcript.ts"
-import type { CommitPolicy, ModelRef } from "../core/types.ts"
-import { parseVerdict } from "../core/verdict.ts"
-import { isUsageLimitError, errorMessage } from "../core/errors.ts"
+import { renderTranscript } from "../core/judging/transcript.ts"
+import type { CommitPolicy, ModelRef } from "../core/foundation/types.ts"
+import { parseVerdict } from "../core/judging/verdict.ts"
+import { isUsageLimitError, errorMessage } from "../core/errors/index.ts"
 import type { EvaluationRequest, EvaluationResult, EvaluatorPort, Logger } from "./ports.ts"
-import { truncate } from "../core/format.ts"
+import { truncate } from "../core/ui/format.ts"
 
 interface EvaluatorDeps {
   /**

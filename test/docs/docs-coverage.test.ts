@@ -3,9 +3,9 @@
  *
  * docs/config.html is the page that documents every option `resolveConfig()` accepts. This suite
  * pins two mechanical presences there, no more:
- *   1. Every `DEFAULTS` key (src/core/config.ts), by its documented option name, appears as a row
+ *   1. Every `DEFAULTS` key (src/core/foundation/config.ts), by its documented option name, appears as a row
  *      in the config.html options table.
- *   2. Every `OPENCODE_GOAL_*` env var referenced in src/core/config.ts — the module `resolveConfig`
+ *   2. Every `OPENCODE_GOAL_*` env var referenced in src/core/foundation/config.ts — the module `resolveConfig`
  *      lives in, i.e. exactly the env surface resolveConfig reads — appears in docs/config.html.
  *
  * The value-level pins (documented default === code default) live in config-defaults.test.ts; the
@@ -17,11 +17,11 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { DEFAULTS } from "../../src/core/config.ts"
+import { DEFAULTS } from "../../src/core/foundation/config.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const configHtml = readFileSync(join(ROOT, "docs", "config.html"), "utf8")
-const configSource = readFileSync(join(ROOT, "src", "core", "config.ts"), "utf8")
+const configSource = readFileSync(join(ROOT, "src", "core", "foundation", "config.ts"), "utf8")
 
 /** docs/config.html options table: `<tr><td><code>name</code></td><td>TYPE</td><td>default</td>…` rows. */
 const parseConfigHtmlTable = (html: string): Set<string> => {
@@ -56,7 +56,7 @@ const DEFAULTS_TO_DOC_NAME: Record<keyof typeof DEFAULTS, string> = {
   commitBranch: "commitBranch",
 }
 
-/** Every OPENCODE_GOAL_* token referenced in src/core/config.ts (comments included — a doc comment is where the env surface is declared). */
+/** Every OPENCODE_GOAL_* token referenced in src/core/foundation/config.ts (comments included — a doc comment is where the env surface is declared). */
 const configEnvVars = (): Set<string> => new Set(configSource.match(/OPENCODE_GOAL_[A-Z0-9_]+/g) ?? [])
 
 const sorted = (set: Set<string>): string[] => [...set].sort()

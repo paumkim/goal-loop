@@ -14,7 +14,7 @@ import {
   TERMINAL_RECORD_MAX_AGE_MS,
   type GoalRecord,
   type GoalStatus,
-} from "../../src/core/types.ts"
+} from "../../src/core/foundation/types.ts"
 
 const NOW = 2_000_000_000_000
 const DAY = 24 * 60 * 60 * 1000

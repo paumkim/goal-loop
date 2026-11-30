@@ -9,7 +9,7 @@ import {
   dedupeCandidates,
   triageTrackedFiles,
   type ScannedTextFile,
-} from "../../src/core/todo-candidates.ts"
+} from "../../src/core/telemetry/todo-candidates.ts"
 
 const file = (path: string, text: string): ScannedTextFile => ({ path, text })
 

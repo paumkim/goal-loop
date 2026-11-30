@@ -2,20 +2,20 @@ import { beforeEach, describe, expect, test } from "bun:test"
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { resolveConfig } from "../../src/core/config.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
 import { finalReportDirective } from "../../src/core/prompts.ts"
-import { EVALUATOR_AGENT_ID } from "../../src/core/evaluator-agent.ts"
-import { PLANNER_AGENT_ID } from "../../src/core/planner.ts"
-import { isUsageLimitError } from "../../src/core/errors.ts"
-import type { CommitPolicy, GoalSnapshot, Notice, UsageSnapshot } from "../../src/core/types.ts"
+import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
+import { PLANNER_AGENT_ID } from "../../src/core/judging/planner.ts"
+import { isUsageLimitError } from "../../src/core/errors/index.ts"
+import type { CommitPolicy, GoalSnapshot, Notice, UsageSnapshot } from "../../src/core/foundation/types.ts"
 import { BackgroundTracker } from "../../src/runtime/background.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
-import { createRouter } from "../../src/runtime/events.ts"
+import { createRouter, STREAM_IDLE_MS } from "../../src/runtime/events.ts"
 import { AutoCompactor } from "../../src/runtime/compactor.ts"
 import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, StoragePort } from "../../src/runtime/ports.ts"
 import { EvaluationTimeoutError, EvaluatorVerdictError } from "../../src/runtime/evaluator.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
-import { MAX_IN_MEMORY_TERMINAL_GOAL_ENTRIES, MAX_TERMINAL_RECORD_ENTRIES, type GoalRecord, type GoalStatus } from "../../src/core/types.ts"
+import { MAX_IN_MEMORY_TERMINAL_GOAL_ENTRIES, MAX_TERMINAL_RECORD_ENTRIES, type GoalRecord, type GoalStatus } from "../../src/core/foundation/types.ts"
 
 const SID = "ses_1"
 const DIR = "C:/work/project"
@@ -48,6 +48,11 @@ class FakeClock implements Clock {
 const flush = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve()
   await new Promise((resolve) => setTimeout(resolve, 0))
+}
+/** Wait out the router's stream-idle window: judging fires only after the provider stream goes quiet. */
+const idle = async () => {
+  await new Promise((resolve) => setTimeout(resolve, STREAM_IDLE_MS + 40))
+  await flush()
 }
 
 class MemoryStorage implements StoragePort {
@@ -1307,9 +1312,10 @@ describe("event router", () => {
     expect(await background.busy(SID)).toEqual({ subagents: 0, shells: 0 })
 
     h.verdicts.push(notMet())
-    route({ id: "e2", type: "session.execution.succeeded", data: { sessionID: SID } })
-    route({ id: "e2", type: "session.execution.succeeded", data: { sessionID: SID } })
-    await flush()
+    // The judge fires on stream idle now; a replayed delta id is deduped before it can arm a second timer.
+    route({ id: "e2", type: "session.text.delta", data: { sessionID: SID, delta: "done" } })
+    route({ id: "e2", type: "session.text.delta", data: { sessionID: SID, delta: "done" } })
+    await idle()
     expect(h.requests).toHaveLength(1)
   })
 
@@ -1398,10 +1404,11 @@ describe("event router", () => {
       log: { info() {}, warn() {}, error: (_m: string, e?: any) => void errors.push(e) },
       compactor: failingCompactor,
     })
-    route({ id: "a1", type: "session.execution.succeeded", data: { sessionID: SID } })
+    route({ id: "a1", type: "session.text.delta", data: { sessionID: SID, delta: "x" } })
+    await idle()
     route({ id: "a2", type: "session.compaction.ended", data: { sessionID: SID } })
     await flush()
-    // 2 reports: the succeeded rejection and the drain hook's own rejection — the drain is wired and its
+    // 2 reports: the idle turn-end rejection and the drain hook's own rejection — the drain is wired and its
     // failures are reported, never escaping the router. Compaction landing is compactor-lifecycle only now.
     expect(errors.length).toBe(2)
   })

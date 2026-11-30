@@ -16,7 +16,7 @@
  */
 import { testRender } from "@opentui/solid"
 import { HudCard, type HudCardTheme } from "../../src/hud-card.tsx"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 import { PALETTE } from "./render-theme.ts"
 import { monoFlag, verdicts } from "./render-fixtures.ts"
 

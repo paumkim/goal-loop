@@ -5,7 +5,7 @@
  * Not shipped (script/ is not in package.json `files`); this file lives in script/ only.
  */
 
-import { formatValue } from "../../src/core/errors.ts"
+import { formatValue } from "../../src/core/errors/index.ts"
 
 /** The default model, used when neither the positional argument nor E2E_MODEL is set. */
 export const DEFAULT_MODEL = "opencode/deepseek-v4.1-flash-free"

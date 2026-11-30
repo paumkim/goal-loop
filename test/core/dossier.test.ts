@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import type { GoalSnapshot, UsageSnapshot } from "../../src/core/types.ts"
-import { buildLoopDossier, fenceBlock, fileStampOf, inlineCode, isoOf, quote, recordStatusCell, shortSha, stampOf, GAP } from "../../src/core/dossier.ts"
-import { dossierExportName } from "../../src/core/dossier-export.ts"
-import { dossierIndexName } from "../../src/core/dossier-index.ts"
-import { reviewName } from "../../src/core/dossier-review.ts"
-import { sealedDossierName } from "../../src/core/dossier-seal.ts"
+import type { GoalSnapshot, UsageSnapshot } from "../../src/core/foundation/types.ts"
+import { buildLoopDossier, fenceBlock, fileStampOf, inlineCode, isoOf, quote, recordStatusCell, shortSha, stampOf, GAP } from "../../src/core/evidence/dossier.ts"
+import { dossierExportName } from "../../src/core/evidence/dossier-export.ts"
+import { dossierIndexName } from "../../src/core/evidence/dossier-index.ts"
+import { reviewName } from "../../src/core/evidence/dossier-review.ts"
+import { sealedDossierName } from "../../src/core/evidence/dossier-seal.ts"
 
 describe("recordStatusCell", () => {
   test("matches every former per-domain mapping, including unknown and stray statuses", () => {

@@ -9,7 +9,7 @@ import {
   retry,
   systemReminder,
 } from "../../src/core/prompts.ts"
-import type { CommitPolicy } from "../../src/core/types.ts"
+import type { CommitPolicy } from "../../src/core/foundation/types.ts"
 
 const direct: CommitPolicy = { required: true, branch: "dev", mode: "direct", reason: "test" }
 const coordinator: CommitPolicy = { required: true, branch: "dev", mode: "coordinator", reason: "test" }

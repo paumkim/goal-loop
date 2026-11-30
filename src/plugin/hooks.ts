@@ -6,12 +6,12 @@ import type { HeadlessToolEvent } from "../runtime/background.ts"
 import type { BackgroundTracker } from "../runtime/background.ts"
 import type { AutoCompactor } from "../runtime/compactor.ts"
 import type { ServerEvent } from "../runtime/events.ts"
-import type { MergeObligationRecord, StandbyRecord } from "../core/coordinator-wait.ts"
+import type { MergeObligationRecord, StandbyRecord } from "../core/coordinator/coordinator-wait.ts"
 import type { createHarness } from "../harness.ts"
 import { AgentMessaging, MESSAGE_PREFIX } from "../runtime/messaging.ts"
 import { systemClock } from "../runtime/ports.ts"
 import { headlessToolSignal } from "../runtime/background.ts"
-import { abortableSleep } from "../core/abort-sleep.ts"
+import { abortableSleep } from "../core/foundation/abort-sleep.ts"
 import { createRouter } from "../runtime/events.ts"
 import {
   extractSessionReportText,
@@ -20,8 +20,8 @@ import {
   saveSessionReport,
   SESSION_REPORT_DIGEST_CHARS,
   SESSION_REPORT_MAX_CHARS,
-} from "../session-reports.ts"
-import { registerSessionOnLease } from "../core/coordinator-identity.ts"
+} from "../runtime/session-reports.ts"
+import { registerSessionOnLease } from "../core/coordinator/coordinator-identity.ts"
 import {
   claimedSlugFromClaimOutput,
   fifoHead,
@@ -41,9 +41,9 @@ import {
   standbySessionFromKey,
   standbySlugFromKey,
   standbySlugFromSubmitOutput,
-} from "../core/coordinator-wait.ts"
+} from "../core/coordinator/coordinator-wait.ts"
 import { judgeMessageRequest, MESSAGE_WAKE_TEXT, mergeTurnWakeText } from "../core/prompts.ts"
-import { classifyJudgeText } from "../core/judge-dispatch.ts"
+import { classifyJudgeText } from "../core/judging/judge-dispatch.ts"
 import { evaluatorChildBySession } from "../harness.ts"
 
 type Harness = ReturnType<typeof createHarness>

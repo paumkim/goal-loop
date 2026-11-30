@@ -2,7 +2,7 @@
  * Narrow interfaces the controller depends on. The plugin entry adapts OpenCode's context to them;
  * tests substitute fakes. Nothing in here imports OpenCode, so the core stays host-agnostic.
  */
-import type { GoalSnapshot, Notice, UsageSnapshot, Verdict } from "../core/types.ts"
+import type { GoalSnapshot, Notice, UsageSnapshot, Verdict } from "../core/foundation/types.ts"
 
 export type Delivery = "steer" | "queue"
 
@@ -39,7 +39,7 @@ export interface EvaluationRequest {
   readonly elapsedMs: number
   readonly spend?: UsageSnapshot
   /** The session's current commit rule; a session that moved directories may no longer match the setup rule. */
-  readonly commit?: import("../core/types.ts").CommitPolicy
+  readonly commit?: import("../core/foundation/types.ts").CommitPolicy
   /**
    * Whether the evaluation trigger knows the goal owner is still in its turn window. Supplied at trigger time:
    * `onExecutionSucceeded` clears the controller's `running` marker before evaluation, so re-reading owner state
@@ -57,7 +57,7 @@ export interface EvaluationResult {
    * child was never spawned and the controller must settle no turn state for it. Genuine met/not_met results
    * omit this field and stay byte-for-byte unchanged.
    */
-  readonly abstain?: import("../core/evaluation-gate.ts").EvaluationAbstention
+  readonly abstain?: import("../core/judging/evaluation-gate.ts").EvaluationAbstention
 }
 
 export interface EvaluatorPort {

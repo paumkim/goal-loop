@@ -6,12 +6,12 @@
  * later edit to a shared helper cannot silently change them again.
  */
 import { describe, expect, test } from "bun:test"
-import { currentTurnStart } from "../../src/core/transcript.ts"
-import { isUsageLimitError } from "../../src/core/errors.ts"
-import { cellWidth, formatDuration, formatTokens, normalizeConditionText, stripControls } from "../../src/core/format.ts"
-import { findMatches, matchLabel, segmentLine } from "../../src/core/find.ts"
-import { artifactName, inlineCode, shortSha } from "../../src/core/dossier.ts"
-import { stripReasoningControl } from "../../src/core/sanitize.ts"
+import { currentTurnStart } from "../../src/core/judging/transcript.ts"
+import { isUsageLimitError } from "../../src/core/errors/index.ts"
+import { cellWidth, formatDuration, formatTokens, normalizeConditionText, stripControls } from "../../src/core/ui/format.ts"
+import { findMatches, matchLabel, segmentLine } from "../../src/core/ui/find.ts"
+import { artifactName, inlineCode, shortSha } from "../../src/core/evidence/dossier.ts"
+import { stripReasoningControl } from "../../src/core/ui/sanitize.ts"
 import { mergeConfig } from "../../src/prompter/config.ts"
 import { DEFAULT_CONFIG } from "../../src/prompter/defaults.ts"
 

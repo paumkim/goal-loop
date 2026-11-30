@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { DEFAULTS, resolveConfig } from "../../src/core/config.ts"
+import { DEFAULTS, resolveConfig } from "../../src/core/foundation/config.ts"
 import { CLEAR_ALIASES, parseGoalCommand } from "../../src/core/parse.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
 import type { Clock, StoragePort } from "../../src/runtime/ports.ts"
-import type { Notice } from "../../src/core/types.ts"
+import type { Notice } from "../../src/core/foundation/types.ts"
 
 /** Multi-line paste that stands in for a whole file copied from the clipboard. */
 const PASTE_100K = Array.from({ length: 100_000 / 20 }, () => "line of file content").join("\n")

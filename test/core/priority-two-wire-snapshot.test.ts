@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import type { GoalSnapshot } from "../../src/core/types.ts"
-import { parseGoalSnapshot } from "../../src/core/wire.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
+import { parseGoalSnapshot } from "../../src/core/coordinator/wire.ts"
 
 const snapshot = (): GoalSnapshot => ({
   version: 1,

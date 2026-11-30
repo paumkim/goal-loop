@@ -58,7 +58,7 @@ describe("/goal and /loop separation", () => {
   })
 
   test("the shared prompt hook delegates raw loop directives instead of parsing them", () => {
-    const hooks = read("src/hooks.ts")
+    const hooks = read("src/plugin/host-hooks.ts")
     expect(hooks).toContain("handleGoalLoopDirective")
     expect(hooks).not.toContain("parseGoalLoopDirective")
   })

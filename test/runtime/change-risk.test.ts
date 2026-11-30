@@ -9,9 +9,9 @@ import {
   collectChangeSetPaths,
   formatStrictGateNotice,
   type ChangeRiskAssessment,
-} from "../../src/core/change-risk.ts"
-import { resolveConfig } from "../../src/core/config.ts"
-import type { CommitPolicy, GoalSnapshot, Notice, UsageSnapshot } from "../../src/core/types.ts"
+} from "../../src/core/coordinator/change-risk.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
+import type { CommitPolicy, GoalSnapshot, Notice, UsageSnapshot } from "../../src/core/foundation/types.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
 import type { Clock, EvaluationRequest, EvaluationResult, StoragePort } from "../../src/runtime/ports.ts"

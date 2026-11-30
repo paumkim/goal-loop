@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { fifoHead, isMergeTurn, type CoordinatorState } from "../../src/core/coordinator-wait.ts"
+import { fifoHead, isMergeTurn, type CoordinatorState } from "../../src/core/coordinator/coordinator-wait.ts"
 
 describe("coordinator FIFO head follows jq byte order", () => {
   test("timestamps whose ICU and byte order disagree pick the byte-order head", () => {

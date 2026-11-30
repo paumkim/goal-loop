@@ -30,8 +30,8 @@ import { RGBA } from "@opentui/core"
 import stringWidth from "string-width"
 import type { JSX } from "@opentui/solid"
 import { HudCard, type HudCardTheme } from "../../src/hud-card.tsx"
-import { pillModel, terminalPill } from "../../src/core/hud.ts"
-import type { GoalSnapshot, Verdict } from "../../src/core/types.ts"
+import { pillModel, terminalPill } from "../../src/core/ui/hud.ts"
+import type { GoalSnapshot, Verdict } from "../../src/core/foundation/types.ts"
 
 const theme: HudCardTheme = {
   text: {

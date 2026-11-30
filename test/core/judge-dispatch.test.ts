@@ -1,6 +1,6 @@
 /** The single dispatch point: verdict requests yield verdicts, message requests yield replies, never cross. */
 import { describe, expect, test } from "bun:test"
-import { classifyJudgeText } from "../../src/core/judge-dispatch.ts"
+import { classifyJudgeText } from "../../src/core/judging/judge-dispatch.ts"
 
 const verdict = (v: string, condition: string) => `Condition: ${condition}\nVerdict: ${v}\nReason: fresh tool output\nNext: none`
 

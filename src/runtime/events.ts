@@ -1,5 +1,4 @@
-import { EVALUATOR_AGENT_ID } from "../core/evaluator-agent.ts"
-import type { FailureInfo } from "../core/types.ts"
+import type { FailureInfo } from "../core/foundation/types.ts"
 import type { BackgroundTracker } from "./background.ts"
 import type { GoalController } from "./controller.ts"
 import type { Logger } from "./ports.ts"
@@ -40,24 +39,20 @@ class RecentIds {
 }
 
 /**
- * How long a harness child's completion may precede its owner's wake turn and still count as that wake.
- * A user prompt arriving later is a real turn and must still be evaluated.
+ * A turn is judged only once its provider stream goes quiet. `session.execution.succeeded` is not that
+ * signal: the host can emit it while the final report is still streaming, and judging there reads a
+ * half-written report. Streaming deltas and tool calls are the liveness signal; when none arrives for
+ * this window the turn has actually stopped streaming and is ready to judge.
  */
-const INTERNAL_WAKE_WINDOW_MS = 5_000
+export const STREAM_IDLE_MS = 400
 
 /** Fans one server event out to the background tracker and the goal controller. */
 export function createRouter(input: { controller: GoalController; background: BackgroundTracker; log: Logger; compactor: AutoCompactor }) {
   const { controller, background, log, compactor } = input
   const recent = new RecentIds()
   const fail = (error: unknown) => log.error("goal event handler failed", { error: String(error) })
-  /** Parent links from `session.created`, read synchronously when a child completes (the host lookup is async). */
-  const childParents = new Map<string, string>()
-  /** Owner sessions whose harness child just completed, stamped so a late wake cannot consume a real turn. */
-  const wakePending = new Map<string, number>()
-  /** Owner sessions whose current execution is that injected wake: its succeeded is not a turn to judge. */
-  const wakeRunning = new Set<string>()
-  /** Owner sessions with an execution in flight whose terminal event has not been routed yet. */
-  const ownerRunning = new Set<string>()
+  /** Pending idle timers, one per session: live streaming or tool work keeps pushing the turn end out. */
+  const streamIdle = new Map<string, ReturnType<typeof setTimeout>>()
 
   /**
    * One safety rule for every handler, sync or async: a throwing handler is reported via `fail` and never
@@ -70,6 +65,31 @@ export function createRouter(input: { controller: GoalController; background: Ba
     } catch (error) {
       fail(error)
     }
+  }
+
+  /** Every token or tool call is activity: push the turn end out by one idle window. */
+  const noteStreamActivity = (sessionID: string) => {
+    const pending = streamIdle.get(sessionID)
+    if (pending !== undefined) clearTimeout(pending)
+    const timer = setTimeout(() => {
+      streamIdle.delete(sessionID)
+      // The session's own stream stopped: this is the single judge trigger. No terminal event is consulted.
+      guard(() => {
+        const settled = Promise.resolve(controller.onExecutionSucceeded(sessionID))
+        void settled.catch(fail)
+        return settled.then(() => controller.onBackgroundDrained(), () => controller.onBackgroundDrained())
+      })
+    }, STREAM_IDLE_MS)
+    // An idle probe must never keep the host process alive.
+    ;(timer as { unref?: () => void }).unref?.()
+    streamIdle.set(sessionID, timer)
+  }
+
+  /** A failed/interrupted/deleted execution has no report to judge; drop its pending idle timer. */
+  const stopStream = (sessionID: string) => {
+    const pending = streamIdle.get(sessionID)
+    if (pending !== undefined) clearTimeout(pending)
+    streamIdle.delete(sessionID)
   }
 
   return (event: ServerEvent) => {
@@ -97,66 +117,28 @@ export function createRouter(input: { controller: GoalController; background: Ba
         return
       case "session.execution.started":
         if (!sessionID) return
-        ownerRunning.add(sessionID)
+        noteStreamActivity(sessionID)
         return guard(() => {
-          // The host wakes a goal owner when one of its harness children completes. That turn is plumbing,
-          // not work: judging it spawned a second evaluator and a continuation steer after the verdict had
-          // already landed. Consume the pending wake only inside the window so a later user turn is judged.
-          const at = wakePending.get(sessionID)
-          if (at !== undefined) {
-            wakePending.delete(sessionID)
-            // A continuation steer (goal-continuation) owns this execution: continueWith marked it
-            // awaitingExecution before dispatch, and the injected child report rides in the same turn. That is
-            // real work, so swallowing its succeeded would leave the turn unjudged and the goal stuck active.
-            const continuation = controller.ownerActive(sessionID)
-            if (Date.now() - at <= INTERNAL_WAKE_WINDOW_MS && !continuation) wakeRunning.add(sessionID)
-          } else {
-            // A new execution with no wake pending is a fresh turn — typically the armed next iteration's kickoff.
-            // If the previous wake turn's succeeded was lost (reconnect), its wakeRunning flag would otherwise
-            // linger here and swallow this turn's succeeded, leaving the just-armed goal unjudged and stuck.
-            wakeRunning.delete(sessionID)
-          }
           background.executionStarted(sessionID)
           controller.onExecutionStarted(sessionID)
         })
-      case "session.tool.called":
-        if (sessionID) guard(() => controller.onToolCalled(sessionID))
+      case "session.text.delta":
+        if (sessionID) noteStreamActivity(sessionID)
         return
+      case "session.tool.called":
+        if (!sessionID) return
+        noteStreamActivity(sessionID)
+        return guard(() => controller.onToolCalled(sessionID))
       case "session.execution.succeeded":
         if (!sessionID) return
-        // The evaluator's completion is a plumbing wake: its report carries the verdict the harness already read,
-        // so neither the owner nor the evaluator may judge that report as a new work turn.
-        ownerRunning.delete(sessionID)
-        const internalAgent = background.internalAgentOf(sessionID)
-        if (internalAgent === EVALUATOR_AGENT_ID) {
-          const owner = childParents.get(sessionID)
-          if (owner) {
-            wakePending.set(owner, Date.now())
-            // The host folds a child completion into the owner's inbox before this terminal event reaches
-            // the router, so the wake turn can already be running here. Without this mark its started saw
-            // no pending stamp and its succeeded gets judged — spawning a second judge for the same turn
-            // while the first verdict is still settling. Continuations own a real work turn and stay judged.
-            if (ownerRunning.has(owner) && !controller.ownerActive(owner)) wakeRunning.add(owner)
-          }
-        }
+        // The provider stream stopped; the idle timer armed by the last delta or tool call owns judging
+        // that turn. A terminal event may arrive before the last token, so it must never trigger a
+        // verdict itself — that is the silent fallback this path replaces.
         guard(() => background.executionEnded(sessionID))
-        // The owner's wake turn carries no new work. Drop this one succeeded without judging a second verdict;
-        // the child's own succeeded above still routes normally and can drain a genuinely deferred evaluation.
-        if (wakeRunning.delete(sessionID)) return
-        // Background work may have just ended. Sequence the drain AFTER the turn-end resolution: that call
-        // awaits busy() and may set the deferral, so a drain started alongside it used to scan before the
-        // deferral existed and leave the verdict parked until the next (possibly 30+ minute) check-in.
-        return guard(() => {
-          // Invoke synchronously (the router's contract) but sequence the drain after resolution.
-          const settled = Promise.resolve(controller.onExecutionSucceeded(sessionID))
-          // Report a failed resolution on its own, and still attempt the drain — both failures stay visible.
-          void settled.catch(fail)
-          return settled.then(() => controller.onBackgroundDrained(), () => controller.onBackgroundDrained())
-        })
+        return guard(() => controller.onBackgroundDrained())
       case "session.execution.failed":
         if (!sessionID) return
-        ownerRunning.delete(sessionID)
-        wakeRunning.delete(sessionID)
+        stopStream(sessionID)
         guard(() => {
           background.executionEnded(sessionID)
           controller.onExecutionFailed(sessionID, data.error as FailureInfo | undefined)
@@ -164,8 +146,7 @@ export function createRouter(input: { controller: GoalController; background: Ba
         return guard(() => controller.onBackgroundDrained())
       case "session.execution.interrupted":
         if (!sessionID) return
-        ownerRunning.delete(sessionID)
-        wakeRunning.delete(sessionID)
+        stopStream(sessionID)
         guard(() => {
           background.executionEnded(sessionID)
           controller.onExecutionInterrupted(sessionID, String(data.reason ?? "user"))
@@ -174,16 +155,12 @@ export function createRouter(input: { controller: GoalController; background: Ba
       case "session.created":
         if (sessionID) {
           const parent = typeof data.parentID === "string" ? data.parentID : undefined
-          if (parent) childParents.set(sessionID, parent)
           guard(() => background.sessionCreated(sessionID, parent))
         }
         return
       case "session.deleted":
         if (!sessionID) return
-        childParents.delete(sessionID)
-        wakePending.delete(sessionID)
-        wakeRunning.delete(sessionID)
-        ownerRunning.delete(sessionID)
+        stopStream(sessionID)
         guard(() => {
           background.sessionDeleted(sessionID)
           controller.onSessionDeleted(sessionID)

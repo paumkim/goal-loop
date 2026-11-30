@@ -12,7 +12,7 @@ import {
   pluginRootFromMeta,
   resolveCoordinatorBin,
   specTemplate,
-} from "../../src/core/bootstrap.ts"
+} from "../../src/core/foundation/bootstrap.ts"
 import { isFuzzyCondition } from "../../src/core/prompts.ts"
 
 /** A throwaway directory that is removed when the test ends. */

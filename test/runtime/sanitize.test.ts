@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { stripReasoningControl } from "../../src/core/sanitize.ts"
+import { stripReasoningControl } from "../../src/core/ui/sanitize.ts"
 
 describe("stripReasoningControl", () => {
   test("leaves ordinary text untouched (idempotent)", () => {

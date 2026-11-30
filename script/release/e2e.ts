@@ -18,8 +18,8 @@ import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import { existsSync, mkdirSync, readFileSync, writeFileSync, createWriteStream, statSync } from "node:fs"
 import path from "node:path"
-import { renderTranscript } from "../../src/core/transcript.ts"
-import { GoalRpc } from "../../src/rpc.ts"
+import { renderTranscript } from "../../src/core/judging/transcript.ts"
+import { GoalRpc } from "../../src/runtime/rpc.ts"
 import { parseModelArg, resolveModel, buildIntendedConfig, decideConfigAction, refuseConfigMessage, goalExitCode } from "./e2e-lib.ts"
 
 const TIMEOUT_MS = 10 * 60_000

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { resolveConfig } from "../../src/core/config.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
 
 const OPTIONS = {
   evaluator: {

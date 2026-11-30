@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { GoalSnapshot, Notice } from "../../src/core/types.ts"
+import type { GoalSnapshot, Notice } from "../../src/core/foundation/types.ts"
 import {
   isGoalSnapshot,
   isRecord,
@@ -8,10 +8,10 @@ import {
   parseGoalSnapshot,
   parseNotice,
   stripUndefined,
-} from "../../src/core/wire.ts"
-import { isLive, VERIFY_EVIDENCE_MODES, VERIFY_CHECK_SOURCES, VERIFY_RUN_STATES, VERIFY_CHECK_TYPES } from "../../src/core/types.ts"
-import { preserveCarriedFields, pruneSnapshotEntries } from "../../src/core/entries.ts"
-import { staleUnprovenSessionIDs, STALE_LIVE_ENTRY_MS } from "../../src/core/hud.ts"
+} from "../../src/core/coordinator/wire.ts"
+import { isLive, VERIFY_EVIDENCE_MODES, VERIFY_CHECK_SOURCES, VERIFY_RUN_STATES, VERIFY_CHECK_TYPES } from "../../src/core/foundation/types.ts"
+import { preserveCarriedFields, pruneSnapshotEntries } from "../../src/core/telemetry/entries.ts"
+import { staleUnprovenSessionIDs, STALE_LIVE_ENTRY_MS } from "../../src/core/ui/hud.ts"
 
 const snapshot = (): GoalSnapshot => ({
   version: 1,

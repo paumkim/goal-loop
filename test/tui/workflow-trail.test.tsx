@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
 import { RGBA } from "@opentui/core"
 import { StatusDialogBody } from "../../src/status-dialog.tsx"
-import type { GoalSnapshot, Notice, NoticeKind } from "../../src/core/types.ts"
+import type { GoalSnapshot, Notice, NoticeKind } from "../../src/core/foundation/types.ts"
 
 const theme = {
   text: {

@@ -21,13 +21,13 @@ import { TextAttributes } from "@opentui/core"
 import { testRender } from "@opentui/solid"
 import { StatusDialogBody } from "../../src/status-dialog.tsx"
 import { DialogFooter, type HudCardTheme } from "../../src/hud-card.tsx"
-import { goalGlyph } from "../../src/core/format.ts"
+import { goalGlyph } from "../../src/core/ui/format.ts"
 import { positiveFinite } from "./positive-finite.ts"
 import { PALETTE } from "./render-theme.ts"
 import { monoFlag } from "./render-fixtures.ts"
-import { motionDisabled } from "../../src/core/hud.ts"
+import { motionDisabled } from "../../src/core/ui/hud.ts"
 import type { HistoryTheme } from "../../src/tui-history.tsx"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const buggy = process.argv.includes("--buggy")
 const pileup = process.argv.includes("--pileup")

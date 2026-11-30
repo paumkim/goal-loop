@@ -7,12 +7,12 @@
 import { TextAttributes, type ColorInput } from "@opentui/core"
 import { For, Show, createSignal, onCleanup } from "solid-js"
 import type { JSX } from "@opentui/solid"
-import { LABEL, lastVerdict, relativeTime, trailWindow, verdictCounts, verdictEntryGlyph, verdictStreak } from "../../core/history.ts"
-import { formatCost, formatDurationCoarse, truncate } from "../../core/format.ts"
-import { verdictEntryAccentColor, motionDisabled } from "../../hud/index.ts"
-import type { GoalSnapshot, VerdictEntry } from "../../core/types.ts"
-import { Affordance } from "../../affordance.tsx"
-import { COPY_ACK_MS } from "../../tui-constants.ts"
+import { LABEL, lastVerdict, relativeTime, trailWindow, verdictCounts, verdictEntryGlyph, verdictStreak } from "../../core/telemetry/history.ts"
+import { formatCost, formatDurationCoarse, truncate } from "../../core/ui/format.ts"
+import { verdictEntryAccentColor, motionDisabled } from "../../core/ui/hud.ts"
+import type { GoalSnapshot, VerdictEntry } from "../../core/foundation/types.ts"
+import { Affordance } from "../affordance.tsx"
+import { COPY_ACK_MS } from "../constants.ts"
 
 /**
  * Stable identity for a verdict row's hover/copy state. Two verdicts can share a `at` timestamp, so

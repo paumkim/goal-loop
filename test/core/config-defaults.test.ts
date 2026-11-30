@@ -2,7 +2,7 @@
  * Pins the option defaults documented in README.md and docs/config.html to the code.
  *
  * Two directions, both required:
- *   1. Every key in `DEFAULTS` (src/core/config.ts) is documented in BOTH tables, with the documented
+ *   1. Every key in `DEFAULTS` (src/core/foundation/config.ts) is documented in BOTH tables, with the documented
  *      default equal to the code default.
  *   2. Every option row parsed from BOTH tables names an option with a code default, and its documented
  *      default equals the resolved code default (`resolveConfig({}, {})`), normalized.
@@ -11,8 +11,8 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { DEFAULTS, isNestedHeadless, resolveConfig } from "../../src/core/config.ts"
-import { resolveVerifyChecks } from "../../src/core/verify-matrix.ts"
+import { DEFAULTS, isNestedHeadless, resolveConfig } from "../../src/core/foundation/config.ts"
+import { resolveVerifyChecks } from "../../src/core/evidence/verify-matrix.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const readme = readFileSync(join(ROOT, "README.md"), "utf8")

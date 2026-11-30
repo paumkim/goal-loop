@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { isOpencodeCliCondition, opencodeCliGuide } from "../../src/core/opencode-cli.ts"
+import { isOpencodeCliCondition, opencodeCliGuide } from "../../src/core/ui/opencode-cli.ts"
 import { DELEGATE_VERDICT, directive } from "../../src/core/prompts.ts"
-import type { CommitPolicy } from "../../src/core/types.ts"
+import type { CommitPolicy } from "../../src/core/foundation/types.ts"
 
 const direct: CommitPolicy = { required: true, branch: "dev", mode: "direct", reason: "test" }
 const off: CommitPolicy = { required: false, branch: "dev", mode: "direct", reason: "not a git repository" }

@@ -16,9 +16,9 @@ import {
   parseAttestationAppendix,
   sealedDossierCandidates,
   selectNewestSealedDossier,
-} from "../../src/core/dossier-attest.ts"
-import { sealRecord } from "../../src/core/dossier-seal.ts"
-import type { GoalSnapshot, VerdictEntry } from "../../src/core/types.ts"
+} from "../../src/core/evidence/dossier-attest.ts"
+import { sealRecord } from "../../src/core/evidence/dossier-seal.ts"
+import type { GoalSnapshot, VerdictEntry } from "../../src/core/foundation/types.ts"
 
 const now = 1_800_000_000_000 // 2027-01-15T08:00:00Z
 const shaA = "a".repeat(40)

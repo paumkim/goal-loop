@@ -1,4 +1,4 @@
-import { formatValue } from "../core/errors.ts"
+import { formatValue } from "../core/errors/index.ts"
 import { parseBool } from "../core/parse.ts"
 import { createHash } from "node:crypto"
 import os from "node:os"

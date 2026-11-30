@@ -12,7 +12,7 @@ import * as Facade from "../../src/core/prompts.ts"
 import * as Index from "../../src/core/prompts/index.ts"
 import { directive } from "../../src/core/prompts.ts"
 import { historyBlock } from "../../src/core/prompts/shared.ts"
-import type { CommitPolicy } from "../../src/core/types.ts"
+import type { CommitPolicy } from "../../src/core/foundation/types.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8")

@@ -8,8 +8,8 @@ import {
   createGitRun,
   pathsOf,
   resolveIntegrationBase,
-} from "../../src/core/changed-paths.ts"
-import { collectChangeSetPaths } from "../../src/core/change-risk.ts"
+} from "../../src/core/coordinator/changed-paths.ts"
+import { collectChangeSetPaths } from "../../src/core/coordinator/change-risk.ts"
 import { collectChangedPaths as collectChangedPathsSweep } from "../../script/gate/invariant-sweep.ts"
 
 describe("changed-paths shared collector", () => {

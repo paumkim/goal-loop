@@ -16,8 +16,8 @@ import { testRender } from "@opentui/solid"
 import { RGBA } from "@opentui/core"
 import type { JSX } from "@opentui/solid"
 import { HudCard, hudCardRows, type HudCardTheme } from "../../src/hud-card.tsx"
-import { pillModel } from "../../src/core/hud.ts"
-import type { GoalSnapshot, Verdict } from "../../src/core/types.ts"
+import { pillModel } from "../../src/core/ui/hud.ts"
+import type { GoalSnapshot, Verdict } from "../../src/core/foundation/types.ts"
 
 const theme: HudCardTheme = {
   text: {

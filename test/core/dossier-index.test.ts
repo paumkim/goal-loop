@@ -19,8 +19,8 @@ import {
   dossierIndexSummaryLine,
   exportDossierIndex,
   scanDossierArtifacts,
-} from "../../src/core/dossier-index.ts"
-import type { DossierIndexEntry } from "../../src/core/dossier-index.ts"
+} from "../../src/core/evidence/dossier-index.ts"
+import type { DossierIndexEntry } from "../../src/core/evidence/dossier-index.ts"
 
 const now = 1_800_000_000_000 // 2027-01-15T08:00:00Z — a fixed clock keeps every assertion deterministic
 const content = "the dossier left the process\n"

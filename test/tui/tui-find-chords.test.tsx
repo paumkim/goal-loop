@@ -10,9 +10,9 @@ import { RGBA } from "@opentui/core"
 import type { JSX } from "@opentui/solid"
 import { readFileSync } from "node:fs"
 import { StatusDialogBody } from "../../src/status-dialog.tsx"
-import { dialogStatusCommands } from "../../src/core/dialog-keys.ts"
+import { dialogStatusCommands } from "../../src/core/ui/dialog-keys.ts"
 import type { HistoryTheme } from "../../src/tui-history.tsx"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const theme: HistoryTheme = {
   text: {

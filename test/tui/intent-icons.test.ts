@@ -6,8 +6,8 @@
 import { describe, expect, test } from "bun:test"
 import stringWidth from "string-width"
 import { AGENT_ICONS, INTENT_TTL_MS, NO_ACTIVITY, NOTICE_SIGNALS, activityBadgeCells, activityWord, applyIntentSignal, fadeNotice, intentAccent, intentForActivity, intentGlyph, pillActivityIntent, resolveToolIntent, withIntentGlyph, type AgentIntent, type ActivityMap, type IntentSignal } from "../../src/tui.tsx"
-import { pillModel, waitingOnSubagents } from "../../src/core/hud.ts"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import { pillModel, waitingOnSubagents } from "../../src/core/ui/hud.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const INTENTS: readonly AgentIntent[] = ["thinking", "reading", "writing", "executing", "web", "memory", "waiting", "done", "error", "delegating"]
 

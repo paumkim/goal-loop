@@ -22,7 +22,7 @@ import {
   standbySlugFromSubmitOutput,
   withStandbyActivity,
   type CoordinatorState,
-} from "../../src/core/coordinator-wait.ts"
+} from "../../src/core/coordinator/coordinator-wait.ts"
 import type { BackgroundPort } from "../../src/runtime/ports.ts"
 
 /** The negation the parkStandby caller now applies directly to isMergeTurn. */

@@ -1,9 +1,9 @@
-import { EVALUATOR_REPORT_TEMPLATE } from "../evaluator-agent.ts"
-import { formatDuration, formatSpend } from "../format.ts"
+import { EVALUATOR_REPORT_TEMPLATE } from "../judging/evaluator-agent.ts"
+import { formatDuration, formatSpend } from "../ui/format.ts"
 import { escape, commitRuleSentence, VERIFIER_CLOSES_COMPLETION, OUTPUT, CHECKPOINT_TAG, isCompactionCheckpoint } from "./shared.ts"
 import type { NoteMessageLike } from "./shared.ts"
 import { DELEGATE_VERDICT } from "./judge.ts"
-import type { CommitPolicy, UsageSnapshot } from "../types.ts"
+import type { CommitPolicy, UsageSnapshot } from "../foundation/types.ts"
 
 export function systemReminder(condition: string, policy: CommitPolicy): string {
   const lines = [

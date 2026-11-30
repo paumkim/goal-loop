@@ -5,7 +5,7 @@
  * precedence so a genuine met/not_met request is never mistaken for an abstention.
  */
 import { describe, expect, test } from "bun:test"
-import { ABSTENTION_REASON, evaluationAbstention } from "../../src/core/evaluation-gate.ts"
+import { ABSTENTION_REASON, evaluationAbstention } from "../../src/core/judging/evaluation-gate.ts"
 
 const complete = { condition: "all tests pass", hasFreshEvidence: true, activeSessions: false }
 

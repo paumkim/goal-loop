@@ -11,9 +11,9 @@ import type { JSX } from "@opentui/solid"
 import { HudCard } from "../../src/hud-card.tsx"
 import { StatusDialogBody } from "../../src/status-dialog.tsx"
 import type { HistoryTheme } from "../../src/tui-history.tsx"
-import { estimateContextTokens } from "../../src/core/context-size.ts"
-import { preserveCarriedFields } from "../../src/core/entries.ts"
-import type { GoalSnapshot, VerdictEntry } from "../../src/core/types.ts"
+import { estimateContextTokens } from "../../src/core/judging/context-size.ts"
+import { preserveCarriedFields } from "../../src/core/telemetry/entries.ts"
+import type { GoalSnapshot, VerdictEntry } from "../../src/core/foundation/types.ts"
 
 const theme: HistoryTheme = {
   text: {

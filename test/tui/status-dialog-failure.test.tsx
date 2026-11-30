@@ -11,7 +11,7 @@ import { RGBA } from "@opentui/core"
 import type { JSX } from "@opentui/solid"
 import { StatusDialogBody, FAILURE_ACK, SWEEP_FAILURE_ACK, rowAck } from "../../src/status-dialog.tsx"
 import type { HistoryTheme } from "../../src/tui-history.tsx"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const theme: HistoryTheme = {
   text: {

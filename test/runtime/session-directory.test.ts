@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { resolveConfig } from "../../src/core/config.ts"
-import type { CommitPolicy, Notice, UsageSnapshot } from "../../src/core/types.ts"
+import { resolveConfig } from "../../src/core/foundation/config.ts"
+import type { CommitPolicy, Notice, UsageSnapshot } from "../../src/core/foundation/types.ts"
 import { BackgroundTracker } from "../../src/runtime/background.ts"
 import { AutoCompactor } from "../../src/runtime/compactor.ts"
 import { GoalController } from "../../src/runtime/controller.ts"

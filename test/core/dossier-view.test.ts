@@ -5,9 +5,9 @@
  * and marker-looking lines inside a fence stay fence payload verbatim.
  */
 import { describe, expect, test } from "bun:test"
-import { buildLoopDossier, fenceRun } from "../../src/core/dossier.ts"
-import { dossierLines, type DossierLineKind } from "../../src/core/dossier-view.ts"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import { buildLoopDossier, fenceRun } from "../../src/core/evidence/dossier.ts"
+import { dossierLines, type DossierLineKind } from "../../src/core/evidence/dossier-view.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const kinds = (markdown: string): DossierLineKind[] => dossierLines(markdown).map((line) => line.kind)
 const texts = (markdown: string): string[] => dossierLines(markdown).map((line) => line.text)
@@ -46,7 +46,7 @@ describe("fenceRun — one shared detector for outline and view", () => {
   test("both consumers import the shared helper instead of defining their own", async () => {
     const { readFile } = await import("node:fs/promises")
     for (const file of ["dossier-outline.ts", "dossier-view.ts"]) {
-      const source = await readFile(new URL(`../../src/core/${file}`, import.meta.url), "utf8")
+      const source = await readFile(new URL(`../../src/core/evidence/${file}`, import.meta.url), "utf8")
       expect(source).toContain('import { fenceRun } from "./dossier.ts"')
       expect(source).not.toContain("const fenceRun =")
     }

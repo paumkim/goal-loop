@@ -136,7 +136,7 @@ the tree where the evidence was decisive.
   occur; the implementations moved to `src/plugin/setup.ts`, `src/plugin/harness/index.ts` and
   `src/core/prompts/*.ts`. A forbidden identifier reintroduced in the implementation passes.
   **Fix:** add the implementation paths to the `read()` loop at `:111`.
-- No test imports the new implementation modules directly (`src/hud/index.ts`,
+- No test imports the new implementation modules directly (`src/core/ui/hud.ts`,
   `src/tui/hud/card.tsx`, `src/tui/history/index.tsx`, `src/tui/dialog/status.tsx`,
   `src/runtime/controller/{core,state,verdict,loop,rpc,compaction}.ts`, `src/plugin/agents.ts`); all
   coverage reaches them through the old-path facades, so nothing pins the facade → implementation
@@ -151,15 +151,15 @@ the tree where the evidence was decisive.
   `controller/` modules and retarget citations, or record an explicit accepted exception in
   `docs/reorganization-plan.md`.
 - Dead re-exports after the split: `src/runtime/controller/rpc.ts:1-6` re-exports `GoalController`
-  with zero importers (RPC uses the structural `RpcGoalController` at `src/rpc-handlers.ts:7`);
+  with zero importers (RPC uses the structural `RpcGoalController` at `src/runtime/rpc-handlers.ts:7`);
   `src/runtime/controller/state.ts:119-125` has an unused re-export block. **Fix:** delete both and
   collapse the double facade where import compatibility allows.
 - `src/runtime/controller/core.ts:25` — comment "may not become its own line: docs cite
   controller.ts:68 for the epoch field" is now stale (`docs/runtime.html:32` cites
   `state.ts · Runtime.epoch`). **Fix:** delete the comment and its line-layout constraint.
-- Stale path strings in `src/**` comments: `src/hud/index.ts:5`, `src/tui/hud/card.tsx:7`,
-  `src/core/history.ts:2`, `src/core/repull.ts:8`, `src/runtime/evaluator.ts:306`,
-  `src/core/evaluation-gate.ts:11`, `src/tui/dialog/status.tsx:2` (`scripts/render-dialog.tsx`),
+- Stale path strings in `src/**` comments: `src/core/ui/hud.ts:5`, `src/tui/hud/card.tsx:7`,
+  `src/core/telemetry/history.ts:2`, `src/core/ui/repull.ts:8`, `src/runtime/evaluator.ts:306`,
+  `src/core/judging/evaluation-gate.ts:11`, `src/tui/dialog/status.tsx:2` (`scripts/render-dialog.tsx`),
   `src/plugin/harness/index.ts:90` (`SPEC-workstreams.md CXLI`). **Fix:** retarget to the new homes.
 - Stale doc pins: `docs/runtime.html:11,35-39` cite `src/runtime/controller.ts` / `src/index.ts`
   for `verifyMet` and backoff constants now in `core.ts` / `loop.ts` / `plugin/setup.ts`.

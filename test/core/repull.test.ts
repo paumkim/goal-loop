@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { makeGoalRefresh } from "../../src/core/repull.ts"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import { makeGoalRefresh } from "../../src/core/ui/repull.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const liveSnapshot = (): GoalSnapshot =>
   ({

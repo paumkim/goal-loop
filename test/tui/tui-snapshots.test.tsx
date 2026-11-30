@@ -16,7 +16,7 @@ import { RGBA } from "@opentui/core"
 import type { JSX } from "@opentui/solid"
 import { DialogFooter, HudCard, type HudCardTheme } from "../../src/hud-card.tsx"
 import { StatusDialogBody } from "../../src/status-dialog.tsx"
-import type { GoalSnapshot, VerdictEntry } from "../../src/core/types.ts"
+import type { GoalSnapshot, VerdictEntry } from "../../src/core/foundation/types.ts"
 import type { HistoryTheme } from "../../src/tui-history.tsx"
 
 const now = 1_800_000_000_000

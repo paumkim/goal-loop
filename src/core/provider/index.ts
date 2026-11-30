@@ -1,0 +1,8 @@
+/**
+ * Public surface for provider communication: the normalized signal, the classifier, the verbatim reason
+ * and the wait. `src/core/errors.ts` re-exports this, so importers keep their existing paths.
+ */
+export { readProviderSignal, parseRetryAfter, type ProviderSignal } from "./signal.ts"
+export { classifyFailure, isUsageLimitError, isNotFoundError, type Classified, type FailureClass } from "./classify.ts"
+export { providerReason, providerCode } from "./render.ts"
+export { retryDelayMs } from "./retry.ts"

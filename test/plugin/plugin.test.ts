@@ -4,10 +4,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
 import { COLD_REPLAY, RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../../src/index.ts"
-import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../../src/core/evaluator-agent.ts"
-import { standbyKey } from "../../src/core/coordinator-wait.ts"
+import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../../src/core/judging/evaluator-agent.ts"
+import { standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
 import { mergeTurnWakeText, MESSAGE_WAKE_TEXT, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
-import { PLANNER_AGENT_ID } from "../../src/core/planner.ts"
+import { PLANNER_AGENT_ID } from "../../src/core/judging/planner.ts"
 
 /** A throwaway git repository with a `dev` branch. */
 function repository(): string {
@@ -1775,9 +1775,9 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     const root = join(import.meta.dir, "..", "..")
     const read = (path: string) => readFileSync(join(root, path), "utf8")
     const host = read("src/plugin/setup.ts")
-    const child = read("src/host-child.ts")
+    const child = read("src/plugin/host-child.ts")
     const harness = read("src/plugin/harness/index.ts")
-    const hooks = read("src/hooks.ts")
+    const hooks = read("src/plugin/host-hooks.ts")
     const events = read("src/runtime/events.ts")
     const stripComments = (src: string) => src.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n")
     const code = stripComments(harness) + stripComments(hooks) + stripComments(child) + stripComments(host)
@@ -1812,8 +1812,9 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(code).toContain("agentID: EVALUATOR_AGENT_ID")
     expect(code).toContain("noteInternal(id, internalAgent ?? agentID)")
     expect(code).toContain("internalAgent: PLANNER_AGENT_ID")
-    // The event router drops evaluator child completions so a stale report cannot decide a new verdict.
-    expect(events).toContain("internalAgent === EVALUATOR_AGENT_ID")
+    // The router judges a turn only when its provider stream goes idle; the terminal event no longer decides.
+    expect(events).toContain("session.text.delta")
+    expect(events).not.toContain("internalAgent === EVALUATOR_AGENT_ID")
     expect(code).toContain("evaluatorContext(sessionID, signal)")
     const judgeBody = code.slice(code.indexOf("const spawnEvaluator ="), code.indexOf("const evaluatorContext ="))
     expect(judgeBody).not.toContain("session.synthetic")
@@ -1833,7 +1834,7 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(read("src/plugin/goal-loop/raw-directive.ts")).not.toContain("arm({")
     expect(read("opencode.json.example")).not.toContain("subagent_depth")
     // The native-report ingestion helpers belonged to the removed worker-delegation path.
-    const agent = read("src/core/evaluator-agent.ts")
+    const agent = read("src/core/judging/evaluator-agent.ts")
     expect(agent).not.toContain("findNativeReport")
     expect(agent).not.toContain("parseSubagentReport")
   })
@@ -2471,7 +2472,7 @@ describe("/reset-context drops context in place", () => {
 describe("goal_reset_context carries a bounded handoff", () => {
   const recap = [
     "STATE: wt/reset-context-self-serve, implementing the agent-callable reset tool",
-    "DIAGNOSIS: src/index.ts:75 COLD_REPLAY was empty; src/hooks.ts:53 consumed the mark",
+    "DIAGNOSIS: src/index.ts:75 COLD_REPLAY was empty; src/plugin/host-hooks.ts:53 consumed the mark",
     "MODEL: agent writes the recap; hook copies it into a per-session checkpoint",
     "ACTION: added goal_reset_context next to goal_msg_send",
     "NEXT: run bun run check, submit, then merge-next",

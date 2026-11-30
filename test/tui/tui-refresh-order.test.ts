@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { refreshThenStorage } from "../../src/tui.tsx"
-import type { GoalSnapshot } from "../../src/core/types.ts"
+import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const now = 1_800_000_000_000
 const zero = { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }

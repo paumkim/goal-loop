@@ -6,7 +6,7 @@ import { describe, expect, test, afterEach } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { withFileSink, FILE_LOG_MAX_BYTES } from "../../src/core/file-log.ts"
+import { withFileSink, FILE_LOG_MAX_BYTES } from "../../src/core/telemetry/file-log.ts"
 import type { Logger } from "../../src/runtime/ports.ts"
 
 const dirs: string[] = []

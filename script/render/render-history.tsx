@@ -18,7 +18,7 @@ import { HistoryBlock, type HistoryTheme } from "../../src/tui-history.tsx"
 import { positiveFinite as checkPositiveFinite } from "./positive-finite.ts"
 import { PALETTE } from "./render-theme.ts"
 import { monoFlag } from "./render-fixtures.ts"
-import type { GoalSnapshot, Verdict } from "../../src/core/types.ts"
+import type { GoalSnapshot, Verdict } from "../../src/core/foundation/types.ts"
 
 /** [width, height, --flags…]: flags may appear in any slot; positionals must be positive finite numbers. */
 const rawArgv = process.argv.slice(2)

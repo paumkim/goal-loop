@@ -1,9 +1,9 @@
-import type { GoalConfig } from "../../core/config.ts"
+import type { GoalConfig } from "../../core/foundation/config.ts"
 import {
   type CommitPolicy,
   type UsageSnapshot,
-} from "../../core/types.ts"
-import { resolveVerifyChecks } from "../../core/verify-matrix.ts"
+} from "../../core/foundation/types.ts"
+import { resolveVerifyChecks } from "../../core/evidence/verify-matrix.ts"
 import type { BackgroundPort, Clock, EmitterPort, EvaluatorPort, Logger, SessionPort, VerifierPort } from "../ports.ts"
 import type { GoalStore } from "../store.ts"
 
@@ -88,7 +88,7 @@ export interface Runtime {
   /** Last host-measured figures, computed at evaluation time: spend vs the record baseline and the estimated prompt-context size. Carried by every `changed` snapshot this session emits until recomputed (compaction landing drops or replaces the context half — it describes a context the host just replaced). Runtime-local; a restored runtime drops it. */
   figures?: { readonly spend?: UsageSnapshot; readonly contextSize?: number; readonly contextLimit?: number }
   /** Reuse cache for identical fresh verification-command results within the same evaluated turn/HEAD. */
-  verifyCache?: { head?: string; turn: number; results: Map<string, import("../../core/types.ts").VerifyCheckEvidence> }
+  verifyCache?: { head?: string; turn: number; results: Map<string, import("../../core/foundation/types.ts").VerifyCheckEvidence> }
 }
 
 export type InterruptReason = "user" | "shutdown" | "superseded" | "inactivity" | (string & {})
