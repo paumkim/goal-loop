@@ -406,6 +406,35 @@
       "submittedAt": "2026-11-30T13:25:57Z",
       "mergedAt": "2026-11-30T13:29:01Z",
       "mergedInto": "dev"
+    },
+    "coordinator-merge-wake-one-shot": {
+      "agent": "orchestrator",
+      "paths": "src/agents/prompts/planner.ts,src/core/prompts/judge.ts,test/core/core.test.ts,test/plugin/plugin.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/coordinator-merge-wake-one-shot",
+      "worktree": "worktree/wt-coordinator-merge-wake-one-shot",
+      "status": "done",
+      "createdAt": "2026-11-30T13:34:31Z",
+      "activityAt": "2026-11-30T13:34:31Z",
+      "activity": "claimed coordinator-merge-wake-one-shot — ready for work",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-30T13:34:31Z",
+      "releasedAt": "2026-11-30T13:40:07Z",
+      "releaseReason": "released"
+    },
+    "coordinator-merge-wake-gate": {
+      "agent": "orchestrator",
+      "paths": "src/core/coordinator/coordinator-wait.ts,src/core/prompts/judge.ts,src/plugin/hooks/standby.ts,src/plugin/hooks/messaging.ts,packages/coordinator/bin/coordinator,script/gate/wiring-audit.ts,test/coordinator/coordinator-wait.test.ts,test/plugin/plugin.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/coordinator-merge-wake-gate",
+      "worktree": "worktree/wt-coordinator-merge-wake-gate",
+      "status": "done",
+      "createdAt": "2026-11-30T13:40:23Z",
+      "activityAt": "2026-11-30T13:46:12Z",
+      "activity": "submitted coordinator-merge-wake-gate — awaiting merge",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-30T13:40:23Z",
+      "submittedAt": "2026-11-30T13:46:12Z",
+      "mergedAt": "2026-11-30T14:00:42Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
