@@ -501,6 +501,32 @@
       "submittedAt": "2026-11-30T16:10:12Z",
       "mergedAt": "2026-11-30T16:13:20Z",
       "mergedInto": "dev"
+    },
+    "instant-tabs": {
+      "agent": "build",
+      "paths": "AGENTS.md,SPEC.md,dist/tui.js,docs/changelog.html,src/core/ui/rpc-pump.ts,src/plugin/hooks/tools.ts,src/plugin/setup.ts,src/runtime/rpc.ts,src/tui/app.tsx,src/tui/rpc-pump-setup.ts,test/plugin/helpers.ts,test/plugin/tab-tool.test.ts,test/tui/rpc-pump-setup.test.ts",
+      "branch": "wt/instant-tabs",
+      "worktree": "worktree/wt-instant-tabs",
+      "status": "submitted",
+      "createdAt": "2026-11-30T19:54:43Z",
+      "activityAt": "2026-11-30T19:55:42Z",
+      "activity": "submitted instant-tabs — awaiting merge",
+      "session": "ses_dd2015002ffe3h3Ieep3CrZm7Q",
+      "sessionAt": "2026-11-30T19:54:43Z",
+      "submittedAt": "2026-11-30T19:55:42Z"
+    },
+    "advancement-file-line": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/advancement-checklist,packages/coordinator/bin/coordinator,packages/coordinator/test/advancement-checklist.test.ts,docs/changelog.html",
+      "branch": "wt/advancement-file-line",
+      "worktree": "worktree/wt-advancement-file-line",
+      "status": "done",
+      "createdAt": "2026-11-30T20:09:25Z",
+      "activityAt": "2026-11-30T20:12:57Z",
+      "activity": "submitted advancement-file-line — awaiting merge",
+      "submittedAt": "2026-11-30T20:12:57Z",
+      "mergedAt": "2026-11-30T20:16:02Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
