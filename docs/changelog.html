@@ -269,3 +269,5 @@
 <!-- behavior-change: spec-anchors-inverted-region — the SPEC anchor tool now fails fast on inverted per-slug region markers and refuses to append to a slug marker outside the writable region, preventing stray historical anchors from being overwritten. Tests pin out-of-region refusal and inversion-only diagnostics. -->
 
 <!-- behavior-change: format-value-throws-on-nested-bigint — formatValue no longer throws on nested bigints, circular structures or hostile toJSON/toString implementations; nested bigints render with the same `n` suffix as top-level ones and other unserializable values fall back to safe text. -->
+
+<!-- behavior-change: branch-exists-matches-directory — branchExists no longer reports a branch as existing when only a directory of nested refs shares its name (refs/heads/a/b no longer makes branch `a` appear to exist). -->

@@ -105,7 +105,14 @@ export function currentBranch(gitDir: string): string | undefined {
 export function branchExists(gitDir: string, branch: string): boolean {
   const ref = `refs/heads/${branch}`
   for (const dir of refDirs(gitDir)) {
-    if (existsSync(join(dir, "refs", "heads", branch))) return true
+    // A branch with slashes is stored as nested directories (refs/heads/a/b). existsSync on
+    // refs/heads/a would see that directory and falsely report branch `a` exists, so require a file.
+    const loose = join(dir, "refs", "heads", branch)
+    try {
+      if (statSync(loose).isFile()) return true
+    } catch {
+      // Absent or unreadable — fall through to packed-refs, as with other best-effort reads.
+    }
     const packed = read(join(dir, "packed-refs"))
     if (!packed) continue
     for (const line of packed.split("\n")) {
