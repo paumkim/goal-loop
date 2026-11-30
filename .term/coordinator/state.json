@@ -10228,6 +10228,21 @@
       "submittedAt": "2026-11-30T05:28:28Z",
       "mergedAt": "2026-11-30T05:31:15Z",
       "mergedInto": "dev"
+    },
+    "copy-flash-on-success": {
+      "agent": "build",
+      "paths": "src,test,docs,SPEC.md,specs,dist,script,prompts,AGENTS.md,README.md,STRUCTURE.md",
+      "branch": "wt/copy-flash-on-success",
+      "worktree": "worktree/wt-copy-flash-on-success",
+      "status": "done",
+      "createdAt": "2026-11-30T05:37:26Z",
+      "activityAt": "2026-11-30T05:46:01Z",
+      "activity": "submitted copy-flash-on-success — awaiting merge",
+      "session": "ses_e02d58ef0ffeT9sbOms2i9BF5M",
+      "sessionAt": "2026-11-30T05:37:27Z",
+      "submittedAt": "2026-11-30T05:46:01Z",
+      "mergedAt": "2026-11-30T05:48:43Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
