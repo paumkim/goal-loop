@@ -1,6 +1,6 @@
 /**
  * Pure helpers behind the goal-history rendering in the TUI detail dialog (`src/tui-history.tsx`).
- * No I/O, no JSX, no theme — everything here is unit-tested in `test/history.test.ts`.
+ * No I/O, no JSX, no theme — everything here is unit-tested in `test/core/history.test.ts`.
  */
 import { nonNegative } from "../ui/format.ts"
 import type { VerdictEntry } from "../foundation/types.ts"

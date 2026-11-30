@@ -58,4 +58,4 @@ Agent intent is still required for: choosing the goal and its acceptance criteri
 
 ## Where the detail lives
 
-Full protocol: `SPEC.md`, `README.md` ("Repository map"), `specs/README.md` (authority map), `docs/parallel-work.md`, `docs/judge-flow.md`. Contributor and release rules: `CONTRIBUTING.md`, `RELEASE-CHECKLIST.md`. Reorganization plan: `docs/reorganization-plan.md`. Config options and env vars: `src/core/foundation/config.ts`. Install/config pages: `docs/install.html`, `docs/config.html`.
+Full protocol: `SPEC.md`, `README.md` ("Repository map"), `specs/README.md` (authority map), `docs/parallel-work.md`, `docs/judge-flow.md`. Contributor and release rules: `CONTRIBUTING.md`, `RELEASE-CHECKLIST.md`. Config options and env vars: `src/core/foundation/config.ts`. Install/config pages: `docs/install.html`, `docs/config.html`.

@@ -43,16 +43,16 @@ The 167 broad matches are all false positives or historical/definitional referen
 | `packages/coordinator/bin/coordinator` | 11 | `mktemp` templates such as `.state.XXXXXX`, not markers. |
 | `SPEC.md` | 9 | Roman-numeral workstream labels (`XXXV`, `XXXVI`, `XXXIX`) in historical resolutions. |
 | `docs/changelog.html` | 8 | Roman-numeral workstream labels inside pending/behavior-change HTML comments. |
-| `test/plugin.test.ts`, `test/core.test.ts`, `src/plugin/host-hooks.ts`, `src/runtime/controller.ts` | 8 | Roman numerals in test names and explanatory comments (`CXXX`, `LXXXVII`, `XXXVII`, `CXXXVIII`). |
+| `test/plugin/plugin.test.ts`, `test/core/core.test.ts`, `src/plugin/host-hooks.ts`, `src/runtime/controller.ts` | 8 | Roman numerals in test names and explanatory comments (`CXXX`, `LXXXVII`, `XXXVII`, `CXXXVIII`). |
 | `bun.lock` | 3 | `XXX` inside base64 integrity hashes. Dependency lockfile — out of scope. |
 | `docs/improvement-backlog.json` | 3 | Workstream labels plus the word `TODO/FIXME` inside a **done** item's historical `improvement` text. Not a marker comment. |
-| `checklist/over-engineering-checklist.md` | 1 | Standing rule: `No TODO / FIXME / HACK / XXX markers in src, bin, scripts, packages.` Keep. |
+| `docs/audits/over-engineering-checklist.md` | 1 | Standing rule: `No TODO / FIXME / HACK / XXX markers in src, bin, scripts, packages.` Keep. |
 
 The word-boundary scans narrow this further: the 19 case-sensitive matches are 15 workstream-log
 lines plus the four definitional references above. The 26 case-insensitive matches add four
 `"todo"` status/tool-name literals (`src/prompter/backlog.ts`,
-`test/improvement-backlog.test.ts`, `test/intent-icons.test.ts`,
-`test/prompter-backlog.test.ts`) and two lowercase quoted `todo` lines in
+`test/docs/improvement-backlog.test.ts`, `test/tui/intent-icons.test.ts`,
+`test/prompter/prompter-backlog.test.ts`) and two lowercase quoted `todo` lines in
 `SPEC-workstreams.md`. None is a marker comment.
 
 Binary asset hits (`assets/goal-status.png`, `assets/goal-verifier.png`, `assets/goal-workflow.png`)

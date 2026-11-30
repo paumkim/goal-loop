@@ -11,7 +11,7 @@
  * `opencodeCliGuide` renders the operating guide the first-turn directive injects as an `<opencode-cli>`
  * block. The guide content is the operator runbook for opencode v2: how to learn what is installed, where
  * the plugin API contract lives, how to verify without touching host sources, and how to report what was
- * verified at which layer. Key invariants are pinned by `test/opencode-cli.test.ts`.
+ * verified at which layer. Key invariants are pinned by `test/core/opencode-cli.test.ts`.
  * Smoke-testing uses the installed binary directly; tmux capture-pane -p is the zero-install fallback in step 5.
  *
  * Trigger scope decision: the matcher is deliberately a bare word match on `opencode`, not a cli-ish-keyword

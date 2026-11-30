@@ -2,7 +2,7 @@
  * Find-in-record, pure: the dossier tab's live spotlight. Given the rendered line texts
  * and a query, decide which lines match, count the occurrences, split one line into
  * highlighted segments, and label the count for the paint. No I/O, no JSX, no theme;
- * unit-tested in `test/find.test.ts`.
+ * unit-tested in `test/core/find.test.ts`.
  *
  * Honesty rules, same as the rest of the plugin: matching is a LITERAL, case-insensitive
  * substring scan — a query is never reinterpreted as a pattern; a blank query matches

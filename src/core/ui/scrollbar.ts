@@ -1,7 +1,7 @@
 /**
  * Pure chrome decision behind the status dialog's scrollbar: one place that decides the
  * track and thumb tones opentui's ScrollBarRenderable paints with, read from the host theme's
- * REAL nested palette. No I/O, no JSX, no event wiring; unit-tested in `test/scrollbar.test.tsx`.
+ * REAL nested palette. No I/O, no JSX, no event wiring; unit-tested in `test/tui/scrollbar.test.tsx`.
  *
  * Why this exists as a module instead of inline JSX at the scrollbox site: the scrollbox in
  * `tui.tsx` is host-owned, the scrollbar it ships is a real GUI surface (drag the thumb,

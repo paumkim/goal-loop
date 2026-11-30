@@ -4,7 +4,7 @@
  * record can leave the process — an issue, a handoff, a review. Pure name and content
  * construction; the single I/O point is one synchronous `writeFileSync(..., "wx")`, which
  * is what makes "never overwrites" a guarantee of the filesystem rather than a promise of
- * this module. Unit-tested in `test/dossier-export.test.ts`.
+ * this module. Unit-tested in `test/core/dossier-export.test.ts`.
  *
  * Honesty rules, same as the rest of the plugin: the file is the record's own bytes
  * (`buildLoopDossier` output, nothing added, nothing elided); a clock that cannot produce

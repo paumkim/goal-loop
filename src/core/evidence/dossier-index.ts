@@ -5,7 +5,7 @@
  * construction; the I/O lives at the edges — `readdirSync` plus a bounded chunked read for
  * the scan and a single synchronous `writeFileSync(..., "wx")` for the write, which is what
  * makes "never overwrites" a guarantee of the filesystem rather than a promise of this module.
- * Unit-tested in `test/dossier-index.test.ts`.
+ * Unit-tested in `test/core/dossier-index.test.ts`.
  *
  * What counts as an exported dossier artifact is exactly four families plus this index's own:
  *   - `goal-dossier-<stamp>[-n].md`         kind `dossier`       (goal.dossier.export)

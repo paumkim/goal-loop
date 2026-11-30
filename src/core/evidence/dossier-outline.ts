@@ -4,7 +4,7 @@
  * chip can quote that section verbatim. The classification is line-oriented and deterministic; a
  * one-pass fence state machine (the same pairing rules as `dossierLines`) keeps fenced payloads
  * verbatim even when they contain marker-looking lines. No I/O, no JSX, no theme; unit-tested in
- * `test/dossier-outline.test.ts`.
+ * `test/core/dossier-outline.test.ts`.
  *
  * Honesty rules, same as the builder it consumes: nothing is reworded, re-wrapped, or elided —
  * every section's `raw` is the document's own bytes for that section, heading included, and the

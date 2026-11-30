@@ -19,7 +19,6 @@ can tell where a change belongs.
 | Gate contract and executable chain | `package.json` (`check`), `script/README.md` (catalog) |
 | Site pages, runbooks, audits and assets | `docs/` (see `docs/README.md`) |
 | Contribution, release and PR rules | `CONTRIBUTING.md`, `RELEASE-CHECKLIST.md` |
-| Reorganization plan and phase order | `docs/reorganization-plan.md` |
 
 ## Rules
 

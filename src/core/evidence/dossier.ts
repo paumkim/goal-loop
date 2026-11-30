@@ -2,7 +2,7 @@
  * Pure builder behind the `goal.dossier.copy` palette command: renders the record the
  * TUI snapshot carries as one self-contained Markdown document — the goal's condition,
  * armed/elapsed, the per-turn verdict trail with the evaluator's full reasons, and
- * the verify gate's last word. No I/O, no JSX, no theme; unit-tested in `test/dossier.test.ts`.
+ * the verify gate's last word. No I/O, no JSX, no theme; unit-tested in `test/core/dossier.test.ts`.
  *
  * Honesty rules, same as the rest of the plugin: a measurement the record does not carry
  * is printed as "—", never estimated; free text (condition, summaries, reasons, verify

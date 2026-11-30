@@ -17,7 +17,7 @@ const directRuleBody = (branch: string) => `Commit the finished work to the \`${
  * The commit rule as one line, shared by every audience that needs it: agent instructions (`suffix`, used by
  * continuation/retry/check-in), the system reminder (`system`) and the evaluator facts (`facts`). Coordinator
  * repositories speak in `wt/<slug>` + submit terms; direct repositories name the target branch. Kept
- * byte-identical with the pre-refactor prompt text; `test/commit-rule.test.ts` pins every variant.
+ * byte-identical with the pre-refactor prompt text; `test/core/commit-rule.test.ts` pins every variant.
  */
 export const commitRuleSentence = (policy: CommitPolicy, kind: "suffix" | "prompt" | "checkin" | "system" | "facts"): string => {
   const branch = policy.branch

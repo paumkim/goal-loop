@@ -4,7 +4,7 @@
  * fence, table, bullet, blank, body — stripping the structural markers (`#`, `>`) so the
  * dialog renders the record, never raw syntax noise. The classification is line-oriented and
  * deterministic; a one-pass fence state machine keeps fenced payloads verbatim even when they
- * contain marker-looking lines. No I/O, no JSX, no theme; unit-tested in `test/dossier-view.test.ts`.
+ * contain marker-looking lines. No I/O, no JSX, no theme; unit-tested in `test/core/dossier-view.test.ts`.
  *
  * Honesty rules, same as the builder it consumes: nothing is reworded, re-wrapped, or elided —
  * every line of the document reaches the paint in order, only the two structural prefixes
