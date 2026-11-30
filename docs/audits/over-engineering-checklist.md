@@ -9,7 +9,7 @@ Method: read-only audit produced the findings; each was then fixed one at a time
 
 - `src/core/**` (50 files), `src/runtime/**` (8 files)
 - `src/index.ts`, `src/tui.tsx`, `src/runtime/rpc.ts`, top-level `src/*.tsx|ts` helpers
-- `src/prompter/**`, `bin/**`, `install.sh`
+- `bin/**`, `install.sh`
 - `scripts/**` (21 files), `packages/coordinator/**`, root config/docs, representative `test/**` sample
 - Source total: ~61k lines across `src`, `bin`, `scripts`, `packages`, `test` (`wc -l`)
 
@@ -35,7 +35,7 @@ All findings from the audit have been fixed and removed; no completed items rema
 - No `TODO` / `FIXME` / `HACK` / `XXX` markers in `src`, `bin`, `scripts`, `packages`.
 - No commented-out code blocks; the few `// if ...` lines are explanatory prose.
 - `bun run check` wiring gate: 26/26 config fields have a consumer, 20/20 env vars documented in README and config, 38/38 wiring checks passed — no speculative config knobs detected.
-- Debug `console.*` uses (`src/index.ts:126,127`, `src/prompter/cli.ts:17,18`, `src/tui.tsx:56`) are intentional logger/CLI output, not leftovers.
+- Debug `console.*` uses (`src/index.ts:126,127`, `src/tui.tsx:56`) are intentional logger/CLI output, not leftovers.
 - `scripts/positive-finite.ts`, `scripts/render-fixtures.ts`, `scripts/render-theme.ts` already de-duplicate shared render logic — do not "fix" again.
 
 ## Recurring patterns / watch list
@@ -138,11 +138,11 @@ Low:
 - `src/core/ui/hud.ts:47,597` and `src/runtime/controller.ts:64` - magic value. Two literal `2` retry thresholds duplicate `COMPACT_MISS_RETRY`. Minimal fix: import the constant into `src/core/ui/hud.ts`. Status: fixed in iteration 5 (see disposition).
 - `src/core/errors/index.ts:63,69` - copy-paste drift. `QUOTA_CODE` and `FREE_USAGE_ERROR` repeat free-usage patterns; both were touched in the same recent commit. Minimal fix: build one pattern and compose the second from it. Status: fixed in iteration 5 (see disposition).
 - `src/runtime/controller.ts:2071,2215` - duplicated clamp. `verifyConcurrency` is clamped with the same `Math.max(1, Math.min(8, Math.floor(x || 2)))` expression in two places. Minimal fix: clamp once at config load. Status: fixed in iteration 5 (see disposition).
-- `src/prompter/config.ts:12,107` - dead config field. `configFile` is merged into `Config` but `loadConfig` builds the path from `DEFAULT_CONFIG.configFile`. Minimal fix: read the merged field at :107. Status: fixed in iteration 5 (see disposition).
+- `config.ts:12,107` - dead config field. `configFile` is merged into `Config` but `loadConfig` builds the path from `DEFAULT_CONFIG.configFile`. Minimal fix: read the merged field at :107. Status: fixed in iteration 5 (see disposition).
 - `src/core/evidence/verify-matrix.ts:39-40,233` - unused exported fields. `broadGoal` and `requiredTypes` are returned in the policy object but no consumer outside the module reads them; the controller recomputes its own filter at :1824. Minimal fix: drop the two fields from the returned type. Status: fixed in iteration 5 (see disposition).
 - `src/runtime/store.ts:118` - tests-only method. `loadLive` has six test references and no production caller. Keep it and its tests intact; confirm it is not a planned API before deleting. Status: intentionally retained by design (see iteration 5 disposition).
 - `src/tui.tsx:974-988` - over-defensive guard. `contextRowsFor` names its wiring terms through `wires(fn: unknown)`, and the comment says the mount wires every action unconditionally. Minimal fix: pass booleans from the mount and delete the guard. Status: fixed in iteration 5 (see disposition).
-- `src/prompter/driver.ts:93` - magic value. The test server port is `4700 + Math.floor(Math.random() * 200)` with no named constant. Minimal fix: name the base and range at the top of the file. Status: fixed in iteration 5 (see disposition).
+- `driver.ts:93` - magic value. The test server port is `4700 + Math.floor(Math.random() * 200)` with no named constant. Minimal fix: name the base and range at the top of the file. Status: fixed in iteration 5 (see disposition).
 - `scripts/e2e.ts:165` - swallowed error. The event subscription ends in `(() => {}).catch(() => {})`. Minimal fix: log the rejection before continuing. Status: fixed in iteration 5 (see disposition).
 - `src/index.ts:158,261` - single-use helper. `probeFlag` has one caller. Minimal fix: inline the `parseBool` call. Status: fixed in iteration 5 (see disposition).
 - `src/tui-history.tsx:121,155,436,505`, `src/tui.tsx:1043` - magic value. Five copies of the 1600 ms copy-acknowledgment timeout. Minimal fix: export one `COPY_ACK_MS` constant. Status: fixed in iteration 5 (see disposition).
@@ -166,7 +166,7 @@ Low:
 
 - Generated-file drift: `bun scripts/build.ts --check` printed `ok: dist/tui.js matches a fresh build`. No hand-edit evidence in `dist/`.
 - Task markers: 14 matches for `TODO|FIXME|HACK|XXX` in `src`, `scripts`, and the coordinator binary are Roman-numeral workstream references or `mktemp` templates. No stale task markers.
-- `CONFIG_TEMPLATE` is read at `src/prompter/cli.ts:240`; not dead.
+- `CONFIG_TEMPLATE` is read at `cli.ts:240`; not dead.
 - `spec-check --write` is a documented no-op compatibility shim at `scripts/spec-check.ts:19-20,121`; not a hidden flag.
 - `preflight_merge_risks` at `packages/coordinator/bin/coordinator:1088` uses `$scratch` and `$slug`; the reported unused-argument claim was false.
 - `do_heartbeat` is a registered CLI command at :2127-2128; not dead code.
@@ -282,7 +282,7 @@ wiring-audit: 38/38 checks passed
 
 Third read-only audit. Base: `dev` @ `9eeee9ef1c130ab6f374312f363962c4ac4248b2` (`chore(coordinator): record hot-reload-no-stale-writes lease done after merge`). 67 commits landed since the iteration-2 base `e3a719b`; most are runtime fixes from the goal-loop sessions.
 Work branch: `wt/over-engineering-audit-iter3`, claimed with `coordinator claim over-engineering-audit-iter3 --agent build --paths checklist/`.
-Method: five parallel read-only streams (core, runtime/entry, UI/prompter, scripts/docs/generated, and re-validation of every open item), then an orchestrator `grep`/`sed` pass over every new claim whose line numbers did not match the file. Several stream claims were dropped because the orchestrator could not reproduce them (`findLineMatch`/`findCount`, `render-help.ts`, `writeMarker`, a duplicated config resolver). No production file changed; all `file:line` values are against this base.
+Method: five parallel read-only streams (core, runtime/entry, UI/loop, scripts/docs/generated, and re-validation of every open item), then an orchestrator `grep`/`sed` pass over every new claim whose line numbers did not match the file. Several stream claims were dropped because the orchestrator could not reproduce them (`findLineMatch`/`findCount`, `render-help.ts`, `writeMarker`, a duplicated config resolver). No production file changed; all `file:line` values are against this base.
 
 ### Findings by severity (iteration 3)
 
@@ -300,7 +300,7 @@ Low:
 
 - `src/tui/keymap.ts:82,91,104,118,133,147,199,227` and `src/core/ui/dialog-keys.ts:87,99,114,130,146,163,180,194,206,218,230,242,254` - copy-paste drift / swallowed errors. 21 `try { ... } catch {}` blocks wrap pure key-handler state updates (`togglePin`, `toggleExpanded`, `setContextOpen`, `nextMenuIndex`) and discard every exception with no log or notice. Minimal fix: one shared `safeRun(fn)` that logs once, used by both tables. Status: fixed in iteration 5 (see disposition).
 - `src/hud-card.tsx:66-67`, `src/tui-history.tsx:48-49` - duplicated single-use alias. `verdictColor` and `colorFor` are the same one-line body `verdictEntryAccentColor(theme, entry, mono)` with renamed parameters. Minimal fix: call the shared function directly at the three render sites and delete both aliases. Status: fixed in iteration 5 (see disposition).
-- `src/prompter/cli.ts:164,221` - single-use helper. `awaitRunTask` has exactly two repo references: its definition at :221 and one call at :164. Minimal fix: inline it at the call site. Status: fixed in iteration 5 (see disposition).
+- `cli.ts:164,221` - single-use helper. `awaitRunTask` has exactly two repo references: its definition at :221 and one call at :164. Minimal fix: inline it at the call site. Status: fixed in iteration 5 (see disposition).
 - `src/status-dialog.tsx:352,366,380,394` - magic value. The 2400 ms acknowledgment timeout is a bare literal in four separate `setTimeout` calls. Minimal fix: one `ACK_MS` constant. Status: fixed in iteration 5 (see disposition).
 - `src/tui.tsx:414,783,805,1063` - magic value. Toast durations are bare literals (`30000`, `8000`, `8_000`/`4_000`, `3_000`) while other durations use named constants (`TICK_MS`, `INTENT_TTL_MS`). Minimal fix: extend the named constants and use them at all four sites. Status: fixed in iteration 5 (see disposition).
 - `src/tui.tsx:308-1578` - complexity hot spot. `setup(context)` spans ~1270 lines and owns child sessions, event routing, hooks, timers, cleanup and the disposer. Minimal fix: move the timer/dispose bookkeeping into an existing factory rather than adding more inline state. Status: fixed in iteration 5 (see disposition).
@@ -309,7 +309,7 @@ Low:
 
 - `[Medium] src/tui.tsx:862-868` - `reconnectCatchUp` fires `refresh` and `refreshFromStorage` with `.catch(() => {})` for every stale entry, so a reconnect can silently leave stale goals in the chrome. The bounded cache and once-per-reconnect comment may make this acceptable; confirm with a dropped-stream reproduction before changing it. Status: resolved in iteration 5 (see disposition).
 - `[Low] src/index.ts:817-825` - the disposer aborts the lifetime and then awaits `restoring` and `controller.dispose()` serially. A slow restore could delay hot reload; no load measurement exists. Status: resolved in iteration 5 (see disposition).
-- `[Low] src/prompter/driver.ts:178,210` and `scripts/e2e.ts:165,208` - the same `.catch(() => {})` on a log-stream subscription and the same `Promise.race([once(...), sleep(2_000)])` flush pattern are duplicated in the driver and the e2e harness. Confirm whether the e2e copy is intentionally independent before sharing it. Status: resolved in iteration 5 (see disposition).
+- `[Low] driver.ts:178,210` and `scripts/e2e.ts:165,208` - the same `.catch(() => {})` on a log-stream subscription and the same `Promise.race([once(...), sleep(2_000)])` flush pattern are duplicated in the driver and the e2e harness. Confirm whether the e2e copy is intentionally independent before sharing it. Status: resolved in iteration 5 (see disposition).
 
 ### Re-validation of iterations 1 and 2 (all 32 open items)
 
@@ -317,7 +317,7 @@ All 32 confirmed items were checked at HEAD. 28 remain open. Three were fixed by
 
 | Finding | Original ref | Verdict | Evidence at HEAD |
 | --- | --- | --- | --- |
-| Driver test-port literal | `src/prompter/driver.ts:93` | FIXED | `01d8fd7`; now `TEST_SERVER_PORT_BASE`/`SPAN` at :13-14, used at :97. |
+| Driver test-port literal | `driver.ts:93` | FIXED | `01d8fd7`; now `TEST_SERVER_PORT_BASE`/`SPAN` at :13-14, used at :97. |
 | Single-use `probeFlag` | `src/index.ts:158,261` | FIXED | `01d8fd7`; no `probeFlag` in `src/`. |
 | Stale `bun run check` chain | `AGENTS.md:20` | FIXED | `01d8fd7`; line now ends `check:spec (tsc first) → check:wiring`. |
 | `commit.enabled` "missing field" | `docs/wiring-audit.md:29` | INACCURATE | `src/core/foundation/config.ts:68` declares `enabled`; `src/index.ts:315` reads `config.commit.enabled`. |
@@ -333,11 +333,11 @@ All 32 confirmed items were checked at HEAD. 28 remain open. Three were fixed by
 | Hardcoded retry `2` | `src/core/ui/hud.ts:47,597`, `controller.ts:64` | OPEN | Still literal. |
 | Duplicated quota patterns | `src/core/errors/index.ts:63,69` | OPEN | Still repeated. |
 | Duplicated clamp | `controller.ts:2071,2215` | OPEN | Both `Math.max(1, Math.min(8, Math.floor(...)))` present. |
-| Dead `configFile` merge | `src/prompter/config.ts:12,107` | OPEN | :107 still uses `DEFAULT_CONFIG.configFile`, not merged field. |
+| Dead `configFile` merge | `config.ts:12,107` | OPEN | :107 still uses `DEFAULT_CONFIG.configFile`, not merged field. |
 | Unused `requiredTypes` | `src/core/evidence/verify-matrix.ts:233` | OPEN | Still returned with no external consumer (`broadGoal` fixed). |
 | Tests-only `loadLive` | `src/runtime/store.ts:118` | OPEN | Six test references, no production caller; kept intact. |
 | Over-defensive `contextRowsFor` | `src/tui.tsx:974-988` | OPEN | `wires(fn: unknown)` guard still present. |
-| Unnamed test-server port | `src/prompter/driver.ts:93` | FIXED | See `01d8fd7` above; row retained for traceability. |
+| Unnamed test-server port | `driver.ts:93` | FIXED | See `01d8fd7` above; row retained for traceability. |
 | Copy-ack timeout 1600 | `src/tui.tsx:1043` + history/status dialogs | OPEN | Six code sites: `status-dialog.tsx:237`, `tui-history.tsx:121,155,436,505`, `tui.tsx:1043`. |
 | Swallowed learning/mirror errors | `src/core/telemetry/learning-log.ts:266`, `src/core/judging/mirror.ts:53` | OPEN | Both explicit `// swallow` comments remain. |
 | Duplicate changelog footer | `docs/changelog.html:59-60` | OPEN | Two `<footer class="foot">` blocks, stamps 2026-11-26 and 2026-11-25. |
@@ -384,7 +384,7 @@ Updated counts including this addendum: 1 High, 0 new Medium, 13 new Low confirm
 
 ### Verified non-findings (iteration 3)
 
-- `TODO`/`FIXME`/`HACK`/`XXX` matches in `src/core/telemetry/todo-candidates.ts`, `src/runtime/ports.ts`, `src/prompter/...`, `scripts/todo-triage-audit.ts` are the read-only triage machinery and its type declarations, not stale task markers.
+- `TODO`/`FIXME`/`HACK`/`XXX` matches in `src/core/telemetry/todo-candidates.ts`, `src/runtime/ports.ts`, `scripts/todo-triage-audit.ts` are the read-only triage machinery and its type declarations, not stale task markers.
 - `bun run check` wiring gate: 38/38 checks passed; config fields and env vars have consumers.
 - The disposition guard added in `3d9374e` (`commit`/`emit`/`notify` stop at dispose) is a correctness fix, not over-engineering; do not remove it.
 - `dist/tui.js` matches a fresh build; no hand-edited generated file found.
@@ -469,7 +469,7 @@ Low:
 - L-23 `src/runtime/session-reports.ts:68-75,85-91` - duplicated logic. Writer and reader repeat the identical paginated `storage.scan` loop with `limit: 200`, prefix filter and cursor chase. Evidence: `70 const page = await storage.scan({ prefix: SESSION_REPORT_PREFIX, limit: 200, ...(after ? { after } : {}) })`; `87` identical. Minimal fix: one shared scan iterator. Status: fixed in iteration 5 (see disposition).
 - L-24 `packages/coordinator/bin/coordinator:742,826` - duplicated definition. `release_submit_lock()` is defined twice with the same body inside `do_submit`; the second silently overrides the first. Evidence: `742 release_submit_lock() { state_unlock; trap - EXIT; }`; `826` identical. Minimal fix: keep one definition. Status: fixed in iteration 5 (see disposition).
 - L-25 `packages/coordinator/bin/coordinator:1546` - undocumented hook. `COORDINATOR_SKIP_CHANGELOG_FOLD` is consumed in code but appears nowhere else in the repo. Evidence: repo-wide grep → only `:1546 if [ "${COORDINATOR_SKIP_CHANGELOG_FOLD:-0}" != "1" ] ...`. Minimal fix: document it in the coordinator README or remove it. Status: fixed in iteration 5 (see disposition).
-- L-26 `src/prompter/driver.ts:119,190,235` - single-use helpers. `currentServerError` wraps one variable and is called once; `onceClose` has one call at `:221`. Evidence: `119 const currentServerError = () => serverError` + `190 const serverFailure = currentServerError()`; `235 const onceClose = ...` + `221 await Promise.race([onceClose(fileLog), sleep(2_000)])`. Minimal fix: inline both. Status: fixed in iteration 5 (see disposition).
+- L-26 `driver.ts:119,190,235` - single-use helpers. `currentServerError` wraps one variable and is called once; `onceClose` has one call at `:221`. Evidence: `119 const currentServerError = () => serverError` + `190 const serverFailure = currentServerError()`; `235 const onceClose = ...` + `221 await Promise.race([onceClose(fileLog), sleep(2_000)])`. Minimal fix: inline both. Status: fixed in iteration 5 (see disposition).
 - L-27 `scripts/clear-caches.ts:139-149` - swallowed error. A malformed coordinator config is silently replaced with the default `worktree` dir, so `--apply` can target `worktree/*/dist` under the wrong directory without warning. `isSafeGlobalPath` still validates each reported path, so this is a targeting risk, not an allowlist bypass. Evidence: `140 const value: unknown = JSON.parse(readFileSync(configFile, "utf8"))`; `145 } catch { // Fall through to the default ... }`; `149 return "worktree"`. Minimal fix: warn once before falling back. Status: fixed in iteration 5 (see disposition).
 - L-28 `scripts/clear-caches.ts:41-47,152-161` - single-implementation interface. The three-method `CacheFs` interface plus adapter exists only to stub tests; production has one implementation. Evidence: `42 export interface CacheFs {`; `152 const realFs: CacheFs = {`. Safety checks and their tests stay intact. Minimal fix: narrow the interface to the methods the tests actually stub. Status: fixed in iteration 5 (see disposition).
 - L-29 `checklist/over-engineering-checklist.md:416` and `af63308` - record-accuracy drift. The iteration-3 handoff says "Six new confirmed findings (all Low)", while its addendum says "1 High, 13 new Low"; the commit body says "14 new confirmed findings (1 High), 8 suspicions". The severity table records 0 new High and 6 new Low. Evidence: `git log -1 --format='%B' af63308` quotes the 14/8 claim; `:416` quotes the six-Low claim; `:285-295` holds the table. Minimal fix: reconcile the three counts in place and keep one source of truth. Status: fixed in iteration 5 (see disposition).
@@ -499,7 +499,7 @@ Low:
 | Hardcoded retry `2` | FIXED `8118674`; residual OPEN | Code reads `COMPACT_MISS_RETRY`; the notice string at `controller.ts:69` still hardcodes `2` (L-20). |
 | `errors.ts` duplicated quota patterns | OPEN | `:63` and `:69` repeat `freeusage(?:limit\|error)(?:error)?`. |
 | Duplicated clamp | OPEN | `controller.ts:2281,2440` both hold `Math.max(1, Math.min(8, Math.floor(... || 2)))`. |
-| Prompter `configFile` dead merge | OPEN | `config.ts:12` merges it; `:107` reads `DEFAULT_CONFIG.configFile`. |
+| Loop `configFile` dead merge | OPEN | `config.ts:12` merges it; `:107` reads `DEFAULT_CONFIG.configFile`. |
 | `verify-matrix.ts` `requiredTypes` | FIXED `8118674` | No `requiredTypes` in the file; `test/rubric-core.test.ts:130` asserts its absence. |
 | Tests-only `loadLive` | OPEN (kept intact) | `store.ts:132`; production uses `loadLiveAll()` at `controller.ts:467`. |
 | Over-defensive `wires` guard | OPEN | `tui.tsx:1022 const wires = (fn: unknown): boolean => typeof fn === "function"`; comment at `:1020` says the wiring is constant. |
@@ -604,7 +604,7 @@ Every `Status: open` line above is resolved by one of the commits below. Re-run 
 | Duplicated `enqueue`, dead `ChildRun.failed()`, unnamed token/backoff/chars limits, one-caller helpers | Shared `enqueueSerialized` in `src/core/foundation/serial-queue.ts`; dead method and helpers removed; constants named | `1fb715d` |
 | Double backlog validation | Second validation removed; the parse-time `validation` field stays because `test/improvement-backlog.test.ts` reads it | `1fb715d` |
 | 774-line `StatusDialogBody`, 1301-line `setup()`, nine goal-presence predicates, two colour aliases, 2400 ms and toast literals, `wires(fn: unknown)` guard, 1886-character props line, duplicated paginated scan, swallowed status failure | Tab renderers and timer bookkeeping extracted; shared predicate/constants/scan; guard and aliases removed; props object; failure logged | `37d2e9e` |
-| 531-line `do_merge_next`, dynamic-scope `merge_holder_stale`, undocumented `COORDINATOR_SKIP_CHANGELOG_FOLD`, "SPEC marker" wording, swallowed e2e subscription error, two prompter helpers, dead `configFile` merge, silent cache-dir fallback | Lock/trial-merge helpers with explicit arguments; hook documented; wording corrected; failures logged; helpers inlined; merged field read; warning added | `be03944` |
+| 531-line `do_merge_next`, dynamic-scope `merge_holder_stale`, undocumented `COORDINATOR_SKIP_CHANGELOG_FOLD`, "SPEC marker" wording, swallowed e2e subscription error, two driver helpers, dead `configFile` merge, silent cache-dir fallback | Lock/trial-merge helpers with explicit arguments; hook documented; wording corrected; failures logged; helpers inlined; merged field read; warning added | `be03944` |
 | Duplicate changelog footer, SPEC workstream record | One footer kept with the script tag; one compact workstream note added without growing SPEC.md past its 2070-line cap | `6ce2632` |
 | L-29 count drift | The table, addendum, handoff and commit body are reconciled in the header note and the iteration-3 handoff; this section is the single source of truth | this edit |
 

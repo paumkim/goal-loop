@@ -177,7 +177,6 @@ the tree where the evidence was decisive.
   `test/tui/tui-hud-width-measure.test.tsx:3,7,55` and `test/tui/tui-error-surface.test.ts:13`
   say `src/tui.tsx` while reading `src/tui/app.tsx`. **Fix:** retarget labels.
 - Temp directories never removed at 11 call sites across 7 files (e.g.
-  `test/prompter/prompter-state.test.ts:21`, `test/prompter/driver-server-crash.test.ts:47,95`,
   `test/runtime/verify.test.ts:321,341`). **Fix:** `afterEach`/`finally` cleanup or the shared temp
   helper.
 - Fixed real-timer sleeps instead of condition polls:

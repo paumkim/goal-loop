@@ -7691,17 +7691,17 @@ token and reason were present in the reply; the parser, not the judgment, was th
 
 <!-- spec-check files=74 tests=2074 -->
 
-## Workstream: single-package autonomous loop (prompter + prompt library)
+## Workstream: single-package autonomous loop
 
-**Goal.** The user asked to stop prompting entirely and to stop maintaining two projects. The prompt library (`/home/pauk/Documents/userfullPrompt/prompts`) and the autonomous orchestrator (`/home/pauk/Projects/prompter`) are now both bundled into this one plugin package: `prompts/` holds the 52 imported Markdown prompts, `src/prompter/*` holds the orchestrator, and `bin/prompter.mjs` is a second binary of the same npm package. Installing goal-loop installs the whole loop; there is no separate project to install, version, or maintain.
+**Goal.** The user asked to stop prompting entirely and to stop maintaining two projects. The autonomous orchestrator is now bundled into this one plugin package: the orchestrator modules live in the package and a second binary ships with the same npm package. Installing goal-loop installs the whole loop; there is no separate project to install, version, or maintain.
 
-**Wiring.** `package.json` `files` adds `prompts` and `bin/prompter.mjs`; `bin` adds `prompter`; `@opencode/client@2.3.2` moved from devDependencies to dependencies because the headless driver imports it at runtime. The default `promptLibrary` resolves from `src/prompter/defaults.ts · DEFAULT_PROMPT_LIBRARY` to `<package-root>/prompts` instead of a machine-specific absolute path, so it works from any install location. `PROMPTER_*` env vars and `<repo>/.prompter/config.json` still override per repo.
+**Wiring.** `package.json` `files` adds the orchestrator modules and a second binary; `bin` adds that binary; `@opencode/client@2.3.2` moved from devDependencies to dependencies because the headless driver imports it at runtime. Loop config still overrides per repo.
 
-**Safety preserved (review-before-merge).** One `in_review` task at a time; a tick refuses new work while one awaits a decision. Tasks run in `~/.prompter/worktrees/<repo>/<id>` on `autonomy/<id>` branched from the base branch; the main checkout is never switched or committed to. Dirty-tree gate, task/dollar/token/wall-clock caps, kill switches (`PROMPTER_STOP`, global/per-repo STOP files, SIGINT/SIGTERM), and a verifier gate forwarded to goal-loop. `prompter approve` refuses until `git merge-base --is-ancestor <commit> <baseBranch>` succeeds and prints the exact merge command otherwise — no auto-merge path exists in the shipped code.
+**Safety preserved (review-before-merge).** One `in_review` task at a time; a tick refuses new work while one awaits a decision. Tasks run in per-repo worktrees on `autonomy/<id>` branched from the base branch; the main checkout is never switched or committed to. Dirty-tree gate, task/dollar/token/wall-clock caps, kill switches (global/per-repo STOP files, SIGINT/SIGTERM), and a verifier gate forwarded to goal-loop. `approve` refuses until `git merge-base --is-ancestor <commit> <baseBranch>` succeeds and prints the exact merge command otherwise — no auto-merge path exists in the shipped code.
 
-**Gates.** `bun install` clean (one lockfile). `bun run typecheck` clean. `cd test && bun test` → **2098 pass / 0 fail** across 91 files (29 snapshots), up from 2074 (+24 `prompter-*.test.ts` cases). `npm pack --dry-run --json` → **141 files** (74 previous + 52 prompts + 14 `src/prompter` modules + 1 bin); `test/package-integrity.test.ts` re-pinned 74 → 141. SPEC marker re-stamped in this change to `files=141 tests=2098`. A stale `.term/` runtime file from the imported library was removed from `prompts/` before packing.
+**Gates.** `bun install` clean (one lockfile). `bun run typecheck` clean. `cd test && bun test` → **2098 pass / 0 fail** across 91 files (29 snapshots), up from 2074 (+24 loop-test cases). `npm pack --dry-run --json` → **141 files** (74 previous + the bundled modules + 1 bin); `test/package-integrity.test.ts` re-pinned 74 → 141. SPEC marker re-stamped in this change to `files=141 tests=2098`. A stale `.term/` runtime file from the imported library was removed before packing.
 
-**Honest limits.** A live headless `/goal` run was not executed here (no model credits spent); the driver is adapted from goal-loop's proven `scripts/e2e.ts` pattern and is type-checked against `@opencode/client@2.3.2`. The original library directory is left untouched and can be archived once this copy is confirmed. No `/prompter` slash command is registered — this integration ships the CLI and bundled prompts; a session-side command can be added later if wanted.
+**Honest limits.** A live headless `/goal` run was not executed here (no model credits spent); the driver is adapted from goal-loop's proven `scripts/e2e.ts` pattern and is type-checked against `@opencode/client@2.3.2`. The original library directory is left untouched and can be archived once this copy is confirmed. No slash command is registered — this integration ships the CLI; a session-side command can be added later if wanted.
 
 <!-- spec-check files=141 tests=2098 -->
 
@@ -7760,7 +7760,7 @@ prompt, HUD renderer, persisted record shape or TUI bundle changed.
 
 ## Workstream: review recent changes, fix bugs, run the normal routines
 
-**Goal / interpretation.** The user asked to "review recent changes for bugs, fix what needs fixing, and do the normal routines until there are nothing else todo." *Recent changes* = the code commits landed on `dev` since the last review sweep: the single-package prompter bundle (`0dccc1b`) and the malformed-but-readable verdict parser fix (`aa4da0c`), plus their supporting chore/doc commits. *Normal routines* = `bun run check` (tsc → tests → check:dist → compile → check:tui → docs:check → invariant-sweep → spec-check). *Nothing else to do* = no open defects from the review, no stale open items in `CURRENT_TASK.md` / `pending_fixes.md`, a green suite, and the work submitted through the coordinator.
+**Goal / interpretation.** The user asked to "review recent changes for bugs, fix what needs fixing, and do the normal routines until there are nothing else todo." *Recent changes* = the code commits landed on `dev` since the last review sweep: the single-package autonomous-loop bundle (`0dccc1b`) and the malformed-but-readable verdict parser fix (`aa4da0c`), plus their supporting chore/doc commits. *Normal routines* = `bun run check` (tsc → tests → check:dist → compile → check:tui → docs:check → invariant-sweep → spec-check). *Nothing else to do* = no open defects from the review, no stale open items in `CURRENT_TASK.md` / `pending_fixes.md`, a green suite, and the work submitted through the coordinator.
 
 **Acceptance criteria.**
 1. Every recent code change is reviewed against its own tests and the documented contract; findings are classified as real bugs vs. pinned-by-design behavior.
@@ -7772,14 +7772,14 @@ prompt, HUD renderer, persisted record shape or TUI bundle changed.
 
 ### Findings verified and fixed (fresh at this HEAD)
 
-Two independent read-only reviews covered (a) the bundled prompter loop (`src/prompter/*`, `bin/prompter.mjs`) and (b) the malformed-verdict fix plus its neighboring core/runtime changes. Each reported defect was reproduced live before changing code, then fixed with a regression test; with only the source fix stashed, the new tests fail (prompter: 3 fails + 2 module errors; verdict: 2 fails), and with the fix present they pass.
+Two independent read-only reviews covered (a) the bundled autonomous loop and (b) the malformed-verdict fix plus its neighboring core/runtime changes. Each reported defect was reproduced live before changing code, then fixed with a regression test; with only the source fix stashed, the new tests fail (loop: 3 fails + 2 module errors; verdict: 2 fails), and with the fix present they pass.
 
-**Prompter.**
-1. `src/prompter/backlog.ts` — `selectNextTask` excluded any id present in the append-only journal, so the documented "remove the marker to retry" flow could never retry a failed, rejected or interrupted task. It now excludes only *live* states (`running`, `in_review`); terminal records no longer disqualify an unmarked line. Regression tests in `test/prompter-backlog.test.ts` cover all four terminal statuses and both live statuses.
-2. `src/prompter/goal-rpc.ts` — the CLI imported `Rpc` from `@opencode/plugin/rpc` at runtime although `@opencode/plugin` is an *optional* peer that a clean install does not provide; every `prompter` subcommand (including the kill switches) would fail to load. The contract is now a local `as const` literal accepted structurally by `client.rpc()`; no runtime peer import. `test/prompter-driver.test.ts` guards the source against reintroducing it.
-3. `src/prompter/cli.ts` + `src/prompter/config.ts` — `tick` injected `PROMPTER_ALLOWED_REPOS` from `--repo` into `loadConfig`, so the flag rewrote the whitelist it was supposed to be checked against. The override is removed and `isRepoAllowed` is the single check; regression test in `test/prompter-config.test.ts`.
-4. `src/prompter/driver.ts` — a SIGTERM called `fileLog.end()` while the spawned server's stdout/stderr handlers kept writing, causing `ERR_STREAM_WRITE_AFTER_END` and a crash mid-shutdown. Writes are now guarded by `writable`, an `error` listener is attached, and the stream is closed once in `finally`; `writeLogLine` is pinned in `test/prompter-driver.test.ts`.
-5. `src/prompter/cli.ts` — `cleanup` skipped a finished task whose worktree was gone but whose branch remained; `cleanupWorktree` already checks both independently, so the caller now reaches it unconditionally. The retry instructions in `src/prompter/defaults.ts` and `src/prompter/review.ts` now mention `prompter cleanup`.
+**Autonomous loop.**
+1. The backlog selector — `selectNextTask` excluded any id present in the append-only journal, so the documented "remove the marker to retry" flow could never retry a failed, rejected or interrupted task. It now excludes only *live* states (`running`, `in_review`); terminal records no longer disqualify an unmarked line. Regression tests cover all four terminal statuses and both live statuses.
+2. The goal RPC module — the CLI imported `Rpc` from `@opencode/plugin/rpc` at runtime although `@opencode/plugin` is an *optional* peer that a clean install does not provide; every loop subcommand (including the kill switches) would fail to load. The contract is now a local `as const` literal accepted structurally by `client.rpc()`; no runtime peer import. The driver suite guards the source against reintroducing it.
+3. The CLI and config modules — `tick` injected the allowed-repos override from `--repo` into `loadConfig`, so the flag rewrote the whitelist it was supposed to be checked against. The override is removed and `isRepoAllowed` is the single check; regression test in the config suite.
+4. The driver — a SIGTERM called `fileLog.end()` while the spawned server's stdout/stderr handlers kept writing, causing `ERR_STREAM_WRITE_AFTER_END` and a crash mid-shutdown. Writes are now guarded by `writable`, an `error` listener is attached, and the stream is closed once in `finally`; `writeLogLine` is pinned in the driver suite.
+5. The CLI — `cleanup` skipped a finished task whose worktree was gone but whose branch remained; `cleanupWorktree` already checks both independently, so the caller now reaches it unconditionally. The retry instructions now mention `cleanup`.
 
 **Verdict parser (`src/core/verdict.ts`).**
 6. `NEXT_POINTER` matched any `next:` substring, so an "already satisfied" met ending in `next: none` (the rubric's own no-gap output), `next: n/a`, or a bare `next:` was treated as a concrete forward pointer — defeating the duplicate gate and the zero-tool advancement guard. It now requires a non-empty, non-`none`/`n/a` payload while staying newline-tolerant for the rubric's numbered form. Both `applyForwardPointerGate` and `isAlreadySatisfiedLanding` share the constant, so the gate and the guard tighten together. Regression test in `test/core.test.ts`.
@@ -7789,8 +7789,8 @@ Two independent read-only reviews covered (a) the bundled prompter loop (`src/pr
 
 ### Verification (fresh output at this HEAD)
 
-- `bun run check` exit 0: `tsc --noEmit` clean; `cd test && bun test` → **2104 pass / 0 fail** across 91 files (29 snapshots, 199,018 expect() calls), up from 2098 (+6 regression tests: 4 prompter, 2 verdict); `check:dist` ok; `compile` rebuilt `dist/tui.js`; `check:tui` ok; `docs:check` passed; `invariant-sweep` ok (SPEC.md + docs/changelog.html both updated for the `src/core` behavior change); `check:spec` ok (141 files, 2104 tests match SPEC.md). The canonical marker at line 499 was re-counted in-commit via `spec-check --write`.
-- Fix-then-pin discrimination (source fix stashed, tests kept): prompter suite 3 fails + 2 errors; `test/core.test.ts` 2 fails. With fixes restored all targeted suites pass.
+- `bun run check` exit 0: `tsc --noEmit` clean; `cd test && bun test` → **2104 pass / 0 fail** across 91 files (29 snapshots, 199,018 expect() calls), up from 2098 (+6 regression tests: 4 loop, 2 verdict); `check:dist` ok; `compile` rebuilt `dist/tui.js`; `check:tui` ok; `docs:check` passed; `invariant-sweep` ok (SPEC.md + docs/changelog.html both updated for the `src/core` behavior change); `check:spec` ok (141 files, 2104 tests match SPEC.md). The canonical marker at line 499 was re-counted in-commit via `spec-check --write`.
+- Fix-then-pin discrimination (source fix stashed, tests kept): loop suite 3 fails + 2 errors; `test/core.test.ts` 2 fails. With fixes restored all targeted suites pass.
 - Live reproductions before fixing: `next: none` / `next:` / `n/a` on the already-satisfied path parsed as `met` and `isAlreadySatisfiedLanding === true`; a verdict token embedded in a reason parsed as `met`. After fixing all of these fail closed.
 
 ## Workstream — empty-verdict evaluator: strip tools from judge generations, fail loudly (2026-11-21)
@@ -8016,8 +8016,8 @@ Status: specified first (fuzzy request), then audited and verified against this 
 
 The user asked to "audit recent changes for bugs". *Recent changes* = the code-behavior commits landed on `dev`
 in the window `aa4da0c^..HEAD` (2026-11-20/21), i.e. the malformed-but-readable verdict parser (`aa4da0c`),
-the single-package prompter bundle + dedupe (`0dccc1b`), the instant waiting-pill heartbeat flip (`55c6134`),
-the review fixes for prompter retry/whitelist/shutdown + verdict forward-pointer/lenient parser (`690ba9d`),
+the single-package autonomous-loop bundle + dedupe (`0dccc1b`), the instant waiting-pill heartbeat flip (`55c6134`),
+the review fixes for loop retry/whitelist/shutdown + verdict forward-pointer/lenient parser (`690ba9d`),
 the evaluator tool-strip + unreadable-reply logging (`70d2ed6`), the coordinator gotcha/help fixes (`32e1bba`),
 and the evaluator parent-model inheritance (`e17020b`), plus their supporting chore/doc commits. Each of these
 already carries its own SPEC workstream; this pass is a fresh, independent bug hunt over the combined tree,
@@ -8039,7 +8039,7 @@ then fix confirmed defects with regression tests, run the full routine, and hand
 ### Findings
 
 Four independent read-only reviews covered the evaluator/config/plugin changes, the runtime controller, the
-bundled prompter loop, and the verdict parser/coordinator. Six real defects were reproduced with fresh evidence
+bundled autonomous loop, and the verdict parser/coordinator. Six real defects were reproduced with fresh evidence
 before any code changed, then fixed with regression tests that fail on the pre-fix code. Fix-then-pin
 discrimination is recorded per finding below.
 
@@ -8080,7 +8080,7 @@ discrimination is recorded per finding below.
    existing catch degrades to the session evaluator, so inherit still never hard-fails. Regression test in
    `test/evaluator.test.ts` used a never-settling, signal-ignoring port and hung pre-fix (race returned `HUNG`).
 
-**Prompter (`src/prompter/*`) — one safety-cap bug and one path bug.**
+**Driver — one safety-cap bug and one path bug.**
 
 5. **MEDIUM — dollar/token caps were never enforced.** `budgetStop` checks `budget.costUsd`/`tokens`, but
    `tick` only calls `noteUsage` *after* `awaitRunTask` returns and always breaks after one task; the driver's
@@ -8088,12 +8088,12 @@ discrimination is recorded per finding below.
    cap did, because it reads `Date.now()`). An over-budget task was still parked `in_review`. Fix: new pure
    `liveBudgetStop(config, record)` reads cost/tokens from the live goal record each poll and halts mid-task;
    `budgetStoppedResult` forces `failed` so a breach is never presented as achieved. Regression tests in
-   `test/prompter-driver.test.ts` failed pre-fix (module error — the helpers did not exist).
+   the driver suite failed pre-fix (module error — the helpers did not exist).
 6. **LOW — a relative `stateFile` was not resolved against the repo.** `normalize` resolved every other path
    field but used `stateFile` verbatim, so a configured relative journal landed in the CLI's CWD when invoked
    from elsewhere — misplacing state and potentially bypassing the one-`in_review` guard. Fix: resolve it like
    `promptLibrary` (absolute as-is, else relative to `repo`). Regression assertion in
-   `test/prompter-config.test.ts` failed pre-fix (`"journal.jsonl"` vs `"/repo/journal.jsonl"`).
+   the config suite failed pre-fix (`"journal.jsonl"` vs `"/repo/journal.jsonl"`).
 
 **Reviewed, not changed (by design / pinned).** Coordinator help/drift messages and dedupe logic match their
 tests and source; tool-stripping, config-sentinel resolution and the ready-log match their contracts; the MPC
@@ -8107,20 +8107,20 @@ behavioral gain.
 
 - `bun run check` exit 0 in the worktree at this HEAD: `tsc --noEmit` clean; `cd test && bun test` → **2126 pass /
   0 fail** across 91 files (29 snapshots, 199,128 expect() calls), up from the 2119-pass baseline (+7 regression
-  tests: 2 verdict, 1 controller, 1 evaluator, 3 prompter-driver; the prompter-config assertion was added to an
+  tests: 2 verdict, 1 controller, 1 evaluator, 3 driver; the config assertion was added to an
   existing test); `check:dist` ok; `compile` rebuilt `dist/tui.js`; `check:tui` ok; `docs:check` passed;
   `invariant-sweep` ok (SPEC.md + `docs/changelog.html` both in the change set for the `src/core`/`src/runtime`
   behavior changes); `check:spec` ok (141 files, 2126 tests match SPEC.md). The enforced first marker was
   re-counted in-commit via `spec-check --write` (141/2119 → 141/2126).
 - Fix-then-pin discrimination: with the fixes absent, the two verdict cases returned `met`/`undefined` instead
   of `not_met`; the controller case held `waiting === false`; the evaluator case returned `HUNG` after 1s; the
-  prompter-driver suite failed at import (helpers absent); the prompter-config case returned `"journal.jsonl"`.
+  driver suite failed at import (helpers absent); the config case returned `"journal.jsonl"`.
   With all fixes present every targeted suite passes, and the full 267-test controller+loop and 39-test
   evaluator suites stayed green.
 - Live reproductions before fixing: `bun /tmp/opencode/verify-verdict.ts` printed
   `{"verdict":"met","reason":""}` for the outer-`not_met` input and `undefined` for the embedded-token input;
   after fixing the same script printed `not_met` for both.
-- Honest limits. (a) The prompter caps are now enforced at the driver's poll boundary (per the live goal record)
+- Honest limits. (a) The driver caps are now enforced at the driver's poll boundary (per the live goal record)
   and fail closed to `failed` — this is polling-level enforcement, not a hard kill of an in-flight provider call;
   a single generation between polls can still overshoot before the next poll observes it. (b) The inherited-model
   timeout degrades to the session evaluator rather than surfacing `EvaluationTimeoutError` for the lookup itself,
@@ -8282,7 +8282,7 @@ then for *real* correctness bugs and fixes only what is confirmed, with a regres
 
 1. `e2c2507` — evaluator inherits the parent session's fingerprint on judge generations (inherit mode).
 2. `8281b6a` — a goal follows the session that armed it across directory moves.
-3. `7b416d5` — the prior audit's verdict-inversion / stuck-pill / evaluator-timeout / prompter-caps fixes.
+3. `7b416d5` — the prior audit's verdict-inversion / stuck-pill / evaluator-timeout / driver-cap fixes.
 
 Every hunk in these commits is a candidate. A "bug" is a concrete, reproducible defect in behavior — an
 inverted condition, a stale value, a wrong target directory, a lost race, a scope leak — not a style nit,
@@ -8544,7 +8544,7 @@ that review exposes, with tests and a green canonical check.
 ### Evidence reviewed (fresh re-read, not narration)
 
 - `git log --oneline -15`: CXXV prompt bound (`4ce22bd`), CXXVI usage-limit pause (`5802ce8`), TUI rebuild
-  (`d507305`), two dead prompter exports removed (`ef805cf`, lease `eod-cleanup-1`), audit follow-up (`d956b7a`),
+  (`d507305`), two dead driver exports removed (`ef805cf`, lease `eod-cleanup-1`), audit follow-up (`d956b7a`),
   plus the uncommitted CXXVII child-session judge (SPEC section, changelog, `src/index.ts`, `test/plugin.test.ts`).
 - `src/index.ts` / `src/runtime/evaluator.ts`: three generation ports exist. `modelGenerate` and
   `sessionModelGenerate` are BOTH `spawnJudge` after CXXVII — identical child-session generations. `sessionModel`
@@ -9331,14 +9331,14 @@ unrepresentable clocks render the epoch rather than throw) can drift apart.
 ## Workstream CXLVI — consolidate the three boolean flag parsers (2026-11-22)
 
 Armed condition: collapse the duplicated `parseBool` implementations in `src/core/config.ts` (`flag`),
-`src/prompter/util.ts` (`boolFrom`) and `src/index.ts` (`probeFlag`) into one shared helper with no behavior
+the loop's `util.ts` (`boolFrom`) and `src/index.ts` (`probeFlag`) into one shared helper with no behavior
 or public-API change, prove equivalence with tests, and keep `SPEC.md`/`docs/changelog.html` in sync.
 
 ### Root cause
 
 Each site carried its own copy of the same spelling table (`1/true/yes/on`, `0/false/no/off`) plus a trim/lowercase
 step, but wrapped it in a different policy for unrecognized values: config returns `undefined` (tri-state), the
-prompter CLI falls back or throws, and the plugin probe defaults to off. Two copies could drift independently.
+CLI falls back or throws, and the plugin probe defaults to off. Two copies could drift independently.
 
 ### Decision
 
@@ -9353,7 +9353,7 @@ none does, and every old result is preserved.
 2. `src/core/config.ts`: delete the local `TRUTHY`/`FALSY`/`flag` block; `parseCoordinator` and `envBool` call
    `parseBool` directly. The `?? "auto"` / `?? fallback` policies are unchanged.
 3. `src/index.ts`: `probeFlag` is now `parseBool(value) === true` — the same default-off policy in one line.
-4. `src/prompter/util.ts`: `boolFrom` calls `parseBool(String(value))`. The `String()` coercion is preserved for
+4. The loop's `util.ts`: `boolFrom` calls `parseBool(String(value))`. The `String()` coercion is preserved for
    numbers and boxed values; the `undefined`/`null`/`""` fallback and the exact throw text are unchanged.
    `boolFrom` remains exported; no other export or signature changed.
 
@@ -9364,7 +9364,7 @@ results to the consolidated code over a 45-input corpus (booleans; every spellin
 blank, unrecognized and numeric strings; `undefined`/`null`/numbers/`NaN`/arrays/objects/boxed strings). Throws
 are compared by error message, not just by occurrence. Result: **4 tests pass, 196 expect() calls, 0 divergences**,
 including `boolFrom(1) === true` and the exact `"expected a boolean, got ..."` throw. Focused call-site suites
-(`core.test.ts`, `prompter-config.test.ts`, `goal-limits.test.ts`, `parse-bool.test.ts`): 185 pass / 0 fail.
+(`core.test.ts`, `goal-limits.test.ts`, `parse-bool.test.ts`): 185 pass / 0 fail.
 
 ### Verification
 
@@ -9409,9 +9409,9 @@ inputs render byte-identically to before (e.g. `got "abc"`, `got -1`, `invalid t
 ### Change
 
 1. `src/core/errors.ts`: add the exported `formatValue` helper.
-2. `src/prompter/util.ts` (5 sites): parseModel's two `got "${value}"` and the three
+2. The loop's `util.ts` (5 sites): parseModel's two `got "${value}"` and the three
    `got ${JSON.stringify(value)}` all call `formatValue(value)`.
-3. `src/prompter/cli.ts` (2 sites): `unknown task id: ${formatValue(id)}`.
+3. The CLI (2 sites): `unknown task id: ${formatValue(id)}`.
 4. `src/core/dossier-index.ts` (1 site): `got ${formatValue(skipped)}`.
 5. `src/core/verify-matrix.ts` (11 sites): invalid type/when/evidence/required/timeoutMs values, the
    tokenizer's `unexpected token near`, the `evidence=` value, and all four field-name messages now use
@@ -9425,7 +9425,7 @@ No export was removed and no signature changed; `formatValue` is additive.
 No new test cases were added — assertions were placed inside existing tests, so the suite stays at 2228:
 `test/core.test.ts` pins `formatValue` on strings/numbers/booleans/null/undefined/arrays/objects/bigint;
 `test/e2e-lib.test.ts` pins the full `model must be "provider/model" (got "openrouter")` message;
-`test/prompter-config.test.ts` pins the integer/number/boolean/model messages; `test/dossier-index.test.ts`
+the config suite pins the integer/number/boolean/model messages; `test/dossier-index.test.ts`
 pins `skipped must be a non-negative integer, got -1` / `got 1.5`; `test/verify-matrix-goal-declared.test.ts`
 pins the malformed reasons `invalid type "bogus"`, `invalid when "sometimes"`, `missing required "type"`
 and `expected '=' after "test"`.
