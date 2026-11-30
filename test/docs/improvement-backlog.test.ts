@@ -130,6 +130,17 @@ describe("selectNextBacklogItem", () => {
     expect(selectNextBacklogItem(items, { completedDedupeKeys: ["same_thing"] })?.id).toBe("pick-me")
   })
 
+  test("breaks id ties by byte order, not locale collation", () => {
+    // localeCompare under ICU ranks lowercase "z" before uppercase "Z"; byte order ranks "Z" first.
+    // The winner must be deterministic across machines and locales.
+    const items = [
+      item({ id: "z", priority: 1, impact: "medium", risk: "medium" }),
+      item({ id: "Z", priority: 1, impact: "medium", risk: "medium" }),
+    ]
+    expect(selectNextBacklogItem(items)?.id).toBe("Z")
+    expect(selectNextBacklogItem([...items].reverse())?.id).toBe("Z")
+  })
+
   test("can select explicit statuses such as in_progress", () => {
     const items = [item({ id: "wip", status: "in_progress", priority: 1 })]
     expect(selectNextBacklogItem(items)?.id).toBeUndefined()

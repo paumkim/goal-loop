@@ -247,7 +247,9 @@ export function selectNextBacklogItem(
     if (impactDelta !== 0) return impactDelta
     const riskDelta = riskPenalty(a.risk) - riskPenalty(b.risk)
     if (riskDelta !== 0) return riskDelta
-    return a.id.localeCompare(b.id)
+    // Byte order, not localeCompare: ICU collation varies by locale/platform (e.g. "z" sorts
+    // before "Z"), which would make planner selection non-reproducible across machines.
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
   })
 
   return candidates[0]
