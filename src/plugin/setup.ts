@@ -376,7 +376,6 @@ export default Plugin.define({
     await registerToolHooks({
       ctx,
       log,
-      background,
       agentIdFor,
       parkStandby,
       coordinatorBin,
