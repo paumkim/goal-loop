@@ -52,8 +52,12 @@ describe("an absolute left=0 right=0 box (the card's mount-width probe)", () => 
   })
 })
 
-describe("the src/tui.tsx wiring that consumes the probe (source contract)", () => {
-  const tui = readFileSync(join(import.meta.dir, "../../src/tui/app.tsx"), "utf8")
+describe("the mount wiring that consumes the probe (source contract)", () => {
+  const tui = readFileSync(join(import.meta.dir, "../../src/tui/mount.tsx"), "utf8")
+  test("the composition root mounts the extracted pill view", () => {
+    const root = readFileSync(join(import.meta.dir, "../../src/tui/app.tsx"), "utf8")
+    expect(root).toContain("render: hud.render")
+  })
 
   test("the probe box snapshots its own width and re-snaps on every layout pass", () => {
     // left=0 right=0 probe with a ref that (a) assigns onSizeChange, (b) snapshots at creation.

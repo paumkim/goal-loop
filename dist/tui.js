@@ -1,10 +1,10 @@
 // @bun
 // src/tui/app.tsx
-import { createElement as _$createElement11, setProp as _$setProp11, insert as _$insert11, effect as _$effect11, mergeProps as _$mergeProps, createComponent as _$createComponent7, insertNode as _$insertNode10, createTextNode as _$createTextNode9, use as _$use2, memo as _$memo10 } from "@opentui/solid";
+import { createElement as _$createElement12, setProp as _$setProp12, insert as _$insert12, effect as _$effect12, mergeProps as _$mergeProps, createComponent as _$createComponent8, insertNode as _$insertNode11, createTextNode as _$createTextNode9, use as _$use3 } from "@opentui/solid";
 import { Plugin } from "@opencode/plugin/tui";
-import { TextAttributes as TextAttributes8 } from "@opentui/core";
-import { useTerminalDimensions as useTerminalDimensions2 } from "@opentui/solid";
-import { createMemo as createMemo2, createSignal as createSignal5, createEffect as createEffect2, onCleanup as onCleanup3, Show as Show6, ErrorBoundary } from "solid-js";
+import { TextAttributes as TextAttributes9 } from "@opentui/core";
+import { useTerminalDimensions as useTerminalDimensions3 } from "@opentui/solid";
+import { createSignal as createSignal6, ErrorBoundary as ErrorBoundary2 } from "solid-js";
 
 // node_modules/ansi-regex/index.js
 function ansiRegex({ onlyFirst = false } = {}) {
@@ -6231,21 +6231,518 @@ var refreshThenStorage = async (refresh, refreshFromStorage) => {
 };
 var elapsedOf = (g, receivedAt, nowMs) => g.status === "active" ? g.elapsedMs + Math.max(0, nowMs - (receivedAt ?? nowMs)) : g.elapsedMs;
 
+// src/tui/mount.tsx
+import { createElement as _$createElement11, setProp as _$setProp11, insert as _$insert11, memo as _$memo10, insertNode as _$insertNode10, effect as _$effect11, createComponent as _$createComponent7, use as _$use2 } from "@opentui/solid";
+import { TextAttributes as TextAttributes8 } from "@opentui/core";
+import { useTerminalDimensions as useTerminalDimensions2 } from "@opentui/solid";
+import { createMemo as createMemo2, createSignal as createSignal5, createEffect as createEffect2, onCleanup as onCleanup3, Show as Show6, ErrorBoundary } from "solid-js";
+var createHudView = (deps) => {
+  const {
+    context,
+    entries,
+    now,
+    live,
+    terminalAcks,
+    flashing,
+    activity,
+    statusDialogOpen,
+    reducedColor,
+    openDashboard,
+    copyToClipboard,
+    requestClearGoal,
+    exportDossier
+  } = deps;
+  const motionOk = !reducedColor;
+  const [pinned, setPinned] = createSignal5(new Set);
+  const isPinned = (sessionID) => Boolean(sessionID && pinned().has(sessionID));
+  const togglePin = (sessionID) => {
+    if (!sessionID)
+      return;
+    setPinned((previous) => {
+      const next = new Set(previous);
+      if (next.has(sessionID))
+        next.delete(sessionID);
+      else
+        next.add(sessionID);
+      return next;
+    });
+  };
+  const dropPin = (sessionID) => {
+    if (!sessionID)
+      return;
+    setPinned((previous) => {
+      if (!previous.has(sessionID))
+        return previous;
+      const next = new Set(previous);
+      next.delete(sessionID);
+      return next;
+    });
+  };
+  const [breathPhase, setBreathPhase] = createSignal5(0);
+  const [getHudSession, setHudSession] = createSignal5(undefined);
+  const [contextOpen, setContextOpen] = createSignal5(false);
+  const [contextIndex, setContextIndex] = createSignal5(0);
+  const MENU_WIRING = {
+    copy: true,
+    dossier: true
+  };
+  const contextRowsFor = (sessionID, wiring) => {
+    try {
+      const goal = sessionID ? entries()[sessionID]?.goal : undefined;
+      return contextMenuRows({
+        hasReason: Boolean(goal?.reason) && wiring.copy,
+        hasDossier: Boolean(goal) && wiring.copy && wiring.dossier
+      });
+    } catch {
+      return contextMenuRows({
+        hasReason: false,
+        hasDossier: false
+      });
+    }
+  };
+  const activateContextMenu = (sessionID) => {
+    try {
+      if (!sessionID)
+        return;
+      const goal = entries()[sessionID]?.goal;
+      const rows = contextRowsFor(sessionID, MENU_WIRING);
+      const row = rows[contextIndex()] ?? rows[0];
+      if (!row || !row.enabled)
+        return;
+      switch (row.id) {
+        case CONTEXT_MENU_COPY_CONDITION:
+          if (goal?.condition)
+            copyToClipboard(goal.condition, sessionID);
+          break;
+        case CONTEXT_MENU_COPY_REASON:
+          if (goal?.reason)
+            copyToClipboard(goal.reason, sessionID, "reason");
+          break;
+        case CONTEXT_MENU_COPY_DOSSIER:
+          if (goal)
+            copyToClipboard(buildLoopDossier(goal, Date.now()), sessionID, "dossier");
+          break;
+        case CONTEXT_MENU_SAVE_DOSSIER:
+          exportDossier(sessionID, goal);
+          break;
+        case CONTEXT_MENU_CLEAR:
+          setContextOpen(false);
+          setHudSession(undefined);
+          requestClearGoal(sessionID);
+          return;
+      }
+      setContextOpen(false);
+      setContextIndex(0);
+    } catch {}
+  };
+  const render = (props) => {
+    const [hovered, setHovered] = createSignal5(false);
+    const goal = createMemo2(() => {
+      try {
+        return live(props.sessionID);
+      } catch {
+        return;
+      }
+    });
+    const terminal = () => {
+      try {
+        return props.sessionID ? terminalAcks()[props.sessionID]?.goal : undefined;
+      } catch {
+        return;
+      }
+    };
+    const showing = () => goal() ?? terminal();
+    const elapsed = () => {
+      try {
+        const g = goal();
+        if (!g || !props.sessionID)
+          return 0;
+        return elapsedOf(g, entries()[props.sessionID]?.receivedAt, now());
+      } catch {
+        return 0;
+      }
+    };
+    const pillIntent = () => pillActivityIntent(activeIntent(), goal());
+    const badgeCells = () => {
+      const intent = pillIntent();
+      return intent ? activityBadgeCells(intent) : 0;
+    };
+    const pill = () => {
+      try {
+        const g = goal();
+        const budget = Math.max(8, mountWidthOr() - 1 - 2 - badgeCells());
+        if (g)
+          return pillModel(g, elapsed(), motionDisabled(process.env), budget, motionOk ? breathPhase() : undefined);
+        const t = terminal();
+        return t ? terminalPill(t, t.elapsedMs, motionDisabled(process.env), budget) : undefined;
+      } catch {
+        return;
+      }
+    };
+    const dimensions = useTerminalDimensions2();
+    const pinnedNow = () => isPinned(props.sessionID);
+    const pillText = () => {
+      const model = pill();
+      if (!model)
+        return "";
+      const base = model.text;
+      if (!pinnedNow())
+        return base;
+      const g = goal();
+      return g ? base + pinSuffix(g.condition, pinBudget(mountWidthOr(), base, badgeCells()), motionDisabled(process.env)) : base;
+    };
+    const activeIntent = () => {
+      const intent = props.sessionID ? intentForActivity(activity()[props.sessionID]) : undefined;
+      if (!intent)
+        return;
+      const g = goal();
+      if (!g || g.status !== "active" || isRetryStuck(g) || g.waiting === true || g.queued === true)
+        return;
+      return intent;
+    };
+    const pillCells = () => {
+      const text = pillText();
+      const override = pillIntent();
+      if (!override)
+        return {
+          glyph: text.slice(0, 1),
+          rest: text.slice(1)
+        };
+      return withIntentGlyph(text, override, motionDisabled(process.env));
+    };
+    const activityWordText = () => {
+      const intent = pillIntent();
+      return intent ? ` ${intentWord(intent)} ` : "";
+    };
+    const glyphColor = () => {
+      const intent = pillIntent();
+      if (!intent || motionDisabled(process.env))
+        return color();
+      switch (intentAccent(intent)) {
+        case "info":
+          return context.theme.text.feedback.info.base;
+        case "warning":
+          return context.theme.text.feedback.warning.base;
+        case "success":
+          return context.theme.text.feedback.success?.base ?? context.theme.text.feedback.info.base;
+        case "error":
+          return context.theme.text.feedback.error?.base ?? context.theme.text.feedback.warning.base;
+        default:
+          return context.theme.text.muted;
+      }
+    };
+    const workingNow = () => {
+      const g = goal();
+      return g !== undefined && g.status === "active" && g.waiting !== true && !isRetryStuck(g);
+    };
+    const motionFlags = () => {
+      const g = goal();
+      return {
+        evaluating: g?.evaluating === true,
+        flashing: props.sessionID !== undefined && flashing().has(props.sessionID)
+      };
+    };
+    const animated = () => pillMotionNeeded({
+      ...motionFlags(),
+      working: workingNow()
+    });
+    createEffect2(() => {
+      if (animated() && motionOk) {
+        const timer = setInterval(() => setBreathPhase((phase) => (phase + 1) % 4), BREATH_PHASE_MS);
+        onCleanup3(() => clearInterval(timer));
+        return;
+      }
+      setBreathPhase(0);
+    });
+    const transientNow = () => pillMotionNeeded(motionFlags());
+    const pillAttrs = () => {
+      const hoverBold = hovered() ? TextAttributes8.BOLD : 0;
+      const peak = motionOk ? breathCrest(breathPhase()) && transientNow() : motionFlags().evaluating;
+      const attrs = hoverBold | (peak ? TextAttributes8.BOLD : 0);
+      return attrs === 0 ? undefined : attrs;
+    };
+    const color = () => {
+      if (reducedColor)
+        return context.theme.text.muted;
+      const tone = pill()?.tone;
+      if (tone === "paused" || tone === "retrying" || tone === "impossible")
+        return context.theme.text.feedback.warning.base;
+      if (tone === "failed")
+        return context.theme.text.feedback.error?.base ?? context.theme.text.feedback.warning.base;
+      if (tone === "evaluating" || tone === "waiting")
+        return context.theme.text.feedback.info.base;
+      if (tone === "achieved")
+        return achievedAckAccentColor(context.theme, (terminal() ?? goal())?.history, false);
+      return context.theme.text.muted;
+    };
+    const [mountWidth, setMountWidth] = createSignal5(undefined);
+    const mountWidthOr = () => mountWidth() ?? dimensions().width;
+    const cardFor = () => {
+      const g = showing();
+      return g && getHudSession() === props.sessionID ? g : undefined;
+    };
+    createEffect2(() => {
+      if (!cardFor())
+        setMountWidth(undefined);
+    });
+    const maxCardRows = () => Math.max(8, dimensions().height - 2);
+    const maxBodyRows = () => Math.max(8, maxCardRows() - 1);
+    const cardRows = () => {
+      const g = cardFor();
+      return g ? hudCardRows(g, contextOpen(), maxBodyRows(), mountWidthOr()) : 0;
+    };
+    const toggleHud = () => {
+      try {
+        if (statusDialogOpen())
+          return;
+        setContextOpen(false);
+        setHudSession((current) => props.sessionID && current === props.sessionID ? undefined : props.sessionID);
+      } catch {}
+    };
+    return _$createComponent7(ErrorBoundary, {
+      fallback: () => _$createElement11("box"),
+      get children() {
+        return _$createComponent7(Show6, {
+          get when() {
+            return showing();
+          },
+          get children() {
+            return [(() => {
+              var _el$ = _$createElement11("box"), _el$2 = _$createElement11("text"), _el$3 = _$createElement11("text"), _el$4 = _$createElement11("text");
+              _$insertNode10(_el$, _el$2);
+              _$insertNode10(_el$, _el$3);
+              _$insertNode10(_el$, _el$4);
+              _$setProp11(_el$, "position", "absolute");
+              _$setProp11(_el$, "top", -1);
+              _$setProp11(_el$, "left", 0);
+              _$setProp11(_el$, "height", 1);
+              _$setProp11(_el$, "paddingLeft", 0);
+              _$setProp11(_el$, "flexDirection", "row");
+              _$setProp11(_el$, "onMouseOver", () => setHovered(true));
+              _$setProp11(_el$, "onMouseOut", () => setHovered(false));
+              _$setProp11(_el$, "onMouseUp", (event) => {
+                try {
+                  if (!props.sessionID)
+                    return;
+                  if (event.button === 2)
+                    openDashboard(props.sessionID);
+                  else if (event.button === 0)
+                    toggleHud();
+                } catch {}
+              });
+              _$setProp11(_el$2, "wrapMode", "none");
+              _$setProp11(_el$2, "flexShrink", 0);
+              _$insert11(_el$2, () => pillCells().glyph, null);
+              _$insert11(_el$2, activityWordText, null);
+              _$setProp11(_el$3, "wrapMode", "none");
+              _$insert11(_el$3, () => pillCells().rest);
+              _$setProp11(_el$4, "wrapMode", "none");
+              _$setProp11(_el$4, "flexShrink", 0);
+              _$insert11(_el$4, () => cardFor() ? " \u25BE" : " \u25B4");
+              _$effect11((_p$) => {
+                var _v$ = glyphColor(), _v$2 = pillAttrs(), _v$3 = color(), _v$4 = pillAttrs(), _v$5 = context.theme.text.faint;
+                _v$ !== _p$.e && (_p$.e = _$setProp11(_el$2, "fg", _v$, _p$.e));
+                _v$2 !== _p$.t && (_p$.t = _$setProp11(_el$2, "attributes", _v$2, _p$.t));
+                _v$3 !== _p$.a && (_p$.a = _$setProp11(_el$3, "fg", _v$3, _p$.a));
+                _v$4 !== _p$.o && (_p$.o = _$setProp11(_el$3, "attributes", _v$4, _p$.o));
+                _v$5 !== _p$.i && (_p$.i = _$setProp11(_el$4, "fg", _v$5, _p$.i));
+                return _p$;
+              }, {
+                e: undefined,
+                t: undefined,
+                a: undefined,
+                o: undefined,
+                i: undefined
+              });
+              return _el$;
+            })(), _$createComponent7(Show6, {
+              get when() {
+                return cardFor();
+              },
+              children: (g) => (() => {
+                var _el$6 = _$createElement11("box");
+                _$use2((el) => {
+                  el.onSizeChange = () => {
+                    const w = el.width;
+                    if (w > 0)
+                      setMountWidth(w);
+                  };
+                  const w = el.width;
+                  if (w > 0)
+                    setMountWidth(w);
+                }, _el$6);
+                _$setProp11(_el$6, "position", "absolute");
+                _$setProp11(_el$6, "left", 0);
+                _$setProp11(_el$6, "right", 0);
+                _$setProp11(_el$6, "zIndex", 10);
+                _$insert11(_el$6, _$createComponent7(Show6, {
+                  get when() {
+                    return mountWidth() !== undefined;
+                  },
+                  get children() {
+                    return _$createComponent7(HudCard, {
+                      get goal() {
+                        return g();
+                      },
+                      get width() {
+                        return mountWidthOr();
+                      },
+                      get theme() {
+                        return context.theme;
+                      },
+                      mono: reducedColor,
+                      elapsedMs: elapsed,
+                      onClose: () => {
+                        setContextOpen(false);
+                        setHudSession(undefined);
+                      },
+                      onDetails: () => {
+                        setContextOpen(false);
+                        openDashboard(props.sessionID);
+                      },
+                      onClear: () => {
+                        setContextOpen(false);
+                        setHudSession(undefined);
+                        requestClearGoal(props.sessionID);
+                      },
+                      onCopyCondition: (condition) => copyToClipboard(condition, props.sessionID),
+                      get contextOpen() {
+                        return contextOpen();
+                      },
+                      get maxRows() {
+                        return maxBodyRows();
+                      },
+                      onToggleContext: () => setContextOpen((v) => {
+                        const next = !v;
+                        if (next)
+                          setContextIndex(0);
+                        return next;
+                      }),
+                      menuSelected: () => contextIndex(),
+                      menuRows: () => contextRowsFor(getHudSession(), MENU_WIRING),
+                      onCloseMenu: () => {
+                        setContextOpen(false);
+                        setContextIndex(0);
+                      },
+                      onCopyReason: (reason) => copyToClipboard(reason, props.sessionID, "reason"),
+                      onCopyDossier: () => {
+                        const g = entries()[props.sessionID]?.goal;
+                        if (g)
+                          copyToClipboard(buildLoopDossier(g, Date.now()), props.sessionID, "dossier");
+                      },
+                      onSaveDossier: () => exportDossier(props.sessionID, entries()[props.sessionID]?.goal),
+                      get pinned() {
+                        return pinnedNow();
+                      },
+                      onTogglePin: () => togglePin(props.sessionID)
+                    });
+                  }
+                }));
+                _$effect11((_p$) => {
+                  var _v$6 = -(1 + cardRows()), _v$7 = cardRows();
+                  _v$6 !== _p$.e && (_p$.e = _$setProp11(_el$6, "top", _v$6, _p$.e));
+                  _v$7 !== _p$.t && (_p$.t = _$setProp11(_el$6, "height", _v$7, _p$.t));
+                  return _p$;
+                }, {
+                  e: undefined,
+                  t: undefined
+                });
+                return _el$6;
+              })()
+            })];
+          }
+        });
+      }
+    });
+  };
+  const registerLayers = (keymap) => {
+    keymap.layer(() => ({
+      mode: "global",
+      priority: 100,
+      enabled: () => getHudSession() !== undefined && !statusDialogOpen(),
+      commands: [{
+        id: "goal.hud.dismiss",
+        title: "Goal HUD: dismiss",
+        group: "Goal",
+        bind: "escape",
+        enabled: () => getHudSession() !== undefined && !statusDialogOpen(),
+        run: () => {
+          try {
+            if (contextOpen()) {
+              setContextOpen(false);
+              setContextIndex(0);
+            } else {
+              setHudSession(undefined);
+            }
+          } catch {}
+        }
+      }]
+    }));
+    keymap.layer(() => ({
+      mode: "global",
+      priority: 100,
+      enabled: () => getHudSession() !== undefined && !statusDialogOpen() && contextOpen(),
+      commands: [{
+        id: "goal.hud.menu-up",
+        title: "Goal HUD menu: move up",
+        group: "Goal",
+        bind: "up",
+        enabled: () => contextOpen(),
+        run: () => {
+          try {
+            setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession(), MENU_WIRING)));
+          } catch {}
+        }
+      }, {
+        id: "goal.hud.menu-down",
+        title: "Goal HUD menu: move down",
+        group: "Goal",
+        bind: "down",
+        enabled: () => contextOpen(),
+        run: () => {
+          try {
+            setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession(), MENU_WIRING)));
+          } catch {}
+        }
+      }, {
+        id: "goal.hud.menu-activate",
+        title: "Goal HUD menu: activate the selected row",
+        group: "Goal",
+        bind: "enter",
+        enabled: () => contextOpen(),
+        run: () => activateContextMenu(getHudSession())
+      }]
+    }));
+  };
+  return {
+    render,
+    registerLayers,
+    getHudSession,
+    setHudSession,
+    setContextOpen,
+    setContextIndex,
+    contextOpen,
+    isPinned,
+    togglePin,
+    dropPin
+  };
+};
+
 // src/tui/app.tsx
 var TICK_MS = 15000;
 var ATTENTION_KINDS = new Set(["achieved", "impossible", "failed", "paused", "error"]);
 var ClampedColumn = (props) => {
-  const dimensions = useTerminalDimensions2();
+  const dimensions = useTerminalDimensions3();
   return (() => {
-    var _el$ = _$createElement11("box");
-    _$setProp11(_el$, "flexDirection", "column");
-    _$setProp11(_el$, "height", "100%");
-    _$setProp11(_el$, "paddingLeft", 1);
-    _$setProp11(_el$, "paddingRight", 1);
-    _$setProp11(_el$, "paddingBottom", 0);
-    _$setProp11(_el$, "gap", 1);
-    _$insert11(_el$, () => props.children);
-    _$effect11((_$p) => _$setProp11(_el$, "maxHeight", Math.max(8, dimensions().height - 1), _$p));
+    var _el$ = _$createElement12("box");
+    _$setProp12(_el$, "flexDirection", "column");
+    _$setProp12(_el$, "height", "100%");
+    _$setProp12(_el$, "paddingLeft", 1);
+    _$setProp12(_el$, "paddingRight", 1);
+    _$setProp12(_el$, "paddingBottom", 0);
+    _$setProp12(_el$, "gap", 1);
+    _$insert12(_el$, () => props.children);
+    _$effect12((_$p) => _$setProp12(_el$, "maxHeight", Math.max(8, dimensions().height - 1), _$p));
     return _el$;
   })();
 };
@@ -6254,11 +6751,11 @@ var app_default = Plugin.define({
   setup(context) {
     const timers = createTimerBookkeeping();
     const rpc = context.client.rpc(GoalRpc);
-    const [entries, setEntries] = createSignal5({});
-    const [now, setNow] = createSignal5(Date.now());
-    const [statusDialogOpen, setStatusDialogOpen] = createSignal5(false);
-    const [others, setOthers] = createSignal5([]);
-    const [activity, setActivity] = createSignal5({});
+    const [entries, setEntries] = createSignal6({});
+    const [now, setNow] = createSignal6(Date.now());
+    const [statusDialogOpen, setStatusDialogOpen] = createSignal6(false);
+    const [others, setOthers] = createSignal6([]);
+    const [activity, setActivity] = createSignal6({});
     const noteSignal = (signal) => {
       const sid = signal.sessionID;
       if (!sid)
@@ -6311,7 +6808,7 @@ var app_default = Plugin.define({
         return sessionID.slice(-12);
       }
     };
-    const [dialogOthersStale, setDialogOthersStale] = createSignal5(false);
+    const [dialogOthersStale, setDialogOthersStale] = createSignal6(false);
     const refreshOthers = () => rpc.list({}).then((result) => {
       const goals = parseListGoalOutput(result);
       if (!goals) {
@@ -6326,7 +6823,7 @@ var app_default = Plugin.define({
       setDialogOthersStale(true);
     });
     const NOTICE_TRAIL_CAP = 8;
-    const [noticeTrail, setNoticeTrail] = createSignal5({});
+    const [noticeTrail, setNoticeTrail] = createSignal6({});
     const noteNotice = (notice) => {
       setNoticeTrail((previous) => {
         const tail = [...previous[notice.sessionID] ?? [], notice].slice(-NOTICE_TRAIL_CAP);
@@ -6336,12 +6833,12 @@ var app_default = Plugin.define({
         };
       });
     };
-    const [statusDialogSession, setStatusDialogSession] = createSignal5(undefined);
-    const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal5(false);
-    const [dialogView, setDialogView] = createSignal5("overview");
-    const [dialogNoticeStale, setDialogNoticeStale] = createSignal5(false);
-    const [statusFindOpen, setStatusFindOpen] = createSignal5(false);
-    const [scrollRef, setScrollRef] = createSignal5(undefined);
+    const [statusDialogSession, setStatusDialogSession] = createSignal6(undefined);
+    const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal6(false);
+    const [dialogView, setDialogView] = createSignal6("overview");
+    const [dialogNoticeStale, setDialogNoticeStale] = createSignal6(false);
+    const [statusFindOpen, setStatusFindOpen] = createSignal6(false);
+    const [scrollRef, setScrollRef] = createSignal6(undefined);
     const requested = new Set;
     const REQUESTED_CAP = 256;
     const statusBody = (sessionID, fallback) => {
@@ -6405,7 +6902,7 @@ var app_default = Plugin.define({
         others: others(),
         sessionLabel
       };
-      return _$createComponent7(StatusDialogBody, _$mergeProps(bodyProps, {
+      return _$createComponent8(StatusDialogBody, _$mergeProps(bodyProps, {
         onFindOpenChange: setStatusFindOpen
       }));
     };
@@ -6436,24 +6933,24 @@ var app_default = Plugin.define({
     const showStatusDialogInner = (sessionID, fallback) => {
       setScrollRef(undefined);
       setStatusEscHovered(false);
-      setContextOpen(false);
-      setHudSession(undefined);
+      hud.setContextOpen(false);
+      hud.setHudSession(undefined);
       setDialogNoticeStale(false);
       setDialogOthersStale(false);
       refresh(sessionID).then((fresh) => setDialogNoticeStale(!fresh)).catch(() => setDialogNoticeStale(true));
       refreshOthers();
-      context.ui.dialog.show(() => _$createComponent7(ErrorBoundary, {
+      context.ui.dialog.show(() => _$createComponent8(ErrorBoundary2, {
         fallback: (error) => {
           logUiError("dialog render failed", error);
-          return _$createComponent7(ClampedColumn, {
+          return _$createComponent8(ClampedColumn, {
             get children() {
               return [(() => {
-                var _el$9 = _$createElement11("text");
-                _$insertNode10(_el$9, _$createTextNode9(`goal detail failed to render`));
-                _$effect11((_p$) => {
-                  var _v$5 = TextAttributes8.BOLD, _v$6 = context.theme.text.feedback.warning.base;
-                  _v$5 !== _p$.e && (_p$.e = _$setProp11(_el$9, "attributes", _v$5, _p$.e));
-                  _v$6 !== _p$.t && (_p$.t = _$setProp11(_el$9, "fg", _v$6, _p$.t));
+                var _el$9 = _$createElement12("text");
+                _$insertNode11(_el$9, _$createTextNode9(`goal detail failed to render`));
+                _$effect12((_p$) => {
+                  var _v$5 = TextAttributes9.BOLD, _v$6 = context.theme.text.feedback.warning.base;
+                  _v$5 !== _p$.e && (_p$.e = _$setProp12(_el$9, "attributes", _v$5, _p$.e));
+                  _v$6 !== _p$.t && (_p$.t = _$setProp12(_el$9, "fg", _v$6, _p$.t));
                   return _p$;
                 }, {
                   e: undefined,
@@ -6461,51 +6958,51 @@ var app_default = Plugin.define({
                 });
                 return _el$9;
               })(), (() => {
-                var _el$1 = _$createElement11("text");
-                _$setProp11(_el$1, "wrapMode", "word");
-                _$insert11(_el$1, () => userFacingError(error));
-                _$effect11((_$p) => _$setProp11(_el$1, "fg", context.theme.text.muted, _$p));
+                var _el$1 = _$createElement12("text");
+                _$setProp12(_el$1, "wrapMode", "word");
+                _$insert12(_el$1, () => userFacingError(error));
+                _$effect12((_$p) => _$setProp12(_el$1, "fg", context.theme.text.muted, _$p));
                 return _el$1;
               })(), (() => {
-                var _el$10 = _$createElement11("text");
-                _$insertNode10(_el$10, _$createTextNode9(`esc to close \xB7 your session is unaffected`));
-                _$effect11((_$p) => _$setProp11(_el$10, "fg", context.theme.text.faint, _$p));
+                var _el$10 = _$createElement12("text");
+                _$insertNode11(_el$10, _$createTextNode9(`esc to close \xB7 your session is unaffected`));
+                _$effect12((_$p) => _$setProp12(_el$10, "fg", context.theme.text.faint, _$p));
                 return _el$10;
               })()];
             }
           });
         },
         get children() {
-          return _$createComponent7(ClampedColumn, {
+          return _$createComponent8(ClampedColumn, {
             get children() {
               return [(() => {
-                var _el$2 = _$createElement11("box"), _el$3 = _$createElement11("text"), _el$4 = _$createTextNode9(` /goal`), _el$5 = _$createElement11("box"), _el$6 = _$createElement11("text");
-                _$insertNode10(_el$2, _el$3);
-                _$insertNode10(_el$2, _el$5);
-                _$setProp11(_el$2, "flexDirection", "row");
-                _$setProp11(_el$2, "justifyContent", "space-between");
-                _$setProp11(_el$2, "gap", 2);
-                _$insertNode10(_el$3, _el$4);
-                _$insert11(_el$3, () => goalGlyph(motionDisabled(process.env)), _el$4);
-                _$insertNode10(_el$5, _el$6);
-                _$setProp11(_el$5, "flexShrink", 0);
-                _$setProp11(_el$5, "paddingLeft", 1);
-                _$setProp11(_el$5, "paddingRight", 1);
-                _$setProp11(_el$5, "onMouseUp", (event) => {
+                var _el$2 = _$createElement12("box"), _el$3 = _$createElement12("text"), _el$4 = _$createTextNode9(` /goal`), _el$5 = _$createElement12("box"), _el$6 = _$createElement12("text");
+                _$insertNode11(_el$2, _el$3);
+                _$insertNode11(_el$2, _el$5);
+                _$setProp12(_el$2, "flexDirection", "row");
+                _$setProp12(_el$2, "justifyContent", "space-between");
+                _$setProp12(_el$2, "gap", 2);
+                _$insertNode11(_el$3, _el$4);
+                _$insert12(_el$3, () => goalGlyph(motionDisabled(process.env)), _el$4);
+                _$insertNode11(_el$5, _el$6);
+                _$setProp12(_el$5, "flexShrink", 0);
+                _$setProp12(_el$5, "paddingLeft", 1);
+                _$setProp12(_el$5, "paddingRight", 1);
+                _$setProp12(_el$5, "onMouseUp", (event) => {
                   if (event.button !== 0)
                     return;
                   event.stopPropagation();
                   closeStatusDialog();
                 });
-                _$setProp11(_el$5, "onMouseOver", () => setStatusEscHovered(true));
-                _$setProp11(_el$5, "onMouseOut", () => setStatusEscHovered(false));
-                _$insertNode10(_el$6, _$createTextNode9(`esc`));
-                _$effect11((_p$) => {
-                  var _v$ = TextAttributes8.BOLD, _v$2 = context.theme.text.base, _v$3 = statusEscHovered() ? context.theme.text.base : context.theme.text.muted, _v$4 = statusEscHovered() ? TextAttributes8.BOLD : undefined;
-                  _v$ !== _p$.e && (_p$.e = _$setProp11(_el$3, "attributes", _v$, _p$.e));
-                  _v$2 !== _p$.t && (_p$.t = _$setProp11(_el$3, "fg", _v$2, _p$.t));
-                  _v$3 !== _p$.a && (_p$.a = _$setProp11(_el$6, "fg", _v$3, _p$.a));
-                  _v$4 !== _p$.o && (_p$.o = _$setProp11(_el$6, "attributes", _v$4, _p$.o));
+                _$setProp12(_el$5, "onMouseOver", () => setStatusEscHovered(true));
+                _$setProp12(_el$5, "onMouseOut", () => setStatusEscHovered(false));
+                _$insertNode11(_el$6, _$createTextNode9(`esc`));
+                _$effect12((_p$) => {
+                  var _v$ = TextAttributes9.BOLD, _v$2 = context.theme.text.base, _v$3 = statusEscHovered() ? context.theme.text.base : context.theme.text.muted, _v$4 = statusEscHovered() ? TextAttributes9.BOLD : undefined;
+                  _v$ !== _p$.e && (_p$.e = _$setProp12(_el$3, "attributes", _v$, _p$.e));
+                  _v$2 !== _p$.t && (_p$.t = _$setProp12(_el$3, "fg", _v$2, _p$.t));
+                  _v$3 !== _p$.a && (_p$.a = _$setProp12(_el$6, "fg", _v$3, _p$.a));
+                  _v$4 !== _p$.o && (_p$.o = _$setProp12(_el$6, "attributes", _v$4, _p$.o));
                   return _p$;
                 }, {
                   e: undefined,
@@ -6515,32 +7012,32 @@ var app_default = Plugin.define({
                 });
                 return _el$2;
               })(), (() => {
-                var _el$8 = _$createElement11("scrollbox");
-                _$use2((el) => setScrollRef(el), _el$8);
-                _$setProp11(_el$8, "scrollX", false);
-                _$setProp11(_el$8, "flexGrow", 1);
-                _$setProp11(_el$8, "stickyScroll", false);
-                _$setProp11(_el$8, "contentOptions", {
+                var _el$8 = _$createElement12("scrollbox");
+                _$use3((el) => setScrollRef(el), _el$8);
+                _$setProp12(_el$8, "scrollX", false);
+                _$setProp12(_el$8, "flexGrow", 1);
+                _$setProp12(_el$8, "stickyScroll", false);
+                _$setProp12(_el$8, "contentOptions", {
                   minHeight: 0
                 });
-                _$insert11(_el$8, () => statusBody(sessionID, fallback));
-                _$effect11((_$p) => _$setProp11(_el$8, "verticalScrollbarOptions", {
+                _$insert12(_el$8, () => statusBody(sessionID, fallback));
+                _$effect12((_$p) => _$setProp12(_el$8, "verticalScrollbarOptions", {
                   trackOptions: scrollbarTrackOptions(context.theme, reducedColor),
                   showArrows: false
                 }, _$p));
                 return _el$8;
-              })(), _$createComponent7(DialogFooter, {
+              })(), _$createComponent8(DialogFooter, {
                 get theme() {
                   return context.theme;
                 },
                 mono: reducedColor,
-                pinned: () => isPinned(sessionID),
+                pinned: () => hud.isPinned(sessionID),
                 copied: statusCopied,
                 onCopy: () => {
                   if (copyToClipboard(entries()[sessionID]?.goal?.condition ?? fallback, sessionID))
                     flashStatusCopied();
                 },
-                onTogglePin: () => togglePin(sessionID),
+                onTogglePin: () => hud.togglePin(sessionID),
                 onClear: () => requestClearGoal(sessionID)
               })];
             }
@@ -6575,15 +7072,15 @@ var app_default = Plugin.define({
         }
       }
     };
-    const [terminalAcks, setTerminalAcks] = createSignal5({});
-    const [flashing, setFlashing] = createSignal5(new Set);
+    const [terminalAcks, setTerminalAcks] = createSignal6({});
+    const [flashing, setFlashing] = createSignal6(new Set);
     const releaseCompletion = (sessionID) => {
       try {
-        if (getHudSession() === sessionID)
-          setHudSession(undefined);
-        setContextOpen(false);
-        setContextIndex(0);
-        dropPin(sessionID);
+        if (hud.getHudSession() === sessionID)
+          hud.setHudSession(undefined);
+        hud.setContextOpen(false);
+        hud.setContextIndex(0);
+        hud.dropPin(sessionID);
       } catch {}
     };
     const noteTerminal = (sessionID, goal) => {
@@ -6861,92 +7358,9 @@ var app_default = Plugin.define({
       if (statusDialogOpen())
         refreshOthers();
     }, TICK_MS);
-    const [pinned, setPinned] = createSignal5(new Set);
-    const isPinned = (sessionID) => Boolean(sessionID && pinned().has(sessionID));
-    const togglePin = (sessionID) => {
-      if (!sessionID)
-        return;
-      setPinned((previous) => {
-        const next = new Set(previous);
-        if (next.has(sessionID))
-          next.delete(sessionID);
-        else
-          next.add(sessionID);
-        return next;
-      });
-    };
-    const dropPin = (sessionID) => {
-      if (!sessionID)
-        return;
-      setPinned((previous) => {
-        if (!previous.has(sessionID))
-          return previous;
-        const next = new Set(previous);
-        next.delete(sessionID);
-        return next;
-      });
-    };
-    const motionOk = !motionDisabled(process.env);
-    const reducedColor = !motionOk;
-    const [breathPhase, setBreathPhase] = createSignal5(0);
-    const [getHudSession, setHudSession] = createSignal5(undefined);
-    const [statusCopied, setStatusCopied] = createSignal5(false);
-    const [contextOpen, setContextOpen] = createSignal5(false);
-    const [contextIndex, setContextIndex] = createSignal5(0);
-    const MENU_WIRING = {
-      copy: true,
-      dossier: true
-    };
-    const contextRowsFor = (sessionID, wiring) => {
-      try {
-        const goal = sessionID ? entries()[sessionID]?.goal : undefined;
-        return contextMenuRows({
-          hasReason: Boolean(goal?.reason) && wiring.copy,
-          hasDossier: Boolean(goal) && wiring.copy && wiring.dossier
-        });
-      } catch {
-        return contextMenuRows({
-          hasReason: false,
-          hasDossier: false
-        });
-      }
-    };
-    const activateContextMenu = (sessionID) => {
-      try {
-        if (!sessionID)
-          return;
-        const goal = entries()[sessionID]?.goal;
-        const rows = contextRowsFor(sessionID, MENU_WIRING);
-        const row = rows[contextIndex()] ?? rows[0];
-        if (!row || !row.enabled)
-          return;
-        switch (row.id) {
-          case CONTEXT_MENU_COPY_CONDITION:
-            if (goal?.condition)
-              copyToClipboard(goal.condition, sessionID);
-            break;
-          case CONTEXT_MENU_COPY_REASON:
-            if (goal?.reason)
-              copyToClipboard(goal.reason, sessionID, "reason");
-            break;
-          case CONTEXT_MENU_COPY_DOSSIER:
-            if (goal)
-              copyToClipboard(buildLoopDossier(goal, Date.now()), sessionID, "dossier");
-            break;
-          case CONTEXT_MENU_SAVE_DOSSIER:
-            exportDossier(sessionID, goal);
-            break;
-          case CONTEXT_MENU_CLEAR:
-            setContextOpen(false);
-            setHudSession(undefined);
-            requestClearGoal(sessionID);
-            return;
-        }
-        setContextOpen(false);
-        setContextIndex(0);
-      } catch {}
-    };
-    const [statusEscHovered, setStatusEscHovered] = createSignal5(false);
+    const reducedColor = motionDisabled(process.env);
+    const [statusCopied, setStatusCopied] = createSignal6(false);
+    const [statusEscHovered, setStatusEscHovered] = createSignal6(false);
     const flashStatusCopied = () => {
       setStatusCopied(true);
       timers.noteStatusCopy(COPY_ACK_MS, () => setStatusCopied(false));
@@ -7049,386 +7463,26 @@ var app_default = Plugin.define({
         showStatusDialog(sessionID, g?.condition ?? "goal");
       } catch {}
     };
+    const hud = createHudView({
+      context,
+      entries,
+      now,
+      live,
+      terminalAcks,
+      flashing,
+      activity,
+      statusDialogOpen,
+      reducedColor,
+      openDashboard,
+      copyToClipboard,
+      requestClearGoal,
+      exportDossier
+    });
     context.ui.slot({
       append: "session.composer.top",
-      render: (props) => {
-        const [hovered, setHovered] = createSignal5(false);
-        const goal = createMemo2(() => {
-          try {
-            return live(props.sessionID);
-          } catch {
-            return;
-          }
-        });
-        const terminal = () => {
-          try {
-            return props.sessionID ? terminalAcks()[props.sessionID]?.goal : undefined;
-          } catch {
-            return;
-          }
-        };
-        const showing = () => goal() ?? terminal();
-        const elapsed = () => {
-          try {
-            const g = goal();
-            if (!g || !props.sessionID)
-              return 0;
-            return elapsedOf(g, entries()[props.sessionID]?.receivedAt, now());
-          } catch {
-            return 0;
-          }
-        };
-        const pillIntent = () => pillActivityIntent(activeIntent(), goal());
-        const badgeCells = () => {
-          const intent = pillIntent();
-          return intent ? activityBadgeCells(intent) : 0;
-        };
-        const pill = () => {
-          try {
-            const g = goal();
-            const budget = Math.max(8, mountWidthOr() - 1 - 2 - badgeCells());
-            if (g)
-              return pillModel(g, elapsed(), motionDisabled(process.env), budget, motionOk ? breathPhase() : undefined);
-            const t = terminal();
-            return t ? terminalPill(t, t.elapsedMs, motionDisabled(process.env), budget) : undefined;
-          } catch {
-            return;
-          }
-        };
-        const dimensions = useTerminalDimensions2();
-        const pinnedNow = () => isPinned(props.sessionID);
-        const pillText = () => {
-          const model = pill();
-          if (!model)
-            return "";
-          const base = model.text;
-          if (!pinnedNow())
-            return base;
-          const g = goal();
-          return g ? base + pinSuffix(g.condition, pinBudget(mountWidthOr(), base, badgeCells()), motionDisabled(process.env)) : base;
-        };
-        const activeIntent = () => {
-          const intent = props.sessionID ? intentForActivity(activity()[props.sessionID]) : undefined;
-          if (!intent)
-            return;
-          const g = goal();
-          if (!g || g.status !== "active" || isRetryStuck(g) || g.waiting === true || g.queued === true)
-            return;
-          return intent;
-        };
-        const pillCells = () => {
-          const text = pillText();
-          const override = pillIntent();
-          if (!override)
-            return {
-              glyph: text.slice(0, 1),
-              rest: text.slice(1)
-            };
-          return withIntentGlyph(text, override, motionDisabled(process.env));
-        };
-        const activityWordText = () => {
-          const intent = pillIntent();
-          return intent ? ` ${intentWord(intent)} ` : "";
-        };
-        const glyphColor = () => {
-          const intent = pillIntent();
-          if (!intent || motionDisabled(process.env))
-            return color();
-          switch (intentAccent(intent)) {
-            case "info":
-              return context.theme.text.feedback.info.base;
-            case "warning":
-              return context.theme.text.feedback.warning.base;
-            case "success":
-              return context.theme.text.feedback.success?.base ?? context.theme.text.feedback.info.base;
-            case "error":
-              return context.theme.text.feedback.error?.base ?? context.theme.text.feedback.warning.base;
-            default:
-              return context.theme.text.muted;
-          }
-        };
-        const workingNow = () => {
-          const g = goal();
-          return g !== undefined && g.status === "active" && g.waiting !== true && !isRetryStuck(g);
-        };
-        const motionFlags = () => {
-          const g = goal();
-          return {
-            evaluating: g?.evaluating === true,
-            flashing: props.sessionID !== undefined && flashing().has(props.sessionID)
-          };
-        };
-        const animated = () => pillMotionNeeded({
-          ...motionFlags(),
-          working: workingNow()
-        });
-        createEffect2(() => {
-          if (animated() && motionOk) {
-            const timer = setInterval(() => setBreathPhase((phase) => (phase + 1) % 4), BREATH_PHASE_MS);
-            onCleanup3(() => clearInterval(timer));
-            return;
-          }
-          setBreathPhase(0);
-        });
-        const transientNow = () => pillMotionNeeded(motionFlags());
-        const pillAttrs = () => {
-          const hoverBold = hovered() ? TextAttributes8.BOLD : 0;
-          const peak = motionOk ? breathCrest(breathPhase()) && transientNow() : motionFlags().evaluating;
-          const attrs = hoverBold | (peak ? TextAttributes8.BOLD : 0);
-          return attrs === 0 ? undefined : attrs;
-        };
-        const color = () => {
-          if (reducedColor)
-            return context.theme.text.muted;
-          const tone = pill()?.tone;
-          if (tone === "paused" || tone === "retrying" || tone === "impossible")
-            return context.theme.text.feedback.warning.base;
-          if (tone === "failed")
-            return context.theme.text.feedback.error?.base ?? context.theme.text.feedback.warning.base;
-          if (tone === "evaluating" || tone === "waiting")
-            return context.theme.text.feedback.info.base;
-          if (tone === "achieved")
-            return achievedAckAccentColor(context.theme, (terminal() ?? goal())?.history, false);
-          return context.theme.text.muted;
-        };
-        const [mountWidth, setMountWidth] = createSignal5(undefined);
-        const mountWidthOr = () => mountWidth() ?? dimensions().width;
-        const cardFor = () => {
-          const g = showing();
-          return g && getHudSession() === props.sessionID ? g : undefined;
-        };
-        createEffect2(() => {
-          if (!cardFor())
-            setMountWidth(undefined);
-        });
-        const maxCardRows = () => Math.max(8, dimensions().height - 2);
-        const maxBodyRows = () => Math.max(8, maxCardRows() - 1);
-        const cardRows = () => {
-          const g = cardFor();
-          return g ? hudCardRows(g, contextOpen(), maxBodyRows(), mountWidthOr()) : 0;
-        };
-        const toggleHud = () => {
-          try {
-            if (statusDialogOpen())
-              return;
-            setContextOpen(false);
-            setHudSession((current) => props.sessionID && current === props.sessionID ? undefined : props.sessionID);
-          } catch {}
-        };
-        return _$createComponent7(ErrorBoundary, {
-          fallback: () => _$createElement11("box"),
-          get children() {
-            return _$createComponent7(Show6, {
-              get when() {
-                return showing();
-              },
-              get children() {
-                return [(() => {
-                  var _el$12 = _$createElement11("box"), _el$13 = _$createElement11("text"), _el$14 = _$createElement11("text"), _el$15 = _$createElement11("text");
-                  _$insertNode10(_el$12, _el$13);
-                  _$insertNode10(_el$12, _el$14);
-                  _$insertNode10(_el$12, _el$15);
-                  _$setProp11(_el$12, "position", "absolute");
-                  _$setProp11(_el$12, "top", -1);
-                  _$setProp11(_el$12, "left", 0);
-                  _$setProp11(_el$12, "height", 1);
-                  _$setProp11(_el$12, "paddingLeft", 0);
-                  _$setProp11(_el$12, "flexDirection", "row");
-                  _$setProp11(_el$12, "onMouseOver", () => setHovered(true));
-                  _$setProp11(_el$12, "onMouseOut", () => setHovered(false));
-                  _$setProp11(_el$12, "onMouseUp", (event) => {
-                    try {
-                      if (!props.sessionID)
-                        return;
-                      if (event.button === 2)
-                        openDashboard(props.sessionID);
-                      else if (event.button === 0)
-                        toggleHud();
-                    } catch {}
-                  });
-                  _$setProp11(_el$13, "wrapMode", "none");
-                  _$setProp11(_el$13, "flexShrink", 0);
-                  _$insert11(_el$13, () => pillCells().glyph, null);
-                  _$insert11(_el$13, activityWordText, null);
-                  _$setProp11(_el$14, "wrapMode", "none");
-                  _$insert11(_el$14, () => pillCells().rest);
-                  _$setProp11(_el$15, "wrapMode", "none");
-                  _$setProp11(_el$15, "flexShrink", 0);
-                  _$insert11(_el$15, () => cardFor() ? " \u25BE" : " \u25B4");
-                  _$effect11((_p$) => {
-                    var _v$7 = glyphColor(), _v$8 = pillAttrs(), _v$9 = color(), _v$0 = pillAttrs(), _v$1 = context.theme.text.faint;
-                    _v$7 !== _p$.e && (_p$.e = _$setProp11(_el$13, "fg", _v$7, _p$.e));
-                    _v$8 !== _p$.t && (_p$.t = _$setProp11(_el$13, "attributes", _v$8, _p$.t));
-                    _v$9 !== _p$.a && (_p$.a = _$setProp11(_el$14, "fg", _v$9, _p$.a));
-                    _v$0 !== _p$.o && (_p$.o = _$setProp11(_el$14, "attributes", _v$0, _p$.o));
-                    _v$1 !== _p$.i && (_p$.i = _$setProp11(_el$15, "fg", _v$1, _p$.i));
-                    return _p$;
-                  }, {
-                    e: undefined,
-                    t: undefined,
-                    a: undefined,
-                    o: undefined,
-                    i: undefined
-                  });
-                  return _el$12;
-                })(), _$createComponent7(Show6, {
-                  get when() {
-                    return cardFor();
-                  },
-                  children: (g) => (() => {
-                    var _el$17 = _$createElement11("box");
-                    _$use2((el) => {
-                      el.onSizeChange = () => {
-                        const w = el.width;
-                        if (w > 0)
-                          setMountWidth(w);
-                      };
-                      const w = el.width;
-                      if (w > 0)
-                        setMountWidth(w);
-                    }, _el$17);
-                    _$setProp11(_el$17, "position", "absolute");
-                    _$setProp11(_el$17, "left", 0);
-                    _$setProp11(_el$17, "right", 0);
-                    _$setProp11(_el$17, "zIndex", 10);
-                    _$insert11(_el$17, _$createComponent7(Show6, {
-                      get when() {
-                        return mountWidth() !== undefined;
-                      },
-                      get children() {
-                        return _$createComponent7(HudCard, {
-                          get goal() {
-                            return g();
-                          },
-                          get width() {
-                            return mountWidthOr();
-                          },
-                          get theme() {
-                            return context.theme;
-                          },
-                          mono: reducedColor,
-                          elapsedMs: elapsed,
-                          onClose: () => {
-                            setContextOpen(false);
-                            setHudSession(undefined);
-                          },
-                          onDetails: () => {
-                            setContextOpen(false);
-                            openDashboard(props.sessionID);
-                          },
-                          onClear: () => {
-                            setContextOpen(false);
-                            setHudSession(undefined);
-                            requestClearGoal(props.sessionID);
-                          },
-                          onCopyCondition: (condition) => copyToClipboard(condition, props.sessionID),
-                          get contextOpen() {
-                            return contextOpen();
-                          },
-                          get maxRows() {
-                            return maxBodyRows();
-                          },
-                          onToggleContext: () => setContextOpen((v) => {
-                            const next = !v;
-                            if (next)
-                              setContextIndex(0);
-                            return next;
-                          }),
-                          menuSelected: () => contextIndex(),
-                          menuRows: () => contextRowsFor(getHudSession(), MENU_WIRING),
-                          onCloseMenu: () => {
-                            setContextOpen(false);
-                            setContextIndex(0);
-                          },
-                          onCopyReason: (reason) => copyToClipboard(reason, props.sessionID, "reason"),
-                          onCopyDossier: () => {
-                            const g = entries()[props.sessionID]?.goal;
-                            if (g)
-                              copyToClipboard(buildLoopDossier(g, Date.now()), props.sessionID, "dossier");
-                          },
-                          onSaveDossier: () => exportDossier(props.sessionID, entries()[props.sessionID]?.goal),
-                          get pinned() {
-                            return pinnedNow();
-                          },
-                          onTogglePin: () => togglePin(props.sessionID)
-                        });
-                      }
-                    }));
-                    _$effect11((_p$) => {
-                      var _v$10 = -(1 + cardRows()), _v$11 = cardRows();
-                      _v$10 !== _p$.e && (_p$.e = _$setProp11(_el$17, "top", _v$10, _p$.e));
-                      _v$11 !== _p$.t && (_p$.t = _$setProp11(_el$17, "height", _v$11, _p$.t));
-                      return _p$;
-                    }, {
-                      e: undefined,
-                      t: undefined
-                    });
-                    return _el$17;
-                  })()
-                })];
-              }
-            });
-          }
-        });
-      }
+      render: hud.render
     });
-    context.keymap.layer(() => ({
-      mode: "global",
-      priority: 100,
-      enabled: () => getHudSession() !== undefined && !statusDialogOpen(),
-      commands: [{
-        id: "goal.hud.dismiss",
-        title: "Goal HUD: dismiss",
-        group: "Goal",
-        bind: "escape",
-        enabled: () => getHudSession() !== undefined && !statusDialogOpen(),
-        run: () => {
-          try {
-            if (contextOpen()) {
-              setContextOpen(false);
-              setContextIndex(0);
-            } else {
-              setHudSession(undefined);
-            }
-          } catch {}
-        }
-      }]
-    }));
-    context.keymap.layer(() => ({
-      mode: "global",
-      priority: 100,
-      enabled: () => getHudSession() !== undefined && !statusDialogOpen() && contextOpen(),
-      commands: [{
-        id: "goal.hud.menu-up",
-        title: "Goal HUD menu: move up",
-        group: "Goal",
-        bind: "up",
-        enabled: () => contextOpen(),
-        run: () => {
-          try {
-            setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession(), MENU_WIRING)));
-          } catch {}
-        }
-      }, {
-        id: "goal.hud.menu-down",
-        title: "Goal HUD menu: move down",
-        group: "Goal",
-        bind: "down",
-        enabled: () => contextOpen(),
-        run: () => {
-          try {
-            setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession(), MENU_WIRING)));
-          } catch {}
-        }
-      }, {
-        id: "goal.hud.menu-activate",
-        title: "Goal HUD menu: activate the selected row",
-        group: "Goal",
-        bind: "enter",
-        enabled: () => contextOpen(),
-        run: () => activateContextMenu(getHudSession())
-      }]
-    }));
+    hud.registerLayers(context.keymap);
     context.keymap.layer(() => ({
       mode: "global",
       priority: 100,
@@ -7437,7 +7491,7 @@ var app_default = Plugin.define({
         open: statusDialogOpen,
         findOpen: statusFindOpen,
         session: statusDialogSession,
-        togglePin,
+        togglePin: hud.togglePin,
         toggleExpanded: () => {},
         condition: () => {
           const sessionID = statusDialogSession();
@@ -7489,9 +7543,9 @@ var app_default = Plugin.define({
       currentSession,
       entries,
       statusDialogOpen,
-      setContextOpen: (value) => setContextOpen(value),
-      setHudSession: (value) => setHudSession(value),
-      togglePin,
+      setContextOpen: (value) => hud.setContextOpen(value),
+      setHudSession: (value) => hud.setHudSession(value),
+      togglePin: hud.togglePin,
       copyToClipboard,
       requestStatus,
       requestClearGoal,
