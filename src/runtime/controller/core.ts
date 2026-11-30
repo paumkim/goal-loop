@@ -1195,7 +1195,10 @@ export class GoalController {
     record.stall = stall
     record.retries = 0
     record.verdict = result.verdict
-    record.reason = result.reason || undefined
+    // An empty reason means no reason key, not an own property holding undefined: key-presence
+    // checks must agree with value checks, and snapshots strip undefined keys anyway.
+    if (result.reason) record.reason = result.reason
+    else delete record.reason
     // Stamp the HEAD sha the verdict lands on so the why ledger points at a commit the reader can inspect.
     // Outside a repository (or on read failure) the sha stays absent.
     const shaAtEvaluation = currentHead(this.directoryFor(record.sessionID))

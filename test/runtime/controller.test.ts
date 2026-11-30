@@ -219,6 +219,15 @@ describe("GoalController", () => {
     expect(h.calls.synthetic.some((synthetic) => String(synthetic.description ?? "").startsWith("Goal achieved"))).toBe(false)
     expect(h.notices.some((n) => n.kind === "achieved")).toBeTrue()
   })
+  test("an empty verdict reason leaves no reason key on the record", async () => {
+    await h.set()
+    h.verdicts.push(met(""))
+    await h.turn()
+    const goal = h.controller.get(SID)!
+    expect(goal.status).toBe("achieved")
+    expect(Object.prototype.hasOwnProperty.call(goal, "reason")).toBe(false)
+  })
+
   test("an abstain result emits no verdict and mutates no goal state", async () => {
     await h.set()
     const before = h.controller.get(SID)!
