@@ -442,7 +442,8 @@ export function createHarness(deps: HarnessDeps) {
     if (planned) armedPlanScopes.set(input.sessionID, { condition: text, scope: planned.scope })
     else armedPlanScopes.delete(input.sessionID)
     const provenance = provenanceLine(text, input.raw)
-    await input.dispatch({
+    const dispatch = input.dispatch
+    await dispatch({
       sessionID: input.sessionID,
       text: input.raw, // command classification only; the condition below is the single source of truth
       condition: text,
