@@ -1473,7 +1473,7 @@ where its contract is defined in the current tree:
 
 - `script/gate/spec-check.ts:100,110` compute counts at gate time from `npm pack --dry-run --json` and `bun test`; there is no stored `files=N tests=N` marker. `npm pack` and `bun test` supply the reality they check.
 - `script/gate/invariant-sweep.ts:47-53` requires this file alongside the changelog for `src/core`/`src/runtime`
-  behavior changes.
+  behavior changes; the git startup bootstrap also seeds the maintenance scaffold (`GLOSSARY.md`, `CONVENTIONS.md`, a starter ADR, `script/check-boundaries.mjs`, and a once-only AGENTS pointer) pinned by `test/core/maintenance-scaffold.test.ts`.
 - `test/docs/docs-line-refs.test.ts:70` requires at least 20 `file.ts:N` citations from this file and keeps the
   frozen Appendix A refs structurally honest.
 - `test/spec/spec-intro-glyphs.test.ts:15` reads the intro above and pins the shipped glyphs and menu wording.

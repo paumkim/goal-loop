@@ -1,0 +1,34 @@
+# GLOSSARY
+
+One canonical name per concept. Code and docs use the canonical name; any other word is a synonym
+that must be mapped before it reaches a symbol.
+
+## How to use
+- When a user names a concept, map their word to the canonical term below before writing code.
+- If a word has no entry, append one in the same `Canonical:` / `Do NOT call it:` shape.
+- Never invent a new name for an existing concept: one concept, one name.
+- Pre-rename terms in historical workstreams are read through the map in `SPEC.md`'s naming block.
+
+## Entries
+
+### Product, package, plugin and CLI
+Canonical: goal-loop
+Do NOT call it: goal, loop, opencode-goalv2 (pre-rename package)
+
+### The agent and per-turn scorer
+Canonical: Evaluator
+Do NOT call it: judge, checker, critic
+
+### The evaluation process and its result
+Canonical: evaluation / verdict
+Do NOT call it: judging, checking, score
+
+### The verdict values
+Canonical: met, not_met, impossible
+Do NOT call it: pass, fail, done
+
+### The delegation mechanism
+Canonical: subagent (mechanism), delegate (verb)
+Do NOT call it: task (that is only the host tool name), agent
+
+<!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->

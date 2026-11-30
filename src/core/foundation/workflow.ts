@@ -77,6 +77,180 @@ A minimal, repeatable workflow for making changes safely.
 `
 }
 
+/** Canonical-names glossary seeded only when GLOSSARY.md is absent. Cross-stack, short, actionable. */
+export function glossaryTemplate(): string {
+  return `# GLOSSARY
+
+One canonical name per concept. Code and docs use the canonical name; any other word is a synonym
+that must be mapped before it reaches a symbol.
+
+## How to use
+- When a user names a concept, map their word to the canonical term below before writing code.
+- If a word has no entry, append one in the same \`Canonical:\` / \`Do NOT call it:\` shape.
+- Never invent a new name for an existing concept: one concept, one name.
+
+## Entries
+
+### Example: the authenticated user
+Canonical: Account
+Do NOT call it: customer, client, tenant
+
+### Example: a signed-in login context
+Canonical: Session
+Do NOT call it: login, auth context
+
+### Example: deferred background work
+Canonical: Job
+Do NOT call it: task, worker, background process
+
+<!-- TODO (empty project): replace or delete the examples above with this project's real domain terms. -->
+<!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->
+`
+}
+
+/** Hard rules + per-stack boundary enforcement seeded only when CONVENTIONS.md is absent. */
+export function conventionsTemplate(): string {
+  return `# CONVENTIONS
+
+Hard rules. Follow these unless the current task explicitly overrides a rule.
+
+## Rules
+1. **Never rename a public symbol unless the task says "rename".** A rename is not a side effect of
+   another change; keep existing names and signatures stable by default.
+2. **Map unknown words to GLOSSARY canonical terms; never invent a name.** If a concept is missing
+   from \`GLOSSARY.md\`, add an entry there first.
+3. **New behavior = new file + new export.** Do not rewrite an existing signature to make room for
+   new behavior; add a new module and a new export instead.
+4. **One-direction imports: \`app -> features -> shared\`.** Layers import downward only. A
+   cross-feature import goes through the target feature's public \`index.ts\`, never deep into its
+   files.
+5. **Renames are their own atomic codemod task.** Do a rename as a separate change with the check
+   passing; never bundle a rename with a feature or fix.
+6. **Every change ends with the check command passing.** Run the project check (see
+   \`script/check-boundaries.mjs\` and any \`check\` script) and paste fresh output in the handoff.
+
+## Boundary enforcement per stack
+Wire the real tool for the detected stack; \`script/check-boundaries.mjs\` prints the exact next step.
+
+| Stack | Tool | Where to configure |
+| --- | --- | --- |
+| TypeScript / JavaScript | \`eslint-plugin-boundaries\` or \`dependency-cruiser\` | ESLint config / \`.dependency-cruiser.js\` |
+| Python | \`import-linter\` | \`.importlinter\` contracts |
+| Java / Kotlin | ArchUnit | an \`ArchitectureTest\` |
+| Any language | a boundaries test | assert import direction in a test that fails on a forbidden edge |
+
+A language-agnostic boundaries test: build the import graph, then fail when any edge points against
+the one-way rule (\`app -> features -> shared\`, cross-feature only via \`index.ts\`). This works
+without a linter and encodes the same rule as the table above.
+`
+}
+
+/** Starter architecture decision record for vertical slices, seeded only when absent. */
+export function adrVerticalSliceTemplate(): string {
+  return `# 0001 — Vertical slice boundaries
+
+- Status: Accepted
+
+## Context
+The codebase is organised as vertical slices: each feature owns its own code and exposes a small
+public surface. Without an import rule, slices grow hidden dependencies on each other's internals and
+turn back into a layered tangle.
+
+## Decision
+Use vertical slices with a single-direction import rule:
+
+\`app -> features -> shared\`
+
+- \`app\` wires features together and may import feature \`index.ts\` files.
+- \`features/<name>\` owns its slice and exposes its public surface in \`index.ts\`. A feature never
+  imports another feature's internals; a cross-feature call goes through that feature's \`index.ts\`.
+- \`shared\` holds cross-cutting utilities and imports no \`app\` or \`features\` code.
+
+The rule is enforced by the stack's boundary tool (see \`CONVENTIONS.md\`);
+\`script/check-boundaries.mjs\` prints the wiring for the detected stack.
+
+## Consequences
+- Slices stay independently changeable and testable.
+- A new cross-boundary dependency requires an explicit, reviewable public export.
+- New behavior gets a new file and export rather than growing an existing module.
+`
+}
+
+/** Cross-stack boundary-check starter: no-ops when no stack is inferred, prints how to wire the tool. */
+export function boundaryCheckTemplate(): string {
+  return `#!/usr/bin/env node
+/**
+ * Boundary-check starter (goal-loop maintenance scaffold).
+ *
+ * No-ops cleanly when it cannot infer a stack and prints how to wire the real boundary tool.
+ * Replace the TODO at the end with the real check once the stack is known.
+ *
+ * Run: node script/check-boundaries.mjs   (or: bun script/check-boundaries.mjs)
+ */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+const root = process.cwd();
+const has = (name) => existsSync(join(root, name));
+
+function detectStack() {
+  if (["package.json", "tsconfig.json", "deno.json"].some(has)) return "js";
+  if (["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt"].some(has)) return "python";
+  if (["build.gradle", "build.gradle.kts", "pom.xml"].some(has)) return "jvm";
+  if (has("Cargo.toml")) return "rust";
+  if (has("go.mod")) return "go";
+  return "unknown";
+}
+
+const guidance = {
+  js: "TypeScript/JavaScript detected.\\n" +
+    "  Wire one of:\\n" +
+    "  - dependency-cruiser: npm i -D dependency-cruiser && npx depcruise --init\\n" +
+    "  - eslint-plugin-boundaries: npm i -D eslint-plugin-boundaries, then add element rules in ESLint\\n" +
+    "  Enforce: app -> features -> shared; cross-feature only via features/*/index.ts.\\n" +
+    "  Then replace the TODO below with: npx depcruise src   (or: npx eslint .)",
+  python: "Python detected.\\n" +
+    "  Wire import-linter: pip install import-linter, add [importlinter] to pyproject.toml,\\n" +
+    "  then define layered/forbidden contracts for app -> features -> shared.\\n" +
+    "  Then replace the TODO below with: lint-imports",
+  jvm: "Java/Kotlin detected.\\n" +
+    "  Wire ArchUnit: add com.tngtech.archunit:archunit-junit5 and write an ArchitectureTest asserting\\n" +
+    "  the layered architecture app -> features -> shared.\\n" +
+    "  Then replace the TODO below with: ./gradlew test   (or: mvn -q test)",
+  rust: "Rust detected. Enforce module direction with a test over the crate/module graph (app -> features -> shared).",
+  go: "Go detected. Enforce import direction with a test that walks the package import graph (app -> features -> shared).",
+  unknown: "Could not infer a stack. This starter no-ops until you pick a boundary tool.\\n" +
+    "  Language-agnostic option: write a test that builds the import graph and fails on any edge that\\n" +
+    "  breaks app -> features -> shared (cross-feature only via index.ts).",
+};
+
+const stack = detectStack();
+console.log("check-boundaries: detected stack: " + stack);
+console.log(guidance[stack]);
+console.log("Boundary rule: app -> features -> shared; cross-feature imports only through index.ts.");
+console.log("This is a starter: wire the real tool above, then replace this no-op.");
+
+// TODO: run the real boundary check and exit non-zero on a violation.
+process.exit(0);
+`
+}
+
+/** Marked AGENTS.md pointer to the maintenance docs. Appended only when the markers are absent. */
+export function maintenancePointerBlock(checkCommand: string): string {
+  return `<!-- goal-loop:maintenance:start -->
+## Maintenance scaffold (goal-loop)
+
+Read these before changing behavior:
+- \`GLOSSARY.md\` — canonical names; map the user's word to the canonical term and append new terms.
+- \`CONVENTIONS.md\` — hard rules (no silent renames, new behavior = new file + export, one-way imports).
+- \`docs/adr/\` — architecture decisions; start with \`0001-vertical-slice-boundaries.md\`.
+- Check command: \`${checkCommand}\`.
+<!-- goal-loop:maintenance:end -->`
+}
+
+export const MAINTENANCE_START_MARKER = "<!-- goal-loop:maintenance:start -->"
+export const MAINTENANCE_END_MARKER = "<!-- goal-loop:maintenance:end -->"
+
 function ensureDir(dir: string, rel: string, created: string[], existing: string[]): void {
   if (existsSync(dir)) {
     existing.push(rel)
@@ -204,6 +378,139 @@ export function ensureWorkflowDocs(projectRoot: string): { created: string[]; ex
   return { created, existing }
 }
 
+export interface MaintenanceScaffoldResult {
+  readonly created: string[]
+  readonly existing: string[]
+  readonly notes: string[]
+}
+
+/** Read a package.json `scripts.check` value if present. Never throws. */
+function packageCheckScript(projectRoot: string): string | undefined {
+  const path = join(projectRoot, "package.json")
+  if (!existsSync(path)) return undefined
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { scripts?: Record<string, unknown> }
+    const check = parsed.scripts?.check
+    return typeof check === "string" ? check : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The maintenance boundary-check script wired into a project's package.json. */
+export const BOUNDARY_CHECK_SCRIPT_KEY = "check:boundaries"
+export const BOUNDARY_CHECK_SCRIPT_VALUE = "node script/check-boundaries.mjs"
+
+/** Detect the indent unit a JSON text uses for its first level. Defaults to two spaces. */
+function detectJsonIndent(text: string): string {
+  const tab = text.match(/\n(\t+)"/)
+  if (tab) return "\t"
+  const spaces = text.match(/\n( +)"/)
+  return spaces?.[1] ?? "  "
+}
+
+/**
+ * Insert one `scripts.<key>` entry into package.json text without reformatting the rest of the file:
+ * only the new line (and the bytes touching its insertion point) change; every other byte is preserved.
+ */
+function insertScriptEntry(text: string, key: string, value: string): string {
+  const indent = detectJsonIndent(text)
+  const child = indent + indent
+  const line = `${JSON.stringify(key)}: ${JSON.stringify(value)}`
+  const scripts = /"scripts"\s*:\s*\{/.exec(text)
+  if (scripts && scripts.index !== undefined) {
+    const open = scripts.index + scripts[0].length
+    const after = text.slice(open)
+    const empty = /^(\s*)\}/.exec(after)
+    if (empty) return text.slice(0, open) + `\n${child}${line}\n${indent}` + after.slice(empty[0].length - 1)
+    return text.slice(0, open) + `\n${child}${line},` + after
+  }
+  const close = text.lastIndexOf("}")
+  if (close === -1) return text
+  const head = text.slice(0, close).replace(/\s+$/, "")
+  const tail = text.slice(close)
+  const sep = head.endsWith("{") ? "\n" : ",\n"
+  return `${head}${sep}${indent}"scripts": {\n${child}${line}\n${indent}}\n${tail}`
+}
+
+/**
+ * Add a `scripts.check:boundaries` starter only when a package.json exists and has no such script.
+ * Never clobbers an existing script and never rewrites the file's formatting. The conventional
+ * `check` name is left alone: the starter exits 0 until wired, so it must not masquerade as the real
+ * project check.
+ */
+function ensurePackageCheckScript(projectRoot: string): "added" | "present" | "missing" {
+  const path = join(projectRoot, "package.json")
+  if (!existsSync(path)) return "missing"
+  try {
+    const original = readFileSync(path, "utf8")
+    const parsed = JSON.parse(original) as { scripts?: Record<string, unknown> }
+    const scripts = parsed.scripts && typeof parsed.scripts === "object" ? parsed.scripts : {}
+    if (typeof (scripts as Record<string, unknown>)[BOUNDARY_CHECK_SCRIPT_KEY] === "string") return "present"
+    const updated = insertScriptEntry(original, BOUNDARY_CHECK_SCRIPT_KEY, BOUNDARY_CHECK_SCRIPT_VALUE)
+    const verify = JSON.parse(updated) as { scripts?: Record<string, unknown> }
+    if (!verify.scripts || typeof verify.scripts[BOUNDARY_CHECK_SCRIPT_KEY] !== "string") return "missing"
+    writeFileSync(path, updated, "utf8")
+    return "added"
+  } catch {
+    return "missing"
+  }
+}
+
+/**
+ * Seed the reusable maintenance scaffold: GLOSSARY.md, CONVENTIONS.md, the starter ADR, the
+ * cross-stack boundary-check script, an AGENTS.md pointer block, and a package.json check script when
+ * one is missing. Idempotent, best-effort, never overwrites existing files or an existing check script.
+ */
+export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaffoldResult {
+  const created: string[] = []
+  const existing: string[] = []
+  const notes: string[] = []
+
+  ensureFile(join(projectRoot, "GLOSSARY.md"), "GLOSSARY.md", glossaryTemplate(), created, existing)
+  ensureFile(join(projectRoot, "CONVENTIONS.md"), "CONVENTIONS.md", conventionsTemplate(), created, existing)
+  ensureFile(join(projectRoot, "docs/adr/0001-vertical-slice-boundaries.md"), "docs/adr/0001-vertical-slice-boundaries.md", adrVerticalSliceTemplate(), created, existing)
+  ensureFile(join(projectRoot, "script/check-boundaries.mjs"), "script/check-boundaries.mjs", boundaryCheckTemplate(), created, existing)
+
+  const checkCommand = packageCheckScript(projectRoot) ? "npm run check" : "node script/check-boundaries.mjs"
+  const agentsPath = join(projectRoot, "AGENTS.md")
+  let agents = ""
+  if (existsSync(agentsPath)) {
+    try {
+      agents = readFileSync(agentsPath, "utf8")
+    } catch {
+      agents = ""
+    }
+  }
+  const hasStart = agents.includes(MAINTENANCE_START_MARKER)
+  const hasEnd = agents.includes(MAINTENANCE_END_MARKER)
+  if (hasStart && hasEnd) {
+    existing.push("AGENTS.md")
+  } else {
+    // A lone marker is an unbalanced block: drop the orphan before appending a fresh, balanced one.
+    let base = agents
+    if (hasStart) base = base.slice(0, base.indexOf(MAINTENANCE_START_MARKER)).replace(/\s+$/, "")
+    else if (hasEnd) base = base.replace(MAINTENANCE_END_MARKER, "").replace(/\s+$/, "")
+    const prefix = base.length === 0 ? "" : base.endsWith("\n") ? "\n" : "\n\n"
+    writeFileSync(agentsPath, `${base}${prefix}${maintenancePointerBlock(checkCommand)}\n`, "utf8")
+    if (agents.length === 0) {
+      created.push("AGENTS.md")
+    } else {
+      existing.push("AGENTS.md")
+      notes.push(hasStart || hasEnd ? "AGENTS.md: repaired unbalanced maintenance pointer" : "AGENTS.md: appended maintenance pointer")
+    }
+  }
+
+  const checkState = ensurePackageCheckScript(projectRoot)
+  if (checkState === "added") {
+    created.push("package.json")
+    notes.push("package.json: added scripts.check:boundaries")
+  } else if (checkState === "present") {
+    existing.push("package.json")
+  }
+  return { created, existing, notes }
+}
+
 /**
  * Provision the full startup scaffold for a git repository. Idempotent, never overwrites user content.
  * Safe to call on every bootstrap/run.
@@ -228,6 +535,16 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     const docs = ensureWorkflowDocs(projectRoot)
     created.push(...docs.created)
     existing.push(...docs.existing)
+
+    // Maintenance scaffold is best-effort and isolated: a failure here must not block the rest.
+    try {
+      const maintenance = ensureMaintenanceScaffold(projectRoot)
+      created.push(...maintenance.created)
+      existing.push(...maintenance.existing)
+      notes.push(...maintenance.notes)
+    } catch (error) {
+      notes.push(`maintenance scaffold error: ${String(error)}`)
+    }
 
     const gi = appendGitignoreRules(projectRoot, RUNTIME_GITIGNORE_RULES)
     if (gi.added.length > 0) {
