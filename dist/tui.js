@@ -1044,7 +1044,8 @@ var terminalPill = (goal, elapsed, ascii = false, budget) => {
     return;
   const glyph = terminalGlyph(goal.status, ascii);
   const word = goal.status === "achieved" ? "achieved" : goal.status;
-  const turns = goal.turns > 0 ? ` \xB7 ${goal.turns} turn${goal.turns === 1 ? "" : "s"}` : "";
+  const turnCount = currentTurnCount(goal);
+  const turns = turnCount > 0 ? ` \xB7 ${turnCount} turn${turnCount === 1 ? "" : "s"}` : "";
   const span = `${formatDurationCoarse(elapsed)}${turns}`;
   const text = `${glyph} goal ${word} \xB7 ${span}`;
   if (budget !== undefined && Number.isFinite(budget)) {

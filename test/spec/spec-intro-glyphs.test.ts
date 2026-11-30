@@ -70,4 +70,14 @@ describe("SPEC.md intro quotes the shipped glyphs", () => {
     expect(intro).not.toContain("`\u25CF loop complete \u00B7 v")
     expect(intro).not.toContain("\u25CE goal achieved")
   })
+
+  test("the terminal pill counts turns the same way as the live pill when the verdict trail leads", () => {
+    const verdicts = [1, 2, 3].map((turn) => ({ turn, verdict: "not_met" as const, reason: "gap", at: turn * 1000 }))
+    const goal = snapshot({ status: "achieved", turns: 2, history: verdicts })
+    const live = pillModel(goal, 1000 * 60 * 12).text
+    const terminal = terminalPill(goal, 1000 * 60 * 12)!.text
+    expect(live).toContain("3 turns")
+    expect(terminal).toContain("3 turns")
+    expect(terminal).not.toContain("2 turns")
+  })
 })

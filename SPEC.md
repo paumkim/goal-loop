@@ -1782,7 +1782,6 @@ The arm-time planner created its own `plannerChildBySession` child session, sepa
 A hot reload leaves in-flight events and async completions aimed at the old instance after the new one has restored the same durable goal. `commit`, `emit` and `notify` had no `disposed` guard, so those late events could persist stale in-memory state and repaint the pill, breaking the new instance silently. Writes and notices now stop at dispose; only the pending spend/prune writes the dispose itself awaits may land before its storage flush. `test/controller.test.ts` pins that late prompts and interrupts on a disposed controller leave storage and notices unchanged.
 <!-- workstream:hot-reload-no-stale-writes:end -->
 <!-- workstream:fix-goal-msg-delivery-session-owner:start -->
-
 ### Follow-up (fix-goal-msg-delivery-session-owner) — a message to a session id reaches the agent that owns that id (2026-11-26)
 
 `goal_msg_send` stored a message under the literal `to` id, but `goal_msg_read` and the unread hint drain
@@ -1794,19 +1793,16 @@ address with a three-attempt cap, and reports `wake failed` when no session acce
 worker-id routing, immediate steered wakes (including while the recipient is executing), the owner fallback and the retry.
 <!-- workstream:fix-goal-msg-delivery-session-owner:end -->
 <!-- workstream:one-evaluator-flow:start -->
-
 ### Follow-up (one-evaluator-flow) — one nesting flow for harness children (2026-11-26)
 
 There were two ways of placing the harness's evaluator child: nested under its worker with a `parentID` (the older flow, with wake-suppression in `src/runtime/events.ts`), or spawned with no parent link (introduced in `e1f9e25` to stop completion wakes). Keeping both left the suppression machinery dead and produced top-level orphan evaluator sessions (`parent_id = NULL` in the host DB) instead of children in the worker's tree. There is now one flow: `spawnHostChild` is called with `parentID: sessionID` for both the verdict/evaluator and arm-time planner children, so each lives under its worker. The event router's `childParents`/`wakePending`/`wakeRunning` suppression is live again and drops the plumbing wake, so a completion does not become an extra judged owner turn. Verdict/plan text is still read from the child's own event stream. `test/plugin.test.ts` pins the nested `parentID` for both children; `test/internal-wake.test.ts` pins the wake suppression.
 <!-- workstream:one-evaluator-flow:end -->
 <!-- workstream:one-clean-judge-flow:start -->
-
 ### Follow-up (one-clean-judge-flow) — one judge flow, one dispatch point (2026-11-26)
 
 `docs/judge-flow.md` is now the source of truth for the judge (evaluator) subagent: one native child per worker (`parentID = worker`), deny-all with no tools, reused for verdicts, loop steps, arm-time planning and message replies. All judge text passes through one classifier, `src/core/judge-dispatch.ts:classifyJudgeText`: a verdict request yields only a verdict (parsed by `verdictFromNativeReport`, so the authoritative-field / foreign-contract / stale-echo checks stay in one parser), a message request yields only a chat reply, and unreadable text is one fail-closed outcome that pauses the goal with one diagnostic notice. `src/harness.ts:nativeVerdict` now dispatches through the classifier instead of calling the verdict parser directly. A message addressed to a judge child is prompted directly with `judgeMessageRequest` (plain text, no tool-calling wake) and its classified reply is delivered back via `messaging.send`; the general worker-to-worker `MESSAGE_WAKE_TEXT` path is unchanged. Regression tests: `test/judge-dispatch.test.ts` pins the two outcomes and the no-crossing rule; `test/plugin.test.ts` foreign/unreadable test still fails closed.
 <!-- workstream:one-clean-judge-flow:end -->
 <!-- workstream:repo-cleanup-dedupe:start -->
-
 ### Follow-up (repo-cleanup-dedupe) — one abortable sleep, one error-message helper (2026-11-26)
 Repo tidy-up, no behavior change. `src/core/abort-sleep.ts` is now the single abortable delay: the plugin entry point (`src/index.ts`) and the RPC reconnect pump (`src/core/rpc-pump.ts`) both import it instead of carrying byte-equivalent local copies. `src/core/errors.ts:errorMessage` is now the single error-to-message renderer: `src/core/rpc-pump.ts`, `src/core/improvement-backlog.ts`, `src/core/verify-matrix.ts`, `src/core/judge-dispatch.ts`, `src/prompter/driver.ts` and `src/prompter/cli.ts` import it instead of repeating `error instanceof Error ? error.message : String(error)`. The canonical helper is a superset (it also unwraps thrown `{message}` objects), so diagnostics only improve. Three one-off audit/plan files with no live references were removed: `docs/dependency-dedupe-audit.md`, `docs/evaluator-subagent-trigger-plan.md`, `checklist/tui-polish-pass-1.md`.
 <!-- workstream:repo-cleanup-dedupe:end -->
@@ -2057,6 +2053,10 @@ The standby watcher used to delete a parked record before sending the merge-turn
 
 ### Follow-up (resolve-latest-ref-source-label) — `bin/goal-loop.mjs` `resolveLatestRef` now sets the source label to `main manifest` when it falls back to `package.json` on main; previously it kept `latest release` from the failed release attempt and the status line falsely credited a Release. Tag and release labels are unchanged. The fallback test asserts the corrected source (2026-11-29). Verification: `bun test test/script/updates.test.ts`, `bun run check`.
 <!-- workstream:resolve-latest-ref-source-label:end -->
+<!-- workstream:hud-terminal-pill-turn-count:start -->
+
+### Follow-up (hud-terminal-pill-turn-count) — `src/hud/index.ts` `terminalPill` now formats its turn count with `currentTurnCount(goal)` instead of the raw `goal.turns`, matching the live pill. A restored/re-armed snapshot whose verdict trail leads its counter no longer shows a smaller number in the terminal acknowledgment than the live pill showed a moment earlier. Tests pin both pills agreeing at the trail-derived count (2026-11-29). Verification: `bun test test/spec/spec-intro-glyphs.test.ts`, `bun run check`.
+<!-- workstream:hud-terminal-pill-turn-count:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. Follow-up (wake-turn-double-eval-guard): the host injects a child's completion into the owner before the child's `execution.succeeded` reaches the router, so the wake turn can already be in flight when the suppression stamp is set; the router now tracks in-flight owner executions and marks an already-running wake as `wakeRunning` at the child's terminal event, so a late event can no longer let that turn's `succeeded` spawn a second judge for the same verdict. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped, including when the owner starts before the child's terminal event.
 ## Historical workstreams
