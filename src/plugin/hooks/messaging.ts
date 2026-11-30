@@ -15,7 +15,7 @@ import {
   standbySessionFromKey,
   STANDBY_PREFIX,
 } from "../../core/coordinator/coordinator-wait.ts"
-import { judgeMessageRequest, MESSAGE_WAKE_TEXT } from "../../core/prompts.ts"
+import { formatMessageWake, judgeMessageRequest } from "../../core/prompts.ts"
 import { classifyJudgeText } from "../../core/judging/judge-dispatch.ts"
 import type { ParkResult } from "./shared.ts"
 
@@ -102,15 +102,25 @@ export function setupMessaging(deps: MessagingDeps) {
    * to the same owner, keyed by the address `goal_msg_read` drains. The attempt cap stops a vanished session
    * being retried forever. Every real message is steered into the recipient's running turn: `queue` parked the
    * nudge invisibly until that turn ended (often minutes later, or never), which is exactly the delay users
-   * saw. The durable inbox still holds the body and `goal_msg_read` drains it, so an immediate steer cannot
-   * lose or double-deliver the message. There is no need to probe whether the recipient is active first.
+   * saw. The steer carries the message bodies as email-like letters, so the recipient reads them on the next
+   * turn without a `goal_msg_read` discovery call, and the delivered ids are drained only after the host
+   * accepts the steer. A refused steer leaves the inbox intact for the retry or a manual `goal_msg_read`.
+   * Ack-only mail is never formatted into a wake, so acks cannot ping-pong across sessions.
    */
   const MAX_MESSAGE_WAKE_ATTEMPTS = 3
   const pendingMessageWakes = new Map<string, { sessionID: string; attempts: number }>()
   const deliverMessageWake = async (sessionID: string, address: string): Promise<"steer" | undefined> => {
     const delivery = "steer" as const
+    const inbox = await messaging.peek(address).catch((error) => {
+      log.warn("goal message wake read failed", { address, error: String(error) })
+      return []
+    })
+    const messages = inbox.filter((message) => message.ack !== true)
+    if (messages.length === 0) return undefined
+    const text = messages.map(formatMessageWake).join("\n\n")
     try {
-      await ctx.session.prompt({ sessionID, text: MESSAGE_WAKE_TEXT, delivery } as Parameters<typeof ctx.session.prompt>[0])
+      await ctx.session.prompt({ sessionID, text, delivery } as Parameters<typeof ctx.session.prompt>[0])
+      await messaging.drainDelivered(address, messages.map((message) => message.id))
       pendingMessageWakes.delete(address)
       return delivery
     } catch (error) {

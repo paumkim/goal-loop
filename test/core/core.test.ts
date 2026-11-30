@@ -19,7 +19,7 @@ import {
 } from "../../src/core/prompts.ts"
 import { currentTurnStart, hasParentReport, renderParentSummary, renderTranscript } from "../../src/core/judging/transcript.ts"
 import { EVALUATOR_REPORT_TEMPLATE, isEvaluatorReport, verdictFromNativeReport, echoedCondition, echoMatches } from "../../src/core/judging/evaluator-agent.ts"
-import { DELEGATE_VERDICT, MESSAGE_WAKE_TEXT, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
+import { DELEGATE_VERDICT, formatMessageWake, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
 import { EMPTY_USAGE, type CommitPolicy, type GoalRecord } from "../../src/core/foundation/types.ts"
 import { isAlreadySatisfiedLanding, parseVerdict } from "../../src/core/judging/verdict.ts"
 
@@ -760,13 +760,17 @@ describe("prompts", () => {
     expect(checkin({ condition: "a", waitedMs: 1_000, subagents: 1, shells: 0 }, COMMIT)).toContain("`dev` branch")
     expect(systemReminder("a", COMMIT)).toContain("`dev` branch")
   })
-  test("messaging hints surface both tools without carrying a message body", () => {
-    for (const text of [PEER_PARENTS_HINT, MESSAGE_WAKE_TEXT]) {
-      expect(text).toContain("goal_msg_send")
-      expect(text).toContain("goal_msg_read")
-      expect(text.split("\n")).toHaveLength(1)
-      expect(text).not.toContain("<")
-    }
+  test("the peer hint surfaces both tools in one line without carrying a message body", () => {
+    expect(PEER_PARENTS_HINT).toContain("goal_msg_send")
+    expect(PEER_PARENTS_HINT).toContain("goal_msg_read")
+    expect(PEER_PARENTS_HINT.split("\n")).toHaveLength(1)
+    expect(PEER_PARENTS_HINT).not.toContain("<")
+  })
+  test("a message wake is an email-like letter with From, To, body and a reply line", () => {
+    const message = { id: "id-1", from: "ses_A", to: "ses_B", text: "the body", at: 1 }
+    expect(formatMessageWake(message)).toBe(
+      "From: ses_A\nTo:   ses_B\n\nthe body\n\n— reply: goal_msg_send to ses_A",
+    )
   })
   test("the commit rule says what counts as committed", () => {
     const text = directive("all tests pass", COMMIT)

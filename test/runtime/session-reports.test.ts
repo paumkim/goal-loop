@@ -3,8 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
-import { MESSAGE_WAKE_TEXT } from "../../src/core/prompts.ts"
 import type { StoragePort } from "../../src/runtime/ports.ts"
+
+/** Stable marker of an email-like message wake, whatever body it carries. */
+const isMessageWake = (text: string): boolean => text.includes("— reply: goal_msg_send to")
+
 import {
   extractSessionReportText,
   loadSessionReports,
@@ -334,7 +337,7 @@ describe("automatic session reports in the plugin", () => {
     try {
       await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
       await new Promise((r) => setTimeout(r, 40))
-      expect(prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT)).toHaveLength(0)
+      expect(prompts.filter((p) => isMessageWake(p.text))).toHaveLength(0)
     } finally {
       await dispose()
     }
@@ -357,7 +360,7 @@ describe("automatic session reports in the plugin", () => {
         [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
       await waitFor(captured)
       await new Promise((r) => setTimeout(r, 40))
-      expect(prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT)).toHaveLength(0)
+      expect(prompts.filter((p) => isMessageWake(p.text))).toHaveLength(0)
     } finally {
       await disposeSecond()
       await disposeFirst()
@@ -371,7 +374,7 @@ describe("automatic session reports in the plugin", () => {
     try {
       await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
       await new Promise((r) => setTimeout(r, 40))
-      expect(prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT)).toHaveLength(0)
+      expect(prompts.filter((p) => isMessageWake(p.text))).toHaveLength(0)
     } finally {
       await dispose()
     }
@@ -395,7 +398,7 @@ describe("automatic session reports in the plugin", () => {
       expect((reports[0]![1] as { text: string }).text).toBe("Recovered report")
       // The replay reached the new-report path (no stale dedup mark from the failed save), but capture stays
       // storage-only: the host owns the parent notification.
-      expect(prompts.filter((p) => p.text === MESSAGE_WAKE_TEXT)).toHaveLength(0)
+      expect(prompts.filter((p) => isMessageWake(p.text))).toHaveLength(0)
     } finally {
       await dispose()
     }

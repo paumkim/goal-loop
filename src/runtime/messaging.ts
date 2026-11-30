@@ -99,6 +99,26 @@ export class AgentMessaging {
     })
   }
 
+  /** Read the inbox without draining it: a wake needs the bodies before the host accepts its steer. */
+  peek(agentID: string): Promise<readonly AgentMessage[]> {
+    if (this.options.readOnly) return Promise.resolve([])
+    return this.load(agentID)
+  }
+
+  /**
+   * Remove exactly the ids whose bodies were delivered by a wake. Mail that arrived after the peek keeps its
+   * own wake, and a refused steer leaves the inbox intact for the retry or a manual goal_msg_read.
+   */
+  drainDelivered(agentID: string, ids: readonly string[]): Promise<void> {
+    if (this.options.readOnly || ids.length === 0) return Promise.resolve()
+    const delivered = new Set(ids)
+    return this.enqueue(agentID, async () => {
+      const inbox = await this.load(agentID)
+      const next = inbox.filter((message) => !delivered.has(message.id))
+      if (next.length !== inbox.length) await this.storage.set(this.keyFor(agentID), next)
+    })
+  }
+
   private compose(from: string, to: string, text: string, ack: boolean): AgentMessage {
     const at = this.clock.now()
     return { id: `${at.toString(36)}-${(this.sequence++).toString(36)}`, from, to, text, at, ...(ack ? { ack: true as const } : {}) }

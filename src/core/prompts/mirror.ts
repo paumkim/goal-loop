@@ -1,5 +1,6 @@
 import { isCompactionCheckpoint } from "./shared.ts"
 import type { NoteMessageLike } from "./shared.ts"
+import type { AgentMessage } from "../../runtime/messaging.ts"
 import { isGoalEvaluationMessage } from "./evaluator.ts"
 
 /**
@@ -210,8 +211,15 @@ export const PEER_PARENTS_HINT =
   "goal-loop: another parent session is active. Use goal_msg_send to share findings and goal_msg_read to pick up replies."
 
 /**
- * Wake line for a worker that has gone idle when another worker addresses it. Workers keep their tools and do
- * drain messages with goal_msg_read; the judge child does NOT receive this line — it gets judgeMessageRequest.
+ * Email-like wake placed in OpenCode's native steer-input box when an agent message arrives. The body rides
+ * in the steer itself, so the receiver reads it on the next turn without a goal_msg_read discovery call.
+ * `goal_msg_read` stays as the manual/fallback drain for mail that never woke a live session. The judge child
+ * never receives this text — it gets judgeMessageRequest.
  */
-export const MESSAGE_WAKE_TEXT =
-  "goal-loop: a new agent message arrived for you. Call goal_msg_read to retrieve it and goal_msg_send to reply."
+export const formatMessageWake = (message: AgentMessage): string =>
+  `From: ${message.from}\n` +
+  `To:   ${message.to}\n` +
+  `\n` +
+  `${message.text}\n` +
+  `\n` +
+  `— reply: goal_msg_send to ${message.from}`
