@@ -26,6 +26,19 @@ describe("config", () => {
     expect(merged.prompts).toEqual(["a.md", "b.md"])
   })
 
+  test("integer config fields reject partially numeric strings but accept whole integers", () => {
+    // parseInt used to take a numeric prefix and ignore the rest, so these silently became numbers.
+    for (const bad of ["5abc", "12px", "1e3", "5.9", "   "]) {
+      expect(() => mergeConfig(DEFAULT_CONFIG, { maxTasksPerTick: bad })).toThrow(
+        `expected an integer, got ${JSON.stringify(bad)}`,
+      )
+    }
+    // Whole integer spellings, including sign and surrounding whitespace, still parse and clamp.
+    expect(mergeConfig(DEFAULT_CONFIG, { maxTasksPerTick: "50" }).maxTasksPerTick).toBe(50)
+    expect(mergeConfig(DEFAULT_CONFIG, { maxTasksPerTick: " 7 " }).maxTasksPerTick).toBe(7)
+    expect(mergeConfig(DEFAULT_CONFIG, { maxTasksPerTick: "-3" }).maxTasksPerTick).toBe(1)
+  })
+
   test("envOverrides reads PROMPTER_* variables", () => {
     const raw = envOverrides({
       PROMPTER_BACKLOG: "TASKS.md",

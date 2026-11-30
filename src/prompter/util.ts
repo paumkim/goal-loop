@@ -42,7 +42,14 @@ export const parseModel = (value: string): { providerID: string; modelID: string
 
 export const intFrom = (value: unknown, fallback: number, min: number, max: number): number => {
   if (value === undefined || value === null || value === "") return fallback
-  const n = typeof value === "number" ? value : Number.parseInt(String(value), 10)
+  // Numbers pass through as before (including fractional truncation). Strings must be a whole
+  // integer spelling: parseInt accepts a numeric prefix, so "5abc" used to silently become 5.
+  const n =
+    typeof value === "number"
+      ? value
+      : /^[+-]?\d+$/.test(String(value).trim())
+        ? Number.parseInt(String(value).trim(), 10)
+        : Number.NaN
   if (!Number.isFinite(n)) throw invalidValue("an integer", value)
   const clamped = Math.min(max, Math.max(min, Math.trunc(n)))
   return clamped
