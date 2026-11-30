@@ -217,7 +217,8 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
       description:
         "Start a new top-level session tab instantly, in-process: one host call, no CLI spawn and no process " +
         "startup. `title` names the tab; `prompt` optionally queues its first turn. The created tab is top-level " +
-        "(never a subagent child); open it with the printed `opencode --session <id>` command.",
+        "(never a subagent child) and opens in a connected TUI without stealing focus; attach from a separate " +
+        "terminal with the printed `opencode --session <id>` command.",
       input: {
         type: "object",
         properties: {
@@ -241,7 +242,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         } catch {
           // The RPC bus may be unavailable (headless, tabs disabled); the session still exists.
         }
-        return { content: `Created tab "${title}" (${info.id}). Open it with: opencode --session ${info.id}` }
+        return { content: `Created tab "${title}" (${info.id}). It opens in the TUI; attach from another terminal with: opencode --session ${info.id}` }
       },
     })
   })
