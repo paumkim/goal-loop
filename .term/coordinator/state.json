@@ -10117,6 +10117,21 @@
       ],
       "mergedAt": "2026-11-30T01:23:57Z",
       "mergedInto": "dev"
+    },
+    "config-duplicate-explicit-verify-ids": {
+      "agent": "orchestrator",
+      "paths": "src/core/config.ts,test/core/config-defaults.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/config-duplicate-explicit-verify-ids",
+      "worktree": "worktree/wt-config-duplicate-explicit-verify-ids",
+      "status": "done",
+      "createdAt": "2026-11-30T01:25:02Z",
+      "activityAt": "2026-11-30T01:27:31Z",
+      "activity": "submitted config-duplicate-explicit-verify-ids — awaiting merge",
+      "session": "ses_e01a76b6fffeqqn6uNU3AVBMrW",
+      "sessionAt": "2026-11-30T01:25:02Z",
+      "submittedAt": "2026-11-30T01:27:31Z",
+      "mergedAt": "2026-11-30T01:30:16Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
