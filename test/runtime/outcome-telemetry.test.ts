@@ -217,8 +217,25 @@ describe("summarizeOutcomeTelemetry", () => {
     const green2 = terminal("achieved", "2026-01-01T00:11:00.000Z", "g2")
     const s = summarizeOutcomeTelemetry([armed1, green1, armed2, green2])
     expect(s.timeToGreen.count).toBe(2)
-    // sorted [5m, 11m], upper median for even length -> 11m
-    expect(s.timeToGreen.medianMs).toBe(11 * 60_000)
+    // sorted [5m, 11m]: statistical median is the mean of the two middle values -> 8m
+    expect(s.timeToGreen.medianMs).toBe(8 * 60_000)
+  })
+
+  test("odd samples use the middle value; even samples average the two middle values", () => {
+    const armed = (g: string) => base({ goalID: g, ts: "2026-01-01T00:00:00.000Z" })
+    const green = (g: string, min: number) =>
+      terminal("achieved", `2026-01-01T00:${String(min).padStart(2, "0")}:00.000Z`, g)
+    const odd = summarizeOutcomeTelemetry([
+      armed("a"), green("a", 5), armed("b"), green("b", 7), armed("c"), green("c", 11),
+    ])
+    expect(odd.timeToGreen.count).toBe(3)
+    expect(odd.timeToGreen.medianMs).toBe(7 * 60_000)
+    const even = summarizeOutcomeTelemetry([
+      armed("a"), green("a", 5), armed("b"), green("b", 7), armed("c"), green("c", 11), armed("d"), green("d", 13),
+    ])
+    expect(even.timeToGreen.count).toBe(4)
+    // sorted [5m, 7m, 11m, 13m] -> mean of 7m and 11m = 9m
+    expect(even.timeToGreen.medianMs).toBe(9 * 60_000)
   })
 
   test("skips malformed timestamps, negative pairs and cross-goal pairings", () => {
