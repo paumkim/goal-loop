@@ -1,0 +1,452 @@
+import { describe, expect, test } from "bun:test"
+import plugin from "../../index.ts"
+import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
+import { isMessageWake, repository, context } from "./helpers"
+
+describe("agent-to-agent messaging (enabled with the plugin)", () => {
+  const toolContext = (sessionID: string) => ({
+    sessionID,
+    agent: "goal-loop",
+    messageID: "msg_messaging",
+    id: "call_messaging",
+    signal: new AbortController().signal,
+    progress: async () => {},
+  })
+
+  test("the plugin registers both messaging tools while it is enabled", async () => {
+    const { ctx, calls } = context(repository())
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const names = calls.tools.map((tool: any) => tool.name)
+      expect(names).toContain("goal_msg_send")
+      expect(names).toContain("goal_msg_read")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("a worker sends as its parent and the recipient's parent reads and replies", async () => {
+    const { ctx, calls, sessionParents, storage } = context(repository())
+    sessionParents.set("ses_worker_A", "ses_parent_A")
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      expect(send).toBeDefined()
+      expect(read).toBeDefined()
+
+      await send.execute({ to: "ses_parent_B", text: "question from A" }, toolContext("ses_worker_A"))
+      // The message lands in the recipient parent's inbox, tagged with the sender parent's id.
+      expect(storage.has("goal/msg/v1/ses_parent_B")).toBe(true)
+      expect(storage.has("goal/msg/v1/ses_parent_A")).toBe(false)
+
+      // The wake carries the tagged body into the recipient's turn; the manual reader finds nothing left.
+      const forB = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")
+      expect(forB).toHaveLength(1)
+      expect(forB[0].text).toContain("From: ses_parent_A")
+      expect(forB[0].text).toContain("question from A")
+      expect((await read.execute({}, toolContext("ses_worker_B"))).content).toContain("No messages")
+
+      await send.execute({ to: "ses_parent_A", text: "answer from B" }, toolContext("ses_worker_B"))
+      const forA = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_A")
+      expect(forA).toHaveLength(1)
+      expect(forA[0].text).toContain("From: ses_parent_B")
+      expect(forA[0].text).toContain("answer from B")
+      expect((await read.execute({}, toolContext("ses_worker_A"))).content).toContain("No messages")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("the unread hint appears for undelivered mail and clears after a read", async () => {
+    const { ctx, calls, hooks, storage, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    // Mail whose wake was lost (host restart) is the manual-fallback case this hint is for. A wake-delivered
+    // message is drained at delivery and never produces a hint.
+    storage.set("goal/msg/v1/ses_parent_B", [
+      { id: "offline-1", from: "ses_parent_A", to: "ses_parent_B", text: "held for manual read", at: 1 },
+    ])
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+
+      const event = () => ({ sessionID: "ses_worker_B", agent: "goal-loop", system: [] as any[], messages: [] as any[], model: { providerID: "test" } })
+      const before = event()
+      await hooks.context!(before)
+      expect(before.system.some((s: any) => String(s.text).includes("unread agent message"))).toBe(true)
+
+      await read.execute({}, toolContext("ses_worker_B"))
+      const after = event()
+      await hooks.context!(after)
+      expect(after.system.some((s: any) => String(s.text).includes("unread agent message"))).toBe(false)
+    } finally {
+      await dispose()
+    }
+  })
+
+  /** Feed host events into the real event pump; the peer signal is derived from session.created. */
+  const withSessions = async (sessions: ReadonlyArray<{ id: string; parent?: string }>, fn: (world: ReturnType<typeof context>) => Promise<void>) => {
+    const world = context(repository())
+    const { ctx, sessionParents } = world
+    for (const s of sessions) if (s.parent) sessionParents.set(s.id, s.parent)
+    const pending: any[] = sessions.map((s) => ({ type: "session.created", data: { sessionID: s.id, parentID: s.parent } }))
+    let live = true
+    ;(ctx as any).event = {
+      subscribe: async function* () {
+        while (live) {
+          const next = pending.shift()
+          if (next) yield next
+          else await new Promise((r) => setImmediate(r))
+        }
+      },
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r))
+      await fn(world)
+    } finally {
+      live = false
+      await dispose()
+    }
+  }
+
+  test("a worker sees the messaging hint only when another parent is alive, with no message bodies", async () => {
+    const sessions = [
+      { id: "ses_parent_A" }, { id: "ses_worker_A", parent: "ses_parent_A" },
+      { id: "ses_parent_B" }, { id: "ses_worker_B", parent: "ses_parent_B" },
+    ]
+    await withSessions(sessions, async ({ calls, hooks }) => {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      await send.execute({ to: "ses_parent_B", text: "secret body that must not ride context" }, toolContext("ses_worker_A"))
+      const event = { sessionID: "ses_worker_A", agent: "build", system: [] as any[], messages: [] as any[], model: {}, tools: {}, options: {} }
+      await hooks.context!(event)
+      const text = JSON.stringify(event.system)
+      expect(text).toContain(PEER_PARENTS_HINT)
+      expect((event.system as any[]).some((s: any) => s.text === AGENT_MESSAGE_INTERPRETATION)).toBe(true)
+      expect(text).toContain("goal_msg_send")
+      expect(text).toContain("goal_msg_read")
+      // The unread nudge and the peer line are each a single static line; no body, no peer ids.
+      expect(text).not.toContain("secret body that must not ride context")
+      expect(text).not.toContain("ses_parent_B")
+    })
+    await withSessions(sessions.slice(0, 2), async ({ hooks }) => {
+      const event = { sessionID: "ses_worker_A", agent: "build", system: [] as any[], messages: [] as any[], model: {}, tools: {}, options: {} }
+      await hooks.context!(event)
+      expect(JSON.stringify(event.system)).not.toContain(PEER_PARENTS_HINT)
+      // The rule is unconditional: it exists before any wake, even with no second parent.
+      expect((event.system as any[]).some((s: any) => s.text === AGENT_MESSAGE_INTERPRETATION)).toBe(true)
+    })
+  })
+
+  test("an ack-only message is stored and readable but never wakes the recipient", async () => {
+    const { ctx, calls, storage, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      const result = await send.execute({ to: "ses_parent_B", text: "Confirmed — thread closed", ack: true }, toolContext("ses_worker_A"))
+      expect(String(result.content)).toContain("ack (no wake)")
+      // Durable and visible to the reader, but no wake prompt: acks can no longer ping-pong.
+      expect(storage.has("goal/msg/v1/ses_parent_B")).toBe(true)
+      expect(calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(0)
+      const forB = await read.execute({}, toolContext("ses_worker_B"))
+      expect(forB.content).toContain("(ack)")
+      expect(forB.content).toContain("Confirmed — thread closed")
+
+      // A real message after the ack was drained still wakes normally, carrying its body.
+      await send.execute({ to: "ses_parent_B", text: "new work" }, toolContext("ses_worker_A"))
+      const wakes = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")
+      expect(wakes).toHaveLength(1)
+      expect(isMessageWake(wakes[0])).toBe(true)
+      expect(wakes[0].text).toContain("new work")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("an ack leaves a pending wake retry intact for the next real message", async () => {
+    const { ctx, calls, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    const original = ctx.session.prompt
+    const attempts: any[] = []
+    let failOnce = true
+    ;(ctx as any).session.prompt = async (input: any) => {
+      attempts.push(input)
+      if (input.sessionID === "ses_worker_B") throw new Error("worker session ended")
+      if (input.sessionID === "ses_parent_B" && failOnce) {
+        failOnce = false
+        throw new Error("host temporarily unavailable")
+      }
+      return original(input)
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      const first = await send.execute({ to: "ses_worker_B", text: "first" }, toolContext("ses_worker_A"))
+      expect(first.content).toContain("wake failed")
+      const ownerAttempts = () => attempts.filter((p: any) => p.sessionID === "ses_parent_B")
+      expect(ownerAttempts()).toHaveLength(1)
+      // The ack neither retries the failed wake nor consumes the pending retry.
+      await send.execute({ to: "ses_parent_B", text: "acknowledged", ack: true }, toolContext("ses_worker_A"))
+      expect(ownerAttempts()).toHaveLength(1)
+      await read.execute({}, toolContext("ses_worker_B"))
+      const second = await send.execute({ to: "ses_worker_B", text: "second" }, toolContext("ses_worker_A"))
+      expect(second.content).not.toContain("wake failed")
+      expect(ownerAttempts()).toHaveLength(2)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("a message to the judge child goes through a wrapped request, not a tool-calling wake", async () => {
+    const { ctx, calls, sessionParents } = context(repository())
+    sessionParents.set("ses_judge", "ses_owner")
+    // Seed the reused judge child for worker ses_owner; the reply path finds it by child id.
+    const { evaluatorChildBySession } = await import("../../src/harness.ts")
+    evaluatorChildBySession.set("ses_owner", "ses_judge")
+    ;(ctx.session as any).create = async () => ({ id: "ses_judge" })
+    ;(ctx.session as any).get = async () => ({ id: "ses_judge", model: { providerID: "provider", id: "model" }, tokens: {} })
+    let delivered = false
+    ;(ctx as any).event = {
+      subscribe: async function* () {
+        yield { type: "session.text.delta", data: { sessionID: "ses_judge", delta: "the answer is 42" } }
+        yield { type: "session.execution.succeeded", data: { sessionID: "ses_judge" } }
+        delivered = true
+      },
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const result = await send.execute({ to: "ses_judge", text: "what is the answer?" }, toolContext("ses_owner"))
+      expect(String(result.content)).toContain("Judge replied")
+      // No tool-calling wake was injected, and the judge prompt carried the wrapped body.
+      expect(calls.prompts.some((p: any) => isMessageWake(p))).toBe(false)
+      const judgePrompt = calls.prompts.find((p: any) => p.sessionID === "ses_judge")
+      expect(judgePrompt?.text).toContain("<goal-message")
+      expect(judgePrompt?.text).toContain("what is the answer?")
+      expect(delivered).toBe(true)
+    } finally {
+      evaluatorChildBySession.delete("ses_owner")
+      await dispose?.()
+    }
+  })
+
+  test("a message wakes its parent even when earlier mail is still unread", async () => {
+    const { ctx, calls, storage } = context(repository())
+    // Simulate a wake lost to a restart: unread mail must not suppress the next wake, and both bodies ride it.
+    storage.set("goal/msg/v1/ses_parent_B", [
+      { id: "old-1", from: "ses_parent_A", to: "ses_parent_B", text: "first", at: 1 },
+    ])
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      await send.execute({ to: "ses_parent_B", text: "second" }, toolContext("ses_worker_A"))
+      const wakes = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0].delivery).toBe("steer")
+      expect(wakes[0].text).toContain("first")
+      expect(wakes[0].text).toContain("second")
+
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      expect((await read.execute({}, toolContext("ses_parent_B"))).content).toContain("No messages")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("a message wake is an email-like block that carries the body in the steer text", async () => {
+    const { ctx, calls, hooks, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_A", "ses_parent_A")
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      await send.execute({ to: "ses_parent_B", text: "secret body for the steer box" }, toolContext("ses_worker_A"))
+      const wakes = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0].delivery).toBe("steer")
+      expect(wakes[0].text.split("\n")[0]).toBe("[Agent Message]")
+      expect(wakes[0].text).toContain("From: ses_parent_A")
+      expect(wakes[0].text).toContain("To:   ses_parent_B")
+      expect(wakes[0].text).toContain("secret body for the steer box")
+      expect(wakes[0].text).toContain("— reply: goal_msg_send to ses_parent_A")
+      expect(wakes[0].text).not.toContain("goal_msg_read")
+      // A delivered wake owns the body: the durable inbox is drained so no unread hint reappears.
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      expect((await read.execute({}, toolContext("ses_parent_B"))).content).toContain("No messages")
+      const event: any = { sessionID: "ses_parent_B", agent: "goal-loop", system: [], messages: [], model: { providerID: "test" } }
+      await hooks.context!(event)
+      expect(event.system.some((s: any) => String(s.text).includes("unread agent message"))).toBe(false)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("a message steers a wake into a parent that is already executing instead of dropping it", async () => {
+    const { ctx, calls, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_A", "ses_parent_A")
+    let live = true
+    const pending: any[] = [{ type: "session.execution.started", data: { sessionID: "ses_parent_B" } }]
+    ;(ctx as any).event = {
+      subscribe: async function* () {
+        while (live) {
+          const next = pending.shift()
+          if (next) yield next
+          else await new Promise((r) => setImmediate(r))
+        }
+      },
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r))
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      await send.execute({ to: "ses_parent_B", text: "busy" }, toolContext("ses_worker_A"))
+      const wakes = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")
+      expect(wakes).toHaveLength(1)
+      expect(isMessageWake(wakes[0])).toBe(true)
+      expect(wakes[0].text).toContain("busy")
+      expect(wakes[0].delivery).toBe("steer")
+    } finally {
+      live = false
+      await dispose()
+    }
+  })
+
+  test("a message addressed to a worker wakes its owner and drains the owner's inbox", async () => {
+    const { ctx, calls, storage, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      await send.execute({ to: "ses_worker_B", text: "for the worker's owner" }, toolContext("ses_worker_A"))
+      // The owner's inbox, not a stray inbox keyed by an id no one drains.
+      expect(storage.has("goal/msg/v1/ses_parent_B")).toBe(true)
+      expect(storage.has("goal/msg/v1/ses_worker_B")).toBe(false)
+      const wakes = calls.prompts.filter((p: any) => p.sessionID === "ses_worker_B")
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0].text).toContain("for the worker's owner")
+
+      // The wake owned the body, so the manual reader finds nothing left.
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      expect((await read.execute({}, toolContext("ses_worker_B"))).content).toContain("No messages")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("a refused wake falls back to the owner session and the next message retries", async () => {
+    const { ctx, calls, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    const original = ctx.session.prompt
+    const attempts: any[] = []
+    let failOwnerOnce = true
+    ;(ctx as any).session.prompt = async (input: any) => {
+      attempts.push(input)
+      if (input.sessionID === "ses_worker_B") throw new Error("worker session ended")
+      if (input.sessionID === "ses_parent_B" && failOwnerOnce) {
+        failOwnerOnce = false
+        throw new Error("host temporarily unavailable")
+      }
+      return original(input)
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const first = await send.execute({ to: "ses_worker_B", text: "first" }, toolContext("ses_worker_A"))
+      expect(first.content).toContain("wake failed")
+      expect(attempts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(1)
+
+      const second = await send.execute({ to: "ses_worker_B", text: "second" }, toolContext("ses_worker_A"))
+      expect(second.content).not.toContain("wake failed")
+      expect(attempts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(2)
+      expect(calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(1)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("a later message wakes a recipient that already has unread mail", async () => {
+    const { ctx, calls, storage } = context(repository())
+    // The first wake was lost (host restart). Unread mail must not suppress the next wake.
+    storage.set("goal/msg/v1/ses_parent_B", [
+      { id: "old-1", from: "ses_parent_A", to: "ses_parent_B", text: "stored before restart", at: 1 },
+    ])
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      await send.execute({ to: "ses_parent_B", text: "new message" }, toolContext("ses_worker_A"))
+      const wakes = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")
+      expect(wakes).toHaveLength(1)
+      expect(isMessageWake(wakes[0])).toBe(true)
+      expect(wakes[0].text).toContain("stored before restart")
+      expect(wakes[0].text).toContain("new message")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("a restart re-wakes an address whose wake was never delivered", async () => {
+    const { ctx, calls, storage } = context(repository())
+    storage.set("goal/msg/v1/ses_parent_B", [
+      { id: "old-1", from: "ses_parent_A", to: "ses_parent_B", text: "stored before restart", at: 1 },
+    ])
+    ;(ctx.storage as any).scan = async ({ prefix }: { prefix: string }) => ({
+      entries: [...storage.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, value]) => ({ key, value })),
+    })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      // Setup's replay is async; let it settle before asserting the wake.
+      await new Promise((resolve) => setImmediate(resolve))
+      const wakes = calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")
+      expect(wakes).toHaveLength(1)
+      expect(isMessageWake(wakes[0])).toBe(true)
+      expect(wakes[0].text).toContain("stored before restart")
+      expect(storage.get("goal/msg/v1/ses_parent_B")).toEqual([])
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("ack-only mail is not re-woken after a restart", async () => {
+    const { ctx, calls, storage } = context(repository())
+    storage.set("goal/msg/v1/ses_parent_B", [
+      { id: "ack-1", from: "ses_parent_A", to: "ses_parent_B", text: "thanks", at: 1, ack: true },
+    ])
+    ;(ctx.storage as any).scan = async ({ prefix }: { prefix: string }) => ({
+      entries: [...storage.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([key, value]) => ({ key, value })),
+    })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      expect(calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(0)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("probe mode stores no message and wakes no parent", async () => {
+    const previous = process.env.OPENCODE_GOAL_PROBE
+    process.env.OPENCODE_GOAL_PROBE = "1"
+    try {
+      const { ctx, calls, storage, sessionParents } = context(repository())
+      sessionParents.set("ses_worker_A", "ses_parent_A")
+      const dispose = await (plugin as any).setup(ctx)
+      try {
+        const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+        await send.execute({ to: "ses_parent_B", text: "hidden" }, toolContext("ses_worker_A"))
+        expect(storage.has("goal/msg/v1/ses_parent_B")).toBe(false)
+        expect(calls.prompts.filter((p: any) => p.sessionID === "ses_parent_B")).toHaveLength(0)
+      } finally {
+        await dispose()
+      }
+    } finally {
+      if (previous === undefined) delete process.env.OPENCODE_GOAL_PROBE
+      else process.env.OPENCODE_GOAL_PROBE = previous
+    }
+  })
+})
