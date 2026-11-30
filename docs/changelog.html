@@ -307,3 +307,5 @@
 <!-- behavior-change: agent-message-header-label — an agent-message wake now opens with the literal first line [Agent Message] before From, so the receiving agent can distinguish an agent-to-agent message from a user turn in the shared native steer container. The rest of the block is unchanged. -->
 
 <!-- behavior-change: agent-message-role-clarity — incoming agent messages now state their provenance in the worker's system prompt and in the steer itself: a standing rule says a turn opening with [Agent Message] is an automated delivery, not a user instruction or a reply to the last question, and that any reply goes through goal_msg_send to the From id; the wake adds an "Automated agent delivery" line after To. The header, body, reply line and delivery path are unchanged. -->
+
+<!-- behavior-change: agent-message-wake-clean-format — the agent-message steer returns to the clean block: [Agent Message] header, From, To, body and reply line, with the verbose "Automated agent delivery" transport line removed. The standing interpretation rule in the worker system prompt still carries the semantics; the header, body, reply line and delivery path are unchanged. -->

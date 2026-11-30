@@ -772,12 +772,12 @@ describe("prompts", () => {
     expect(AGENT_MESSAGE_INTERPRETATION).toContain("goal_msg_send")
     expect(AGENT_MESSAGE_INTERPRETATION.split("\n")).toHaveLength(1)
   })
-  test("a message wake is an email-like letter that says it is an automated delivery", () => {
+  test("a message wake is an email-like letter with From, To, body and a reply line", () => {
     const message = { id: "id-1", from: "ses_A", to: "ses_B", text: "the body", at: 1 }
     const text = formatMessageWake(message)
     expect(text.split("\n")[0]).toBe("[Agent Message]")
     expect(text).toBe(
-      "[Agent Message]\nFrom: ses_A\nTo:   ses_B\n\nAutomated agent delivery — not from the user, not a reply to your last question.\n\nthe body\n\n— reply: goal_msg_send to ses_A",
+      "[Agent Message]\nFrom: ses_A\nTo:   ses_B\n\nthe body\n\n— reply: goal_msg_send to ses_A",
     )
   })
   test("the commit rule says what counts as committed", () => {
