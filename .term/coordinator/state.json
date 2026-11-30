@@ -371,6 +371,26 @@
       ],
       "mergedAt": "2026-11-30T11:13:38Z",
       "mergedInto": "dev"
+    },
+    "agent-message-role-clarity": {
+      "agent": "orchestrator",
+      "paths": "src/core/prompts/mirror.ts,src/core/prompts/index.ts,src/core/prompts.ts,src/plugin/host-hooks.ts,test/core/core.test.ts,test/plugin/plugin.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/agent-message-role-clarity",
+      "worktree": "worktree/wt-agent-message-role-clarity",
+      "status": "done",
+      "createdAt": "2026-11-30T12:54:27Z",
+      "activityAt": "2026-11-30T13:04:08Z",
+      "activity": "submitted agent-message-role-clarity — awaiting merge",
+      "session": "ses_e01980432ffeAH131lZh3cpOVz",
+      "sessionAt": "2026-11-30T12:54:27Z",
+      "submittedAt": "2026-11-30T13:04:08Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-11-30T13:04:08Z",
+      "forcedScopeFiles": [
+        "test/runtime/hooks-unread-fail-closed.test.ts"
+      ],
+      "mergedAt": "2026-11-30T13:08:32Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
