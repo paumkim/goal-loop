@@ -507,13 +507,15 @@
       "paths": "AGENTS.md,SPEC.md,dist/tui.js,docs/changelog.html,src/core/ui/rpc-pump.ts,src/plugin/hooks/tools.ts,src/plugin/setup.ts,src/runtime/rpc.ts,src/tui/app.tsx,src/tui/rpc-pump-setup.ts,test/plugin/helpers.ts,test/plugin/tab-tool.test.ts,test/tui/rpc-pump-setup.test.ts",
       "branch": "wt/instant-tabs",
       "worktree": "worktree/wt-instant-tabs",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-11-30T19:54:43Z",
       "activityAt": "2026-11-30T19:55:42Z",
       "activity": "submitted instant-tabs — awaiting merge",
       "session": "ses_dd2015002ffe3h3Ieep3CrZm7Q",
       "sessionAt": "2026-11-30T19:54:43Z",
-      "submittedAt": "2026-11-30T19:55:42Z"
+      "submittedAt": "2026-11-30T19:55:42Z",
+      "mergedAt": "2026-11-30T20:23:12Z",
+      "mergedInto": "dev"
     },
     "advancement-file-line": {
       "agent": "build",
