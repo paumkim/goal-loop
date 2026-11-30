@@ -456,6 +456,21 @@
       ],
       "mergedAt": "2026-11-30T14:53:40Z",
       "mergedInto": "dev"
+    },
+    "goal-trigger-layer-cleanup": {
+      "agent": "build",
+      "paths": "src/plugin/harness/index.ts,docs/judge-flow.md,docs/runtime.html,docs/changelog.html,SPEC.md",
+      "branch": "wt/goal-trigger-layer-cleanup",
+      "worktree": "worktree/wt-goal-trigger-layer-cleanup",
+      "status": "done",
+      "createdAt": "2026-11-30T15:01:27Z",
+      "activityAt": "2026-11-30T15:11:09Z",
+      "activity": "submitted goal-trigger-layer-cleanup — awaiting merge",
+      "session": "ses_e01cfdb17ffeXdHQwrs1UZhPaH",
+      "sessionAt": "2026-11-30T15:01:27Z",
+      "submittedAt": "2026-11-30T15:11:09Z",
+      "mergedAt": "2026-11-30T15:20:55Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
