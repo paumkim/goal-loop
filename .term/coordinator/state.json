@@ -486,6 +486,21 @@
       "submittedAt": "2026-11-30T15:31:25Z",
       "mergedAt": "2026-11-30T15:54:43Z",
       "mergedInto": "dev"
+    },
+    "relayed-work-order-authority": {
+      "agent": "orchestrator",
+      "paths": "src/core/prompts/mirror.ts,src/plugin/host-hooks.ts,test/core/core.test.ts,test/plugin/plugin.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/relayed-work-order-authority",
+      "worktree": "worktree/wt-relayed-work-order-authority",
+      "status": "done",
+      "createdAt": "2026-11-30T16:04:43Z",
+      "activityAt": "2026-11-30T16:10:12Z",
+      "activity": "submitted relayed-work-order-authority — awaiting merge",
+      "session": "ses_e01980432ffeAH131lZh3cpOVz",
+      "sessionAt": "2026-11-30T16:04:43Z",
+      "submittedAt": "2026-11-30T16:10:12Z",
+      "mergedAt": "2026-11-30T16:13:20Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
