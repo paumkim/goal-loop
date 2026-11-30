@@ -7,6 +7,7 @@ import { AgentMessaging, MESSAGE_PREFIX } from "../../runtime/messaging.ts"
 import { systemClock } from "../../runtime/ports.ts"
 import {
   isMergeTurn,
+  isMergeTurnWakeText,
   isStandbyRecord,
   mergeObligationSessionFromKey,
   MERGE_OBLIGATION_PREFIX,
@@ -117,7 +118,11 @@ export function setupMessaging(deps: MessagingDeps) {
     })
     const messages = inbox.filter((message) => message.ack !== true)
     if (messages.length === 0) return undefined
-    const text = messages.map(formatMessageWake).join("\n\n")
+    // A coordinator merge wake is a one-shot directive, not peer mail. Never wrap it in the letter format
+    // with a `goal_msg_send` reply line — that would nudge the reader back into a re-orientation turn.
+    const text = messages
+      .map((message) => (isMergeTurnWakeText(message.text) ? message.text : formatMessageWake(message)))
+      .join("\n\n")
     try {
       await ctx.session.prompt({ sessionID, text, delivery } as Parameters<typeof ctx.session.prompt>[0])
       await messaging.drainDelivered(address, messages.map((message) => message.id))

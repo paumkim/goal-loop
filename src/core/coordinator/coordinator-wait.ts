@@ -2,11 +2,9 @@
  * Coordinator merge-turn standby: the durable record an agent parks on after `coordinator submit`, and the
  * pure FIFO check that decides when the system should wake it.
  *
- * An agent used to "drain the merge queue itself": poll `merge-status`, then poll `merge-next --wait` until its
- * lease reached the head. That is busy work for the model and a whole turn spent on plumbing. With standby, the
- * agent submits, registers a wait, and ends its turn. The plugin watches the same coordinator state file the CLI
- * writes; when the parked lease becomes the FIFO head and no merge holds the lock, it sends the agent a message
- * through the existing functional message/session system, which wakes the session into its merge turn.
+ * The gate is the only authority on timing: the agent submits, registers a wait, and ends its turn. The plugin
+ * watches the same coordinator state file the CLI writes; only when the parked lease becomes the FIFO head and no
+ * merge holds the lock does it send the one-shot wake. A busy gate stays silent, so the session stays parked.
  *
  * Nothing here polls on the agent's behalf inside a turn: the watcher is a cheap background tick in the plugin,
  * and the wake is one `session.prompt`, the same delivery path `goal_msg_send` already uses.
@@ -26,6 +24,19 @@ export const MERGE_OBLIGATION_PREFIX = "goal/merge-obligation/v1/"
 
 /** Quiet period after a delivered wake before the watcher re-sends it while the lease is still unmerged. */
 export const MERGE_WAKE_REINTERVAL_MS = 60_000
+
+/** Prefix of the coordinator's own merge wake; recognized so a re-read never reformats it as peer mail. */
+export const MERGE_WAKE_PREFIX = "goal-loop: it is your merge turn for lease "
+
+/**
+ * One-shot directive for a merge-turn wake. The gate owns the wording because it owns the wake: the resumed
+ * turn's first and only action must be `merge-next` from the main repo — no branch/status pre-check, no preamble
+ * Thought, no spec re-read. No other instruction rides the wake.
+ */
+export const mergeTurnWakeText = (slug: string, bin = "coordinator"): string =>
+  `${MERGE_WAKE_PREFIX}${slug}. Merge now — no pre-checks. Run \`${bin} merge-next --wait --target ${slug}\` from the main repo as your first and only action: do not check git branch, status, spec or merge-status first. Then confirm the lease is done with \`${bin} status --json --all\`. A submitted lease is only merge-ready, not done.`
+
+export const isMergeTurnWakeText = (text: string): boolean => text.startsWith(MERGE_WAKE_PREFIX)
 
 export interface StandbyRecord {
   /** Submitted lease the agent is waiting to land. */

@@ -438,6 +438,8 @@ describe("plugin setup", () => {
       expect(wakes[0].delivery).toBe("steer")
       const bin = /Run `(.+?) merge-next --wait --target lease-a`/.exec(wakes[0].text)?.[1]
       expect(wakes[0].text).toBe(mergeTurnWakeText("lease-a", bin))
+      expect(wakes[0].text).toContain("Merge now — no pre-checks")
+      expect(wakes[0].text).toContain("as your first and only action")
       expect(storage.has(standbyKey("ses_1", "lease-a"))).toBe(false)
       expect(storage.has(standbyKey("ses_1", "lease-b"))).toBe(true)
       expect(await wakeDelivery()).toBe("steer")
@@ -506,11 +508,16 @@ describe("plugin setup", () => {
       const bin = /Run `(.+?) merge-next --wait --target mine`/.exec(wakes[0].text)?.[1]
       expect(wakes[0].text).toBe(mergeTurnWakeText("mine", bin))
       expect(bin).toBeTruthy()
+      expect(wakes[0].text).toContain("Merge now — no pre-checks")
+      expect(wakes[0].text).toContain("as your first and only action")
       expect(storage.has(standbyKey("ses_worker", "mine"))).toBe(false)
 
       // The wake text is also a durable message in the address the session drains.
       const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
-      expect((await read.execute({}, standbyToolContext("ses_worker"))).content).toContain("it is your merge turn for lease mine")
+      const readText = (await read.execute({}, standbyToolContext("ses_worker"))).content
+      expect(readText).toContain("goal-loop: it is your merge turn for lease mine")
+      expect(readText).toContain("Merge now — no pre-checks")
+      expect(readText).not.toContain("[Agent Message]")
     } finally {
       watcher.restore()
       await dispose?.()

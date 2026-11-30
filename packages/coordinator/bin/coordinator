@@ -2397,7 +2397,7 @@ do_recover() {
     case "$1" in
       --json) json=1; shift ;;
       -h|--help)
-        printf 'usage: coordinator recover [--json]\n\n  Report the submitted lease waiting for its merge turn (FIFO head, no live merge lock), with the exact `merge-next` command that lands it. Read-only: this never touches dev or a worktree. The plugin watcher runs the same sweep mechanically and re-wakes a lease whose wake was lost.\n'
+        printf 'usage: coordinator recover [--json]\n\n  Report the submitted lease waiting for its merge turn (FIFO head, no live merge lock), with the exact `merge-next` command that lands it. Merge now, no pre-checks: run that command from the main repo as the first and only action of the wake. Read-only: this never touches dev or a worktree. The plugin watcher runs the same sweep mechanically and re-wakes a lease whose wake was lost.\n'
         return 0 ;;
       *)
         printf 'unknown recover option: %s\n' "$1" >&2
@@ -2433,7 +2433,7 @@ do_recover() {
     return 0
   fi
   printf '%s' "$rows" | jq -r '.[] | [.slug, .branch, .agent, .submittedAt, .command] | @tsv' | while IFS=$'\t' read -r slug branch agent subm cmd; do
-    printf '  %s (%s, agent %s, submitted %s)\n      %s\n' "$(plain_text "$slug")" "$(plain_text "$branch")" "$(plain_text "$agent")" "$(plain_text "$subm")" "$(plain_text "$cmd")"
+    printf '  %s (%s, agent %s, submitted %s)\n      merge now — no pre-checks; first and only action:\n      %s\n' "$(plain_text "$slug")" "$(plain_text "$branch")" "$(plain_text "$agent")" "$(plain_text "$subm")" "$(plain_text "$cmd")"
   done
 }
 

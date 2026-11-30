@@ -50,7 +50,9 @@ export function coordinatorFlow(policy: CommitPolicy): string {
   return [
     `Coordinator repo. Before editing: claim first — run \`${bin} claim <goal-slug> --agent <you> --paths <scope>\`.`,
     `Derive the slug from the goal, then \`cd <worktree>\` and work only there, commit on your wt/<slug> branch.`,
-    `Landing is part of the task, not optional after submit: run \`${bin} submit\`, then call \`goal_standby\` with your slug and end your turn — do not poll \`${bin} merge-status\` or the merge queue yourself. The system will send you a message when your merge turn arrives; on that wake, run \`${bin} merge-next --wait --target <slug>\` from the main repo.`,
+    `Landing is part of the task, not optional after submit: run \`${bin} submit\`, then follow exactly one of two branches — there is no third path:`,
+    `1. NOT MERGE HEAD: call \`goal_standby\` with your slug and end the turn immediately. The gate parks you and stays silent while another lease or a live merge holds the queue; never poll \`${bin} merge-status\`, never loop, never re-check.`,
+    `2. MERGE HEAD: the wake is a command, not a situation to analyze. Your first and only action is \`${bin} merge-next --wait --target <slug>\` from the main repo — just hit enter. No preamble Thought, no \`git branch --show-current\`, no status re-read.`,
     `If \`${target}\` moved while you worked, rebase \`wt/<slug>\` onto \`${target}\`, re-run the checks, and retry the merge. A submitted lease is only merge-ready, not done.`,
     `Report completion only when \`${bin} status --json --all\` shows the lease done and \`worktree/wt-<slug>\` is gone.`,
     `Never commit to ${target}/main directly.`,
