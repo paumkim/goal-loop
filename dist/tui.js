@@ -4,7 +4,7 @@ import { createElement as _$createElement12, setProp as _$setProp12, insert as _
 import { Plugin } from "@opencode/plugin/tui";
 import { TextAttributes as TextAttributes9 } from "@opentui/core";
 import { useTerminalDimensions as useTerminalDimensions3 } from "@opentui/solid";
-import { createSignal as createSignal6, ErrorBoundary as ErrorBoundary2 } from "solid-js";
+import { createSignal as createSignal7, ErrorBoundary as ErrorBoundary2 } from "solid-js";
 
 // node_modules/ansi-regex/index.js
 function ansiRegex({ onlyFirst = false } = {}) {
@@ -6786,9 +6786,64 @@ var createSessionCache = (deps) => {
   return { refresh, put, ensure };
 };
 
+// src/tui/notices.ts
+import { createSignal as createSignal6 } from "solid-js";
+var ATTENTION_KINDS = new Set(["achieved", "impossible", "failed", "paused", "error"]);
+var NOTICE_TRAIL_CAP = 8;
+var createNotices = (deps) => {
+  const [noticeTrail, setNoticeTrail] = createSignal6({});
+  const noteNotice = (notice) => {
+    setNoticeTrail((previous) => {
+      const tail = [...previous[notice.sessionID] ?? [], notice].slice(-NOTICE_TRAIL_CAP);
+      return { ...previous, [notice.sessionID]: tail };
+    });
+  };
+  const sessionLabel = (sessionID) => {
+    try {
+      return deps.sessionTitle(sessionID) ?? sessionID;
+    } catch {
+      return sessionID.slice(-12);
+    }
+  };
+  const onNotice = (notice) => {
+    try {
+      onNoticeInner(notice);
+    } catch {
+      deps.safeToast({ title: "goal plugin notice handler failed", message: "see logs", variant: "error", duration: TOAST_WARNING_MS });
+    }
+  };
+  const onNoticeInner = (notice) => {
+    noteNotice(notice);
+    const here = deps.currentSession() === notice.sessionID;
+    if (notice.kind === "status") {
+      deps.showStatusDialog(notice.sessionID, notice.message);
+      return;
+    }
+    const important = ATTENTION_KINDS.has(notice.kind);
+    if (!here && !important)
+      return;
+    deps.safeToast({
+      title: `${goalGlyph(motionDisabled(process.env))} ${notice.title}`,
+      message: notice.message,
+      variant: notice.level,
+      sessionID: notice.sessionID,
+      duration: notice.level === "error" || notice.level === "warning" ? TOAST_WARNING_MS : TOAST_NOTICE_MS
+    });
+    if (important)
+      try {
+        deps.notify({
+          title: `OpenCode \xB7 ${notice.title}`,
+          message: notice.message,
+          notification: { when: "blurred" },
+          sound: { name: notice.kind === "achieved" ? "done" : "error", when: "blurred" }
+        }).catch(() => {});
+      } catch {}
+  };
+  return { trail: noticeTrail, sessionLabel, onNotice };
+};
+
 // src/tui/app.tsx
 var TICK_MS = 15000;
-var ATTENTION_KINDS = new Set(["achieved", "impossible", "failed", "paused", "error"]);
 var ClampedColumn = (props) => {
   const dimensions = useTerminalDimensions3();
   return (() => {
@@ -6809,11 +6864,11 @@ var app_default = Plugin.define({
   setup(context) {
     const timers = createTimerBookkeeping();
     const rpc = context.client.rpc(GoalRpc);
-    const [entries, setEntries] = createSignal6({});
-    const [now, setNow] = createSignal6(Date.now());
-    const [statusDialogOpen, setStatusDialogOpen] = createSignal6(false);
-    const [others, setOthers] = createSignal6([]);
-    const [activity, setActivity] = createSignal6({});
+    const [entries, setEntries] = createSignal7({});
+    const [now, setNow] = createSignal7(Date.now());
+    const [statusDialogOpen, setStatusDialogOpen] = createSignal7(false);
+    const [others, setOthers] = createSignal7([]);
+    const [activity, setActivity] = createSignal7({});
     const noteSignal = (signal) => {
       const sid = signal.sessionID;
       if (!sid)
@@ -6859,14 +6914,7 @@ var app_default = Plugin.define({
       type: "execution-interrupted",
       sessionID: event.data.sessionID
     })));
-    const sessionLabel = (sessionID) => {
-      try {
-        return context.data.session.get(sessionID)?.title ?? sessionID;
-      } catch {
-        return sessionID.slice(-12);
-      }
-    };
-    const [dialogOthersStale, setDialogOthersStale] = createSignal6(false);
+    const [dialogOthersStale, setDialogOthersStale] = createSignal7(false);
     const refreshOthers = () => rpc.list({}).then((result) => {
       const goals = parseListGoalOutput(result);
       if (!goals) {
@@ -6880,23 +6928,12 @@ var app_default = Plugin.define({
       logUiError("refresh-others", error);
       setDialogOthersStale(true);
     });
-    const NOTICE_TRAIL_CAP = 8;
-    const [noticeTrail, setNoticeTrail] = createSignal6({});
-    const noteNotice = (notice) => {
-      setNoticeTrail((previous) => {
-        const tail = [...previous[notice.sessionID] ?? [], notice].slice(-NOTICE_TRAIL_CAP);
-        return {
-          ...previous,
-          [notice.sessionID]: tail
-        };
-      });
-    };
-    const [statusDialogSession, setStatusDialogSession] = createSignal6(undefined);
-    const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal6(false);
-    const [dialogView, setDialogView] = createSignal6("overview");
-    const [dialogNoticeStale, setDialogNoticeStale] = createSignal6(false);
-    const [statusFindOpen, setStatusFindOpen] = createSignal6(false);
-    const [scrollRef, setScrollRef] = createSignal6(undefined);
+    const [statusDialogSession, setStatusDialogSession] = createSignal7(undefined);
+    const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal7(false);
+    const [dialogView, setDialogView] = createSignal7("overview");
+    const [dialogNoticeStale, setDialogNoticeStale] = createSignal7(false);
+    const [statusFindOpen, setStatusFindOpen] = createSignal7(false);
+    const [scrollRef, setScrollRef] = createSignal7(undefined);
     const statusBody = (sessionID, fallback) => {
       const entry = () => entries()[sessionID];
       const goal = () => entry()?.goal ?? undefined;
@@ -6954,9 +6991,9 @@ var app_default = Plugin.define({
         onToggleExpandedOthers: () => setForeignMoreExpanded((v) => !v),
         noticeStale: () => dialogNoticeStale(),
         noticeOthersStale: () => dialogOthersStale(),
-        trail: () => noticeTrail()[sessionID] ?? [],
+        trail: () => notices.trail()[sessionID] ?? [],
         others: others(),
-        sessionLabel
+        sessionLabel: notices.sessionLabel
       };
       return _$createComponent8(StatusDialogBody, _$mergeProps(bodyProps, {
         onFindOpenChange: setStatusFindOpen
@@ -7128,8 +7165,8 @@ var app_default = Plugin.define({
         }
       }
     };
-    const [terminalAcks, setTerminalAcks] = createSignal6({});
-    const [flashing, setFlashing] = createSignal6(new Set);
+    const [terminalAcks, setTerminalAcks] = createSignal7({});
+    const [flashing, setFlashing] = createSignal7(new Set);
     const releaseCompletion = (sessionID) => {
       try {
         if (hud.getHudSession() === sessionID)
@@ -7251,50 +7288,13 @@ var app_default = Plugin.define({
         sessionID
       });
     };
-    const onNotice = (notice) => {
-      try {
-        onNoticeInner(notice);
-      } catch {
-        safeToast({
-          title: "goal plugin notice handler failed",
-          message: "see logs",
-          variant: "error",
-          duration: TOAST_WARNING_MS
-        });
-      }
-    };
-    const onNoticeInner = (notice) => {
-      noteNotice(notice);
-      const here = currentSession() === notice.sessionID;
-      if (notice.kind === "status") {
-        showStatusDialog(notice.sessionID, notice.message);
-        return;
-      }
-      const important = ATTENTION_KINDS.has(notice.kind);
-      if (!here && !important)
-        return;
-      safeToast({
-        title: `${goalGlyph(motionDisabled(process.env))} ${notice.title}`,
-        message: notice.message,
-        variant: notice.level,
-        sessionID: notice.sessionID,
-        duration: notice.level === "error" || notice.level === "warning" ? TOAST_WARNING_MS : TOAST_NOTICE_MS
-      });
-      if (important)
-        try {
-          context.attention.notify({
-            title: `OpenCode \xB7 ${notice.title}`,
-            message: notice.message,
-            notification: {
-              when: "blurred"
-            },
-            sound: {
-              name: notice.kind === "achieved" ? "done" : "error",
-              when: "blurred"
-            }
-          }).catch(() => {});
-        } catch {}
-    };
+    const notices = createNotices({
+      showStatusDialog,
+      currentSession,
+      safeToast,
+      notify: (input) => context.attention.notify(input),
+      sessionTitle: (sessionID) => context.data.session.get(sessionID)?.title
+    });
     const pumpController = new AbortController;
     const PUMP_GENERATION_KEY = "__opencodeGoalTuiRpcPump__";
     const pumpGeneration = globalThis[PUMP_GENERATION_KEY];
@@ -7317,7 +7317,7 @@ var app_default = Plugin.define({
       try {
         const notice = parseNotice(event?.data);
         if (notice)
-          onNotice(notice);
+          notices.onNotice(notice);
       } catch {}
     };
     const reconnectCatchUp = () => {
@@ -7381,8 +7381,8 @@ var app_default = Plugin.define({
         refreshOthers();
     }, TICK_MS);
     const reducedColor = motionDisabled(process.env);
-    const [statusCopied, setStatusCopied] = createSignal6(false);
-    const [statusEscHovered, setStatusEscHovered] = createSignal6(false);
+    const [statusCopied, setStatusCopied] = createSignal7(false);
+    const [statusEscHovered, setStatusEscHovered] = createSignal7(false);
     const flashStatusCopied = () => {
       setStatusCopied(true);
       timers.noteStatusCopy(COPY_ACK_MS, () => setStatusCopied(false));

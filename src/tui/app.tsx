@@ -15,7 +15,7 @@ import type { JSX } from "@opentui/solid"
 import { createSignal, ErrorBoundary } from "solid-js"
 import { goalGlyph } from "../core/ui/format.ts"
 import { buildLoopDossier } from "../core/evidence/dossier.ts"
-import { isLive, type GoalSnapshot, type Notice } from "../core/foundation/types.ts"
+import { isLive, type GoalSnapshot } from "../core/foundation/types.ts"
 import { userFacingError } from "./error.ts"
 import { StatusDialogBody, foreignLiveRows, FOREIGN_ROWS_VISIBLE } from "./dialog/status.tsx"
 import { DialogFooter, type HudCardTheme } from "./hud/card.tsx"
@@ -26,7 +26,7 @@ import { pumpRpcEvent } from "../core/ui/rpc-pump.ts"
 import { createGoalMirror } from "../core/judging/mirror.ts"
 import { createDossierActions } from "./actions.ts"
 import { registerGlobalKeymap } from "./keymap.ts"
-import { COPY_ACK_MS, TOAST_COPY_MS, TOAST_DIALOG_ERROR_MS, TOAST_ERROR_MS, TOAST_NOTICE_MS, TOAST_WARNING_MS } from "./constants.ts"
+import { COPY_ACK_MS, TOAST_COPY_MS, TOAST_DIALOG_ERROR_MS, TOAST_ERROR_MS } from "./constants.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
 import { dialogStatusCommands } from "../core/ui/dialog-keys.ts"
 import { parseChangedEvent, parseListGoalOutput, parseNotice, sameDirectory } from "../core/coordinator/wire.ts"
@@ -34,6 +34,7 @@ import { applyIntentSignal, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type Inte
 import { createTimerBookkeeping, logUiError, refreshThenStorage, elapsedOf } from "./app-helpers.ts"
 import { createHudView } from "./mount.tsx"
 import { createSessionCache } from "./session-cache.ts"
+import { createNotices } from "./notices.ts"
 export { refreshThenStorage }
 
 type Entry = GoalSnapshotCacheEntry
@@ -42,7 +43,6 @@ const TICK_MS = 15_000
 // A judge-reply failure arrives as kind "error" (the hooks emitter), not as a terminal verdict. Without it
 // here, that notice was dropped for every session except the current one — the exact failure a worker needs
 // to see from another tab. Level alone cannot decide: status/info notices from peers stay quiet.
-const ATTENTION_KINDS: ReadonlySet<string> = new Set(["achieved", "impossible", "failed", "paused", "error"])
 
 /**
  * Host xlarge dialogs size to their content and can outgrow the terminal; clamping the column to the
@@ -102,13 +102,6 @@ export default Plugin.define({
       context.data.on("session.execution.failed", (event) => noteSignal({ type: "execution-failed", sessionID: event.data.sessionID })),
       context.data.on("session.execution.interrupted", (event) => noteSignal({ type: "execution-interrupted", sessionID: event.data.sessionID })),
     )
-    const sessionLabel = (sessionID: string): string => {
-      try {
-        return context.data.session.get(sessionID)?.title ?? sessionID
-      } catch {
-        return sessionID.slice(-12)
-      }
-    }
     // The foreign-goals list has its own liveness flag. Sharing the OWN-get stale flag made a list failure
     // print "snapshot unavailable" over a perfectly fresh local snapshot, while a stale list stayed silent.
     const [dialogOthersStale, setDialogOthersStale] = createSignal(false)
@@ -128,20 +121,6 @@ export default Plugin.define({
         logUiError("refresh-others", error)
         setDialogOthersStale(true)
       })
-    /**
-     * Persistent signal trail. A toast fades in seconds and the transcript scrolls away, so judge-reply
-     * failures and retry/queue-loop/steer notices used to be impossible to recall from the UI. Keep a bounded
-     * per-session tail of the notices that already arrive over RPC; the dialog paints the newest few.
-     * TUI-local and additive — absent in headless renders, so no pinned frame changes.
-     */
-    const NOTICE_TRAIL_CAP = 8
-    const [noticeTrail, setNoticeTrail] = createSignal<Readonly<Record<string, readonly Notice[]>>>({})
-    const noteNotice = (notice: Notice): void => {
-      setNoticeTrail((previous) => {
-        const tail = [...(previous[notice.sessionID] ?? []), notice].slice(-NOTICE_TRAIL_CAP)
-        return { ...previous, [notice.sessionID]: tail }
-      })
-    }
     const [statusDialogSession, setStatusDialogSession] = createSignal<string | undefined>(undefined)
     const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal(false)
     /** View tab: `overview` paints the goal's state at a glance; `ledger` the iteration history at full length; `dossier` the whole record as rendered Markdown. TUI-local, like the pin registry — the strip in the body flips it, the `t` chord cycles it. */
@@ -185,9 +164,9 @@ export default Plugin.define({
         onToggleExpandedOthers: () => setForeignMoreExpanded((v) => !v),
         noticeStale: () => dialogNoticeStale(),
         noticeOthersStale: () => dialogOthersStale(),
-        trail: () => noticeTrail()[sessionID] ?? [],
+        trail: () => notices.trail()[sessionID] ?? [],
         others: others(),
-        sessionLabel,
+        sessionLabel: notices.sessionLabel,
       }
       return <StatusDialogBody {...bodyProps} onFindOpenChange={setStatusFindOpen} />
     }
@@ -471,49 +450,15 @@ export default Plugin.define({
         sessionID,
       })
     }
-    const onNotice = (notice: Notice) => {
-      try {
-        onNoticeInner(notice)
-      } catch {
-        safeToast({ title: "goal plugin notice handler failed", message: "see logs", variant: "error", duration: TOAST_WARNING_MS })
-      }
-    }
-    const onNoticeInner = (notice: Notice) => {
-      noteNotice(notice)
-      const here = currentSession() === notice.sessionID
-      if (notice.kind === "status") {
-        // formatStatus() repeats the title in its first line ("Goal active: ..."); the dialog renders from the live snapshot itself.
-        // Always open the detail view for the session the notice carries: the notice is the response to an explicit
-        // /goal (or palette) action, so the sessionID identifies where to point it; the previous current-tab gate could
-        // swallow the response entirely when the TUI route did not match.
-        showStatusDialog(notice.sessionID, notice.message)
-        return
-      }
-      const important = ATTENTION_KINDS.has(notice.kind)
-      if (!here && !important) return
-      // Passing sessionID lets the host offer an "Open" action when the notice belongs to a session family
-      // that is not currently open (see the plugin toast adapter in the host sources, plugin/api.tsx).
-      safeToast({
-        title: `${goalGlyph(motionDisabled(process.env))} ${notice.title}`,
-        message: notice.message,
-        variant: notice.level,
-        sessionID: notice.sessionID,
-        duration: notice.level === "error" || notice.level === "warning" ? TOAST_WARNING_MS : TOAST_NOTICE_MS,
-      })
-      if (important)
-        try {
-          // Best-effort like the toast: a host-side notify failure (renderer gone, OS notification
-          // refused, attention subsystem detached) must never surface as an unhandled rejection.
-          void context.attention.notify({
-            title: `OpenCode \u00B7 ${notice.title}`,
-            message: notice.message,
-            notification: { when: "blurred" },
-            sound: { name: notice.kind === "achieved" ? "done" : "error", when: "blurred" },
-          }).catch(() => {})
-        } catch {
-          // Attention is best-effort; the toast already landed.
-        }
-    }
+    // Notice delivery: the dialog's persistent trail, the toast/attention fan-out, and session labels.
+    // The RPC list subscription and dialog opener are injected by this root.
+    const notices = createNotices({
+      showStatusDialog,
+      currentSession,
+      safeToast,
+      notify: (input) => context.attention.notify(input),
+      sessionTitle: (sessionID) => context.data.session.get(sessionID)?.title,
+    })
 
     /**
      * Reconnecting pumps for the RPC event streams. The one-shot `events.on` subscriptions they replace
@@ -550,7 +495,7 @@ export default Plugin.define({
     const handleNoticeEvent = (event: unknown) => {
       try {
         const notice = parseNotice((event as { data?: unknown } | null | undefined)?.data)
-        if (notice) onNotice(notice)
+        if (notice) notices.onNotice(notice)
       } catch {
         // Same.
       }
