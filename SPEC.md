@@ -1726,7 +1726,6 @@ The verdict gate's active-session signal only counted delegated subagents and sh
 Follow-up (`bug-regression-audit`, 2026-11-26): the abstention above was dead code. `onExecutionSucceeded` clears `running` before evaluation and `awaitingExecution` is only set when dispatching a continuation steer after a verdict, so `ownerActive()` was false at every gate read. The owner-in-flight signal is now an explicit `EvaluationRequest.ownerInFlight`, supplied by `GoalController.evaluate` (false at a genuine turn end; true on busy-check fallback, deferred retry, background drain and restore), forwarded by `Evaluator.evaluate` into `nativeVerdict`, and used as the gate's `parentActive`. The gate no longer re-reads controller state the turn end already cleared. Verification: `test/controller.test.ts` pins the trigger values, `test/evaluator.test.ts` pins the hand-off into `nativeVerdict`; full `bun run check` green.
 <!-- workstream:evaluator-backoff-active-parent:end -->
 <!-- workstream:goal-loop-flow-fix:start -->
-
 ### goal-loop-flow-fix — single-level evaluator and planner children (2026-11-26)
 
 The `isolate-evaluator-child-context` design nested the judge and the arm-time planner inside one evaluator session parented to the worker. That container made the evaluator a wrapper rather than a judge: the planner's distilled condition landed in the evaluator session, the parent received only a synthesized directive in place of the user's own message, and the nesting required `experimental.subagent_depth >= 2`. This workstream supersedes that nesting; the container is gone.
@@ -1738,7 +1737,6 @@ The kickoff preserves the requester's own words: the command path arms the plann
 Verification: `test/plugin.test.ts` pins the single-level parent links, the raw-body kickoff, the planner report surviving in the parent transcript, and the absence of a depth-2 setting; full `bun run check` green.
 <!-- workstream:goal-loop-flow-fix:end -->
 <!-- workstream:todo-marker-backlog-feeder:start -->
-
 ### todo-marker-backlog-feeder — opt-in marker candidates feed the planner hint (2026-11-26)
 
 The backlog claimed TODO/FIXME feeding but the honest limits recorded it was out of scope. This ships the smallest end-to-end slice: a read-only classifier plus an opt-in planner hint; verification, commit gates and arming are unchanged.
@@ -1755,13 +1753,11 @@ Report dedup keyed only on the reused child `sessionID`, so after the first gene
 <!-- workstream:evaluator-report-dedup-fix:end -->
 ### Follow-up (parent-summary-reaches-judge) — the parent's final report now rides beside tool evidence into the judge (2026-11-26). `renderParentSummary` kept tool output but dropped every text block whenever the turn ran tools, so the parent's final answer — the only place it says which lease a merge landed — never reached the judge; ambiguous tool output was read as a failed condition. The final assistant report is now kept beside tool evidence as `[parent report]`, while narration from earlier assistant messages stays dropped so prior conditions cannot be re-imported. `test/core.test.ts` pins both the new delivery and the retained stale-narration guard.
 <!-- workstream:report-body-digest-dedup:start -->
-
 ### Follow-up (report-body-digest-dedup) — a stale report stays stale when the host re-frames it (2026-11-26)
 
 `backgroundReportKeys` keyed each injected `<background-result kind="subagent">` on the child id plus a digest of the *whole message text*. The host re-frames an injected report between requests — other context, a user line, or a fold with sibling child reports — so the same stale report body got a new digest on every frame and was admitted again as fresh, re-arming the no-op wake cycle the dedupe was meant to stop. The key now digests each report's own tag and body, so a re-framed or folded replay of that report stays stale while a genuinely new generation from the reused evaluator/planner child still lands once. `test/notes.test.ts` pins the per-report key semantics (reframe, fold, distinct generation) and `test/plugin.test.ts` pins the context hook stripping a re-framed stale report.
 <!-- workstream:report-body-digest-dedup:end -->
 <!-- workstream:tool-only-final-report:start -->
-
 ### Follow-up (tool-only-final-report) — the judge keeps the parent's report when the turn ends on a tool-only assistant message (2026-11-26)
 
 `renderParentSummary` attached `[parent report]` only to the last assistant message. A turn can end on an assistant message that only calls a tool (a final check), leaving the closing interpretation in the previous assistant message; the judge then saw only tool output and could read ambiguous evidence (a merge-next against a different lease) as a failed condition. The digest now locates the newest text-bearing assistant message and keeps its report beside the tool evidence; earlier narration stays dropped so prior conditions cannot be re-imported. `test/core.test.ts` pins the tool-only-final-message case alongside the existing final-report and stale-narration guards.
@@ -2057,6 +2053,10 @@ The standby watcher used to delete a parked record before sending the merge-turn
 
 ### Follow-up (record-reason-explicit-undefined) — `src/runtime/controller/core.ts` `landVerdict` now assigns `record.reason` only when the verdict carries a reason and deletes the key otherwise, instead of setting it to `undefined` for an empty reason. Key-presence checks now agree with value checks on the in-memory record; snapshots were already stripping the undefined key. Tests pin that an achieved goal from a reasonless verdict has no own `reason` property (2026-11-29). Verification: `bun test test/runtime/controller.test.ts`, `bun run check`.
 <!-- workstream:record-reason-explicit-undefined:end -->
+<!-- workstream:hooks-evaluator-system-trim-failopen:start -->
+
+### Follow-up (hooks-evaluator-system-trim-failopen) — `src/hooks.ts` now leaves the judge's system prefix untouched when no entry carries the evaluator identity marker, instead of splicing every entry away and sending the request with an empty `system` array. The normal third-party trim to the identity entry and the full-prefix opencode path are unchanged. Tests pin the no-marker shape against a copied fixture, so mutation of the passed array cannot mask the regression (2026-11-29). Verification: `bun test test/plugin/plugin.test.ts`, `bun run check`.
+<!-- workstream:hooks-evaluator-system-trim-failopen:end -->
 <!-- per-slug-workstreams:end -->
 ### Follow-up (continuation-wake-not-swallowed) — a continuation carrying the evaluator wake is still judged (2026-11-26). `session.execution.started` marked `wakeRunning` whenever an evaluator child had just completed, but a `goal-continuation` / loop-arm steer lands in that same wake turn; swallowing its `succeeded` left the work turn unjudged and the goal stuck `active`. `src/runtime/events.ts` now skips the suppression when `controller.ownerActive()` reports a pending continuation. Follow-up (wake-turn-double-eval-guard): the host injects a child's completion into the owner before the child's `execution.succeeded` reaches the router, so the wake turn can already be in flight when the suppression stamp is set; the router now tracks in-flight owner executions and marks an already-running wake as `wakeRunning` at the child's terminal event, so a late event can no longer let that turn's `succeeded` spawn a second judge for the same verdict. `test/internal-wake.test.ts` pins that the continuation turn reaches evaluation while a pure wake turn stays dropped, including when the owner starts before the child's terminal event.
 ## Historical workstreams
