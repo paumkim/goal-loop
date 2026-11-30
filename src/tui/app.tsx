@@ -15,14 +15,13 @@ import type { JSX } from "@opentui/solid"
 import { createSignal, ErrorBoundary } from "solid-js"
 import { goalGlyph } from "../core/ui/format.ts"
 import { buildLoopDossier } from "../core/evidence/dossier.ts"
-import { isLive, isPlanningSnapshot, type GoalSnapshot, type Notice } from "../core/foundation/types.ts"
+import { isLive, type GoalSnapshot, type Notice } from "../core/foundation/types.ts"
 import { userFacingError } from "./error.ts"
 import { StatusDialogBody, foreignLiveRows, FOREIGN_ROWS_VISIBLE } from "./dialog/status.tsx"
 import { DialogFooter, type HudCardTheme } from "./hud/card.tsx"
 import { scrollbarTrackOptions, type HostScrollbarTheme } from "../core/ui/scrollbar.ts"
 import { motionDisabled, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs, expiredTerminalSessionIDs, TERMINAL_ACK_MS, ACK_FLASH_MS } from "../core/ui/hud.ts"
-import { preserveCarriedFields, applySnapshot, goalsEqual, dropSessions, shouldKeepPlanningPlaceholder, isStalePlanningPull, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
-import { makeGoalRefresh } from "../core/ui/repull.ts"
+import { dropSessions, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { pumpRpcEvent } from "../core/ui/rpc-pump.ts"
 import { createGoalMirror } from "../core/judging/mirror.ts"
 import { createDossierActions } from "./actions.ts"
@@ -34,6 +33,7 @@ import { parseChangedEvent, parseListGoalOutput, parseNotice, sameDirectory } fr
 import { applyIntentSignal, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type IntentSignal, type ActivityMap } from "./intent.ts"
 import { createTimerBookkeeping, logUiError, refreshThenStorage, elapsedOf } from "./app-helpers.ts"
 import { createHudView } from "./mount.tsx"
+import { createSessionCache } from "./session-cache.ts"
 export { refreshThenStorage }
 
 type Entry = GoalSnapshotCacheEntry
@@ -152,12 +152,6 @@ export default Plugin.define({
     // the keymap factory reads this signal, and closing the dialog resets it so chords re-arm at once.
     const [statusFindOpen, setStatusFindOpen] = createSignal(false)
     const [scrollRef, setScrollRef] = createSignal<ScrollBoxRenderable | undefined>(undefined)
-    const requested = new Set<string>()
-    // Bound the one-shot marker set: unlike the entries cache it has no cap, so a long-lived TUI over
-    // months of session churn would grow it without limit. Clearing wholesale is safe — a re-ensured
-    // session just re-pulls once through the same path.
-    const REQUESTED_CAP = 256
-
     const statusBody = (sessionID: string, fallback: string) => {
       const entry = () => entries()[sessionID]
       const goal = () => entry()?.goal ?? undefined
@@ -396,9 +390,18 @@ export default Plugin.define({
      * Resolves false when the payload is malformed — the caller treats it exactly like a rejection (stale
      * chrome must never pass as fresh), and the next tick retries.
      */
-    const refresh = makeGoalRefresh({
-      get: (sessionID) => rpc.get({ sessionID }, at(sessionID)),
-      put: (sessionID, goal) => put(sessionID, goal, true),
+    // The snapshot cache: `put` (intake), `ensure` (lazy first view) and `refresh` (ordered re-pull).
+    // The storage fallback is passed as a thunk so `ensure` can reach `refreshFromStorage` even though
+    // it is defined just below, and `refreshFromStorage` calls the `put` this factory returns.
+    const { refresh, put, ensure } = createSessionCache({
+      fetch: (sessionID) => rpc.get({ sessionID }, at(sessionID)),
+      entries,
+      setEntries,
+      statusDialogSession,
+      releaseCompletion,
+      noteTerminal,
+      dropTerminal,
+      refreshFromStorage: (sessionID) => refreshFromStorage(sessionID),
     })
 
     // `OPENCODE_GOAL_MIRROR=0` disables the mirror on BOTH sides. The server plugin already stops writing when the
@@ -424,74 +427,6 @@ export default Plugin.define({
       } catch {
         return false
       }
-    }
-
-    // When a planning placeholder was last seen per session. A re-pull's answer can be composed while
-    // the planner still had no record and delivered after the arm event; this grace window keeps that
-    // stale answer from being read as the freshly armed goal's completion. TUI-local, like the pin.
-    const planningSeenAt = new Map<string, number>()
-
-    const put = (sessionID: string, goal: GoalSnapshot | null, fromPull = false) => {
-      // Completion-moment detection runs before the entries update: a live→terminal transition
-      // arms the acknowledgment pill, a fresh live goal disarms any stale one. Best-effort.
-      let planningInFlight = false
-      try {
-        const previous = entries()[sessionID]?.goal
-        if (isPlanningSnapshot(goal, sessionID)) {
-          planningSeenAt.set(sessionID, Date.now())
-          if (planningSeenAt.size > 64) planningSeenAt.clear()
-        }
-        // The arm-time planner's bar is a live placeholder with no server record. A re-pull while the
-        // planner runs (or a late one after the arm event) resolves null or a stale terminal record;
-        // reading that as the placeholder's completion is what flashed a stale completion, closed the
-        // HUD and dropped the indicator. Keep the placeholder until the real arm snapshot lands.
-        planningInFlight = shouldKeepPlanningPlaceholder(previous, goal, sessionID, fromPull)
-        // Same stale answer, delivered after arm: the cache now holds the real record, so identify it
-        // by the planning window instead. Only pull-sourced answers are suppressed — a `changed`
-        // event (including a user's `cleared`) is always authoritative.
-        if (!planningInFlight && fromPull && isStalePlanningPull(planningSeenAt.get(sessionID), goal, Date.now())) planningInFlight = true
-        // An identical snapshot changes nothing — skip re-arming so the ack window stays 45s from the transition.
-        const unchanged = previous && goal ? goalsEqual(previous, goal) : false
-        const wasLive = previous != null && isLive(previous.status)
-        const nowTerminal = goal !== null && goal !== undefined && !isLive(goal.status)
-        const gone = goal === null || goal === undefined || nowTerminal
-        if (!planningInFlight && !unchanged && wasLive && gone) {
-          // Every live→terminal (or cleared) intake releases the HUD arm, the context menu and the pin —
-          // whether or not an acknowledgment pill arms. Nothing from the finished goal sticks around to
-          // swallow Esc, re-open the card or re-pin its condition onto the next arm in this session.
-          releaseCompletion(sessionID)
-          if (goal && goal.status !== "cleared") noteTerminal(sessionID, goal)
-        } else if (goal && isLive(goal.status)) {
-          dropTerminal(sessionID)
-        }
-      } catch {
-        // The acknowledgment is chrome; a failed probe must not break snapshot intake.
-      }
-      // Keep the live bar painted: a null/stale re-pull must not replace the placeholder in the cache
-      // or the pill unmounts. The real arm snapshot has a different id and flows through normally.
-      if (planningInFlight) return
-      // The `get` RPC pull carries the context estimate and spend; `changed` events usually do not — carry both forward.
-      const mergedGoal = preserveCarriedFields(entries()[sessionID]?.goal, goal)
-      const mergedNow = Date.now()
-      return setEntries((previous) => applySnapshot(previous, sessionID, mergedGoal, mergedNow, statusDialogSession()))
-    }
-
-    /** Lazily fetches a session's goal the first time a view asks for it; events keep it fresh afterwards. */
-    const ensure = (sessionID: string) => {
-      if (requested.has(sessionID)) return
-      if (requested.size >= REQUESTED_CAP) requested.clear()
-      requested.add(sessionID)
-      // makeGoalRefresh resolves false on a malformed payload — release the marker on either failure
-      // so the next render retries instead of black-holing this session's pill forever.
-      refresh(sessionID)
-        .then((ok) => {
-          if (!ok) {
-            requested.delete(sessionID)
-            // RPC lost, but the persisted record may still answer: storage is not proxied through the RPC bridge.
-            void refreshFromStorage(sessionID).catch(() => {})
-          }
-        })
-        .catch(() => requested.delete(sessionID))
     }
 
     const live = (sessionID: string | undefined) => {

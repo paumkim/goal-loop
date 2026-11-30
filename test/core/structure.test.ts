@@ -15,7 +15,7 @@ const ROOT = join(import.meta.dir, "..", "..")
 const CAP = 700
 /** Tracked debt: split further, then delete the entry. Sizes are wc -l at the time of recording. */
 const DEBT: Record<string, number> = {
-  "src/tui/app.tsx": 901,
+  "src/tui/app.tsx": 836,
   "src/runtime/controller/core.ts": 1136,
   "src/runtime/controller/evaluation.ts": 746,
 }

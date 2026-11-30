@@ -4766,6 +4766,59 @@ var applySnapshot = (entries, sessionID, goal, nowMs, keep, cap = ENTRY_CAP) => 
   return pruneSnapshotEntries(next, keep, cap);
 };
 
+// src/core/foundation/abort-sleep.ts
+var abortableSleep = (ms, signal) => new Promise((resolve) => {
+  if (signal.aborted) {
+    resolve();
+    return;
+  }
+  const onAbort = () => {
+    clearTimeout(timer);
+    resolve();
+  };
+  const timer = setTimeout(() => {
+    signal.removeEventListener("abort", onAbort);
+    resolve();
+  }, ms);
+  signal.addEventListener("abort", onAbort, { once: true });
+});
+
+// src/core/ui/rpc-pump.ts
+var RPC_RESUBSCRIBE_DELAY_MS = 1000;
+var pumpRpcEvent = async (options) => {
+  const { name, signal, subscribe, handle, catchUp, log } = options;
+  const sleep = options.sleep ?? abortableSleep;
+  while (!signal.aborted) {
+    try {
+      for await (const event of subscribe()) {
+        if (signal.aborted)
+          return;
+        try {
+          handle(event);
+        } catch (error) {
+          log?.("rpc event handler failed", { name, error: errorMessage(error) });
+        }
+      }
+      log?.("rpc event stream ended", { name });
+    } catch (error) {
+      log?.("rpc event stream dropped", { name, error: errorMessage(error) });
+    }
+    if (signal.aborted)
+      return;
+    try {
+      catchUp?.();
+    } catch (error) {
+      log?.("rpc catch-up failed", { name, error: errorMessage(error) });
+    }
+    await sleep(RPC_RESUBSCRIBE_DELAY_MS, signal);
+  }
+};
+
+// src/core/judging/mirror.ts
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync as writeFileSync2 } from "fs";
+import { tmpdir } from "os";
+import { join as join2 } from "path";
+
 // src/core/coordinator/wire.ts
 var sameDirectory = (a, b) => {
   const norm = (p) => p.replace(/[\\/]+/g, "/").replace(/\/$/, "");
@@ -4914,67 +4967,7 @@ var parseNotice = (value) => {
   return { sessionID, kind, level, title, message };
 };
 
-// src/core/ui/repull.ts
-var makeGoalRefresh = (deps) => async (sessionID) => {
-  const output = parseGetGoalOutput(await deps.get(sessionID));
-  if (!output)
-    return false;
-  deps.put(sessionID, output.goal);
-  return true;
-};
-
-// src/core/foundation/abort-sleep.ts
-var abortableSleep = (ms, signal) => new Promise((resolve) => {
-  if (signal.aborted) {
-    resolve();
-    return;
-  }
-  const onAbort = () => {
-    clearTimeout(timer);
-    resolve();
-  };
-  const timer = setTimeout(() => {
-    signal.removeEventListener("abort", onAbort);
-    resolve();
-  }, ms);
-  signal.addEventListener("abort", onAbort, { once: true });
-});
-
-// src/core/ui/rpc-pump.ts
-var RPC_RESUBSCRIBE_DELAY_MS = 1000;
-var pumpRpcEvent = async (options) => {
-  const { name, signal, subscribe, handle, catchUp, log } = options;
-  const sleep = options.sleep ?? abortableSleep;
-  while (!signal.aborted) {
-    try {
-      for await (const event of subscribe()) {
-        if (signal.aborted)
-          return;
-        try {
-          handle(event);
-        } catch (error) {
-          log?.("rpc event handler failed", { name, error: errorMessage(error) });
-        }
-      }
-      log?.("rpc event stream ended", { name });
-    } catch (error) {
-      log?.("rpc event stream dropped", { name, error: errorMessage(error) });
-    }
-    if (signal.aborted)
-      return;
-    try {
-      catchUp?.();
-    } catch (error) {
-      log?.("rpc catch-up failed", { name, error: errorMessage(error) });
-    }
-    await sleep(RPC_RESUBSCRIBE_DELAY_MS, signal);
-  }
-};
-
 // src/core/judging/mirror.ts
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync as writeFileSync2 } from "fs";
-import { tmpdir } from "os";
-import { join as join2 } from "path";
 var fileFor = (dir, sessionID) => {
   const safe = sessionID.replace(/[^a-zA-Z0-9_-]/g, "_");
   return join2(dir, `${safe}.json`);
@@ -6728,6 +6721,71 @@ var createHudView = (deps) => {
   };
 };
 
+// src/core/ui/repull.ts
+var makeGoalRefresh = (deps) => async (sessionID) => {
+  const output = parseGetGoalOutput(await deps.get(sessionID));
+  if (!output)
+    return false;
+  deps.put(sessionID, output.goal);
+  return true;
+};
+
+// src/tui/session-cache.ts
+var createSessionCache = (deps) => {
+  const { entries, setEntries, statusDialogSession, releaseCompletion, noteTerminal, dropTerminal, refreshFromStorage } = deps;
+  const requested = new Set;
+  const REQUESTED_CAP = 256;
+  const planningSeenAt = new Map;
+  const put = (sessionID, goal, fromPull = false) => {
+    let planningInFlight = false;
+    try {
+      const previous = entries()[sessionID]?.goal;
+      if (isPlanningSnapshot(goal, sessionID)) {
+        planningSeenAt.set(sessionID, Date.now());
+        if (planningSeenAt.size > 64)
+          planningSeenAt.clear();
+      }
+      planningInFlight = shouldKeepPlanningPlaceholder(previous, goal, sessionID, fromPull);
+      if (!planningInFlight && fromPull && isStalePlanningPull(planningSeenAt.get(sessionID), goal, Date.now()))
+        planningInFlight = true;
+      const unchanged = previous && goal ? goalsEqual(previous, goal) : false;
+      const wasLive = previous != null && isLive(previous.status);
+      const nowTerminal = goal !== null && goal !== undefined && !isLive(goal.status);
+      const gone = goal === null || goal === undefined || nowTerminal;
+      if (!planningInFlight && !unchanged && wasLive && gone) {
+        releaseCompletion(sessionID);
+        if (goal && goal.status !== "cleared")
+          noteTerminal(sessionID, goal);
+      } else if (goal && isLive(goal.status)) {
+        dropTerminal(sessionID);
+      }
+    } catch {}
+    if (planningInFlight)
+      return;
+    const mergedGoal = preserveCarriedFields(entries()[sessionID]?.goal, goal);
+    const mergedNow = Date.now();
+    return setEntries((previous) => applySnapshot(previous, sessionID, mergedGoal, mergedNow, statusDialogSession()));
+  };
+  const ensure = (sessionID) => {
+    if (requested.has(sessionID))
+      return;
+    if (requested.size >= REQUESTED_CAP)
+      requested.clear();
+    requested.add(sessionID);
+    refresh(sessionID).then((ok) => {
+      if (!ok) {
+        requested.delete(sessionID);
+        refreshFromStorage(sessionID).catch(() => {});
+      }
+    }).catch(() => requested.delete(sessionID));
+  };
+  const refresh = makeGoalRefresh({
+    get: (sessionID) => deps.fetch(sessionID),
+    put: (sessionID, goal) => put(sessionID, goal, true)
+  });
+  return { refresh, put, ensure };
+};
+
 // src/tui/app.tsx
 var TICK_MS = 15000;
 var ATTENTION_KINDS = new Set(["achieved", "impossible", "failed", "paused", "error"]);
@@ -6839,8 +6897,6 @@ var app_default = Plugin.define({
     const [dialogNoticeStale, setDialogNoticeStale] = createSignal6(false);
     const [statusFindOpen, setStatusFindOpen] = createSignal6(false);
     const [scrollRef, setScrollRef] = createSignal6(undefined);
-    const requested = new Set;
-    const REQUESTED_CAP = 256;
     const statusBody = (sessionID, fallback) => {
       const entry = () => entries()[sessionID];
       const goal = () => entry()?.goal ?? undefined;
@@ -7130,11 +7186,21 @@ var app_default = Plugin.define({
         return next;
       });
     };
-    const refresh = makeGoalRefresh({
-      get: (sessionID) => rpc.get({
+    const {
+      refresh,
+      put,
+      ensure
+    } = createSessionCache({
+      fetch: (sessionID) => rpc.get({
         sessionID
       }, at(sessionID)),
-      put: (sessionID, goal) => put(sessionID, goal, true)
+      entries,
+      setEntries,
+      statusDialogSession,
+      releaseCompletion,
+      noteTerminal,
+      dropTerminal,
+      refreshFromStorage: (sessionID) => refreshFromStorage(sessionID)
     });
     const goalMirror = process.env.OPENCODE_GOAL_MIRROR === "0" ? undefined : createGoalMirror();
     const refreshFromStorage = async (sessionID) => {
@@ -7147,50 +7213,6 @@ var app_default = Plugin.define({
       } catch {
         return false;
       }
-    };
-    const planningSeenAt = new Map;
-    const put = (sessionID, goal, fromPull = false) => {
-      let planningInFlight = false;
-      try {
-        const previous = entries()[sessionID]?.goal;
-        if (isPlanningSnapshot(goal, sessionID)) {
-          planningSeenAt.set(sessionID, Date.now());
-          if (planningSeenAt.size > 64)
-            planningSeenAt.clear();
-        }
-        planningInFlight = shouldKeepPlanningPlaceholder(previous, goal, sessionID, fromPull);
-        if (!planningInFlight && fromPull && isStalePlanningPull(planningSeenAt.get(sessionID), goal, Date.now()))
-          planningInFlight = true;
-        const unchanged = previous && goal ? goalsEqual(previous, goal) : false;
-        const wasLive = previous != null && isLive(previous.status);
-        const nowTerminal = goal !== null && goal !== undefined && !isLive(goal.status);
-        const gone = goal === null || goal === undefined || nowTerminal;
-        if (!planningInFlight && !unchanged && wasLive && gone) {
-          releaseCompletion(sessionID);
-          if (goal && goal.status !== "cleared")
-            noteTerminal(sessionID, goal);
-        } else if (goal && isLive(goal.status)) {
-          dropTerminal(sessionID);
-        }
-      } catch {}
-      if (planningInFlight)
-        return;
-      const mergedGoal = preserveCarriedFields(entries()[sessionID]?.goal, goal);
-      const mergedNow = Date.now();
-      return setEntries((previous) => applySnapshot(previous, sessionID, mergedGoal, mergedNow, statusDialogSession()));
-    };
-    const ensure = (sessionID) => {
-      if (requested.has(sessionID))
-        return;
-      if (requested.size >= REQUESTED_CAP)
-        requested.clear();
-      requested.add(sessionID);
-      refresh(sessionID).then((ok) => {
-        if (!ok) {
-          requested.delete(sessionID);
-          refreshFromStorage(sessionID).catch(() => {});
-        }
-      }).catch(() => requested.delete(sessionID));
     };
     const live = (sessionID) => {
       try {
