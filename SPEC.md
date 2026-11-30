@@ -176,6 +176,28 @@ This file is the acceptance spec for the plugin as it ships today. The how and w
 - Per-iteration met toasts are info-level by default; if they prove noisy in the smoke run, suppress
   after N iterations in a follow-up (not silently changed).
 
+## Workstream AC — maintenance scaffold
+The git-repo startup scaffold also seeds a reusable, cross-stack maintenance scaffold the agent keeps
+updated per project. It extends the existing bootstrap (`src/core/foundation/workflow.ts` templates,
+wired from `ensureGitRepoStartup`) and never invents a parallel path. All writes are idempotent,
+never overwrite existing content, and are best-effort (a failure is a note, not a crash):
+- `GLOSSARY.md` — one canonical name per concept (`Canonical:` / `Do NOT call it:`), a map-and-append
+  rule, 2–3 starter entries, and TODO markers for an empty project.
+- `CONVENTIONS.md` — the six hard rules (no silent renames; map words to GLOSSARY terms; new behavior =
+  new file + export; one-way `app -> features -> shared` imports with cross-feature access via
+  `index.ts`; renames as their own atomic codemod; every change ends with the check passing) plus a
+  per-stack boundary matrix (TS/JS `eslint-plugin-boundaries` or `dependency-cruiser`, Python
+  `import-linter`, Java/Kotlin ArchUnit, and a language-agnostic boundaries test).
+- `docs/adr/0001-vertical-slice-boundaries.md` — starter ADR (Context / Decision / Consequences).
+- `scripts/check-boundaries.mjs` — a language-aware starter that no-ops cleanly when it cannot infer a
+  stack and prints how to wire the real tool. A `package.json` `scripts.check` is added only when none
+  exists, never clobbered.
+- `AGENTS.md` — a `<!-- goal-loop:maintenance:start/end -->` pointer block appended only when absent,
+  pointing at the files above and the check command.
+Non-git directories keep the runtime-only behavior. `test/core/maintenance-scaffold.test.ts` pins first
+run creation, idempotent reruns that preserve edits, preserved pre-existing files, the once-only AGENTS
+block, the unclobbered check script, and the non-git no-op.
+
 ## Verification
 
 - First-arm HUD stays visible (`hud-stays-visible`, 2026-11-24): the transient snapshot from

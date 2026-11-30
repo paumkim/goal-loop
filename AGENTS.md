@@ -59,3 +59,13 @@ Agent intent is still required for: choosing the goal and its acceptance criteri
 ## Where the detail lives
 
 Full protocol: `SPEC.md`, `README.md` ("Repository map"), `specs/README.md` (authority map), `docs/parallel-work.md`, `docs/judge-flow.md`. Contributor and release rules: `CONTRIBUTING.md`, `RELEASE-CHECKLIST.md`. Config options and env vars: `src/core/foundation/config.ts`. Install/config pages: `docs/install.html`, `docs/config.html`.
+
+<!-- goal-loop:maintenance:start -->
+## Maintenance scaffold (goal-loop)
+
+Read these before changing behavior:
+- `GLOSSARY.md` — canonical names; map the user's word to the canonical term and append new terms.
+- `CONVENTIONS.md` — hard rules (no silent renames, new behavior = new file + export, one-way imports).
+- `docs/adr/` — architecture decisions; start with `0001-vertical-slice-boundaries.md`.
+- Check command: `npm run check`.
+<!-- goal-loop:maintenance:end -->
