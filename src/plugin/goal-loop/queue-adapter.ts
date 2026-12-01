@@ -66,7 +66,10 @@ export function tickQueueLoop(sessionID: string, api?: OpenCode): Decision | und
   const dir = entry?.dir
   if (!dir) return undefined
   try {
-    const engine = new Engine(loadConfigFromDir(dir), api ?? new LiveOpenCode())
+    const cfg = loadConfigFromDir(dir)
+    // The session key is authoritative: redispatch in the session that owns this loop,
+    // never in a stale parent read from an old queue or a separately-created session.
+    const engine = new Engine({ ...cfg, parent: sessionID }, api ?? new LiveOpenCode())
     const decision = engine.tick()
     // A completed or stopped loop needs no more heartbeats.
     if (decision.action === "complete") stopHeartbeat(sessionID)
