@@ -841,6 +841,33 @@
       "submittedAt": "2026-12-01T20:10:54Z",
       "mergedAt": "2026-12-01T20:19:05Z",
       "mergedInto": "dev"
+    },
+    "auto-merge-flow-src-test-docs-agents-md-spec-md": {
+      "agent": "ses_dccca27eeffeegAgTvR1GqYM94",
+      "paths": "packages/coordinator",
+      "branch": "wt/auto-merge-flow-src-test-docs-agents-md-spec-md",
+      "worktree": "worktree/wt-auto-merge-flow-src-test-docs-agents-md-spec-md",
+      "status": "claimed",
+      "createdAt": "2026-12-01T20:19:15Z",
+      "activityAt": "2026-12-01T20:19:15Z",
+      "activity": "claimed auto-merge-flow-src-test-docs-agents-md-spec-md — ready for work",
+      "session": "ses_dccca27eeffeegAgTvR1GqYM94",
+      "sessionAt": "2026-12-01T20:19:15Z"
+    },
+    "cleancode-hygiene": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/advancement-checklist,packages/coordinator/test/advancement-checklist.test.ts,packages/coordinator/README.md,packages/coordinator/bin/README.md,GLOSSARY.md",
+      "branch": "wt/cleancode-hygiene",
+      "worktree": "worktree/wt-cleancode-hygiene",
+      "status": "done",
+      "createdAt": "2026-12-01T20:24:56Z",
+      "activityAt": "2026-12-01T20:32:41Z",
+      "activity": "submitted cleancode-hygiene — awaiting merge",
+      "session": "ses_dccbbcac7ffen5cNdIyScuyl0w",
+      "sessionAt": "2026-12-01T20:24:57Z",
+      "submittedAt": "2026-12-01T20:32:41Z",
+      "mergedAt": "2026-12-01T20:35:51Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
