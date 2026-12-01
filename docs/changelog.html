@@ -130,6 +130,7 @@
 <!-- behavior-change: copy-flash-on-success — the status dialog's copy chords and card copy button now show the in-modal "✓ copied" acknowledgment only when the clipboard write succeeds, so a refused clipboard no longer contradicts its "copy unavailable" toast. -->
 <!-- behavior-change: loop-numeric-config-guard — the bounded loop now rejects malformed numeric config values (NaN, null, strings) and falls back to defaults, so a bad CLI flag or config.json entry can no longer disable the hard maxLoops cap. -->
 <!-- behavior-change: loop-test-env-skip — skip live opencode binary test when binary is non-operational due to read-only filesystem environment (EROFS); second test unchanged -->
+<!-- behavior-change: opencode-probe-fixes — LiveOpenCode.call now passes timeout: 10_000 to spawnSync so a hanging binary cannot block the process indefinitely; binaryIsOperational probe now re-throws unexpected errors instead of silently returning false -->
 <script src="app.js"></script></body></html>
 
 <!-- behavior-change: XCIV loop indicator visible at every cap -->
