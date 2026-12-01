@@ -901,6 +901,21 @@
       "submittedAt": "2026-12-01T22:15:19Z",
       "mergedAt": "2026-12-01T22:18:25Z",
       "mergedInto": "dev"
+    },
+    "merge-done-abort-prefix-and-lock": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/,docs/changelog.html,SPEC.md",
+      "branch": "wt/merge-done-abort-prefix-and-lock",
+      "worktree": "worktree/wt-merge-done-abort-prefix-and-lock",
+      "status": "done",
+      "createdAt": "2026-12-01T22:28:33Z",
+      "activityAt": "2026-12-01T22:37:15Z",
+      "activity": "submitted merge-done-abort-prefix-and-lock — awaiting merge",
+      "session": "ses_dcc69c2faffeHux86Fv8cZDgyN",
+      "sessionAt": "2026-12-01T22:28:33Z",
+      "submittedAt": "2026-12-01T22:37:15Z",
+      "mergedAt": "2026-12-01T22:40:17Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
