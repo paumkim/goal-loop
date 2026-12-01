@@ -1,0 +1,98 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const SCRIPT = join(import.meta.dir, "..", "..", "packages", "coordinator", "bin", "coordinator")
+
+const GIT_ENV = {
+  ...process.env,
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@t",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@t",
+  GIT_EDITOR: "true",
+}
+
+const git = (dir: string, args: string[]) =>
+  spawnSync("git", ["-c", "commit.gpgsign=false", "-C", dir, ...args], { env: GIT_ENV, encoding: "utf8" })
+
+const run = (dir: string, args: string[]) => spawnSync(SCRIPT, args, { cwd: dir, encoding: "utf8", env: GIT_ENV })
+
+let dir: string
+
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+/** Minimal coordinator repo: dev branch, one tracked file, writable state. */
+const setup = (leases: Record<string, unknown>, mergeLock: unknown = null) => {
+  dir = mkdtempSync(join(tmpdir(), "merge-done-abort-"))
+  git(dir, ["init", "-q", "-b", "dev"])
+  writeFileSync(join(dir, "tracked.txt"), "base\n")
+  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".term/coordinator/config.json"), JSON.stringify({ devBranch: "dev", worktreeDir: "worktree" }) + "\n")
+  writeFileSync(join(dir, ".term/coordinator/state.json"), JSON.stringify({ version: 1, leases, mergeLock }) + "\n")
+  git(dir, ["add", "tracked.txt"])
+  git(dir, ["-c", "commit.gpgsign=false", "commit", "-qm", "base"])
+  return dir
+}
+
+const state = () => JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
+const branches = (glob: string) => git(dir, ["branch", "--format=%(refname:short)", "--list", glob]).stdout.trim()
+
+const submittedLease = { status: "submitted", branch: "wt/foo", submittedAt: "2026-12-01T10:00:00Z" }
+
+describe("merge-done / merge-abort slug + lock cleanup", () => {
+  test("merge-done accepts the qualified wt/<slug> lease name", () => {
+    setup({ foo: submittedLease })
+    git(dir, ["branch", "wt/foo", "dev"])
+    const result = run(dir, ["merge-done", "wt/foo"])
+    expect(result.status).toBe(0)
+    expect(state().leases.foo.status).toBe("done")
+  })
+
+  test("merge-done deletes every ancestor scratch branch, not just the first", () => {
+    setup({ foo: submittedLease })
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    git(dir, ["branch", "merge-check-foo-2-bbb", "dev"])
+    expect(branches("merge-check-foo-*").split("\n").filter(Boolean)).toHaveLength(2)
+    const result = run(dir, ["merge-done", "foo"])
+    expect(result.status).toBe(0)
+    expect(branches("merge-check-foo-*")).toBe("")
+  })
+
+  test("merge-abort accepts the qualified wt/<slug> lease name", () => {
+    setup({ foo: submittedLease })
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const result = run(dir, ["merge-abort", "wt/foo"])
+    expect(result.status).toBe(0)
+    expect(state().leases.foo.status).toBe("submitted")
+    expect(branches("merge-check-foo-*")).toBe("")
+  })
+
+  test("merge-abort clears a recorded merge lock for the aborted slug with no live holder", () => {
+    setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", pid: 999999, startedAt: "2026-12-01T10:00:00Z" })
+    git(dir, ["branch", "wt/foo", "dev"])
+    const result = run(dir, ["merge-abort", "foo"])
+    expect(result.status).toBe(0)
+    expect(state().mergeLock).toBeNull()
+  })
+
+  test("merge-abort does not clear a merge lock owned by another slug", () => {
+    setup({ foo: submittedLease }, { slug: "other", pid: 999999, startedAt: "2026-12-01T10:00:00Z" })
+    git(dir, ["branch", "wt/foo", "dev"])
+    const result = run(dir, ["merge-abort", "foo"])
+    expect(result.status).toBe(0)
+    expect(state().mergeLock.slug).toBe("other")
+  })
+
+  test("merge-abort does not clear a merge lock owned by a live holder", () => {
+    setup({ foo: submittedLease }, { slug: "foo", pid: process.pid, startedAt: "2026-12-01T10:00:00Z" })
+    git(dir, ["branch", "wt/foo", "dev"])
+    const result = run(dir, ["merge-abort", "foo"])
+    expect(result.status).toBe(0)
+    expect(state().mergeLock.slug).toBe("foo")
+  })
+})
