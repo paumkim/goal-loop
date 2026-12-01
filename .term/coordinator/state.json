@@ -570,12 +570,14 @@
       "paths": "src/plugin,src/agents",
       "branch": "wt/plugin-agents-bugs-cleanups",
       "worktree": "worktree/wt-plugin-agents-bugs-cleanups",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-01T15:45:40Z",
       "activityAt": "2026-12-01T15:45:40Z",
       "activity": "claimed plugin-agents-bugs-cleanups — ready for work",
       "session": "ses_dcdcc1e26ffeRt0fUcfErqh9RO",
-      "sessionAt": "2026-12-01T15:45:40Z"
+      "sessionAt": "2026-12-01T15:45:40Z",
+      "releasedAt": "2026-12-01T15:47:55Z",
+      "releaseReason": "released"
     },
     "core-runtime-bugs-cleanups": {
       "agent": "build",
@@ -592,16 +594,18 @@
       "releaseReason": "released"
     },
     "quality-docs-bugs-cleanups": {
-      "agent": "quality-auditor",
+      "agent": "build",
       "paths": "test,docs,SPEC.md,specs,AGENTS.md,README.md,CONTRIBUTING.md,CONVENTIONS.md,GLOSSARY.md,STRUCTURE.md,RELEASE-CHECKLIST.md,MAINTAINER.md,tsconfig.json,bunfig.toml,install.sh,bun.lock",
       "branch": "wt/quality-docs-bugs-cleanups",
       "worktree": "worktree/wt-quality-docs-bugs-cleanups",
-      "status": "claimed",
-      "createdAt": "2026-12-01T13:18:21Z",
-      "activityAt": "2026-12-01T13:18:21Z",
+      "status": "done",
+      "createdAt": "2026-12-01T15:48:00Z",
+      "activityAt": "2026-12-01T15:48:00Z",
       "activity": "claimed quality-docs-bugs-cleanups — ready for work",
-      "session": "ses_dce4fee6bffeP32KhqgPZSeDLp",
-      "sessionAt": "2026-12-01T13:18:21Z"
+      "session": "ses_dcdcc1e26ffeRt0fUcfErqh9RO",
+      "sessionAt": "2026-12-01T15:48:00Z",
+      "releasedAt": "2026-12-01T15:49:33Z",
+      "releaseReason": "released"
     },
     "interface-tooling-bugs-cleanups": {
       "agent": "interface-engineer",
@@ -676,6 +680,26 @@
       "sessionAt": "2026-12-01T15:34:33Z",
       "submittedAt": "2026-12-01T15:42:50Z",
       "mergedAt": "2026-12-01T15:46:39Z",
+      "mergedInto": "dev"
+    },
+    "reset-context-minimize": {
+      "agent": "build",
+      "paths": "src/core/prompts/shared.ts,src/plugin/host-hooks.ts,test,SPEC.md,docs/changelog.html",
+      "branch": "wt/reset-context-minimize",
+      "worktree": "worktree/wt-reset-context-minimize",
+      "status": "done",
+      "createdAt": "2026-12-01T16:04:41Z",
+      "activityAt": "2026-12-01T16:19:16Z",
+      "activity": "submitted reset-context-minimize — awaiting merge",
+      "session": "ses_dcde3a373ffePY46a775Xxr6Cm",
+      "sessionAt": "2026-12-01T16:04:41Z",
+      "submittedAt": "2026-12-01T16:19:16Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-01T16:19:16Z",
+      "forcedScopeFiles": [
+        "src/plugin/setup.ts"
+      ],
+      "mergedAt": "2026-12-01T16:22:19Z",
       "mergedInto": "dev"
     }
   },
