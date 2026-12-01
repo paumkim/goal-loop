@@ -10,6 +10,7 @@ lives in exactly one group below and is linked from this file.
 | --- | --- |
 | `build.ts` | Compile `src/tui.tsx` into `dist/tui.js`; `--check` fails on a stale artifact. |
 | `docs-watch.ts` | Derive changelog rows and page stamps; `check` fails when they are stale. |
+| `docs-auto.ts` | Insert a factual `behavior-change: <slug>` note when absent and ensure a per-slug SPEC anchor; `coordinator merge-next` calls it on the merged tree, commits the result, then runs `docs-watch.ts once`. No hand editing required. |
 | `invariant-sweep.ts` | Require `SPEC.md` + `docs/changelog.html` beside `src/core`/`src/runtime` behavior changes. Honors `GOAL_INVARIANT_BASE` for CI push ranges. |
 | `spec-check.ts` | Compute pack/test counts at gate time; never writes a marker. |
 | `tui-load-check.ts` | Load the built TUI entry to catch wiring errors a typecheck misses. |
