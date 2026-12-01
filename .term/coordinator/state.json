@@ -843,16 +843,19 @@
       "mergedInto": "dev"
     },
     "auto-merge-flow-src-test-docs-agents-md-spec-md": {
-      "agent": "ses_dccca27eeffeegAgTvR1GqYM94",
-      "paths": "packages/coordinator",
+      "agent": "",
+      "paths": "packages/coordinator,src,test,docs,AGENTS.md,SPEC.md,docs/changelog.html",
       "branch": "wt/auto-merge-flow-src-test-docs-agents-md-spec-md",
       "worktree": "worktree/wt-auto-merge-flow-src-test-docs-agents-md-spec-md",
-      "status": "claimed",
-      "createdAt": "2026-12-01T20:19:15Z",
-      "activityAt": "2026-12-01T20:19:15Z",
-      "activity": "claimed auto-merge-flow-src-test-docs-agents-md-spec-md — ready for work",
+      "status": "done",
+      "createdAt": "2026-12-01T21:01:00Z",
+      "activityAt": "2026-12-01T21:01:30Z",
+      "activity": "submitted auto-merge-flow-src-test-docs-agents-md-spec-md — awaiting merge",
       "session": "ses_dccca27eeffeegAgTvR1GqYM94",
-      "sessionAt": "2026-12-01T20:19:15Z"
+      "sessionAt": "2026-12-01T21:01:11Z",
+      "submittedAt": "2026-12-01T21:01:30Z",
+      "mergedAt": "2026-12-01T21:10:10Z",
+      "mergedInto": "dev"
     },
     "cleancode-hygiene": {
       "agent": "build",
