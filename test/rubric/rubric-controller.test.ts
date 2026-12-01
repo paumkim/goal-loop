@@ -205,11 +205,9 @@ describe("rubric plugin fixes", () => {
     try {
       dispose = await (plugin as any).setup(ctx)
       globalThis.setInterval = realSetInterval
-      const standby = calls.tools.find((t: any) => t.name === "goal_standby")
-      expect(standby).toBeDefined()
 
-      // Park the lease while the restore scan is still pending.
-      expect((await standby.execute({ slug: "lease-a" }, toolContext(SID))).content).toContain("Standby registered")
+      // Seed a standby record directly in test storage while the restore scan is still pending.
+      storage.set("goal/standby/v1/ses_1/lease-a", { slug: "lease-a", address: SID, at: Date.now() })
       releaseScan!()
       await flush()
 

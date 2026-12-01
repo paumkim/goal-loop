@@ -1451,15 +1451,15 @@ do_merge_next() {
         printf '\n  --target <slug>  land a specific submitted lease (required to land someone else'"'"'s lease)\n'
         printf '  --review         stop before fast-forwarding dev: merged result stays on the\n'
         printf '                   merge-check-* branch, prints the exact command to finish\n'
-        printf '  --wait           drain the merge lock, then auto-rebase a stale target onto the\n'
-        printf '                   current dev and re-run the gate before landing\n'
+        printf '  --wait           drain the merge lock, wait for the FIFO turn, then auto-rebase\n'
+        printf '                   a stale target onto current dev and re-run the gate before landing\n'
         printf '  --wait-for-turn  wait until the target is the head of the FIFO merge queue\n'
         printf '  --force          land a non-head lease now, overriding the FIFO guard\n'
         return 0 ;;
       --review)
         review=1; shift ;;
       --wait)
-        wait=1; shift ;;
+        wait=1; wait_for_turn=1; shift ;;
       --wait-for-turn)
         wait_for_turn=1; shift ;;
       --force)
@@ -1566,8 +1566,8 @@ do_merge_next() {
 
   branch=$(lease_field "$slug" branch "wt/$slug")
 
-  # --wait drains the existing merge lock first, then (at the stale-base guard below) auto-rebases
-  # a stale target onto the current dev and re-runs the gate before landing. The lock is still
+  # --wait drains the existing merge lock first (and implies --wait-for-turn), then (at the stale-base
+  # guard below) auto-rebases a stale target onto current dev and re-runs the gate before landing. The lock is still
   # acquired below under the same flock.
   if [ "$wait" -eq 1 ]; then
     do_await_merge || exit 1

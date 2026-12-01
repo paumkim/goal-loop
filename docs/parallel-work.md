@@ -96,16 +96,18 @@ live leases plus the merge lock, so it cannot drift from the allocator.
    peer's `paths` before touching a file they claimed; overlapping live claims are
    rejected at `claim` time. Never write into another agent's worktree, and never
    edit the main checkout while a merge is running.
-3. **Take turns explicitly.** `peers` shows submitted agents with their FIFO `turn`
-   and whether a merge holds the lock. The submitting agent runs `merge-next` when
-   its lease reaches the head (park with `goal_standby` and wait for the wake).
-   A wake is not completion: the plugin keeps a durable merge obligation until
-   `status --json --all` shows the lease done, re-wakes an unmerged head, and
-   re-queues a head whose wake was lost from the session id registered by
-   `coordinator identify`. `coordinator recover [--json]` reports that same due
-   lease with the exact command that lands it; it is read-only and never touches
-   dev. Neither the plugin nor the CLI runs `merge-next` for you — you still own
-   that step, and you never merge or commit to dev by hand.
+3. **Take turns without extra turns.** `peers` shows submitted agents with their FIFO `turn`
+   and whether a merge holds the lock. After `submit`, keep the same turn and run
+   `merge-next --wait --target <slug>` from the main repo, then `status --json --all`.
+   `merge-next --wait` blocks in place when another agent is ahead or a merge is active,
+   and automatically takes this lease when it reaches the FIFO head; no `goal_standby`,
+   ending the turn, `merge-status` pre-check, or agent message is needed. A completed
+   `merge-next` is not enough by itself: `status --json --all` must show the lease done.
+   If a session goes idle or ends before its merge completes, the plugin may send one
+   recovery merge command to the real session id registered by `coordinator identify`.
+   `coordinator recover [--json]` reports that same due lease with the exact command;
+   it is read-only and never touches dev. You still own `merge-next`, and you never
+   merge or commit to dev by hand.
    Never re-claim a lease that merely disappeared from the roster during a merge —
    see "Reading state during a peer's merge" below; check `mergeInProgress` first.
 

@@ -103,8 +103,10 @@ describe("commit rule sentences (byte-identical)", () => {
   test("coordinator flow tells the agent to drain the merge queue and verify done", () => {
     const flow = coordinatorFlow({ ...coordinator, coordinatorBin: "/usr/local/bin/coordinator" })
     expect(flow).toContain("Landing is part of the task")
-    expect(flow).toContain("coordinator merge-status")
+    expect(flow).not.toContain("call `goal_standby`")
+    expect(flow).not.toContain("coordinator merge-status")
     expect(flow).toContain("coordinator merge-next --wait --target <slug>")
+    expect(flow).toContain("blocks in place when another agent is ahead")
     expect(flow).toContain("rebase `wt/<slug>` onto `dev`")
     expect(flow).toContain("coordinator status --json")
     expect(flow).toContain("`worktree/wt-<slug>` is gone")

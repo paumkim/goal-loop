@@ -9,7 +9,7 @@ import {
   SESSION_REPORT_MAX_CHARS,
 } from "../../runtime/session-reports.ts"
 import { registerSessionOnLease } from "../../core/coordinator/coordinator-identity.ts"
-import { claimedSlugFromClaimOutput, standbySlugFromSubmitOutput } from "../../core/coordinator/coordinator-wait.ts"
+import { claimedSlugFromClaimOutput } from "../../core/coordinator/coordinator-wait.ts"
 import { evaluatorChildBySession } from "../../harness.ts"
 import type { ParkResult } from "./shared.ts"
 
@@ -31,7 +31,7 @@ export interface ToolDeps {
 }
 
 export async function registerTools(deps: ToolDeps): Promise<void> {
-  const { ctx, probe, coordinatorStatePath, session, messaging, agentIdFor, replyViaJudge, deliverMessageWake, pendingMessageWakes, parkStandby, resetPending, recapMaxLines, recapMaxChars, emitTab } = deps
+  const { ctx, probe, session, messaging, agentIdFor, replyViaJudge, deliverMessageWake, pendingMessageWakes, resetPending, recapMaxLines, recapMaxChars, emitTab } = deps
   await ctx.tool.transform((editor) => {
     editor.add({
       name: "goal_msg_send",
@@ -182,37 +182,6 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
       },
     })
     editor.add({
-      name: "goal_standby",
-      description:
-        "Park a submitted coordinator lease and end your turn: the system sends you a message and resumes you when your lease reaches the front of the merge queue. If the lease is already the merge head, nothing is parked and the reply directs you to land it in this turn. Call after `coordinator submit` with the claimed slug.",
-      input: {
-        type: "object",
-        properties: {
-          slug: { type: "string", description: "The wt/<slug> lease you submitted" },
-        },
-        required: ["slug"],
-      } as const,
-      async execute(input, toolContext) {
-        const slug = typeof (input as { slug?: unknown }).slug === "string" ? (input as { slug: string }).slug.trim() : ""
-        if (!slug) return { content: "goal_standby needs a non-empty `slug` (the lease you submitted)." }
-        if (!coordinatorStatePath) return { content: "goal_standby: no coordinator repository detected; nothing to wait for." }
-        const parked = await parkStandby(toolContext.sessionID, slug, await agentIdFor(toolContext.sessionID))
-        if (parked === "ready") {
-          return {
-            content: `Lease ${slug} is already the merge head — no other lease is ahead. Land it in this turn: run \`coordinator merge-next --wait --target ${slug}\` from the main repo, then confirm it is done with \`coordinator status --json --all\`. No standby or wake message is needed.`,
-          }
-        }
-        if (parked === "unavailable") {
-          return {
-            content: `Standby unavailable for ${slug}: no wake will be scheduled, so do not end your turn waiting for one. Check \`coordinator queue/status --json\` and land the lease from the main repo with \`coordinator merge-next --wait --target ${slug}\` when it is ready.`,
-          }
-        }
-        return {
-          content: `Standby registered for ${slug}. End your turn — the system will message you when your merge turn arrives, then run coordinator merge-next --wait --target ${slug} from the main repo.`,
-        }
-      },
-    })
-    editor.add({
       name: "tab_new",
       description:
         "Start a new top-level session tab instantly, in-process: one host call, no CLI spawn and no process " +
@@ -257,19 +226,9 @@ export interface ToolHookDeps {
 }
 
 export async function registerToolHooks(deps: ToolHookDeps): Promise<void> {
-  const { ctx, log, agentIdFor, parkStandby, coordinatorBin } = deps
-  // Delegation-flow integration: a worker that submits through the coordinator is parked automatically, even
-  // if it never calls goal_standby — unless its lease is already the merge head, in which case the live worker
-  // lands it in the current turn. The submit output is the same durable signal the CLI prints on success;
-  // a failed call or a mere transcript mention cannot park a session.
+  const { ctx, log, coordinatorBin } = deps
   await ctx.tool.hook("execute.after", (event) => {
     if (event.status !== "completed" || !/\b(shell|bash)\b/.test(event.tool)) return
-    const submitted = standbySlugFromSubmitOutput(event.result)
-    if (submitted) {
-      void agentIdFor(event.sessionID)
-        .then((address) => parkStandby(event.sessionID, submitted, address))
-        .catch((error) => log.warn("goal submit standby failed", { sessionID: event.sessionID, error: String(error) }))
-    }
     // Automatic room registration: a successful claim publishes this session on the lease through the
     // coordinator's own locked write path, so `peers` can message the agent without it remembering to run
     // `coordinator identify`. A transcript mention or a failed claim cannot trigger it.

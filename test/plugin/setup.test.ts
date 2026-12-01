@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
-import { standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
+import { STANDBY_PREFIX, standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
 import { mergeTurnWakeText } from "../../src/core/prompts.ts"
 import { isMessageWake, repository, repositoryWithBranch, coordinatorRepository, coordinatorWorktree, standbyToolContext, captureStandbyTick, settle, context } from "./helpers"
 
@@ -59,25 +59,29 @@ describe("plugin setup", () => {
     }
   })
 
-  test("a completed coordinator submit automatically parks the submitting worker", async () => {
+  test("a completed coordinator submit does not create standby records", async () => {
     const directory = coordinatorRepository()
-    const { ctx, hooks, storage } = context(directory)
+    const { ctx, hooks, storage, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
       const hook = hooks["tool:execute.after"]!
       const settle = async () => {
         for (let i = 0; i < 5; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0))
       }
+      const standbyKeys = () => [...storage.keys()].filter((key) => key.startsWith(STANDBY_PREFIX))
       expect(typeof hook).toBe("function")
       hook({ tool: "shell", sessionID: "ses_1", status: "completed", result: { output: "submitted wt/my-slug\n" } })
       await settle()
-      expect(storage.get(standbyKey("ses_1", "my-slug"))).toMatchObject({ slug: "my-slug", address: "ses_1" })
-      // A failed submit and a shell result that merely mentions submit must not park anyone.
-      storage.delete(standbyKey("ses_1", "my-slug"))
+      // Submitting no longer parks the worker: no standby record appears and no merge wake is scheduled.
+      expect(storage.has(standbyKey("ses_1", "my-slug"))).toBe(false)
+      expect(standbyKeys()).toEqual([])
+      expect(calls.prompts.some((p: any) => String(p.text).startsWith("goal-loop: it is your merge turn"))).toBe(false)
+      // A failed submit and a shell result that merely mentions submit must not create records either.
       hook({ tool: "shell", sessionID: "ses_1", status: "error", error: "boom" })
       hook({ tool: "shell", sessionID: "ses_1", status: "completed", result: { output: "how to submit wt/other" } })
       await settle()
-      expect(storage.has(standbyKey("ses_1", "my-slug"))).toBe(false)
+      expect(standbyKeys()).toEqual([])
+      expect(storage.has(standbyKey("ses_1", "other"))).toBe(false)
     } finally {
       await dispose?.()
     }
@@ -115,67 +119,44 @@ describe("plugin setup", () => {
     }
   })
 
-  test("goal_standby sends no merge wake for a lease that is already the merge head", async () => {
+  test("a lease that is already the merge head parks nothing and sends no merge wake", async () => {
     const directory = coordinatorRepository()
     const { ctx, calls, storage } = context(directory)
-    const dispose = await (plugin as any).setup(ctx)
-    const toolContext = (sessionID: string) => ({
-      sessionID,
-      agent: "goal-loop",
-      messageID: "msg_standby",
-      id: "call_standby",
-      signal: new AbortController().signal,
-      progress: async () => {},
-    })
     const statePath = join(directory, ".term/coordinator/state.json")
+    const watcher = captureStandbyTick(ctx, storage)
+    let dispose: (() => Promise<void>) | undefined
     try {
-      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
-      expect(standby).toBeDefined()
-      // The lease is the FIFO head with no merge lock: no other lease is ahead, so no standby and no wake.
+      dispose = await (plugin as any).setup(ctx)
+      watcher.restore()
+      // The lease is the FIFO head with no merge lock: no other lease is ahead, so no standby record is created.
       writeFileSync(
         statePath,
         JSON.stringify({ leases: { mine: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" } }, mergeLock: null }),
       )
-      const ready = await standby.execute({ slug: "mine" }, toolContext("ses_1"))
-      expect(ready.content).toContain("already the merge head")
-      expect(ready.content).toContain("merge-next --wait --target mine")
+      const before = calls.prompts.length
+      watcher.tick()
+      await settle()
       expect(storage.has(standbyKey("ses_1", "mine"))).toBe(false)
-
-      // A lease queued behind another one still parks and waits for the merge-turn wake.
-      writeFileSync(
-        statePath,
-        JSON.stringify({
-          leases: {
-            ahead: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" },
-            mine: { status: "submitted", submittedAt: "2026-11-26T01:00:00Z" },
-          },
-          mergeLock: null,
-        }),
-      )
-      const queued = await standby.execute({ slug: "mine" }, toolContext("ses_1"))
-      expect(queued.content).toContain("Standby registered")
-      expect(storage.get(standbyKey("ses_1", "mine"))).toMatchObject({ slug: "mine", address: "ses_1" })
+      // No session is registered on the lease and nothing is parked, so no merge-turn wake is scheduled.
+      expect(calls.prompts.slice(before).some((p: any) => String(p.text).startsWith("goal-loop: it is your merge turn"))).toBe(false)
+      expect(calls.prompts.slice(before).filter((p: any) => isMessageWake(p))).toHaveLength(0)
     } finally {
+      watcher.restore()
       await dispose?.()
     }
   })
 
-  test("goal_standby never reports a park when standby is unavailable", async () => {
+  test("standby watching is unavailable in probe mode; seeded records are left untouched and no wake is sent", async () => {
     const previous = process.env.OPENCODE_GOAL_PROBE
     process.env.OPENCODE_GOAL_PROBE = "1"
     try {
       const directory = coordinatorRepository()
       const { ctx, calls, storage } = context(directory)
-      const dispose = await (plugin as any).setup(ctx)
-      const toolContext = {
-        sessionID: "ses_1",
-        agent: "goal-loop",
-        messageID: "msg_standby",
-        id: "call_standby",
-        signal: new AbortController().signal,
-        progress: async () => {},
-      }
+      const watcher = captureStandbyTick(ctx, storage)
+      let dispose: (() => Promise<void>) | undefined
       try {
+        dispose = await (plugin as any).setup(ctx)
+        watcher.restore()
         writeFileSync(
           join(directory, ".term/coordinator/state.json"),
           JSON.stringify({
@@ -186,14 +167,22 @@ describe("plugin setup", () => {
             mergeLock: null,
           }),
         )
-        const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
-        // Probe mode cannot persist a standby record, so no wake will ever be sent. Telling the agent to
-        // end its turn here would strand a submitted lease with nobody watching the merge queue.
-        const result = await standby.execute({ slug: "mine" }, toolContext)
-        expect(result.content).toContain("unavailable")
-        expect(result.content).not.toContain("Standby registered")
-        expect(storage.has("goal/standby/v1/ses_1")).toBe(false)
+        // Probe mode runs the watcher read-only: even a seeded standby record cannot park or wake anyone.
+        storage.set(standbyKey("ses_1", "mine"), { slug: "mine", address: "ses_1", at: Date.now() })
+        // Let `ahead` land so `mine` would be at its merge turn if the watcher were running.
+        writeFileSync(
+          join(directory, ".term/coordinator/state.json"),
+          JSON.stringify({ leases: { mine: { status: "submitted", submittedAt: "2026-11-26T01:00:00Z" } }, mergeLock: null }),
+        )
+        const before = calls.prompts.length
+        watcher.tick()
+        await settle()
+        expect(calls.prompts.length).toBe(before)
+        expect(storage.has(standbyKey("ses_1", "mine"))).toBe(true)
+        expect(storage.get(standbyKey("ses_1", "mine"))).toMatchObject({ slug: "mine", address: "ses_1" })
+        expect([...storage.keys()].some((key) => key.startsWith("goal/msg/"))).toBe(false)
       } finally {
+        watcher.restore()
         await dispose?.()
       }
     } finally {
@@ -238,10 +227,9 @@ describe("plugin setup", () => {
         signal: new AbortController().signal,
         progress: async () => {},
       })
-      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
-      expect(standby).toBeDefined()
-      expect((await standby.execute({ slug: "lease-a" }, toolContext("ses_1"))).content).toContain("Standby registered")
-      expect((await standby.execute({ slug: "lease-b" }, toolContext("ses_1"))).content).toContain("Standby registered")
+      // Seed standby records directly in test storage: one session parked on two leases.
+      storage.set(standbyKey("ses_1", "lease-a"), { slug: "lease-a", address: "ses_1", at: Date.now() })
+      storage.set(standbyKey("ses_1", "lease-b"), { slug: "lease-b", address: "ses_1", at: Date.now() })
       expect(storage.has(standbyKey("ses_1", "lease-a"))).toBe(true)
       expect(storage.has(standbyKey("ses_1", "lease-b"))).toBe(true)
 
@@ -289,24 +277,38 @@ describe("plugin setup", () => {
     }
   })
 
-  test("a worktree session sees the main checkout's live coordinator state at goal_standby", async () => {
+  test("a worktree session sees the main checkout's live coordinator state", async () => {
     const { main, worktree } = coordinatorWorktree()
     // The main checkout is where the CLI writes submitted leases. The worktree's own copy never sees them.
     writeFileSync(
       join(main, ".term/coordinator/state.json"),
-      JSON.stringify({ leases: { mine: { status: "submitted", submittedAt: "2026-11-27T10:50:00Z" } }, mergeLock: null }),
+      JSON.stringify({
+        leases: { mine: { status: "submitted", submittedAt: "2026-11-27T10:50:00Z", session: "ses_worker" } },
+        mergeLock: null,
+      }),
     )
+    // A stale copy inside the worktree must not shadow the main checkout's live state.
+    mkdirSync(join(worktree, ".term/coordinator"), { recursive: true })
+    writeFileSync(join(worktree, ".term/coordinator/state.json"), JSON.stringify({ leases: {}, mergeLock: null }))
     const { ctx, calls, storage } = context(worktree)
-    const dispose = await (plugin as any).setup(ctx)
+    const watcher = captureStandbyTick(ctx, storage)
+    let dispose: (() => Promise<void>) | undefined
     try {
-      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
-      const result = await standby.execute({ slug: "mine" }, standbyToolContext("ses_worker"))
-      // Before the main-root fix the plugin read a missing/stale state file, parked, and promised a wake
+      dispose = await (plugin as any).setup(ctx)
+      watcher.restore()
+      const before = calls.prompts.length
+      watcher.tick()
+      await settle()
+      // The watcher reads the main checkout's live state file, not the stale worktree copy.
+      // Before the main-root fix the watcher read a missing/stale state file, parked, and promised a wake
       // that could never come because the watcher read the same dead file on every tick.
-      expect(result.content).toContain("already the merge head")
-      expect(result.content).not.toContain("Standby registered")
+      const wakes = calls.prompts.slice(before).filter((p: any) => String(p.text).startsWith("goal-loop: it is your merge turn for lease mine"))
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0].sessionID).toBe("ses_worker")
+      // No standby record is parked; recovery delivers straight from the lease's registered session.
       expect(storage.has(standbyKey("ses_worker", "mine"))).toBe(false)
     } finally {
+      watcher.restore()
       await dispose?.()
     }
   })
@@ -325,8 +327,8 @@ describe("plugin setup", () => {
     try {
       dispose = await (plugin as any).setup(ctx)
       watcher.restore()
-      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
-      expect((await standby.execute({ slug: "mine" }, standbyToolContext("ses_worker"))).content).toContain("Standby registered")
+      // Seed the parked standby record directly in test storage.
+      storage.set(standbyKey("ses_worker", "mine"), { slug: "mine", address: "ses_worker", at: Date.now() })
       expect(storage.get(standbyKey("ses_worker", "mine"))).toMatchObject({ slug: "mine", address: "ses_worker" })
 
       // The earlier lease lands; the parked worker is now the FIFO head in the file the watcher reads.
@@ -380,8 +382,8 @@ describe("plugin setup", () => {
     try {
       dispose = await (plugin as any).setup(ctx)
       watcher.restore()
-      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
-      await standby.execute({ slug: "mine" }, standbyToolContext("ses_worker"))
+      // Seed the parked standby record directly in test storage; wakes go to the real ses session, not a parent alias.
+      storage.set(standbyKey("ses_worker", "mine"), { slug: "mine", address: "ses_worker", at: Date.now() })
       expect(storage.get(standbyKey("ses_worker", "mine"))).toMatchObject({ address: "ses_worker" })
 
       writeFileSync(

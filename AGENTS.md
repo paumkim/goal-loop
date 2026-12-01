@@ -34,7 +34,7 @@
 
 ## Rules
 
-- Never commit to `dev`/`main`. In coordinator repos: `claim` → worktree `wt/<slug>` → `submit` → `merge-next`. Only `merge-next` lands on `dev`, after a trial merge + `bun run check`.
+- Never commit to `dev`/`main`. In coordinator repos: `claim` → worktree `wt/<slug>` → `submit` → `merge-next --wait` → `status`. Keep landing in one uninterrupted flow; do not end the turn after submit. Only `merge-next` lands on `dev`, after a trial merge + `bun run check`.
 - Merge-lock safety is automatic: `claim` and `submit` print the live merge recommendation themselves, `submit` waits out a live merge, and `merge-next --wait` self-enforces the lock. No parallel locks. You do not need to run `merge-status` first.
 - `submit` means merge-ready, not merged. Done means `merge-next` succeeded for that lease. The submitting agent owns `merge-next` once its lease is next.
 - Quick room check: `coordinator peers` prints a one-screen roster — live count split into active (claimed, being worked) and idle (submitted, queued), plus each agent's session, task scope and activity note. `claim`, `submit` and the plugin stamp the activity note automatically; use `coordinator heartbeat --note "..."` only to replace it with a more specific note.
@@ -51,11 +51,11 @@
 
 Enforced by code, not by memory:
 - `bun run check` (called by CI and `merge-next`) gates typecheck, coordinator shell syntax, tests, dist sync, TUI load, docs freshness, SPEC/changelog alignment, release version pins, spec counts and wiring.
-- `claim`/`submit` report merge state, `submit` waits out a live merge, both stamp `activityAt`/`activity`, the plugin registers the session on claim (`identify`) and parks it on submit (`goal_standby`).
+- `claim`/`submit` report merge state, `submit` waits out a live merge, both stamp `activityAt`/`activity`, and the plugin registers the session on claim (`identify`).
 - Release pins come from `package.json`: `bun run release:prepare` rewrites them and `check:version` fails on drift.
 - Script roles and gate membership are catalogued in `script/README.md`.
 
-Agent intent is still required for: choosing the goal and its acceptance criteria, claiming a scope, writing the change, and running `coordinator merge-next --wait --target <slug>` on the wake.
+Agent intent is still required for: choosing the goal and its acceptance criteria, claiming a scope, writing the change, and running `coordinator merge-next --wait --target <slug>` followed by `coordinator status --json --all`. `merge-next --wait` holds the agent in place through agent-ahead and merge-lock waits; no `goal_standby`, no merge-status pre-check, and no agent message is needed.
 
 ## Where the detail lives
 
