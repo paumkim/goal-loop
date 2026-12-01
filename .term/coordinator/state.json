@@ -736,12 +736,22 @@
       "paths": "src/plugin/goal-loop,packages/loop,src/core/parse,src/runtime,test,SPEC.md,docs",
       "branch": "wt/fix-loop",
       "worktree": "worktree/wt-fix-loop",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-01T18:21:09Z",
-      "activityAt": "2026-12-01T18:21:09Z",
-      "activity": "claimed fix-loop — ready for work",
+      "activityAt": "2026-12-01T18:48:49Z",
+      "activity": "submitted fix-loop — awaiting merge",
       "session": "ses_dcd29ba42ffdb8y5gqzreH5Ru4",
-      "sessionAt": "2026-12-01T18:21:09Z"
+      "sessionAt": "2026-12-01T18:21:09Z",
+      "submittedAt": "2026-12-01T18:48:49Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-01T18:48:49Z",
+      "forcedScopeFiles": [
+        "src/plugin/commands/shared.ts",
+        "src/plugin/host-hooks.ts",
+        "src/plugin/setup.ts"
+      ],
+      "mergedAt": "2026-12-01T19:00:06Z",
+      "mergedInto": "dev"
     },
     "peers-opencode-sessions": {
       "agent": "build",
