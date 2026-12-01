@@ -3,10 +3,16 @@
  * This is the only place the plugin reaches `packages/loop`. The queue engine owns the loop contract
  * (bounded completion, durable queue, planner-fed goals); the plugin only supplies the worker session
  * and the initial objective. Keeping the bridge injectable lets command tests avoid spawning the host CLI.
+ *
+ * Durability: `start` dispatches goal 1 synchronously, so the worker is fed the moment `/loop` is
+ * admitted. A plugin-owned heartbeat re-ticks the queue afterward, so a worker that forgets `loop done`,
+ * a dead planner, or a transient API failure cannot leave the queue silently stalled. The heartbeat is
+ * best-effort and cancellable; it is not the only re-drive (done and manual tick also tick).
  */
-import { initConfig } from "../../../packages/loop/src/config.ts"
+import { initConfig, loadConfigFromDir } from "../../../packages/loop/src/config.ts"
 import { Engine, type Decision, type OpenCode } from "../../../packages/loop/src/engine.ts"
 import { LiveOpenCode } from "../../../packages/loop/src/opencode.ts"
+import { Q } from "../../../packages/loop/src/queue.ts"
 
 export interface QueueStartInput {
   readonly sessionID: string
@@ -14,6 +20,8 @@ export interface QueueStartInput {
   readonly cwd?: string
   readonly maxLoops?: number
   readonly api?: OpenCode
+  /** Re-tick cadence in ms. 0 disables the heartbeat (used by CLI-driven and test paths). */
+  readonly heartbeatMs?: number
 }
 
 export interface QueueStartResult {
@@ -21,12 +29,134 @@ export interface QueueStartResult {
   readonly decision: Decision
 }
 
+export interface QueueStatusResult {
+  readonly ok: boolean
+  readonly status?: Record<string, number | string | boolean>
+  readonly reason: string
+}
+
+const DEFAULT_HEARTBEAT_MS = 60_000
+/** Guard against a registered command and a raw `/loop` prompt both admitting the same message. */
+const DUPLICATE_WINDOW_MS = 2_000
+
+interface SessionLoop {
+  dir: string
+  timer?: ReturnType<typeof setInterval>
+}
+
+const loops = new Map<string, SessionLoop>()
+const recentStarts = new Map<string, number>()
+
+function clearHeartbeat(entry: SessionLoop): void {
+  if (entry.timer) {
+    clearInterval(entry.timer)
+    entry.timer = undefined
+  }
+}
+
+function stopHeartbeat(sessionID: string): void {
+  const entry = loops.get(sessionID)
+  if (entry) clearHeartbeat(entry)
+  loops.delete(sessionID)
+}
+
+/** One heartbeat / manual re-drive. Exported so it can be tested and called by hosts without a timer. */
+export function tickQueueLoop(sessionID: string, api?: OpenCode): Decision | undefined {
+  const entry = loops.get(sessionID)
+  const dir = entry?.dir
+  if (!dir) return undefined
+  try {
+    const engine = new Engine(loadConfigFromDir(dir), api ?? new LiveOpenCode())
+    const decision = engine.tick()
+    // A completed or stopped loop needs no more heartbeats.
+    if (decision.action === "complete") stopHeartbeat(sessionID)
+    return decision
+  } catch {
+    // A broken tick must not crash the host's timer; the next beat retries.
+    return undefined
+  }
+}
+
 export function startQueueLoop(input: QueueStartInput): QueueStartResult {
+  const key = `${input.sessionID}\u0000${input.objective}\u0000${input.maxLoops ?? ""}`
+  const now = Date.now()
+  const last = recentStarts.get(key)
+  // A registered command and the raw prompt hook can both see the same message. Re-admitting it would
+  // reset the queue and dispatch twice; collapse an identical start inside a short window.
+  if (last !== undefined && now - last < DUPLICATE_WINDOW_MS) {
+    const existing = queueStatus(input.sessionID, input.cwd)
+    return {
+      id: Q.goalId(input.objective),
+      decision: { action: "work", reason: existing.reason },
+    }
+  }
+  recentStarts.set(key, now)
+
   const cfg = initConfig({
     parent: input.sessionID,
     cwd: input.cwd ?? process.cwd(),
     maxLoops: input.maxLoops,
   })
-  const engine = new Engine(cfg, input.api ?? new LiveOpenCode())
-  return engine.start(input.objective)
+  const api = input.api ?? new LiveOpenCode()
+  const engine = new Engine(cfg, api)
+  const cadence = input.heartbeatMs ?? DEFAULT_HEARTBEAT_MS
+
+  try {
+    const result = engine.start(input.objective)
+    scheduleHeartbeat(input.sessionID, cfg.dir, api, cadence, result.decision)
+    return result
+  } catch (error) {
+    // A failed first dispatch leaves the objective queued (the engine rolls the active mark back).
+    // Keep the heartbeat so a later beat finishes the job instead of stranding the queue.
+    scheduleHeartbeat(input.sessionID, cfg.dir, api, cadence, { action: "idle", reason: "start failed" })
+    throw error
+  }
+}
+
+function scheduleHeartbeat(
+  sessionID: string,
+  dir: string,
+  api: OpenCode,
+  cadence: number,
+  decision: Decision,
+): void {
+  const entry = loops.get(sessionID) ?? { dir }
+  entry.dir = dir
+  clearHeartbeat(entry)
+  if (cadence > 0 && decision.action !== "complete") {
+    const timer = setInterval(() => tickQueueLoop(sessionID, api), cadence)
+    ;(timer as { unref?: () => void }).unref?.()
+    entry.timer = timer
+  }
+  loops.set(sessionID, entry)
+}
+
+/** Stop the queue loop for a session: cancel the heartbeat and mark the queue stopped so no tick,
+ *  planner, or leftover heartbeat can dispatch again. Returns whether a queue was found. */
+export function stopQueueLoop(sessionID: string, cwd?: string): boolean {
+  const dir = loops.get(sessionID)?.dir ?? `${cwd ?? process.cwd()}/.term/loop`
+  stopHeartbeat(sessionID)
+  try {
+    Q.stop(`${dir}/queue.jsonl`, Date.now(), "cleared")
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function queueStatus(sessionID: string, cwd?: string): QueueStatusResult {
+  const dir = loops.get(sessionID)?.dir ?? `${cwd ?? process.cwd()}/.term/loop`
+  try {
+    const status = new Engine(loadConfigFromDir(dir), new LiveOpenCode()).status()
+    return { ok: true, status, reason: `queued=${status.queued} active=${status.active} done=${status.done}/${status.maxLoops}` }
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/** Test-only: forget every tracked loop and timer. */
+export function resetQueueLoopsForTests(): void {
+  for (const entry of loops.values()) clearHeartbeat(entry)
+  loops.clear()
+  recentStarts.clear()
 }

@@ -86,4 +86,57 @@ describe("queue event log", () => {
     expect(Q.load(p).length).toBe(0);
     expect(Q.count(p, "done")).toBe(0);
   });
+
+  test("reset creates the queue directory when it does not exist", () => {
+    const dir = join(tmp(), "nested", "loop");
+    const p = join(dir, "queue.jsonl");
+    expect(() => Q.reset(p)).not.toThrow();
+    expect(Q.load(p)).toEqual([]);
+    expect(Q.addGoal(p, "g", 1).added).toBe(true);
+  });
+
+  test("nextQueued is strict FIFO by add time even after a stale requeue", () => {
+    const p = join(tmp(), "queue.jsonl");
+    Q.addGoal(p, "later", 100);
+    Q.addGoal(p, "earlier", 50);
+    expect(Q.nextQueued(p)?.text).toBe("earlier");
+    // A stale requeue re-stamps `at`, so the requeued goal goes to the back.
+    Q.markActive(p, Q.goalId("earlier"), 60, "w");
+    Q.requeueStale(p, 10_000, 10);
+    expect(Q.nextQueued(p)?.text).toBe("later");
+  });
+
+  test("requeue rolls an active goal back to queued and is a no-op otherwise", () => {
+    const p = join(tmp(), "queue.jsonl");
+    const a = Q.addGoal(p, "g", 1);
+    Q.markActive(p, a.id, 2, "w");
+    Q.requeue(p, a.id, 3, "dispatch failed");
+    expect(Q.load(p)[0].state).toBe("queued");
+    Q.requeue(p, a.id, 4, "again"); // queued already: no duplicate
+    expect(Q.count(p, "queued")).toBe(1);
+  });
+
+  test("two concurrent markActive calls dispatch the goal only once", () => {
+    const p = join(tmp(), "queue.jsonl");
+    const a = Q.addGoal(p, "g", 1);
+    // The lock plus the in-lock state re-check makes the second call fail even if it read `queued`.
+    expect(Q.markActive(p, a.id, 2, "w1")).toBe(true);
+    expect(Q.markActive(p, a.id, 3, "w2")).toBe(false);
+    expect(Q.count(p, "active")).toBe(1);
+  });
+
+  test("stop drops pending goals, marks the queue stopped, and reset clears the marker", () => {
+    const p = join(tmp(), "queue.jsonl");
+    const a = Q.addGoal(p, "g1", 1);
+    Q.addGoal(p, "g2", 2);
+    Q.markActive(p, a.id, 3, "w");
+    Q.stop(p, 4);
+    expect(Q.isStopped(p)).toBe(true);
+    expect(Q.count(p, "active")).toBe(0);
+    expect(Q.count(p, "queued")).toBe(0);
+    expect(Q.count(p, "dropped")).toBe(2);
+    Q.reset(p);
+    expect(Q.isStopped(p)).toBe(false);
+    expect(Q.load(p)).toEqual([]);
+  });
 });

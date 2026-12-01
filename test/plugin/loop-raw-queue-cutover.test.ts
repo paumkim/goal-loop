@@ -7,6 +7,7 @@ import type { QueueStartInput } from "../../src/plugin/goal-loop/queue-adapter.t
 function harness(nestedHeadless = false) {
   const starts: QueueStartInput[] = []
   const cleared: string[] = []
+  const stopped: string[] = []
   const deps = {
     nestedHeadless,
     config: { maxLoops: 5, maxConditionChars: 2000 },
@@ -17,6 +18,7 @@ function harness(nestedHeadless = false) {
       noteInvalidLoopCount: () => {},
     },
     handleBareLoop: async () => "update" as const,
+    stopQueueLoop: (id: string) => { stopped.push(id); return true },
     ctx: { location: { directory: "/repo" } },
     startQueueLoop: (input: QueueStartInput) => {
       starts.push(input)
@@ -27,7 +29,7 @@ function harness(nestedHeadless = false) {
     const event = { sessionID: "ses_parent", prompt: { text } }
     return handleGoalLoopDirective(event, deps).then((handled) => ({ handled, text: event.prompt.text }))
   }
-  return { starts, cleared, run }
+  return { starts, cleared, stopped, run }
 }
 
 describe("raw /loop directive queue cutover", () => {
@@ -42,10 +44,11 @@ describe("raw /loop directive queue cutover", () => {
   });
 
   test("clear is a control word, not a loop objective", async () => {
-    const { starts, cleared, run } = harness()
+    const { starts, cleared, stopped, run } = harness()
     const { handled } = await run("/loop clear")
     expect(handled).toBe(true)
     expect(cleared).toEqual(["ses_parent"])
+    expect(stopped).toEqual(["ses_parent"])
     expect(starts).toHaveLength(0)
   });
 
@@ -55,5 +58,33 @@ describe("raw /loop directive queue cutover", () => {
     expect(handled).toBe(true)
     expect(starts).toHaveLength(0)
     expect(text).toBe("build it")
+  });
+
+  test("nested headless clear is recognized, not rewritten to the work text 'clear'", async () => {
+    const { starts, cleared, stopped, run } = harness(true)
+    const { handled, text } = await run("/loop clear")
+    expect(handled).toBe(true)
+    expect(starts).toHaveLength(0)
+    // A nested worker does not own the loop: it acknowledges but does not clear/stop the owner's queue.
+    expect(cleared).toHaveLength(0)
+    expect(stopped).toHaveLength(0)
+    expect(text).not.toBe("clear")
+    expect(text).toContain("acknowledged")
+  });
+
+  test("a throwing bridge is reported, not swallowed as a start", async () => {
+    const deps = {
+      nestedHeadless: false,
+      config: { maxLoops: 5, maxConditionChars: 2000 },
+      controller: { clear: () => {}, onUserPrompt: () => {}, noteConditionTooLong: () => {}, noteInvalidLoopCount: () => {} },
+      handleBareLoop: async () => "update" as const,
+      stopQueueLoop: () => true,
+      ctx: { location: { directory: "/repo" } },
+      startQueueLoop: () => { throw new Error("bridge down") },
+    } as unknown as RawDirectiveDeps
+    const event = { sessionID: "ses_parent", prompt: { text: "/loop do work" } }
+    expect(await handleGoalLoopDirective(event, deps)).toBe(true)
+    expect(event.prompt.text).toContain("Could not start")
+    expect(event.prompt.text).toContain("bridge down")
   });
 });

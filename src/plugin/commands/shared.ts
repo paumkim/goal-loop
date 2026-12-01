@@ -28,6 +28,10 @@ export interface CommandDeps {
   readonly handleBareLoop: (sessionID: string) => Promise<"update" | "status">
   /** `/loop` starts the queue-driven loop; injectable so tests never spawn the host CLI. */
   readonly startQueueLoop: (input: QueueStartInput) => QueueStartResult
+  /** Stop and close the queue loop so `/loop clear` really ends it, not only the `/goal` evaluator. */
+  readonly stopQueueLoop: (sessionID: string, cwd?: string) => boolean
+  /** Queue counts for bare `/loop` status, independent of the update check. */
+  readonly queueStatus?: (sessionID: string) => { readonly ok: boolean; readonly reason: string }
 }
 
 /** One arm() for the /goal path: distil the body, then use that same text as the kickoff and the armed condition.

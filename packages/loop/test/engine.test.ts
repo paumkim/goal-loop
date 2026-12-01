@@ -11,6 +11,8 @@ class FakeAPI implements OpenCode {
   alive = new Set<string>(["ses_parent"]);
   childSeq = 0;
   failCreate = false;
+  failPrompt = false;
+  failExists = false;
 
   createChild(parent: string, agent: string) {
     if (this.failCreate) throw new Error("createChild failed");
@@ -20,9 +22,13 @@ class FakeAPI implements OpenCode {
     return { id };
   }
   prompt(session: string, text: string, delivery: "queue" | "steer") {
+    if (this.failPrompt) throw new Error("prompt failed");
     this.prompts.push({ session, text, delivery });
   }
-  sessionExists(id: string) { return this.alive.has(id); }
+  sessionExists(id: string) {
+    if (this.failExists) throw new Error("session.list failed");
+    return this.alive.has(id);
+  }
 }
 
 function setup(overrides: Partial<Config> = {}) {
@@ -92,12 +98,98 @@ describe("engine tick", () => {
     expect(api.prompts.filter((p) => p.session === "ses_parent").length).toBe(0);
   });
 
-  test("planner create failure propagates without corrupting the queue", () => {
+  test("planner create failure is non-fatal: the worker is still fed", () => {
     const { engine, api } = setup();
+    engine.add("g1");
     api.failCreate = true;
-    expect(() => engine.tick()).toThrow("createChild failed");
+    // Old behavior propagated the throw, leaving the goal queued and never dispatched (the live incident).
+    const d = engine.tick();
+    expect(d.action).toBe("work");
+    expect(Q.count(engine.queuePath, "active")).toBe(1);
+    expect(api.prompts.some((p) => p.session === "ses_parent")).toBe(true);
+  });
+
+  test("planner create failure with an empty queue does not throw or corrupt", () => {
+    const { engine } = setup();
+    const api = engine.api as FakeAPI;
+    api.failCreate = true;
+    const d = engine.tick();
+    expect(["idle", "spawn-planner"]).toContain(d.action);
     expect(Q.count(engine.queuePath, "queued")).toBe(0);
     expect(Q.count(engine.queuePath, "planner")).toBe(0);
+  });
+
+  test("a dispatch prompt failure rolls the goal back to queued (recoverable)", () => {
+    const { engine, api } = setup();
+    engine.add("g1");
+    api.failPrompt = true;
+    expect(() => engine.tick()).toThrow("prompt failed");
+    // Rolled back, not stuck active with no delivery.
+    expect(Q.count(engine.queuePath, "queued")).toBe(1);
+    expect(Q.count(engine.queuePath, "active")).toBe(0);
+    // Recoverable: once the transport works, the next tick dispatches it.
+    api.failPrompt = false;
+    expect(engine.tick().action).toBe("work");
+    expect(Q.count(engine.queuePath, "active")).toBe(1);
+  });
+
+  test("a sessionExists error is not read as death and never dispatches", () => {
+    const { engine, api } = setup();
+    engine.add("g1");
+    api.failExists = true;
+    const d = engine.tick();
+    expect(d.action).toBe("wait");
+    expect(api.prompts.filter((p) => p.session === "ses_parent").length).toBe(0);
+    expect(Q.count(engine.queuePath, "queued")).toBe(1);
+  });
+
+  test("a dead worker spawns no planner child", () => {
+    const { engine, api } = setup();
+    engine.add("g1");
+    api.alive.delete("ses_parent");
+    const d = engine.tick();
+    expect(d.action).toBe("spawn-planner");
+    expect(api.children.length).toBe(0);
+    expect(Q.count(engine.queuePath, "queued")).toBe(1);
+  });
+
+  test("a stopped queue completes and never restocks", () => {
+    const { engine, api, advance } = setup();
+    engine.add("g1");
+    Q.stop(engine.queuePath, 1_000);
+    expect(engine.tick().action).toBe("complete");
+    expect(Q.count(engine.queuePath, "queued")).toBe(0);
+    advance(10_000_000);
+    expect(engine.tick().action).toBe("complete");
+    expect(api.children.length).toBe(0);
+    expect(api.prompts.length).toBe(0);
+  });
+
+  test("markActive race loss returns wait without a second dispatch", () => {
+    const { engine, api } = setup();
+    engine.add("g1");
+    // Simulate another writer having already claimed the goal: force markActive to fail.
+    const realMarkActive = Q.markActive;
+    Q.markActive = () => false;
+    try {
+      const d = engine.tick();
+      expect(d.action).toBe("wait");
+      expect(api.prompts.filter((p) => p.session === "ses_parent").length).toBe(0);
+    } finally {
+      Q.markActive = realMarkActive;
+    }
+  });
+
+  test("a wrong done id while work remains reconciles instead of stalling", () => {
+    const { engine, api } = setup({ minQueue: 1, planCooldownMs: 999_999 });
+    engine.add("g1");
+    engine.tick();
+    api.prompts.length = 0;
+    const d = engine.done("deadbeef", "wrong id");
+    expect(d.reason).toContain("not active");
+    // The real active goal is untouched and still blocks a double dispatch.
+    expect(Q.count(engine.queuePath, "active")).toBe(1);
+    expect(Q.count(engine.queuePath, "done")).toBe(0);
   });
 
   test("done marks complete then immediately dispatches next", () => {

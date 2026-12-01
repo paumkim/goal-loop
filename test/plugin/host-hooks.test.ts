@@ -29,6 +29,7 @@ describe("prompt hook awaits onUserPrompt", () => {
       agentIdFor: async () => "build",
       handleBareLoop: async () => "status",
       startQueueLoop: (() => ({})) as any,
+      stopQueueLoop: () => false,
       resetPending: new Map<string, string>(),
       isInjectedPrompt: () => false,
       evaluatorChildren: new Set<string>(),
