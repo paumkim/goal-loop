@@ -832,12 +832,15 @@
       "paths": "src/runtime/controller/verify.ts,SPEC.md,docs/changelog.html,test/runtime/verify-indentation.test.ts",
       "branch": "wt/feat-002-verify-indent",
       "worktree": "worktree/wt-feat-002-verify-indent",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-01T19:58:32Z",
-      "activityAt": "2026-12-01T19:58:32Z",
-      "activity": "claimed feat-002-verify-indent — ready for work",
+      "activityAt": "2026-12-01T20:10:54Z",
+      "activity": "submitted feat-002-verify-indent — awaiting merge",
       "session": "ses_dccd3f743ffe51rnMaRnP21jrD",
-      "sessionAt": "2026-12-01T19:58:32Z"
+      "sessionAt": "2026-12-01T19:58:32Z",
+      "submittedAt": "2026-12-01T20:10:54Z",
+      "mergedAt": "2026-12-01T20:19:05Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
