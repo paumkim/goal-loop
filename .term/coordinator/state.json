@@ -625,6 +625,25 @@
       "submittedAt": "2026-12-01T13:56:06Z",
       "mergedAt": "2026-12-01T14:09:20Z",
       "mergedInto": "dev"
+    },
+    "opencode-probe-fixes": {
+      "agent": "",
+      "paths": "",
+      "branch": "wt/opencode-probe-fixes",
+      "worktree": "worktree/wt-opencode-probe-fixes",
+      "status": "done",
+      "createdAt": "2026-12-01T14:24:31Z",
+      "activityAt": "2026-12-01T14:35:07Z",
+      "activity": "submitted opencode-probe-fixes — awaiting merge",
+      "submittedAt": "2026-12-01T14:35:07Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-01T14:35:07Z",
+      "forcedScopeFiles": [
+        "packages/loop/src/opencode.ts",
+        "packages/loop/test/opencode.test.ts"
+      ],
+      "mergedAt": "2026-12-01T14:38:18Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
