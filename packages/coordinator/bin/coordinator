@@ -1904,6 +1904,31 @@ do_merge_next() {
     fi
   fi
 
+  # Pipeline-owned docs, no hand editing: insert a factual `behavior-change` note for this slug when
+  # absent (preserving agent-authored and folded pending notes) and ensure the per-slug SPEC anchor.
+  # docs-watch runs afterwards to regenerate stamps + the changelog table; committed on the scratch branch.
+  if [ "${COORDINATOR_SKIP_DOCS_AUTO:-0}" != "1" ] && command -v bun >/dev/null 2>&1 && [ -f "$merge_wt/script/gate/docs-auto.ts" ]; then
+    local docs_auto_out docs_auto_rc
+    docs_auto_out=$(cd "$merge_wt" && bun script/gate/docs-auto.ts "$slug" "${dev_tip:-$DEV_BRANCH}" 2>&1)
+    docs_auto_rc=$?
+    if [ "$docs_auto_rc" -ne 0 ]; then
+      printf '%s\n' "$docs_auto_out" >&2
+      fail "docs-auto failed in the merged tree; dev untouched" \
+        "fix docs/changelog.html or SPEC.md in the branch, then re-run coordinator merge-next"
+    fi
+    printf '%s\n' "$docs_auto_out"
+    if ! git -C "$merge_wt" diff --quiet -- docs/changelog.html SPEC.md; then
+      if ! git -C "$merge_wt" add -- docs/changelog.html SPEC.md ||
+         ! git -C "$merge_wt" commit -q -m "docs: refresh auto docs for $slug"; then
+        fail "could not commit auto docs on $scratch; dev untouched" \
+          "inspect the merge worktree $merge_wt (git status), fix the cause, then re-run coordinator merge-next"
+      fi
+      printf 'docs: auto docs refreshed for %s on %s\n' "$slug" "$scratch"
+    else
+      printf 'docs: auto docs already accurate for %s on %s\n' "$slug" "$scratch"
+    fi
+  fi
+
   # The changelog is pipeline-owned too: regenerate it (and page stamps) on the merged tree and
   # commit the result on the scratch branch, so parallel agents never race docs/changelog.html.
   if [ "${COORDINATOR_SKIP_DOCS_WATCH:-0}" != "1" ] && command -v bun >/dev/null 2>&1 && [ -f "$merge_wt/script/gate/docs-watch.ts" ]; then
