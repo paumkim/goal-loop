@@ -6,6 +6,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
+import { branchExists, findRepository, headSha } from "../coordinator/git.ts"
 
 export interface WorkflowLayoutResult {
   readonly created: string[]
@@ -360,6 +361,43 @@ function ensureCoordinatorWorkplaceLayout(projectRoot: string): { created: strin
   return { created, existing }
 }
 
+/** `devBranch` from `.term/coordinator/config.json`, defaulting to `dev`. */
+function coordinatorDevBranch(projectRoot: string): string {
+  try {
+    const config = JSON.parse(readFileSync(join(projectRoot, ".term", "coordinator", "config.json"), "utf8"))
+    if (typeof config.devBranch === "string" && config.devBranch.trim()) return config.devBranch.trim()
+  } catch {
+    // Missing or unreadable config: fall back to the seeded default.
+  }
+  return "dev"
+}
+
+/**
+ * Create `branch` at current HEAD if it does not exist. Never switches branches, renames `main`, moves an
+ * existing ref, or overwrites anything; a repository with no commits yet has nothing to point at. Returns
+ * whether the branch was created.
+ */
+function ensureGitBranch(projectRoot: string, branch: string): boolean {
+  const repository = findRepository(projectRoot)
+  if (!repository) return false
+  const gitDir = repository.gitDir
+  if (branchExists(gitDir, branch)) return false
+  const sha = headSha(gitDir)
+  if (!sha) return false
+  // Branches live in the shared (common) git dir, not a linked worktree's own git dir.
+  let refsRoot = gitDir
+  try {
+    const common = readFileSync(join(gitDir, "commondir"), "utf8").trim()
+    if (common) refsRoot = resolve(gitDir, common)
+  } catch {
+    // No commondir: an ordinary checkout already resolves to the right root.
+  }
+  const refPath = join(refsRoot, "refs", "heads", ...branch.split("/"))
+  mkdirSync(dirname(refPath), { recursive: true })
+  writeFileSync(refPath, `${sha}\n`, { flag: "wx" }) // `wx`: never clobber an existing ref
+  return true
+}
+
 /** Seed workflow docs/templates only if absent. Never overwrites. */
 export function ensureWorkflowDocs(projectRoot: string): { created: string[]; existing: string[] } {
   const created: string[] = []
@@ -527,6 +565,14 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     const coord = ensureCoordinatorWorkplaceLayout(projectRoot)
     created.push(...coord.created)
     existing.push(...coord.existing)
+
+    // The coordinator workflow expects a `dev` integration branch. Create it at current HEAD when missing;
+    // never switch branches, rename `main`, or move an existing ref. No commits yet -> nothing to point at.
+    const devBranch = coordinatorDevBranch(projectRoot)
+    if (ensureGitBranch(projectRoot, devBranch)) {
+      created.push(`.git/refs/heads/${devBranch}`)
+      notes.push(`git: created ${devBranch} branch at HEAD`)
+    }
 
     const runtime = ensureGoalRuntimeLayout(projectRoot, learningPath)
     created.push(...runtime.created)

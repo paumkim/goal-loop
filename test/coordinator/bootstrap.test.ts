@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -144,6 +144,35 @@ describe("ensureStartupScaffold", () => {
     expect(second.created).toEqual([])
     expect(readFileSync(join(root, "SPEC.md"), "utf8")).toBe("# Custom\n")
     expect(JSON.parse(readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).devBranch).toBe("main")
+  })
+  test("creates a dev branch at HEAD when missing, never touching the checked-out branch or main", () => {
+    const root = plainRepo()
+    const mainSha = "a".repeat(40)
+    mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+    writeFileSync(join(root, ".git", "refs", "heads", "main"), `${mainSha}\n`)
+    const result = ensureStartupScaffold({ projectRoot: root })
+    const devRef = join(root, ".git", "refs", "heads", "dev")
+    expect(existsSync(devRef)).toBe(true)
+    expect(readFileSync(devRef, "utf8").trim()).toBe(mainSha)
+    // main is untouched and the checkout stays on main; no rename, no switch.
+    expect(readFileSync(join(root, ".git", "refs", "heads", "main"), "utf8").trim()).toBe(mainSha)
+    expect(readFileSync(join(root, ".git", "HEAD"), "utf8").trim()).toBe("ref: refs/heads/main")
+    expect(result.notes.some((n) => n.includes("created dev branch"))).toBe(true)
+  })
+  test("an existing dev branch is never overwritten", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+    writeFileSync(join(root, ".git", "refs", "heads", "main"), `${"a".repeat(40)}\n`)
+    writeFileSync(join(root, ".git", "refs", "heads", "dev"), `${"b".repeat(40)}\n`)
+    ensureStartupScaffold({ projectRoot: root })
+    expect(readFileSync(join(root, ".git", "refs", "heads", "dev"), "utf8").trim()).toBe("b".repeat(40))
+  })
+  test("a repository with no commits yet creates no dev branch", () => {
+    const root = plainRepo() // empty `.git`, no HEAD target, no refs
+    ensureStartupScaffold({ projectRoot: root })
+    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
   })
   test("degrades gracefully outside a git repo (runtime-only setup)", () => {
     const root = scratch()
