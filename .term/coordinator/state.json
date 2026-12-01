@@ -566,28 +566,30 @@
       "mergedInto": "dev"
     },
     "plugin-agents-bugs-cleanups": {
-      "agent": "plugin-lead",
+      "agent": "build",
       "paths": "src/plugin,src/agents",
       "branch": "wt/plugin-agents-bugs-cleanups",
       "worktree": "worktree/wt-plugin-agents-bugs-cleanups",
       "status": "claimed",
-      "createdAt": "2026-12-01T13:18:12Z",
-      "activityAt": "2026-12-01T13:18:12Z",
+      "createdAt": "2026-12-01T15:45:40Z",
+      "activityAt": "2026-12-01T15:45:40Z",
       "activity": "claimed plugin-agents-bugs-cleanups — ready for work",
-      "session": "ses_dce4fee6cffdVJIX4pZzTJGbeq",
-      "sessionAt": "2026-12-01T13:18:12Z"
+      "session": "ses_dcdcc1e26ffeRt0fUcfErqh9RO",
+      "sessionAt": "2026-12-01T15:45:40Z"
     },
     "core-runtime-bugs-cleanups": {
-      "agent": "core-engineer",
-      "paths": "src/core,src/runtime,src/hooks.ts",
+      "agent": "build",
+      "paths": "src/core,src/runtime",
       "branch": "wt/core-runtime-bugs-cleanups",
       "worktree": "worktree/wt-core-runtime-bugs-cleanups",
-      "status": "claimed",
-      "createdAt": "2026-12-01T13:18:13Z",
-      "activityAt": "2026-12-01T13:18:13Z",
+      "status": "done",
+      "createdAt": "2026-12-01T15:30:56Z",
+      "activityAt": "2026-12-01T15:30:56Z",
       "activity": "claimed core-runtime-bugs-cleanups — ready for work",
-      "session": "ses_dce4fee6dffceX8ppucFgIuy4P",
-      "sessionAt": "2026-12-01T13:18:13Z"
+      "session": "ses_dcdcc1e26ffeRt0fUcfErqh9RO",
+      "sessionAt": "2026-12-01T15:30:56Z",
+      "releasedAt": "2026-12-01T15:42:33Z",
+      "releaseReason": "released"
     },
     "quality-docs-bugs-cleanups": {
       "agent": "quality-auditor",
@@ -606,12 +608,14 @@
       "paths": "src/tui,src/prompter,bin,script,packages/coordinator,dist,index.ts,rpc.ts,tui.ts,opencode.json.example",
       "branch": "wt/interface-tooling-bugs-cleanups",
       "worktree": "worktree/wt-interface-tooling-bugs-cleanups",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-01T13:18:24Z",
       "activityAt": "2026-12-01T13:18:24Z",
       "activity": "claimed interface-tooling-bugs-cleanups — ready for work",
       "session": "ses_dce4fee6cffbaMhvPR9qpMbfAM",
-      "sessionAt": "2026-12-01T13:18:24Z"
+      "sessionAt": "2026-12-01T13:18:24Z",
+      "releasedAt": "2026-12-01T15:45:30Z",
+      "releaseReason": "released"
     },
     "loop-test-env-skip": {
       "agent": "",
@@ -643,6 +647,35 @@
         "packages/loop/test/opencode.test.ts"
       ],
       "mergedAt": "2026-12-01T14:38:18Z",
+      "mergedInto": "dev"
+    },
+    "planner-observe-subscription-leak": {
+      "agent": "build",
+      "paths": "src/plugin/harness/index.ts,test/plugin/planner.test.ts",
+      "branch": "wt/planner-observe-subscription-leak",
+      "worktree": "worktree/wt-planner-observe-subscription-leak",
+      "status": "done",
+      "createdAt": "2026-12-01T15:08:15Z",
+      "activityAt": "2026-12-01T15:08:15Z",
+      "activity": "claimed planner-observe-subscription-leak — ready for work",
+      "session": "ses_dcde3a373ffePY46a775Xxr6Cm",
+      "sessionAt": "2026-12-01T15:08:15Z",
+      "releasedAt": "2026-12-01T15:11:42Z",
+      "releaseReason": "released"
+    },
+    "dev-branch-autocreate": {
+      "agent": "build",
+      "paths": "src/core/foundation/workflow.ts,test/coordinator/bootstrap.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/dev-branch-autocreate",
+      "worktree": "worktree/wt-dev-branch-autocreate",
+      "status": "done",
+      "createdAt": "2026-12-01T15:34:33Z",
+      "activityAt": "2026-12-01T15:42:50Z",
+      "activity": "submitted dev-branch-autocreate — awaiting merge",
+      "session": "ses_dcde3a373ffePY46a775Xxr6Cm",
+      "sessionAt": "2026-12-01T15:34:33Z",
+      "submittedAt": "2026-12-01T15:42:50Z",
+      "mergedAt": "2026-12-01T15:46:39Z",
       "mergedInto": "dev"
     }
   },
