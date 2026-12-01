@@ -886,6 +886,21 @@
       "submittedAt": "2026-12-01T21:45:23Z",
       "mergedAt": "2026-12-01T21:54:10Z",
       "mergedInto": "dev"
+    },
+    "merge-wake-failed-checks": {
+      "agent": "build",
+      "paths": "src/core/coordinator/,src/plugin/hooks/standby.ts,script/gate/wiring-audit.ts,test/coordinator/,docs/changelog.html,SPEC.md",
+      "branch": "wt/merge-wake-failed-checks",
+      "worktree": "worktree/wt-merge-wake-failed-checks",
+      "status": "done",
+      "createdAt": "2026-12-01T21:59:42Z",
+      "activityAt": "2026-12-01T22:15:19Z",
+      "activity": "submitted merge-wake-failed-checks — awaiting merge",
+      "session": "ses_dcc69c2faffeHux86Fv8cZDgyN",
+      "sessionAt": "2026-12-01T21:59:42Z",
+      "submittedAt": "2026-12-01T22:15:19Z",
+      "mergedAt": "2026-12-01T22:18:25Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
