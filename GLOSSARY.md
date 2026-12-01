@@ -31,4 +31,8 @@ Do NOT call it: pass, fail, done
 Canonical: subagent (mechanism), delegate (verb)
 Do NOT call it: task (that is only the host tool name), agent
 
+### OpenCode session liveness
+Canonical: live session (a session known to the OpenCode server service and not archived); active session (a live session whose agent is running right now, `GET /api/session/active`); idle session (a live session whose agent is not running right now); OpenCode server service (the already-running `opencode serve` the roster is read from)
+Do NOT call it: open tab, new daemon, second registry
+
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->
