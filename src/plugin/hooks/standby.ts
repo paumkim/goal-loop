@@ -1,9 +1,12 @@
 /** Standby watcher: wakes parked sessions when their submitted lease reaches the merge turn. */
+import { dirname, join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
 import type { Logger } from "../../runtime/ports.ts"
 import type { GoalController } from "../../runtime/controller.ts"
 import type { AgentMessaging } from "../../runtime/messaging.ts"
 import type { MergeObligationRecord, StandbyRecord } from "../../core/coordinator/coordinator-wait.ts"
+import { latestAdvancementFailure, readAdvancementLedger } from "../../core/coordinator/advancement-ledger.ts"
+import { mergeTurnWakeTextWithFailedChecks } from "../../core/coordinator/merge-wake-failed-checks.ts"
 import { systemClock } from "../../runtime/ports.ts"
 import {
   fifoHead,
@@ -61,6 +64,13 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       if (!state) return
       const now = systemClock.now()
       const bin = coordinatorBin ?? "coordinator"
+      // A recorded NO advancement verdict means "merge now" would just re-fail the same checks:
+      // name what to fix first instead of sending a bare merge-turn wake.
+      const advancement = await readAdvancementLedger(join(dirname(coordinatorStatePath), "advancement.jsonl"))
+      const wakeText = (slug: string): string => {
+        const failedChecks = latestAdvancementFailure(advancement, slug)
+        return failedChecks.length > 0 ? mergeTurnWakeTextWithFailedChecks(slug, bin, failedChecks) : mergeTurnWakeText(slug, bin)
+      }
       const wakes: Array<{
         key: string
         record: StandbyRecord | MergeObligationRecord
@@ -106,7 +116,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           record: { slug, address: sessionID, at: entry.value.at, notifiedAt: now },
           address: sessionID,
           sessionID,
-          text: mergeTurnWakeText(slug, bin),
+          text: wakeText(slug),
           standby: { key: entry.key, record: entry.value },
         })
       }
@@ -140,7 +150,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           record: { slug, address: sessionID, at: record.at, notifiedAt: now },
           address: sessionID,
           sessionID,
-          text: mergeTurnWakeText(slug, bin),
+          text: wakeText(slug),
         })
       }
 
@@ -154,7 +164,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         // it once the session is idle, so a recovery wake cannot land in the middle of the work it owes.
         if (address && !controller.isExecuting(address)) {
           const record: MergeObligationRecord = { slug: head, address, at: now, notifiedAt: now }
-          wakes.push({ key: mergeObligationKey(address, head), record, address, sessionID: address, text: mergeTurnWakeText(head, bin) })
+          wakes.push({ key: mergeObligationKey(address, head), record, address, sessionID: address, text: wakeText(head) })
         }
       }
 
