@@ -21,10 +21,10 @@ import {
   type VerdictVerificationMatrix,
 } from "../../core/foundation/types.ts"
 import type { BackgroundWork, EvaluationResult } from "../ports.ts"
-import { EvaluatorVerdictError } from "../evaluator.ts"
 import { FAILURE_SIGNATURE_REPEAT_THRESHOLD, failureEscalationReason, persistFailureDiagnosticArtifact, recognizeNoProgress, strategyForRepeat } from "../../core/judging/failure-signature.ts"
 import { resolveProjectRoot } from "../../core/coordinator/git.ts"
 import { ABSTENTION_RETRY_MS, backoffMs, MAX_ABSTENTION_RETRIES, MAX_CHECKIN_BACKOFF_FACTOR, PAUSE_RETRY_MS, RETRY_BASE_MS, REEVALUATE_BASE_MS } from "./loop.ts"
+import { handleUnusableVerdict } from "./evaluation-failure.ts"
 import { PRODUCING_CONDITION } from "./verdict.ts"
 import type { ControllerDeps, Runtime } from "./state.ts"
 import { verifyMet, type VerifyHost } from "./verify.ts"
@@ -485,11 +485,9 @@ export function verifyHost(host: EvalHost): VerifyHost {
 export function evaluationFailed(host: EvalHost, record: GoalRecord, runtime: Runtime, tools: number, error: unknown): void {
   const { log } = host.deps
   log.warn("goal evaluation failed", { sessionID: record.sessionID, error: errorMessage(error) })
-  // An unreadable/foreign/failed native verdict is not a `not_met` to continue from. Pause with the diagnostic.
-  if (error instanceof EvaluatorVerdictError) {
-    void host.pause(record, error.message, "repeated_failure")
-    return
-  }
+  // An unreadable/foreign report or a judge the user cancelled is not a `not_met` to continue from: pause with
+  // the diagnostic instead of re-arming the worker against a judge that cannot be repaired.
+  if (handleUnusableVerdict(host, record, error)) return
   const usageLimit = isUsageLimitError(error)
   record.retries++
   // A free-tier usage/rate limit is provider/account state, not a fault another retry from this session can

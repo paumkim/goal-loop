@@ -62,3 +62,4 @@ No synthetic wake is injected for a message reply: the message is delivered by p
 4. A message request can never produce a goal verdict; a verdict request can never be delivered as a chat reply.
 5. A folded child completion is filtered from the judge digest and cannot trigger a second verdict; the owner's genuine turns and continuation steers are judged when their stream goes quiet.
 6. Unreadable judge text never yields a verdict, produces one diagnostic notice, and pauses the goal so the worker is not re-armed against a judge it cannot repair.
+7. A judge child that is interrupted or deleted mid-generation is a cancellation, not a verdict. The observer settles the wait with `EvaluationCancelledError`, the controller pauses the goal with a resumable diagnostic, and the goal owner is released from its "checking" state. The wait never re-subscribes on a stopped child, never retries the spawn, and never re-judges the turn later.
