@@ -4,7 +4,7 @@
  * collapsing. These exercise the real adapter against a temp queue dir and a fake OpenCode API.
  */
 import { beforeEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -98,6 +98,26 @@ describe("queue loop adapter", () => {
     await new Promise((resolve) => setTimeout(resolve, 80))
     expect(api.prompts.some((p) => p.session === "ses_parent" && p.text.includes("second"))).toBe(true)
     resetQueueLoopsForTests()
+  })
+
+  test("heartbeat re-drive reuses the session that spawned /loop, not a stale queue parent", () => {
+    const cwd = tmp()
+    const api = new FakeAPI()
+    const sessionID = "ses_current"
+    const { id } = startQueueLoop({ sessionID, objective: "first", cwd, api, heartbeatMs: 0 })
+    const q = join(cwd, ".term/loop/queue.jsonl")
+    Q.markDone(q, id, Date.now(), "done")
+    Q.addGoal(q, "second", Date.now())
+    const configPath = join(cwd, ".term/loop/config.json")
+    const config = JSON.parse(readFileSync(configPath, "utf8")) as { parent: string }
+    writeFileSync(configPath, JSON.stringify({ ...config, parent: "ses_other" }))
+    api.prompts.length = 0
+
+    const d = tickQueueLoop(sessionID, api)
+
+    expect(d?.action).toBe("work")
+    expect(api.prompts.some((p) => p.session === sessionID && p.text.includes("second"))).toBe(true)
+    expect(api.prompts.some((p) => p.session === "ses_other" && p.text.includes("WORK GOAL"))).toBe(false)
   })
 
   test("heartbeat re-drive dispatches the next goal after done", () => {
