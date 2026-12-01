@@ -1,0 +1,148 @@
+import { describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import {
+  latestAdvancementFailure,
+  parseJsonStream,
+  readAdvancementLedger,
+  type AdvancementRecord,
+} from "../../src/core/coordinator/advancement-ledger.ts"
+import { MERGE_WAKE_PREFIX } from "../../src/core/coordinator/coordinator-wait.ts"
+import { mergeTurnWakeTextWithFailedChecks } from "../../src/core/coordinator/merge-wake-failed-checks.ts"
+import { startStandbyWatcher } from "../../src/plugin/hooks/index.ts"
+
+const check = (id: string, ok: string) => ({ id, ok, detail: "", fix: "" })
+
+const record = (slug: string, verdict: string, checks: ReturnType<typeof check>[]): AdvancementRecord => ({ slug, verdict, checks })
+
+describe("mergeTurnWakeTextWithFailedChecks", () => {
+  test("keeps the merge-turn prefix, names the failed checks, and says to fix before merging", () => {
+    const wake = mergeTurnWakeTextWithFailedChecks("ignore-agents-tasks", "coordinator", ["tested"])
+    expect(wake.startsWith(`${MERGE_WAKE_PREFIX}ignore-agents-tasks`)).toBe(true)
+    expect(wake).toContain("tested")
+    expect(wake).toContain("failed advancement checklist")
+    expect(wake).toContain("Do not run merge-next yet")
+    expect(wake).toContain("Fix named items in the lease, commit on the lease branch")
+    expect(wake).toContain("merge-next --wait --target ignore-agents-tasks")
+    expect(wake).toContain("no re-submit needed")
+    // The failed-check variant must not repeat the blind merge-now wording.
+    expect(wake).not.toContain("Merge now — no pre-checks")
+    expect(wake).not.toContain("as your first and only action")
+    expect(wake).not.toContain("no pre-checks")
+  })
+
+  test("names every failed check", () => {
+    const wake = mergeTurnWakeTextWithFailedChecks("x", "coordinator", ["tested", "declared", "cleancode"])
+    expect(wake).toContain("tested, declared, cleancode")
+  })
+})
+
+describe("latestAdvancementFailure", () => {
+  test("returns failed check ids of the latest verdict for the slug", () => {
+    const records = [
+      record("a", "no", [check("tested", "no"), check("green", "yes")]),
+      record("b", "no", [check("declared", "no")]),
+    ]
+    expect(latestAdvancementFailure(records, "a")).toEqual(["tested"])
+    expect(latestAdvancementFailure(records, "b")).toEqual(["declared"])
+    expect(latestAdvancementFailure(records, "missing")).toEqual([])
+  })
+
+  test("a later green verdict for the same slug clears an earlier failure", () => {
+    const records = [
+      record("a", "no", [check("tested", "no")]),
+      record("a", "yes", [check("tested", "yes")]),
+    ]
+    expect(latestAdvancementFailure(records, "a")).toEqual([])
+  })
+
+  test("a later failed verdict supersedes an earlier green one", () => {
+    const records = [
+      record("a", "yes", [check("tested", "yes")]),
+      record("a", "no", [check("cleancode", "no")]),
+    ]
+    expect(latestAdvancementFailure(records, "a")).toEqual(["cleancode"])
+  })
+})
+
+describe("parseJsonStream", () => {
+  test("parses concatenated pretty-printed objects, not just strict JSONL", () => {
+    const text = `{\n  "a": 1\n}\n{\n  "b": { "x": "}{ \\" }" }\n}\n` + `not json\n{\n "c": 2 }`
+    const values = parseJsonStream(text)
+    expect(values).toEqual([{ a: 1 }, { b: { x: `}{ " }` } }, { c: 2 }])
+  })
+})
+
+describe("readAdvancementLedger", () => {
+  test("reads the append-only ledger next to coordinator state; missing file yields no records", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "advancement-ledger-"))
+    try {
+      const ledger = join(dir, "advancement.jsonl")
+      const pretty = JSON.stringify(record("ignore-agents-tasks", "no", [check("tested", "no"), check("green", "yes")]), null, 2)
+      writeFileSync(ledger, `${pretty}\n${JSON.stringify(record("ignore-agents-tasks", "no", [check("declared", "no")]), null, 2)}\n`)
+      const records = await readAdvancementLedger(ledger)
+      expect(records).toHaveLength(2)
+      expect(latestAdvancementFailure(records, "ignore-agents-tasks")).toEqual(["declared"])
+      expect(await readAdvancementLedger(join(dir, "nope.jsonl"))).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("standby watcher uses failed-check wording", () => {
+  test("a recorded NO advancement verdict re-wakes with fix-first wording, not merge-now", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "merge-wake-failed-"))
+    try {
+      mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
+      const statePath = join(dir, ".term/coordinator/state.json")
+      writeFileSync(statePath, JSON.stringify({
+        version: 1,
+        leases: { lease: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z", agent: "ses_owner" } },
+        mergeLock: null,
+      }))
+      writeFileSync(join(dir, ".term/coordinator/advancement.jsonl"), `${JSON.stringify(record("lease", "no", [check("tested", "no"), check("green", "yes")]), null, 2)}\n`)
+
+      const prompts: Array<{ sessionID: string; text: string; delivery: string }> = []
+      const storage = new Map<string, unknown>()
+      const ctx = {
+        storage: {
+          scan: async ({ prefix }: { prefix: string }) => ({
+            entries: [...storage.entries()].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value })),
+          }),
+          set: async (key: string, value: unknown) => void storage.set(key, value),
+          remove: async (key: string) => void storage.delete(key),
+        },
+        session: { prompt: async (input: { sessionID: string; text: string; delivery: string }) => void prompts.push(input) },
+      }
+      let tick: () => void = () => {}
+      const real = globalThis.setInterval
+      ;(globalThis as any).setInterval = (fn: () => void) => { tick = fn; return { unref() {} } }
+      startStandbyWatcher({
+        ctx,
+        log: { warn: () => {} },
+        probe: false,
+        coordinatorStatePath: statePath,
+        coordinatorBin: "coordinator",
+        controller: { isExecuting: () => false },
+        messaging: { send: async () => {} },
+        addStandby: () => {},
+        releaseStandby: () => {},
+      } as any)
+      globalThis.setInterval = real
+
+      tick()
+      for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+      expect(prompts).toHaveLength(1)
+      const text = prompts[0]!.text
+      expect(text.startsWith(`${MERGE_WAKE_PREFIX}lease`)).toBe(true)
+      expect(text).toContain("tested")
+      expect(text).toContain("Do not run merge-next yet")
+      expect(text).not.toContain("Merge now — no pre-checks")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
