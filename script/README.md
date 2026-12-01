@@ -37,6 +37,7 @@ frames the UI snapshot tests assert; the shared helpers keep flag parsing and th
 | Script | Job |
 | --- | --- |
 | `clear-caches.ts` | Dry-run-first removal of local caches (`--apply` to act). |
+| `model-switch.ts` | Quickly switch the model of every top-level tab (`bun run model <provider/id#variant>`), or of named sessions (`set`); `--dry-run` previews. |
 | `coordinator-bench.ts` | Stress the coordinator lease/lock paths. |
 | `diagnostics-summary.ts` | Summarize diagnostic artifacts (`bun run diag`). |
 | `rearm.ts` | Re-arm a stored goal (`bun run rearm`). |

@@ -12,6 +12,7 @@ Files in `test/script`.
 | `dist-tracked.test.ts` | Regression guard from the session-history audit: a past cleanup goal deleted the shipped TUI artifact (`dist/tui.js`, 8506 lines) from a submitted… |
 | `invariant-sweep.test.ts` | Unit tests for `script/gate/invariant-sweep.ts` pure helpers and CLI behavior. |
 | `list-backups-path.test.ts` | Regression tests for listBackups path handling in bin/goal-loop.mjs. |
+| `model-switch.test.ts` | Unit tests for model-reference parsing, catalog resolution, request body and top-level tab selection. |
 | `render-scripts.test.ts` | Smoke tests for the standalone render scripts (`script/render/render-dialog.tsx`, `script/render/render-history.tsx`). |
 | `retired-loop-frames.test.ts` | The standalone render scripts paint the shipped goal TUI for manual review. |
 | `updates.test.ts` | Tests for the update system in bin/goal-loop.mjs: channel resolution from GitHub, preferences stored in plugins[].options.update, and the surgical… |
