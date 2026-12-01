@@ -37,3 +37,47 @@ describe("LiveOpenCode api dialect", () => {
     expect(() => api.sessionExists("ses_x")).toThrow(/opencode api failed/);
   });
 });
+
+describe("LiveOpenCode sessionExists pagination", () => {
+  test("finds a session past the first page and asks for a large page (object cursor)", () => {
+    const calls: string[][] = [];
+    const pages: Record<string, { data: { id: string }[]; cursor?: { next?: string } }> = {
+      "": { data: Array.from({ length: 50 }, (_, i) => ({ id: `ses_filler_${i}` })), cursor: { next: "p2" } },
+      p2: { data: [{ id: "ses_target" }] },
+    };
+    const api = new LiveOpenCode("opencode", (args) => {
+      calls.push(args);
+      const cursor = args.find((a) => a.startsWith("cursor="))?.slice("cursor=".length) ?? "";
+      return JSON.stringify(pages[cursor]);
+    });
+    expect(api.sessionExists("ses_target")).toBe(true);
+    expect(calls[0]).toContain("session.list");
+    expect(calls[0]).toContain("limit=1000");
+    expect(calls[1]).toContain("cursor=p2");
+  });
+
+  test("accepts a bare string cursor too", () => {
+    const api = new LiveOpenCode("opencode", (args) => {
+      const cursor = args.find((a) => a.startsWith("cursor="))?.slice("cursor=".length) ?? "";
+      if (!cursor) return JSON.stringify({ data: [], cursor: "p2" });
+      return JSON.stringify({ data: [{ id: "ses_target" }] });
+    });
+    expect(api.sessionExists("ses_target")).toBe(true);
+  });
+
+  test("returns false only after exhausting the cursor", () => {
+    const api = new LiveOpenCode("opencode", (args) => {
+      const cursor = args.find((a) => a.startsWith("cursor="))?.slice("cursor=".length) ?? "";
+      if (!cursor) return JSON.stringify({ data: [{ id: "ses_a" }], cursor: "next" });
+      return JSON.stringify({ data: [{ id: "ses_b" }] }); // no cursor: done
+    });
+    expect(api.sessionExists("ses_missing")).toBe(false);
+  });
+
+  test("an API error throws instead of being read as 'does not exist'", () => {
+    const api = new LiveOpenCode("opencode", () => {
+      throw new Error("opencode api exit 1: boom");
+    });
+    expect(() => api.sessionExists("ses_x")).toThrow(/boom/);
+  });
+});

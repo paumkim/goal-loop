@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Config } from "./engine.ts";
 
 export const DEFAULTS = {
@@ -11,6 +12,16 @@ export const DEFAULTS = {
   maxLoops: 5,
 } as const;
 
+/** Absolute path to this package's launcher. Derived from the module location, so it works from a
+ *  worktree or an installed copy without `loop` being on PATH. */
+export function defaultCliPath(): string {
+  try {
+    return fileURLToPath(new URL("../bin/loop.mjs", import.meta.url));
+  } catch {
+    return "loop";
+  }
+}
+
 /**
  * A finite number or the default. JSON and CLI flags can deliver NaN, null or a string; a NaN cap
  * would make every `completed >= maxLoops` comparison false and silently remove the loop's hard stop.
@@ -18,12 +29,21 @@ export const DEFAULTS = {
 const numeric = (value: unknown, fallback: number): number =>
   typeof value === "number" && Number.isFinite(value) ? value : fallback;
 
+/** Finite, floored and clamped into [min, max]. `maxLoops: 0` or a negative value used to disable the
+ *  loop's only work gate (`completed >= maxLoops` is true at zero completed), so the lower bound is 1:
+ *  maxLoops must name a real number of completed goals. */
+const clampInt = (value: unknown, fallback: number, min: number, max = Number.MAX_SAFE_INTEGER): number => {
+  const n = numeric(value, fallback);
+  return Math.min(max, Math.max(min, Math.floor(n)));
+};
+
 export function configPath(cwd = process.cwd()): string {
   return `${cwd}/${DEFAULTS.dir}/config.json`;
 }
 
-export function loadConfig(cwd = process.cwd()): Config {
-  const path = configPath(cwd);
+/** Read config from an explicit loop directory (`<dir>/config.json`, `<dir>/queue.jsonl`). */
+export function loadConfigFromDir(dir: string): Config {
+  const path = `${dir}/config.json`;
   let raw: Partial<Config>;
   try {
     raw = JSON.parse(readFileSync(path, "utf8")) as Partial<Config>;
@@ -35,38 +55,46 @@ export function loadConfig(cwd = process.cwd()): Config {
   }
   return {
     parent: raw.parent,
-    dir: raw.dir ?? `${cwd}/${DEFAULTS.dir}`,
-    minQueue: numeric(raw.minQueue, DEFAULTS.minQueue),
-    staleMs: numeric(raw.staleMs, DEFAULTS.staleMs),
-    plannerAgent: raw.plannerAgent ?? DEFAULTS.plannerAgent,
-    planCooldownMs: numeric(raw.planCooldownMs, DEFAULTS.planCooldownMs),
-    maxLoops: numeric(raw.maxLoops, DEFAULTS.maxLoops),
+    dir: raw.dir ?? dir,
+    minQueue: clampInt(raw.minQueue, DEFAULTS.minQueue, 1),
+    staleMs: clampInt(raw.staleMs, DEFAULTS.staleMs, 0),
+    plannerAgent: typeof raw.plannerAgent === "string" && raw.plannerAgent.trim() !== "" ? raw.plannerAgent : DEFAULTS.plannerAgent,
+    planCooldownMs: clampInt(raw.planCooldownMs, DEFAULTS.planCooldownMs, 0),
+    maxLoops: clampInt(raw.maxLoops, DEFAULTS.maxLoops, 1, 1000),
+    cliPath: typeof raw.cliPath === "string" && raw.cliPath !== "" ? raw.cliPath : defaultCliPath(),
   };
+}
+
+export function loadConfig(cwd = process.cwd()): Config {
+  return loadConfigFromDir(`${cwd}/${DEFAULTS.dir}`);
 }
 
 export interface InitArgs {
   parent: string;
   cwd?: string;
+  /** Explicit loop directory. Wins over `cwd` when both are set. */
+  dir?: string;
   minQueue?: number;
   staleMs?: number;
   plannerAgent?: string;
   planCooldownMs?: number;
   maxLoops?: number;
+  cliPath?: string;
 }
 
 export function initConfig(args: InitArgs): Config {
-  const cwd = args.cwd ?? process.cwd();
-  const dir = `${cwd}/${DEFAULTS.dir}`;
+  const dir = args.dir ?? `${args.cwd ?? process.cwd()}/${DEFAULTS.dir}`;
   const cfg: Config = {
     parent: args.parent,
     dir,
-    minQueue: numeric(args.minQueue, DEFAULTS.minQueue),
-    staleMs: numeric(args.staleMs, DEFAULTS.staleMs),
-    plannerAgent: args.plannerAgent ?? DEFAULTS.plannerAgent,
-    planCooldownMs: numeric(args.planCooldownMs, DEFAULTS.planCooldownMs),
-    maxLoops: numeric(args.maxLoops, DEFAULTS.maxLoops),
+    minQueue: clampInt(args.minQueue, DEFAULTS.minQueue, 1),
+    staleMs: clampInt(args.staleMs, DEFAULTS.staleMs, 0),
+    plannerAgent: typeof args.plannerAgent === "string" && args.plannerAgent.trim() !== "" ? args.plannerAgent : DEFAULTS.plannerAgent,
+    planCooldownMs: clampInt(args.planCooldownMs, DEFAULTS.planCooldownMs, 0),
+    maxLoops: clampInt(args.maxLoops, DEFAULTS.maxLoops, 1, 1000),
+    cliPath: args.cliPath ?? defaultCliPath(),
   };
-  mkdirSync(dirname(configPath(cwd)), { recursive: true });
-  writeFileSync(configPath(cwd), JSON.stringify(cfg, null, 2) + "\n");
+  mkdirSync(dirname(`${dir}/config.json`), { recursive: true });
+  writeFileSync(`${dir}/config.json`, JSON.stringify(cfg, null, 2) + "\n");
   return cfg;
 }

@@ -2,13 +2,17 @@
 //
 // One JSON line per event. The last event for a goal id wins; line order is
 // authoritative. This is the single source of truth shared by the worker
-// (parent session) and the planner (general subagent).
+// (parent session), the planner (general subagent) and a heartbeat tick.
 //
-// Why an event log instead of a mutable array: concurrent writers only append,
-// so there are no locks, no lost updates, and a crash leaves a valid prefix.
-import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
+// Concurrent writers only append. Every read-check-append pair goes through a
+// short directory lock (`<queue>.lock`) so two writers cannot both observe
+// `queued` and both dispatch the same goal: append-only alone is not atomic,
+// because a check-then-append is a race. A crash leaves only the lock file,
+// which the next writer reclaims once it is stale.
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, openSync, closeSync, unlinkSync, statSync } from "node:fs";
+import { dirname } from "node:path";
 
-export type GoalState = "queued" | "active" | "done" | "dropped" | "planner";
+export type GoalState = "queued" | "active" | "done" | "dropped" | "planner" | "stopped";
 
 export interface Event {
   id: string;
@@ -21,6 +25,9 @@ export interface Event {
 }
 
 export type Goal = Event;
+
+/** Sentinel id for the stop marker. Never a real goal: goalId() is a hex content hash. */
+export const STOP_ID = "__loop_stopped__";
 
 export function goalId(text: string): string {
   // Stable id from content: identical goals dedupe and survive restarts.
@@ -57,19 +64,68 @@ export function load(path: string): Goal[] {
 }
 
 export function append(path: string, ev: Event): void {
+  mkdirSync(dirname(path), { recursive: true });
   appendFileSync(path, JSON.stringify(ev) + "\n");
+}
+
+function sleepMs(ms: number): void {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+    /* no Atomics here: fall through to a tight retry */
+  }
+}
+
+/** Run `fn` holding an exclusive lock on the queue. Cross-process safe via an atomic `open(..., "wx")`.
+ *  On timeout the caller proceeds unlocked rather than deadlocking; the lock is reclaimed if a crashed
+ *  writer left it behind. */
+function withLock<T>(path: string, fn: () => T, timeoutMs = 5_000): T {
+  const lockPath = `${path}.lock`;
+  const start = Date.now();
+  let fd: number | undefined;
+  for (;;) {
+    try {
+      mkdirSync(dirname(path), { recursive: true });
+      fd = openSync(lockPath, "wx");
+      break;
+    } catch {
+      try {
+        if (Date.now() - statSync(lockPath).mtimeMs > 15_000) {
+          unlinkSync(lockPath); // stale lock from a crashed writer
+          continue;
+        }
+      } catch {
+        /* released between stat and unlink */
+      }
+      if (Date.now() - start >= timeoutMs) break;
+      sleepMs(2);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch { /* already closed */ }
+    }
+    try { unlinkSync(lockPath); } catch { /* already gone */ }
+  }
 }
 
 export function addGoal(path: string, text: string, now: number): { id: string; added: boolean } {
   const id = goalId(text);
-  const existing = load(path).find((g) => g.id === id);
-  if (existing && existing.state !== "dropped") return { id, added: false };
-  append(path, { id, text, state: "queued", at: now });
-  return { id, added: true };
+  return withLock(path, () => {
+    const existing = load(path).find((g) => g.id === id);
+    if (existing && existing.state !== "dropped") return { id, added: false };
+    append(path, { id, text, state: "queued", at: now });
+    return { id, added: true };
+  });
 }
 
+/** Strict FIFO: the queued goal with the earliest `at`. A stale requeue sorts by its requeue time. */
 export function nextQueued(path: string): Goal | undefined {
-  return load(path).find((g) => g.state === "queued");
+  return load(path)
+    .filter((g) => g.state === "queued")
+    .sort((a, b) => a.at - b.at)[0];
 }
 
 export function activeGoal(path: string): Goal | undefined {
@@ -81,33 +137,52 @@ export function count(path: string, state: GoalState): number {
 }
 
 export function markActive(path: string, id: string, now: number, worker: string): boolean {
-  const g = load(path).find((x) => x.id === id);
-  if (!g || g.state !== "queued") return false;
-  append(path, { id, text: g.text, state: "active", at: now, worker });
-  return true;
+  return withLock(path, () => {
+    const g = load(path).find((x) => x.id === id);
+    if (!g || g.state !== "queued") return false; // re-verify inside the lock: no double dispatch
+    append(path, { id, text: g.text, state: "active", at: now, worker });
+    return true;
+  });
 }
 
 export function markDone(path: string, id: string, now: number, summary?: string): boolean {
-  const g = load(path).find((x) => x.id === id);
-  if (!g || g.state !== "active") return false;
-  append(path, { id, text: g.text, state: "done", at: now, summary });
-  return true;
+  return withLock(path, () => {
+    const g = load(path).find((x) => x.id === id);
+    if (!g || g.state !== "active") return false;
+    append(path, { id, text: g.text, state: "done", at: now, summary });
+    return true;
+  });
 }
 
 export function drop(path: string, id: string, now: number, reason: string): void {
-  const g = load(path).find((x) => x.id === id);
-  if (g) append(path, { id, text: g.text, state: "dropped", at: now, reason });
+  withLock(path, () => {
+    const g = load(path).find((x) => x.id === id);
+    if (g) append(path, { id, text: g.text, state: "dropped", at: now, reason });
+  });
 }
 
-/** Begin a fresh loop: drop every prior event so the completion tally starts at zero. */
+/** Roll an active goal back to queued (e.g. a dispatch that failed after markActive). */
+export function requeue(path: string, id: string, now: number, reason: string): void {
+  withLock(path, () => {
+    const g = load(path).find((x) => x.id === id);
+    if (g && g.state === "active") append(path, { id, text: g.text, state: "queued", at: now, reason });
+  });
+}
+
+/** Begin a fresh loop: drop every prior event (including a stop marker) so the tally starts at zero. */
 export function reset(path: string): void {
-  writeFileSync(path, "");
+  withLock(path, () => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "");
+  });
 }
 
 export function requeueStale(path: string, now: number, ttlMs: number): string[] {
-  const stale = load(path).filter((g) => g.state === "active" && now - g.at > ttlMs);
-  for (const g of stale) append(path, { id: g.id, text: g.text, state: "queued", at: now, reason: "stale" });
-  return stale.map((g) => g.id);
+  return withLock(path, () => {
+    const stale = load(path).filter((g) => g.state === "active" && now - g.at > ttlMs);
+    for (const g of stale) append(path, { id: g.id, text: g.text, state: "queued", at: now, reason: "stale" });
+    return stale.map((g) => g.id);
+  });
 }
 
 export function lastPlan(path: string): number {
@@ -116,21 +191,41 @@ export function lastPlan(path: string): number {
 }
 
 export function notePlan(path: string, now: number): void {
-  append(path, { id: `plan-${now}`, text: "planner spawned", state: "planner", at: now });
+  withLock(path, () => append(path, { id: `plan-${now}`, text: "planner spawned", state: "planner", at: now }));
+}
+
+/** True once the loop has been stopped and not since restarted. */
+export function isStopped(path: string): boolean {
+  return load(path).some((g) => g.id === STOP_ID && g.state === "stopped");
+}
+
+/** Stop the loop: drop everything still pending and leave a marker the engine reads as `complete`. */
+export function stop(path: string, now: number, reason = "stopped"): void {
+  withLock(path, () => {
+    for (const g of load(path)) {
+      if (g.state === "queued" || g.state === "active") {
+        append(path, { id: g.id, text: g.text, state: "dropped", at: now, reason });
+      }
+    }
+    append(path, { id: STOP_ID, text: "loop stopped", state: "stopped", at: now, reason });
+  });
 }
 
 export function compact(path: string, maxDone: number): { kept: number; removed: number } {
-  const goals = load(path);
-  const doneIds = new Set(goals.filter((g) => g.state === "done").slice(-maxDone).map((g) => g.id));
-  const planIds = new Set(goals.filter((g) => g.state === "planner").slice(-1).map((g) => g.id));
-  const keep = goals.filter(
-    (g) => (g.state !== "done" || doneIds.has(g.id)) && (g.state !== "planner" || planIds.has(g.id)),
-  );
-  writeFileSync(path, keep.map((g) => JSON.stringify(g) + "\n").join(""));
-  return { kept: keep.length, removed: goals.length - keep.length };
+  return withLock(path, () => {
+    const goals = load(path);
+    const doneIds = new Set(goals.filter((g) => g.state === "done").slice(-maxDone).map((g) => g.id));
+    const planIds = new Set(goals.filter((g) => g.state === "planner").slice(-1).map((g) => g.id));
+    const keep = goals.filter(
+      (g) => (g.state !== "done" || doneIds.has(g.id)) && (g.state !== "planner" || planIds.has(g.id)),
+    );
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, keep.map((g) => JSON.stringify(g) + "\n").join(""));
+    return { kept: keep.length, removed: goals.length - keep.length };
+  });
 }
 
 export const Q = {
   load, addGoal, nextQueued, activeGoal, count, markActive, markDone, drop, reset,
-  requeueStale, lastPlan, notePlan, compact, append, goalId,
+  requeueStale, lastPlan, notePlan, compact, append, goalId, requeue, isStopped, stop, STOP_ID,
 };

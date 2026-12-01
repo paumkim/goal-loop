@@ -12,6 +12,7 @@ function harness() {
   const notices: { kind: string; level: string; title: string; message: string }[] = []
   const bare: string[] = []
   const cleared: string[] = []
+  const stopped: string[] = []
   const deps = {
     ctx: { location: { directory: "/repo" } },
     controller: { clear: (sessionID: string) => cleared.push(sessionID) },
@@ -22,12 +23,13 @@ function harness() {
       starts.push(input)
       return { id: "abcd1234", decision: { action: "work" as const, reason: "dispatched abcd1234" } }
     },
+    stopQueueLoop: (sessionID: string) => { stopped.push(sessionID); return true },
   } as unknown as CommandDeps
   const run = (text: string) => executeGoalLoopCommand(
     { sessionID: "ses_parent", prompt: { text }, delivery: "continue" } as never,
     deps,
   )
-  return { starts, notices, bare, cleared, run }
+  return { starts, notices, bare, cleared, stopped, run }
 }
 
 describe("/loop queue cutover", () => {
@@ -47,11 +49,34 @@ describe("/loop queue cutover", () => {
     expect(bare.length).toBe(0)
   });
 
-  test("/loop clear stops the goal and never starts a queue loop", async () => {
-    const { starts, cleared, run } = harness()
+  test("/loop clear stops the goal and the queue loop, and never starts a queue loop", async () => {
+    const { starts, cleared, stopped, notices, run } = harness()
     await run("clear")
     expect(cleared).toEqual(["ses_parent"])
+    expect(stopped).toEqual(["ses_parent"])
     expect(starts.length).toBe(0)
+    expect(notices.at(-1)!.kind).toBe("cleared")
+    expect(notices.at(-1)!.message).toContain("queue loop is stopped")
+  });
+
+  test("a throwing bridge is reported, not swallowed as a start", async () => {
+    const { notices } = harness()
+    // Rebuild the deps with a throwing startQueueLoop.
+    const throwing = {
+      ctx: { location: { directory: "/repo" } },
+      config: { maxLoops: 5 },
+      emit: { notice: (n: { kind: string; level: string; title: string; message: string }) => notices.push(n) },
+      controller: { clear: () => {} },
+      handleBareLoop: async () => "update" as const,
+      startQueueLoop: () => { throw new Error("bridge down") },
+      stopQueueLoop: () => true,
+    } as unknown as CommandDeps
+    await executeGoalLoopCommand(
+      { sessionID: "ses_parent", prompt: { text: "do work" }, delivery: "continue" } as never,
+      throwing,
+    )
+    expect(notices.at(-1)!.level).toBe("warning")
+    expect(notices.at(-1)!.message).toContain("bridge down")
   });
 
   test("bare /loop stays an update check and never starts a queue loop", async () => {

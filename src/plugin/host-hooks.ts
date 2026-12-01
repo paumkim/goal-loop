@@ -29,6 +29,7 @@ interface HookDeps {
   readonly agentIdFor: (sessionID: string) => Promise<string>
   readonly handleBareLoop: (sessionID: string) => Promise<"update" | "status">
   readonly startQueueLoop: (input: QueueStartInput) => QueueStartResult
+  readonly stopQueueLoop: (sessionID: string) => boolean
   /** sessionID -> handoff recap ("" for a plain /reset-context). Consumed once by the compaction hook. */
   readonly resetPending: Map<string, string>
   /** Session IDs whose next context request is the first turn after a reset; trim checkpoint recent-context once. */

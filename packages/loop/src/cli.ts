@@ -1,12 +1,13 @@
 import { Engine, type Decision } from "./engine.ts";
 import { LiveOpenCode } from "./opencode.ts";
-import { loadConfig, initConfig } from "./config.ts";
+import { loadConfig, loadConfigFromDir, initConfig } from "./config.ts";
 import { Q } from "./queue.ts";
 
 interface Args {
   cmd: string;
   rest: string[];
   parent?: string;
+  dir?: string;
   min?: number;
   staleMs?: number;
   cooldownMs?: number;
@@ -21,6 +22,7 @@ function parse(argv: string[]): Args {
   for (let i = 0; i < tail.length; i++) {
     const a = tail[i];
     if (a === "--parent") out.parent = tail[++i];
+    else if (a === "--dir") out.dir = tail[++i];
     else if (a === "--min") out.min = Number(tail[++i]);
     else if (a === "--stale-ms") out.staleMs = Number(tail[++i]);
     else if (a === "--cooldown-ms") out.cooldownMs = Number(tail[++i]);
@@ -36,16 +38,19 @@ function usage(): void {
   console.log(`loop — a queue that keeps the parent worker fed.
 
 Commands:
-  init --parent <ses_id> [--min 3] [--stale-ms 600000] [--cooldown-ms 120000] [--agent general] [--max-loops 5]
+  init --parent <ses_id> [--dir <loop-dir>] [--min 3] [--stale-ms 600000] [--cooldown-ms 120000] [--agent general] [--max-loops 5]
       Write config and create an empty queue. The loop closes after max-loops completed goals.
-  start "<objective>" --parent <ses_id> [--max-loops 5] [options]
+  start "<objective>" --parent <ses_id> [--dir <loop-dir>] [--max-loops 5] [options]
       Start a fresh loop: reset the queue, queue the objective, dispatch it now.
   add <text>              Add a goal (used by the planner subagent).
   tick                    One event: stock queue, dispatch next goal if free.
   done <id> "<summary>"   Mark a goal done, then dispatch next immediately.
   status                  Show queue counts.
+  drop <id>               Drop one goal by id.
+  stop                    Stop the loop: drop pending goals and close it until the next start.
   compact [--keep 20]     Trim old done goals and planner markers.
 
+All commands accept --dir <loop-dir> to point at a queue other than <cwd>/${".term/loop"}.
 Run from the repo that has .term/loop/config.json.`);
 }
 
@@ -58,14 +63,7 @@ function main(): void {
 
   if (args.cmd === "init") {
     if (!args.parent) throw new Error("loop init needs --parent <session-id>");
-    const cfg = initConfig({
-      parent: args.parent,
-      minQueue: args.min,
-      staleMs: args.staleMs,
-      planCooldownMs: args.cooldownMs,
-      plannerAgent: args.agent,
-      maxLoops: args.maxLoops,
-    });
+    const cfg = initConfig(initArgs(args));
     console.log(`loop: initialized ${cfg.dir} for parent ${cfg.parent}`);
     return;
   }
@@ -74,14 +72,7 @@ function main(): void {
     const objective = args.rest.join(" ").trim();
     if (!objective) throw new Error("loop start needs an objective");
     if (!args.parent) throw new Error("loop start needs --parent <session-id>");
-    const cfg = initConfig({
-      parent: args.parent,
-      minQueue: args.min,
-      staleMs: args.staleMs,
-      planCooldownMs: args.cooldownMs,
-      plannerAgent: args.agent,
-      maxLoops: args.maxLoops,
-    });
+    const cfg = initConfig(initArgs(args));
     const engine = new Engine(cfg, new LiveOpenCode());
     const { id, decision } = engine.start(objective);
     console.log(`loop: started ${id} — ${objective}`);
@@ -89,7 +80,7 @@ function main(): void {
     return;
   }
 
-  const cfg = loadConfig();
+  const cfg = args.dir ? loadConfigFromDir(args.dir) : loadConfig();
   const engine = new Engine(cfg, new LiveOpenCode());
 
   if (args.cmd === "add") {
@@ -113,10 +104,24 @@ function main(): void {
     return;
   }
 
+  if (args.cmd === "drop") {
+    const id = args.rest[0];
+    if (!id) throw new Error("loop drop needs a goal id");
+    Q.drop(engine.queuePath, id, Date.now(), "dropped");
+    console.log(`loop: dropped ${id}`);
+    return;
+  }
+
+  if (args.cmd === "stop" || args.cmd === "clear") {
+    Q.stop(engine.queuePath, Date.now(), "stopped");
+    console.log("loop: stopped — pending goals dropped; the loop is closed until the next start.");
+    return;
+  }
+
   if (args.cmd === "status") {
     const s = engine.status();
     console.log(`loop: queued=${s.queued} active=${s.active} done=${s.done} dropped=${s.dropped}`);
-    console.log(`loop: completed=${s.done}/${s.maxLoops} remaining=${s.remaining}${s.complete ? " (complete)" : ""}`);
+    console.log(`loop: completed=${s.done}/${s.maxLoops} remaining=${s.remaining}${s.complete ? " (complete)" : ""}${s.stopped ? " (stopped)" : ""}`);
     console.log(`loop: queue=${s.goalFile}`);
     return;
   }
@@ -129,6 +134,18 @@ function main(): void {
 
   usage();
   process.exitCode = 1;
+}
+
+function initArgs(args: Args) {
+  return {
+    parent: args.parent as string,
+    ...(args.dir ? { dir: args.dir } : {}),
+    minQueue: args.min,
+    staleMs: args.staleMs,
+    planCooldownMs: args.cooldownMs,
+    plannerAgent: args.agent,
+    maxLoops: args.maxLoops,
+  };
 }
 
 function printDecision(d: Decision): void {

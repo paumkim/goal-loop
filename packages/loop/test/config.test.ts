@@ -62,4 +62,31 @@ describe("loop config", () => {
     expect(cfg.staleMs).toBe(600_000);
     expect(cfg.planCooldownMs).toBe(120_000);
   });
+
+  test("maxLoops=0 or negative is clamped to 1 so the loop cannot silently do no work", () => {
+    for (const maxLoops of [0, -3]) {
+      const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+      const cfg = initConfig({ parent: "ses_parent", cwd, maxLoops });
+      expect(cfg.maxLoops).toBe(1);
+      expect(loadConfig(cwd).maxLoops).toBe(1);
+    }
+    // And from a hand-written config.json, not only init().
+    const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+    mkdirSync(join(cwd, DEFAULTS.dir), { recursive: true });
+    writeFileSync(configPath(cwd), JSON.stringify({ parent: "ses_parent", maxLoops: 0 }));
+    expect(loadConfig(cwd).maxLoops).toBe(1);
+  });
+
+  test("minQueue below 1 is clamped so the planner can always stock the queue", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+    expect(initConfig({ parent: "ses_parent", cwd, minQueue: 0 }).minQueue).toBe(1);
+  });
+
+  test("cliPath defaults to an absolute launcher that exists", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+    const cfg = initConfig({ parent: "ses_parent", cwd });
+    expect(cfg.cliPath).toBeDefined();
+    expect(cfg.cliPath!.startsWith("/")).toBe(true);
+    expect(cfg.cliPath!.endsWith("packages/loop/bin/loop.mjs")).toBe(true);
+  });
 });
