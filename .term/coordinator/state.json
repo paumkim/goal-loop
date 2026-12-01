@@ -549,6 +549,21 @@
       ],
       "mergedAt": "2026-11-30T20:43:34Z",
       "mergedInto": "dev"
+    },
+    "session-model-switcher": {
+      "agent": "orchestrator",
+      "paths": "script/diag/model-switch.ts,script/README.md,script/diag/README.md,package.json,test/script/model-switch.test.ts,test/script/README.md,docs/changelog.html,SPEC.md",
+      "branch": "wt/session-model-switcher",
+      "worktree": "worktree/wt-session-model-switcher",
+      "status": "done",
+      "createdAt": "2026-12-01T13:07:16Z",
+      "activityAt": "2026-12-01T13:11:36Z",
+      "activity": "submitted session-model-switcher — awaiting merge",
+      "session": "ses_dce509e5affe6VlTKc3VFd0AGA",
+      "sessionAt": "2026-12-01T13:07:16Z",
+      "submittedAt": "2026-12-01T13:11:36Z",
+      "mergedAt": "2026-12-01T13:16:09Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
