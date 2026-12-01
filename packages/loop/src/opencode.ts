@@ -7,7 +7,7 @@ export class LiveOpenCode implements OpenCode {
   constructor(public apiBin = "opencode") {}
 
   private call(args: string[]): string {
-    const r = spawnSync(this.apiBin, ["api", ...args], { encoding: "utf8" });
+    const r = spawnSync(this.apiBin, ["api", ...args], { encoding: "utf8", timeout: 10_000 });
     if (r.error) throw new Error(`opencode api failed: ${r.error.message}`);
     if (r.status !== 0) throw new Error(`opencode api exit ${r.status}: ${(r.stderr ?? "").trim()}`);
     return r.stdout;

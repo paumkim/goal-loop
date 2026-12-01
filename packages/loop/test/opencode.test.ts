@@ -11,10 +11,12 @@ function binaryIsOperational(): boolean {
     new LiveOpenCode().sessionExists("ses_probe_xyzzy");
     return true;
   } catch (e) {
+    if (!(e instanceof Error)) return false;
     // Binary found but exited non-zero: environment issue (e.g. read-only fs).
-    if (e instanceof Error && e.message.startsWith("opencode api exit ")) return false;
-    // Binary not found ("opencode api failed: ..."): also non-operational.
-    return false;
+    if (e.message.startsWith("opencode api exit ")) return false;
+    // Binary not found or spawn error.
+    if (e.message.startsWith("opencode api failed: ")) return false;
+    throw e; // unexpected — surface it
   }
 }
 
