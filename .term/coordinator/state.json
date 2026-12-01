@@ -701,6 +701,35 @@
       ],
       "mergedAt": "2026-12-01T16:22:19Z",
       "mergedInto": "dev"
+    },
+    "fix-f1-f5": {
+      "agent": "agent",
+      "paths": "src,test,SPEC.md,docs",
+      "branch": "wt/fix-f1-f5",
+      "worktree": "worktree/wt-fix-f1-f5",
+      "status": "done",
+      "createdAt": "2026-12-01T17:13:56Z",
+      "activityAt": "2026-12-01T17:48:29Z",
+      "activity": "submitted fix-f1-f5 — awaiting merge",
+      "session": "ses_dcdcc1e26ffeRt0fUcfErqh9RO",
+      "sessionAt": "2026-12-01T17:13:56Z",
+      "submittedAt": "2026-12-01T17:48:29Z",
+      "mergedAt": "2026-12-01T17:52:00Z",
+      "mergedInto": "dev"
+    },
+    "fix-reported-findings": {
+      "agent": "build",
+      "paths": "src,test,SPEC.md,docs/changelog.html,specs/archive/workstreams.md",
+      "branch": "wt/fix-reported-findings",
+      "worktree": "worktree/wt-fix-reported-findings",
+      "status": "done",
+      "createdAt": "2026-12-01T17:20:11Z",
+      "activityAt": "2026-12-01T17:20:11Z",
+      "activity": "claimed fix-reported-findings — ready for work",
+      "session": "ses_dcde3a373ffePY46a775Xxr6Cm",
+      "sessionAt": "2026-12-01T17:20:11Z",
+      "releasedAt": "2026-12-01T17:23:17Z",
+      "releaseReason": "released"
     }
   },
   "mergeLock": null,
