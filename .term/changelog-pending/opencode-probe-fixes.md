@@ -1,0 +1,1 @@
+<!-- behavior-change: opencode-probe-fixes — LiveOpenCode.call now passes timeout: 10_000 to spawnSync so a hanging binary cannot block the process indefinitely; binaryIsOperational probe now re-throws unexpected errors instead of silently returning false -->
