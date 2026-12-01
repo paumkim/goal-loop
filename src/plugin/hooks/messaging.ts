@@ -8,6 +8,7 @@ import { systemClock } from "../../runtime/ports.ts"
 import {
   isMergeTurn,
   isMergeTurnWakeText,
+  isSessionId,
   isStandbyRecord,
   mergeObligationSessionFromKey,
   MERGE_OBLIGATION_PREFIX,
@@ -87,7 +88,7 @@ export function setupMessaging(deps: MessagingDeps) {
         for (const entry of entries) {
           if (!isStandbyRecord(entry.value)) continue
           const sessionID = prefix === STANDBY_PREFIX ? standbySessionFromKey(entry.key) : mergeObligationSessionFromKey(entry.key)
-          if (!sessionID) continue
+          if (!isSessionId(sessionID)) continue
           addStandby(entry.key, sessionID)
         }
       })
@@ -147,7 +148,10 @@ export function setupMessaging(deps: MessagingDeps) {
       const address = entry.key.slice(MESSAGE_PREFIX.length)
       if (!address || !Array.isArray(entry.value)) continue
       const wakeable = entry.value.some((message) =>
-        message !== null && typeof message === "object" && (message as { ack?: unknown }).ack !== true,
+        message !== null &&
+        typeof message === "object" &&
+        (message as { ack?: unknown }).ack !== true &&
+        !isMergeTurnWakeText(typeof (message as { text?: unknown }).text === "string" ? (message as { text: string }).text : ""),
       )
       if (!wakeable) continue
       // Every plugin instance replays the same durable mailbox at setup. One wake per address per process.
@@ -203,14 +207,16 @@ export function setupMessaging(deps: MessagingDeps) {
    * "ready" means the lease is already the merge head, so the live submitter lands it in this turn and no
    * standby record (and therefore no generic wake message) is created. "unavailable" means standby is off.
    */
-  const parkStandby = async (sessionID: string, slug: string, address: string): Promise<ParkResult> => {
+  const parkStandby = async (sessionID: string, slug: string, _address: string): Promise<ParkResult> => {
+    // Merge-turn wakes go to the real worker session, never a parent/room alias. Invalid ids must not touch shared kv.
+    if (!isSessionId(sessionID)) return "unavailable"
     if (probe || !coordinatorStatePath) return "unavailable"
     const state = await readCoordinatorState(coordinatorStatePath)
     // A lease that is already the merge head needs no standby: its live submitter lands it this turn.
     // An unreadable state fails closed to parking.
     if (state && isMergeTurn(state, slug)) return "ready"
     const key = standbyKey(sessionID, slug)
-    const record: StandbyRecord = { slug, address, at: systemClock.now() }
+    const record: StandbyRecord = { slug, address: sessionID, at: systemClock.now() }
     await ctx.storage.set(key, record as unknown as Parameters<typeof ctx.storage.set>[1])
     addStandby(key, sessionID)
     return "parked"

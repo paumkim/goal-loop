@@ -41,10 +41,17 @@ export const isMergeTurnWakeText = (text: string): boolean => text.startsWith(ME
 export interface StandbyRecord {
   /** Submitted lease the agent is waiting to land. */
   readonly slug: string
-  /** Message address of the waiting agent (its parent session id). */
+  /** Real OpenCode session id of the waiting agent; merge-turn wakes are addressed here. */
   readonly address: string
   /** When the agent parked, epoch ms. */
   readonly at: number
+}
+
+/** OpenCode session ids used for merge-turn wakes. Non-`ses` addresses are dropped before shared kv is touched. */
+export const SESSION_ID_PATTERN = /^ses_[A-Za-z0-9_-]{1,124}$/
+
+export function isSessionId(value: unknown): value is string {
+  return typeof value === "string" && SESSION_ID_PATTERN.test(value)
 }
 
 /**
@@ -76,7 +83,7 @@ export function standbySlugFromKey(key: string): string | undefined {
 export function isStandbyRecord(value: unknown): value is StandbyRecord {
   if (typeof value !== "object" || value === null) return false
   const r = value as Partial<StandbyRecord>
-  return typeof r.slug === "string" && r.slug !== "" && typeof r.address === "string" && typeof r.at === "number"
+  return typeof r.slug === "string" && r.slug !== "" && isSessionId(r.address) && typeof r.at === "number"
 }
 
 /** A standby record promoted to a merge obligation. `notifiedAt` is 0 until the first wake lands. */
@@ -108,7 +115,9 @@ interface CoordinatorLease {
   readonly status?: unknown
   readonly submittedAt?: unknown
   readonly createdAt?: unknown
-  /** Session id registered by `coordinator identify` — the address a recovery wake can re-queue to. */
+  /** Real OpenCode session id registered by `coordinator identify`; non-`ses` values are not wake addresses. */
+  readonly session?: unknown
+  /** Legacy/room agent field. A recovery wake may use it only when it is itself a real `ses` session id. */
   readonly agent?: unknown
 }
 export interface CoordinatorState {
@@ -155,12 +164,13 @@ export function isMergeTurn(state: CoordinatorState, slug: string): boolean {
 }
 
 /**
- * Registered wake address of a lease. Recovery must not invent an address: only a session id registered on the
- * lease by `coordinator identify` (automatic on claim) is safe to wake, and it uses the CLI's own charset.
+ * Registered wake address of a lease. Recovery must not invent an address: only a real `ses` session id
+ * registered on the lease by `coordinator identify` is safe to wake. Non-`ses` room/agent names are dropped.
  */
 export function mergeWakeAddress(lease: CoordinatorLease | undefined): string | undefined {
-  const agent = lease?.agent
-  return typeof agent === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(agent) ? agent : undefined
+  if (isSessionId(lease?.session)) return lease.session
+  if (isSessionId(lease?.agent)) return lease.agent
+  return undefined
 }
 
 /**

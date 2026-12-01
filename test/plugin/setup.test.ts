@@ -357,7 +357,7 @@ describe("plugin setup", () => {
     }
   })
 
-  test("a refused wake for a parked worker falls back to its parent address", async () => {
+  test("a refused wake for a parked worker is retried only to the real ses session, not a parent alias", async () => {
     const { main, worktree } = coordinatorWorktree()
     writeFileSync(
       join(main, ".term/coordinator/state.json"),
@@ -382,7 +382,7 @@ describe("plugin setup", () => {
       watcher.restore()
       const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
       await standby.execute({ slug: "mine" }, standbyToolContext("ses_worker"))
-      expect(storage.get(standbyKey("ses_worker", "mine"))).toMatchObject({ address: "ses_parent" })
+      expect(storage.get(standbyKey("ses_worker", "mine"))).toMatchObject({ address: "ses_worker" })
 
       writeFileSync(
         join(main, ".term/coordinator/state.json"),
@@ -391,9 +391,8 @@ describe("plugin setup", () => {
       watcher.tick()
       await settle()
       const wakeTexts = calls.prompts.filter((p: any) => p.text.startsWith("goal-loop: it is your merge turn for lease mine"))
-      expect(wakeTexts.map((p: any) => p.sessionID)).toEqual(["ses_worker", "ses_parent"])
-      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
-      expect((await read.execute({}, standbyToolContext("ses_parent"))).content).toContain("it is your merge turn for lease mine")
+      expect(wakeTexts.map((p: any) => p.sessionID)).toEqual(["ses_worker"])
+      expect(wakeTexts.some((p: any) => p.sessionID === "ses_parent")).toBe(false)
     } finally {
       watcher.restore()
       await dispose?.()
