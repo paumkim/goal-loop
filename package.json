@@ -75,6 +75,7 @@
     "rearm": "bun script/diag/rearm.ts",
     "diag": "bun script/diag/diagnostics-summary.ts",
     "tabs": "bun script/diag/tabs.ts",
+    "model": "bun script/diag/model-switch.ts",
     "check:dist": "bun script/gate/build.ts --check"
   },
   "dependencies": {
