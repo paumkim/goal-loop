@@ -1,0 +1,262 @@
+/**
+ * `coordinator peers` always reports OpenCode session liveness read from the
+ * already-running OpenCode server service (`GET /api/session` +
+ * `GET /api/session/active`), never a second registry and never a new daemon.
+ * These tests run the real bash helper against a fake OpenCode HTTP service.
+ */
+import { afterEach, describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { createServer, type Server } from "node:http"
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const HELPER = join(import.meta.dir, "..", "bin", "opencode-sessions.sh")
+const COORDINATOR = join(import.meta.dir, "..", "bin", "coordinator")
+
+const servers: Server[] = []
+let tmp = ""
+afterEach(() => {
+  for (const server of servers.splice(0)) server.close()
+  if (tmp) rmSync(tmp, { recursive: true, force: true })
+  tmp = ""
+})
+
+function makeTmp(): string {
+  tmp = mkdtempSync(join(tmpdir(), "opencode-sessions-"))
+  return tmp
+}
+
+function session(id: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id,
+    projectID: "proj",
+    cost: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    time: { created: 1, updated: 1, busy: 1 },
+    title: `title ${id}`,
+    location: { directory: "/repo" },
+    ...extra,
+  }
+}
+
+type Fake = { server: Server; url: string }
+
+async function startFakeOpencode(opts: {
+  sessions?: Record<string, unknown>[]
+  active?: Record<string, unknown>
+  password?: string
+}): Promise<Fake> {
+  const password = opts.password ?? "pw"
+  const expected = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`
+  const server = createServer((req, res) => {
+    if (req.headers.authorization !== expected) {
+      res.writeHead(401, { "content-type": "application/json" })
+      res.end(JSON.stringify({ _tag: "UnauthorizedError", message: "Authentication required" }))
+      return
+    }
+    if (req.url?.startsWith("/api/session/active")) {
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(JSON.stringify({ data: opts.active ?? {} }))
+      return
+    }
+    if (req.url?.startsWith("/api/session")) {
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(JSON.stringify({ data: opts.sessions ?? [], cursor: { previous: null, next: null } }))
+      return
+    }
+    res.writeHead(404)
+    res.end("{}")
+  })
+  servers.push(server)
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const address = server.address()
+  const port = typeof address === "object" && address ? address.port : 0
+  return { server, url: `http://127.0.0.1:${port}` }
+}
+
+/** Run `opencode_session_roster` with a clean env pointed at `xdgState`. */
+async function roster(xdgState: string, extraEnv: Record<string, string> = {}): Promise<Record<string, unknown>> {
+  const env: Record<string, string> = {
+    PATH: process.env.PATH ?? "",
+    HOME: join(tmp, "home"),
+    XDG_STATE_HOME: xdgState,
+    ...extraEnv,
+  }
+  // async spawn: spawnSync would block the event loop the fake server answers on.
+  const { spawn } = await import("node:child_process")
+  const result = await new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+    const child = spawn("bash", ["-c", `source "$1"; opencode_session_roster`, "bash", HELPER], { env })
+    let stdout = ""
+    let stderr = ""
+    child.stdout.on("data", (chunk) => (stdout += chunk))
+    child.stderr.on("data", (chunk) => (stderr += chunk))
+    child.on("error", reject)
+    child.on("close", (status) => resolve({ status, stdout, stderr }))
+  })
+  expect(result.status, result.stderr).toBe(0)
+  return JSON.parse(result.stdout)
+}
+
+/** Write an OpenCode service registration into `<xdgState>/opencode`. */
+function registerService(xdgState: string, url: string, password: string): void {
+  mkdirSync(join(xdgState, "opencode"), { recursive: true })
+  writeFileSync(
+    join(xdgState, "opencode", "service.json"),
+    JSON.stringify({ id: "svc", version: "test", url, pid: 1, password }) + "\n",
+  )
+}
+
+describe("opencode_session_roster", () => {
+  test("reads live/idle session counts from the running OpenCode server service", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({
+      sessions: [session("ses_a"), session("ses_b"), session("ses_c")],
+      active: { ses_a: { type: "running" } },
+    })
+    registerService(xdg, fake.url, "pw")
+
+    const out = await roster(xdg)
+    expect(out.available).toBe(true)
+    expect(out.url).toBe(fake.url)
+    expect(out.live).toBe(3)
+    expect(out.active).toBe(1)
+    expect(out.idle).toBe(2)
+    const sessions = out.sessions as { id: string; state: string }[]
+    expect(sessions.find((s) => s.id === "ses_a")?.state).toBe("active")
+    expect(sessions.filter((s) => s.state === "idle").map((s) => s.id).sort()).toEqual(["ses_b", "ses_c"])
+  })
+
+  test("archived sessions are not live; a session running but not listed does not inflate counts", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({
+      sessions: [
+        session("ses_live"),
+        session("ses_archived", { time: { created: 1, updated: 1, busy: 1, idle: 2, archived: 3 } }),
+      ],
+      active: { ses_ghost: { type: "running" } },
+    })
+    registerService(xdg, fake.url, "pw")
+
+    const out = await roster(xdg)
+    expect(out.available).toBe(true)
+    expect(out.live).toBe(1)
+    expect(out.active).toBe(0)
+    expect(out.idle).toBe(1)
+  })
+
+  test("wrong registration password is not silently counted; unreachable service degrades to unavailable", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({ sessions: [session("ses_a")], password: "right" })
+    registerService(xdg, fake.url, "wrong")
+
+    const out = await roster(xdg)
+    expect(out.available).toBe(false)
+    expect(out.live).toBe(0)
+    expect(out.idle).toBe(0)
+    expect(typeof out.reason).toBe("string")
+  })
+
+  test("no registration and no server => available:false with a plain reason, never a failure", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const out = await roster(xdg)
+    expect(out.available).toBe(false)
+    expect(out.reason).toMatch(/no OpenCode server service/i)
+    expect(out.live).toBe(0)
+  })
+
+  test("OPENCODE_SERVER_URL + OPENCODE_PASSWORD override registration files", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({ sessions: [session("ses_a")], active: {}, password: "secret" })
+    registerService(xdg, "http://127.0.0.1:1", "unused")
+
+    const out = await roster(xdg, { OPENCODE_SERVER_URL: fake.url, OPENCODE_PASSWORD: "secret" })
+    expect(out.available).toBe(true)
+    expect(out.url).toBe(fake.url)
+    expect(out.live).toBe(1)
+    expect(out.idle).toBe(1)
+  })
+})
+
+async function runCoordinator(
+  args: string[],
+  cwd: string,
+  env: Record<string, string>,
+): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  const { spawn } = await import("node:child_process")
+  return new Promise((resolve, reject) => {
+    const child = spawn(COORDINATOR, args, { cwd, env })
+    let stdout = ""
+    let stderr = ""
+    child.stdout.on("data", (chunk) => (stdout += chunk))
+    child.stderr.on("data", (chunk) => (stderr += chunk))
+    child.on("error", reject)
+    child.on("close", (status) => resolve({ status, stdout, stderr }))
+  })
+}
+
+describe("coordinator peers always shows session liveness", () => {
+  function gitRepo(): string {
+    const dir = makeTmp()
+    execFileSync("git", ["-c", "commit.gpgsign=false", "init", "-q", "-b", "dev", dir])
+    execFileSync("git", ["-C", dir, "commit", "-q", "--allow-empty", "-m", "initial"], {
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "t",
+        GIT_AUTHOR_EMAIL: "t@t",
+        GIT_COMMITTER_NAME: "t",
+        GIT_COMMITTER_EMAIL: "t@t",
+      },
+    })
+    mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
+    writeFileSync(join(dir, ".term", "coordinator", "config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+    writeFileSync(join(dir, ".term", "coordinator", "state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+    return dir
+  }
+
+  function cleanEnv(xdgState: string): Record<string, string> {
+    const env: Record<string, string> = {}
+    for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value
+    delete env.OPENCODE_PASSWORD
+    delete env.OPENCODE_SERVER_PASSWORD
+    delete env.OPENCODE_SERVER_URL
+    env.XDG_STATE_HOME = xdgState
+    return env
+  }
+
+  test("peers prints opencode live/idle line and idle sessions, and writes no state", async () => {
+    const dir = gitRepo()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({
+      sessions: [session("ses_a"), session("ses_b", { title: "idle work" })],
+      active: { ses_a: { type: "running" } },
+    })
+    registerService(xdg, fake.url, "pw")
+    const before = readFileSync(join(dir, ".term", "coordinator", "state.json"), "utf8")
+
+    const json = await runCoordinator(["peers", "--json"], dir, cleanEnv(xdg))
+    expect(json.status, json.stderr).toBe(0)
+    const parsed = JSON.parse(json.stdout)
+    expect(parsed.opencode).toMatchObject({ available: true, live: 2, active: 1, idle: 1 })
+    expect(parsed.opencode.sessions.find((s: { id: string }) => s.id === "ses_b").state).toBe("idle")
+
+    const plain = await runCoordinator(["peers"], dir, cleanEnv(xdg))
+    expect(plain.status, plain.stderr).toBe(0)
+    expect(plain.stdout).toContain("opencode: 2 session(s) live, 1 active, 1 idle")
+    expect(plain.stdout).toContain("opencode-idle\tses_b\tidle work\t/repo")
+
+    expect(readFileSync(join(dir, ".term", "coordinator", "state.json"), "utf8")).toBe(before)
+  })
+
+  test("peers still prints the opencode line when no server service exists", async () => {
+    const dir = gitRepo()
+    const plain = await runCoordinator(["peers"], dir, cleanEnv(join(dir, "xdg")))
+    expect(plain.status, plain.stderr).toBe(0)
+    expect(plain.stdout).toContain("opencode: session roster unavailable")
+  })
+})

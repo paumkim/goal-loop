@@ -1,0 +1,1 @@
+coordinator peers always reports OpenCode session liveness read from the existing OpenCode server service: live/active/idle session counts plus idle session ids, no new daemon; opencode roster degrades to unavailable when no server service is reachable.

@@ -44,6 +44,8 @@ STATE_FILE="$DATA_DIR/state.json"
 ADVANCEMENT_LEDGER="$DATA_DIR/advancement.jsonl"
 COORDINATOR_BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 ADVANCEMENT_BIN="$COORDINATOR_BIN_DIR/advancement-checklist"
+# shellcheck source=opencode-sessions.sh
+. "$COORDINATOR_BIN_DIR/opencode-sessions.sh"
 
 DEV_BRANCH="dev"
 WORKTREE_DIR="worktree"
@@ -2796,6 +2798,8 @@ do_peers() {
         printf 'usage: coordinator peers [--json]\n'
         printf '\n  Read-only roster of live agents: agent, session, claimed paths and merge turn.\n'
         printf '  No state is written and no lock is taken — safe to call at any time.\n'
+        printf '  Always prints OpenCode session liveness read from the running OpenCode server service:\n'
+        printf '  live session count, active vs idle, and which idle sessions; no new daemon is created.\n'
         return 0 ;;
       *)
         printf 'error: unknown peers option: %s\n' "$1" >&2; return 2 ;;
@@ -2856,6 +2860,13 @@ do_peers() {
         }
     ' "$STATE_FILE") || return 1
 
+  # Live/idle session counts come from the already-running OpenCode server
+  # service, never a second registry and never a new daemon. Unreachable =>
+  # available:false with zero counts; `peers` stays read-only either way.
+  local opencode_roster
+  opencode_roster=$(opencode_session_roster)
+  roster=$(printf '%s' "$roster" | jq -c --argjson oc "$opencode_roster" '. + {opencode: $oc}')
+
   if [ "$json" -eq 1 ]; then
     printf '%s\n' "$roster"
     return 0
@@ -2865,8 +2876,12 @@ do_peers() {
   printf '%s' "$roster" | jq -r '
     def plain_safe: explode | map(select(. >= 32 and . != 127 and (. < 128 or . > 159))) | implode;
     "room: \(.summary.live) live agent(s), \(.summary.active) active, \(.summary.idle) idle, \(.summary.registered) registered, merge \(if .mergeInProgress then "in progress" else "clear" end)",
+    (if .opencode.available
+     then "opencode: \(.opencode.live) session(s) live, \(.opencode.active) active, \(.opencode.idle) idle\(.opencode.url | if . != null then " (\(. | plain_safe))" else "" end)"
+     else "opencode: session roster unavailable\(if .opencode.reason then " — \(.opencode.reason | plain_safe)" else "" end)" end),
     (if .self then "  you: \(.self.slug | plain_safe) (\((.self.agent // "?") | plain_safe))\(if .self.session then " [\(.self.session | plain_safe)]" else " [no session — coordinator identify <id>]" end)" else "  you: main checkout (no lease)" end),
-    (.peers[] | "  \(.slug | plain_safe)\t\(.agent | plain_safe)\t\((.session // "-") | plain_safe)\t\(.state | plain_safe)\t\(if .turn then "turn \(.turn)" else "-" end)\t\((.activity // "-") | plain_safe)\t\(.paths | plain_safe)")
+    (.peers[] | "  \(.slug | plain_safe)\t\(.agent | plain_safe)\t\((.session // "-") | plain_safe)\t\(.state | plain_safe)\t\(if .turn then "turn \(.turn)" else "-" end)\t\((.activity // "-") | plain_safe)\t\(.paths | plain_safe)"),
+    (.opencode.sessions[] | select(.state == "idle") | "  opencode-idle\t\(.id | plain_safe)\t\((.title // "") | plain_safe)\t\((.directory // "-") | plain_safe)")
   '
 }
 
