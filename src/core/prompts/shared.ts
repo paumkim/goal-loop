@@ -122,3 +122,32 @@ const isCheckpointPart = (part: unknown): boolean => {
 }
 /** True when any content part carries the compaction-checkpoint marker. */
 export const isCompactionCheckpoint = (content: ReadonlyArray<unknown>): boolean => content.some(isCheckpointPart)
+
+/** Tag wrapping verbatim earlier turns inside a compaction checkpoint. */
+export const RECENT_CONTEXT_TAG = "<recent-context>"
+const RECENT_CONTEXT_CLOSE = "</recent-context>"
+// A `<recent-context>` body, closed or truncated at the checkpoint's end; never spans past `</conversation-checkpoint>`.
+const RECENT_CONTEXT_RE = /<recent-context>[\s\S]*?(?:<\/recent-context>|(?=<\/conversation-checkpoint>)|$)/g
+const EMPTY_RECENT = `${RECENT_CONTEXT_TAG}\n${RECENT_CONTEXT_CLOSE}`
+
+/**
+ * A compaction checkpoint carries `<summary>` (e.g. a reset recap) plus `<recent-context>` quoting earlier
+ * turns verbatim. Reset/context-clear wants a lightweight next turn, so drop the verbatim history while
+ * keeping the checkpoint message itself valid (strict providers need a trailing user message) and the
+ * `<summary>` intact. Pure: returns a new array; unknown shapes are passed through untouched.
+ */
+export const trimCheckpointRecent = <T>(messages: ReadonlyArray<T>): T[] =>
+  messages.map((message) => {
+    if (typeof message !== "object" || message === null) return message
+    const content = (message as { content?: unknown }).content
+    if (!Array.isArray(content)) return message
+    if (!isCompactionCheckpoint(content)) return message
+    const trimmed = content.map((part) => {
+      if (typeof part !== "object" || part === null) return part
+      const textPart = part as { type?: unknown; text?: unknown }
+      if (textPart.type !== "text" || typeof textPart.text !== "string") return part
+      if (!textPart.text.includes(RECENT_CONTEXT_TAG)) return part
+      return { ...(part as object), text: textPart.text.replace(RECENT_CONTEXT_RE, EMPTY_RECENT) }
+    })
+    return { ...(message as object), content: trimmed } as T
+  })

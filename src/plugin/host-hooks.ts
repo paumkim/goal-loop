@@ -12,6 +12,7 @@ import { handleGoalLoopDirective } from "./goal-loop/raw-directive.ts"
 import { EVALUATOR_AGENT_ID } from "../core/judging/evaluator-agent.ts"
 import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER } from "../core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "../core/prompts.ts"
+import { trimCheckpointRecent } from "../core/prompts/shared.ts"
 
 interface HookDeps {
   readonly ctx: Plugin.Context
@@ -30,6 +31,8 @@ interface HookDeps {
   readonly startQueueLoop: (input: QueueStartInput) => QueueStartResult
   /** sessionID -> handoff recap ("" for a plain /reset-context). Consumed once by the compaction hook. */
   readonly resetPending: Map<string, string>
+  /** Session IDs whose next context request is the first turn after a reset; trim checkpoint recent-context once. */
+  readonly resetTrimSessions?: Set<string>
   readonly isInjectedPrompt: (event: { readonly prompt?: unknown; readonly metadata?: unknown }) => boolean
   readonly evaluatorChildren: Set<string>
   readonly seenBackgroundResults: Map<string, Set<string>>
@@ -39,6 +42,8 @@ interface HookDeps {
 
 export async function registerHooks(deps: HookDeps): Promise<void> {
   const { ctx, config, controller, evaluator, messaging, background, agentIdFor, resetPending, isInjectedPrompt, evaluatorChildren, seenBackgroundResults, isPluginReport, coldReplay } = deps
+  // Optional so harnesses constructing hooks directly need not wire a reset channel.
+  const resetTrimSessions = deps.resetTrimSessions ?? new Set<string>()
     // ---- hooks
     // OpenCode's own compaction prompt always summarizes the conversation, so an instruction from the user to carry
     // nothing over cannot change its output. /reset-context marks the session; setting `result` here makes the host
@@ -50,6 +55,9 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       const recap = resetPending.get(event.sessionID)
       if (recap === undefined) return
       resetPending.delete(event.sessionID)
+      // The next context request for this session is the first turn after reset: trim any verbatim
+      // `<recent-context>` from the checkpoint so nothing older than the recap bloats that turn. One-shot.
+      resetTrimSessions.add(event.sessionID)
       // Per-session copy off the shared shape: the constant itself is never mutated, so a tool-supplied recap for
       // one session cannot leak into a later plain reset. The recap is the only conversation carried forward.
       const checkpoint = { ...coldReplay, summary: recap, metadata: { ...coldReplay.metadata, recent: "" } }
@@ -151,6 +159,10 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // Splice in place — the host holds the caller's array reference, so a rebound property could go unseen.
       if (Array.isArray(event.messages)) {
         const original = event.messages
+        // On the turn right after a context reset, a compaction checkpoint can quote earlier turns verbatim
+        // in `<recent-context>`; drop that history for a lightweight next turn while keeping `<summary>` and
+        // a valid checkpoint. Otherwise checkpoints stay untouched. Splice back in place; count is unchanged.
+        if (resetTrimSessions.delete(event.sessionID)) original.splice(0, original.length, ...trimCheckpointRecent(original))
         let kept = live ? compactGoalInstructions(stripGoalNotes(original)) : stripGoalContext(original)
         // The evaluator's own voice is not evidence and must not accumulate in model-bound context.
         // On a working turn drop every <goal-evaluation> prompt; while an evaluation is in flight keep
