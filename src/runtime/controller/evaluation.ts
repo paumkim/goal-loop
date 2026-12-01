@@ -28,7 +28,6 @@ import { ABSTENTION_RETRY_MS, backoffMs, MAX_ABSTENTION_RETRIES, MAX_CHECKIN_BAC
 import { PRODUCING_CONDITION } from "./verdict.ts"
 import type { ControllerDeps, Runtime } from "./state.ts"
 import { verifyMet, type VerifyHost } from "./verify.ts"
-
 /**
  * The subset of `GoalController` the evaluation pipeline reaches back into: the maps, the persistence
  * primitives it commits/publishes through, the read helpers it folds evidence with, and the terminal
@@ -253,7 +252,6 @@ export function landVerdict(
 ): VerdictEntry {
   record.turns = turn
   record.stall = stall
-  record.retries = 0
   record.verdict = result.verdict
   // An empty reason means no reason key, not an own property holding undefined.
   if (result.reason) record.reason = result.reason
@@ -373,6 +371,8 @@ export async function dispatchPostVerdict(
 ): Promise<void> {
   const { config, clock } = host.deps
   const sessionID = record.sessionID
+  const retriesBeforeVerdict = record.retries
+  record.retries = 0
   if (result.verdict === "met") {
     void host.settleTerminal(record, "achieved", {
       kind: "achieved",
@@ -406,7 +406,7 @@ export async function dispatchPostVerdict(
       info: { ...verdictEntry, verdict: "not_met" as const },
       history: record.history.slice(0, -1),
       tools,
-      retries: record.retries,
+      retries: retriesBeforeVerdict,
       stall,
     })
     if (detected) {

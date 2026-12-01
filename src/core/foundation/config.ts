@@ -300,7 +300,7 @@ export function resolveConfig(
       mode: choice(update.mode, ["auto", "off"], DEFAULTS.updateMode),
     },
     commit: {
-      enabled: bool(options.requireCommit, envBool(env.OPENCODE_GOAL_REQUIRE_COMMIT, true)),
+      enabled: envBool(env.OPENCODE_GOAL_REQUIRE_COMMIT, bool(options.requireCommit, true)),
       branch: branch(env.OPENCODE_GOAL_COMMIT_BRANCH ?? options.commitBranch, DEFAULTS.commitBranch),
       coordinator: parseCoordinator(env.OPENCODE_GOAL_COORDINATOR ?? options.coordinator),
     },

@@ -82,7 +82,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // Raw /loop directive handling is owned by the loop command's own module (../../plugin/goal-loop/),
       // not by this shared hook file. A plain prompt falls through to the normal onUserPrompt path below.
       if (await handleGoalLoopDirective(event, deps)) return
-      controller.onUserPrompt(event.sessionID)
+      await controller.onUserPrompt(event.sessionID)
     })
     // Evaluator-only shaping of harness-child generations. The child already runs on the plugin's deny-all
     // `evaluator` agent (verdicts and arm-time plans share it), but belt-and-braces: a small child that answers
