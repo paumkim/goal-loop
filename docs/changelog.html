@@ -131,6 +131,7 @@
 <!-- behavior-change: loop-numeric-config-guard — the bounded loop now rejects malformed numeric config values (NaN, null, strings) and falls back to defaults, so a bad CLI flag or config.json entry can no longer disable the hard maxLoops cap. -->
 <!-- behavior-change: loop-test-env-skip — skip live opencode binary test when binary is non-operational due to read-only filesystem environment (EROFS); second test unchanged -->
 <!-- behavior-change: opencode-probe-fixes — LiveOpenCode.call now passes timeout: 10_000 to spawnSync so a hanging binary cannot block the process indefinitely; binaryIsOperational probe now re-throws unexpected errors instead of silently returning false -->
+<!-- behavior-change: peers-opencode-live-sessions — coordinator peers always reports OpenCode session liveness read from the existing OpenCode server service: live/active/idle session counts plus idle session ids; no new daemon; degrades to unavailable when no server service is reachable. -->
 <script src="app.js"></script></body></html>
 
 <!-- behavior-change: XCIV loop indicator visible at every cap -->
