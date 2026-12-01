@@ -9,6 +9,7 @@ import {
   fifoHead,
   isMergeObligation,
   isMergeTurn,
+  isSessionId,
   isStandbyRecord,
   mergeObligationKey,
   mergeObligationSessionFromKey,
@@ -75,10 +76,16 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       // First delivery for a parked wait. The record stays in place until the message and steer succeed;
       // the tick mutex already prevents a concurrent tick from re-reading it while delivery is in flight.
       for (const entry of standbyScan.entries) {
-        if (!isStandbyRecord(entry.value)) continue
-        const address = entry.value.address
         const sessionID = standbySessionFromKey(entry.key)
-        if (!sessionID) continue
+        // Drop poisoned shared kv: merge-turn wakes only target real `ses` session ids.
+        if (!isSessionId(sessionID)) {
+          await ctx.storage.remove(entry.key)
+          continue
+        }
+        if (!isStandbyRecord(entry.value)) {
+          await ctx.storage.remove(entry.key)
+          continue
+        }
         // The key is authoritative for the target lease: a stale record body must not wake the wrong slug.
         const slug = standbySlugFromKey(entry.key) ?? entry.value.slug
         trackedSlugs.add(slug)
@@ -96,8 +103,8 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         if (controller.isExecuting(sessionID)) continue
         wakes.push({
           key: mergeObligationKey(sessionID, slug),
-          record: { slug, address, at: entry.value.at, notifiedAt: now },
-          address,
+          record: { slug, address: sessionID, at: entry.value.at, notifiedAt: now },
+          address: sessionID,
           sessionID,
           text: mergeTurnWakeText(slug, bin),
           standby: { key: entry.key, record: entry.value },
@@ -107,9 +114,16 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       // Re-wake an obligation while its lease is still at the merge turn. Only landing retires it.
       for (const entry of obligationScan.entries) {
         const record = entry.value
-        if (!isMergeObligation(record)) continue
         const sessionID = mergeObligationSessionFromKey(entry.key)
-        if (!sessionID) continue
+        // Drop poisoned shared kv: a non-`ses` key can never be a valid merge-turn target.
+        if (!isSessionId(sessionID)) {
+          await ctx.storage.remove(entry.key)
+          continue
+        }
+        if (!isMergeObligation(record)) {
+          await ctx.storage.remove(entry.key)
+          continue
+        }
         const slug = mergeObligationSlugFromKey(entry.key) ?? record.slug
         trackedSlugs.add(slug)
         const lease = state.leases?.[slug]
@@ -123,8 +137,8 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         if (now - obligationNotifiedAt(record) < MERGE_WAKE_REINTERVAL_MS) continue
         wakes.push({
           key: entry.key,
-          record: { slug, address: record.address, at: record.at, notifiedAt: now },
-          address: record.address,
+          record: { slug, address: sessionID, at: record.at, notifiedAt: now },
+          address: sessionID,
           sessionID,
           text: mergeTurnWakeText(slug, bin),
         })
@@ -144,10 +158,16 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         }
       }
 
+      const seenWakeKeys = new Set<string>()
       for (const wake of wakes) {
+        // One durable record can appear on both scans, and recovery can see the same head: deliver at most once.
+        if (seenWakeKeys.has(wake.key)) continue
+        seenWakeKeys.add(wake.key)
+        // Never write a non-`ses` address into shared kv or call the host with it.
+        if (!isSessionId(wake.sessionID)) continue
         let ok = false
         try {
-          await messaging.send("goal-loop-coordinator", wake.address, wake.text)
+          await messaging.send("goal-loop-coordinator", wake.sessionID, wake.text)
           ok = true
         } catch (error) {
           // Without the durable message the agent has no wake at all; leave the record untouched so the
@@ -156,19 +176,12 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         }
         if (ok) {
           // A merge-turn wake must steer the parked turn immediately, even when another lease of the same
-          // session is still parked (the generic wake helper would queue that as "active"). If the host
-          // refuses to resume the parked session, fall back to its parent address — the owner of the inbox
-          // this message was just written to — so the wake cannot be lost to a finished worker session.
-          const steer = (id: string) => ctx.session
-            .prompt({ sessionID: id, text: wake.text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
-          let delivered = await steer(wake.sessionID)
+          // session is still parked (the generic wake helper would queue that as "active"). Address only
+          // the real `ses` session; never fall back to a parent/room alias, which would duplicate the wake.
+          const delivered = await ctx.session
+            .prompt({ sessionID: wake.sessionID, text: wake.text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
             .then(() => true)
             .catch((error) => { log.warn("goal standby wake failed", { sessionID: wake.sessionID, error: String(error) }); return false })
-          if (!delivered && wake.sessionID !== wake.address) {
-            delivered = await steer(wake.address)
-              .then(() => true)
-              .catch((error) => { log.warn("goal standby owner wake failed", { sessionID: wake.address, error: String(error) }); return false })
-          }
           if (!delivered) {
             log.warn("goal standby wake undelivered; retrying next tick", { sessionID: wake.sessionID })
             ok = false

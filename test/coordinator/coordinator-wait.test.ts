@@ -79,10 +79,16 @@ describe("coordinator standby", () => {
     expect(isMergeObligation({ slug: "", address: "ses_parent", at: 1 })).toBe(false)
   })
 
-  test("recovery wakes only a lease with a registered session id", () => {
-    expect(mergeWakeAddress({ agent: "ses_parent:123" })).toBe("ses_parent:123")
+  test("recovery wakes only a registered real ses session id", () => {
+    expect(mergeWakeAddress({ session: "ses_worker" })).toBe("ses_worker")
+    expect(mergeWakeAddress({ session: "ses_worker", agent: "build" })).toBe("ses_worker")
+    expect(mergeWakeAddress({ agent: "ses_parent" })).toBe("ses_parent")
+    expect(mergeWakeAddress({ session: "build", agent: "build" })).toBeUndefined()
+    expect(mergeWakeAddress({ session: "ses_parent:123", agent: "ses_parent" })).toBe("ses_parent")
+    expect(mergeWakeAddress({ agent: "ses_parent:123" })).toBeUndefined()
     expect(mergeWakeAddress({ agent: "" })).toBeUndefined()
     expect(mergeWakeAddress({ agent: "bad id" })).toBeUndefined()
+    expect(mergeWakeAddress({ agent: "build" })).toBeUndefined()
     expect(mergeWakeAddress({ agent: 42 })).toBeUndefined()
     expect(mergeWakeAddress(undefined)).toBeUndefined()
   })

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
+import { isMergeTurnWakeText, mergeTurnWakeText } from "../../src/core/coordinator/coordinator-wait.ts"
 import { isMessageWake, repository, context } from "./helpers"
 
 describe("agent-to-agent messaging (enabled with the plugin)", () => {
@@ -57,6 +58,21 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     } finally {
       await dispose()
     }
+  })
+
+  test("a stored merge-turn wake is not replayed as a duplicate wake", async () => {
+    const { ctx, calls, storage } = context(repository())
+    storage.set("goal/msg/v1/ses_worker", [{
+      id: "merge-wake",
+      from: "goal-loop-coordinator",
+      to: "ses_worker",
+      text: mergeTurnWakeText("mine"),
+      at: 1,
+    }])
+    const dispose = await (plugin as any).setup(ctx)
+    await dispose()
+    expect(calls.prompts.filter((p: any) => isMergeTurnWakeText(String(p.text)))).toHaveLength(0)
+    expect(storage.get("goal/msg/v1/ses_worker")).toHaveLength(1)
   })
 
   test("the unread hint appears for undelivered mail and clears after a read", async () => {

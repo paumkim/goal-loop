@@ -140,4 +140,51 @@ describe("standby watcher tick reentrancy", () => {
       await dispose?.()
     }
   })
+
+  test("non-ses standby addresses are rejected without poisoning shared kv", async () => {
+    const directory = repository()
+    mkdirSync(join(directory, ".term/coordinator"), { recursive: true })
+    const statePath = join(directory, ".term/coordinator/state.json")
+    writeFileSync(statePath, JSON.stringify({ leases: { mine: { status: "submitted" } }, mergeLock: null }))
+    const { ctx, calls, storage, stop } = context(directory)
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
+      const result = await standby.execute({ slug: "mine" }, toolContext("not-a-real-session"))
+      expect(String(result.content)).toContain("Standby unavailable")
+      expect([...storage.keys()].some((key) => key.startsWith(STANDBY_PREFIX))).toBe(false)
+      expect([...storage.keys()].some((key) => key.startsWith("goal/merge-obligation/"))).toBe(false)
+      expect(calls.prompts).toHaveLength(0)
+    } finally {
+      stop()
+      await dispose?.()
+    }
+  })
+
+  test("an invalid parent alias cannot retarget a real ses merge-turn wake", async () => {
+    const directory = repository()
+    mkdirSync(join(directory, ".term/coordinator"), { recursive: true })
+    const statePath = join(directory, ".term/coordinator/state.json")
+    writeFileSync(statePath, JSON.stringify({
+      leases: {
+        ahead: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" },
+        mine: { status: "submitted", submittedAt: "2026-11-26T01:00:00Z" },
+      },
+      mergeLock: null,
+    }))
+    const { ctx, calls, storage, stop } = context(directory)
+    ;(ctx.session as any).get = async (input: any) => ({ id: input?.sessionID ?? "ses_worker", parentID: "not-a-parent", tokens: {} })
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
+      expect(String((await standby.execute({ slug: "mine" }, toolContext("ses_worker"))).content)).toContain("Standby registered")
+      expect(storage.get(standbyKey("ses_worker", "mine"))).toMatchObject({ address: "ses_worker" })
+      expect([...storage.keys()].some((key) => key.includes("not-a-parent"))).toBe(false)
+    } finally {
+      stop()
+      await dispose?.()
+    }
+  })
 })

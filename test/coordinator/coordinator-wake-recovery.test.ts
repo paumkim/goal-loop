@@ -180,6 +180,20 @@ describe("standby watcher recovery (plugin)", () => {
     expect(w.counts.get("ses_owner")).toBeUndefined()
   })
 
+  test("a standby and an obligation for the same session and lease produce one wake", async () => {
+    const path = setup({ lease: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z" } })
+    const w = waker(path)
+    w.storage.set(standbyKey("ses_owner", "lease"), { slug: "lease", address: "ses_owner", at: 1 })
+    w.storage.set(mergeObligationKey("ses_owner", "lease"), { slug: "lease", address: "ses_owner", at: 1, notifiedAt: 0 })
+
+    w.tick()
+    await settle()
+    expect(w.sends).toHaveLength(1)
+    expect(w.prompts).toHaveLength(1)
+    expect(w.sends[0]!.to).toBe("ses_owner")
+    expect(w.prompts[0]!.sessionID).toBe("ses_owner")
+  })
+
   test("a lost wake re-queues the submitted head from its registered session", async () => {
     const path = setup({ stalled: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z", agent: "ses_owner" } })
     const w = waker(path)
