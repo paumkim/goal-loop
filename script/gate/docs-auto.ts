@@ -21,7 +21,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensureAnchor } from "../diag/spec-anchors.ts";
+import { REGION_END, REGION_START } from "../diag/spec-anchors.ts";
 import { esc } from "./docs-watch.ts";
 
 export const CHANGELOG_PATH = "docs/changelog.html";
@@ -85,6 +85,29 @@ export function deriveNote(slug: string, subjects: readonly string[], changedPat
   return `automated merge-next note for ${slug}: ${fileSummary}; ${subjectSummary}; ${pathSummary}; no manual docs editing required`;
 }
 
+/**
+ * Insert a balanced per-slug anchor inside the writable region WITHOUT adding lines.
+ * `spec-role-split` caps SPEC.md length; `spec-anchors` `validateAnchors`/`appendAnchor`
+ * accept `<!-- workstream:<slug>:start --><!-- workstream:<slug>:end -->` on one line,
+ * and `REGION_END` may follow `end` on the same line. Idempotent; never rewrites prose.
+ */
+export function ensureSpecAnchor(spec: string, slug: string): string {
+  if (!slug || /[^A-Za-z0-9._-]/.test(slug)) throw new Error(`invalid slug: ${slug}`);
+  const startMarker = `<!-- workstream:${slug}:start -->`;
+  const endMarker = `<!-- workstream:${slug}:end -->`;
+  const regionStart = spec.indexOf(REGION_START);
+  const regionEnd = spec.indexOf(REGION_END);
+  if (regionStart === -1 || regionEnd === -1 || regionEnd < regionStart) {
+    throw new Error("SPEC.md is missing the per-slug-workstreams region");
+  }
+  const region = spec.slice(regionStart, regionEnd);
+  if (region.includes(startMarker)) {
+    // already present; do not rewrite prose or add lines
+    return spec;
+  }
+  return `${spec.slice(0, regionEnd)}${startMarker}${endMarker}${spec.slice(regionEnd)}`;
+}
+
 /** Pure core: add a behavior-change comment when absent; ensure SPEC anchor without rewriting prose. */
 export function applyAutoDocs(
   changelogHtml: string,
@@ -95,7 +118,7 @@ export function applyAutoDocs(
   const changelog = hasBehaviorChange(changelogHtml, slug)
     ? changelogHtml
     : insertBehaviorChange(changelogHtml, slug, esc(note));
-  const nextSpec = ensureAnchor(spec, slug);
+  const nextSpec = ensureSpecAnchor(spec, slug);
   return { changelog, spec: nextSpec };
 }
 

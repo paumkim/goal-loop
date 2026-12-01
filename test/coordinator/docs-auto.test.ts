@@ -42,7 +42,7 @@ describe("applyAutoDocs", () => {
   test("ensures a balanced per-slug SPEC anchor without rewriting other slugs", () => {
     const spec = SPEC.replace(REGION_END, `<!-- workstream:other:start -->\nx\n<!-- workstream:other:end -->\n${REGION_END}`)
     const out = applyAutoDocs(PAGE, spec, "my-slug", "note")
-    expect(out.spec).toContain(`<!-- workstream:my-slug:start -->\n<!-- workstream:my-slug:end -->`)
+    expect(out.spec).toContain(`<!-- workstream:my-slug:start --><!-- workstream:my-slug:end -->`)
     expect(out.spec).toContain("<!-- workstream:other:start -->\nx\n<!-- workstream:other:end -->")
     expect(out.spec.indexOf("workstream:my-slug")).toBeLessThan(out.spec.indexOf(REGION_END))
   })
@@ -116,7 +116,7 @@ describe("docs-auto CLI on a temp repo", () => {
       expect(changelog).toContain("<!-- behavior-change: cli-slug —")
       expect(changelog).toContain("1 tracked file changed")
       expect(changelog).toContain("commits: feat: change a")
-      expect(spec).toContain("<!-- workstream:cli-slug:start -->\n<!-- workstream:cli-slug:end -->")
+      expect(spec).toContain("<!-- workstream:cli-slug:start --><!-- workstream:cli-slug:end -->")
       // no commit was made by docs-auto
       expect(git(dir, ["log", "--oneline", "-1"])).toContain("feat: change a")
       // idempotent
