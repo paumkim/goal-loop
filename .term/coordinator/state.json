@@ -564,6 +564,67 @@
       "submittedAt": "2026-12-01T13:11:36Z",
       "mergedAt": "2026-12-01T13:16:09Z",
       "mergedInto": "dev"
+    },
+    "plugin-agents-bugs-cleanups": {
+      "agent": "plugin-lead",
+      "paths": "src/plugin,src/agents",
+      "branch": "wt/plugin-agents-bugs-cleanups",
+      "worktree": "worktree/wt-plugin-agents-bugs-cleanups",
+      "status": "claimed",
+      "createdAt": "2026-12-01T13:18:12Z",
+      "activityAt": "2026-12-01T13:18:12Z",
+      "activity": "claimed plugin-agents-bugs-cleanups — ready for work",
+      "session": "ses_dce4fee6cffdVJIX4pZzTJGbeq",
+      "sessionAt": "2026-12-01T13:18:12Z"
+    },
+    "core-runtime-bugs-cleanups": {
+      "agent": "core-engineer",
+      "paths": "src/core,src/runtime,src/hooks.ts",
+      "branch": "wt/core-runtime-bugs-cleanups",
+      "worktree": "worktree/wt-core-runtime-bugs-cleanups",
+      "status": "claimed",
+      "createdAt": "2026-12-01T13:18:13Z",
+      "activityAt": "2026-12-01T13:18:13Z",
+      "activity": "claimed core-runtime-bugs-cleanups — ready for work",
+      "session": "ses_dce4fee6dffceX8ppucFgIuy4P",
+      "sessionAt": "2026-12-01T13:18:13Z"
+    },
+    "quality-docs-bugs-cleanups": {
+      "agent": "quality-auditor",
+      "paths": "test,docs,SPEC.md,specs,AGENTS.md,README.md,CONTRIBUTING.md,CONVENTIONS.md,GLOSSARY.md,STRUCTURE.md,RELEASE-CHECKLIST.md,MAINTAINER.md,tsconfig.json,bunfig.toml,install.sh,bun.lock",
+      "branch": "wt/quality-docs-bugs-cleanups",
+      "worktree": "worktree/wt-quality-docs-bugs-cleanups",
+      "status": "claimed",
+      "createdAt": "2026-12-01T13:18:21Z",
+      "activityAt": "2026-12-01T13:18:21Z",
+      "activity": "claimed quality-docs-bugs-cleanups — ready for work",
+      "session": "ses_dce4fee6bffeP32KhqgPZSeDLp",
+      "sessionAt": "2026-12-01T13:18:21Z"
+    },
+    "interface-tooling-bugs-cleanups": {
+      "agent": "interface-engineer",
+      "paths": "src/tui,src/prompter,bin,script,packages/coordinator,dist,index.ts,rpc.ts,tui.ts,opencode.json.example",
+      "branch": "wt/interface-tooling-bugs-cleanups",
+      "worktree": "worktree/wt-interface-tooling-bugs-cleanups",
+      "status": "claimed",
+      "createdAt": "2026-12-01T13:18:24Z",
+      "activityAt": "2026-12-01T13:18:24Z",
+      "activity": "claimed interface-tooling-bugs-cleanups — ready for work",
+      "session": "ses_dce4fee6cffbaMhvPR9qpMbfAM",
+      "sessionAt": "2026-12-01T13:18:24Z"
+    },
+    "loop-test-env-skip": {
+      "agent": "",
+      "paths": "packages/loop/test",
+      "branch": "wt/loop-test-env-skip",
+      "worktree": "worktree/wt-loop-test-env-skip",
+      "status": "done",
+      "createdAt": "2026-12-01T13:52:26Z",
+      "activityAt": "2026-12-01T13:56:06Z",
+      "activity": "submitted loop-test-env-skip — awaiting merge",
+      "submittedAt": "2026-12-01T13:56:06Z",
+      "mergedAt": "2026-12-01T14:09:20Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
