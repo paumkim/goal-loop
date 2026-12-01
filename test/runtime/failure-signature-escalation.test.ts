@@ -161,3 +161,25 @@ describe("repeated failure-signature escalation", () => {
     expect(steer.text).not.toContain("Diagnostic artifact:")
   })
 })
+
+describe("retry_streak no-progress signal", () => {
+  test("retry_streak fires when a not_met verdict lands after consecutive failures", async () => {
+    const h = harness({ maxRetries: 100 })
+    await h.set("fix the failing tests")
+    // Pile up consecutive execution failures; record.retries climbs to 3 before any verdict lands.
+    for (let i = 0; i < 3; i++) {
+      h.controller.onExecutionStarted(SID)
+      h.controller.onExecutionFailed(SID, { message: `connection reset ${i}` })
+      await h.clock.advance(60_000)
+    }
+    expect(h.controller.get(SID)?.retries).toBe(3)
+    // A not_met verdict then lands; retries reset, but no-progress recognition must see the pre-reset streak.
+    h.verdicts.push({ verdict: "not_met", reason: "still failing" })
+    await h.turn()
+    const notice = h.notices.find((n) => n.title === "Repeated failure — rotating strategy")
+    expect(notice).toBeDefined()
+    expect(String(notice?.message)).toContain("retry_streak")
+    // A landed verdict clears the streak afterwards.
+    expect(h.controller.get(SID)?.retries).toBe(0)
+  })
+})

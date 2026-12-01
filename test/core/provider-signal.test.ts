@@ -1,0 +1,43 @@
+import { describe, expect, test } from "bun:test"
+import { parseRetryAfter, readProviderSignal } from "../../src/core/provider/signal.ts"
+import { retryDelayMs } from "../../src/core/provider/retry.ts"
+
+describe("readProviderSignal retryAfterMs", () => {
+  test("a retryAfterMs field is already milliseconds, not Retry-After seconds", () => {
+    expect(readProviderSignal({ status: 429, retryAfterMs: 5000 }).retryAfterMs).toBe(5000)
+    expect(readProviderSignal({ status: 429, retryAfterMs: 5000 }).retryAfterMs).not.toBe(5_000_000)
+    expect(readProviderSignal({ status: 429, retryAfterMs: 0 }).retryAfterMs).toBe(0)
+    expect(readProviderSignal({ status: 429, retryAfterMs: 12.9 }).retryAfterMs).toBe(12)
+  })
+
+  test("a retryAfterMs field rejects non-finite, negative, and non-number values", () => {
+    expect(readProviderSignal({ status: 429, retryAfterMs: Number.NaN }).retryAfterMs).toBeUndefined()
+    expect(readProviderSignal({ status: 429, retryAfterMs: Number.POSITIVE_INFINITY }).retryAfterMs).toBeUndefined()
+    expect(readProviderSignal({ status: 429, retryAfterMs: -1 }).retryAfterMs).toBeUndefined()
+    expect(readProviderSignal({ status: 429, retryAfterMs: "5000" }).retryAfterMs).toBeUndefined()
+  })
+
+  test("readProviderSignal output feeds retryDelayMs without a 1000x inflation", () => {
+    expect(retryDelayMs(readProviderSignal({ status: 429, retryAfterMs: 5000 }), 1000)).toBe(5000)
+  })
+
+  test("header-derived Retry-After seconds are still converted to milliseconds", () => {
+    expect(readProviderSignal({ status: 429 }, { "retry-after": "2" }).retryAfterMs).toBe(2000)
+    expect(readProviderSignal({ status: 429 }, { "retry-after": "150ms" }).retryAfterMs).toBe(150)
+  })
+
+  test("a retry-after header wins over a retryAfterMs field", () => {
+    expect(readProviderSignal({ status: 429, retryAfterMs: 5000 }, { "retry-after": "1" }).retryAfterMs).toBe(1000)
+  })
+})
+
+describe("parseRetryAfter", () => {
+  test("bare numbers are Retry-After seconds; explicit units carry their own scale", () => {
+    expect(parseRetryAfter(2)).toBe(2000)
+    expect(parseRetryAfter("2")).toBe(2000)
+    expect(parseRetryAfter("12ms")).toBe(12)
+    expect(parseRetryAfter("1.5s")).toBe(1500)
+    expect(parseRetryAfter("2m")).toBe(120_000)
+    expect(parseRetryAfter("1h")).toBe(3_600_000)
+  })
+})

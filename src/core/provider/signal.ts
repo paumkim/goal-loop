@@ -72,6 +72,11 @@ export function parseRetryAfter(value: unknown, now = Date.now()): number | unde
   return undefined
 }
 
+/** A `retryAfterMs` field is already milliseconds; keep it finite and non-negative, floor it. NOT `Retry-After` seconds. */
+function asRetryAfterMs(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined
+}
+
 /** Case-insensitive header read; arrays take the first value. */
 function header(headers: Loose | undefined, name: string): string | undefined {
   if (!headers) return undefined
@@ -116,7 +121,7 @@ export function readProviderSignal(error: unknown, headers?: unknown, now = Date
   const code = firstString(record.code, nested?.code)
   const type = firstString(record.type, record.name, nested?.type)
   const message = firstString(record.message, nested?.message, record.detail, record.error, record.reason)
-  const retryAfterMs = status === undefined ? fromHeaders : (fromHeaders ?? parseRetryAfter(record.retryAfterMs, now))
+  const retryAfterMs = status === undefined ? fromHeaders : (fromHeaders ?? asRetryAfterMs(record.retryAfterMs))
   return {
     ...(status !== undefined ? { status } : {}),
     ...(code !== undefined ? { code } : {}),

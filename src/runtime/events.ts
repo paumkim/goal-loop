@@ -117,7 +117,9 @@ export function createRouter(input: { controller: GoalController; background: Ba
         return
       case "session.execution.started":
         if (!sessionID) return
-        noteStreamActivity(sessionID)
+        // `execution.started` is not streaming activity; arming the idle judge here can fire before
+        // any output or before `execution.succeeded`. Liveness comes from deltas/tool calls and a
+        // `execution.succeeded` re-arm.
         return guard(() => {
           background.executionStarted(sessionID)
           controller.onExecutionStarted(sessionID)
@@ -131,9 +133,12 @@ export function createRouter(input: { controller: GoalController; background: Ba
         return guard(() => controller.onToolCalled(sessionID))
       case "session.execution.succeeded":
         if (!sessionID) return
-        // The provider stream stopped; the idle timer armed by the last delta or tool call owns judging
-        // that turn. A terminal event may arrive before the last token, so it must never trigger a
-        // verdict itself — that is the silent fallback this path replaces.
+        // The provider stream stopped; the idle timer owns judging that turn. A terminal event may arrive
+        // before the last token, so it must never trigger a verdict itself — that is the silent fallback
+        // this path replaces. Clear any timer armed earlier and re-arm a fresh idle window measured from
+        // when execution actually finished, so judging needs stream-quiet.
+        stopStream(sessionID)
+        noteStreamActivity(sessionID)
         guard(() => background.executionEnded(sessionID))
         return guard(() => controller.onBackgroundDrained())
       case "session.execution.failed":

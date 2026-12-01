@@ -72,6 +72,11 @@ describe("config", () => {
     expect(resolveConfig({}, { OPENCODE_GOAL_COMMIT_BRANCH: "release" }).commit.branch).toBe("release")
     expect(resolveConfig({}, { OPENCODE_GOAL_REQUIRE_COMMIT: "0" }).commit.enabled).toBe(false)
     expect(resolveConfig({}, { OPENCODE_GOAL_REQUIRE_COMMIT: "yes" }).commit.enabled).toBe(true)
+    // env override wins over an explicitly set boolean option
+    expect(resolveConfig({ requireCommit: true }, { OPENCODE_GOAL_REQUIRE_COMMIT: "0" }).commit.enabled).toBe(false)
+    expect(resolveConfig({ requireCommit: false }, { OPENCODE_GOAL_REQUIRE_COMMIT: "1" }).commit.enabled).toBe(true)
+    // unparseable env value falls back to the option, not the default
+    expect(resolveConfig({ requireCommit: false }, { OPENCODE_GOAL_REQUIRE_COMMIT: "nonsense" }).commit.enabled).toBe(false)
     expect(resolveConfig({ coordinator: false }).commit.coordinator).toBe(false)
     expect(resolveConfig({ coordinator: true }).commit.coordinator).toBe(true)
     expect(resolveConfig({}, { OPENCODE_GOAL_COORDINATOR: "off" }).commit.coordinator).toBe(false)

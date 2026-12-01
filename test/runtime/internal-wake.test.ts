@@ -89,6 +89,35 @@ describe("the router judges on stream idle, never on a terminal event", () => {
     expect(calls.succeeded).toEqual(["ses_owner"])
   })
 
+  test("execution.started alone does not arm the idle judge", async () => {
+    const { route, calls, event } = router()
+    route(event("session.execution.started", "ses_owner"))
+    await idle()
+    expect(calls.succeeded).toEqual([])
+  })
+
+  test("a no-output turn is judged once after execution.succeeded re-arms the idle window", async () => {
+    const { route, calls, event } = router()
+    route(event("session.execution.started", "ses_owner"))
+    route(event("session.execution.succeeded", "ses_owner"))
+    expect(calls.succeeded).toEqual([])
+    await idle()
+    expect(calls.succeeded).toEqual(["ses_owner"])
+  })
+
+  test("execution.succeeded clears a timer armed by earlier activity and re-arms from completion", async () => {
+    const { route, calls, event } = router()
+    route(event("session.execution.started", "ses_owner"))
+    route(event("session.text.delta", "ses_owner", { delta: "half" }))
+    // A delta arms the idle timer; succeeded must clear it and measure quiet from completion.
+    await new Promise((r) => setTimeout(r, 300))
+    route(event("session.execution.succeeded", "ses_owner"))
+    await new Promise((r) => setTimeout(r, 200))
+    expect(calls.succeeded).toEqual([])
+    await idle()
+    expect(calls.succeeded).toEqual(["ses_owner"])
+  })
+
   test("a failed or interrupted execution drops the pending judge", async () => {
     const { route, calls, event } = router()
     route(event("session.text.delta", "ses_owner", { delta: "partial" }))
