@@ -871,6 +871,21 @@
       "submittedAt": "2026-12-01T20:32:41Z",
       "mergedAt": "2026-12-01T20:35:51Z",
       "mergedInto": "dev"
+    },
+    "ignore-agents-tasks": {
+      "agent": "orchestrator",
+      "paths": ".gitignore",
+      "branch": "wt/ignore-agents-tasks",
+      "worktree": "worktree/wt-ignore-agents-tasks",
+      "status": "done",
+      "createdAt": "2026-12-01T21:41:31Z",
+      "activityAt": "2026-12-01T21:45:23Z",
+      "activity": "submitted ignore-agents-tasks — awaiting merge",
+      "session": "ses_dcc774058ffekTQsb07Rh5tLrD",
+      "sessionAt": "2026-12-01T21:41:31Z",
+      "submittedAt": "2026-12-01T21:45:23Z",
+      "mergedAt": "2026-12-01T21:54:10Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
