@@ -360,6 +360,8 @@ export default Plugin.define({
     // its normal summary. A Map keeps
     // concurrent sessions independent; each caller drops its own mark when compact() fails.
     const resetPending = new Map<string, string>()
+    // First context request after a reset: trim checkpoint `<recent-context>` once. See registerHooks.
+    const resetTrimSessions = new Set<string>()
 
     await registerTools({
       ctx,
@@ -472,6 +474,7 @@ export default Plugin.define({
       handleBareLoop,
       startQueueLoop,
       resetPending,
+      resetTrimSessions,
       isInjectedPrompt,
       evaluatorChildren,
       seenBackgroundResults,
