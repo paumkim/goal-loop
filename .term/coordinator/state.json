@@ -784,15 +784,30 @@
     },
     "fix-merge-wake-addressing": {
       "agent": "build",
-      "paths": "src/plugin/hooks/standby.ts,src/core/coordinator/coordinator-wait.ts,src/plugin/hooks/messaging.ts,tests",
+      "paths": "src/plugin/hooks/standby.ts,src/core/coordinator/coordinator-wait.ts,src/plugin/hooks/messaging.ts,test,SPEC.md",
       "branch": "wt/fix-merge-wake-addressing",
       "worktree": "worktree/wt-fix-merge-wake-addressing",
+      "status": "done",
+      "createdAt": "2026-12-01T19:10:14Z",
+      "activityAt": "2026-12-01T19:10:14Z",
+      "activity": "submitted fix-merge-wake-addressing — awaiting merge",
+      "submittedAt": "2026-12-01T19:10:14Z",
+      "session": "ses_dcdcc1e26ffeRt0fUcfErqh9RO",
+      "sessionAt": "2026-12-01T19:10:14Z",
+      "mergedAt": "2026-12-01T19:17:49Z",
+      "mergedInto": "dev"
+    },
+    "auto-docs-on-merge": {
+      "agent": "opencode",
+      "paths": "packages/coordinator/**,script/gate/**,script/diag/**,test/coordinator/**,packages/coordinator/test/**,docs/parallel-work.md,docs/changelog.html,script/README.md,packages/coordinator/README.md,SPEC.md,AGENTS.md",
+      "branch": "wt/auto-docs-on-merge",
+      "worktree": "worktree/wt-auto-docs-on-merge",
       "status": "claimed",
-      "createdAt": "2026-12-01T18:31:26Z",
-      "activityAt": "2026-12-01T18:31:26Z",
-      "activity": "claimed fix-merge-wake-addressing — ready for work",
-      "session": "ses_dcd20f2b3ffcFJDPi6fhtWxAgz",
-      "sessionAt": "2026-12-01T18:31:26Z"
+      "createdAt": "2026-12-01T19:07:00Z",
+      "activityAt": "2026-12-01T19:07:00Z",
+      "activity": "claimed auto-docs-on-merge — ready for work",
+      "session": "ses_dcd054eadffeynSpFi0Ia6S7w5",
+      "sessionAt": "2026-12-01T19:07:00Z"
     }
   },
   "mergeLock": null,
