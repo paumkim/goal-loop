@@ -18,15 +18,6 @@ function repository(): string {
   return dir
 }
 
-const toolContext = (sessionID: string) => ({
-  sessionID,
-  agent: "goal-loop",
-  messageID: "msg_reentry",
-  id: "call_reentry",
-  signal: new AbortController().signal,
-  progress: async () => {},
-})
-
 function context(directory: string) {
   const calls = { prompts: [] as any[], tools: [] as any[] }
   const storage = new Map<string, unknown>()
@@ -111,8 +102,8 @@ describe("standby watcher tick reentrancy", () => {
     try {
       dispose = await (plugin as any).setup(ctx)
       watcher.restore()
-      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
-      expect(String((await standby.execute({ slug: "mine" }, toolContext("ses_worker"))).content)).toContain("Standby registered")
+      // Seed the parked standby record directly in test storage.
+      storage.set(standbyKey("ses_worker", "mine"), { slug: "mine", address: "ses_worker", at: Date.now() })
       expect(storage.has(standbyKey("ses_worker", "mine"))).toBe(true)
 
       // The earlier lease landed; two consecutive 2s ticks now both see a merge turn while the first is
@@ -147,16 +138,23 @@ describe("standby watcher tick reentrancy", () => {
     const statePath = join(directory, ".term/coordinator/state.json")
     writeFileSync(statePath, JSON.stringify({ leases: { mine: { status: "submitted" } }, mergeLock: null }))
     const { ctx, calls, storage, stop } = context(directory)
+    const watcher = captureTick(ctx, 0)
     let dispose: (() => Promise<void>) | undefined
     try {
       dispose = await (plugin as any).setup(ctx)
-      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
-      const result = await standby.execute({ slug: "mine" }, toolContext("not-a-real-session"))
-      expect(String(result.content)).toContain("Standby unavailable")
+      watcher.restore()
+      // A poisoned record seeded directly in shared kv: non-`ses` addresses can never be wake targets.
+      const poisonedKey = `${STANDBY_PREFIX}not-a-real-session/mine`
+      storage.set(poisonedKey, { slug: "mine", address: "not-a-real-session", at: Date.now() })
+      watcher.tick()
+      await settle(100)
+      expect(storage.has(poisonedKey)).toBe(false)
       expect([...storage.keys()].some((key) => key.startsWith(STANDBY_PREFIX))).toBe(false)
       expect([...storage.keys()].some((key) => key.startsWith("goal/merge-obligation/"))).toBe(false)
+      expect([...storage.keys()].some((key) => key.includes("not-a-real-session"))).toBe(false)
       expect(calls.prompts).toHaveLength(0)
     } finally {
+      watcher.restore()
       stop()
       await dispose?.()
     }
@@ -175,14 +173,33 @@ describe("standby watcher tick reentrancy", () => {
     }))
     const { ctx, calls, storage, stop } = context(directory)
     ;(ctx.session as any).get = async (input: any) => ({ id: input?.sessionID ?? "ses_worker", parentID: "not-a-parent", tokens: {} })
+    const watcher = captureTick(ctx, 0)
     let dispose: (() => Promise<void>) | undefined
     try {
       dispose = await (plugin as any).setup(ctx)
-      const standby = calls.tools.find((tool: any) => tool.name === "goal_standby")
-      expect(String((await standby.execute({ slug: "mine" }, toolContext("ses_worker"))).content)).toContain("Standby registered")
+      watcher.restore()
+      // Seed the standby record for the real ses session; an invalid parent alias must not retarget it.
+      storage.set(standbyKey("ses_worker", "mine"), { slug: "mine", address: "ses_worker", at: Date.now() })
       expect(storage.get(standbyKey("ses_worker", "mine"))).toMatchObject({ address: "ses_worker" })
       expect([...storage.keys()].some((key) => key.includes("not-a-parent"))).toBe(false)
+
+      // The earlier lease lands; the parked session's merge-turn wake goes only to ses_worker.
+      writeFileSync(statePath, JSON.stringify({
+        leases: { mine: { status: "submitted", submittedAt: "2026-11-26T01:00:00Z" } },
+        mergeLock: null,
+      }))
+      const before = calls.prompts.length
+      watcher.tick()
+      await settle(100)
+      const wakes = calls.prompts.slice(before).filter((p: any) => String(p.text).startsWith("goal-loop: it is your merge turn for lease mine"))
+      expect(wakes.map((p: any) => p.sessionID)).toEqual(["ses_worker"])
+      expect(wakes.some((p: any) => p.sessionID === "not-a-parent")).toBe(false)
+      expect(calls.prompts.some((p: any) => p.sessionID === "not-a-parent")).toBe(false)
+      expect([...storage.keys()].some((key) => key.includes("not-a-parent"))).toBe(false)
+      expect(storage.has(mergeObligationKey("ses_worker", "mine"))).toBe(true)
+      expect(storage.has(standbyKey("ses_worker", "mine"))).toBe(false)
     } finally {
+      watcher.restore()
       stop()
       await dispose?.()
     }

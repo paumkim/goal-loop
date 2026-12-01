@@ -303,7 +303,7 @@ describe("coordinator lease race fixes", () => {
     expect(lease("b").status).toBe("submitted")
   })
 
-  test("--wait-for-turn times out while not head, then waits through to a green landing", () => {
+  test("--wait-for-turn times out while not head, then waits through to a green landing", async () => {
     setup("true")
     expect(run(dir, ["claim", "old", "--agent", "t", "--paths", "old.txt"]).status).toBe(0)
     const wtOld = join(dir, "worktree", "wt-old")
@@ -324,11 +324,14 @@ describe("coordinator lease race fixes", () => {
     expect(`${timed.stderr}${timed.stdout}`).toContain("FIFO head")
     expect(lease("new").status).toBe("submitted")
 
-    // Head lands; the waiter is now head but stale, so --wait rebases it and lands it.
+    // `merge-next --wait` implies FIFO waiting (no separate `--wait-for-turn`): invoke it on the
+    // still-queued lease, then land the ahead head; the queued call waits its turn and lands green.
+    const queued = Bun.spawn([SCRIPT, "merge-next", "--wait"], { cwd: wtNew, env: { ...GIT_ENV }, stdout: "pipe", stderr: "pipe" })
     expect(run(wtOld, ["merge-next"]).status).toBe(0)
-    const result = run(wtNew, ["merge-next", "--wait-for-turn", "--wait"], { COORDINATOR_WAIT_FOR_TURN_TIMEOUT: "1" })
-    expect(`${result.stderr}${result.stdout}`).not.toContain("timed out")
-    expect(result.status).toBe(0)
+    const queuedOutput = (await new Response(queued.stdout).text()) + (await new Response(queued.stderr).text())
+    expect(await queued.exited).toBe(0)
+    expect(queuedOutput).not.toContain("timed out")
+    expect(queuedOutput).not.toContain("not the FIFO head")
     expect(lease("new").status).toBe("done")
   })
 
