@@ -2066,4 +2066,4 @@ workstream → lease slug → one-line summary index at its top. Workstream numb
 sessions; the lease slug is the stable key. `test/spec-role-split.test.ts` caps this file at 2,070
 lines and requires every workstream heading to live in exactly one of the two files — rotate old
 "Recent workstreams" entries into the archive rather than growing this file.
-
+### Follow-up (dev-branch-autocreate) — when a git repo has no `dev` branch, first-run scaffolding creates it pointing at the current HEAD (`src/core/foundation/workflow.ts` `ensureGitRepoStartup` + `ensureGitBranch`), reading `devBranch` from the seeded `.term/coordinator/config.json` (default `dev`). It never switches branches, renames `main`, moves an existing ref, or overwrites anything; a repo with no commits yet is left untouched, and the write is `wx`. Pinned by `test/coordinator/bootstrap.test.ts`.
