@@ -28,6 +28,7 @@ const fixture = () => {
   writeFileSync(join(dir, "docs", "changelog.html"), "<html></html>\n")
   writeFileSync(join(dir, "script", "gate", "one.ts"), "export {}\n")
   writeFileSync(join(dir, "test", "existing.test.ts"), "test('old', () => {})\n")
+  writeHygieneScript(dir)
   git(dir, "add", "-A")
   git(dir, "commit", "-qm", "old")
   const old = git(dir, "rev-parse", "HEAD")
@@ -42,6 +43,13 @@ const run = (dir: string, old: string, next: string, slug: string, green: string
   JSON.parse(execFileSync("bash", [helper, dir, old, next, slug, green], { encoding: "utf8" }))
 
 const okMap = (rec: any) => Object.fromEntries(rec.checks.map((c: any) => [c.id, c.ok]))
+
+// Commit a minimal clean-code hygiene script; the `cleancode` item runs it on touched source paths.
+const writeHygieneScript = (dir: string, body = "#!/usr/bin/env bash\nexit 0\n") => {
+  const scripts = join(dir, ".agents", "skills", "clean-code-habits", "scripts")
+  mkdirSync(scripts, { recursive: true })
+  writeFileSync(join(scripts, "code-hygiene.sh"), body)
+}
 
 const coord = join(import.meta.dir, "..", "bin", "coordinator")
 const runCoord = (cwd: string, args: string[], extra: Record<string, string> = {}) =>
@@ -58,6 +66,7 @@ const mergeFixture = () => {
   writeFileSync(join(dir, "docs/changelog.html"), "<html><body></body></html>\n")
   writeFileSync(join(dir, "test/base.test.ts"), "test('base', () => {})\n")
   writeFileSync(join(dir, "script/gate/one.ts"), "export {}\n")
+  writeHygieneScript(dir)
   writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
   writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, "add", "-A")
@@ -112,13 +121,55 @@ describe("merge-next advancement gate", () => {
 })
 
 describe("advancement-checklist", () => {
-  test("an advancing change is five yes", () => {
+  test("an advancing change is six yes", () => {
     const { dir, old, next } = fixture()
     const rec = run(dir, old, next, "my-lease", "yes")
     expect(rec.verdict).toBe("yes")
     expect(okMap(rec)).toEqual({
-      changed: "yes", declared: "yes", tested: "yes", preserved: "yes", green: "yes",
+      changed: "yes", declared: "yes", tested: "yes", preserved: "yes", green: "yes", cleancode: "yes",
     })
+  })
+
+  test("cleancode is the last checklist item", () => {
+    const { dir, old, next } = fixture()
+    const rec = run(dir, old, next, "my-lease", "yes")
+    expect(rec.checks.at(-1).id).toBe("cleancode")
+    expect(rec.checks.at(-1).ok).toBe("yes")
+  })
+
+  test("a clean-code hygiene error on a touched source path turns the verdict no", () => {
+    const { dir, old } = fixture()
+    writeHygieneScript(dir, "#!/usr/bin/env bash\necho 'error: debug leftovers'\nexit 1\n")
+    writeFileSync(join(dir, "docs", "changelog.html"), "<!-- behavior-change: my-lease — advances X. -->\n")
+    writeFileSync(join(dir, "test", "new.test.ts"), "test('new', () => {})\n")
+    git(dir, "add", "-A")
+    git(dir, "commit", "-qm", "new")
+    const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
+    expect(rec.verdict).toBe("no")
+    expect(okMap(rec).cleancode).toBe("no")
+    expect(rec.checks.at(-1).fix).toContain("code-hygiene.sh")
+  })
+
+  test("a missing clean-code hygiene script cannot prove clean code", () => {
+    const { dir, old } = fixture()
+    rmSync(join(dir, ".agents", "skills", "clean-code-habits", "scripts", "code-hygiene.sh"))
+    writeFileSync(join(dir, "docs", "changelog.html"), "<!-- behavior-change: my-lease — advances X. -->\n")
+    writeFileSync(join(dir, "test", "new.test.ts"), "test('new', () => {})\n")
+    git(dir, "add", "-A")
+    git(dir, "commit", "-qm", "new")
+    const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
+    expect(rec.verdict).toBe("no")
+    expect(okMap(rec).cleancode).toBe("no")
+  })
+
+  test("a change with no touched source path has nothing to check for cleancode", () => {
+    const { dir, next } = fixture()
+    writeFileSync(join(dir, "NOTES.md"), "docs only\n")
+    git(dir, "add", "-A")
+    git(dir, "commit", "-qm", "docs")
+    const rec = run(dir, next, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
+    expect(okMap(rec).cleancode).toBe("yes")
+    expect(rec.checks.at(-1).detail).toBe("no source files changed")
   })
 
   test("an unchanged tree is not an advancement", () => {
