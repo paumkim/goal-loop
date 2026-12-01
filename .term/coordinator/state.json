@@ -931,6 +931,21 @@
       "submittedAt": "2026-12-01T22:58:46Z",
       "mergedAt": "2026-12-01T23:01:37Z",
       "mergedInto": "dev"
+    },
+    "evaluator-cancel-converges": {
+      "agent": "orchestrator",
+      "paths": "src/plugin/harness/index.ts,src/runtime/evaluator.ts,src/runtime/controller/evaluation.ts,src/runtime/controller/evaluation-failure.ts,test/runtime/internal-wake.test.ts,test/runtime/controller-retry-failures.test.ts,test/plugin/judge.test.ts,docs/judge-flow.md,docs/changelog.html,SPEC.md",
+      "branch": "wt/evaluator-cancel-converges",
+      "worktree": "worktree/wt-evaluator-cancel-converges",
+      "status": "done",
+      "createdAt": "2026-12-01T23:43:37Z",
+      "activityAt": "2026-12-01T23:44:16Z",
+      "activity": "submitted evaluator-cancel-converges — awaiting merge",
+      "session": "ses_dcc217917ffebUz1VCbobs7u1R",
+      "sessionAt": "2026-12-01T23:43:37Z",
+      "submittedAt": "2026-12-01T23:44:16Z",
+      "mergedAt": "2026-12-01T23:47:29Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
