@@ -55,6 +55,17 @@ export class EvaluatorVerdictError extends EvaluationError {
 }
 
 /**
+ * The judge child was cancelled (or its session deleted) before it returned this turn's verdict — e.g. the
+ * user pressed esc in the terminal's subagents view. A cancelled verdict is neither a bad report nor a
+ * provider fault: retrying spawns a judge the user just stopped, and swallowing it left the goal evaluating
+ * forever (the pill stuck on "goal checking"). The controller pauses the goal so the state converges with
+ * one resumable diagnostic instead of a hang.
+ */
+export class EvaluationCancelledError extends EvaluationError {
+  override readonly name = "EvaluationCancelledError"
+}
+
+/**
  * Evaluates a goal condition after each turn.
  *
  * Both modes produce the verdict in a real child turn of the plugin's `evaluator` agent (native delegation shape).
@@ -108,9 +119,11 @@ export class Evaluator implements EvaluatorPort {
       // still use their own budgets; this one is deliberately event-driven.
       result = await this.deps.nativeVerdict!(request.sessionID, signal, request.turn, request.ownerInFlight)
     } catch (error) {
-      // An aborted caller or a quota failure propagates unchanged. Every other failure is an unreadable
-      // report: fail closed with a diagnostic instead of a not_met that would re-arm against a broken judge.
-      if (signal.aborted || isUsageLimitError(error) || error instanceof EvaluationTimeoutError) throw error
+      // An aborted caller, a quota failure or a cancelled judge child propagates unchanged. Every other
+      // failure is an unreadable report: fail closed with a diagnostic instead of a not_met that would
+      // re-arm against a broken judge. A cancel must keep its identity so the controller pauses instead of
+      // classifying it as an unreadable verdict or retrying a judge the user stopped.
+      if (signal.aborted || isUsageLimitError(error) || error instanceof EvaluationTimeoutError || error instanceof EvaluationCancelledError) throw error
       throw new EvaluatorVerdictError(`no usable evaluator subagent verdict: ${truncate(errorMessage(error), 200)}`)
     }
     // Boundary invariant: a verdict that resolves AFTER the caller aborted must not be returned. The pre-await

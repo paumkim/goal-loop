@@ -131,6 +131,52 @@ describe("the judge child converges when the host prompt ignores its abort signa
   })
 })
 
+describe("a judge child the user cancels settles the evaluation (live screenshot)", () => {
+  test("a user interrupt on the judge child pauses the goal instead of stranding the pill on checking", async () => {
+    const directory = repository()
+    const { ctx, calls, storage } = context(directory, { model: "provider/model" })
+    ;(ctx.session as any).context = async () => [evidence("fresh evidence for the judge")]
+    ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
+    ;(ctx.session as any).create = async () => ({ id: "ses_judge" })
+    ;(ctx.session as any).remove = async () => {}
+    ;(ctx.session as any).prompt = async (input: any) => { if (input.sessionID !== "ses_judge") void calls.prompts.push(input) }
+    let subscriptions = 0
+    ;(ctx as any).event = {
+      subscribe: (opts: { signal?: AbortSignal }) => (async function* () {
+        subscriptions++
+        if (subscriptions > 1) {
+          // The judge started, then the user pressed esc in the terminal's subagents view. The bus stays
+          // open with no further event: only the interrupt can end the verdict wait.
+          yield { type: "session.execution.started", data: { sessionID: "ses_judge" } }
+          yield { type: "session.execution.interrupted", data: { sessionID: "ses_judge", reason: "user" } }
+          await new Promise<void>((resolve) => opts.signal?.addEventListener("abort", () => resolve(), { once: true }))
+          return
+        }
+        for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await new Promise((r) => setImmediate(r))
+        yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
+        await new Promise((r) => setImmediate(r))
+        yield { type: "session.tool.called", data: { sessionID: "ses_1" } }
+        await new Promise((r) => setImmediate(r))
+        yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+      })(),
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const goal = calls.commands.find((command: any) => command.name === "goal")
+      await goal.execute({ sessionID: "ses_1", prompt: { text: "the parser is correct" }, delivery: "steer" })
+      await waitFor(() => (storage.get("goal/v1/ses_1") as any)?.status === "paused", 3_000)
+      const record = storage.get("goal/v1/ses_1") as any
+      expect(record.status).toBe("paused")
+      expect(record.pauseCause).toBe("user")
+      expect(record.reason).toContain("cancelled (user)")
+      // The owed evaluation marker is gone with the pause, so no restart re-judges a cancelled turn.
+      expect(record.pendingEvaluation).toBeUndefined()
+    } finally {
+      await dispose?.()
+    }
+  })
+})
+
 describe("the generate hook strips tools on an inherited-model judge child (CXXVIII pin)", () => {
   test("the child is toolless even though the parent session is no longer marked in-flight", async () => {
     const directory = repository()

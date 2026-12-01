@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test"
 import { createRouter, STREAM_IDLE_MS } from "../../src/runtime/events.ts"
 import { createHarness, evaluatorChildBySession } from "../../src/harness.ts"
+import { EvaluationCancelledError } from "../../src/runtime/evaluator.ts"
 
 const idle = () => new Promise((r) => setTimeout(r, STREAM_IDLE_MS + 40))
 
@@ -129,7 +130,7 @@ describe("the router judges on stream idle, never on a terminal event", () => {
 })
 
 /** A judge host that fails the first `failCount` prompts with `failure` before delivering a verdict. */
-function judgeHarness(failure: "transient" | "quota", failCount = 1, staleCompletion = false) {
+function judgeHarness(failure: "transient" | "quota" | "interrupt", failCount = 1, staleCompletion = false) {
   evaluatorChildBySession.clear()
   const child = "ses_judge"
   const notices: string[] = []
@@ -139,7 +140,9 @@ function judgeHarness(failure: "transient" | "quota", failCount = 1, staleComple
   const secondPrompt = new Promise<void>((resolve) => { releaseSecond = resolve })
   const error = failure === "quota"
     ? Object.assign(new Error("provider quota reached"), { status: 429 })
-    : Object.assign(new Error("ECONNRESET: transient host failure"), { status: 500 })
+    : failure === "interrupt"
+      ? undefined
+      : Object.assign(new Error("ECONNRESET: transient host failure"), { status: 500 })
   const ctx = {
     location: { directory: "/tmp" },
     session: {
@@ -164,6 +167,14 @@ function judgeHarness(failure: "transient" | "quota", failCount = 1, staleComple
           return
         }
         await secondPrompt
+        if (failure === "interrupt") {
+          // The user pressed esc in the subagents view after this generation started. The bus stays open
+          // with no further event, so only the interrupt itself can end the wait.
+          yield { type: "session.execution.started", data: { sessionID: child } }
+          yield { type: "session.execution.interrupted", data: { sessionID: child, reason: "user" } }
+          await new Promise<void>((resolve) => opts.signal?.addEventListener("abort", () => resolve(), { once: true }))
+          return
+        }
         if (staleCompletion) yield { type: "session.execution.succeeded", data: { sessionID: child } }
         yield { type: "session.execution.started", data: { sessionID: child } }
         yield { type: "session.text.delta", data: { sessionID: child, delta: '{"verdict":"met","reason":"the worker replied DONE"}' } }
@@ -209,6 +220,21 @@ describe("a transient judge-child failure is retried", () => {
     const { harness, prompts } = judgeHarness("quota", 3)
     await expect(harness.nativeVerdict("ses_owner", new AbortController().signal, 1, true)).rejects.toThrow()
     expect(prompts()).toBe(1)
+  })
+})
+
+describe("a cancelled judge child settles the verdict wait", () => {
+  test("an interrupt after the generation started fails as a cancellation instead of re-subscribing forever", async () => {
+    const { harness } = judgeHarness("interrupt", 0)
+    const outcome = await Promise.race([
+      harness.nativeVerdict("ses_owner", new AbortController().signal, 1, true).then(() => "verdict" as const, (error: unknown) => error),
+      new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 500)),
+    ])
+    // Before the interrupt was observed, the wait re-subscribed on an open bus with no terminal event:
+    // the goal stayed "checking" until a restart. A cancellation must reject promptly and keep its identity.
+    expect(outcome).not.toBe("timeout")
+    expect(outcome).toBeInstanceOf(EvaluationCancelledError)
+    expect((outcome as Error).message).toContain("cancelled (user)")
   })
 })
 

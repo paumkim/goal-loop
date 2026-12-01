@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 import { isUsageLimitError } from "../../src/core/errors/index.ts"
-import { EvaluationTimeoutError, EvaluatorVerdictError } from "../../src/runtime/evaluator.ts"
+import { EvaluationCancelledError, EvaluationTimeoutError, EvaluatorVerdictError } from "../../src/runtime/evaluator.ts"
 import { SID, flush, harness, met } from "./controller-harness.ts"
 
 describe("GoalController", () => {
@@ -167,6 +167,25 @@ describe("GoalController", () => {
     h.verdicts.push(met("recovered on a fresh verdict"))
     await h.turn()
     expect(h.controller.get(SID)?.status).toBe("achieved")
+  })
+
+  test("a cancelled judge child pauses the goal instead of leaving the pill on checking", async () => {
+    h = harness({ maxRetries: 3 })
+    await h.set()
+    h.verdicts.push(new EvaluationCancelledError("The evaluator child was cancelled (user) before a verdict."))
+    await h.turn()
+    const paused = h.controller.get(SID)
+    // The user stopped the judge: the goal converges on a resumable pause, not a retry against a judge
+    // they just cancelled and not an active record stuck mid-evaluation.
+    expect(paused?.status).toBe("paused")
+    expect(paused?.pauseCause).toBe("user")
+    expect(paused?.reason).toContain("cancelled (user)")
+    expect(paused?.pendingEvaluation).toBeUndefined()
+    expect(h.controller.snapshot(SID)?.evaluating).toBeFalse()
+    expect(h.requests.length).toBe(1)
+    expect(h.clock.pending).toBe(0) // no retry timer: a cancelled judge is never respawned
+    h.controller.onUserPrompt(SID)
+    expect(h.controller.get(SID)?.status).toBe("active")
   })
 
   test("an evaluator free-usage limit pauses the goal and waits for a message instead of retrying forever", async () => {

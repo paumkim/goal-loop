@@ -19,7 +19,7 @@ import { backgroundResultIDs, nativeEvaluationRequest, stripGoalEvaluations } fr
 import { currentTurnStart, hasParentReport, renderParentSummary, withoutSubagentReports } from "../../core/judging/transcript.ts"
 import { abortRunHandler, spawnHostChild, type ChildEvent } from "../host-child.ts"
 import { classifyJudgeText } from "../../core/judging/judge-dispatch.ts"
-import { EvaluatorVerdictError } from "../../runtime/evaluator.ts"
+import { EvaluationCancelledError, EvaluatorVerdictError } from "../../runtime/evaluator.ts"
 
 interface HarnessDeps {
   readonly ctx: Plugin.Context
@@ -177,6 +177,22 @@ export function createHarness(deps: HarnessDeps) {
                     if (!signal.aborted) { run.fail(data.error ?? data.reason ?? data.message ?? "judge execution failed"); run.abort() }
                     return
                   }
+                  // A cancelled or deleted judge child is a real outcome for THIS generation: the host settles
+                  // it without a verdict. Ignoring it re-subscribed the wait forever, so a user esc in the
+                  // subagents view left the goal "checking" until the plugin restarted. Settle it as a
+                  // cancellation the controller pauses on.
+                  if (evt.type === "session.execution.interrupted" || evt.type === "session.deleted") {
+                    if (!signal.aborted) {
+                      const why = String(data.reason ?? "interrupted")
+                      run.fail(new EvaluationCancelledError(
+                        evt.type === "session.deleted"
+                          ? "The evaluator child session was deleted before a verdict."
+                          : `The evaluator child was cancelled (${why}) before a verdict.`,
+                      ))
+                      run.abort()
+                    }
+                    return
+                  }
                 }
               } catch {
                 // Stream dropped: re-subscribe until the child itself reports a terminal event.
@@ -233,7 +249,9 @@ export function createHarness(deps: HarnessDeps) {
           if (!model) throw new Error("evaluator child model unavailable: session has no active model")
           return await spawnEvaluator(sessionID, model, prompt, signal, condition)
         } catch (error) {
-          if (signal.aborted || isUsageLimitError(error)) throw error
+          // A user-cancelled judge is a decision, not a transient spawn blip: respawning it immediately
+          // would start a judge the user just stopped. Fail straight through so the goal pauses.
+          if (signal.aborted || isUsageLimitError(error) || error instanceof EvaluationCancelledError) throw error
           last = error
           if (attempt === EVALUATOR_SPAWN_ATTEMPTS) break
           emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: `Evaluator child unavailable (${attempt}/${EVALUATOR_SPAWN_ATTEMPTS}); retrying…` })
