@@ -18,3 +18,4 @@ worktree/wt-*
 .package-integrity-test-*/
 opencode.json
 .term/goal-loop/
+.agents/tasks/
