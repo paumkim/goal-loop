@@ -2,7 +2,7 @@
 set -uo pipefail
 
 # Genuine-advancement checklist: compare a pre-merge tree with a merged tree.
-# Prints one JSON object with five yes/no items. The coordinator calls this
+# Prints one JSON object with six yes/no items. The coordinator calls this
 # before it fast-forwards dev, so a change that does not advance the system is
 # refused with an explicit list of failed items.
 #
@@ -63,6 +63,7 @@ fix_declared="add '<!-- behavior-change: ${slug} — <what changed> -->' to docs
 fix_tested="no test file changed; add a test under test/ (e.g. test/<area>/<name>.test.ts) that pins this change. Changed non-test files: ${changed_src:-none}"
 fix_preserved="restore the deleted tests or gate scripts: ${removed_paths:-unknown}. The gate refuses a change that shrinks the test or script/gate file count."
 fix_green="run 'bun run check' on the merged tree and fix the first failure it prints, then re-run: coordinator merge-next"
+fix_cleancode="run '.agents/skills/clean-code-habits/scripts/code-hygiene.sh <touched source paths>' in the merged tree, fix the reported errors, apply the five clean-code habits (.agents/skills/clean-code-habits/SKILL.md), keep style-only cleanup separate from behavior changes, commit, then re-run: coordinator merge-next"
 
 tested=no
 if printf '%s\n' "$changed_files" | grep -Eq "$test_pattern"; then
@@ -91,19 +92,60 @@ if [ "$new_tests" -ge "$old_tests" ] && [ "$new_gates" -ge "$old_gates" ]; then
   preserved=yes
 fi
 
+# Clean-code hygiene: the last item. Run the repo's clean-code hygiene script on every touched
+# source path in the merged tree; hygiene errors say no. The five clean-code habits
+# (.agents/skills/clean-code-habits/SKILL.md) stay with the author; this checks the mechanical
+# part. No touched source file means there is nothing to verify. A missing hygiene script in
+# the merged tree cannot prove clean code, so it says no.
+cleancode=yes
+cleancode_detail="no source files changed"
+cleancode_out=""
+hygiene_script="$repo/.agents/skills/clean-code-habits/scripts/code-hygiene.sh"
+source_pattern='\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|rb|php|cs|c|h|cpp|swift|sh|sql)$'
+
+is_source_file() {
+  local f="$1" base="${1##*/}"
+  if printf '%s' "$f" | grep -Eq "$source_pattern"; then return 0; fi
+  case "$base" in *.*) return 1 ;; esac # has a non-source extension
+  [ -f "$repo/$f" ] && head -n1 "$repo/$f" | grep -q '^#!' # extensionless script with a shebang
+}
+
+changed_source=()
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  if [ -f "$repo/$f" ] && is_source_file "$f"; then
+    changed_source+=("$repo/$f")
+  fi
+done <<< "$changed_files"
+
+if [ "${#changed_source[@]}" -gt 0 ]; then
+  if [ ! -f "$hygiene_script" ]; then
+    cleancode=no
+    cleancode_detail="clean-code hygiene script not found at .agents/skills/clean-code-habits/scripts/code-hygiene.sh in merged tree"
+  elif cleancode_out=$( (cd "$repo" && bash "$hygiene_script" "${changed_source[@]}") 2>&1 ); then
+    cleancode_detail="code-hygiene clean on ${#changed_source[@]} touched source file(s)"
+  else
+    cleancode=no
+    cleancode_detail="code-hygiene errors on touched source paths"
+    fix_cleancode="$fix_cleancode; output: $(printf '%s' "$cleancode_out" | tail -n 8 | tr '\n' ' ' | cut -c1-400)"
+  fi
+fi
+
 verdict=no
 if [ "$changed" = yes ] && [ "$declared" = yes ] && [ "$tested" = yes ] &&
-   [ "$preserved" = yes ] && [ "$green" = yes ]; then
+   [ "$preserved" = yes ] && [ "$green" = yes ] && [ "$cleancode" = yes ]; then
   verdict=yes
 fi
 
 jq -n \
   --arg slug "$slug" --arg old "$old" --arg new "$new" --arg verdict "$verdict" \
   --arg changed "$changed" --arg declared "$declared" --arg tested "$tested" \
-  --arg preserved "$preserved" --arg green "$green" \
+  --arg preserved "$preserved" --arg green "$green" --arg cleancode "$cleancode" \
+  --arg cleancode_detail "$cleancode_detail" \
   --arg tests "$old_tests -> $new_tests" --arg gates "$old_gates -> $new_gates" \
   --arg fix_changed "$fix_changed" --arg fix_declared "$fix_declared" \
   --arg fix_tested "$fix_tested" --arg fix_preserved "$fix_preserved" --arg fix_green "$fix_green" \
+  --arg fix_cleancode "$fix_cleancode" \
   '{
     slug: $slug, old: $old, new: $new, verdict: $verdict,
     checks: [
@@ -111,6 +153,7 @@ jq -n \
       {id: "declared",  ok: $declared,  detail: (if $declared == "yes" then "new behavior-change entry for " + $slug else "no new behavior-change entry for " + $slug end), fix: $fix_declared},
       {id: "tested",    ok: $tested,    detail: (if $tested == "yes" then "test file added or modified" else "no test file changed" end), fix: $fix_tested},
       {id: "preserved", ok: $preserved, detail: "test files " + $tests + ", gate scripts " + $gates, fix: $fix_preserved},
-      {id: "green",     ok: $green,     detail: (if $green == "yes" then "check green on merged tree" else "check did not pass" end), fix: $fix_green}
+      {id: "green",     ok: $green,     detail: (if $green == "yes" then "check green on merged tree" else "check did not pass" end), fix: $fix_green},
+      {id: "cleancode", ok: $cleancode, detail: $cleancode_detail, fix: $fix_cleancode}
     ]
   }'
