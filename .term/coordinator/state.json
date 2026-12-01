@@ -811,6 +811,33 @@
       "submittedAt": "2026-12-01T19:30:23Z",
       "mergedAt": "2026-12-01T19:40:51Z",
       "mergedInto": "dev"
+    },
+    "clean-code-habits": {
+      "agent": "build",
+      "paths": ".agents/skills/clean-code-habits,AGENTS.md,packages/coordinator/README.md,test/docs/clean-code-habits.test.ts",
+      "branch": "wt/clean-code-habits",
+      "worktree": "worktree/wt-clean-code-habits",
+      "status": "done",
+      "createdAt": "2026-12-01T19:57:10Z",
+      "activityAt": "2026-12-01T19:59:40Z",
+      "activity": "submitted clean-code-habits — awaiting merge",
+      "session": "ses_dcceb4fa8ffeHwvkpmItTlC963",
+      "sessionAt": "2026-12-01T19:57:10Z",
+      "submittedAt": "2026-12-01T19:59:40Z",
+      "mergedAt": "2026-12-01T20:03:01Z",
+      "mergedInto": "dev"
+    },
+    "feat-002-verify-indent": {
+      "agent": "build",
+      "paths": "src/runtime/controller/verify.ts,SPEC.md,docs/changelog.html,test/runtime/verify-indentation.test.ts",
+      "branch": "wt/feat-002-verify-indent",
+      "worktree": "worktree/wt-feat-002-verify-indent",
+      "status": "claimed",
+      "createdAt": "2026-12-01T19:58:32Z",
+      "activityAt": "2026-12-01T19:58:32Z",
+      "activity": "claimed feat-002-verify-indent — ready for work",
+      "session": "ses_dccd3f743ffe51rnMaRnP21jrD",
+      "sessionAt": "2026-12-01T19:58:32Z"
     }
   },
   "mergeLock": null,
