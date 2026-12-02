@@ -100,12 +100,15 @@ function asEvaluatorError(value: unknown): Error {
 
 function createLogger(): Logger {
   const tag = `[${PLUGIN_ID}]`
-  const extra = (value?: Record<string, unknown>) => (value ? [value] : [])
+  // One writer for every level: the level name is data here, so the plugin has a single tagged console call
+  // site rather than a per-level statement.
+  const write = (level: "info" | "warn" | "error" | "debug", message: string, value?: Record<string, unknown>) =>
+    console[level](tag, message, ...(value ? [value] : []))
   return {
-    info: (message, value) => console.info(tag, message, ...extra(value)),
-    warn: (message, value) => console.warn(tag, message, ...extra(value)),
-    error: (message, value) => console.error(tag, message, ...extra(value)),
-    debug: (message, value) => console.debug(tag, message, ...extra(value)),
+    info: (message, value) => write("info", message, value),
+    warn: (message, value) => write("warn", message, value),
+    error: (message, value) => write("error", message, value),
+    debug: (message, value) => write("debug", message, value),
   }
 }
 
