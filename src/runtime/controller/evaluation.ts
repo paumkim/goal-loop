@@ -1,8 +1,7 @@
 // Turn evaluation: the judge → gate → verdict pipeline, the deferral/check-in machinery, and the
 // failure/abstention recovery paths. Extracted from the state machine as free functions over a host that
 // exposes the maps, the persistence primitives and the terminal transitions the pipeline dispatches into.
-import { MAX_BUSY_RETRIES } from "../../core/foundation/config.ts"
-import { errorMessage, isUsageLimitError, retryDelayMs, type Classified } from "../../core/errors/index.ts"
+import { errorMessage, retryDelayMs, type Classified } from "../../core/errors/index.ts"
 import { ABSTENTION_REASON, evaluationAbstention } from "../../core/judging/evaluation-gate.ts"
 import { diffUsage, formatDuration, truncate } from "../../core/ui/format.ts"
 import { isAlreadySatisfiedLanding } from "../../core/judging/verdict.ts"
@@ -23,11 +22,18 @@ import {
 import type { BackgroundWork, EvaluationResult } from "../ports.ts"
 import { FAILURE_SIGNATURE_REPEAT_THRESHOLD, failureEscalationReason, persistFailureDiagnosticArtifact, recognizeNoProgress, strategyForRepeat } from "../../core/judging/failure-signature.ts"
 import { resolveProjectRoot } from "../../core/coordinator/git.ts"
-import { ABSTENTION_RETRY_MS, backoffMs, MAX_ABSTENTION_RETRIES, MAX_CHECKIN_BACKOFF_FACTOR, PAUSE_RETRY_MS, RETRY_BASE_MS, REEVALUATE_BASE_MS } from "./loop.ts"
-import { handleUnusableVerdict } from "./evaluation-failure.ts"
+import { backoffMs, MAX_CHECKIN_BACKOFF_FACTOR, PAUSE_RETRY_MS, RETRY_BASE_MS } from "./loop.ts"
 import { PRODUCING_CONDITION } from "./verdict.ts"
 import type { ControllerDeps, Runtime } from "./state.ts"
 import { verifyMet, type VerifyHost } from "./verify.ts"
+// Scheduled retry/recovery lives in its own module; names are re-exported so `Evaluation.*` is unchanged.
+import { retryDeferredBackgroundCheck, scheduleBusyRetry } from "./scheduled-retry/busy-retry.ts"
+import { scheduleAbstentionRetry } from "./scheduled-retry/abstention-retry.ts"
+import { evaluationFailed } from "./scheduled-retry/evaluator-retry.ts"
+
+export { retryDeferredBackgroundCheck, scheduleBusyRetry } from "./scheduled-retry/busy-retry.ts"
+export { scheduleAbstentionRetry } from "./scheduled-retry/abstention-retry.ts"
+export { evaluationFailed } from "./scheduled-retry/evaluator-retry.ts"
 /**
  * The subset of `GoalController` the evaluation pipeline reaches back into: the maps, the persistence
  * primitives it commits/publishes through, the read helpers it folds evidence with, and the terminal
@@ -210,16 +216,7 @@ export async function evaluate(
     // Evidence abstentions are timing, not a final answer: the finished turn's last reply can land after the
     // gate's short settle window. Re-read the transcript on a short bounded timer so the goal is judged
     // without a new user prompt. `empty-condition` and `nested-headless` are deliberate permanent abstentions.
-    if (result.abstain === "no-fresh-evidence" || result.abstain === "parent-active-no-summary") {
-      const attempt = runtime.abstentionRetries ?? 0
-      if (attempt < MAX_ABSTENTION_RETRIES) {
-        runtime.abstentionRetries = attempt + 1
-        host.schedule(runtime, ABSTENTION_RETRY_MS, () => {
-          void evaluate(host, record, runtime, ++runtime.epoch, tools, true).catch((error) =>
-            host.deps.log.error("abstention re-evaluation failed", { sessionID, error: errorMessage(error) }))
-        })
-      }
-    }
+    scheduleAbstentionRetry(host, record, runtime, sessionID, tools, result.abstain)
     return
   }
 
@@ -482,36 +479,6 @@ export function verifyHost(host: EvalHost): VerifyHost {
   }
 }
 
-export function evaluationFailed(host: EvalHost, record: GoalRecord, runtime: Runtime, tools: number, error: unknown): void {
-  const { log } = host.deps
-  log.warn("goal evaluation failed", { sessionID: record.sessionID, error: errorMessage(error) })
-  // An unreadable/foreign report or a judge the user cancelled is not a `not_met` to continue from: pause with
-  // the diagnostic instead of re-arming the worker against a judge that cannot be repaired.
-  if (handleUnusableVerdict(host, record, error)) return
-  const usageLimit = isUsageLimitError(error)
-  record.retries++
-  // A free-tier usage/rate limit is provider/account state, not a fault another retry from this session can
-  // clear. PAUSE the goal and wait for a user message to resume.
-  if (usageLimit) {
-    const reason = `Free usage limit reached — the judge child hit the provider's quota. Set a separate evaluator.model or wait for the quota window to reset, then send a message to resume.`
-    void host.pause(record, reason, "usage_limit")
-    return
-  }
-  if (host.deps.config.maxRetries > 0 && record.retries >= host.deps.config.maxRetries) {
-    const reason = `Goal failed after ${record.retries} consecutive evaluator failures (last: ${truncate(errorMessage(error), 120)}). Lower evaluator.timeoutMs, check provider connectivity, or raise maxRetries.`
-    record.failureLabel = "evaluator retries exhausted"
-    void host.settleTerminal(record, "failed", { kind: "failed", level: "error", title: "Goal failed", reason })
-    return
-  }
-  const delay = backoffMs(REEVALUATE_BASE_MS, 3, record.retries - 1)
-  host.commit(record)
-  host.notify(record.sessionID, "retry", "warning", "Goal still active", `Evaluator failed (${truncate(errorMessage(error), 120)}); retrying in ${formatDuration(delay)}.`)
-  host.schedule(runtime, delay, () => {
-    if (host.goals.get(record.sessionID) !== record || record.status !== "active" || host.running.has(record.sessionID)) return
-    void evaluate(host, record, runtime, ++runtime.epoch, tools, true).catch((e) => log.error("re-evaluation failed", { error: errorMessage(e) }))
-  })
-}
-
 export function handleFailure(host: EvalHost, record: GoalRecord, runtime: Runtime, failure: Classified, providerDetail = ""): void {
   const detail = providerDetail.trim()
   if (failure.kind === "fatal") {
@@ -656,63 +623,6 @@ export function ensureDeferredState(host: EvalHost, record: GoalRecord, runtime:
   } else {
     host.emit(record)
   }
-}
-
-/** Retry background-state resolution with bounded backoff when a busy check fails. */
-export function scheduleBusyRetry(host: EvalHost, record: GoalRecord, runtime: Runtime): void {
-  const sessionID = record.sessionID
-  const attempt = runtime.busyRetries ?? 0
-  if (attempt >= MAX_BUSY_RETRIES) {
-    host.deps.log.warn("busy-check retries exhausted; evaluating with carried tools", { sessionID })
-    runtime.busyRetries = undefined
-    // Fall through to evaluate with whatever tools we have — better than hanging forever.
-    const carried = runtime.carriedToolCalls
-    runtime.carriedToolCalls = 0
-    host.clearDeferred(runtime, record)
-    void evaluate(host, record, runtime, ++runtime.epoch, carried, true).catch((e) => host.deps.log.error("fallback evaluation failed", { error: errorMessage(e) }))
-    return
-  }
-  const delay = backoffMs(RETRY_BASE_MS, 4, attempt)
-  runtime.busyRetries = attempt + 1
-  host.notify(sessionID, "retry", "warning", "Goal still active", `Could not check background work state; retrying in ${formatDuration(delay)}.`)
-  host.schedule(runtime, delay, () => {
-    void retryDeferredBackgroundCheck(host, record, runtime).catch((error) => {
-      host.deps.log.error("busy-check retry failed", { sessionID, error: errorMessage(error) })
-    })
-  })
-}
-
-/** Re-attempt busy/background resolution for a deferred turn (busy-check failure or drain retry). */
-export async function retryDeferredBackgroundCheck(host: EvalHost, record: GoalRecord, runtime: Runtime): Promise<void> {
-  const sessionID = record.sessionID
-  if (host.isDisposed()) return
-  if (host.goals.get(sessionID) !== record || record.status !== "active") return
-  if (runtime.evaluating || host.running.has(sessionID)) return
-  const epoch = ++runtime.epoch
-  const work = await host.deps.background.busy(sessionID).catch((error): BackgroundWork | undefined => {
-    host.deps.log.warn("goal busy check failed; will retry", { sessionID, error: errorMessage(error) })
-    return undefined
-  })
-  if (host.stale(record, runtime, epoch)) {
-    logStaleDrop(host, record, runtime, epoch, "busy-check retry")
-    return
-  }
-  if (!work) {
-    ensureDeferredState(host, record, runtime)
-    scheduleBusyRetry(host, record, runtime)
-    return
-  }
-  runtime.busyRetries = undefined
-  if (work.subagents + work.shells > 0) {
-    // Still busy: keep deferred state and arm a normal check-in schedule.
-    ensureDeferredState(host, record, runtime)
-    defer(host, record, runtime, work, 0)
-    return
-  }
-  const carried = runtime.carriedToolCalls
-  runtime.carriedToolCalls = 0
-  host.clearDeferred(runtime, record)
-  await evaluate(host, record, runtime, epoch, carried, true)
 }
 
 /** Preserve turn tool work when an async evaluation step becomes stale, so the turn is not silently lost. */

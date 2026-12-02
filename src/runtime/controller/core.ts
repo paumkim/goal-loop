@@ -29,6 +29,7 @@ import * as Persistence from "./persistence.ts"
 import * as Learning from "./learning.ts"
 import * as Evaluation from "./evaluation.ts"
 import * as Events from "./events.ts"
+import * as ScheduledRetry from "./scheduled-retry/index.ts"
 
 /**
  * The /goal state machine. Event-driven, one record per session:
@@ -738,42 +739,10 @@ export class GoalController {
    * Re-dispatch the exactly one post-turn step a restored marker owes. The marker is deleted before any
    * dispatch so a second restore (or a concurrent adopt) cannot double-fire; every guard is read-only and
    * fails closed to "clear and do nothing" when a newer execution or a changed goal owns the turn now.
+   * Body lives in scheduled-retry/restore-recovery.ts; name kept stable.
    */
   private resumePendingEvaluations(): void {
-    for (const record of this.goals.values()) {
-      const pending = record.pendingEvaluation
-      if (!pending) continue
-      delete record.pendingEvaluation // single-dispatch guard
-      const sessionID = record.sessionID
-      const stale =
-        record.status !== "active" ||
-        this.running.has(sessionID) ||
-        record.condition !== pending.condition ||
-        (pending.phase === "evaluate" && record.turns >= pending.turn)
-      if (stale) {
-        void this.commit(record)
-        continue
-      }
-      void this.commit(record)
-      const runtime = this.runtime(sessionID)
-      if (runtime.evaluating) continue
-      this.deps.log.info("resuming interrupted goal step after restart", { sessionID, phase: pending.phase, turn: pending.turn })
-      this.notify(sessionID, "resumed", "info", "Goal resumed after restart", pending.phase === "evaluate" ? "Re-checking the interrupted turn from fresh evidence." : "Re-sending the continuation for the judged turn.")
-      if (pending.phase === "continue") {
-        const turn = record.turns + 1
-        void this.continueWith(record, {
-          text: Prompt.continuation({ condition: record.condition, turn, reason: record.reason ?? "evaluation was interrupted by a restart", learnings: this.recentLearningsForPrompt(record) }, this.commitForSession(sessionID)),
-          description: `goal · turn ${turn} · ${truncate(record.reason || "resumed after restart", 90)}`,
-          turn,
-        }).catch((error) => this.deps.log.error("resumed continuation failed", { sessionID, error: errorMessage(error) }))
-      } else {
-        const epoch = ++runtime.epoch
-        // A restart-resumed evaluation is owed to an idle owner: the host replayed its context and no parent
-        // turn is in flight. Reporting ownerInFlight=true here made the gate back off on the replayed context
-        // (parent-active-no-summary) and drop the marker, so a crash during evaluation lost the verdict.
-        void this.evaluate(record, runtime, epoch, pending.tools, false).catch((error) => this.deps.log.error("resumed evaluation failed", { sessionID, error: errorMessage(error) }))
-      }
-    }
+    ScheduledRetry.resumePendingEvaluations(this.host())
   }
 
   async dispose(): Promise<void> {
