@@ -40,6 +40,51 @@ describe("tab_new (instant in-process tab)", () => {
     })
   })
 
+  test("inherits the calling session's current model (provider + id + variant)", async () => {
+    await withTool(async (tool, { ctx, calls }) => {
+      let queriedSessionID: unknown
+      ;(ctx.session as any).get = async (input: any) => {
+        queriedSessionID = input?.sessionID
+        return { id: input?.sessionID, tokens: {}, model: { providerID: "anthropic", id: "claude-opus-4-1", variant: "thinking" } }
+      }
+      await tool.execute({ title: "Same model" }, toolContext("ses_agent"))
+      expect(queriedSessionID).toBe("ses_agent")
+      expect(calls.creates).toHaveLength(1)
+      expect(calls.creates[0]).toEqual({
+        title: "Same model",
+        location: { directory: ctx.location.directory },
+        parentID: null,
+        model: { providerID: "anthropic", id: "claude-opus-4-1", variant: "thinking" },
+      })
+    })
+  })
+
+  test("inherits provider + id when the calling session has no variant", async () => {
+    await withTool(async (tool, { ctx, calls }) => {
+      ;(ctx.session as any).get = async (input: any) => ({ id: input?.sessionID, tokens: {}, model: { providerID: "openai", id: "gpt-5" } })
+      await tool.execute({ title: "Same model" }, toolContext("ses_agent"))
+      expect(calls.creates[0].model).toEqual({ providerID: "openai", id: "gpt-5" })
+    })
+  })
+
+  test("a calling session without a model creates a tab with no model override", async () => {
+    await withTool(async (tool, { calls }) => {
+      await tool.execute({ title: "No model" }, toolContext("ses_agent"))
+      expect(calls.creates).toHaveLength(1)
+      expect("model" in calls.creates[0]).toBe(false)
+    })
+  })
+
+  test("a model read failure does not block tab creation", async () => {
+    await withTool(async (tool, { ctx, calls }) => {
+      ;(ctx.session as any).get = async () => { throw new Error("unknown session") }
+      const result = await tool.execute({ title: "Still created" }, toolContext("ses_agent"))
+      expect(calls.creates).toHaveLength(1)
+      expect("model" in calls.creates[0]).toBe(false)
+      expect(result.content).toContain("ses_created_1")
+    })
+  })
+
   test("no prompt means no prompt call", async () => {
     await withTool(async (tool, { calls }) => {
       const result = await tool.execute({ title: "Bare tab" }, toolContext("ses_agent"))
