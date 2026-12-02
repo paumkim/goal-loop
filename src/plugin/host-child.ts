@@ -9,8 +9,17 @@
 import type { Plugin } from "@opencode/plugin"
 import type { SessionPromptInput } from "@opencode/client"
 import type { ModelRef } from "../core/foundation/types.ts"
+import { enqueueSerialized } from "../core/foundation/serial-queue.ts"
 
 type Host = Pick<Plugin.Context, "location" | "session">
+
+/**
+ * One generation at a time per goal owner. The verdict and the arm-time planner share that owner's child session,
+ * so two overlapping runs would both collect the other's text deltas and finish on the other's terminal event —
+ * the planner could then hand the parent a verdict instead of a condition. The chain is keyed by owner, not child
+ * id: the child may not exist yet when the second generation is admitted.
+ */
+const generationChains = new Map<string, Promise<unknown>>()
 
 /** The host client type omits the per-prompt model override the plugin uses to follow /model switches. */
 type ChildPromptInput = SessionPromptInput & { readonly model: ModelRef }
@@ -83,46 +92,48 @@ export async function spawnHostChild({
   observe: (run: ChildRun) => (() => void) | void
   promptRejected: (run: ChildRun, error: unknown) => void
 }): Promise<{ text: string; id: string; failure: unknown; aborted: boolean }> {
-  let id = cache.get(sessionID)
-  if (!id) {
-    id = (await host.session.create({ location: host.location, parentID, title, agent: agentID, model })).id
-    cache.set(sessionID, id)
-  }
-  noteInternal(id, internalAgent ?? agentID)
-  active.add(id)
+  return enqueueSerialized(generationChains, sessionID, async () => {
+    let id = cache.get(sessionID)
+    if (!id) {
+      id = (await host.session.create({ location: host.location, parentID, title, agent: agentID, model })).id
+      cache.set(sessionID, id)
+    }
+    noteInternal(id, internalAgent ?? agentID)
+    active.add(id)
 
-  const child = new AbortController()
-  let answer = ""
-  let failure: unknown
-  let finish!: (value?: string) => void
-  const done = new Promise<string>((resolve) => { finish = (value) => resolve(value ?? answer) })
-  const run: ChildRun = {
-    id,
-    signal: child.signal,
-    abort: () => child.abort(),
-    finish,
-    fail: (error) => { if (failure === undefined) failure = error; finish() },
-    append: (delta) => { answer += delta },
-    text: () => answer,
-  }
+    const child = new AbortController()
+    let answer = ""
+    let failure: unknown
+    let finish!: (value?: string) => void
+    const done = new Promise<string>((resolve) => { finish = (value) => resolve(value ?? answer) })
+    const run: ChildRun = {
+      id,
+      signal: child.signal,
+      abort: () => child.abort(),
+      finish,
+      fail: (error) => { if (failure === undefined) failure = error; finish() },
+      append: (delta) => { answer += delta },
+      text: () => answer,
+    }
 
-  let cleanup: (() => void) | void = () => {}
-  try {
-    cleanup = observe(run)
-    // The signal must reach the host prompt: a child that ignores an external abort used to keep the
-    // caller parked after `done` had resolved, defeating the timeout. Race so any abort converges.
-    const input: ChildPromptInput = { sessionID: id, text: promptText, model }
-    await Promise.race([
-      host.session.prompt(input, { signal }).catch((error: unknown) => promptRejected(run, error)),
-      done.then(() => undefined),
-    ])
-    const text = await done
-    return { text, id, failure, aborted: signal.aborted }
-  } finally {
-    cleanup?.()
-    active.delete(id)
-    // A failed or interrupted generation may have left the child in a bad state; drop it so the next
-    // generation starts from a clean child. Successful children stay cached and are reused.
-    if ((failure !== undefined || signal.aborted) && cache.get(sessionID) === id) cache.delete(sessionID)
-  }
+    let cleanup: (() => void) | void = () => {}
+    try {
+      cleanup = observe(run)
+      // The signal must reach the host prompt: a child that ignores an external abort used to keep the
+      // caller parked after `done` had resolved, defeating the timeout. Race so any abort converges.
+      const input: ChildPromptInput = { sessionID: id, text: promptText, model }
+      await Promise.race([
+        host.session.prompt(input, { signal }).catch((error: unknown) => promptRejected(run, error)),
+        done.then(() => undefined),
+      ])
+      const text = await done
+      return { text, id, failure, aborted: signal.aborted }
+    } finally {
+      cleanup?.()
+      active.delete(id)
+      // A failed or interrupted generation may have left the child in a bad state; drop it so the next
+      // generation starts from a clean child. Successful children stay cached and are reused.
+      if ((failure !== undefined || signal.aborted) && cache.get(sessionID) === id) cache.delete(sessionID)
+    }
+  })
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
 import { PLAN_COMPLETION_KIND } from "../../src/core/judging/planner.ts"
+import { spawnHostChild } from "../../src/plugin/host-child.ts"
 import { repository, context, judgeVerdict, evidence, waitFor } from "./helpers"
 
 describe("judge and planner child prompts must wake their own execution (CXLII P0)", () => {
@@ -283,5 +284,48 @@ describe("the raw goal is delivered only after the planner is really done", () =
       if (previousEnv === undefined) delete process.env.NODE_ENV
       else process.env.NODE_ENV = previousEnv
     }
+  })
+})
+
+describe("a planning generation cannot overlap another generation on the shared child", () => {
+  test("two concurrent runs on one owner child get their own prompts and text", async () => {
+    const cache = new Map<string, string>()
+    const active = new Set<string>()
+    const prompts: string[] = []
+    const runs: any[] = []
+    const host: any = {
+      location: { directory: "/tmp" },
+      session: {
+        create: async () => ({ id: "ses_child" }),
+        prompt: async (input: any) => { prompts.push(input.text) },
+      },
+    }
+    const base = {
+      host,
+      cache,
+      active,
+      noteInternal: () => {},
+      sessionID: "ses_owner",
+      agentID: "evaluator",
+      title: "Evaluator",
+      model: { providerID: "provider", id: "model" },
+      parentID: "ses_owner",
+      signal: new AbortController().signal,
+      promptRejected: () => {},
+    }
+    const spawn = (text: string) => spawnHostChild({ ...base, text, observe: (run: any) => { runs.push(run) } })
+    const first = spawn("plan generation")
+    const second = spawn("verdict generation")
+    await waitFor(() => runs.length === 1 && prompts.length === 1)
+    await new Promise((r) => setTimeout(r, 20))
+    // Both generations target the same child; the second must wait instead of sharing the first's event stream.
+    expect(prompts).toEqual(["plan generation"])
+    expect(runs).toHaveLength(1)
+    runs[0]!.finish("the distilled condition")
+    expect((await first).text).toBe("the distilled condition")
+    await waitFor(() => runs.length === 2 && prompts.length === 2)
+    expect(prompts).toEqual(["plan generation", "verdict generation"])
+    runs[1]!.finish("the verdict")
+    expect((await second).text).toBe("the verdict")
   })
 })
