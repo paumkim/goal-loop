@@ -64,9 +64,13 @@ if (!result.success) {
 }
 // Bun writes module-path comments relative to the outdir, so a build from a worktree emits
 // `// ../../node_modules/...` while a build from the repo root emits `// node_modules/...`.
-// Normalize to outdir-independent paths so the artifact is byte-stable no matter where it is built.
+// Bun also resolves a symlinked node_modules to its real path, so in a scratch checkout whose
+// node_modules links outside the root the comment becomes `// ../../../<real>/.../node_modules/...`
+// (ordinary directory names before node_modules, not just `..`/`.` segments).
+// Normalize every such prefix to outdir-independent `// node_modules/...` so the artifact is
+// byte-stable no matter where it is built and how node_modules is provided.
 const built = await Bun.file(path.join(outdir, "tui.js")).text()
-const normalized = built.replace(/^\/\/ (?:[.\/]*\/)*node_modules\//gm, "// node_modules/")
+const normalized = built.replace(/^\/\/ .*?node_modules\//gm, "// node_modules/")
 if (check) {
   if (compared === undefined) {
     console.error(`FAIL: ${label(outFile)} is missing; run \`bun run compile\` and commit it`)
