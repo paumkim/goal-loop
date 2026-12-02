@@ -1095,6 +1095,21 @@
       "submittedAt": "2026-12-02T04:52:05Z",
       "mergedAt": "2026-12-02T04:54:57Z",
       "mergedInto": "dev"
+    },
+    "learning-log-repeats-history-lookup": {
+      "agent": "build",
+      "paths": "src/core/telemetry/learning-log.ts,test/runtime/learning-log.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/learning-log-repeats-history-lookup",
+      "worktree": "worktree/wt-learning-log-repeats-history-lookup",
+      "status": "done",
+      "createdAt": "2026-12-02T05:39:33Z",
+      "activityAt": "2026-12-02T05:50:24Z",
+      "activity": "submitted learning-log-repeats-history-lookup — awaiting merge",
+      "session": "ses_dcb0d35f6ffeAPIv48ro4sr8Wj",
+      "sessionAt": "2026-12-02T05:39:33Z",
+      "submittedAt": "2026-12-02T05:50:24Z",
+      "mergedAt": "2026-12-02T05:53:15Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
