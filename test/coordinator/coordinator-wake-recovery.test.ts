@@ -85,6 +85,8 @@ interface Waker {
   counts: Map<string, number>
   failing: boolean
   executing: boolean
+  /** Live background work (a shell or subagent) for the target session. */
+  busy: boolean
 }
 
 /** Drive the 2s standby tick deterministically with in-memory storage and message/session ports. */
@@ -94,7 +96,7 @@ const waker = (statePath: string): Waker => {
   const sends: Waker["sends"] = []
   const counts = new Map<string, number>()
   const counted = new Set<string>()
-  const w: Waker = { tick: () => {}, storage, prompts, sends, counts, failing: false, executing: false }
+  const w: Waker = { tick: () => {}, storage, prompts, sends, counts, failing: false, executing: false, busy: false }
   const add = (key: string, id: string) => {
     if (counted.has(key)) return
     counted.add(key)
@@ -130,6 +132,7 @@ const waker = (statePath: string): Waker => {
     coordinatorStatePath: statePath,
     coordinatorBin: "coordinator",
     controller: { isExecuting: () => w.executing },
+    isBusy: async () => w.busy,
     messaging: { send: async (_from: string, to: string, text: string) => {
       if (w.failing) throw new Error("mailbox down")
       sends.push({ to, text })
@@ -233,6 +236,37 @@ describe("standby watcher recovery (plugin)", () => {
     await settle()
     expect(w.sends).toHaveLength(1)
     expect(w.storage.has(mergeObligationKey("ses_owner", "head"))).toBe(true)
+  })
+
+  test("a session still blocked in its merge shell is not woken again", async () => {
+    const path = setup({ lease: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z" } })
+    const w = waker(path)
+    const standby = standbyKey("ses_owner", "lease")
+    w.storage.set(standby, { slug: "lease", address: "ses_owner", at: 1 })
+    // The controller calls a blocked shell idle after 400ms of stream silence; only live background work
+    // tells the watcher the session is still actively merging.
+    w.busy = true
+
+    w.tick()
+    await settle()
+    expect(w.sends).toHaveLength(0)
+    expect(w.prompts).toHaveLength(0)
+    expect(w.storage.has(standby)).toBe(true)
+
+    // Blocked again with a durable obligation already delivered: still no re-wake.
+    const obligation = mergeObligationKey("ses_owner", "lease")
+    w.storage.set(obligation, { slug: "lease", address: "ses_owner", at: 1, notifiedAt: 0 })
+    w.tick()
+    await settle()
+    expect(w.sends).toHaveLength(0)
+    expect(w.prompts).toHaveLength(0)
+
+    // The merge shell returned and the session is idle again: one wake lands.
+    w.busy = false
+    w.tick()
+    await settle()
+    expect(w.sends).toHaveLength(1)
+    expect(w.prompts).toHaveLength(1)
   })
 
   test("a failed delivery leaves the wait record so a later tick retries", async () => {

@@ -126,6 +126,7 @@ describe("standby watcher uses failed-check wording", () => {
         coordinatorStatePath: statePath,
         coordinatorBin: "coordinator",
         controller: { isExecuting: () => false },
+        isBusy: async () => false,
         messaging: { send: async () => {} },
         addStandby: () => {},
         releaseStandby: () => {},

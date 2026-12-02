@@ -36,18 +36,37 @@ export interface StandbyWatcherDeps {
   readonly coordinatorBin: string | undefined
   readonly controller: GoalController
   readonly messaging: AgentMessaging
+  /**
+   * True while the session still holds live background work of its own (a running shell or a descendant
+   * subagent). The merge wake is a wake, not work: an actively merging session — typically blocked in its
+   * `merge-next --wait` shell — must not be steered another copy of the directive.
+   */
+  readonly isBusy: (sessionID: string) => Promise<boolean>
   readonly addStandby: (key: string, sessionID: string) => void
   readonly releaseStandby: (key: string, sessionID: string) => void
 }
 
 export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof setInterval> {
-  const { ctx, log, probe, coordinatorStatePath, coordinatorBin, controller, messaging, addStandby, releaseStandby } = deps
+  const { ctx, log, probe, coordinatorStatePath, coordinatorBin, controller, messaging, isBusy, addStandby, releaseStandby } = deps
   // ---- coordinator standby watcher
   // Background tick only: an agent parked after `coordinator submit` never polls the queue inside its turn.
   // When its submitted lease reaches the FIFO head and no merge holds the lock, send a message through the
   // existing functional message/session path and steer the session back into its merge turn. Delivery does NOT
   // finish the wait: the wait becomes a durable merge obligation that re-wakes until the lease is done, so a
   // wake that was missed, ignored or consumed by a dead turn cannot stall the lease forever.
+  // A wake must land only in an idle session. `controller.isExecuting` alone cannot answer that: the controller
+  // drops a turn from `running` 400ms after the last stream delta, which is exactly how a session blocked on a
+  // long `merge-next --wait` shell looks. Ask the host's own background work too, so a session that is still
+  // actively merging is left alone — it resumes on its own when the shell returns and needs no second steer.
+  const isIdle = async (sessionID: string): Promise<boolean> => {
+    if (controller.isExecuting(sessionID)) return false
+    try {
+      return !(await isBusy(sessionID))
+    } catch {
+      // A failed activity check must never wake: stay silent and retry on the next tick.
+      return false
+    }
+  }
   // One tick at a time. A slow storage or coordinator read must not let the next 2s tick scan the same
   // entries and wake the same session twice. The flag is cleared in finally on every path, including returns.
   let standbyTickRunning = false
@@ -108,9 +127,9 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           continue
         }
         if (!isMergeTurn(state, slug)) continue
-        // A still-executing turn does not need a steer; keep the record for the next tick instead of
-        // interrupting work with a queue-plumbing message.
-        if (controller.isExecuting(sessionID)) continue
+        // A still-executing or still-busy turn does not need a steer; keep the record for the next tick
+        // instead of interrupting work with a queue-plumbing message.
+        if (!(await isIdle(sessionID))) continue
         wakes.push({
           key: mergeObligationKey(sessionID, slug),
           record: { slug, address: sessionID, at: entry.value.at, notifiedAt: now },
@@ -143,7 +162,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           continue
         }
         if (!isMergeTurn(state, slug)) continue
-        if (controller.isExecuting(sessionID)) continue
+        if (!(await isIdle(sessionID))) continue
         if (now - obligationNotifiedAt(record) < MERGE_WAKE_REINTERVAL_MS) continue
         wakes.push({
           key: entry.key,
@@ -160,9 +179,10 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       const head = fifoHead(state)
       if (head && isMergeTurn(state, head) && !trackedSlugs.has(head)) {
         const address = mergeWakeAddress(state.leases?.[head])
-        // Do not interrupt a turn that is already running (typically the submit turn): the next tick re-queues
-        // it once the session is idle, so a recovery wake cannot land in the middle of the work it owes.
-        if (address && !controller.isExecuting(address)) {
+        // Do not interrupt a turn that is already running (typically the submit turn or the merge itself):
+        // the next tick re-queues it once the session is idle, so a recovery wake cannot land in the middle
+        // of the work it owes.
+        if (address && await isIdle(address)) {
           const record: MergeObligationRecord = { slug: head, address, at: now, notifiedAt: now }
           wakes.push({ key: mergeObligationKey(address, head), record, address, sessionID: address, text: wakeText(head) })
         }

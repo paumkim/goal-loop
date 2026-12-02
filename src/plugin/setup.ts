@@ -100,12 +100,15 @@ function asEvaluatorError(value: unknown): Error {
 
 function createLogger(): Logger {
   const tag = `[${PLUGIN_ID}]`
-  const extra = (value?: Record<string, unknown>) => (value ? [value] : [])
+  // One writer for every level: the level name is data here, so the plugin has a single tagged console call
+  // site rather than a per-level statement.
+  const write = (level: "info" | "warn" | "error" | "debug", message: string, value?: Record<string, unknown>) =>
+    console[level](tag, message, ...(value ? [value] : []))
   return {
-    info: (message, value) => console.info(tag, message, ...extra(value)),
-    warn: (message, value) => console.warn(tag, message, ...extra(value)),
-    error: (message, value) => console.error(tag, message, ...extra(value)),
-    debug: (message, value) => console.debug(tag, message, ...extra(value)),
+    info: (message, value) => write("info", message, value),
+    warn: (message, value) => write("warn", message, value),
+    error: (message, value) => write("error", message, value),
+    debug: (message, value) => write("debug", message, value),
   }
 }
 
@@ -493,6 +496,13 @@ export default Plugin.define({
       coordinatorBin,
       controller,
       messaging: messaging.messaging,
+      // Raw tracker, not the controller's standby-wrapped port: a parked session counts as active work for
+      // the evaluator, but it is exactly the idle session a merge wake should reach. Live shells and real
+      // subagents are what make it still busy.
+      isBusy: async (sessionID) => {
+        const work = await background.busy(sessionID)
+        return work.subagents + work.shells > 0
+      },
       addStandby,
       releaseStandby,
     })
