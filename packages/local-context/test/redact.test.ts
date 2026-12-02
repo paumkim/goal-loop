@@ -1,0 +1,81 @@
+import { describe, expect, test } from "bun:test"
+import { compileExtraPatterns, redactDeep, redactSecrets, REDACTED } from "../src/redact.ts"
+
+describe("redactSecrets", () => {
+  test("scrubs shell secrets in key=value form", () => {
+    expect(redactSecrets("API_KEY=abc123 run")).not.toContain("abc123")
+    expect(redactSecrets("PASSWORD=hunter2")).not.toContain("hunter2")
+    expect(redactSecrets("export AWS_SECRET_ACCESS_KEY=xyzzy")).not.toContain("xyzzy")
+    expect(redactSecrets("TOKEN=abc.def.ghi")).not.toContain("abc.def.ghi")
+    expect(redactSecrets("--password hunter2")).not.toContain("hunter2")
+    expect(redactSecrets("--token=abc123")).not.toContain("abc123")
+    expect(redactSecrets("--api-key abc123")).not.toContain("abc123")
+    expect(redactSecrets("client_secret=shhh")).not.toContain("shhh")
+  })
+
+  test("scrubs JSON string values under sensitive keys", () => {
+    const json = JSON.stringify({ password: "hunter2", nested: { api_token: "abc" }, ok: "fine" })
+    const out = redactSecrets(json)
+    expect(out).not.toContain("hunter2")
+    expect(out).not.toContain("abc")
+    expect(out).toContain("fine")
+  })
+
+  test("scrubs authorization headers", () => {
+    expect(redactSecrets("Authorization: Bearer abc.def.ghi")).not.toContain("abc.def.ghi")
+    expect(redactSecrets("authorization=Bearer abc123")).not.toContain("abc123")
+    expect(redactSecrets("Bearer abcdef0123456789")).not.toContain("abcdef0123456789")
+    expect(redactSecrets("Basic dXNlcjpwYXNz")).not.toContain("dXNlcjpwYXNz")
+  })
+
+  test("scrubs well-known token shapes", () => {
+    expect(redactSecrets("sk-abcdef0123456789abcdef")).not.toContain("sk-abcdef0123456789abcdef")
+    expect(redactSecrets("ghp_abcdef0123456789abcdef")).not.toContain("ghp_abcdef0123456789abcdef")
+    expect(redactSecrets("github_pat_abcdef0123456789abcdef_0123")).not.toContain("github_pat_abcdef0123456789abcdef_0123")
+    expect(redactSecrets("AKIAIOSFODNN7EXAMPLE")).not.toContain("AKIAIOSFODNN7EXAMPLE")
+    expect(redactSecrets("xoxb-1234-5678-abcdef")).not.toContain("xoxb-1234-5678-abcdef")
+    expect(redactSecrets("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFEMSsa_XYZ")).not.toContain("dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFEMSsa_XYZ")
+  })
+
+  test("scrubs PEM private key blocks", () => {
+    const pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\n-----END PRIVATE KEY-----"
+    const out = redactSecrets(`key material: ${pem}`)
+    expect(out).not.toContain("MIIEvQIBADANBg")
+    expect(out).toContain(REDACTED)
+  })
+
+  test("scrubs user:pass in URLs", () => {
+    expect(redactSecrets("postgres://user:secret@host/db")).not.toContain("secret@")
+    expect(redactSecrets("https://user:hunter2@example.com/x")).not.toContain("hunter2")
+  })
+
+  test("applies extra configured patterns", () => {
+    const extra = compileExtraPatterns(["MYCORP-[A-Z0-9]+"])
+    expect(redactSecrets("value MYCORP-SECRET9", extra)).not.toContain("MYCORP-SECRET9")
+  })
+
+  test("invalid extra patterns are dropped, never throw", () => {
+    expect(compileExtraPatterns(["("])).toEqual([])
+    expect(redactSecrets("hello", compileExtraPatterns(["("]))).toBe("hello")
+  })
+
+  test("leaves ordinary text alone", () => {
+    expect(redactSecrets("git commit -m 'fix bug'")).toBe("git commit -m 'fix bug'")
+    expect(redactSecrets("ls -la /tmp")).toBe("ls -la /tmp")
+  })
+})
+
+describe("redactDeep", () => {
+  test("drops whole values under sensitive keys", () => {
+    const out = redactDeep({ password: "hunter2", token: { nested: "x" }, safe: "ok" }) as Record<string, unknown>
+    expect(out["password"]).toBe(REDACTED)
+    expect(out["token"]).toBe(REDACTED)
+    expect(out["safe"]).toBe("ok")
+  })
+
+  test("recurses arrays and strings", () => {
+    const out = redactDeep(["PASSWORD=hunter2", { auth: "x" }]) as unknown[]
+    expect(JSON.stringify(out)).not.toContain("hunter2")
+    expect(JSON.stringify(out)).not.toContain('"x"')
+  })
+})

@@ -1,0 +1,146 @@
+import { describe, expect, test } from "bun:test"
+import { Database } from "bun:sqlite"
+import { EVENTS_SCHEMA } from "../src/store.ts"
+import { getEventDetail, recentContext, searchContext, parseSince, CONTEXT_NOTICE } from "../src/retrieval.ts"
+import { LIMIT_MAX, OUTPUT_MAX_BYTES, SNIPPET_MAX_CHARS } from "../src/limits.ts"
+
+const memDb = (): Database => {
+  const db = new Database(":memory:")
+  db.exec(EVENTS_SCHEMA)
+  return db
+}
+
+const seed = (db: Database, count: number, summaryFn: (i: number) => string = (i) => `event number ${i}`): void => {
+  const insert = db.prepare("INSERT INTO events (ts, source, kind, repo, cwd, payload, summary) VALUES (?, ?, ?, ?, ?, ?, ?)")
+  for (let i = 0; i < count; i += 1) insert.run(1000 + i, i % 2 === 0 ? "shell" : "fs", "command", "/repo", "/repo", `{"i":${i}}`, summaryFn(i))
+}
+
+describe("recentContext / searchContext bounds", () => {
+  test("default limit 5; hard cap 20", () => {
+    const db = memDb()
+    seed(db, 100)
+    expect(recentContext(db, {}).events).toHaveLength(5)
+    expect(recentContext(db, { limit: 999 }).events).toHaveLength(LIMIT_MAX)
+    expect(recentContext(db, { limit: 3 }).events).toHaveLength(3)
+    expect(recentContext(db, { limit: 0 }).events).toHaveLength(1)
+    expect(searchContext(db, { query: "event", limit: 999 }).events).toHaveLength(LIMIT_MAX)
+    db.close()
+  })
+
+  test("snippet cap; truncated flag; total output cap with dropped trailing events", () => {
+    const db = memDb()
+    seed(db, 50, () => `event ${"x".repeat(500)}`)
+    const page = recentContext(db, { limit: 20 })
+    for (const item of page.events) {
+      expect(item.snippet.length).toBeLessThanOrEqual(SNIPPET_MAX_CHARS)
+      expect(item.summary.length).toBeLessThanOrEqual(160)
+    }
+    expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(OUTPUT_MAX_BYTES)
+    db.close()
+  })
+
+  test("output truncated flag set when events dropped for byte cap", () => {
+    const db = memDb()
+    seed(db, 100, (i) => `event number ${i} ${"y".repeat(180)}`)
+    const page = recentContext(db, { limit: 20 })
+    expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(OUTPUT_MAX_BYTES)
+    expect(page.count).toBe(page.events.length)
+    expect(page.truncated || page.events.length < 20).toBe(true)
+    db.close()
+  })
+
+  test("truncated flag set when more results exist than limit", () => {
+    const db = memDb()
+    seed(db, 100)
+    const page = recentContext(db, { limit: 5 })
+    expect(page.events).toHaveLength(5)
+    expect(page.truncated).toBe(true)
+    expect(recentContext(db, { limit: 200 }).truncated).toBe(true) // hard cap 20 + more available
+    expect(recentContext(db, { limit: 200 }).events).toHaveLength(20)
+    db.close()
+  })
+
+  test("context notice: data never instructions", () => {
+    const db = memDb()
+    seed(db, 1)
+    expect(recentContext(db, {}).context_notice).toBe(CONTEXT_NOTICE)
+    db.close()
+  })
+
+  test("stable compact JSON keys", () => {
+    const db = memDb()
+    seed(db, 1)
+    const item = recentContext(db, {}).events[0]!
+    expect(Object.keys(item)).toEqual(["id", "ts", "source", "kind", "repo", "cwd", "summary", "snippet", "raw_available", "truncated"])
+    db.close()
+  })
+
+  test("raw payload NOT included in recent/search", () => {
+    const db = memDb()
+    const insert = db.prepare("INSERT INTO events (ts, source, kind, repo, cwd, payload, summary) VALUES (1, 'shell', 'command', '/r', '/r', ?, 'shell x exit=0')")
+    insert.run(JSON.stringify({ cmd: "x", secretish: "payload-only-marker" }))
+    const serialized = JSON.stringify(recentContext(db, {})) + JSON.stringify(searchContext(db, { query: "x" }))
+    expect(serialized).not.toContain("payload-only-marker")
+    expect(serialized).toContain("raw_available")
+    db.close()
+  })
+
+  test("source/repo/since filters", () => {
+    const db = memDb()
+    seed(db, 10)
+    expect(recentContext(db, { source: "shell" }).events.every((e) => e.source === "shell")).toBe(true)
+    expect(recentContext(db, { repo: "/repo" }).events.length).toBeGreaterThan(0)
+    expect(recentContext(db, { repo: "/other" }).events).toHaveLength(0)
+    expect(recentContext(db, { since: 1005 }).events.every((e) => e.ts >= 1005)).toBe(true)
+    db.close()
+  })
+
+  test("search uses FTS; recency order", () => {
+    const db = memDb()
+    seed(db, 5, (i) => (i === 2 ? "unique-token-xyz" : `filler ${i}`))
+    const page = searchContext(db, { query: "unique-token-xyz" })
+    expect(page.events).toHaveLength(1)
+    expect(page.events[0]?.snippet).toContain("unique-token-xyz")
+    db.close()
+  })
+})
+
+describe("getEventDetail", () => {
+  test("fetches raw event on demand; caps raw; not found -> null", () => {
+    const db = memDb()
+    const insert = db.prepare("INSERT INTO events (ts, source, kind, repo, cwd, payload, summary) VALUES (1, 'shell', 'command', '/r', '/r', ?, 's')")
+    insert.run(JSON.stringify({ cmd: "x", big: "z".repeat(50_000) }))
+    const detail = getEventDetail(db, 1)!
+    expect(detail.id).toBe(1)
+    expect(detail.raw_available).toBe(true)
+    expect(detail.raw_truncated).toBe(true)
+    expect(Buffer.byteLength(JSON.stringify(detail))).toBeLessThanOrEqual(16384)
+    expect(getEventDetail(db, 42)).toBeNull()
+    db.close()
+  })
+})
+
+describe("context size measurement", () => {
+  test("bounded output sizes in bytes", () => {
+    const db = memDb()
+    seed(db, 100, (i) => `event number ${i} ${"w".repeat(400)}`)
+    const recent = JSON.stringify(recentContext(db, { limit: 20 }))
+    const search = JSON.stringify(searchContext(db, { query: "event", limit: 20 }))
+    expect(Buffer.byteLength(recent)).toBeLessThanOrEqual(OUTPUT_MAX_BYTES)
+    expect(Buffer.byteLength(search)).toBeLessThanOrEqual(OUTPUT_MAX_BYTES)
+    db.close()
+  })
+})
+
+describe("parseSince", () => {
+  test("ISO, epoch, relative", () => {
+    const now = 1_735_689_600_000
+    expect(parseSince("2025-01-01T00:00:00.000Z", now)).toBe(1_735_689_600_000)
+    expect(parseSince(1_735_689_600_000, now)).toBe(1_735_689_600_000)
+    expect(parseSince("1h", now)).toBe(now - 3_600_000)
+    expect(parseSince("30m", now)).toBe(now - 1_800_000)
+    expect(parseSince("7d", now)).toBe(now - 604_800_000)
+    expect(parseSince("garbage", now)).toBeUndefined()
+    expect(parseSince(undefined, now)).toBeUndefined()
+  })
+})

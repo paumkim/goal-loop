@@ -1,0 +1,14 @@
+{
+  "name": "local-context",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local private ambient-context daemon: capture workspace events, store in SQLite, expose tiny read-only retrieval tools.",
+  "bin": {
+    "local-context": "./bin/local-context.mjs"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test test"
+  }
+}

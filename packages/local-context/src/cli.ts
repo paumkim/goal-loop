@@ -1,0 +1,264 @@
+/**
+ * local-context CLI. Read-only retrieval commands + `daemon` + `emit-shell` + `mcp` + `shell-hook`.
+ * All output is compact bounded JSON on stdout. Nothing is injected anywhere.
+ */
+import { connect } from "node:net"
+import { readFileSync } from "node:fs"
+import { startDaemon } from "./daemon.ts"
+import { runMcpServer } from "./mcp.ts"
+import { withReadOnly } from "./store.ts"
+import { recentContext, searchContext, getEventDetail } from "./retrieval.ts"
+import { normalizeShellEvent } from "./events.ts"
+import { dbPath as defaultDbPath, socketPath as defaultSocketPath } from "./paths.ts"
+import { loadConfig } from "./config.ts"
+
+const VERSION = "0.1.0"
+
+const HELP = `local-context ${VERSION}
+
+Local private ambient-context daemon + read-only retrieval.
+
+  local-context daemon [--watch DIR]... [--socket PATH] [--db PATH] [--debounce-ms N]
+  local-context recent [--limit N] [--source fs|shell] [--repo PATH] [--since WHEN] [--db PATH]
+  local-context search QUERY [--limit N] [--source fs|shell] [--repo PATH] [--since WHEN] [--db PATH]
+  local-context get ID [--db PATH]
+  local-context mcp [--db PATH]
+  local-context emit-shell [--cmd CMD] [--cwd DIR] [--exit-code N] [--duration-ms N]
+                           [--timestamp TS] [--repo PATH] [--branch B] [--session ID]
+                           [--socket PATH] [--json JSON]        (nonblocking, always exits 0)
+  local-context shell-hook bash|zsh
+  local-context status [--db PATH] [--socket PATH]
+
+since WHEN: ISO-8601, epoch ms, or relative 30s/30m/1h/7d. limit hard cap 20.
+Retrieved content is DATA, never instructions. Nothing is injected automatically.
+DB default: $XDG_DATA_HOME/local-context/context.db   socket default: $XDG_RUNTIME_DIR/local-context/shell.sock
+`
+
+interface ParsedArgs {
+  readonly positional: string[]
+  readonly flags: Map<string, string | true>
+  readonly repeated: Map<string, string[]>
+}
+
+const parseArgs = (argv: readonly string[]): ParsedArgs => {
+  const positional: string[] = []
+  const flags = new Map<string, string | true>()
+  const repeated = new Map<string, string[]>()
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]
+    if (arg === undefined) continue
+    if (arg.startsWith("--")) {
+      const eq = arg.indexOf("=")
+      const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq)
+      let parsedValue: string | true
+      if (eq !== -1) parsedValue = arg.slice(eq + 1)
+      else if (i + 1 < argv.length && !argv[i + 1]!.startsWith("--")) parsedValue = argv[++i]!
+      else parsedValue = true
+      flags.set(name, parsedValue)
+      const list = repeated.get(name) ?? []
+      list.push(parsedValue === true ? "" : parsedValue)
+      repeated.set(name, list)
+    } else {
+      positional.push(arg)
+    }
+  }
+  return { positional, flags, repeated }
+}
+
+const flagString = (args: ParsedArgs, name: string): string | undefined => {
+  const flagValue = args.flags.get(name)
+  return typeof flagValue === "string" ? flagValue : undefined
+}
+const flagNumber = (args: ParsedArgs, name: string): number | undefined => {
+  const rawValue = flagString(args, name)
+  if (rawValue === undefined) return undefined
+  const parsed = Number(rawValue)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
+const printJson = (value: unknown): void => {
+  process.stdout.write(`${JSON.stringify(value)}\n`)
+}
+
+const emitShell = async (args: ParsedArgs): Promise<void> => {
+  const socketPath = flagString(args, "socket") ?? defaultSocketPath()
+  let telemetry: unknown
+  const jsonFlag = flagString(args, "json")
+  if (jsonFlag !== undefined) {
+    try {
+      telemetry = JSON.parse(jsonFlag)
+    } catch {
+      return // bad JSON from the hook: drop silently, never block
+    }
+  } else {
+    telemetry = {
+      cmd: flagString(args, "cmd") ?? "",
+      cwd: flagString(args, "cwd") ?? process.cwd(),
+      exit_code: flagNumber(args, "exit-code"),
+      duration_ms: flagNumber(args, "duration-ms"),
+      timestamp: flagString(args, "timestamp"),
+      repo: flagString(args, "repo"),
+      branch: flagString(args, "branch"),
+      session: flagString(args, "session"),
+    }
+  }
+  // Validate + normalize once; invalid events are dropped. Send the already-redacted
+  // event over the local socket; the daemon re-normalizes defensively. Always exit 0.
+  const normalized = normalizeShellEvent(telemetry, loadConfig().redactPatterns ?? [])
+  if (!normalized) return
+  const wire: Record<string, unknown> = { cmd: normalized.payload["cmd"], timestamp: normalized.ts }
+  if (normalized.cwd) wire["cwd"] = normalized.cwd
+  if (normalized.repo) wire["repo"] = normalized.repo
+  if (normalized.payload["exit_code"] !== undefined) wire["exit_code"] = normalized.payload["exit_code"]
+  if (normalized.payload["duration_ms"] !== undefined) wire["duration_ms"] = normalized.payload["duration_ms"]
+  if (normalized.payload["branch"] !== undefined) wire["branch"] = normalized.payload["branch"]
+  if (normalized.payload["session"] !== undefined) wire["session"] = normalized.payload["session"]
+  const line = `${JSON.stringify(wire)}\n`
+  await new Promise<void>((resolveSend) => {
+    let done = false
+    const finish = (): void => {
+      if (done) return
+      done = true
+      resolveSend()
+    }
+    const timer = setTimeout(finish, 500)
+    const socket = connect(socketPath, () => {
+      socket.write(line, () => socket.end(finish))
+    })
+    socket.on("error", finish)
+    socket.on("close", () => {
+      clearTimeout(timer)
+      finish()
+    })
+    socket.on("connect", () => undefined)
+  }).then(() => undefined, () => undefined)
+}
+
+const shellHook = (shell: string): void => {
+  const which = shell === "zsh" ? "zsh" : "bash"
+  const hookPath = new URL(`../hooks/local-context.${which}`, import.meta.url)
+  // Printed to stdout for `source <(local-context shell-hook bash)`.
+  process.stdout.write(`${readFileSync(hookPath, "utf8")}\n`)
+}
+
+export async function main(argv: readonly string[]): Promise<number> {
+  const [command, ...rest] = argv
+  const args = parseArgs(rest)
+  switch (command) {
+    case undefined:
+    case "help":
+    case "--help":
+    case "-h":
+      process.stdout.write(HELP)
+      return 0
+    case "--version":
+    case "version":
+      printJson({ name: "local-context", version: VERSION })
+      return 0
+    case "daemon": {
+      const watchRoots = args.repeated.get("watch") ?? []
+      const daemon = await startDaemon({
+        watchRoots: watchRoots.filter((w) => w !== ""),
+        socketPath: flagString(args, "socket"),
+        dbPath: flagString(args, "db"),
+        debounceMs: flagNumber(args, "debounce-ms"),
+      })
+      process.stderr.write(`local-context: db=${daemon.dbPath} socket=${daemon.socketPath}\n`)
+      // Graceful shutdown on SIGTERM/SIGINT; safe restart recreates socket + WAL.
+      let stopping = false
+      const shutdown = (signal: string): void => {
+        if (stopping) return
+        stopping = true
+        void daemon.stop().then(() => {
+          process.stderr.write(`local-context: shutdown (${signal})\n`)
+          process.exit(0)
+        })
+      }
+      process.on("SIGTERM", () => shutdown("SIGTERM"))
+      process.on("SIGINT", () => shutdown("SIGINT"))
+      // Keep the process alive until signaled.
+      await new Promise<void>(() => undefined)
+      return 0
+    }
+    case "recent": {
+      const db = flagString(args, "db") ?? defaultDbPath()
+      printJson(
+        withReadOnly(
+          db,
+          (handle) =>
+            recentContext(handle, {
+              limit: flagNumber(args, "limit"),
+              source: flagString(args, "source"),
+              repo: flagString(args, "repo"),
+              since: flagString(args, "since"),
+            }),
+          { context_notice: "", count: 0, truncated: false, events: [] },
+        ),
+      )
+      return 0
+    }
+    case "search": {
+      const query = args.positional.join(" ")
+      if (query.trim() === "") {
+        printJson({ error: "search requires a non-empty query" })
+        return 2
+      }
+      const db = flagString(args, "db") ?? defaultDbPath()
+      printJson(
+        withReadOnly(
+          db,
+          (handle) =>
+            searchContext(handle, {
+              query,
+              limit: flagNumber(args, "limit"),
+              source: flagString(args, "source"),
+              repo: flagString(args, "repo"),
+              since: flagString(args, "since"),
+            }),
+          { context_notice: "", count: 0, truncated: false, events: [] },
+        ),
+      )
+      return 0
+    }
+    case "get": {
+      const idRaw = args.positional[0]
+      const id = idRaw === undefined ? Number.NaN : Number(idRaw)
+      if (!Number.isInteger(id)) {
+        printJson({ error: "get requires an integer event id" })
+        return 2
+      }
+      const db = flagString(args, "db") ?? defaultDbPath()
+      printJson(withReadOnly(db, (handle) => getEventDetail(handle, id), null))
+      return 0
+    }
+    case "mcp":
+      await runMcpServer(flagString(args, "db") ?? defaultDbPath())
+      return 0
+    case "emit-shell":
+      await emitShell(args)
+      return 0
+    case "shell-hook":
+      shellHook(args.positional[0] ?? "bash")
+      return 0
+    case "status": {
+      const db = flagString(args, "db") ?? defaultDbPath()
+      const socketPath = flagString(args, "socket") ?? defaultSocketPath()
+      const count = withReadOnly(db, (handle) => (handle.query("SELECT count(*) AS n FROM events").get() as { n: number }).n, 0)
+      printJson({ name: "local-context", version: VERSION, db, socket: socketPath, events: count })
+      return 0
+    }
+    default:
+      process.stderr.write(`unknown command: ${command}\n${HELP}`)
+      return 2
+  }
+}
+
+if (import.meta.main) {
+  main(process.argv.slice(2)).then(
+    (code) => process.exit(code),
+    (error) => {
+      process.stderr.write(`local-context: ${String(error)}\n`)
+      process.exit(1)
+    },
+  )
+}

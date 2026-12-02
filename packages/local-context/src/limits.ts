@@ -1,0 +1,31 @@
+/** Hard caps. Every layer keeps output bounded; `truncated` reports any cut. */
+
+/** Max events per query. */
+export const LIMIT_MAX = 20
+export const LIMIT_DEFAULT = 5
+/** Snippet chars per event. */
+export const SNIPPET_MAX_CHARS = 200
+/** Summary chars per event. */
+export const SUMMARY_MAX_CHARS = 160
+/** Total serialized output bytes for recent/search. */
+export const OUTPUT_MAX_BYTES = 8192
+/** Total serialized output bytes for get_event. */
+export const EVENT_OUTPUT_MAX_BYTES = 16384
+/** Raw payload chars stored in SQLite. */
+export const PAYLOAD_STORE_MAX_CHARS = 32768
+/** Raw payload chars returned by get_event. */
+export const RAW_RETURN_MAX_CHARS = 8192
+/** One shell-telemetry line on the Unix socket. */
+export const SOCKET_LINE_MAX_BYTES = 65536
+/** One telemetry `cmd` string. */
+export const CMD_MAX_CHARS = 4096
+/** Summary/snippet truncation marker. */
+export const TRUNCATION_MARKER = "…"
+
+export const clampLimit = (value: number | undefined, fallback: number = LIMIT_DEFAULT): number => {
+  if (value === undefined || !Number.isFinite(value)) return fallback
+  return Math.max(1, Math.min(LIMIT_MAX, Math.floor(value)))
+}
+
+export const truncateChars = (text: string, max: number): string =>
+  text.length <= max ? text : text.slice(0, Math.max(0, max - TRUNCATION_MARKER.length)) + TRUNCATION_MARKER

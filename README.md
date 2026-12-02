@@ -145,6 +145,7 @@ Many settings can be overridden via environment variables (the nested `update` g
 | Plugin, core, runtime and TUI | `src/`, `bin/`, `dist/` |
 | `/goal` vs `/loop` command code | `src/plugin/goal/`, `src/plugin/goal-loop/`; `/loop` bridges to the queue loop in `packages/loop/src/` |
 | Coordinator binary | `packages/coordinator/` |
+| Local ambient-context daemon + read-only retrieval | `packages/local-context/` |
 
 ## Documentation
 

@@ -56,6 +56,7 @@ Every test sits in a folder named after the part it checks. There are no loose t
 | `specs/` | Authority map and archived workstream history |
 | `packages/coordinator/` | The coordinator binary and its README |
 | `packages/loop/` | The bounded queue-driven loop: engine, queue, CLI and tests |
+| `packages/local-context/` | Local private ambient-context daemon + read-only retrieval tools; see `local-context/README.md` |
 | `bin/` | Shipped CLIs: `goal-loop`, `loop` (`packages/loop/bin/loop.mjs`) |
 | `dist/` | Generated TUI bundle — never edit by hand |
 | `worktree/` | One worktree per coordinator lease; not source code |
