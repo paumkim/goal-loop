@@ -946,6 +946,21 @@
       "submittedAt": "2026-12-01T23:44:16Z",
       "mergedAt": "2026-12-01T23:47:29Z",
       "mergedInto": "dev"
+    },
+    "merge-wake-idle-only": {
+      "agent": "build",
+      "paths": "src/plugin/hooks/standby.ts,src/plugin/setup.ts,test/coordinator/coordinator-wake-recovery.test.ts,test/coordinator/merge-wake-failed-checks.test.ts,docs/parallel-work.md,SPEC.md,docs/changelog.html",
+      "branch": "wt/merge-wake-idle-only",
+      "worktree": "worktree/wt-merge-wake-idle-only",
+      "status": "done",
+      "createdAt": "2026-12-02T00:03:30Z",
+      "activityAt": "2026-12-02T00:17:22Z",
+      "activity": "submitted merge-wake-idle-only — awaiting merge",
+      "session": "ses_dcbfb597dffe9w0V9l2XPtwoRK",
+      "sessionAt": "2026-12-02T00:03:30Z",
+      "submittedAt": "2026-12-02T00:17:22Z",
+      "mergedAt": "2026-12-02T00:33:32Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
