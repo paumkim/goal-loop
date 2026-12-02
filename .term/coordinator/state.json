@@ -1189,6 +1189,21 @@
       ],
       "mergedAt": "2026-12-02T16:10:50Z",
       "mergedInto": "dev"
+    },
+    "goal-always-plan-park": {
+      "agent": "build",
+      "paths": "src/plugin/harness/index.ts,src/agents/planner.ts,src/core/judging/planner.ts,test/plugin/planner.test.ts,docs/judge-flow.md,SPEC.md,docs/changelog.html,docs/improvement-backlog.json",
+      "branch": "wt/goal-always-plan-park",
+      "worktree": "worktree/wt-goal-always-plan-park",
+      "status": "done",
+      "createdAt": "2026-12-02T16:18:03Z",
+      "activityAt": "2026-12-02T16:22:45Z",
+      "activity": "submitted goal-always-plan-park — awaiting merge",
+      "session": "ses_dc8bf40c9ffe9pErBZHZKWu96J",
+      "sessionAt": "2026-12-02T16:18:03Z",
+      "submittedAt": "2026-12-02T16:22:45Z",
+      "mergedAt": "2026-12-02T16:25:39Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
