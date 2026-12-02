@@ -1035,6 +1035,21 @@
       "submittedAt": "2026-12-02T02:03:30Z",
       "mergedAt": "2026-12-02T02:45:19Z",
       "mergedInto": "dev"
+    },
+    "scaffold-wiring-clean-tree": {
+      "agent": "build",
+      "paths": "package.json,.gitignore,test/core/maintenance-scaffold.test.ts",
+      "branch": "wt/scaffold-wiring-clean-tree",
+      "worktree": "worktree/wt-scaffold-wiring-clean-tree",
+      "status": "done",
+      "createdAt": "2026-12-02T02:48:51Z",
+      "activityAt": "2026-12-02T02:48:53Z",
+      "activity": "submitted scaffold-wiring-clean-tree — awaiting merge",
+      "session": "ses_dcb5fbaaeffe34s03RevmInreq",
+      "sessionAt": "2026-12-02T02:48:51Z",
+      "submittedAt": "2026-12-02T02:48:53Z",
+      "mergedAt": "2026-12-02T02:52:28Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
