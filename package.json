@@ -54,6 +54,7 @@
     "opencode": ">=2.0.29"
   },
   "scripts": {
+    "check:boundaries": "node script/check-boundaries.mjs",
     "test": "cd test && bun test",
     "typecheck": "tsc --noEmit",
     "e2e": "bun script/release/e2e.ts",

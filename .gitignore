@@ -19,3 +19,5 @@ worktree/wt-*
 opencode.json
 .term/goal-loop/
 .agents/tasks/
+# runtime loop session data written by the loop daemon
+.term/loop/

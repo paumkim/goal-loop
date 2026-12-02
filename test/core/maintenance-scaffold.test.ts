@@ -29,6 +29,19 @@ const SCAFFOLD_FILES = [
 ] as const
 
 describe("ensureMaintenanceScaffold", () => {
+describe("this repo's committed scaffold wiring", () => {
+  const root = join(import.meta.dir, "../..")
+
+  test("package.json wires the boundary check the scaffold adds", () => {
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts?: Record<string, unknown> }
+    expect(pkg.scripts?.["check:boundaries"]).toBe("node script/check-boundaries.mjs")
+  })
+
+  test(".gitignore ignores the loop daemon's runtime directory", () => {
+    expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".term/loop/")
+  })
+})
+
   test("creates the full scaffold in a fresh directory", () => {
     const root = gitRepo()
     const result = ensureMaintenanceScaffold(root)
