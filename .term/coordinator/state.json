@@ -1050,6 +1050,21 @@
       "submittedAt": "2026-12-02T02:48:53Z",
       "mergedAt": "2026-12-02T02:52:28Z",
       "mergedInto": "dev"
+    },
+    "goal-review-hidden-failures-hygiene": {
+      "agent": "reviewer",
+      "paths": "src/plugin/goal,src/plugin/goal-loop,src/plugin/commands,src/core/parse,test/plugin",
+      "branch": "wt/goal-review-hidden-failures-hygiene",
+      "worktree": "worktree/wt-goal-review-hidden-failures-hygiene",
+      "status": "done",
+      "createdAt": "2026-12-02T03:39:08Z",
+      "activityAt": "2026-12-02T03:39:12Z",
+      "activity": "submitted goal-review-hidden-failures-hygiene — awaiting merge",
+      "session": "ses_dcb364922ffeez3UZikZRdz9W3",
+      "sessionAt": "2026-12-02T03:39:08Z",
+      "submittedAt": "2026-12-02T03:39:12Z",
+      "mergedAt": "2026-12-02T03:42:05Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
