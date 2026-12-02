@@ -1080,6 +1080,21 @@
       "submittedAt": "2026-12-02T03:49:03Z",
       "mergedAt": "2026-12-02T03:55:42Z",
       "mergedInto": "dev"
+    },
+    "merge-wake-host-busy": {
+      "agent": "orchestrator",
+      "paths": "src/plugin/hooks/standby.ts,src/plugin/hooks/messaging.ts,src/core/coordinator/coordinator-wait.ts,test/plugin/setup.test.ts,test/plugin/messaging.test.ts,test/plugin/standby-host-busy.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/merge-wake-host-busy",
+      "worktree": "worktree/wt-merge-wake-host-busy",
+      "status": "done",
+      "createdAt": "2026-12-02T04:52:01Z",
+      "activityAt": "2026-12-02T04:52:05Z",
+      "activity": "submitted merge-wake-host-busy — awaiting merge",
+      "session": "ses_dcb26fc0effeKavf0G65ka9QJ9",
+      "sessionAt": "2026-12-02T04:52:01Z",
+      "submittedAt": "2026-12-02T04:52:05Z",
+      "mergedAt": "2026-12-02T04:54:57Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
