@@ -46,6 +46,25 @@ export interface StandbyWatcherDeps {
   readonly releaseStandby: (key: string, sessionID: string) => void
 }
 
+/**
+ * Coerce a host timestamp to epoch ms. Accepts the host's wire number, an ISO string, a `Date`, or a
+ * `DateTime.Utc`-style object (`epochMilliseconds`/`epochMillis`); anything else is "no stamp".
+ */
+function stamp(value: unknown): number | undefined {
+  if (value === null || value === undefined) return undefined
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined
+  if (value instanceof Date) { const timeMs = value.getTime(); return Number.isFinite(timeMs) ? timeMs : undefined }
+  if (typeof value === "string") {
+    if (value === "") return undefined
+    const parsed = Date.parse(value)
+    return Number.isFinite(parsed) ? parsed : undefined
+  }
+  const wrapped = value as { epochMilliseconds?: unknown; epochMillis?: unknown }
+  if (typeof wrapped.epochMilliseconds === "number" && Number.isFinite(wrapped.epochMilliseconds)) return wrapped.epochMilliseconds
+  if (typeof wrapped.epochMillis === "number" && Number.isFinite(wrapped.epochMillis)) return wrapped.epochMillis
+  return undefined
+}
+
 export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof setInterval> {
   const { ctx, log, probe, coordinatorStatePath, coordinatorBin, controller, messaging, isBusy, addStandby, releaseStandby } = deps
   // ---- coordinator standby watcher
@@ -58,9 +77,37 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
   // drops a turn from `running` 400ms after the last stream delta, which is exactly how a session blocked on a
   // long `merge-next --wait` shell looks. Ask the host's own background work too, so a session that is still
   // actively merging is left alone — it resumes on its own when the shell returns and needs no second steer.
+  /**
+   * Host-authoritative execution state: `Session.Info.time` stamps the start of the most recent
+   * execution (`busy`) and the end of the last completed one (`idle`), and a run that is still in
+   * flight — including a session blocked in a long `merge-next --wait` shell — has `busy` later
+   * than `idle` (or no `idle` at all). The in-memory signals below are per plugin instance and go
+   * blank whenever the host reloads the plugin mid-run (every reload logs `loading plugin`), so a
+   * busy merging session looked idle to a fresh tracker and was steered another copy of the merge
+   * directive. The host's own record survives every reload. This check is purely additive: it can
+   * only suppress a wake when the host positively reports an execution in flight; a missing read
+   * (`session.get` absent, a read error, or no `busy` stamp) falls back to the in-memory probes
+   * below, so behavior never regresses on hosts without this record.
+   */
+  const hostBusy = async (sessionID: string): Promise<boolean> => {
+    try {
+      const get = (ctx.session as { get?: unknown }).get
+      if (typeof get !== "function") return false
+      const info = await (get as (arg: { sessionID: string }) => Promise<unknown>).call(ctx.session, { sessionID })
+      const time = (info as { time?: { busy?: unknown; idle?: unknown } } | undefined)?.time
+      const busy = stamp(time?.busy)
+      if (busy === undefined) return false
+      const idle = stamp(time?.idle)
+      return idle === undefined || busy > idle
+    } catch {
+      // can't read host execution state → fall back to in-memory probes; never break the tick
+      return false
+    }
+  }
   const isIdle = async (sessionID: string): Promise<boolean> => {
     if (controller.isExecuting(sessionID)) return false
     try {
+      if (await hostBusy(sessionID)) return false
       return !(await isBusy(sessionID))
     } catch {
       // A failed activity check must never wake: stay silent and retry on the next tick.
