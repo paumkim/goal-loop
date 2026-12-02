@@ -1169,6 +1169,26 @@
       "submittedAt": "2026-12-02T15:45:58Z",
       "mergedAt": "2026-12-02T15:48:50Z",
       "mergedInto": "dev"
+    },
+    "planner-failed-generation-fallback": {
+      "agent": "build",
+      "paths": "src/plugin/harness/index.ts,src/plugin/host-child.ts,src/plugin/setup.ts,docs/judge-flow.md,docs/improvement-backlog.json,docs/changelog.html,test/plugin/planner.test.ts",
+      "branch": "wt/planner-failed-generation-fallback",
+      "worktree": "worktree/wt-planner-failed-generation-fallback",
+      "status": "done",
+      "createdAt": "2026-12-02T16:03:30Z",
+      "activityAt": "2026-12-02T16:07:57Z",
+      "activity": "submitted planner-failed-generation-fallback — awaiting merge",
+      "session": "ses_dc8bf40c9ffe9pErBZHZKWu96J",
+      "sessionAt": "2026-12-02T16:03:30Z",
+      "submittedAt": "2026-12-02T16:07:57Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-02T16:07:57Z",
+      "forcedScopeFiles": [
+        "SPEC.md"
+      ],
+      "mergedAt": "2026-12-02T16:10:50Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
