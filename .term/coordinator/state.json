@@ -1204,6 +1204,21 @@
       "submittedAt": "2026-12-02T16:22:45Z",
       "mergedAt": "2026-12-02T16:25:39Z",
       "mergedInto": "dev"
+    },
+    "evaluator-not-during-planning": {
+      "agent": "build",
+      "paths": "src/runtime/controller/events.ts,src/runtime/controller/evaluation.ts,test,SPEC.md,docs/changelog.html",
+      "branch": "wt/evaluator-not-during-planning",
+      "worktree": "worktree/wt-evaluator-not-during-planning",
+      "status": "done",
+      "createdAt": "2026-12-02T16:59:07Z",
+      "activityAt": "2026-12-02T17:07:05Z",
+      "activity": "submitted evaluator-not-during-planning — awaiting merge",
+      "session": "ses_dc8bf40c9ffe9pErBZHZKWu96J",
+      "sessionAt": "2026-12-02T16:59:07Z",
+      "submittedAt": "2026-12-02T17:07:05Z",
+      "mergedAt": "2026-12-02T17:09:59Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
