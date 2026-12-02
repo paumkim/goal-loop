@@ -196,13 +196,16 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         },
         required: ["title"],
       } as const,
-      async execute(input) {
+      async execute(input, toolContext) {
         const title = typeof (input as { title?: unknown }).title === "string" ? (input as { title: string }).title.trim() : ""
         if (!title) return { content: "tab_new needs a non-empty `title`." }
         // Probe mode is read-only; refuse before creating anything so a probing agent cannot mutate host state.
         if (probe) return { content: "tab_new is unavailable in probe (read-only) mode; no tab was created." }
+        // Root cause of a new tab landing on a fixed default model: session.create was called without `model`,
+        // so the host applied its global default instead of the calling session's current model. Inherit it.
+        const model = await inheritedSessionModel(ctx, toolContext?.sessionID)
         // In-process host call: `parentID: null` forces a top-level tab rather than a subagent child.
-        const info = await ctx.session.create({ title, location: { directory: ctx.location.directory }, parentID: null })
+        const info = await ctx.session.create({ title, location: { directory: ctx.location.directory }, parentID: null, ...(model ? { model } : {}) })
         const prompt = typeof (input as { prompt?: unknown }).prompt === "string" ? (input as { prompt: string }).prompt : ""
         if (prompt.trim()) await ctx.session.prompt({ sessionID: info.id, text: prompt, delivery: "queue" })
         // Surface the new session as a real tab in the TUI strip. Best-effort: a failed emit must not fail the tool.
@@ -215,6 +218,19 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
       },
     })
   })
+}
+
+/** The calling session's current model in `session.create` shape, or undefined when it has none / can't be read. */
+async function inheritedSessionModel(ctx: Plugin.Context, sessionID: string | undefined) {
+  if (!sessionID) return undefined
+  try {
+    const current = (await ctx.session.get({ sessionID })).model
+    if (!current) return undefined
+    return { id: current.id, providerID: current.providerID, ...(current.variant ? { variant: current.variant } : {}) }
+  } catch {
+    // A missing caller or host read failure must not block tab creation; fall back to the host default model.
+    return undefined
+  }
 }
 
 export interface ToolHookDeps {
