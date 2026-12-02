@@ -89,6 +89,7 @@ function goalLesson(record: GoalRecord, reason: string | undefined): string {
 export function buildGoalTerminalLearningEntry(record: GoalRecord, atMs = Date.now()): GoalTerminalLearningEntry {
   const reason = clean(record.reason)
   const elapsedMs = record.endedAt && record.startedAt ? Math.max(0, record.endedAt - record.startedAt) : undefined
+  const lastSha = record.history.at(-1)?.sha
   return {
     version: LEARNING_LOG_VERSION,
     ts: iso(atMs),
@@ -101,7 +102,7 @@ export function buildGoalTerminalLearningEntry(record: GoalRecord, atMs = Date.n
     ...(reason ? { reason } : {}),
     ...(typeof record.turns === "number" ? { turns: record.turns } : {}),
     ...(typeof elapsedMs === "number" ? { elapsedMs } : {}),
-    ...(record.history.at(-1)?.sha ? { sha: record.history.at(-1)?.sha } : {}),
+    ...(lastSha ? { sha: lastSha } : {}),
     ...(record.final ? { spend: record.final } : {}),
     lesson: goalLesson(record, reason),
   }

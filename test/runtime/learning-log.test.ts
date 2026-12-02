@@ -111,6 +111,21 @@ describe("learning-log core", () => {
     expect(withoutVerify.sha).toBe("abc1234")
   })
 
+  test("buildGoalTerminalLearningEntry reads the last history entry once", () => {
+    const history = [{ turn: 2, verdict: "met" as const, reason: "ok", at: 1_700_000_030_000, sha: "abc1234" }]
+    const originalAt = history.at.bind(history)
+    let atCalls = 0
+    history.at = (index) => {
+      atCalls += 1
+      return originalAt(index)
+    }
+
+    const entry = buildGoalTerminalLearningEntry(baseRecord({ status: "achieved", history }), 1_700_000_030_100)
+
+    expect(entry.sha).toBe("abc1234")
+    expect(atCalls).toBe(1)
+  })
+
   test("buildGoalTerminalLearningEntry derives lessons for non-achieved outcomes without fabricating evidence", () => {
     const impossible = buildGoalTerminalLearningEntry(baseRecord({ status: "impossible", reason: "missing API key" }))
     expect(impossible.lesson).toContain("Judged impossible")
