@@ -371,3 +371,53 @@ describe("a planning generation cannot overlap another generation on the shared 
     expect((await second).text).toBe("the verdict")
   })
 })
+
+describe("a short /goal body still parks the parent while the planner synthesizes", () => {
+  test("even a single-line goal distils on the shared child before the directive reaches the parent", async () => {
+    const directory = repository()
+    const { ctx, calls, storage } = context(directory, { model: "provider/model" })
+    const previousEnv = process.env.NODE_ENV
+    process.env.NODE_ENV = "production" // planGoal deliberately skips under bun test; this pin needs the real path.
+    try {
+      ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
+      ;(ctx.session as any).create = async () => ({ id: "ses_child" })
+      const childCalls: any[] = []
+      ;(ctx.session as any).prompt = async (input: any) => {
+        if (input.sessionID === "ses_child") childCalls.push(input)
+        else void calls.prompts.push(input)
+      }
+      let releasePlan!: () => void
+      const planGate = new Promise<void>((resolve) => { releasePlan = resolve })
+      const tick = () => new Promise((r) => setImmediate(r))
+      ;(ctx as any).event = {
+        subscribe: () => (async function* () {
+          for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_child"); i++) await tick()
+          await planGate
+          yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: "review the change and report the diff\nSCOPE: code" } }
+          yield { type: "session.execution.succeeded", data: { sessionID: "ses_child" } }
+          for (let i = 0; i < 1000 && !storage.has("goal/v1/ses_1"); i++) await tick()
+          yield { type: "session.execution.started", data: { sessionID: "ses_1" } }
+          yield { type: "session.execution.succeeded", data: { sessionID: "ses_1" } }
+          await new Promise(() => {})
+        })(),
+      }
+      const dispose = await (plugin as any).setup(ctx)
+      try {
+        const goal = calls.commands.find((command: any) => command.name === "goal")
+        const executing = goal.execute({ sessionID: "ses_1", prompt: { text: "please review one small change." }, delivery: "steer" })
+        // The screenshot goal is one short line. It must still spawn the planner and withhold the kickoff.
+        await waitFor(() => childCalls.length >= 1)
+        expect(calls.prompts.filter((p: any) => p.sessionID === "ses_1")).toHaveLength(0)
+        expect(storage.has("goal/v1/ses_1")).toBe(false)
+        releasePlan()
+        await executing
+        expect((storage.get("goal/v1/ses_1") as any)?.condition).toBe("review the change and report the diff")
+      } finally {
+        await dispose?.()
+      }
+    } finally {
+      if (previousEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = previousEnv
+    }
+  })
+})
