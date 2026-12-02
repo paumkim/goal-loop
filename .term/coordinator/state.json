@@ -1154,6 +1154,21 @@
       "submittedAt": "2026-12-02T07:34:16Z",
       "mergedAt": "2026-12-02T07:37:09Z",
       "mergedInto": "dev"
+    },
+    "planner-parent-handoff": {
+      "agent": "build",
+      "paths": "src/agents/registry.ts,src/agents/planner.ts,src/agents/README.md,src/plugin/harness/index.ts,src/plugin/host-child.ts,src/plugin/setup.ts,src/runtime/controller/core.ts,src/core/judging/planner.ts,test/plugin/planner.test.ts,test/plugin/judge.test.ts,test/plugin/loop-admission-contract.test.ts,test/core/name-fields.test.ts,test/runtime/internal-wake.test.ts,docs/judge-flow.md,docs/changelog.html,SPEC.md",
+      "branch": "wt/planner-parent-handoff",
+      "worktree": "worktree/wt-planner-parent-handoff",
+      "status": "done",
+      "createdAt": "2026-12-02T15:07:05Z",
+      "activityAt": "2026-12-02T15:45:58Z",
+      "activity": "submitted planner-parent-handoff — awaiting merge",
+      "session": "ses_dc8bf40c9ffe9pErBZHZKWu96J",
+      "sessionAt": "2026-12-02T15:07:05Z",
+      "submittedAt": "2026-12-02T15:45:58Z",
+      "mergedAt": "2026-12-02T15:48:50Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
