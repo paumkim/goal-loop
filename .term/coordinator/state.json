@@ -961,6 +961,33 @@
       "submittedAt": "2026-12-02T00:17:22Z",
       "mergedAt": "2026-12-02T00:33:32Z",
       "mergedInto": "dev"
+    },
+    "local-context-daemon": {
+      "agent": "orchestrator-local-context",
+      "paths": "packages/local-context,packages/local-context/**,package.json,opencode.json.example,GLOSSARY.md,packages/README.md,README.md,docs/README.md,docs/local-context.html",
+      "branch": "wt/local-context-daemon",
+      "worktree": "worktree/wt-local-context-daemon",
+      "status": "claimed",
+      "createdAt": "2026-12-02T00:36:35Z",
+      "activityAt": "2026-12-02T00:36:35Z",
+      "activity": "claimed local-context-daemon — ready for work",
+      "session": "ses_dcbd55163ffe0EPw6WiNamNq3A",
+      "sessionAt": "2026-12-02T00:37:20Z"
+    },
+    "tab-new-inherit-session-model": {
+      "agent": "model",
+      "paths": "src/plugin/hooks/tools.ts,test/plugin/tab-tool.test.ts,test/plugin/helpers.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/tab-new-inherit-session-model",
+      "worktree": "worktree/wt-tab-new-inherit-session-model",
+      "status": "done",
+      "createdAt": "2026-12-02T00:41:37Z",
+      "activityAt": "2026-12-02T00:58:25Z",
+      "activity": "submitted tab-new-inherit-session-model — awaiting merge",
+      "session": "ses_dcbd38edeffeThQ1B4VWDJvosp",
+      "sessionAt": "2026-12-02T00:41:37Z",
+      "submittedAt": "2026-12-02T00:58:25Z",
+      "mergedAt": "2026-12-02T01:01:17Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
