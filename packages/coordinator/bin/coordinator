@@ -2399,22 +2399,37 @@ do_queue() {
                        .value.key ]
                    | @tsv' "$STATE_FILE" 2>/dev/null || true)
   if [ "$json" -eq 1 ]; then
-    local body=""
-    while IFS=$'\t' read -r pos subm branch agent idx; do
-      [ -z "$pos" ] && continue
-      local waited eta slug
-      slug="$idx"
-      [ -z "$slug" ] && slug="${branch#wt/}"
+    local body="" row_json pos subm waited eta
+    # Frame rows as JSON, not TSV: jq @tsv escapes backslashes/tabs/newlines inside a value and a
+    # `read` pass cannot unescape them, silently corrupting agent/branch names. A JSON object per
+    # line round-trips every byte. Rows are built with jq and the array with jq, never by hand.
+    local rows
+    rows=$(jq -c '[ .leases | to_entries[] | select(.value.status=="submitted") ]
+                   | sort_by(.value.submittedAt // .value.createdAt // "")
+                   | [ to_entries[]
+                       | {pos:(.key+1),
+                          subm:(.value.value.submittedAt // .value.value.createdAt // ""),
+                          branch:(.value.value.branch // ("wt/" + .value.key)),
+                          agent:(.value.value.agent // "?"),
+                          idx:.value.key} ]' "$STATE_FILE" 2>/dev/null || printf '[]')
+    while IFS= read -r row_json; do
+      [ -z "$row_json" ] && continue
+      pos=$(jq -r '.pos' <<<"$row_json")
+      subm=$(jq -r '.subm' <<<"$row_json")
       waited=$(( $(now_epoch) - $(iso_to_epoch "$subm") ))
       [ "$waited" -lt 0 ] && waited=0
       eta=$(( pos * avg ))
       # Never interpolate self-declared strings into JSON by hand: an agent name containing a quote
-      # used to inject whole new fields into the machine-readable queue. jq --arg encodes them.
-      local row
-      row=$(jq -nc --argjson pos "$pos" --arg slug "$slug" --arg branch "$branch" --arg agent "$agent" --arg subm "$subm" --argjson waited "$waited" --argjson eta "$eta" \
-        '{position:$pos, slug:$slug, branch:$branch, agent:$agent, submittedAt:$subm, waitedSeconds:$waited, etaSeconds:$eta}')
-      body="${body:+$body,}$row"
-    done <<<"$entries"
+      # used to inject whole new fields into the machine-readable queue. jq encodes them.
+      body="${body:+$body,}$(jq -c --argjson waited "$waited" --argjson eta "$eta" '
+        {position:.pos,
+         slug:(if (.idx // "") == "" then (.branch | sub("^wt/";"")) else .idx end),
+         branch:.branch,
+         agent:.agent,
+         submittedAt:.subm,
+         waitedSeconds:$waited,
+         etaSeconds:$eta}' <<<"$row_json")"
+    done <<<"$(jq -c '.[]' <<<"$rows")"
     printf '{"avgMergeSeconds":%s,"queue":[%s]}\n' "$avg" "$body"
     return 0
   fi
