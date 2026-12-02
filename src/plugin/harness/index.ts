@@ -375,7 +375,7 @@ export function createHarness(deps: HarnessDeps) {
       // does not change what this generation produces. Registering the id keeps busy() from counting it as work.
       let childActive = false
       try {
-        const { text } = await spawnHostChild({
+        const { text, failure } = await spawnHostChild({
           host: ctx,
           cache: evaluatorChildBySession,
           active: evaluatorChildren,
@@ -430,14 +430,21 @@ export function createHarness(deps: HarnessDeps) {
             return () => lifetime.signal.removeEventListener("abort", onAbort)
           },
           promptRejected: (run) => {
-            // The host refused to admit the child prompt at all: there is no execution to wait for.
+            // The host refused to admit the child prompt at all: there is no execution to wait for. Abort the
+            // observer too, or its event subscription keeps re-subscribing until plugin teardown (the evaluator
+            // path does both; the planner path used to only fail, leaving the subscription live).
             if (!childActive) run.fail("planner prompt refused")
+            run.abort()
           },
         })
         // The plan runs on the parented, shared Evaluator child (see above): its folded completion is dropped by
         // the wake guard, and the plan is consumed here from the child's own event stream. The goal bar and durable
         // record carry the outcome too. The reused child stays navigable after it finishes. arm() awaits this
         // before the kickoff, so the distilled text is never delivered mid-plan.
+        // A failed or interrupted generation settles the wait with whatever partial text had already streamed.
+        // Parsing that as a plan would arm a truncated condition instead of falling back to the raw goal, so treat
+        // any failure as a planner failure — the catch below emits the warning and leaves the raw text armed.
+        if (failure !== undefined) throw new Error(String(failure))
         return parsePlanReply(text)
       } catch (error) {
         log.warn("goal planner failed", { error: String(error) })

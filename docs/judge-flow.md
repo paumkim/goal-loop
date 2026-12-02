@@ -9,7 +9,7 @@ The judge is **one native OpenCode subagent child session per working session**.
 - Created with **`parentID` set to the working session id**. The judge is a real child in that session's family, so it appears in the terminal's subagents view while it runs and stays navigable as a child afterwards. A judge must never be a top-level session: omitting `parentID` produces a standalone session that is invisible in the footer and clutters the top-level session list. There is no config flag, env var or mode that makes the judge headless or parentless.
 - Registered on the `evaluator` agent, which is `mode: subagent` with deny-all permissions. It has **no tools**.
 - Cached in `evaluatorChildBySession` keyed by the worker session id.
-- Its text is read from the child's own event stream, not from a queued completion report. Each `spawnHostChild` caller supplies an `observe` callback that subscribes to that stream; the verdict/message path does so in `spawnEvaluator` and the arm-time plan in `planGoal`. Both share the same child cache but track different `active` sets (`evaluatorChildren`, `plannerChildren`).
+- Its text is read from the child's own event stream, not from a queued completion report. Each `spawnHostChild` caller supplies an `observe` callback that subscribes to that stream; the verdict/message path does so in `spawnEvaluator` and the arm-time plan in `planGoal`. Both share the same child cache and the same `evaluatorChildren` set; `spawnHostChild` serializes generations per owner so one can never consume the other's text deltas or terminal event.
 
 ## One request, two shapes
 

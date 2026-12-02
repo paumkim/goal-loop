@@ -19,7 +19,7 @@ type Host = Pick<Plugin.Context, "location" | "session">
  * the planner could then hand the parent a verdict instead of a condition. The chain is keyed by owner, not child
  * id: the child may not exist yet when the second generation is admitted.
  */
-const generationChains = new Map<string, Promise<unknown>>()
+export const generationChains = new Map<string, Promise<unknown>>()
 
 /** The host client type omits the per-prompt model override the plugin uses to follow /model switches. */
 type ChildPromptInput = SessionPromptInput & { readonly model: ModelRef }
