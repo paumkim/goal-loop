@@ -5,7 +5,7 @@
  * stale and missing fail, and a failing check never repairs the file it is complaining about.
  */
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 const root = join(import.meta.dir, "..", "..")
@@ -62,5 +62,35 @@ describe("atomic TUI artifact publish (regression)", () => {
     expect(readFileSync(join(root, "dist", "tui.js"), "utf8")).toBe(before)
     const leftovers = readdirSync(join(root, "dist")).filter((name) => name.startsWith(".build-") || name.endsWith(".tmp"))
     expect(leftovers).toEqual([])
+  })
+})
+
+// Regression: a fresh build is byte-stable in a scratch checkout whose node_modules is a symlink.
+// Bun resolves the symlink to node_modules' real path; when that real path sits outside the scratch
+// root it emits module-path comments with ordinary directory names before `node_modules`
+// (`// ../../../<dir>/.../node_modules/...`). Normalization must still reduce those to
+// `// node_modules/...`, or a scratch/merge checkout reports the committed artifact stale by +304
+// bytes (8 node_modules comments in this repo) even though nothing about the source changed.
+describe("byte-stable build in a scratch checkout with symlinked node_modules", () => {
+  test("check passes in a scratch root outside the repo with node_modules symlinked in", () => {
+    const main = realpathSync(root)
+    const scratch = mkdtempSync(join(tmpdir(), "goal-dist-scratch-"))
+    const wt = join(scratch, "wt")
+    try {
+      // A bare scratch checkout: just the sources, the gate script, the committed artifact...
+      cpSync(join(main, "src"), join(wt, "src"), { recursive: true })
+      mkdirSync(join(wt, "script", "gate"), { recursive: true })
+      copyFileSync(join(main, "script", "gate", "build.ts"), join(wt, "script", "gate", "build.ts"))
+      mkdirSync(join(wt, "dist"), { recursive: true })
+      copyFileSync(join(main, "dist", "tui.js"), join(wt, "dist", "tui.js"))
+      // ...with node_modules provided as a symlink whose real target sits outside the scratch root.
+      symlinkSync(realpathSync(join(main, "node_modules")), join(wt, "node_modules"))
+      const result = Bun.spawnSync(["bun", join(wt, "script", "gate", "build.ts"), "--check"], { cwd: wt })
+      expect(result.stderr.toString()).not.toContain("is stale")
+      expect(result.exitCode, result.stderr.toString()).toBe(0)
+      expect(result.stdout.toString()).toContain("matches a fresh build")
+    } finally {
+      rmSync(scratch, { recursive: true, force: true })
+    }
   })
 })
