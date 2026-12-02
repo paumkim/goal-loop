@@ -1,0 +1,33 @@
+# local-context user service. Install to ~/.config/systemd/user/local-context.service
+# Requires `local-context` on PATH (the package bin/local-context.mjs, linked or a wrapper calling bun).
+# DB:  %h/.local/share/local-context/context.db   (XDG_DATA_HOME)
+# Socket: %t/local-context/shell.sock            (XDG_RUNTIME_DIR; NOT under PrivateTmp /tmp)
+[Unit]
+Description=local-context local ambient-context daemon
+Documentation=https://github.com/paumkim/goal-loop/tree/dev/packages/local-context
+After=default.target
+
+[Service]
+Type=simple
+# mkdir before start; systemd RuntimeDirectory also (re)creates the socket dir.
+ExecStartPre=/bin/mkdir -p %h/.local/share/local-context
+ExecStartPre=/bin/mkdir -p %h/.config/local-context
+ExecStartPre=/bin/mkdir -p %t/local-context
+ExecStart=/usr/local/bin/local-context daemon --watch %h/Projects
+Environment=XDG_RUNTIME_DIR=%t
+# Socket dir lives in the shared runtime dir, so PrivateTmp cannot hide it from callers.
+RuntimeDirectory=local-context
+RuntimeDirectoryMode=0700
+# Graceful shutdown: SIGTERM -> drain writer, close socket, unlink socket, exit 0.
+KillSignal=SIGTERM
+TimeoutStopSec=15
+Restart=on-failure
+RestartSec=2
+# Hardening.
+NoNewPrivileges=yes
+PrivateTmp=yes
+MemoryMax=256M
+CPUQuota=25%
+
+[Install]
+WantedBy=default.target

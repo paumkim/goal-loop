@@ -6,6 +6,16 @@
   //   shell    -> force background: false with a 24-hour timeout (no 2-minute auto-background)
   // "subagent": { "background": false },
   // "shell": { "background": false },
+  // Read-only local ambient-context retrieval (separate `local-context mcp` server).
+  // Merge this key; do not overwrite other `mcp` servers. Requires `local-context` on PATH.
+  // See packages/local-context/README.md. Nothing is injected automatically.
+  "mcp": {
+    "local-context": {
+      "type": "local",
+      "command": ["local-context", "mcp"],
+      "enabled": true
+    }
+  },
   "plugins": [
     {
       "package": "/path/to/goal-loop",

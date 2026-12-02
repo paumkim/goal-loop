@@ -1,0 +1,135 @@
+/**
+ * One lightweight daemon: independent async capture tasks + a single DB writer.
+ * Unix socket for shell telemetry (newline-delimited JSON, size-capped); fs watcher
+ * roots; graceful shutdown drains the writer and removes the socket. Nothing is
+ * injected anywhere; capture is one-way into local SQLite.
+ */
+import { createServer, type Server, type Socket } from "node:net"
+import { mkdirSync, chmodSync, rmSync, statSync, unlinkSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { EventStore } from "./store.ts"
+import { normalizeShellEvent, scrubEvent, type ContextEvent } from "./events.ts"
+import { startWatcher, type WatcherHandle } from "./watcher.ts"
+import { SOCKET_LINE_MAX_BYTES } from "./limits.ts"
+import { socketDir, socketPath as defaultSocketPath, dbPath as defaultDbPath } from "./paths.ts"
+import { loadConfig } from "./config.ts"
+
+export interface DaemonOptions {
+  readonly watchRoots?: readonly string[]
+  readonly socketPath?: string
+  readonly dbPath?: string
+  readonly extraPatterns?: readonly RegExp[]
+  readonly debounceMs?: number
+}
+
+export interface RunningDaemon {
+  readonly socketPath: string
+  readonly dbPath: string
+  readonly store: EventStore
+  /** Events accepted so far. */
+  readonly accepted: number
+  stop(): Promise<void>
+}
+
+const ensureDir = (dir: string): void => {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+}
+
+/** Remove a stale socket file left by a crashed run; safe to re-bind afterwards. */
+const removeStaleSocket = (path: string): void => {
+  try {
+    const stat = statSync(path)
+    if (stat.isSocket()) unlinkSync(path)
+    else rmSync(path, { force: true })
+  } catch {
+    // Nothing there; bind will create it.
+  }
+}
+
+export async function startDaemon(options: DaemonOptions = {}): Promise<RunningDaemon> {
+  const socketPath = options.socketPath ?? defaultSocketPath()
+  const dbPath = options.dbPath ?? defaultDbPath()
+  const config = loadConfig()
+  const extraPatterns = [...(config.redactPatterns ?? []), ...(options.extraPatterns ?? [])]
+  const watchRoots = (options.watchRoots && options.watchRoots.length > 0 ? options.watchRoots : config.watchRoots ?? []).map((r) => resolve(r))
+
+  ensureDir(dirname(dbPath))
+  ensureDir(dirname(socketPath))
+  if (dirname(socketPath) === socketDir()) ensureDir(socketDir())
+
+  const store = new EventStore(dbPath, extraPatterns)
+
+  let acceptedCount = 0
+
+  // The one async writer: capture tasks only ever call store.enqueue.
+  const accept = (event: ContextEvent): void => {
+    acceptedCount += 1
+    void store.enqueue(scrubEvent(event, extraPatterns)).catch(() => undefined)
+  }
+
+  const handleLine = (line: string): void => {
+    const trimmed = line.trim()
+    if (trimmed === "" || trimmed.length > SOCKET_LINE_MAX_BYTES) return
+    const event = normalizeShellEvent(trimmed, extraPatterns)
+    if (!event) return
+    accept(event)
+  }
+
+  const watcher: WatcherHandle | undefined = watchRoots.length > 0 ? startWatcher(watchRoots, accept, extraPatterns, options.debounceMs) : undefined
+
+  // --- shell telemetry listener on a local Unix socket ---
+  removeStaleSocket(socketPath)
+  const server: Server = createServer((socket: Socket) => {
+    let buffer = ""
+    socket.setEncoding("utf8")
+    socket.on("data", (chunk: string) => {
+      buffer += chunk
+      if (buffer.length > SOCKET_LINE_MAX_BYTES * 4) {
+        // Overlong line: drop what accumulated; keep listening for a newline.
+        buffer = buffer.slice(-SOCKET_LINE_MAX_BYTES)
+      }
+      let newline = buffer.indexOf("\n")
+      while (newline !== -1) {
+        const line = buffer.slice(0, newline)
+        buffer = buffer.slice(newline + 1)
+        handleLine(line)
+        newline = buffer.indexOf("\n")
+      }
+    })
+    socket.on("error", () => undefined)
+    // Flush a trailing unterminated line on close.
+    socket.on("end", () => {
+      if (buffer.trim() !== "") handleLine(buffer)
+      buffer = ""
+    })
+  })
+
+  await new Promise<void>((resolveListen, rejectListen) => {
+    server.once("error", rejectListen)
+    server.listen(socketPath, () => {
+      server.removeListener("error", rejectListen)
+      resolveListen()
+    })
+  })
+  try {
+    chmodSync(socketPath, 0o600)
+  } catch {
+    // Best effort on exotic filesystems.
+  }
+
+  const running: RunningDaemon = {
+    socketPath,
+    dbPath,
+    store,
+    get accepted() {
+      return acceptedCount
+    },
+    async stop() {
+      watcher?.close()
+      await new Promise<void>((resolveClose) => server.close(() => resolveClose()))
+      await store.close()
+      removeStaleSocket(socketPath)
+    },
+  }
+  return running
+}

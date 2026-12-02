@@ -1,0 +1,69 @@
+import { describe, expect, test } from "bun:test"
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { isIgnoredPath, loadIgnoreRules } from "../src/ignore.ts"
+
+const rules = loadIgnoreRules("/nonexistent-root-for-defaults")
+
+describe("default ignore rules", () => {
+  test("ignores .git, node_modules, target, build outputs, caches, noisy internals", () => {
+    const root = "/repo"
+    expect(isIgnoredPath("/repo/.git/HEAD", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/node_modules/x/index.js", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/target/debug/app", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/dist/out.js", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/build/x.o", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/.cache/blob", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/__pycache__/x.pyc", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/.turbo/cache", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/.DS_Store", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/node_modules/.bin/x", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/src/app.ts", root, rules)).toBe(false)
+  })
+
+  test("ignores lockfiles, maps, logs, generated files", () => {
+    const root = "/repo"
+    expect(isIgnoredPath("/repo/bun.lock", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/package-lock.json", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/src/x.min.js", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/src/x.js.map", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/src/x.generated.ts", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/src/x.gen.ts", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/generated/api.ts", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/src/x.log", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/src/app.ts", root, rules)).toBe(false)
+  })
+
+  test("ignores sensitive files entirely", () => {
+    const root = "/repo"
+    expect(isIgnoredPath("/repo/.env", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/.env.local", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/keys.pem", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/server.key", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/id_rsa", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/.npmrc", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/.netrc", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/secrets.yaml", root, rules)).toBe(true)
+    expect(isIgnoredPath("/repo/credentials.json", root, rules)).toBe(true)
+  })
+})
+
+describe(".local-contextignore", () => {
+  test("custom segments, globs and prefixes are honored", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      writeFileSync(join(root, ".local-contextignore"), ["# comment", "notes", "*.draft.md", "/vendor2", "docs/generated"].join("\n"))
+      const custom = loadIgnoreRules(root)
+      expect(isIgnoredPath(join(root, "notes", "a.txt"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, "x.draft.md"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, "vendor2", "a"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, "docs", "generated", "a"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, "docs", "real.md"), root, custom)).toBe(false)
+      // defaults still active alongside custom rules
+      expect(isIgnoredPath(join(root, "node_modules", "a"), root, custom)).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})

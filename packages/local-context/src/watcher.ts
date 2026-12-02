@@ -1,0 +1,118 @@
+/**
+ * File watcher. Records timestamp, source=fs, kind, repo, cwd/path, branch when known.
+ * Debounces rapid saves per path; never reads or captures file contents; ignore rules
+ * drop noise, generated files, sensitive files and VCS/dependency/build internals.
+ */
+import { watch, statSync, type FSWatcher } from "node:fs"
+import { resolve, dirname } from "node:path"
+import { makeFsEvent, scrubEvent, type ContextEvent } from "./events.ts"
+import { isIgnoredPath, loadIgnoreRules, type IgnoreRules } from "./ignore.ts"
+import { repoInfoFor } from "./repo.ts"
+
+export interface WatchedRoot {
+  readonly root: string
+  readonly watcher: FSWatcher
+  readonly rules: IgnoreRules
+}
+
+export interface WatcherHandle {
+  readonly roots: readonly WatchedRoot[]
+  close(): void
+  /** Number of events emitted so far. */
+  readonly emitted: number
+}
+
+/** Debounce window for rapid saves. */
+export const FS_DEBOUNCE_MS = 250
+
+const KIND_RANK: Record<string, number> = { rename: 0, change: 1 }
+
+export function startWatcher(
+  roots: readonly string[],
+  emit: (event: ContextEvent) => void,
+  extraPatterns: readonly RegExp[] = [],
+  debounceMs: number = FS_DEBOUNCE_MS,
+): WatcherHandle {
+  const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; rawKind: string; root: string; rules: IgnoreRules }>()
+  const watched: WatchedRoot[] = []
+  let emitted = 0
+
+  for (const rootInput of roots) {
+    const root = resolve(rootInput)
+    const rules = loadIgnoreRules(root)
+    let watcher: FSWatcher
+    try {
+      watcher = watch(root, { recursive: true }, (rawKind, name) => {
+        if (name === null) return
+        const absPath = resolve(root, String(name))
+        if (isIgnoredPath(absPath, root, rules)) return
+        const key = `${root}\0${absPath}`
+        const existing = pending.get(key)
+        // Prefer `rename` (structure change) over `change` when coalescing.
+        const rawKindWinner = existing && (KIND_RANK[existing.rawKind] ?? 0) >= (KIND_RANK[rawKind] ?? 0) ? existing.rawKind : rawKind
+        if (existing) clearTimeout(existing.timer)
+        const timer = setTimeout(() => {
+          pending.delete(key)
+          const event = buildEvent(absPath, rawKindWinner, root, rules, extraPatterns)
+          if (!event) return
+          emitted += 1
+          emit(event)
+        }, debounceMs)
+        pending.set(key, { timer, rawKind: rawKindWinner, root, rules })
+      })
+    } catch (error) {
+      // A root that cannot be watched must not kill other roots.
+      process.stderr.write(`local-context: cannot watch ${root}: ${String(error)}\n`)
+      continue
+    }
+    watcher.on("error", () => undefined)
+    watched.push({ root, watcher, rules })
+  }
+
+  return {
+    roots: watched,
+    get emitted() {
+      return emitted
+    },
+    close() {
+      for (const { timer } of pending.values()) clearTimeout(timer)
+      pending.clear()
+      for (const { watcher } of watched) watcher.close()
+    },
+  }
+}
+
+const buildEvent = (
+  absPath: string,
+  rawKind: string,
+  root: string,
+  _rules: IgnoreRules,
+  extraPatterns: readonly RegExp[],
+): ContextEvent | null => {
+  let kind: string
+  let mtimeMs: number | undefined
+  let size: number | undefined
+  let exists = false
+  try {
+    const stat = statSync(absPath)
+    exists = true
+    // Ignore directory-level noise; only files (and removed paths) produce events.
+    if (stat.isDirectory()) return null
+    mtimeMs = stat.mtimeMs
+    size = stat.size
+  } catch {
+    exists = false
+  }
+  if (rawKind === "rename") {
+    kind = exists ? "create" : "delete"
+  } else {
+    kind = exists ? "change" : "delete"
+  }
+  const { repo, branch } = repoInfoFor(exists ? absPath : dirname(absPath))
+  const event = makeFsEvent(
+    { kind, path: absPath, cwd: dirname(absPath), repo, branch, watchedRoot: root, mtimeMs, size, ts: Date.now() },
+    extraPatterns,
+  )
+  return scrubEvent(event, extraPatterns)
+}
+
