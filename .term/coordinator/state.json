@@ -967,13 +967,15 @@
       "paths": "packages/local-context,packages/local-context/**,package.json,opencode.json.example,GLOSSARY.md,packages/README.md,README.md,STRUCTURE.md,docs/README.md,docs/local-context.html",
       "branch": "wt/local-context-daemon",
       "worktree": "worktree/wt-local-context-daemon",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-02T01:28:52Z",
       "activityAt": "2026-12-02T01:30:06Z",
       "activity": "submitted local-context-daemon — awaiting merge",
       "session": "ses_dcbd55163ffe0EPw6WiNamNq3A",
       "sessionAt": "2026-12-02T01:28:52Z",
-      "submittedAt": "2026-12-02T01:30:06Z"
+      "submittedAt": "2026-12-02T01:30:06Z",
+      "mergedAt": "2026-12-02T02:16:01Z",
+      "mergedInto": "dev"
     },
     "tab-new-inherit-session-model": {
       "agent": "model",
@@ -1024,12 +1026,13 @@
       "paths": "src/core/coordinator/coordinator-wait.ts,src/plugin/hooks/standby.ts,test/coordinator/coordinator-wait.test.ts,test/coordinator/coordinator-wake-recovery.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/merge-wake-lock-calmdown",
       "worktree": "worktree/wt-merge-wake-lock-calmdown",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-02T01:59:24Z",
-      "activityAt": "2026-12-02T01:59:24Z",
-      "activity": "claimed merge-wake-lock-calmdown — ready for work",
+      "activityAt": "2026-12-02T02:03:30Z",
+      "activity": "submitted merge-wake-lock-calmdown — awaiting merge",
       "session": "ses_dcb93fbc8ffe0zJ68G6w4Yu1aa",
-      "sessionAt": "2026-12-02T01:59:24Z"
+      "sessionAt": "2026-12-02T01:59:24Z",
+      "submittedAt": "2026-12-02T02:03:30Z"
     }
   },
   "mergeLock": null,
