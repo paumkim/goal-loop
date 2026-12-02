@@ -1125,6 +1125,35 @@
       "submittedAt": "2026-12-02T06:41:53Z",
       "mergedAt": "2026-12-02T06:44:46Z",
       "mergedInto": "dev"
+    },
+    "queue-json-string-interpolation-test-coordinator-coordinator-peers-test-ts": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator",
+      "branch": "wt/queue-json-string-interpolation-test-coordinator-coordinator-peers-test-ts",
+      "worktree": "worktree/wt-queue-json-string-interpolation-test-coordinator-coordinator-peers-test-ts",
+      "status": "done",
+      "createdAt": "2026-12-02T07:25:24Z",
+      "activityAt": "2026-12-02T07:25:24Z",
+      "activity": "claimed queue-json-string-interpolation-test-coordinator-coordinator-peers-test-ts — ready for work",
+      "session": "ses_dca691cfcffepk0WOzEZcJrxpR",
+      "sessionAt": "2026-12-02T07:25:24Z",
+      "releasedAt": "2026-12-02T07:25:52Z",
+      "releaseReason": "released"
+    },
+    "queue-json-string-interpolation": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator-peers.test.ts",
+      "branch": "wt/queue-json-string-interpolation",
+      "worktree": "worktree/wt-queue-json-string-interpolation",
+      "status": "done",
+      "createdAt": "2026-12-02T07:25:59Z",
+      "activityAt": "2026-12-02T07:34:16Z",
+      "activity": "submitted queue-json-string-interpolation — awaiting merge",
+      "session": "ses_dca691cfcffepk0WOzEZcJrxpR",
+      "sessionAt": "2026-12-02T07:25:59Z",
+      "submittedAt": "2026-12-02T07:34:16Z",
+      "mergedAt": "2026-12-02T07:37:09Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
