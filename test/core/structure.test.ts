@@ -17,7 +17,6 @@ const CAP = 700
 const DEBT: Record<string, number> = {
   "src/tui/app.tsx": 726,
   "src/runtime/controller/core.ts": 1036,
-  "src/runtime/controller/evaluation.ts": 746,
 }
 
 const walk = (rel: string, out: string[] = []): string[] => {
