@@ -39,9 +39,15 @@ export interface CommandDeps {
 export async function executeArming(args: CommandExecuteArgs, deps: CommandDeps): Promise<void> {
   const { config, nestedHeadless, controller, emit, arm } = deps
   const raw = args.prompt.text ?? ""
-  // Status / clear / invalid are commands, not goals — never send them to the planner.
-  const shouldPlan = parseGoalCommand(raw, config.maxConditionChars).type === "set"
-  if (nestedHeadless && shouldPlan) {
+  const parsed = parseGoalCommand(raw, config.maxConditionChars)
+  // Status / clear / invalid are commands, not goals — never send them to the planner or arming.
+  // controller.command re-parses the raw text and applies each non-set branch; skipping arm() keeps a
+  // rejected or control command from emitting a transient planning snapshot it can never replace.
+  if (parsed.type !== "set") {
+    await controller.command({ sessionID: args.sessionID, text: raw, delivery: args.delivery ?? "steer" })
+    return
+  }
+  if (nestedHeadless) {
     emit.notice({
       sessionID: args.sessionID,
       kind: "set",
