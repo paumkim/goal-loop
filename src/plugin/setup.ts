@@ -7,6 +7,7 @@ import { abortableSleep } from "../core/foundation/abort-sleep.ts"
 import { estimateContextTokens, inputWindow } from "../core/judging/context-size.ts"
 import { Plugin } from "@opencode/plugin"
 import { createHarness, evaluatorChildBySession } from "../harness.ts"
+import { generationChains } from "./host-child.ts"
 import { registerHooks } from "./host-hooks.ts"
 import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin } from "../core/foundation/bootstrap.ts"
 import { isNestedHeadless, resolveConfig } from "../core/foundation/config.ts"
@@ -523,6 +524,9 @@ export default Plugin.define({
       lifetime.abort()
       clearInterval(standbyWatcher)
       evaluatorChildBySession.clear()
+      // A generation chain is keyed by owner and self-deletes when settled, but a chain left hanging by a
+      // generation still in flight at teardown must not follow a reloaded plugin into the same session id.
+      generationChains.clear()
       for (const timer of updateTimers) clearTimeout(timer)
       updateTimers.clear()
       await restoring

@@ -285,6 +285,48 @@ describe("the raw goal is delivered only after the planner is really done", () =
       else process.env.NODE_ENV = previousEnv
     }
   })
+
+  test("a failed planner run falls back to the raw goal instead of arming partial text", async () => {
+    const directory = repository()
+    const { ctx, calls, storage } = context(directory, { model: "provider/model" })
+    const previousEnv = process.env.NODE_ENV
+    process.env.NODE_ENV = "production" // planGoal deliberately skips under bun test; this pin needs the real path.
+    try {
+      ;(ctx.session as any).get = async () => ({ id: "ses_1", model: { providerID: "provider", id: "model" }, tokens: {} })
+      ;(ctx.session as any).create = async () => ({ id: "ses_child" })
+      const childCalls: any[] = []
+      ;(ctx.session as any).prompt = async (input: any) => {
+        if (input.sessionID === "ses_child") childCalls.push(input)
+        else void calls.prompts.push(input)
+      }
+      const tick = () => new Promise((r) => setImmediate(r))
+      ;(ctx as any).event = {
+        subscribe: async function* () {
+          for (let i = 0; i < 1000 && !childCalls.some((c) => c.sessionID === "ses_child"); i++) await tick()
+          // A partial condition streams, then the child execution fails. spawnHostChild settles with the partial
+          // text and a failure marker; the raw body, not that fragment, must become the armed condition.
+          yield { type: "session.text.delta", data: { sessionID: "ses_child", delta: "a partial distilled condition" } }
+          yield { type: "session.execution.failed", data: { sessionID: "ses_child" } }
+          await new Promise(() => {})
+        },
+      }
+      const dispose = await (plugin as any).setup(ctx)
+      try {
+        const goal = calls.commands.find((command: any) => command.name === "goal")
+        await goal.execute({ sessionID: "ses_1", prompt: { text: "raw goal body pasted by a user\nplus a second pasted line" }, delivery: "steer" })
+        expect(calls.notices.some((n: any) => typeof n.message === "string" && n.message.includes("using the original goal text"))).toBe(true)
+        expect((storage.get("goal/v1/ses_1") as any)?.condition).toBe("raw goal body pasted by a user\nplus a second pasted line")
+        const kickoff = calls.prompts.find((p: any) => p.sessionID === "ses_1")
+        expect(kickoff?.text).toContain("raw goal body pasted by a user")
+        expect(kickoff?.text).not.toContain("a partial distilled condition")
+      } finally {
+        await dispose?.()
+      }
+    } finally {
+      if (previousEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = previousEnv
+    }
+  })
 })
 
 describe("a planning generation cannot overlap another generation on the shared child", () => {

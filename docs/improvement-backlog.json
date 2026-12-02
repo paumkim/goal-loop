@@ -1653,7 +1653,7 @@
       "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "harness-shared-child-no-serialization",
       "title": "Judge and planner share one child session with no per-session serialization",
       "category": "concurrency",
@@ -1665,7 +1665,8 @@
       "evidence": [
         "src/harness.ts both spawn paths pass cache: evaluatorChildBySession.",
         "src/plugin/host-child.ts active.add(id) on start and active.delete(id) on finish.",
-        "src/harness.ts observers skip events whose sessionID is not the run id, but both runs share the id."
+        "src/harness.ts observers skip events whose sessionID is not the run id, but both runs share the id.",
+        "Merged b24be54d on wt/planner-parent-handoff: spawnHostChild wraps its whole body in enqueueSerialized(generationChains, sessionID, ...), so a plan and a verdict on one owner child can no longer consume each other's deltas or terminal events; red-first regression in test/plugin/planner.test.ts passes."
       ],
       "dedupeKeys": [
         "shared-child-generation-race"
@@ -1675,7 +1676,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "planner-observe-subscription-leak",
       "title": "A refused planner prompt leaves its event subscription running",
       "category": "correctness",
@@ -1687,7 +1688,8 @@
       "evidence": [
         "src/harness.ts planGoal promptRejected only calls run.fail.",
         "src/harness.ts spawnEvaluator promptRejected calls run.abort.",
-        "src/plugin/host-child.ts race resolves on promptRejected, so the caller returns before the loop stops."
+        "src/plugin/host-child.ts race resolves on promptRejected, so the caller returns before the loop stops.",
+        "Fixed on wt/planner-failed-generation-fallback: the arm-time planner promptRejected now calls run.abort() after run.fail, mirroring the evaluator path, so its event subscription stops instead of re-subscribing until teardown."
       ],
       "dedupeKeys": [
         "planner-observe-leak"
@@ -3104,7 +3106,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "harness-shared-child-comment-stale",
       "title": "The harness comment describes two children while the code shares one",
       "category": "docs",
@@ -3115,7 +3117,8 @@
       "improvement": "Rewrite the block comment to match the single shared child (one consumer child per session, reused by the judge and the planner, created without a parent link). Comments only.",
       "evidence": [
         "src/harness.ts:44 states one shared child per session.",
-        "src/harness.ts:46-48 states one evaluator child and one planner child."
+        "src/harness.ts:46-48 states one evaluator child and one planner child.",
+        "Resolved by the harness reorg: src/harness.ts is now a re-export facade with no child-count comment, and src/plugin/harness/index.ts:52-64 consistently documents one shared Evaluator child; docs/judge-flow.md corrected to match."
       ],
       "dedupeKeys": [
         "harness-child-count-comment"
