@@ -1110,6 +1110,21 @@
       "submittedAt": "2026-12-02T05:50:24Z",
       "mergedAt": "2026-12-02T05:53:15Z",
       "mergedInto": "dev"
+    },
+    "merge-holder-field-sed-injection": {
+      "agent": "opencode",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator",
+      "branch": "wt/merge-holder-field-sed-injection",
+      "worktree": "worktree/wt-merge-holder-field-sed-injection",
+      "status": "done",
+      "createdAt": "2026-12-02T06:37:00Z",
+      "activityAt": "2026-12-02T06:41:53Z",
+      "activity": "submitted merge-holder-field-sed-injection — awaiting merge",
+      "session": "ses_dca926309ffeY0BsCma68pAgp0",
+      "sessionAt": "2026-12-02T06:37:00Z",
+      "submittedAt": "2026-12-02T06:41:53Z",
+      "mergedAt": "2026-12-02T06:44:46Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
