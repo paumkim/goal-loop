@@ -105,6 +105,10 @@ live leases plus the merge lock, so it cannot drift from the allocator.
    `merge-next` is not enough by itself: `status --json --all` must show the lease done.
    If a session goes idle or ends before its merge completes, the plugin may send one
    recovery merge command to the real session id registered by `coordinator identify`.
+   The wake lands only in an idle session: while the session is still executing, or still
+   holds a running shell or subagent (for example the `merge-next --wait` it is blocked
+   in), the watcher stays silent and re-checks on a later tick — an active session
+   resumes on its own and needs no second steer.
    `coordinator recover [--json]` reports that same due lease with the exact command;
    it is read-only and never touches dev. You still own `merge-next`, and you never
    merge or commit to dev by hand.

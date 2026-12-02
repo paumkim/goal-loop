@@ -493,6 +493,13 @@ export default Plugin.define({
       coordinatorBin,
       controller,
       messaging: messaging.messaging,
+      // Raw tracker, not the controller's standby-wrapped port: a parked session counts as active work for
+      // the evaluator, but it is exactly the idle session a merge wake should reach. Live shells and real
+      // subagents are what make it still busy.
+      isBusy: async (sessionID) => {
+        const work = await background.busy(sessionID)
+        return work.subagents + work.shells > 0
+      },
       addStandby,
       releaseStandby,
     })
