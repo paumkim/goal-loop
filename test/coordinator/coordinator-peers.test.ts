@@ -273,4 +273,22 @@ describe("coordinator room protocol", () => {
     expect(plain.status).toBe(0)
     expect(plain.stdout).toContain(`agent ${agent}`)
   })
+
+  test("queue --json round-trips backslashes and tabs in agent names", () => {
+    setup()
+    // jq @tsv escapes a backslash or a real TAB inside a value and a `read` pass cannot unescape
+    // it; framing rows as JSON instead keeps every byte. A quote must stay data, not new fields.
+    const agent = `we"ird\\name\tX`
+    expect(run(dir, ["claim", "alpha", "--agent", agent, "--paths", "alpha.txt"]).status).toBe(0)
+    const wt = wtOf("alpha")
+    writeFileSync(join(wt, "alpha.txt"), "1\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "alpha"])
+    expect(run(wt, ["submit"]).status).toBe(0)
+
+    const result = run(dir, ["queue", "--json"])
+    expect(result.status).toBe(0)
+    const parsed = JSON.parse(result.stdout)
+    expect(parsed.queue[0].agent).toBe(agent)
+  })
 })
