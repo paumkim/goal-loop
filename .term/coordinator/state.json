@@ -1219,6 +1219,21 @@
       "submittedAt": "2026-12-02T17:07:05Z",
       "mergedAt": "2026-12-02T17:09:59Z",
       "mergedInto": "dev"
+    },
+    "evaluator-scheduled-retry-split": {
+      "agent": "build",
+      "paths": "src/runtime/controller,test/core/structure.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/evaluator-scheduled-retry-split",
+      "worktree": "worktree/wt-evaluator-scheduled-retry-split",
+      "status": "done",
+      "createdAt": "2026-12-02T17:49:34Z",
+      "activityAt": "2026-12-02T18:03:20Z",
+      "activity": "submitted evaluator-scheduled-retry-split — awaiting merge",
+      "session": "ses_dc825eacdffe4P1jk4YK0jmlFT",
+      "sessionAt": "2026-12-02T17:49:34Z",
+      "submittedAt": "2026-12-02T18:03:20Z",
+      "mergedAt": "2026-12-02T18:06:18Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
