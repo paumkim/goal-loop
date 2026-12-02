@@ -289,7 +289,12 @@ merge_holder_line() {
 }
 
 merge_holder_field() {
-  printf '%s\n' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | head -1
+  # Match the key literally (prefix before '='): a sed expression would treat regex
+  # metacharacters or slashes in the key as syntax, over-matching or erroring.
+  printf '%s\n' "$1" | tr ' ' '\n' | MERGE_HOLDER_KEY="$2" awk '
+    { key = ENVIRON["MERGE_HOLDER_KEY"]
+      if (substr($0, 1, length(key) + 1) == key "=") { print substr($0, length(key) + 2); exit } }
+  '
 }
 
 merge_holder_alive() {
