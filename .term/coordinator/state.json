@@ -964,15 +964,16 @@
     },
     "local-context-daemon": {
       "agent": "orchestrator-local-context",
-      "paths": "packages/local-context,packages/local-context/**,package.json,opencode.json.example,GLOSSARY.md,packages/README.md,README.md,docs/README.md,docs/local-context.html",
+      "paths": "packages/local-context,packages/local-context/**,package.json,opencode.json.example,GLOSSARY.md,packages/README.md,README.md,STRUCTURE.md,docs/README.md,docs/local-context.html",
       "branch": "wt/local-context-daemon",
       "worktree": "worktree/wt-local-context-daemon",
-      "status": "claimed",
-      "createdAt": "2026-12-02T00:36:35Z",
-      "activityAt": "2026-12-02T00:36:35Z",
-      "activity": "claimed local-context-daemon — ready for work",
+      "status": "submitted",
+      "createdAt": "2026-12-02T01:28:52Z",
+      "activityAt": "2026-12-02T01:30:06Z",
+      "activity": "submitted local-context-daemon — awaiting merge",
       "session": "ses_dcbd55163ffe0EPw6WiNamNq3A",
-      "sessionAt": "2026-12-02T00:37:20Z"
+      "sessionAt": "2026-12-02T01:28:52Z",
+      "submittedAt": "2026-12-02T01:30:06Z"
     },
     "tab-new-inherit-session-model": {
       "agent": "model",
@@ -988,6 +989,47 @@
       "submittedAt": "2026-12-02T00:58:25Z",
       "mergedAt": "2026-12-02T01:01:17Z",
       "mergedInto": "dev"
+    },
+    "check-dist-symlinked-node-modules": {
+      "agent": "build",
+      "paths": "script/gate/build.ts,test/script/build-freshness.test.ts",
+      "branch": "wt/check-dist-symlinked-node-modules",
+      "worktree": "worktree/wt-check-dist-symlinked-node-modules",
+      "status": "done",
+      "createdAt": "2026-12-02T01:47:52Z",
+      "activityAt": "2026-12-02T01:55:31Z",
+      "activity": "submitted check-dist-symlinked-node-modules — awaiting merge",
+      "session": "ses_dcb9505d2ffe1kXeQRe2vrOjuf",
+      "sessionAt": "2026-12-02T01:47:52Z",
+      "submittedAt": "2026-12-02T01:55:31Z",
+      "mergedAt": "2026-12-02T02:03:29Z",
+      "mergedInto": "dev"
+    },
+    "merge-wake-calmdown": {
+      "agent": "orchestrator",
+      "paths": "src/plugin/hooks/standby.ts,test/coordinator/coordinator-wake-recovery.test.ts",
+      "branch": "wt/merge-wake-calmdown",
+      "worktree": "worktree/wt-merge-wake-calmdown",
+      "status": "done",
+      "createdAt": "2026-12-02T01:52:51Z",
+      "activityAt": "2026-12-02T01:52:51Z",
+      "activity": "claimed merge-wake-calmdown — ready for work",
+      "session": "ses_dcb93fbc8ffe0zJ68G6w4Yu1aa",
+      "sessionAt": "2026-12-02T01:52:51Z",
+      "releasedAt": "2026-12-02T01:55:03Z",
+      "releaseReason": "released"
+    },
+    "merge-wake-lock-calmdown": {
+      "agent": "orchestrator",
+      "paths": "src/core/coordinator/coordinator-wait.ts,src/plugin/hooks/standby.ts,test/coordinator/coordinator-wait.test.ts,test/coordinator/coordinator-wake-recovery.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/merge-wake-lock-calmdown",
+      "worktree": "worktree/wt-merge-wake-lock-calmdown",
+      "status": "claimed",
+      "createdAt": "2026-12-02T01:59:24Z",
+      "activityAt": "2026-12-02T01:59:24Z",
+      "activity": "claimed merge-wake-lock-calmdown — ready for work",
+      "session": "ses_dcb93fbc8ffe0zJ68G6w4Yu1aa",
+      "sessionAt": "2026-12-02T01:59:24Z"
     }
   },
   "mergeLock": null,
