@@ -1026,13 +1026,15 @@
       "paths": "src/core/coordinator/coordinator-wait.ts,src/plugin/hooks/standby.ts,test/coordinator/coordinator-wait.test.ts,test/coordinator/coordinator-wake-recovery.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/merge-wake-lock-calmdown",
       "worktree": "worktree/wt-merge-wake-lock-calmdown",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-02T01:59:24Z",
       "activityAt": "2026-12-02T02:03:30Z",
       "activity": "submitted merge-wake-lock-calmdown — awaiting merge",
       "session": "ses_dcb93fbc8ffe0zJ68G6w4Yu1aa",
       "sessionAt": "2026-12-02T01:59:24Z",
-      "submittedAt": "2026-12-02T02:03:30Z"
+      "submittedAt": "2026-12-02T02:03:30Z",
+      "mergedAt": "2026-12-02T02:45:19Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
