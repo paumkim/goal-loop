@@ -640,8 +640,8 @@ export async function resolveBackgroundAndEvaluate(host: EvalHost, record: GoalR
   const carried = runtime.carriedToolCalls
   runtime.carriedToolCalls = 0
   host.clearDeferred(runtime, record)
-  // Reached only from onExecutionSucceeded: a genuine turn end, so the owner is not in flight.
-  await evaluate(host, record, runtime, epoch, tools + carried, false)
+  // Reached only from onExecutionSucceeded: a genuine turn end; parked while the arm-time planner owns the window.
+  if (runtime.planning !== true) await evaluate(host, record, runtime, epoch, tools + carried, false)
 }
 
 /** Ensure deferred/waiting state is persisted and emitted when a turn must wait. */
