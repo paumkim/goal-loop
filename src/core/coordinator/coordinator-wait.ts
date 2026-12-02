@@ -10,6 +10,7 @@
  * and the wake is one `session.prompt`, the same delivery path `goal_msg_send` already uses.
  */
 import { readFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import type { BackgroundPort } from "../../runtime/ports.ts"
 
 /** Storage prefix for standby records, deliberately separate from goal records and agent messages. */
@@ -222,6 +223,27 @@ export function withStandbyActivity(background: BackgroundPort, isStandby: (sess
   }
 }
 
+/** Read a non-empty lock record line; an absent or empty file means no recorded holder. */
+async function readLockLine(path: string): Promise<string | undefined> {
+  try {
+    const text = (await readFile(path, "utf8")).trim()
+    return text === "" ? undefined : text
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * A live merge is held as an on-disk lock by `merge-next`: a `.merge-lock/holder` record under the data dir
+ * (legacy `.merge-lock-file` fallback), acquired before the `mergeLock` field is mirrored into `state.json`.
+ * `coordinator merge-status` reads that on-disk lock; the merge-turn wake must see the same fact. The CLI clears
+ * the on-disk record when the merge releases, so a transient null `mergeLock` does not mean no merge is running.
+ */
+async function onDiskMergeLock(statePath: string): Promise<unknown> {
+  const dataDir = dirname(statePath)
+  return (await readLockLine(join(dataDir, ".merge-lock", "holder"))) ?? (await readLockLine(join(dataDir, ".merge-lock-file"))) ?? null
+}
+
 /** Read and minimally validate coordinator state. Any failure is "no turn yet", never a wake. */
 export async function readCoordinatorState(statePath: string): Promise<CoordinatorState | undefined> {
   try {
@@ -229,7 +251,10 @@ export async function readCoordinatorState(statePath: string): Promise<Coordinat
     if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined
     const leases = (value as { leases?: unknown }).leases
     if (leases !== undefined && (typeof leases !== "object" || leases === null || Array.isArray(leases))) return undefined
-    return value as CoordinatorState
+    const recordedLock = (value as { mergeLock?: unknown }).mergeLock ?? null
+    // A recorded `mergeLock` wins; otherwise fall back to the on-disk lock `merge-next` actually holds.
+    const mergeLock = recordedLock !== null ? recordedLock : await onDiskMergeLock(statePath)
+    return { ...(value as CoordinatorState), mergeLock }
   } catch {
     return undefined
   }

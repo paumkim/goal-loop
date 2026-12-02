@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -216,6 +216,43 @@ describe("coordinator standby", () => {
       expect(await readCoordinatorState(path)).toBeUndefined()
       await writeFile(path, JSON.stringify(state()))
       expect(isMergeTurn((await readCoordinatorState(path))!, "earlier")).toBe(true)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a live on-disk merge lock defers the merge turn even when state.json mergeLock is null", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "coordinator-wait-"))
+    try {
+      const path = join(dir, "state.json")
+      await writeFile(path, JSON.stringify(state()))
+      // No on-disk lock: the submitted FIFO head is the merge turn.
+      expect(isMergeTurn((await readCoordinatorState(path))!, "earlier")).toBe(true)
+
+      // `merge-next` acquires `.merge-lock` before mirroring `mergeLock` into state.json; `merge-status` reads
+      // that on-disk holder. A null `mergeLock` field must not let a merge-turn wake fire while a merge runs.
+      await mkdir(join(dir, ".merge-lock"), { recursive: true })
+      await writeFile(join(dir, ".merge-lock", "holder"), "slug=other branch=wt/other pid=123 started=2026-11-29T10:00:00Z\n")
+      const locked = (await readCoordinatorState(path))!
+      expect(locked.mergeLock).toBeTruthy()
+      expect(isMergeTurn(locked, "earlier")).toBe(false)
+
+      // Clearing the on-disk holder releases the gate again.
+      await writeFile(join(dir, ".merge-lock", "holder"), "\n")
+      expect(isMergeTurn((await readCoordinatorState(path))!, "earlier")).toBe(true)
+
+      // Legacy `.merge-lock-file` holder records count too when no lock dir holder exists.
+      await rm(join(dir, ".merge-lock"), { recursive: true, force: true })
+      await writeFile(join(dir, ".merge-lock-file"), "slug=other branch=wt/other pid=123 started=2026-11-29T10:00:00Z\n")
+      expect(isMergeTurn((await readCoordinatorState(path))!, "earlier")).toBe(false)
+
+      // An empty `.merge-lock-file` (created for flock with no merge) does not block.
+      await writeFile(join(dir, ".merge-lock-file"), "")
+      expect(isMergeTurn((await readCoordinatorState(path))!, "earlier")).toBe(true)
+
+      // A recorded `mergeLock` in state.json still wins.
+      await writeFile(path, JSON.stringify({ ...state(), mergeLock: { slug: "other" } }))
+      expect(isMergeTurn((await readCoordinatorState(path))!, "earlier")).toBe(false)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
