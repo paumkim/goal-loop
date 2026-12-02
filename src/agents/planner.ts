@@ -5,8 +5,9 @@
  * The requester's own words are kept only as a folded provenance line in the transcript. Planning is a generation
  * kind, not a second registered agent; the contract below rides in the request text.
  *
- * The planner is deliberately cheap: one short plain-text reply, no tools, no transcript, no heuristics. Short,
- * single-line goals need no distillation at all and are armed directly.
+ * The planner is deliberately cheap: one short plain-text reply, no tools, no transcript, no heuristics. Every
+ * /goal body runs it so the parent stays parked until the subagent's summary report lands — including short
+ * single-line bodies, which used to arm directly and wake the parent before any planner ran.
  */
 /**
  * Completion-kind marker for the arm-time plan generation on the shared Evaluator child. It is NOT an agent id:
@@ -72,7 +73,7 @@ export function parsePlanReply(text: string): PlannedGoal | undefined {
   return { text: condition.slice(0, PLANNED_CONDITION_MAX_CHARS), scope }
 }
 
-/** Short, single-line, unstructured goals are already self-contained: skip the child and arm them as written. */
+/** Classification helper retained for callers/tests: it no longer gates arming — every /goal parks on the planner. */
 export function needsDistillation(raw: string): boolean {
   const trimmed = raw.trim()
   if (!trimmed) return false

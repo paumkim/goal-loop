@@ -14,7 +14,7 @@ import type { PlannedGoal } from "../../core/judging/planner.ts"
 import { ABSTENTION_REASON, evaluationAbstention } from "../../core/judging/evaluation-gate.ts"
 import { errorMessage, isUsageLimitError } from "../../core/errors/index.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_AGENT_TITLE, isSubagentReport } from "../../core/judging/evaluator-agent.ts"
-import { PLAN_COMPLETION_KIND, needsDistillation, parsePlanReply, planGoalRequest, provenanceLine } from "../../core/judging/planner.ts"
+import { PLAN_COMPLETION_KIND, parsePlanReply, planGoalRequest, provenanceLine } from "../../core/judging/planner.ts"
 import { backgroundResultIDs, nativeEvaluationRequest, stripGoalEvaluations } from "../../core/prompts.ts"
 import { currentTurnStart, hasParentReport, renderParentSummary, withoutSubagentReports } from "../../core/judging/transcript.ts"
 import { abortRunHandler, spawnHostChild, type ChildEvent } from "../host-child.ts"
@@ -462,7 +462,9 @@ export function createHarness(deps: HarnessDeps) {
    * and the condition. The requester's words survive as one provenance line, never as a competing channel.
    */
   const arm = async (input: ArmInput): Promise<{ text: string; status: string }> => {
-    const planned = needsDistillation(input.raw) ? await planGoal(input.sessionID, input.raw) : undefined
+    // Every /goal body parks the parent on the plan generation: the kickoff directive is delivered only after
+    // the subagent has reported its summary. Short one-line goals used to skip this and wake the parent at once.
+    const planned = await planGoal(input.sessionID, input.raw)
     const text = (planned?.text ?? input.raw).trim()
     if (planned) armedPlanScopes.set(input.sessionID, { condition: text, scope: planned.scope })
     else armedPlanScopes.delete(input.sessionID)
