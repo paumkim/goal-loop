@@ -1324,6 +1324,21 @@
       "submittedAt": "2026-12-05T16:05:55Z",
       "mergedAt": "2026-12-05T16:08:47Z",
       "mergedInto": "dev"
+    },
+    "dialog-keys-doc-count": {
+      "agent": "ses_db9196c74ffeBG5Y6ep3kn94iF",
+      "paths": "src/core/ui/dialog-keys.ts,test/tui/dialog-keys.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/dialog-keys-doc-count",
+      "worktree": "worktree/wt-dialog-keys-doc-count",
+      "status": "done",
+      "createdAt": "2026-12-05T16:12:43Z",
+      "activityAt": "2026-12-05T16:17:31Z",
+      "activity": "submitted dialog-keys-doc-count — awaiting merge",
+      "session": "ses_db9196c74ffeBG5Y6ep3kn94iF",
+      "sessionAt": "2026-12-05T16:12:43Z",
+      "submittedAt": "2026-12-05T16:17:31Z",
+      "mergedAt": "2026-12-05T16:20:24Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
