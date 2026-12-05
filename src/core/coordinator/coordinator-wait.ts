@@ -174,11 +174,6 @@ export function mergeWakeAddress(lease: CoordinatorLease | undefined): string | 
   return undefined
 }
 
-/**
- * Recognize the coordinator's `submitted wt/<slug>` line in a completed shell result. This is the delegation
- * flow's own signal: a worker that just submitted is the worker that has to stand by, whether or not it also
- * called `goal_standby`. Only the exact submit output counts — a transcript mention or a failed call does not.
- */
 function coordinatorSlugFromOutput(result: unknown, pattern: RegExp): string | undefined {
   if (!result || typeof result !== "object") return undefined
   const { output, content } = result as { output?: unknown; content?: unknown }
@@ -192,10 +187,6 @@ function coordinatorSlugFromOutput(result: unknown, pattern: RegExp): string | u
             .join("\n")
         : ""
   return pattern.exec(text)?.[1]
-}
-
-export function standbySlugFromSubmitOutput(result: unknown): string | undefined {
-  return coordinatorSlugFromOutput(result, /\bsubmitted wt\/([a-z0-9][a-z0-9-]*)\b/)
 }
 
 /**

@@ -133,12 +133,6 @@ check(
   !/on that wake, run/.test(plannerSrc) && !/drain the merge queue/.test(waitSrc),
   "no retired poll-the-queue directive in the agent flow or the gate",
 )
-check(
-  "one-shot-wake-single-path",
-  /NOT MERGE HEAD/.test(plannerSrc) && /MERGE HEAD/.test(plannerSrc) && /first and only action/.test(plannerSrc),
-  "planner states exactly two branches: park or one-shot merge",
-)
-
 // ---- report -------------------------------------------------------------------------------------------
 for (const c of checks) console.log(`${c.ok ? "PASS" : "FAIL"}  ${c.id.padEnd(34)} ${c.detail}`)
 const failed = checks.filter((c) => !c.ok).length

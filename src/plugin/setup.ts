@@ -348,7 +348,6 @@ export default Plugin.define({
       ctx,
       log,
       probe,
-      coordinatorStatePath,
       lifetime,
       // Pass the stable forwarder, not the mutable `emit` binding: RPC registers after setupMessaging,
       // so a by-value capture of `emit` here would keep the initial no-op emitter forever.
@@ -356,7 +355,7 @@ export default Plugin.define({
       sessionModel,
       spawnEvaluator,
     })
-    const { standbySessions, addStandby, releaseStandby, agentIdFor, pendingMessageWakes, deliverMessageWake, replayMessageWakes, replyViaJudge, parkStandby } = messaging
+    const { standbySessions, addStandby, releaseStandby, agentIdFor, pendingMessageWakes, deliverMessageWake, replayMessageWakes, replyViaJudge } = messaging
 
     // Sessions whose next compaction must replay a cold context: the explicit /reset-context command or the
     // `goal_reset_context` tool. The value is the handoff recap ("" for the command); the hook consumes the
@@ -377,7 +376,6 @@ export default Plugin.define({
       replyViaJudge,
       deliverMessageWake,
       pendingMessageWakes,
-      parkStandby,
       resetPending,
       recapMaxLines: RECAP_MAX_LINES,
       recapMaxChars: RECAP_MAX_CHARS,
@@ -387,7 +385,6 @@ export default Plugin.define({
       ctx,
       log,
       agentIdFor,
-      parkStandby,
       coordinatorBin,
     })
     // The compactor tracks in-flight host compactions and emits lifecycle notices; the controller is independent.

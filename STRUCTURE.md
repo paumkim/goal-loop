@@ -28,7 +28,7 @@ Each folder owns one concern. A file's folder tells you its job before you open 
 | `src/tui/` | Terminal UI surfaces, dialogs, HUD card, render helpers |
 
 A few files stay at the root of `src/` on purpose: `src/index.ts` is the plugin re-export entry and `src/tui.tsx` is the build entry that `script/gate/build.ts` compiles into `dist/tui.js`. Moving either would break the published package, which is why they are exempt from the folder rule. The remaining root files are thin facades that keep published import paths stable: `src/harness.ts`, `src/hud-card.tsx`, `src/status-dialog.tsx`, `src/tui-history.tsx`.
-Every folder under `src/` has a `README.md` that lists its files and what each one is for. Open the folder's README first; open a file second.
+Folders under `src/` carry no generated per-folder `README.md` indexes; `src/core/README.md` and `src/agents/README.md` are the hand-written maps. Open the nearest hand-written README first; open a file second.
 ## Tests — `test/`
 
 Every test sits in a folder named after the part it checks. There are no loose test files at the root of `test/`.
