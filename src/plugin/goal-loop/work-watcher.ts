@@ -213,7 +213,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
           void saveState(sessionID, state)
         }
         if (now - state.idleSince < WORK_IDLE_MS) continue
-        const text = state.reportSeen ? workStartText(sessionID) : workRetryText(sessionID)
+        const text = state.reportSeen ? workStartText(sessionID, { legacyCleanup: false }) : workRetryText(sessionID)
         // Claim before sending: clear the owed wake durably first, so a second instance ticking
         // the same record cannot send a duplicate. A failed send restores the debt below.
         const owedReportSeen = state.reportSeen

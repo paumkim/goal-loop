@@ -29,8 +29,8 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(WORK_RECAP).toContain("smallest safe high-value improvement")
     expect(WORK_RECAP).toContain("regression test")
     expect(WORK_RECAP).toContain("verified facts distinguished from assumptions")
-    expect(WORK_RECAP).toContain("WAKE: only after 1 minute completely idle")
-    expect(WORK_RECAP).toContain("summary report produced → `work` again; none → retry wake")
+    expect(WORK_RECAP).toContain("WAKE: watcher re-triggers automatically after 1 minute completely idle after your final report (none → retry)")
+    expect(WORK_RECAP).toContain("never manufacture churn")
     expect(WORK_RECAP).not.toContain("every 1 minute")
   })
 
@@ -111,7 +111,9 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent).toHaveLength(1)
     expect(h.sent[0]!.sessionID).toBe("ses_1")
     expect(h.sent[0]!.text).toContain("goal_reset_context")
-    expect(h.sent[0]!.text.startsWith("Work loop trigger")).toBe(true)
+    expect(h.sent[0]!.text.startsWith("Work loop wake")).toBe(true)
+    // The self-wake must not repeat the one-time legacy-automation cleanup chore every cycle.
+    expect(h.sent[0]!.text).not.toContain("Delete any legacy")
   })
 
   test("no report + 1 minute idle sends a retry wake without a reset", async () => {
@@ -465,7 +467,7 @@ describe("the prompt hook triggers on bare `work`", () => {
       expect(event.prompt.text).not.toContain("create one")
       expect(event.prompt.text).toContain("ses_1")
       expect(event.prompt.text).toContain("goal_reset_context")
-      expect(event.prompt.text).toContain("End the turn. The post-reset turn owns the next cycle end-to-end.")
+      expect(event.prompt.text).toContain("Stop there — do not start the cycle in this turn; the post-reset turn owns the next cycle end-to-end.")
       // The cycle itself rides in the reset recap the post-reset turn reads.
       expect(event.prompt.text).toContain("clean+green baseline")
     })

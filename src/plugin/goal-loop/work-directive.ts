@@ -41,19 +41,32 @@ export const WORK_AUTOMATION_NAME = "Work Loop"
  */
 export const WORK_RECAP = [
   "STATE: work loop armed — autonomous mode; context reset on purpose.",
-  "NEXT: own one full cycle now, no asking: inspect tree/instructions/tests/specs/backlog/history, confirm clean+green baseline, pick the smallest safe high-value improvement (skip satisfied/churn/speculative), claim → fix → regression test → land via coordinator, report verified facts distinguished from assumptions. Nothing safe remains: say so with evidence.",
-  "WAKE: only after 1 minute completely idle (no execution, tools, or subagents): summary report produced → `work` again; none → retry wake. Exact `stop` disarms.",
+  "NEXT: own one full cycle now, no asking: inspect tree/instructions/tests/specs/backlog/history, confirm clean+green baseline, pick the smallest safe high-value improvement (skip satisfied/churn/speculative), claim → fix → regression test → land via coordinator, report verified facts distinguished from assumptions. Nothing safe: say so briefly (≤3 lines) with evidence; never manufacture churn.",
+  "WAKE: watcher re-triggers automatically after 1 minute completely idle after your final report (none → retry). Typing `stop` disarms.",
 ].join("\n")
 
-/** The rewritten prompt for a `work` start in `sessionID`: hand the session to autonomous mode, clean up any legacy wake, reset, stop there. */
-export function workStartText(sessionID: string): string {
+/**
+ * The rewritten prompt for a `work` start: hand the session to autonomous mode, reset, stop there.
+ * `legacyCleanup` is for the manual first arm only — deleting a leftover "Work Loop" automation is a
+ * one-time chore. The watcher's self-wake passes `false`: repeating a tool search for an automation
+ * design that no longer exists, once a minute forever, is pure churn in every cycle prompt.
+ */
+export function workStartText(sessionID: string, options: { readonly legacyCleanup?: boolean } = {}): string {
+  if (options.legacyCleanup === false) {
+    return `Work loop wake: your last cycle produced a summary report and the session has been completely idle for 1 minute. You are autonomous now — no check-ins, no permission-seeking. This turn, in order:
+1. Call goal_reset_context with exactly this recap:
+---
+${WORK_RECAP}
+---
+2. Stop there — do not start the cycle in this turn; the post-reset turn owns it end-to-end.`
+  }
   return `Work loop trigger (\`work\`) received for session ${sessionID}. You are autonomous now — no check-ins, no permission-seeking. This turn, in order:
 1. Delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool).
 2. Call goal_reset_context with exactly this recap:
 ---
 ${WORK_RECAP}
 ---
-3. End the turn. The post-reset turn owns the next cycle end-to-end.`
+3. Stop there — do not start the cycle in this turn; the post-reset turn owns the next cycle end-to-end.`
 }
 
 /** The rewritten prompt for a `stop`: delete any legacy wake automation, which leaves nothing armed. */
@@ -72,7 +85,7 @@ export function workRetryText(sessionID: string): string {
 ---
 ${WORK_RECAP.split("\n").slice(1).join("\n")}
 ---
-Finish with a summary report (what changed, why, files, verification, risks); nothing safe left → say so with evidence.`
+Finish with a summary report (what changed, why, files, verification, risks); nothing safe left → say so briefly (≤3 lines) with evidence; never manufacture churn.`
 }
 
 /** Returns true when the prompt was a work trigger and has been fully rewritten. */
