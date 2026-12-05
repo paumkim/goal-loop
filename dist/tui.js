@@ -5575,7 +5575,11 @@ var SCROLL_END = Number.MAX_SAFE_INTEGER;
 var safeRun = (fn) => {
   try {
     fn();
-  } catch {}
+  } catch (error) {
+    try {
+      console.error("goal-loop: key handler failed", error);
+    } catch {}
+  }
 };
 var dialogStatusCommands = (deps) => {
   const enabled = () => deps.open();

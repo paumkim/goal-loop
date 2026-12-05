@@ -29,13 +29,22 @@ export const SCROLL_END = Number.MAX_SAFE_INTEGER
 
 /**
  * One error boundary for every keyboard handler: a dead snapshot or a detached scrollbox must never throw
- * out of a key event. Both key tables route their state updates through here, so the swallow posture has a
- * single definition instead of 21 copy-pasted `try`/`catch` blocks.
+ * out of a key event. Both key tables route their state updates through here, so the swallow-and-log posture
+ * has a single definition instead of 21 copy-pasted `try`/`catch` blocks. The failure still reaches the host
+ * log — a swallowed fault with no line anywhere reads as a key that simply does nothing.
  */
 export const safeRun = (fn: () => void): void => {
   try {
     fn()
-  } catch {}
+  } catch (error) {
+    // Same guarded posture as `logUiError` in src/tui/app-helpers.ts, restated here because core must not
+    // import the TUI layer. A broken console is the one failure this boundary may not propagate.
+    try {
+      console.error("goal-loop: key handler failed", error)
+    } catch {
+      // Logging must never take the key event down.
+    }
+  }
 }
 
 /** Structural twin of the host's KeymapCommand (run signature included). */
@@ -90,7 +99,7 @@ export interface DialogStatusDeps {
 
 /**
  * The ten core commands, in footer-reading order (pin, fold, copies, then the scroll ladder). Sixteen with every wired extra in place — the four digit chords, `m`, and the `t` view chord, none of them counted twice.
- * Every handler swallows its errors: a dead snapshot or a detached scrollbox must never throw out
+ * Every handler routes through `safeRun`: its errors are logged and swallowed, never thrown out
  * of a key event — host modal chrome owns the interaction, the plugin owns nothing here.
  */
 export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogStatusCommand[] => {
