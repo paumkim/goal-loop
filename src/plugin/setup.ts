@@ -13,6 +13,7 @@ import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin
 import { isNestedHeadless, resolveConfig } from "../core/foundation/config.ts"
 import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "../core/coordinator/git.ts"
 import { parseBool } from "../core/parse.ts"
+import { MARKER } from "../core/prompts.ts"
 import { withStandbyActivity } from "../core/coordinator/coordinator-wait.ts"
 import type { UsageSnapshot } from "../core/foundation/types.ts"
 import { createRpcHandlers } from "../runtime/rpc-handlers.ts"
@@ -469,21 +470,44 @@ export default Plugin.define({
     // Work-loop watcher: armed by a bare `work` prompt, disarmed by `stop`. Its idle probe is the
     // standby wait's composition (executing flag + host busy stamps + live shells/subagents), so a
     // wake can only land after 1 minute of complete idleness — never into an active session.
+    // Which probe component currently blocks an armed session, logged once per change: without this a
+    // permanently-blocked idle probe (leaked shell, stale host busy stamp) fails silently forever.
+    const workIdleBlockers = new Map<string, string>()
+    const noteIdleBlocker = (sessionID: string, blocker: string): void => {
+      if (workIdleBlockers.get(sessionID) === blocker) return
+      workIdleBlockers.set(sessionID, blocker)
+      log.warn("goal work-loop idle blocked", { sessionID, blocker })
+    }
     const workWatcher = createWorkLoopWatcher({
       enabled: !probe,
       now: () => systemClock.now(),
       isIdle: async (sessionID) => {
-        if (controller.isExecuting(sessionID)) return false
+        if (controller.isExecuting(sessionID)) {
+          noteIdleBlocker(sessionID, "executing")
+          return false
+        }
         try {
-          if (await hostSessionBusy(ctx, sessionID)) return false
+          if (await hostSessionBusy(ctx, sessionID)) {
+            noteIdleBlocker(sessionID, "host-busy")
+            return false
+          }
           const work = await background.busy(sessionID)
-          return work.subagents + work.shells === 0
+          if (work.subagents + work.shells > 0) {
+            noteIdleBlocker(sessionID, `background shells=${work.shells} subagents=${work.subagents}`)
+            return false
+          }
+          workIdleBlockers.delete(sessionID)
+          return true
         } catch {
+          noteIdleBlocker(sessionID, "probe-error")
           return false
         }
       },
       send: async (sessionID, text) => {
-        await ctx.session.prompt({ sessionID, text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
+        // Synthetic with explicit `resume: true`, mirroring the controller kickoff: the wake must start
+        // an execution in the idle session; a plain steer prompt leaves admission to the host default
+        // and the session can park without ever running the cycle.
+        await ctx.session.synthetic({ sessionID, text, description: "work loop wake", metadata: { source: MARKER }, delivery: "steer", resume: true } as Parameters<typeof ctx.session.synthetic>[0])
       },
       log,
     })
@@ -494,8 +518,14 @@ export default Plugin.define({
       controller,
       evaluator,
       nestedHeadless,
-      onWorkStart: (sessionID) => workWatcher.arm(sessionID),
-      onWorkStop: (sessionID) => workWatcher.stop(sessionID),
+      onWorkStart: (sessionID) => {
+        workWatcher.arm(sessionID)
+        log.info("goal work-loop armed", { sessionID })
+      },
+      onWorkStop: (sessionID) => {
+        workWatcher.stop(sessionID)
+        workIdleBlockers.delete(sessionID)
+      },
       messaging: messaging.messaging,
       background,
       agentIdFor,
