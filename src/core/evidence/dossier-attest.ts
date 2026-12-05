@@ -87,6 +87,21 @@ const splitRow = (line: string): string[] | null => {
 const SHA_RE = /^[0-9a-f]{4,64}$/i
 
 /**
+ * Whether two appendix sha spellings name the same commit. The seal writes short (7-char) shas, so
+ * a hand-assembled appendix can spell one commit short, full-length, or in either case; hex
+ * spellings where one is a prefix of the other (case aside) are the same commit, while two
+ * spellings that merely share a leading run are different commits and stay distinct.
+ */
+function sameShaSpelling(left: string, right: string): boolean {
+  const lowerLeft = left.toLowerCase()
+  const lowerRight = right.toLowerCase()
+  if (lowerLeft === lowerRight) return true
+  if (!SHA_RE.test(lowerLeft) || !SHA_RE.test(lowerRight)) return false
+  const [shorter, longer] = lowerLeft.length <= lowerRight.length ? [lowerLeft, lowerRight] : [lowerRight, lowerLeft]
+  return longer.startsWith(shorter)
+}
+
+/**
  * Parses the `## Attestation` appendix out of a sealed dossier's bytes. Pure: no fs, no git, no
  * clock. Never throws — anything it cannot read comes back as `unsealed` / `unparsable` and any
  * row it cannot read is counted in `malformed`, never silently dropped.
@@ -207,12 +222,13 @@ export function attestSealedDossier(markdown: string, directory: string, probes:
   const verifyProbe = probes.verify ?? gitCatFileProbe(directory)
   const reachProbe = probes.reach ?? gitAncestorProbe(directory)
   const signProbe = probes.sign ?? gitSignProbe(directory)
-  // The appendix is parsed, not trusted: a hand-assembled or tampered file can repeat a sha.
-  // Counts and the report are per unique sha — keep the first row spelling, drop repeats.
-  const seen = new Set<string>()
+  // The appendix is parsed, not trusted: a hand-assembled or tampered file can repeat a sha, in
+  // any spelling. Counts and the report are per unique sha — keep the first row spelling, drop
+  // repeats (sameShaSpelling: case aside, a short spelling repeats its full-length form).
+  const seen: string[] = []
   const uniqRows = parsed.rows.filter((row) => {
-    if (seen.has(row.sha)) return false
-    seen.add(row.sha)
+    if (seen.some((sha) => sameShaSpelling(sha, row.sha))) return false
+    seen.push(row.sha)
     return true
   })
   const synthetic = shasAsGoal(uniqRows)
