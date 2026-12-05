@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
 import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { WORK_RECAP, handleWorkDirective } from "../../src/plugin/goal-loop/work-directive.ts"
@@ -192,6 +193,55 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent).toHaveLength(1)
   })
 
+  test("a hung idle probe times out instead of wedging every later tick", async () => {
+    let now = 1_000_000
+    let probeCalls = 0
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      probeTimeoutMs: 20,
+      isIdle: async () => {
+        probeCalls += 1
+        if (probeCalls === 1) return await new Promise<boolean>(() => {})
+        return true
+      },
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    await watcher.tick() // the first probe never resolves; the bound must settle this tick anyway
+    expect(sent).toHaveLength(0)
+    await watcher.tick() // probe answers idle now: the idle clock starts
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(1)
+  })
+
+  test("a hung wake send times out and is retried on the next tick, not wedged", async () => {
+    let now = 1_000_000
+    let sends = 0
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      probeTimeoutMs: 20,
+      isIdle: async () => true,
+      send: async () => {
+        sends += 1
+        if (sends === 1) await new Promise<void>(() => {})
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // send hangs: bounded failure, wake still owed
+    expect(sends).toBe(1)
+    await watcher.tick() // next tick retries the send instead of staying wedged on the first
+    expect(sends).toBe(2)
+  })
+
   test("after a wake, the next idle minute without a new report retries instead of resetting again", async () => {
     const h = harness()
     h.watcher.arm("ses_1")
@@ -207,6 +257,16 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent).toHaveLength(2)
     expect(h.sent[1]!.text.startsWith("Work loop retry wake")).toBe(true)
     expect(h.sent[1]!.text).not.toContain("goal_reset_context")
+  })
+})
+
+describe("work watcher wiring in setup", () => {
+  test("the wake is a synthetic resume steer, not a plain prompt", () => {
+    const src = readFileSync(new URL("../../src/plugin/setup.ts", import.meta.url), "utf8")
+    // A plain steer prompt into an idle session leaves admission to the host default and can park
+    // (the controller kickoff documents this failure); the wake must resume explicitly.
+    expect(src).toMatch(/ctx\.session\.synthetic\(\{[\s\S]*?"work loop wake"[\s\S]*?resume: true/)
+    expect(src).not.toMatch(/ctx\.session\.prompt\(\{ sessionID, text, delivery: "steer" \}/)
   })
 })
 

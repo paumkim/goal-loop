@@ -25,6 +25,11 @@ import { workRetryText, workStartText } from "./work-directive.ts"
 export const WORK_IDLE_MS = 60_000
 /** Watcher tick cadence in setup.ts; the wake itself is gated on `WORK_IDLE_MS`, not the tick. */
 export const WORK_WATCHER_TICK_MS = 5_000
+/**
+ * Bound on one idle probe or wake send. The tick holds a re-entrancy guard across those awaits, so a
+ * single host call that never resolves would otherwise wedge every later tick (and the loop) forever.
+ */
+export const WORK_PROBE_TIMEOUT_MS = 10_000
 
 export interface WorkLoopWatcherDeps {
   /** False in probe mode: armed sessions never wake unattended from a probe server. */
@@ -33,6 +38,8 @@ export interface WorkLoopWatcherDeps {
   /** True only when the session has no execution, tool work, shell, or subagent in flight. */
   readonly isIdle: (sessionID: string) => Promise<boolean>
   readonly send: (sessionID: string, text: string) => Promise<void>
+  /** Per-probe/send bound; defaults to `WORK_PROBE_TIMEOUT_MS`. Tests pass a small value. */
+  readonly probeTimeoutMs?: number
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
 }
 
@@ -57,6 +64,21 @@ interface WorkWatchState {
 export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatcher {
   const sessions = new Map<string, WorkWatchState>()
   let ticking = false
+  const probeTimeoutMs = deps.probeTimeoutMs ?? WORK_PROBE_TIMEOUT_MS
+  /** Race one host probe/send against the bound; a timeout rejects so the tick can move on and retry. */
+  const bounded = async <T>(probe: Promise<T>): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        probe,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error(`timed out after ${probeTimeoutMs}ms`)), probeTimeoutMs)
+        }),
+      ])
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
+  }
   const arm = (sessionID: string): void => {
     if (!isSessionId(sessionID)) return
     sessions.set(sessionID, { reportSeen: false, idleSince: undefined })
@@ -69,9 +91,11 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       for (const sessionID of [...sessions.keys()]) {
         let idle = false
         try {
-          idle = await deps.isIdle(sessionID)
-        } catch {
-          idle = false // a failed activity check must never wake; retry next tick
+          idle = await bounded(deps.isIdle(sessionID))
+        } catch (error) {
+          // A failed or hung activity check must never wake; retry next tick.
+          deps.log?.warn("goal work-loop idle probe failed", { sessionID, error: String(error) })
+          idle = false
         }
         // Re-read after the await: `stop` (or a re-`arm`) may have landed while we waited.
         const state = sessions.get(sessionID)
@@ -84,7 +108,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         if (now - state.idleSince < WORK_IDLE_MS) continue
         const text = state.reportSeen ? workStartText(sessionID) : workRetryText(sessionID)
         try {
-          await deps.send(sessionID, text)
+          await bounded(deps.send(sessionID, text))
         } catch (error) {
           // Keep idleSince: the session is still owed this wake, next tick retries it.
           deps.log?.warn("goal work-loop wake failed", { sessionID, error: String(error) })
