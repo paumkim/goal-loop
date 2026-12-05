@@ -1438,6 +1438,21 @@
       "submittedAt": "2026-12-05T17:54:41Z",
       "mergedAt": "2026-12-05T17:57:36Z",
       "mergedInto": "dev"
+    },
+    "work-loop-wake-resume": {
+      "agent": "tinsel-alpha",
+      "paths": "src/plugin/setup.ts,src/plugin/goal-loop/work-watcher.ts,test/plugin/work-loop.test.ts",
+      "branch": "wt/work-loop-wake-resume",
+      "worktree": "worktree/wt-work-loop-wake-resume",
+      "status": "done",
+      "createdAt": "2026-12-05T18:13:45Z",
+      "activityAt": "2026-12-05T18:17:30Z",
+      "activity": "submitted work-loop-wake-resume — awaiting merge",
+      "session": "ses_db8b557f0ffeoYWBVSV7Lascdu",
+      "sessionAt": "2026-12-05T18:13:45Z",
+      "submittedAt": "2026-12-05T18:17:30Z",
+      "mergedAt": "2026-12-05T18:20:25Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
