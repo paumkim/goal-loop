@@ -47,7 +47,11 @@ if [[ "$new_body" == *"$marker"* && "$old_body" != *"$marker"* ]]; then
   declared=yes
 fi
 
-test_pattern='(^|/)(test|tests)/|\.test\.tsx?$'
+# Source test files only: a README or snapshot under test/ is not a test, and deleting one must
+# not trip the preserved count. Helpers under test/ count (they are test code); *.test.* anywhere
+# counts. Gate scripts likewise count only source files under script/gate/, not its README.
+test_pattern='(^|/)(test|tests)/.*\.(ts|tsx|js|jsx|mjs|cjs)$|\.test\.tsx?$'
+gate_pattern='^script/gate/.*\.(ts|tsx|js|jsx|mjs|cjs|sh)$'
 
 # Point every failed check at the exact file (and line where one exists) to edit, so the
 # agent fixes it in one pass instead of grepping the tree. Newest behavior-change entries
@@ -55,13 +59,13 @@ test_pattern='(^|/)(test|tests)/|\.test\.tsx?$'
 decl_line=$(printf '%s\n' "$new_body" | grep -n "behavior-change:" | tail -1 | cut -d: -f1)
 [ -z "$decl_line" ] && decl_line=$(printf '%s\n' "$new_body" | grep -n "<!-- changes:start -->" | head -1 | cut -d: -f1)
 [ -z "$decl_line" ] && decl_line=1
-removed_paths=$(git -C "$repo" diff --name-status "$old" "$new" 2>/dev/null | awk '$1=="D"{print $2}' | grep -E "$test_pattern|^script/gate/" | head -5 | paste -sd, -)
-changed_src=$(printf '%s\n' "$changed_files" | grep -Ev "$test_pattern|^script/gate/|^$" | head -5 | paste -sd, -)
+removed_paths=$(git -C "$repo" diff --name-status "$old" "$new" 2>/dev/null | awk '$1=="D"{print $2}' | grep -E "$test_pattern|$gate_pattern" | head -5 | paste -sd, -)
+changed_src=$(printf '%s\n' "$changed_files" | grep -Ev "$test_pattern|$gate_pattern|^$" | head -5 | paste -sd, -)
 
 fix_changed="the branch makes no tracked change vs ${old}; commit your work, then re-run: coordinator merge-next"
 fix_declared="add '<!-- behavior-change: ${slug} — <what changed> -->' to docs/changelog.html:${decl_line} (beside the newest behavior-change comment), or put the same note in .term/changelog-pending/${slug}.md; commit, then re-run: coordinator merge-next"
 fix_tested="no test file changed; add a test under test/ (e.g. test/<area>/<name>.test.ts) that pins this change. Changed non-test files: ${changed_src:-none}"
-fix_preserved="restore the deleted tests or gate scripts: ${removed_paths:-unknown}. The gate refuses a change that shrinks the test or script/gate file count."
+fix_preserved="restore the deleted tests or gate scripts: ${removed_paths:-unknown}. The gate refuses a change that shrinks the source test or gate-script file count."
 fix_green="run 'bun run check' on the merged tree and fix the first failure it prints, then re-run: coordinator merge-next"
 fix_cleancode="run '.agents/skills/clean-code-habits/scripts/code-hygiene.sh <touched source paths>' in the merged tree, fix the reported errors, apply the five clean-code habits (.agents/skills/clean-code-habits/SKILL.md), keep style-only cleanup separate from behavior changes, commit, then re-run: coordinator merge-next"
 
@@ -78,7 +82,7 @@ count_matching() {
 
 count_gates() {
   local ref="$1" n
-  n=$(git -C "$repo" ls-tree -r --name-only "$ref" -- script/gate 2>/dev/null | grep -c .) || n=0
+  n=$(git -C "$repo" ls-tree -r --name-only "$ref" -- script/gate 2>/dev/null | grep -Ec '\.(ts|tsx|js|jsx|mjs|cjs|sh)$') || n=0
   printf '%s' "$n"
 }
 
