@@ -1844,6 +1844,33 @@
       "submittedAt": "2026-12-05T23:46:13Z",
       "mergedAt": "2026-12-05T23:49:13Z",
       "mergedInto": "dev"
+    },
+    "loop-compact-zero-keep": {
+      "agent": "work-loop",
+      "paths": "packages/loop/src/queue.ts,packages/loop/src/cli.ts,packages/loop/test/queue.test.ts",
+      "branch": "wt/loop-compact-zero-keep",
+      "worktree": "worktree/wt-loop-compact-zero-keep",
+      "status": "claimed",
+      "createdAt": "2026-12-05T23:52:52Z",
+      "activityAt": "2026-12-05T23:52:52Z",
+      "activity": "claimed loop-compact-zero-keep — ready for work",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-05T23:52:52Z"
+    },
+    "diag-summary-codeunit-tiebreak": {
+      "agent": "work-loop",
+      "paths": "script/diag/diagnostics-summary.ts,test/script/diagnostics-summary.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/diag-summary-codeunit-tiebreak",
+      "worktree": "worktree/wt-diag-summary-codeunit-tiebreak",
+      "status": "done",
+      "createdAt": "2026-12-05T23:53:14Z",
+      "activityAt": "2026-12-05T23:55:39Z",
+      "activity": "submitted diag-summary-codeunit-tiebreak — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T23:53:14Z",
+      "submittedAt": "2026-12-05T23:55:39Z",
+      "mergedAt": "2026-12-05T23:58:39Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
