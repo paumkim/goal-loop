@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, createWriteStream, 
 import path from "node:path"
 import { renderTranscript } from "../../src/core/judging/transcript.ts"
 import { GoalRpc } from "../../src/runtime/rpc.ts"
-import { parseModelArg, resolveModel, buildIntendedConfig, decideConfigAction, refuseConfigMessage, goalExitCode, pollWithRetry, findFreePort } from "./e2e-lib.ts"
+import { parseModelArg, resolveModel, buildIntendedConfig, decideConfigAction, refuseConfigMessage, goalExitCode, pollWithRetry, findFreePort, exitAfterFlush } from "./e2e-lib.ts"
 
 const TIMEOUT_MS = 10 * 60_000
 const [projectArg, rawModelArg, conditionArg] = process.argv.slice(2)
@@ -93,14 +93,24 @@ const killServer = () => {
   if (process.platform === "win32" && server.pid) spawnSync("taskkill", ["/pid", String(server.pid), "/T", "/F"], { stdio: "ignore" })
   else server.kill()
 }
+// Drain the server log: end the stream and wait for it to finish. The wait itself is bounded by
+// exitAfterFlush, so a wedged stream cannot hang the exit. Shared by the signal path and finally.
+const flushLog = async (): Promise<void> => {
+  log.end()
+  await once(log, "finish").catch(() => {})
+}
 // A bare Ctrl-C used to orphan the server (the finally block never ran). Forward the signal: kill
-// the server, then exit with the conventional 128+signo.
+// the server, flush the log (bounded), then exit with the conventional 128+signo. The old handler
+// exited in the same tick it called log.end(), truncating buffered server output. A second signal
+// during the flush is ignored — the first exit is already on its way.
+let signalExitStarted = false
 for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
   process.on(signal, () => {
+    if (signalExitStarted) return
+    signalExitStarted = true
     say(`received ${signal}, killing the server`)
     killServer()
-    log.end()
-    process.exit(code)
+    void exitAfterFlush(code, { flush: flushLog, exit: (exitCode) => process.exit(exitCode) })
   })
 }
 
@@ -214,8 +224,6 @@ try {
   console.error(error)
 } finally {
   killServer()
-  log.end()
   // Give the log stream a bounded chance to flush before the process exits.
-  await Promise.race([once(log, "finish"), sleep(2_000)]).catch(() => {})
-  process.exit(exitCode)
+  await exitAfterFlush(exitCode, { flush: flushLog, exit: (code) => process.exit(code) })
 }

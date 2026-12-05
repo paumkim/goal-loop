@@ -20,6 +20,7 @@ import {
   goalExitCode,
   pollWithRetry,
   findFreePort,
+  exitAfterFlush,
 } from "../../script/release/e2e-lib.ts"
 
 describe("resolveModel", () => {
@@ -176,6 +177,61 @@ describe("findFreePort", () => {
       probe.listen(port, "127.0.0.1", resolve)
     })
     await new Promise<void>((resolve, reject) => probe.close((error) => (error ? reject(error) : resolve())))
+  })
+})
+
+describe("exitAfterFlush", () => {
+  test("exits only after the flush completes, with the requested code", async () => {
+    const order: string[] = []
+    await exitAfterFlush(130, {
+      flush: async () => {
+        order.push("flush:start")
+        await Promise.resolve()
+        order.push("flush:done")
+      },
+      // Never resolves: the race must be won by the flush, not the timeout.
+      sleep: () => new Promise<void>(() => {}),
+      exit: (code) => void order.push(`exit:${code}`),
+    })
+    expect(order).toEqual(["flush:start", "flush:done", "exit:130"])
+  })
+
+  test("a wedged flush is bounded by the timeout instead of hanging the exit", async () => {
+    const exits: number[] = []
+    await exitAfterFlush(143, {
+      flush: () => new Promise<void>(() => {}),
+      sleep: async () => {},
+      exit: (code) => void exits.push(code),
+    })
+    expect(exits).toEqual([143])
+  })
+
+  test("a rejecting flush still exits — diagnostics must not trap the process", async () => {
+    const exits: number[] = []
+    await exitAfterFlush(130, {
+      flush: async () => {
+        throw new Error("log stream broke")
+      },
+      sleep: () => new Promise<void>(() => {}),
+      exit: (code) => void exits.push(code),
+    })
+    expect(exits).toEqual([130])
+  })
+
+  test.each([[-1], [Number.NaN]])("rejects an invalid flush timeout (%s) before flushing or exiting", async (timeoutMs) => {
+    let flushed = false
+    const exits: number[] = []
+    await expect(
+      exitAfterFlush(130, {
+        flush: async () => {
+          flushed = true
+        },
+        timeoutMs,
+        exit: (code) => void exits.push(code),
+      }),
+    ).rejects.toThrow("timeoutMs must be a finite non-negative number")
+    expect(flushed).toBe(false)
+    expect(exits).toEqual([])
   })
 })
 
