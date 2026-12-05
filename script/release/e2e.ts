@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, createWriteStream, 
 import path from "node:path"
 import { renderTranscript } from "../../src/core/judging/transcript.ts"
 import { GoalRpc } from "../../src/runtime/rpc.ts"
-import { parseModelArg, resolveModel, buildIntendedConfig, decideConfigAction, refuseConfigMessage, goalExitCode, pollWithRetry } from "./e2e-lib.ts"
+import { parseModelArg, resolveModel, buildIntendedConfig, decideConfigAction, refuseConfigMessage, goalExitCode, pollWithRetry, findFreePort } from "./e2e-lib.ts"
 
 const TIMEOUT_MS = 10 * 60_000
 const [projectArg, rawModelArg, conditionArg] = process.argv.slice(2)
@@ -32,7 +32,8 @@ const { providerID, modelID } = parseModelArg(modelArg)
 
 const project = path.resolve(projectArg)
 const pluginRoot = path.resolve(import.meta.dir, "..", "..")
-const port = 4700 + Math.floor(Math.random() * 200)
+// OS-assigned free loopback port: a random draw from a fixed window collided across parallel runs.
+const port = await findFreePort()
 const baseUrl = `http://127.0.0.1:${port}`
 const condition =
   conditionArg ??
