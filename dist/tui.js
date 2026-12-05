@@ -7119,7 +7119,13 @@ var app_default = Plugin.define({
       hud.setHudSession(undefined);
       setDialogNoticeStale(false);
       setDialogOthersStale(false);
-      refresh(sessionID).then((fresh) => setDialogNoticeStale(!fresh)).catch(() => setDialogNoticeStale(true));
+      refresh(sessionID).then((fresh) => {
+        if (statusDialogSession() === sessionID)
+          setDialogNoticeStale(!fresh);
+      }).catch(() => {
+        if (statusDialogSession() === sessionID)
+          setDialogNoticeStale(true);
+      });
       refreshOthers();
       context.ui.dialog.show(() => _$createComponent8(ErrorBoundary2, {
         fallback: (error) => {
