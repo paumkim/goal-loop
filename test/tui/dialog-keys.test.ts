@@ -64,6 +64,18 @@ describe("dialogStatusCommands", () => {
     expect(new Set(commands.map((command) => command.group))).toEqual(new Set(["Goal"]))
   })
 
+  test("fully wired, the count is sixteen — the four digit chords, m and t included once each", () => {
+    const commands = dialogStatusCommands(spyDeps({
+      transcriptFor: () => "ses_other",
+      openTranscript: () => {},
+      foreignMoreVisible: () => true,
+      toggleForeignMore: () => {},
+      toggleView: () => {},
+    }))
+    expect(commands.length).toBe(16)
+    expect(commands.map((command) => command.bind)).toEqual(["p", "x", "c", "r", "1", "2", "3", "4", "m", "t", "up", "down", "pageup", "pagedown", "home", "end"])
+  })
+
   test("every command's enabled() mirrors the dialog-open gate — closed dialog, no reachable command", () => {
     const commands = dialogStatusCommands(spyDeps({ open: () => false }))
     expect(commands.length).toBe(10)
