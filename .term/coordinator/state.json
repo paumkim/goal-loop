@@ -1408,6 +1408,21 @@
       "submittedAt": "2026-12-05T17:18:32Z",
       "mergedAt": "2026-12-05T17:21:26Z",
       "mergedInto": "dev"
+    },
+    "work-watcher-per-session-idle-clocks": {
+      "agent": "build",
+      "paths": "test/plugin/work-loop.test.ts",
+      "branch": "wt/work-watcher-per-session-idle-clocks",
+      "worktree": "worktree/wt-work-watcher-per-session-idle-clocks",
+      "status": "done",
+      "createdAt": "2026-12-05T17:27:53Z",
+      "activityAt": "2026-12-05T17:32:14Z",
+      "activity": "submitted work-watcher-per-session-idle-clocks — awaiting merge",
+      "session": "ses_db8da8effffechMVwABENcQh0D",
+      "sessionAt": "2026-12-05T17:27:53Z",
+      "submittedAt": "2026-12-05T17:32:14Z",
+      "mergedAt": "2026-12-05T17:35:10Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
