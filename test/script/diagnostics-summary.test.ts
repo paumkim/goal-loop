@@ -55,6 +55,16 @@ describe("summarizeArtifacts", () => {
   test("an empty trail has no patterns and no latest timestamp", () => {
     expect(summarizeArtifacts([])).toEqual({ total: 0, kinds: [], signatures: [], conditions: [], reasons: [] })
   })
+
+  test("equal counts tiebreak by code-unit order, not locale collation", () => {
+    // ICU localeCompare ranks "apple" before "Zebra" (case-insensitive primary); code-unit order
+    // puts "Zebra" (Z=90) before "apple" (a=97) on every machine and locale.
+    const summary = summarizeArtifacts([artifact({ kind: "apple" }), artifact({ kind: "Zebra" })])
+    expect(summary.kinds).toEqual([
+      { key: "Zebra", count: 1 },
+      { key: "apple", count: 1 },
+    ])
+  })
 })
 
 describe("formatSummary", () => {

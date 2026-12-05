@@ -63,7 +63,10 @@ function tally(values: readonly (string | undefined)[]): PatternRow[] {
     if (!key) continue
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
-  return [...counts].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
+  // Equal counts tiebreak by code-unit order, not localeCompare: ICU collation is locale-dependent
+  // (case ranks differently per locale), so the same trail could order differently on different
+  // machines. Matches sortedCounts in outcome-telemetry and byNewest in session-reports.
+  return [...counts].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
 }
 
 /** Group by a stable key so repeated escalations collapse into one row with their file count. */
