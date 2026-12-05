@@ -86,6 +86,16 @@ describe("parseAttestationAppendix", () => {
     expect(parsed.kind).toBe("unsealed")
   })
 
+  test("CRLF and CR-only line endings parse exactly like LF (sibling dossier parsers normalize)", () => {
+    const lf = sealedFixture()
+    const expected = parseAttestationAppendix(lf)
+    expect(expected.kind).toBe("sealed")
+    expect(parseAttestationAppendix(lf.replaceAll("\n", "\r\n"))).toEqual(expected)
+    // CR-only: the whole document was one "line" before normalization, so the appendix
+    // heading was never found and a sealed dossier read back as unsealed.
+    expect(parseAttestationAppendix(lf.replaceAll("\n", "\r"))).toEqual(expected)
+  })
+
   test("a GAP record (no quoted shas) parses as the empty truth, gap=true, zero rows", () => {
     const gap = sealRecord(mkGoal([]), "/tmp/attest", now, {}).markdown
     const parsed = parseAttestationAppendix(gap)

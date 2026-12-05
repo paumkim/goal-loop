@@ -5122,7 +5122,8 @@ function sameShaSpelling(left, right) {
   return longer.startsWith(shorter);
 }
 function parseAttestationAppendix(markdown) {
-  const lines = markdown.split(`
+  const lines = markdown.replace(/\r\n?/g, `
+`).split(`
 `);
   const heading = lines.findIndex((line) => line.startsWith("## Attestation"));
   if (heading === -1)
