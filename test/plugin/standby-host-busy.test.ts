@@ -15,7 +15,17 @@ const BIN = "coordinator"
 
 function harness(
   sessionInfo: unknown,
-  opts: { isBusy?: boolean; isExecuting?: boolean; lifetime?: AbortSignal; abortOnScan?: AbortController } = {},
+  opts: {
+    isBusy?: boolean
+    isExecuting?: boolean
+    lifetime?: AbortSignal
+    abortOnScan?: AbortController
+    /** First `session.get` never resolves (a hung host read). */
+    hangFirstGet?: boolean
+    /** First `storage.scan` never resolves (a hung host read). */
+    hangFirstScan?: boolean
+    probeTimeoutMs?: number
+  } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "standby-host-busy-"))
   const statePath = join(dir, "state.json")
@@ -26,9 +36,13 @@ function harness(
   writeFileSync(statePath, JSON.stringify(state))
   const prompts: Array<{ sessionID: string; text: string }> = []
   const stores = new Map<string, unknown>()
+  let getCalls = 0
+  let scanCalls = 0
   const ctx = {
     storage: {
       scan: async () => {
+        scanCalls += 1
+        if (opts.hangFirstScan && scanCalls === 1) return await new Promise<never>(() => {})
         opts.abortOnScan?.abort()
         return { entries: [] as Array<{ key: string; value: unknown }> }
       },
@@ -36,7 +50,11 @@ function harness(
       remove: async (key: string) => { stores.delete(key) },
     },
     session: {
-      get: async () => sessionInfo,
+      get: async () => {
+        getCalls += 1
+        if (opts.hangFirstGet && getCalls === 1) return await new Promise<never>(() => {})
+        return sessionInfo
+      },
       prompt: async (input: { sessionID: string; text: string }) => { prompts.push({ sessionID: input.sessionID, text: input.text }) },
     },
   }
@@ -53,6 +71,7 @@ function harness(
     controller: { isExecuting: () => opts.isExecuting ?? false } as any,
     messaging: { send: async () => {} } as any,
     isBusy: async () => opts.isBusy ?? false,
+    probeTimeoutMs: opts.probeTimeoutMs,
     addStandby: () => {},
     releaseStandby: () => {},
   })
@@ -119,6 +138,30 @@ describe("merge-turn wake honors host-authoritative execution state", () => {
     try {
       expect(await suite.run()).toHaveLength(0)
       expect(suite.stores.size).toBe(0)
+    } finally { suite.cleanup() }
+  })
+
+  test("a hung host busy read times out instead of wedging the tick guard forever", async () => {
+    // The tick holds standbyTickRunning across the probe; without the bound the first hung get
+    // would make every later tick return at the guard and the lease would never wake.
+    const suite = harness({ time: { created: 1 } }, { hangFirstGet: true, probeTimeoutMs: 20 })
+    try {
+      expect(await suite.run()).toHaveLength(0) // first probe hangs; the timeout settles the tick
+      await suite.run() // the timeout may land during this flush; the guard must be clear by the next tick
+      const wakes = await suite.run()
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0]?.sessionID).toBe("ses_1")
+    } finally { suite.cleanup() }
+  })
+
+  test("a hung storage scan times out instead of wedging the tick guard forever", async () => {
+    const suite = harness({ time: { created: 1 } }, { hangFirstScan: true, probeTimeoutMs: 20 })
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      await suite.run()
+      const wakes = await suite.run()
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0]?.sessionID).toBe("ses_1")
     } finally { suite.cleanup() }
   })
 
