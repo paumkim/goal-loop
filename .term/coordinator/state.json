@@ -1672,6 +1672,26 @@
       ],
       "mergedAt": "2026-12-05T21:25:11Z",
       "mergedInto": "dev"
+    },
+    "keymap-empty-catch-blocks": {
+      "agent": "tinsel-alpha",
+      "paths": "src/core/ui/dialog-keys.ts,test/tui/dialog-keys.test.ts",
+      "branch": "wt/keymap-empty-catch-blocks",
+      "worktree": "worktree/wt-keymap-empty-catch-blocks",
+      "status": "done",
+      "createdAt": "2026-12-05T21:36:08Z",
+      "activityAt": "2026-12-05T21:38:06Z",
+      "activity": "submitted keymap-empty-catch-blocks — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T21:36:08Z",
+      "submittedAt": "2026-12-05T21:38:06Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-05T21:38:06Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-12-05T21:41:04Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
