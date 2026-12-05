@@ -1468,6 +1468,21 @@
       "submittedAt": "2026-12-05T18:30:48Z",
       "mergedAt": "2026-12-05T18:33:45Z",
       "mergedInto": "dev"
+    },
+    "work-trigger-proactive": {
+      "agent": "tinsel-alpha",
+      "paths": "src/plugin/goal-loop/work-directive.ts,test/plugin/work-loop.test.ts",
+      "branch": "wt/work-trigger-proactive",
+      "worktree": "worktree/wt-work-trigger-proactive",
+      "status": "done",
+      "createdAt": "2026-12-05T18:33:53Z",
+      "activityAt": "2026-12-05T18:37:34Z",
+      "activity": "submitted work-trigger-proactive — awaiting merge",
+      "session": "ses_db8b557f0ffeoYWBVSV7Lascdu",
+      "sessionAt": "2026-12-05T18:33:53Z",
+      "submittedAt": "2026-12-05T18:37:34Z",
+      "mergedAt": "2026-12-05T18:40:30Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
