@@ -65,12 +65,13 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
   const harness = () => {
     let now = 1_000_000
     let idle = true
+    const idleBySession = new Map<string, boolean>()
     let failSend = false
     const sent: Array<{ sessionID: string; text: string }> = []
     const watcher = createWorkLoopWatcher({
       enabled: true,
       now: () => now,
-      isIdle: async () => idle,
+      isIdle: async (sessionID: string) => idleBySession.get(sessionID) ?? idle,
       send: async (sessionID, text) => {
         if (failSend) throw new Error("prompt failed")
         sent.push({ sessionID, text })
@@ -82,8 +83,9 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
       advance: (ms: number) => {
         now += ms
       },
-      setIdle: (v: boolean) => {
-        idle = v
+      setIdle: (v: boolean, sessionID?: string) => {
+        if (sessionID === undefined) idle = v
+        else idleBySession.set(sessionID, v)
       },
       setFailSend: (v: boolean) => {
         failSend = v
@@ -135,6 +137,32 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     h.advance(1)
     await h.watcher.tick()
     expect(h.sent).toHaveLength(1)
+  })
+
+  test("each armed session id runs its own idle clock: activity on one does not reset the other", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    h.watcher.arm("ses_2")
+    h.watcher.noteReport("ses_1")
+    await h.watcher.tick() // both clocks start at the first idle observation
+    h.advance(30_000)
+    h.setIdle(false, "ses_2")
+    await h.watcher.tick() // ses_2 active: only its clock resets
+    h.advance(30_000)
+    h.setIdle(true, "ses_2")
+    await h.watcher.tick() // ses_1 reaches a full idle minute; ses_2's clock just restarted
+    expect(h.sent).toHaveLength(1)
+    expect(h.sent[0]!.sessionID).toBe("ses_1")
+    expect(h.sent[0]!.text).toContain("goal_reset_context")
+    h.advance(WORK_IDLE_MS - 1)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(1)
+    h.advance(1)
+    await h.watcher.tick() // ses_2 reaches its own full idle minute (retry: it never reported)
+    expect(h.sent).toHaveLength(2)
+    expect(h.sent[1]!.sessionID).toBe("ses_2")
+    expect(h.sent[1]!.text.startsWith("Work loop retry wake")).toBe(true)
+    expect(h.sent[1]!.text).not.toContain("goal_reset_context")
   })
 
   test("stop disarms; non-session ids never arm", async () => {
