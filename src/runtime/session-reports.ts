@@ -61,7 +61,11 @@ function isSessionReport(value: unknown): value is SessionReport {
   )
 }
 
-const byNewest = (a: SessionReport, b: SessionReport) => b.at - a.at || a.sessionID.localeCompare(b.sessionID)
+// Equal stamps tiebreak by code-unit order, not localeCompare: ICU collation is locale-dependent
+// (case, punctuation and accents rank differently per locale), so the same stored reports could
+// order — and prune at the cap — differently on different machines.
+const byNewest = (a: SessionReport, b: SessionReport) =>
+  b.at - a.at || (a.sessionID < b.sessionID ? -1 : a.sessionID > b.sessionID ? 1 : 0)
 
 interface StoredReport {
   readonly key: string
