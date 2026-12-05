@@ -1483,6 +1483,26 @@
       "submittedAt": "2026-12-05T18:37:34Z",
       "mergedAt": "2026-12-05T18:40:30Z",
       "mergedInto": "dev"
+    },
+    "work-idle-timer-display": {
+      "agent": "tinsel-alpha",
+      "paths": "src/plugin/goal-loop/work-watcher.ts,src/core/foundation/types.ts,src/core/ui/hud.ts,src/runtime/rpc.ts,src/runtime/rpc-handlers.ts,src/plugin/setup.ts,src/tui/mount.tsx,src/tui/app.tsx,dist/tui.js,test/plugin/work-loop.test.ts,test/core/rpc-handlers.test.ts",
+      "branch": "wt/work-idle-timer-display",
+      "worktree": "worktree/wt-work-idle-timer-display",
+      "status": "done",
+      "createdAt": "2026-12-05T18:47:02Z",
+      "activityAt": "2026-12-05T18:58:59Z",
+      "activity": "submitted work-idle-timer-display — awaiting merge",
+      "session": "ses_db8b557f0ffeoYWBVSV7Lascdu",
+      "sessionAt": "2026-12-05T18:47:03Z",
+      "submittedAt": "2026-12-05T18:58:59Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-05T18:58:59Z",
+      "forcedScopeFiles": [
+        "SPEC.md"
+      ],
+      "mergedAt": "2026-12-05T19:01:55Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
