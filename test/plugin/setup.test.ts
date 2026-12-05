@@ -198,8 +198,9 @@ describe("plugin setup", () => {
     // The watcher is a 2s interval; capture its callback so the test drives one tick deterministically.
     const realSetInterval = globalThis.setInterval
     let tick: (() => void) | undefined
-    ;(globalThis as any).setInterval = (fn: () => void) => {
-      tick = fn
+    ;(globalThis as any).setInterval = (fn: () => void, ms?: number) => {
+      // Only the standby watcher's 2s tick; later intervals (the 5s work-loop watcher) must not hijack it.
+      if (ms === 2_000) tick = fn
       return { unref() {} }
     }
     let dispose: (() => Promise<void>) | undefined

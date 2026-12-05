@@ -62,8 +62,10 @@ function context(directory: string) {
 function captureTick(ctx: any, delayMs: number) {
   const real = globalThis.setInterval
   let tick: (() => void) | undefined
-  ;(globalThis as any).setInterval = (fn: () => void) => {
-    tick = fn
+  ;(globalThis as any).setInterval = (fn: () => void, ms?: number) => {
+    // Only the standby watcher's 2s tick is captured; later intervals (e.g. the 5s work-loop
+    // watcher) must not hijack the capture by registering last.
+    if (ms === 2_000) tick = fn
     return { unref() {} }
   }
   const scan = ctx.storage.scan

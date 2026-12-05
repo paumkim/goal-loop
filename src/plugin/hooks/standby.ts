@@ -65,6 +65,27 @@ function stamp(value: unknown): number | undefined {
   return undefined
 }
 
+/**
+ * Host-authoritative busy check shared with the work-loop watcher: `Session.Info.time` stamps
+ * the start of the most recent execution (`busy`) and the end of the last completed one
+ * (`idle`); `busy` later than `idle` (or no `idle`) means an execution is still in flight.
+ * A missing read falls back to "not busy" so callers' in-memory probes still decide.
+ */
+export async function hostSessionBusy(ctx: Plugin.Context, sessionID: string): Promise<boolean> {
+  try {
+    const get = (ctx.session as { get?: unknown }).get
+    if (typeof get !== "function") return false
+    const info = await (get as (arg: { sessionID: string }) => Promise<unknown>).call(ctx.session, { sessionID })
+    const time = (info as { time?: { busy?: unknown; idle?: unknown } } | undefined)?.time
+    const busy = stamp(time?.busy)
+    if (busy === undefined) return false
+    const idle = stamp(time?.idle)
+    return idle === undefined || busy > idle
+  } catch {
+    return false
+  }
+}
+
 export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof setInterval> {
   const { ctx, log, probe, coordinatorStatePath, coordinatorBin, controller, messaging, isBusy, addStandby, releaseStandby } = deps
   // ---- coordinator standby watcher
@@ -89,21 +110,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
    * (`session.get` absent, a read error, or no `busy` stamp) falls back to the in-memory probes
    * below, so behavior never regresses on hosts without this record.
    */
-  const hostBusy = async (sessionID: string): Promise<boolean> => {
-    try {
-      const get = (ctx.session as { get?: unknown }).get
-      if (typeof get !== "function") return false
-      const info = await (get as (arg: { sessionID: string }) => Promise<unknown>).call(ctx.session, { sessionID })
-      const time = (info as { time?: { busy?: unknown; idle?: unknown } } | undefined)?.time
-      const busy = stamp(time?.busy)
-      if (busy === undefined) return false
-      const idle = stamp(time?.idle)
-      return idle === undefined || busy > idle
-    } catch {
-      // can't read host execution state → fall back to in-memory probes; never break the tick
-      return false
-    }
-  }
+  const hostBusy = (sessionID: string): Promise<boolean> => hostSessionBusy(ctx, sessionID)
   const isIdle = async (sessionID: string): Promise<boolean> => {
     if (controller.isExecuting(sessionID)) return false
     try {

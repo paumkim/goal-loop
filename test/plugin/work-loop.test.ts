@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { WORK_RECAP, handleWorkDirective } from "../../src/plugin/goal-loop/work-directive.ts"
+import { createWorkLoopWatcher, WORK_IDLE_MS } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { repository, context } from "./helpers"
 
 describe("parseWorkTrigger (exact typed trigger)", () => {
@@ -23,7 +24,8 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(WORK_RECAP).toContain("smallest safe high-value improvement")
     expect(WORK_RECAP).toContain("regression test")
     expect(WORK_RECAP).toContain("verified facts distinguished from assumptions")
-    expect(WORK_RECAP).toContain("WAKE: none")
+    expect(WORK_RECAP).toContain("WAKE: only after 1 minute completely idle")
+    expect(WORK_RECAP).toContain("summary report produced → `work` again; none → retry wake")
     expect(WORK_RECAP).not.toContain("every 1 minute")
   })
 
@@ -40,10 +42,143 @@ describe("handleWorkDirective", () => {
     expect(event.prompt.text).toBe("work")
   })
 
+  test("start/stop fire the watcher callbacks for the session", async () => {
+    const armed: string[] = []
+    const stopped: string[] = []
+    const deps = { nestedHeadless: false, onWorkStart: (s: string) => armed.push(s), onWorkStop: (s: string) => stopped.push(s) }
+    const start: any = { sessionID: "ses_1", prompt: { text: "work" } }
+    expect(await handleWorkDirective(start, deps)).toBe(true)
+    const stop: any = { sessionID: "ses_1", prompt: { text: "stop" } }
+    expect(await handleWorkDirective(stop, deps)).toBe(true)
+    expect(armed).toEqual(["ses_1"])
+    expect(stopped).toEqual(["ses_1"])
+  })
+
   test("non-trigger prompts pass through untouched", async () => {
     const event: any = { sessionID: "ses_1", prompt: { text: "work harder" } }
     expect(await handleWorkDirective(event, { nestedHeadless: false })).toBe(false)
     expect(event.prompt.text).toBe("work harder")
+  })
+})
+
+describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
+  const harness = () => {
+    let now = 1_000_000
+    let idle = true
+    let failSend = false
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => idle,
+      send: async (sessionID, text) => {
+        if (failSend) throw new Error("prompt failed")
+        sent.push({ sessionID, text })
+      },
+    })
+    return {
+      watcher,
+      sent,
+      advance: (ms: number) => {
+        now += ms
+      },
+      setIdle: (v: boolean) => {
+        idle = v
+      },
+      setFailSend: (v: boolean) => {
+        failSend = v
+      },
+    }
+  }
+
+  test("report produced + 1 minute idle re-runs the work trigger (reset path)", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    h.watcher.noteReport("ses_1")
+    await h.watcher.tick() // first idle observation starts the clock
+    h.advance(WORK_IDLE_MS - 1)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(0)
+    h.advance(1)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(1)
+    expect(h.sent[0]!.sessionID).toBe("ses_1")
+    expect(h.sent[0]!.text).toContain("goal_reset_context")
+    expect(h.sent[0]!.text.startsWith("Work loop trigger")).toBe(true)
+  })
+
+  test("no report + 1 minute idle sends a retry wake without a reset", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    await h.watcher.tick()
+    h.advance(WORK_IDLE_MS)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(1)
+    expect(h.sent[0]!.text).toContain("retry wake")
+    expect(h.sent[0]!.text).toContain("without producing a summary report")
+    expect(h.sent[0]!.text).not.toContain("goal_reset_context")
+  })
+
+  test("activity inside the idle minute restarts the clock", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    h.watcher.noteReport("ses_1")
+    await h.watcher.tick()
+    h.advance(30_000)
+    h.setIdle(false)
+    await h.watcher.tick()
+    h.setIdle(true)
+    await h.watcher.tick()
+    h.advance(WORK_IDLE_MS - 1)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(0)
+    h.advance(1)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(1)
+  })
+
+  test("stop disarms; non-session ids never arm", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    h.watcher.noteReport("ses_1")
+    h.watcher.stop("ses_1")
+    h.watcher.arm("not-a-session")
+    expect(h.watcher.isArmed("not-a-session")).toBe(false)
+    await h.watcher.tick()
+    h.advance(WORK_IDLE_MS * 10)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(0)
+  })
+
+  test("a failed send is retried on the next tick, not dropped", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    h.watcher.noteReport("ses_1")
+    await h.watcher.tick()
+    h.advance(WORK_IDLE_MS)
+    h.setFailSend(true)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(0)
+    h.setFailSend(false)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(1)
+  })
+
+  test("after a wake, the next idle minute without a new report retries instead of resetting again", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    h.watcher.noteReport("ses_1")
+    await h.watcher.tick()
+    h.advance(WORK_IDLE_MS)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(1)
+    expect(h.sent[0]!.text).toContain("goal_reset_context")
+    await h.watcher.tick()
+    h.advance(WORK_IDLE_MS)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(2)
+    expect(h.sent[1]!.text.startsWith("Work loop retry wake")).toBe(true)
+    expect(h.sent[1]!.text).not.toContain("goal_reset_context")
   })
 })
 

@@ -18,10 +18,12 @@ export interface EventPumpDeps {
   readonly controller: GoalController
   readonly background: BackgroundTracker
   readonly compactor: AutoCompactor
+  /** A session summary report was just persisted (terminal turn); the work-loop watcher reads this. */
+  readonly onSessionReport?: (sessionID: string) => void
 }
 
 export function startEventPump(deps: EventPumpDeps): void {
-  const { ctx, log, probe, lifetime, controller, background, compactor } = deps
+  const { ctx, log, probe, lifetime, controller, background, compactor, onSessionReport } = deps
   // ---- event pump with reconnect
   const route = createRouter({ controller, background, log, compactor })
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
@@ -54,6 +56,7 @@ export function startEventPump(deps: EventPumpDeps): void {
       return
     }
     if (turnKey !== undefined) lastSessionReport.set(sessionID, turnKey)
+    onSessionReport?.(sessionID)
     // Capture is storage-only. The host already folds a finished child's <background-result> into the
     // parent's next request, so steering a MESSAGE_WAKE_TEXT here duplicated that notification (once per
     // plugin instance). The report stays pullable through goal_msg_read / goal_session_reports.
