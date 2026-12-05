@@ -432,7 +432,7 @@ describe("merge locking that survives crashes (requirement 6)", () => {
   test("stale lock reclamation prints the reclaimed holder instead of silently deleting it", () => {
     setup("true")
     mkdirSync(join(dir, ".term", "coordinator", ".merge-lock"), { recursive: true })
-    writeFileSync(join(dir, ".term", "coordinator", ".merge-lock-file"), "slug=stuck-merge branch=wt/stuck-merge pid=999 started=2026-11-01T00:00:00Z\n")
+    writeFileSync(join(dir, ".term", "coordinator", ".merge-lock-file"), "slug=stuck-merge branch=wt/stuck-merge pid=999999 started=2026-11-01T00:00:00Z\n")
     // backdate the lock dir beyond the 60-minute stale window
     execFileSync("touch", ["-d", "3 hours ago", join(dir, ".term", "coordinator", ".merge-lock")])
     const wtStaleLock = claimCommitSubmit("stale-lock-work", { f: "x\n" }, "2026-11-02T10:00:00+00:00", "f")
