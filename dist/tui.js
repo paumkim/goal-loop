@@ -7482,14 +7482,12 @@ var app_default = Plugin.define({
     const goalMirror = process.env.OPENCODE_GOAL_MIRROR === "0" ? undefined : createGoalMirror();
     const refreshFromStorage = async (sessionID) => {
       try {
-        if (!goalMirror)
-          return false;
-        const goal = goalMirror.read(sessionID, context.location?.directory);
+        const goal = goalMirror?.read(sessionID, context.location?.directory);
         if (goal !== undefined) {
           put(sessionID, goal, true);
           return true;
         }
-        if (mirrorMissingConvergesLive(entries()[sessionID]?.goal, goalMirror.has(sessionID))) {
+        if (goalMirror && mirrorMissingConvergesLive(entries()[sessionID]?.goal, goalMirror.has(sessionID))) {
           put(sessionID, null, true);
           return true;
         }
