@@ -1234,6 +1234,36 @@
       "submittedAt": "2026-12-02T18:03:20Z",
       "mergedAt": "2026-12-02T18:06:18Z",
       "mergedInto": "dev"
+    },
+    "audit-cuts": {
+      "agent": "subagent-audit-cuts",
+      "paths": "src,script,docs,test,specs,GOAL-REVIEW.md,CONTRIBUTING.md,SPEC.md,STRUCTURE.md",
+      "branch": "wt/audit-cuts",
+      "worktree": "worktree/wt-audit-cuts",
+      "status": "done",
+      "createdAt": "2026-12-05T14:39:20Z",
+      "activityAt": "2026-12-05T14:53:27Z",
+      "activity": "submitted audit-cuts — awaiting merge",
+      "session": "ses_db95b04feffepIeFlgEgJe0n3a",
+      "sessionAt": "2026-12-05T14:39:20Z",
+      "submittedAt": "2026-12-05T14:53:27Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-05T14:53:27Z",
+      "forcedScopeFiles": [
+        ".github/README.md",
+        ".github/workflows/README.md",
+        "bin/README.md",
+        "packages/README.md",
+        "packages/coordinator/bin/README.md",
+        "packages/coordinator/test/README.md",
+        "packages/local-context/bin/README.md",
+        "packages/local-context/src/README.md",
+        "packages/loop/bin/README.md",
+        "packages/loop/src/README.md",
+        "packages/loop/test/README.md"
+      ],
+      "mergedAt": "2026-12-05T15:17:38Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
