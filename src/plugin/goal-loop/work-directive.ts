@@ -40,25 +40,25 @@ export const WORK_AUTOMATION_NAME = "Work Loop"
  * text does not fit the cap, which is why no automation carried it anymore either).
  */
 export const WORK_RECAP = [
-  "STATE: work loop armed; context just reset on purpose.",
-  "NEXT: run one careful-agent cycle now: inspect tree/instructions/tests/specs/backlog/history, confirm clean+green baseline, pick the smallest safe high-value improvement (not satisfied/churn/speculative), follow repo rules, add regression test, run required checks, report with verified facts distinguished from assumptions; nothing safe remains: say so with evidence.",
+  "STATE: work loop armed — autonomous mode; context reset on purpose.",
+  "NEXT: own one full cycle now, no asking: inspect tree/instructions/tests/specs/backlog/history, confirm clean+green baseline, pick the smallest safe high-value improvement (skip satisfied/churn/speculative), claim → fix → regression test → land via coordinator, report verified facts distinguished from assumptions. Nothing safe remains: say so with evidence.",
   "WAKE: only after 1 minute completely idle (no execution, tools, or subagents): summary report produced → `work` again; none → retry wake. Exact `stop` disarms.",
 ].join("\n")
 
-/** The rewritten prompt for a `work` start in `sessionID`: clean up any legacy wake, reset, stop there. */
+/** The rewritten prompt for a `work` start in `sessionID`: hand the session to autonomous mode, clean up any legacy wake, reset, stop there. */
 export function workStartText(sessionID: string): string {
-  return `Work loop trigger (\`work\`) received for session ${sessionID}. Do exactly this, in order, this turn:
-1. If an automation tool is available, list automations and delete any named "${WORK_AUTOMATION_NAME}" targeting this session. That is legacy cleanup only: the wake automation is removed by design — it fired while the session was still active and its idle gate depended on knowledge the agent does not have, so no wake is sent while the session is active. If no automation tool is available, skip this step.
+  return `Work loop trigger (\`work\`) received for session ${sessionID}. You are autonomous now — no check-ins, no permission-seeking. This turn, in order:
+1. Delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool).
 2. Call goal_reset_context with exactly this recap:
 ---
 ${WORK_RECAP}
 ---
-3. End the turn immediately after that call. Do no cycle work this turn; the post-reset turn runs the cycle from the recap.`
+3. End the turn. The post-reset turn owns the next cycle end-to-end.`
 }
 
 /** The rewritten prompt for a `stop`: delete any legacy wake automation, which leaves nothing armed. */
 export function workStopText(sessionID: string): string {
-  return `Work loop stop received for session ${sessionID}. If an automation tool is available, list automations and delete any named "${WORK_AUTOMATION_NAME}" targeting this session, including any legacy wake automation from the earlier design. Then reply in one line that the work loop is stopped. Do no other work.`
+  return `Work loop stop received for session ${sessionID}: delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool), then reply one line that the work loop is stopped. No other work.`
 }
 
 /**
@@ -68,10 +68,11 @@ export function workStopText(sessionID: string): string {
  * context is the cycle's own working memory.
  */
 export function workRetryText(sessionID: string): string {
-  return `Work loop retry wake for session ${sessionID}: the previous cycle turn ended after 1 minute completely idle without producing a summary report. Run the careful-agent cycle now, in this turn, from the cycle text below — do NOT reset context (this turn still carries the cycle context) and do NOT wait for another trigger. Finish with a summary report (what changed and why, choice rationale, files changed, verification commands and results, remaining risks) and end the turn; if nothing safe and valuable remains, say so with evidence in that report.
+  return `Work loop retry wake for session ${sessionID}: the last cycle ended after 1 minute completely idle without producing a summary report. You are autonomous now — run the cycle in this turn, no reset (this context is your working memory), no check-ins:
 ---
 ${WORK_RECAP.split("\n").slice(1).join("\n")}
----`
+---
+Finish with a summary report (what changed, why, files, verification, risks); nothing safe left → say so with evidence.`
 }
 
 /** Returns true when the prompt was a work trigger and has been fully rewritten. */
