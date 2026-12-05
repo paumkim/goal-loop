@@ -17,6 +17,7 @@ import {
   decideConfigAction,
   refuseConfigMessage,
   goalExitCode,
+  pollWithRetry,
 } from "../../script/release/e2e-lib.ts"
 
 describe("resolveModel", () => {
@@ -81,6 +82,81 @@ describe("refuseConfigMessage", () => {
     expect(message).toContain("refusing to overwrite")
     expect(message).toContain("/tmp/proj/.opencode/opencode.json")
     expect(message).toContain("empty directory")
+  })
+})
+
+describe("pollWithRetry", () => {
+  test("returns a first-try success without invoking the failure hook or the delay", async () => {
+    let calls = 0
+    const failures: number[] = []
+    const delays: number[] = []
+    const polledStatus = await pollWithRetry(
+      async () => {
+        calls += 1
+        return "achieved"
+      },
+      { maxAttempts: 3, delayMs: 3000, sleep: async (ms) => void delays.push(ms), onFailure: (_error, attempt) => failures.push(attempt) },
+    )
+    expect(polledStatus).toBe("achieved")
+    expect(calls).toBe(1)
+    expect(failures).toEqual([])
+    expect(delays).toEqual([])
+  })
+
+  test("a transient poll failure does not abort the run: retries within budget, reports each failure, waits between tries", async () => {
+    let calls = 0
+    const failures: Array<[string, number]> = []
+    const delays: number[] = []
+    const polledStatus = await pollWithRetry(
+      async () => {
+        calls += 1
+        if (calls < 3) throw new Error(`blip ${calls}`)
+        return "active"
+      },
+      {
+        maxAttempts: 5,
+        delayMs: 3000,
+        sleep: async (ms) => void delays.push(ms),
+        onFailure: (error, attempt) => failures.push([String(error), attempt]),
+      },
+    )
+    expect(polledStatus).toBe("active")
+    expect(calls).toBe(3)
+    expect(failures).toEqual([
+      ["Error: blip 1", 1],
+      ["Error: blip 2", 2],
+    ])
+    expect(delays).toEqual([3000, 3000])
+  })
+
+  test("exhausting the attempt budget rethrows the last failure instead of masking a dead server", async () => {
+    let calls = 0
+    const delays: number[] = []
+    const poll = pollWithRetry(
+      async () => {
+        calls += 1
+        throw new Error(`down ${calls}`)
+      },
+      { maxAttempts: 3, delayMs: 1000, sleep: async (ms) => void delays.push(ms) },
+    )
+    await expect(poll).rejects.toThrow("down 3")
+    expect(calls).toBe(3)
+    // No trailing wait after the final failed attempt.
+    expect(delays).toEqual([1000, 1000])
+  })
+
+  test.each([[0], [-1], [1.5], [Number.NaN]])("rejects a non-positive-integer attempt budget (%s) before polling", async (maxAttempts) => {
+    let calls = 0
+    await expect(
+      pollWithRetry(
+        async () => {
+          calls += 1
+          return "active"
+        },
+        { maxAttempts },
+      ),
+    ).rejects.toThrow("maxAttempts must be a positive integer")
+    expect(calls).toBe(0)
   })
 })
 

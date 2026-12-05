@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, createWriteStream, 
 import path from "node:path"
 import { renderTranscript } from "../../src/core/judging/transcript.ts"
 import { GoalRpc } from "../../src/runtime/rpc.ts"
-import { parseModelArg, resolveModel, buildIntendedConfig, decideConfigAction, refuseConfigMessage, goalExitCode } from "./e2e-lib.ts"
+import { parseModelArg, resolveModel, buildIntendedConfig, decideConfigAction, refuseConfigMessage, goalExitCode, pollWithRetry } from "./e2e-lib.ts"
 
 const TIMEOUT_MS = 10 * 60_000
 const [projectArg, rawModelArg, conditionArg] = process.argv.slice(2)
@@ -84,7 +84,7 @@ server.on("error", (error) => {
 
 const stamp = () => new Date().toISOString().slice(11, 19)
 const say = (...args: unknown[]) => console.log(stamp(), ...args)
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 const killServer = () => {
   // On Windows the server runs under a shell wrapper: kill the whole tree first, or the server
@@ -180,7 +180,14 @@ try {
       break
     }
     await sleep(3_000)
-    last = ((await goal.get({ sessionID }, { location })) as { goal: any }).goal
+    // One transient RPC failure must not abort a minutes-long run: retry within a bounded budget
+    // (10 tries x 3s between them), then let the last error fail the run like any other.
+    last = await pollWithRetry(async () => ((await goal.get({ sessionID }, { location })) as { goal: any }).goal, {
+      maxAttempts: 10,
+      delayMs: 3_000,
+      sleep,
+      onFailure: (error, attempt) => say(`goal poll failed (attempt ${attempt}/10), retrying`, String(error)),
+    })
     if (last && !["active"].includes(last.status)) break
   }
   abort.abort()
