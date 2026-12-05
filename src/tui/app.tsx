@@ -30,7 +30,7 @@ import { GoalRpc } from "../runtime/rpc.ts"
 import { dialogStatusCommands } from "../core/ui/dialog-keys.ts"
 import { parseListGoalOutput } from "../core/coordinator/wire.ts"
 import { applyIntentSignal, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type IntentSignal, type ActivityMap } from "./intent.ts"
-import { createTimerBookkeeping, logUiError, refreshThenStorage, elapsedOf } from "./app-helpers.ts"
+import { createTimerBookkeeping, logUiError, refreshThenStorage, mirrorMissingConvergesLive, elapsedOf } from "./app-helpers.ts"
 import { createHudView } from "./mount.tsx"
 import { createSessionCache } from "./session-cache.ts"
 import { createNotices } from "./notices.ts"
@@ -390,19 +390,19 @@ export default Plugin.define({
     const goalMirror = process.env.OPENCODE_GOAL_MIRROR === "0" ? undefined : createGoalMirror()
 
     /**
-     * Convergence fallback for a dead RPC + dropped `changed`: read the mirror file the server plugin writes on
-     * every `changed` emission (same snapshot, same atomic write discipline), instead of the wedged RPC bridge.
-     * Used only where a re-pull is already due (the 15s stale-chrome tick, a pump reconnect, a first view whose
-     * pull failed); any failure keeps the cached entry, the same posture as a rejected re-pull. Directory-scoped
-     * exactly like the `changed` intake, so a foreign project's record never paints here. Disabled with the flag
-     * above: `refreshFromStorage` then behaves exactly like a missing mirror (false), never reading a stale file.
+     * Convergence fallback for a dead RPC + dropped `changed`: read the mirror file the server writes on
+     * every `changed` emission instead of the wedged RPC bridge. Used only where a re-pull is due (15s
+     * stale-chrome tick, pump reconnect, first view whose pull failed); failures keep the cached entry —
+     * except a genuinely absent mirror (unlinked on clear) converges a cached live entry to null (see
+     * `mirrorMissingConvergesLive`); a wrong convergence self-heals on the next pull. Directory-scoped
+     * like the `changed` intake; disabled with the flag above (false, never a stale read).
      */
     const refreshFromStorage = async (sessionID: string): Promise<boolean> => {
       try {
         const goal = goalMirror?.read(sessionID, context.location?.directory)
-        if (goal === undefined) return false
-        put(sessionID, goal, true)
-        return true
+        if (goal !== undefined) { put(sessionID, goal, true); return true }
+        if (goalMirror && mirrorMissingConvergesLive(entries()[sessionID]?.goal, goalMirror.has(sessionID))) { put(sessionID, null, true); return true }
+        return false
       } catch {
         return false
       }

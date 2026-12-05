@@ -74,6 +74,20 @@ describe("createGoalMirror", () => {
     expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined()
   })
 
+  test("has() tracks file presence apart from what read() can parse: absent, written, removed, malformed", () => {
+    const mirror = createGoalMirror(dir)
+    expect(mirror.has("ses_m")).toBe(false)
+    mirror.write(record())
+    expect(mirror.has("ses_m")).toBe(true)
+    mirror.remove("ses_m")
+    expect(mirror.has("ses_m")).toBe(false)
+    // A present-but-unusable file is still present: the TUI convergence path must not read
+    // corruption as a clear (that distinction is what has() exists to carry).
+    writeFileSync(join(dir, "ses_m.json"), "{ not json", "utf8")
+    expect(mirror.has("ses_m")).toBe(true)
+    expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined()
+  })
+
   test("a malformed mirror file is dropped, never cached", () => {
     const mirror = createGoalMirror(dir)
     writeFileSync(join(dir, "ses_m.json"), "{ not json", "utf8")
