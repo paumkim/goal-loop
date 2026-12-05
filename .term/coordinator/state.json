@@ -1652,6 +1652,26 @@
       "submittedAt": "2026-12-05T20:59:44Z",
       "mergedAt": "2026-12-05T21:02:42Z",
       "mergedInto": "dev"
+    },
+    "host-child-orphan-sessions-fix": {
+      "agent": "tinsel-alpha",
+      "paths": "src/plugin/host-child.ts,test/plugin/planner.test.ts",
+      "branch": "wt/host-child-orphan-sessions-fix",
+      "worktree": "worktree/wt-host-child-orphan-sessions-fix",
+      "status": "done",
+      "createdAt": "2026-12-05T21:13:28Z",
+      "activityAt": "2026-12-05T21:22:14Z",
+      "activity": "submitted host-child-orphan-sessions-fix — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T21:13:28Z",
+      "submittedAt": "2026-12-05T21:22:14Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-05T21:22:14Z",
+      "forcedScopeFiles": [
+        "test/plugin/judge.test.ts"
+      ],
+      "mergedAt": "2026-12-05T21:25:11Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
