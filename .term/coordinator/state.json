@@ -1453,6 +1453,21 @@
       "submittedAt": "2026-12-05T18:17:30Z",
       "mergedAt": "2026-12-05T18:20:25Z",
       "mergedInto": "dev"
+    },
+    "standby-tick-bounded-awaits": {
+      "agent": "tinsel-alpha",
+      "paths": "src/plugin/hooks/standby.ts,test/plugin/standby-host-busy.test.ts",
+      "branch": "wt/standby-tick-bounded-awaits",
+      "worktree": "worktree/wt-standby-tick-bounded-awaits",
+      "status": "done",
+      "createdAt": "2026-12-05T18:26:13Z",
+      "activityAt": "2026-12-05T18:30:48Z",
+      "activity": "submitted standby-tick-bounded-awaits — awaiting merge",
+      "session": "ses_db8b557f0ffeoYWBVSV7Lascdu",
+      "sessionAt": "2026-12-05T18:26:13Z",
+      "submittedAt": "2026-12-05T18:30:48Z",
+      "mergedAt": "2026-12-05T18:33:45Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
