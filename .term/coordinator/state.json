@@ -1354,6 +1354,33 @@
       "submittedAt": "2026-12-05T16:25:51Z",
       "mergedAt": "2026-12-05T16:28:45Z",
       "mergedInto": "dev"
+    },
+    "work-watcher-idle-loop": {
+      "agent": "ses_db9196c74ffeBG5Y6ep3kn94iF",
+      "paths": "src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/work-watcher.ts,src/plugin/hooks/standby.ts,src/plugin/hooks/events.ts,src/plugin/host-hooks.ts,src/plugin/setup.ts,test/plugin/work-loop.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html",
+      "branch": "wt/work-watcher-idle-loop",
+      "worktree": "worktree/wt-work-watcher-idle-loop",
+      "status": "claimed",
+      "createdAt": "2026-12-05T16:38:33Z",
+      "activityAt": "2026-12-05T16:38:33Z",
+      "activity": "claimed work-watcher-idle-loop — ready for work",
+      "session": "ses_db9196c74ffeBG5Y6ep3kn94iF",
+      "sessionAt": "2026-12-05T16:38:33Z"
+    },
+    "update-project-scope-fallback": {
+      "agent": "build",
+      "paths": "bin/goal-loop.mjs,test/script/updates.test.ts",
+      "branch": "wt/update-project-scope-fallback",
+      "worktree": "worktree/wt-update-project-scope-fallback",
+      "status": "done",
+      "createdAt": "2026-12-05T16:40:02Z",
+      "activityAt": "2026-12-05T16:43:28Z",
+      "activity": "submitted update-project-scope-fallback — awaiting merge",
+      "session": "ses_db8f4f84effe3svpYwnBk9ptua",
+      "sessionAt": "2026-12-05T16:40:02Z",
+      "submittedAt": "2026-12-05T16:43:28Z",
+      "mergedAt": "2026-12-05T16:46:22Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
