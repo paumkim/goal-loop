@@ -313,7 +313,37 @@ describe("dialogStatusCommands", () => {
     expect(ran).toBe(2)
   })
 
-  test("a throwing dependency never escapes a key event — the modal owns the failure, silently", () => {
+  test("safeRun logs a throwing handler instead of dropping it silently — and a broken logger never escapes either", () => {
+    const logged: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => { logged.push(args) }
+    try {
+      const failure = new Error("dead snapshot")
+      expect(() => safeRun(() => { throw failure })).not.toThrow()
+      expect(logged).toEqual([["goal-loop: key handler failed", failure]])
+      // A successful handler logs nothing.
+      safeRun(() => {})
+      expect(logged).toHaveLength(1)
+      // A throwing dependency reached through a command takes the same logged path.
+      const deps = spyDeps({ togglePin: () => { throw failure } })
+      expect(() => byId(deps)["goal.status.pin"]!.run()).not.toThrow()
+      expect(logged).toEqual([
+        ["goal-loop: key handler failed", failure],
+        ["goal-loop: key handler failed", failure],
+      ])
+    } finally {
+      console.error = original
+    }
+    // The guard around the log itself: a broken console cannot take the key event down.
+    console.error = () => { throw new Error("console gone") }
+    try {
+      expect(() => safeRun(() => { throw new Error("dead snapshot") })).not.toThrow()
+    } finally {
+      console.error = original
+    }
+  })
+
+  test("a throwing dependency never escapes a key event — the modal owns the failure", () => {
     const deps = spyDeps({
       togglePin: () => {
         throw new Error("pin registry gone")
