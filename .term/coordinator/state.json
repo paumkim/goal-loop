@@ -1309,6 +1309,21 @@
       "submittedAt": "2026-12-05T15:50:17Z",
       "mergedAt": "2026-12-05T15:53:09Z",
       "mergedInto": "dev"
+    },
+    "work-loop-trigger": {
+      "agent": "ses_db9196c74ffeBG5Y6ep3kn94iF",
+      "paths": "src/core/parse/work.ts,src/core/parse.ts,src/plugin/host-hooks.ts,src/plugin/goal-loop/work-directive.ts,test/plugin/work-loop.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html,STRUCTURE.md,README.md",
+      "branch": "wt/work-loop-trigger",
+      "worktree": "worktree/wt-work-loop-trigger",
+      "status": "done",
+      "createdAt": "2026-12-05T15:57:44Z",
+      "activityAt": "2026-12-05T16:05:55Z",
+      "activity": "submitted work-loop-trigger — awaiting merge",
+      "session": "ses_db9196c74ffeBG5Y6ep3kn94iF",
+      "sessionAt": "2026-12-05T15:57:44Z",
+      "submittedAt": "2026-12-05T16:05:55Z",
+      "mergedAt": "2026-12-05T16:08:47Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
