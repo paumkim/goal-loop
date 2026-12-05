@@ -7,7 +7,8 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { refreshThenStorage } from "../../src/tui.tsx"
-import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
+import { mirrorMissingConvergesLive } from "../../src/tui/app-helpers.ts"
+import { planningSnapshotId, type GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const now = 1_800_000_000_000
 const zero = { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
@@ -93,6 +94,29 @@ describe("refreshThenStorage", () => {
     expect(src).toMatch(/if \(statusDialogSession\(\) === sessionID\) setDialogNoticeStale\(!fresh\)/)
     expect(src).toMatch(/if \(statusDialogSession\(\) === sessionID\) setDialogNoticeStale\(true\)/)
     expect(src).not.toMatch(/\.then\(\(fresh\) => setDialogNoticeStale\(!fresh\)\)/)
+  })
+
+  test("a missing mirror file converges only a cached live, non-planning entry", () => {
+    // The clear-in-another-process case: the server removed the mirror and the RPC is dead,
+    // so the absent file is the only convergence signal left for the cached live pill.
+    expect(mirrorMissingConvergesLive(goal("live"), false)).toBe(true)
+    expect(mirrorMissingConvergesLive({ ...goal("paused"), status: "paused" }, false)).toBe(true)
+    // A file that is present but unusable (malformed, foreign) is not a clear — keep the cache.
+    expect(mirrorMissingConvergesLive(goal("live"), true)).toBe(false)
+    // Nothing live to converge: terminal and absent entries keep today's posture.
+    expect(mirrorMissingConvergesLive({ ...goal("done"), status: "achieved" }, false)).toBe(false)
+    expect(mirrorMissingConvergesLive(null, false)).toBe(false)
+    expect(mirrorMissingConvergesLive(undefined, false)).toBe(false)
+    // The arm-time planning placeholder has no persisted record and no mirror yet; it is not a clear.
+    expect(mirrorMissingConvergesLive({ ...goal("planning"), id: planningSnapshotId("ses_race") }, false)).toBe(false)
+  })
+
+  test("refreshFromStorage converges a cached live entry when the mirror file is gone", () => {
+    const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
+    // Absent file (not merely an unreadable one) plus a live cache entry routes through the
+    // normal pull intake as null, so live→cleared releases the HUD arm and pin like any clear.
+    expect(src).toMatch(/mirrorMissingConvergesLive\(entries\(\)\[sessionID\]\?\.goal, goalMirror\.has\(sessionID\)\)/)
+    expect(src).toMatch(/put\(sessionID, null, true\)/)
   })
 
   test("a hung re-pull blocks a second one for the same session", () => {

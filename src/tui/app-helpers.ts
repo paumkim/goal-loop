@@ -3,7 +3,7 @@
  * error logger, the ordered re-pull, and the display-elapsed helper. Pure of the plugin's reactive state
  * and of JSX, so they live beside `app.tsx` rather than inside it.
  */
-import type { GoalSnapshot } from "../core/foundation/types.ts"
+import { isLive, isPlanningSnapshot, type GoalSnapshot } from "../core/foundation/types.ts"
 
 /**
  * Setup-scope timer and disposer bookkeeping: one owner for the per-session intent fades, the terminal
@@ -97,6 +97,17 @@ export const refreshThenStorage = async (refresh: () => Promise<boolean>, refres
     return false
   }
 }
+
+/**
+ * Whether a missing mirror file converges a cached entry to cleared. The server unlinks the
+ * mirror on a null emission, so with the RPC also dead an absent file is the only remaining
+ * clear signal: without it the cached live pill retries the same two failures forever. Only a
+ * genuinely absent file counts — present-but-unusable (malformed, foreign) keeps the cache —
+ * and only for a live entry that is not the arm-time planning placeholder, which has no
+ * persisted record (hence no mirror) until the real arm lands.
+ */
+export const mirrorMissingConvergesLive = (cached: GoalSnapshot | null | undefined, mirrorFilePresent: boolean): boolean =>
+  cached != null && isLive(cached.status) && !mirrorFilePresent && !isPlanningSnapshot(cached, cached.sessionID)
 
 /** Elapsed wall time for display: the record's elapsed plus the idle time since the snapshot arrived (live goals only). */
 export const elapsedOf = (g: GoalSnapshot, receivedAt: number | undefined, nowMs: number) =>

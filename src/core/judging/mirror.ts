@@ -12,7 +12,7 @@
  * the user's condition text), a no-op disable flag, and reads that drop malformed or foreign records.
  * The RPC and event paths remain primary; the mirror only ever backstops them.
  */
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseGoalSnapshot, sameDirectory } from "../coordinator/wire.ts"
@@ -28,6 +28,13 @@ interface GoalMirror {
    * dropped (fail-open when absent). Returns undefined for a missing, unreadable or malformed mirror.
    */
   readonly read: (sessionID: string, directory?: string | undefined) => GoalSnapshot | undefined
+  /**
+   * Whether a mirror file exists for the session, apart from whether `read` can use it. The
+   * distinction matters: an absent file is the server's clear signal (`remove` on a null
+   * emission), while a present-but-malformed or foreign file is corruption to keep the cache
+   * against, never a clear. Never throws; an unstatable path counts as present (keep the cache).
+   */
+  readonly has: (sessionID: string) => boolean
 }
 
 const fileFor = (dir: string, sessionID: string) => {
@@ -91,5 +98,14 @@ export const createGoalMirror = (dir: string = join(tmpdir(), "goal-loop-mirror"
     }
   }
 
-  return { write, remove, read }
+  const has = (sessionID: string): boolean => {
+    try {
+      return existsSync(fileFor(dir, sessionID))
+    } catch {
+      // Unknown presence must not be read as a clear; the caller keeps its cached entry.
+      return true
+    }
+  }
+
+  return { write, remove, read, has }
 }

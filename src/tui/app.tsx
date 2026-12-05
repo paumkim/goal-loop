@@ -30,7 +30,7 @@ import { GoalRpc } from "../runtime/rpc.ts"
 import { dialogStatusCommands } from "../core/ui/dialog-keys.ts"
 import { parseListGoalOutput } from "../core/coordinator/wire.ts"
 import { applyIntentSignal, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type IntentSignal, type ActivityMap } from "./intent.ts"
-import { createTimerBookkeeping, logUiError, refreshThenStorage, elapsedOf } from "./app-helpers.ts"
+import { createTimerBookkeeping, logUiError, refreshThenStorage, mirrorMissingConvergesLive, elapsedOf } from "./app-helpers.ts"
 import { createHudView } from "./mount.tsx"
 import { createSessionCache } from "./session-cache.ts"
 import { createNotices } from "./notices.ts"
@@ -393,16 +393,29 @@ export default Plugin.define({
      * Convergence fallback for a dead RPC + dropped `changed`: read the mirror file the server plugin writes on
      * every `changed` emission (same snapshot, same atomic write discipline), instead of the wedged RPC bridge.
      * Used only where a re-pull is already due (the 15s stale-chrome tick, a pump reconnect, a first view whose
-     * pull failed); any failure keeps the cached entry, the same posture as a rejected re-pull. Directory-scoped
+     * pull failed); any failure keeps the cached entry, the same posture as a rejected re-pull — with
+     * one exception: when the mirror file is genuinely absent (the server unlinks it on a clear) and
+     * the cache holds a live entry, the absent file is the clear signal and the entry converges to
+     * null through the normal pull intake. A present-but-unusable file never converges, and the
+     * planning placeholder is exempt (see `mirrorMissingConvergesLive`). A wrong convergence (an
+     * unwritten mirror) self-heals: null entries stay stale-tick re-pull targets, so the next
+     * successful RPC answer restores the live snapshot. Directory-scoped
      * exactly like the `changed` intake, so a foreign project's record never paints here. Disabled with the flag
      * above: `refreshFromStorage` then behaves exactly like a missing mirror (false), never reading a stale file.
      */
     const refreshFromStorage = async (sessionID: string): Promise<boolean> => {
       try {
-        const goal = goalMirror?.read(sessionID, context.location?.directory)
-        if (goal === undefined) return false
-        put(sessionID, goal, true)
-        return true
+        if (!goalMirror) return false
+        const goal = goalMirror.read(sessionID, context.location?.directory)
+        if (goal !== undefined) {
+          put(sessionID, goal, true)
+          return true
+        }
+        if (mirrorMissingConvergesLive(entries()[sessionID]?.goal, goalMirror.has(sessionID))) {
+          put(sessionID, null, true)
+          return true
+        }
+        return false
       } catch {
         return false
       }

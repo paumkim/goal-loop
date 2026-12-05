@@ -4780,7 +4780,7 @@ var applySnapshot = (entries, sessionID, goal, nowMs, keep, cap = ENTRY_CAP) => 
 };
 
 // src/core/judging/mirror.ts
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync as writeFileSync2 } from "fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync as writeFileSync2 } from "fs";
 import { tmpdir } from "os";
 import { join as join2 } from "path";
 
@@ -4986,7 +4986,14 @@ var createGoalMirror = (dir = join2(tmpdir(), "goal-loop-mirror")) => {
       return;
     }
   };
-  return { write, remove, read };
+  const has = (sessionID) => {
+    try {
+      return existsSync(fileFor(dir, sessionID));
+    } catch {
+      return true;
+    }
+  };
+  return { write, remove, read, has };
 };
 
 // src/tui/actions.ts
@@ -6249,6 +6256,7 @@ var refreshThenStorage = async (refresh, refreshFromStorage) => {
     return false;
   }
 };
+var mirrorMissingConvergesLive = (cached, mirrorFilePresent) => cached != null && isLive(cached.status) && !mirrorFilePresent && !isPlanningSnapshot(cached, cached.sessionID);
 var elapsedOf = (g, receivedAt, nowMs) => g.status === "active" ? g.elapsedMs + Math.max(0, nowMs - (receivedAt ?? nowMs)) : g.elapsedMs;
 
 // src/tui/mount.tsx
@@ -7474,11 +7482,18 @@ var app_default = Plugin.define({
     const goalMirror = process.env.OPENCODE_GOAL_MIRROR === "0" ? undefined : createGoalMirror();
     const refreshFromStorage = async (sessionID) => {
       try {
-        const goal = goalMirror?.read(sessionID, context.location?.directory);
-        if (goal === undefined)
+        if (!goalMirror)
           return false;
-        put(sessionID, goal, true);
-        return true;
+        const goal = goalMirror.read(sessionID, context.location?.directory);
+        if (goal !== undefined) {
+          put(sessionID, goal, true);
+          return true;
+        }
+        if (mirrorMissingConvergesLive(entries()[sessionID]?.goal, goalMirror.has(sessionID))) {
+          put(sessionID, null, true);
+          return true;
+        }
+        return false;
       } catch {
         return false;
       }
