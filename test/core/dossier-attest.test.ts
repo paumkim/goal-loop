@@ -360,6 +360,49 @@ describe("attestation regression: a tampered appendix repeating a sha", () => {
     expect(result.rows).toHaveLength(1)
   })
 
+  test("counts one commit once across short, full and uppercase sha spellings", () => {
+    const doc = [
+      "## Attestation (freshly probed at seal time)",
+      "",
+      "_The bookkeeping above is the record's own and was not re-verified; the shas the record quotes were re-probed here, fresh, against `/tmp/attest`, at 2027-01-15T08:00:00.000Z: existence._",
+      "",
+      "| sha | iterations | exists | on this line | under seal |",
+      "| --- | --- | --- | --- | --- |",
+      `| ${shortB} | 1 | yes | yes | yes |`,
+      `| ${shaB} | 2 | yes | yes | yes |`,
+      `| ${shaB.toUpperCase()} | 3 | yes | yes | yes |`,
+      "",
+    ].join("\n")
+    const result = attestSealedDossier(doc, "/tmp/attest", { verify: allYes, reach: allYes, sign: allYes })
+    expect(result.kind).toBe("attested")
+    if (result.kind !== "attested") return
+    expect(result.unique).toBe(1)
+    expect(result.sealedClean).toBe(1)
+    expect(result.held).toBe(1)
+    expect(result.rows).toHaveLength(1)
+    expect(result.rows[0]?.sha).toBe(shortB)
+  })
+
+  test("shas that merely share a leading run stay distinct commits", () => {
+    const nearB = `${"b".repeat(39)}c`
+    const doc = [
+      "## Attestation (freshly probed at seal time)",
+      "",
+      "_The bookkeeping above is the record's own and was not re-verified; the shas the record quotes were re-probed here, fresh, against `/tmp/attest`, at 2027-01-15T08:00:00.000Z: existence._",
+      "",
+      "| sha | iterations | exists | on this line | under seal |",
+      "| --- | --- | --- | --- | --- |",
+      `| ${shaB} | 1 | yes | yes | yes |`,
+      `| ${nearB} | 2 | yes | yes | yes |`,
+      "",
+    ].join("\n")
+    const result = attestSealedDossier(doc, "/tmp/attest", { verify: allYes, reach: allYes, sign: allYes })
+    expect(result.kind).toBe("attested")
+    if (result.kind !== "attested") return
+    expect(result.unique).toBe(2)
+    expect(result.rows).toHaveLength(2)
+  })
+
   test("an unrepresentable clock renders the epoch stamp instead of throwing", () => {
     const result = attestSealedDossier(sealedFixture(), "/tmp/attest", { verify: allYes, reach: allYes, sign: allYes })
     if (result.kind !== "attested") throw new Error("fixture must attest")

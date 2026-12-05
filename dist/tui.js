@@ -5204,6 +5204,16 @@ var splitRow = (line) => {
   return cells;
 };
 var SHA_RE = /^[0-9a-f]{4,64}$/i;
+function sameShaSpelling(left, right) {
+  const lowerLeft = left.toLowerCase();
+  const lowerRight = right.toLowerCase();
+  if (lowerLeft === lowerRight)
+    return true;
+  if (!SHA_RE.test(lowerLeft) || !SHA_RE.test(lowerRight))
+    return false;
+  const [shorter, longer] = lowerLeft.length <= lowerRight.length ? [lowerLeft, lowerRight] : [lowerRight, lowerLeft];
+  return longer.startsWith(shorter);
+}
 function parseAttestationAppendix(markdown) {
   const lines = markdown.split(`
 `);
@@ -5264,11 +5274,11 @@ function attestSealedDossier(markdown, directory, probes = {}) {
   const verifyProbe = probes.verify ?? gitCatFileProbe(directory);
   const reachProbe = probes.reach ?? gitAncestorProbe(directory);
   const signProbe = probes.sign ?? gitSignProbe(directory);
-  const seen = new Set;
+  const seen = [];
   const uniqRows = parsed.rows.filter((row) => {
-    if (seen.has(row.sha))
+    if (seen.some((sha) => sameShaSpelling(sha, row.sha)))
       return false;
-    seen.add(row.sha);
+    seen.push(row.sha);
     return true;
   });
   const synthetic = shasAsGoal(uniqRows);
