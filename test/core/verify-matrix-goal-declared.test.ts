@@ -106,6 +106,35 @@ describe("deterministic verification coverage policy", () => {
     expect(coverage.reasons.join(" ")).toMatch(/generic-only|unscoped/i)
   })
 
+  test("broad goal with only a non-legacy custom required check needs typed coverage, not the generic-only reason", () => {
+    const resolved = resolveVerifyChecks({
+      configured: [{ id: "mine", type: "custom", command: "make check", required: true, when: "always" }],
+      condition: "improve the entire codebase and finish the backlog",
+    })
+    const coverage = evaluateCoveragePolicy({ condition: "improve the entire codebase and finish the backlog", profile: "default", checks: resolved.checks })
+    expect(coverage.policy.broadGoal).toBe(true)
+    expect(coverage.ok).toBe(false)
+    expect(coverage.reasons.join(" ")).toMatch(/requires scoped typed coverage/)
+    expect(coverage.reasons.join(" ")).not.toMatch(/generic-only/)
+    expect(coverage.unscoped).toEqual([])
+  })
+
+  test("broad goal with legacy plus non-legacy custom required checks needs typed coverage", () => {
+    const resolved = resolveVerifyChecks({
+      configured: [
+        { id: "verify-command", type: "custom", command: "bun run check", required: true, when: "always", label: "verifyCommand" },
+        { id: "mine", type: "custom", command: "make check", required: true, when: "always" },
+      ],
+      condition: "improve the entire codebase and finish the backlog",
+    })
+    const coverage = evaluateCoveragePolicy({ condition: "improve the entire codebase and finish the backlog", profile: "default", checks: resolved.checks })
+    expect(coverage.policy.broadGoal).toBe(true)
+    expect(coverage.ok).toBe(false)
+    expect(coverage.reasons.join(" ")).toMatch(/requires scoped typed coverage/)
+    expect(coverage.reasons.join(" ")).not.toMatch(/generic-only/)
+    expect(coverage.unscoped).toEqual([])
+  })
+
   test("broad goal with scoped typed required checks satisfies deterministic coverage precheck", () => {
     const condition = 'improve verification across repo\nverify: type=typecheck cmd="bunx tsc --noEmit" id=tc\nverify: type=tests cmd="bun test" id=tests'
     const resolved = resolveVerifyChecks({ configured: [], condition })
