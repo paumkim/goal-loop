@@ -241,6 +241,27 @@ export const fadeNotice = (map: ActivityMap, sessionID: string): ActivityMap => 
   return { ...map, [sessionID]: { calls: current.calls, notice: undefined } }
 }
 
+/**
+ * Drop activity entries whose session is not in the known-session set. An in-flight-only entry has
+ * no fade timer, so a dropped host terminal event (the failure the reconnect catch-up and the
+ * stale-chrome tick already defend against) would strand it — and its icon — for the life of the
+ * TUI. A session with no entries-cache entry can never paint an icon (the pill requires an active
+ * goal from that cache), so pruning it loses nothing paintable; the next tool signal re-creates
+ * the entry. Returns the same reference when nothing is pruned, so the tick does not re-render.
+ */
+export const pruneActivityMapToKnownSessions = (
+  map: ActivityMap,
+  knownSessions: Readonly<Record<string, unknown>>,
+): ActivityMap => {
+  let pruned: Record<string, ToolActivity> | undefined
+  for (const sessionID of Object.keys(map)) {
+    if (sessionID in knownSessions) continue
+    pruned ??= { ...map }
+    delete pruned[sessionID]
+  }
+  return pruned ?? map
+}
+
 /** Signals that arm a transient notice. Everything else describes a call that lives until its own result. */
 export const NOTICE_SIGNALS: ReadonlySet<IntentSignal["type"]> = new Set([
   "permission-asked",

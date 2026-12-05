@@ -4666,119 +4666,6 @@ var scrollbarTrackOptions = (theme, mono) => {
   return raised === undefined ? { foregroundColor: thumb } : { backgroundColor: raised, foregroundColor: thumb };
 };
 
-// src/core/telemetry/entries.ts
-var stripVolatile = (key, value) => key === "elapsedMs" ? undefined : value;
-var CHEAP_KEYS = [
-  "version",
-  "id",
-  "sessionID",
-  "directory",
-  "condition",
-  "status",
-  "setAt",
-  "startedAt",
-  "turns",
-  "stall",
-  "retries",
-  "checkins",
-  "evaluating",
-  "waiting",
-  "queued"
-];
-var goalsEqual = (a, b) => {
-  if (a === b)
-    return true;
-  if (!a || !b)
-    return false;
-  for (const key of CHEAP_KEYS) {
-    if (a[key] !== b[key])
-      return false;
-  }
-  if (a.history.length !== b.history.length)
-    return false;
-  return JSON.stringify(a, stripVolatile) === JSON.stringify(b, stripVolatile);
-};
-var ENTRY_CAP = 64;
-function pruneSnapshotEntries(entries, keep, cap = ENTRY_CAP) {
-  const keys = Object.keys(entries);
-  if (keys.length <= cap)
-    return entries;
-  let changed = false;
-  const out = {};
-  for (const [sessionID, entry] of Object.entries(entries)) {
-    out[sessionID] = entry;
-  }
-  const rank = (k) => {
-    const g = out[k].goal;
-    return g !== null && isLive(g.status) ? 1 : 0;
-  };
-  const sorted = keys.slice().sort((a, b) => rank(a) - rank(b) || out[a].receivedAt - out[b].receivedAt);
-  let overflow = keys.length - cap;
-  for (const k of sorted) {
-    if (overflow <= 0)
-      break;
-    if (k === keep || rank(k) === 1)
-      continue;
-    delete out[k];
-    overflow--;
-    changed = true;
-  }
-  return changed ? out : entries;
-}
-var shouldKeepPlanningPlaceholder = (previous, next, sessionID, fromPull) => isPlanningSnapshot(previous, sessionID) && fromPull && (next === null || !isLive(next.status));
-var PLANNING_PULL_GRACE_MS = 35000;
-var isStalePlanningPull = (planningAt, next, nowMs, graceMs = PLANNING_PULL_GRACE_MS) => planningAt !== undefined && nowMs - planningAt >= 0 && nowMs - planningAt < graceMs && (next === null || !isLive(next.status) || next.setAt < planningAt);
-function dropSessions(entries, ids, keep) {
-  if (ids.length === 0)
-    return entries;
-  const drop = new Set(ids);
-  const out = {};
-  let removed = false;
-  for (const [sessionID, entry] of Object.entries(entries)) {
-    if (drop.has(sessionID) && sessionID !== keep) {
-      removed = true;
-      continue;
-    }
-    out[sessionID] = entry;
-  }
-  return removed ? out : entries;
-}
-function terminalStampOf(existing, goal, now) {
-  if (goal !== null && !isLive(goal.status))
-    return existing?.terminalAt ?? now;
-  return;
-}
-function bumpReceivedAt(entries, sessionID, now) {
-  const existing = entries[sessionID];
-  if (!existing)
-    return entries;
-  return { ...entries, [sessionID]: { ...existing, receivedAt: now } };
-}
-function preserveCarriedFields(previous, next) {
-  if (next === null)
-    return next;
-  const sameRecord = previous !== null && previous !== undefined && previous.id === next.id ? previous : undefined;
-  let merged = next;
-  if (merged.contextSize === undefined) {
-    const carried = sameRecord?.contextSize;
-    if (typeof carried === "number" && Number.isFinite(carried) && carried >= 0)
-      merged = { ...merged, contextSize: carried };
-  }
-  if (merged.spend === undefined) {
-    const carried = sameRecord?.spend;
-    if (carried)
-      merged = { ...merged, spend: carried };
-  }
-  return merged;
-}
-var applySnapshot = (entries, sessionID, goal, nowMs, keep, cap = ENTRY_CAP) => {
-  const existing = entries[sessionID];
-  if (existing && goalsEqual(existing.goal, goal))
-    return pruneSnapshotEntries(bumpReceivedAt(entries, sessionID, nowMs), keep, cap);
-  const next = { ...entries, [sessionID]: { goal, receivedAt: nowMs, terminalAt: terminalStampOf(existing, goal, nowMs) } };
-  return pruneSnapshotEntries(next, keep, cap);
-};
-
 // src/core/judging/mirror.ts
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync as writeFileSync2 } from "fs";
 import { tmpdir } from "os";
@@ -6174,6 +6061,16 @@ var fadeNotice = (map, sessionID) => {
   }
   return { ...map, [sessionID]: { calls: current.calls, notice: undefined } };
 };
+var pruneActivityMapToKnownSessions = (map, knownSessions) => {
+  let pruned;
+  for (const sessionID of Object.keys(map)) {
+    if (sessionID in knownSessions)
+      continue;
+    pruned ??= { ...map };
+    delete pruned[sessionID];
+  }
+  return pruned ?? map;
+};
 var NOTICE_SIGNALS = new Set([
   "permission-asked",
   "execution-started",
@@ -6181,6 +6078,119 @@ var NOTICE_SIGNALS = new Set([
   "execution-failed",
   "tool-failed"
 ]);
+
+// src/core/telemetry/entries.ts
+var stripVolatile = (key, value) => key === "elapsedMs" ? undefined : value;
+var CHEAP_KEYS = [
+  "version",
+  "id",
+  "sessionID",
+  "directory",
+  "condition",
+  "status",
+  "setAt",
+  "startedAt",
+  "turns",
+  "stall",
+  "retries",
+  "checkins",
+  "evaluating",
+  "waiting",
+  "queued"
+];
+var goalsEqual = (a, b) => {
+  if (a === b)
+    return true;
+  if (!a || !b)
+    return false;
+  for (const key of CHEAP_KEYS) {
+    if (a[key] !== b[key])
+      return false;
+  }
+  if (a.history.length !== b.history.length)
+    return false;
+  return JSON.stringify(a, stripVolatile) === JSON.stringify(b, stripVolatile);
+};
+var ENTRY_CAP = 64;
+function pruneSnapshotEntries(entries, keep, cap = ENTRY_CAP) {
+  const keys = Object.keys(entries);
+  if (keys.length <= cap)
+    return entries;
+  let changed = false;
+  const out = {};
+  for (const [sessionID, entry] of Object.entries(entries)) {
+    out[sessionID] = entry;
+  }
+  const rank = (k) => {
+    const g = out[k].goal;
+    return g !== null && isLive(g.status) ? 1 : 0;
+  };
+  const sorted = keys.slice().sort((a, b) => rank(a) - rank(b) || out[a].receivedAt - out[b].receivedAt);
+  let overflow = keys.length - cap;
+  for (const k of sorted) {
+    if (overflow <= 0)
+      break;
+    if (k === keep || rank(k) === 1)
+      continue;
+    delete out[k];
+    overflow--;
+    changed = true;
+  }
+  return changed ? out : entries;
+}
+var shouldKeepPlanningPlaceholder = (previous, next, sessionID, fromPull) => isPlanningSnapshot(previous, sessionID) && fromPull && (next === null || !isLive(next.status));
+var PLANNING_PULL_GRACE_MS = 35000;
+var isStalePlanningPull = (planningAt, next, nowMs, graceMs = PLANNING_PULL_GRACE_MS) => planningAt !== undefined && nowMs - planningAt >= 0 && nowMs - planningAt < graceMs && (next === null || !isLive(next.status) || next.setAt < planningAt);
+function dropSessions(entries, ids, keep) {
+  if (ids.length === 0)
+    return entries;
+  const drop = new Set(ids);
+  const out = {};
+  let removed = false;
+  for (const [sessionID, entry] of Object.entries(entries)) {
+    if (drop.has(sessionID) && sessionID !== keep) {
+      removed = true;
+      continue;
+    }
+    out[sessionID] = entry;
+  }
+  return removed ? out : entries;
+}
+function terminalStampOf(existing, goal, now) {
+  if (goal !== null && !isLive(goal.status))
+    return existing?.terminalAt ?? now;
+  return;
+}
+function bumpReceivedAt(entries, sessionID, now) {
+  const existing = entries[sessionID];
+  if (!existing)
+    return entries;
+  return { ...entries, [sessionID]: { ...existing, receivedAt: now } };
+}
+function preserveCarriedFields(previous, next) {
+  if (next === null)
+    return next;
+  const sameRecord = previous !== null && previous !== undefined && previous.id === next.id ? previous : undefined;
+  let merged = next;
+  if (merged.contextSize === undefined) {
+    const carried = sameRecord?.contextSize;
+    if (typeof carried === "number" && Number.isFinite(carried) && carried >= 0)
+      merged = { ...merged, contextSize: carried };
+  }
+  if (merged.spend === undefined) {
+    const carried = sameRecord?.spend;
+    if (carried)
+      merged = { ...merged, spend: carried };
+  }
+  return merged;
+}
+var applySnapshot = (entries, sessionID, goal, nowMs, keep, cap = ENTRY_CAP) => {
+  const existing = entries[sessionID];
+  if (existing && goalsEqual(existing.goal, goal))
+    return pruneSnapshotEntries(bumpReceivedAt(entries, sessionID, nowMs), keep, cap);
+  const next = { ...entries, [sessionID]: { goal, receivedAt: nowMs, terminalAt: terminalStampOf(existing, goal, nowMs) } };
+  return pruneSnapshotEntries(next, keep, cap);
+};
 
 // src/tui/app-helpers.ts
 var createTimerBookkeeping = () => {
@@ -6258,6 +6268,11 @@ var refreshThenStorage = async (refresh, refreshFromStorage) => {
 };
 var mirrorMissingConvergesLive = (cached, mirrorFilePresent) => cached != null && isLive(cached.status) && !mirrorFilePresent && !isPlanningSnapshot(cached, cached.sessionID);
 var elapsedOf = (g, receivedAt, nowMs) => g.status === "active" ? g.elapsedMs + Math.max(0, nowMs - (receivedAt ?? nowMs)) : g.elapsedMs;
+var expireEntriesAndSweepActivity = (deps) => {
+  const nextEntries = dropSessions(deps.entries, expiredTerminalSessionIDs(deps.entries, deps.nowMs, deps.keepSessionID), deps.keepSessionID);
+  deps.setEntries(() => nextEntries);
+  deps.setActivity((previous) => pruneActivityMapToKnownSessions(previous, nextEntries));
+};
 
 // src/tui/mount.tsx
 import { createElement as _$createElement11, setProp as _$setProp11, insert as _$insert11, memo as _$memo10, createComponent as _$createComponent7, insertNode as _$insertNode10, effect as _$effect11, createTextNode as _$createTextNode9, use as _$use2 } from "@opentui/solid";
@@ -7578,7 +7593,13 @@ var app_default = Plugin.define({
         repullStale(sessionID);
       for (const sessionID of staleRecentlyTerminalSessionIDs(entries(), staleNow))
         repullStale(sessionID);
-      setEntries((previous) => dropSessions(previous, expiredTerminalSessionIDs(previous, staleNow, statusDialogSession()), statusDialogSession()));
+      expireEntriesAndSweepActivity({
+        entries: entries(),
+        nowMs: staleNow,
+        keepSessionID: statusDialogSession(),
+        setEntries,
+        setActivity
+      });
       if (statusDialogOpen())
         refreshOthers();
     }, TICK_MS);
@@ -7809,6 +7830,7 @@ export {
   intentGlyph,
   intentWord,
   pillActivityIntent,
+  pruneActivityMapToKnownSessions,
   refreshThenStorage,
   resolveToolIntent,
   withIntentGlyph

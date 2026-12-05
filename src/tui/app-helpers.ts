@@ -4,6 +4,9 @@
  * and of JSX, so they live beside `app.tsx` rather than inside it.
  */
 import { isLive, isPlanningSnapshot, type GoalSnapshot } from "../core/foundation/types.ts"
+import { dropSessions, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
+import { expiredTerminalSessionIDs } from "../core/ui/hud.ts"
+import { pruneActivityMapToKnownSessions, type ActivityMap } from "./intent.ts"
 
 /**
  * Setup-scope timer and disposer bookkeeping: one owner for the per-session intent fades, the terminal
@@ -112,3 +115,33 @@ export const mirrorMissingConvergesLive = (cached: GoalSnapshot | null | undefin
 /** Elapsed wall time for display: the record's elapsed plus the idle time since the snapshot arrived (live goals only). */
 export const elapsedOf = (g: GoalSnapshot, receivedAt: number | undefined, nowMs: number) =>
   g.status === "active" ? g.elapsedMs + Math.max(0, nowMs - (receivedAt ?? nowMs)) : g.elapsedMs
+
+type EntriesSetter = (
+  update: (previous: Readonly<Record<string, GoalSnapshotCacheEntry>>) => Readonly<Record<string, GoalSnapshotCacheEntry>>,
+) => void
+type ActivitySetter = (update: (previous: ActivityMap) => ActivityMap) => void
+
+/**
+ * The clock tick's end-of-life pass, kept out of `app.tsx` (tracked size debt that may not grow):
+ * expire terminal entries whose re-pull window has lapsed, then sweep activity entries whose
+ * session is absent from the expired cache. The sweep matters because an in-flight-only activity
+ * entry has no fade timer — a dropped host terminal event would strand it and its pill icon for
+ * the life of the TUI — while a session with no cache entry can never paint an icon anyway. The
+ * entries map is read once, synchronously, by the tick, so computing the expired set from that
+ * read is the same pruning the previous functional update performed.
+ */
+export const expireEntriesAndSweepActivity = (deps: {
+  readonly entries: Readonly<Record<string, GoalSnapshotCacheEntry>>
+  readonly nowMs: number
+  readonly keepSessionID: string | undefined
+  readonly setEntries: EntriesSetter
+  readonly setActivity: ActivitySetter
+}): void => {
+  const nextEntries = dropSessions(
+    deps.entries,
+    expiredTerminalSessionIDs(deps.entries, deps.nowMs, deps.keepSessionID),
+    deps.keepSessionID,
+  )
+  deps.setEntries(() => nextEntries)
+  deps.setActivity((previous) => pruneActivityMapToKnownSessions(previous, nextEntries))
+}

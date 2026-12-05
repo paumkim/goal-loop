@@ -20,8 +20,8 @@ import { userFacingError } from "./error.ts"
 import { StatusDialogBody, foreignLiveRows, FOREIGN_ROWS_VISIBLE } from "./dialog/status.tsx"
 import { DialogFooter, type HudCardTheme } from "./hud/card.tsx"
 import { scrollbarTrackOptions, type HostScrollbarTheme } from "../core/ui/scrollbar.ts"
-import { motionDisabled, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs, expiredTerminalSessionIDs, TERMINAL_ACK_MS, ACK_FLASH_MS } from "../core/ui/hud.ts"
-import { dropSessions, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
+import { motionDisabled, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs, TERMINAL_ACK_MS, ACK_FLASH_MS } from "../core/ui/hud.ts"
+import type { GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { createGoalMirror } from "../core/judging/mirror.ts"
 import { createDossierActions } from "./actions.ts"
 import { registerGlobalKeymap } from "./keymap.ts"
@@ -30,7 +30,7 @@ import { GoalRpc } from "../runtime/rpc.ts"
 import { dialogStatusCommands } from "../core/ui/dialog-keys.ts"
 import { parseListGoalOutput } from "../core/coordinator/wire.ts"
 import { applyIntentSignal, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type IntentSignal, type ActivityMap } from "./intent.ts"
-import { createTimerBookkeeping, logUiError, refreshThenStorage, mirrorMissingConvergesLive, elapsedOf } from "./app-helpers.ts"
+import { createTimerBookkeeping, logUiError, refreshThenStorage, mirrorMissingConvergesLive, elapsedOf, expireEntriesAndSweepActivity } from "./app-helpers.ts"
 import { createHudView } from "./mount.tsx"
 import { createSessionCache } from "./session-cache.ts"
 import { createNotices } from "./notices.ts"
@@ -510,7 +510,7 @@ export default Plugin.define({
       // Expiry: a terminal record whose re-pull window has lapsed leaves the cache outright — palette
       // predicates, pill memos and every `entries()[sid]?.goal` consumer stop seeing the finished record
       // instead of staying enabled (or armed) on it forever. The session an open dialog renders is kept.
-      setEntries((previous) => dropSessions(previous, expiredTerminalSessionIDs(previous, staleNow, statusDialogSession()), statusDialogSession()))
+      expireEntriesAndSweepActivity({ entries: entries(), nowMs: staleNow, keepSessionID: statusDialogSession(), setEntries, setActivity })
       // A kept-open dialog's foreign-goals block comes solely from the `others()` signal; the tick used to
       // refresh cached session entries but not this list, so a dropped `changed` event left it stale forever.
       if (statusDialogOpen()) void refreshOthers()
