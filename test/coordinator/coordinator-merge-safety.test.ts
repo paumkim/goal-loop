@@ -322,7 +322,7 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dir, "..", "..");
 const reality = JSON.parse(readFileSync(join(ROOT, ".reality.json"), "utf8"));
 if (reality.tests < 0) { console.error("bun test exits non-zero (a test failed)"); process.exit(1); }
-console.log("spec-check: ok (" + reality.files + " files, " + reality.tests + " tests — computed at gate time)");
+process.stdout.write("spec-check: ok (" + reality.files + " files, " + reality.tests + " tests — computed at gate time)" + String.fromCharCode(10));
 process.exit(0);
 `,
     )
