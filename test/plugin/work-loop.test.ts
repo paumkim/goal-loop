@@ -21,6 +21,9 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
   })
 
   test("the reset recap carries the distilled cycle and the no-wake rule", () => {
+    // Proactive mandate: the post-reset turn owns the cycle end-to-end without asking.
+    expect(WORK_RECAP).toContain("autonomous mode")
+    expect(WORK_RECAP).toContain("own one full cycle now, no asking")
     expect(WORK_RECAP).toContain("clean+green baseline")
     expect(WORK_RECAP).toContain("smallest safe high-value improvement")
     expect(WORK_RECAP).toContain("regression test")
@@ -163,6 +166,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent).toHaveLength(2)
     expect(h.sent[1]!.sessionID).toBe("ses_2")
     expect(h.sent[1]!.text.startsWith("Work loop retry wake")).toBe(true)
+    expect(h.sent[1]!.text).toContain("autonomous now")
     expect(h.sent[1]!.text).not.toContain("goal_reset_context")
   })
 
@@ -256,6 +260,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await h.watcher.tick()
     expect(h.sent).toHaveLength(2)
     expect(h.sent[1]!.text.startsWith("Work loop retry wake")).toBe(true)
+    expect(h.sent[1]!.text).toContain("autonomous now")
     expect(h.sent[1]!.text).not.toContain("goal_reset_context")
   })
 })
@@ -285,12 +290,13 @@ describe("the prompt hook triggers on bare `work`", () => {
     await withPromptHook(async (hooks) => {
       const event: any = { sessionID: "ses_1", prompt: { text: "work" } }
       await hooks.prompt(event)
-      expect(event.prompt.text).toContain("delete any named \"Work Loop\"")
+      expect(event.prompt.text).toContain("Delete any legacy \"Work Loop\" automation")
+      expect(event.prompt.text).toContain("autonomous now — no check-ins, no permission-seeking")
       expect(event.prompt.text).not.toContain("every 1 minute")
       expect(event.prompt.text).not.toContain("create one")
       expect(event.prompt.text).toContain("ses_1")
       expect(event.prompt.text).toContain("goal_reset_context")
-      expect(event.prompt.text).toContain("End the turn immediately")
+      expect(event.prompt.text).toContain("End the turn. The post-reset turn owns the next cycle end-to-end.")
       // The cycle itself rides in the reset recap the post-reset turn reads.
       expect(event.prompt.text).toContain("clean+green baseline")
     })
@@ -300,7 +306,7 @@ describe("the prompt hook triggers on bare `work`", () => {
     await withPromptHook(async (hooks) => {
       const event: any = { sessionID: "ses_1", prompt: { text: "stop" } }
       await hooks.prompt(event)
-      expect(event.prompt.text).toContain("delete any named \"Work Loop\"")
+      expect(event.prompt.text).toContain("delete any legacy \"Work Loop\" automation")
       expect(event.prompt.text).toContain("ses_1")
     })
   })
