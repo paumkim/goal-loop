@@ -370,6 +370,52 @@ describe("a planning generation cannot overlap another generation on the shared 
     runs[1]!.finish("the verdict")
     expect((await second).text).toBe("the verdict")
   })
+
+  test("a failed generation removes its abandoned child session, a successful one keeps it", async () => {
+    const cache = new Map<string, string>()
+    const active = new Set<string>()
+    const runs: any[] = []
+    const removed: any[] = []
+    const host: any = {
+      location: { directory: "/tmp" },
+      session: {
+        create: async () => ({ id: "ses_child" }),
+        prompt: async () => {},
+        remove: async (input: any) => { removed.push(input) },
+      },
+    }
+    const base = {
+      host,
+      cache,
+      active,
+      noteInternal: () => {},
+      sessionID: "ses_owner",
+      agentID: "evaluator",
+      title: "Evaluator",
+      model: { providerID: "provider", id: "model" },
+      parentID: "ses_owner",
+      signal: new AbortController().signal,
+      promptRejected: () => {},
+    }
+    const spawn = (text: string) => spawnHostChild({ ...base, text, observe: (run: any) => { runs.push(run) } })
+
+    // A failed generation drops the cached child; the abandoned host session must be removed too,
+    // or every judge/planner failure leaves an orphan in the host session list.
+    const failed = spawn("doomed generation")
+    await waitFor(() => runs.length === 1)
+    runs[0]!.fail(new Error("boom"))
+    await failed
+    expect(removed).toEqual([{ sessionID: "ses_child" }])
+    expect(cache.has("ses_owner")).toBe(false)
+
+    // A successful generation keeps its cached child for reuse — no removal.
+    const kept = spawn("healthy generation")
+    await waitFor(() => runs.length === 2)
+    runs[1]!.finish("the verdict")
+    await kept
+    expect(removed).toEqual([{ sessionID: "ses_child" }])
+    expect(cache.has("ses_owner")).toBe(true)
+  })
 })
 
 describe("a short /goal body still parks the parent while the planner synthesizes", () => {
