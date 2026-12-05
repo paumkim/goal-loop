@@ -184,7 +184,8 @@ describe("rubric plugin fixes", () => {
 
     const realSetInterval = globalThis.setInterval
     let tick: (() => void) | undefined
-    ;(globalThis as any).setInterval = (fn: () => void) => { tick = fn; return { unref() {} } }
+    // Only the standby watcher's 2s tick; later intervals (the 5s work-loop watcher) must not hijack it.
+    ;(globalThis as any).setInterval = (fn: () => void, ms?: number) => { if (ms === 2_000) tick = fn; return { unref() {} } }
 
     const { ctx, calls, storage } = pluginContext(directory)
     // Defer only the initial standby restore scan so a park can land before it reads storage.

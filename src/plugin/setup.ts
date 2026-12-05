@@ -27,8 +27,9 @@ import { GoalStore } from "../runtime/store.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { registerAgents } from "./agents.ts"
 import { queueStatus, startQueueLoop, stopQueueLoop } from "./goal-loop/queue-adapter.ts"
+import { createWorkLoopWatcher, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createBareLoopHandler, registerCommands } from "./commands.ts"
-import { registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
+import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
 
 const PLUGIN_ID = "goal-loop"
 
@@ -465,12 +466,36 @@ export default Plugin.define({
       queueStatus,
     })
 
+    // Work-loop watcher: armed by a bare `work` prompt, disarmed by `stop`. Its idle probe is the
+    // standby wait's composition (executing flag + host busy stamps + live shells/subagents), so a
+    // wake can only land after 1 minute of complete idleness — never into an active session.
+    const workWatcher = createWorkLoopWatcher({
+      enabled: !probe,
+      now: () => systemClock.now(),
+      isIdle: async (sessionID) => {
+        if (controller.isExecuting(sessionID)) return false
+        try {
+          if (await hostSessionBusy(ctx, sessionID)) return false
+          const work = await background.busy(sessionID)
+          return work.subagents + work.shells === 0
+        } catch {
+          return false
+        }
+      },
+      send: async (sessionID, text) => {
+        await ctx.session.prompt({ sessionID, text, delivery: "steer" } as Parameters<typeof ctx.session.prompt>[0])
+      },
+      log,
+    })
+
     await registerHooks({
       ctx,
       config,
       controller,
       evaluator,
       nestedHeadless,
+      onWorkStart: (sessionID) => workWatcher.arm(sessionID),
+      onWorkStop: (sessionID) => workWatcher.stop(sessionID),
       messaging: messaging.messaging,
       background,
       agentIdFor,
@@ -506,7 +531,14 @@ export default Plugin.define({
     })
     ;(standbyWatcher as { unref?: () => void }).unref?.()
 
-    startEventPump({ ctx, log, probe, lifetime, controller, background, compactor })
+    const workWatcherTimer = probe
+      ? undefined
+      : setInterval(() => {
+          void workWatcher.tick().catch((error) => log.warn("goal work-loop watcher failed", { error: String(error) }))
+        }, WORK_WATCHER_TICK_MS)
+    ;(workWatcherTimer as { unref?: () => void } | undefined)?.unref?.()
+
+    startEventPump({ ctx, log, probe, lifetime, controller, background, compactor, onSessionReport: (sessionID) => workWatcher.noteReport(sessionID) })
 
     // Restore is started without blocking setup, but teardown must wait for it: otherwise it can adopt
     // goals and commit through a controller that dispose() has already invalidated and flushed.
@@ -520,6 +552,7 @@ export default Plugin.define({
     return async () => {
       lifetime.abort()
       clearInterval(standbyWatcher)
+      if (workWatcherTimer) clearInterval(workWatcherTimer)
       evaluatorChildBySession.clear()
       // A generation chain is keyed by owner and self-deletes when settled, but a chain left hanging by a
       // generation still in flight at teardown must not follow a reloaded plugin into the same session id.

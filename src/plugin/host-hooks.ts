@@ -40,6 +40,10 @@ interface HookDeps {
   readonly seenBackgroundResults: Map<string, Set<string>>
   readonly isPluginReport: (message: unknown) => boolean
   readonly coldReplay: { summary: string; metadata: { recent: string } }
+  /** Work-loop watcher: bare `work` arms the idle watcher for the session. Optional for direct-hook tests. */
+  readonly onWorkStart?: (sessionID: string) => void
+  /** Work-loop watcher: bare `stop` disarms the idle watcher for the session. */
+  readonly onWorkStop?: (sessionID: string) => void
 }
 
 export async function registerHooks(deps: HookDeps): Promise<void> {
@@ -86,7 +90,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       if (await handleGoalLoopDirective(event, deps)) return
       // The bare `work` trigger (and its `stop`) is handled the same way, in its own module:
       // exact-match only, so ordinary prompts still fall through.
-      if (await handleWorkDirective(event, deps)) return
+      if (await handleWorkDirective(event, { nestedHeadless: deps.nestedHeadless, onWorkStart: deps.onWorkStart, onWorkStop: deps.onWorkStop })) return
       await controller.onUserPrompt(event.sessionID)
     })
     // Evaluator-only shaping of harness-child generations. The child already runs on the plugin's deny-all
