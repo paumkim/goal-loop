@@ -1592,6 +1592,21 @@
       "submittedAt": "2026-12-05T20:11:31Z",
       "mergedAt": "2026-12-05T20:14:27Z",
       "mergedInto": "dev"
+    },
+    "intent-timers-and-activity-leak": {
+      "agent": "tinsel-alpha",
+      "paths": "src/tui/intent.ts,src/tui/app-helpers.ts,src/tui/app.tsx,test/tui/intent-icons.test.ts,dist/tui.js",
+      "branch": "wt/intent-timers-and-activity-leak",
+      "worktree": "worktree/wt-intent-timers-and-activity-leak",
+      "status": "done",
+      "createdAt": "2026-12-05T20:20:35Z",
+      "activityAt": "2026-12-05T20:27:27Z",
+      "activity": "submitted intent-timers-and-activity-leak — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T20:20:35Z",
+      "submittedAt": "2026-12-05T20:27:27Z",
+      "mergedAt": "2026-12-05T20:30:24Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
