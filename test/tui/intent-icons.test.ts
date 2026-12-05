@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import stringWidth from "string-width"
-import { AGENT_ICONS, INTENT_TTL_MS, NO_ACTIVITY, NOTICE_SIGNALS, activityBadgeCells, intentWord, applyIntentSignal, fadeNotice, intentAccent, intentForActivity, intentGlyph, pillActivityIntent, resolveToolIntent, withIntentGlyph, type AgentIntent, type ActivityMap, type IntentSignal } from "../../src/tui.tsx"
+import { AGENT_ICONS, INTENT_TTL_MS, NO_ACTIVITY, NOTICE_SIGNALS, activityBadgeCells, intentWord, applyIntentSignal, fadeNotice, intentAccent, intentForActivity, intentGlyph, pillActivityIntent, pruneActivityMapToKnownSessions, resolveToolIntent, withIntentGlyph, type AgentIntent, type ActivityMap, type IntentSignal } from "../../src/tui.tsx"
 import { pillModel, waitingOnSubagents } from "../../src/core/ui/hud.ts"
 import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 import { createTimerBookkeeping } from "../../src/tui/app-helpers.ts"
@@ -301,6 +301,36 @@ describe("tool-result-timed icons", () => {
     expect(swapped.glyph).toBe(AGENT_ICONS.delegating.nerd)
     expect(swapped.rest).toContain("goal active") // the state word is untouched
     expect(stringWidth(swapped.glyph + swapped.rest)).toBe(stringWidth(text))
+  })
+})
+
+describe("activity-map sweep for orphaned in-flight entries", () => {
+  test("drops an in-flight-only entry whose session is no longer known, keeps known sessions untouched", () => {
+    const known = "ses_known"
+    const orphaned = "ses_orphaned"
+    const activity: ActivityMap = {
+      [known]: { calls: { "task-1": "delegating" }, notice: undefined },
+      [orphaned]: { calls: { "bash-1": "executing" }, notice: undefined },
+    }
+    const swept = pruneActivityMapToKnownSessions(activity, { [known]: {} })
+    expect(Object.keys(swept)).toEqual([known])
+    expect(swept[known]).toBe(activity[known]) // the surviving entry is not copied or altered
+    expect(intentForActivity(swept[known])).toBe("delegating")
+  })
+
+  test("returns the same map reference when every activity session is known (no re-render)", () => {
+    const activity: ActivityMap = { ses_a: { calls: { c1: "reading" }, notice: undefined } }
+    expect(pruneActivityMapToKnownSessions(activity, { ses_a: {} })).toBe(activity)
+    const empty: ActivityMap = {}
+    expect(pruneActivityMapToKnownSessions(empty, {})).toBe(empty)
+  })
+
+  test("an empty known-session set drops every entry — nothing can paint without a known goal entry", () => {
+    const activity: ActivityMap = {
+      ses_a: { calls: { c1: "reading" }, notice: undefined },
+      ses_b: { calls: {}, notice: "done" },
+    }
+    expect(pruneActivityMapToKnownSessions(activity, {})).toEqual({})
   })
 })
 
