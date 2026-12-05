@@ -167,6 +167,18 @@ describe("pageStructureVerdict", () => {
     )
   })
 
+  test("reports bare prose between the footer and the script, which renders as visible text", () => {
+    const html = `<html><body><footer>a</footer>\nstray prose line\n<script src="app.js"></script></body></html>`
+    expect(pageStructureVerdict("docs/changelog.html", html)).toBe(
+      "docs/changelog.html: bare text after </footer>: stray prose line",
+    )
+  })
+
+  test("script body text after the footer is not bare prose", () => {
+    const html = `<html><body><footer>a</footer><script>const index = []</script></body></html>`
+    expect(pageStructureVerdict("docs/index.html", html)).toBeUndefined()
+  })
+
   test("reports a page with no closing html tag", () => {
     expect(pageStructureVerdict("docs/x.html", "<footer>a</footer>")).toBe("docs/x.html: no </html> found")
   })
