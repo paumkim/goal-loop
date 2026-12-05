@@ -13,7 +13,9 @@
  *
  * Rules, in order (the function is idempotent):
  *  1. Remove every complete `<…tag…>…</…tag…>` pair (tag name `think`/`thinking`/`reasoning`/`thought`,
- *     case-insensitive, optional single namespace prefix such as `ernie:`).
+ *     case-insensitive, optional single namespace prefix such as `ernie:`). Removal is nesting-aware:
+ *     an opener inside an open block raises the depth, so the block ends at its own closer and the
+ *     visible text around a nested block survives instead of being read as a stray-closer preamble.
  *  2. For each remaining stray closing tag, partition the text at the FIRST one:
  *     - if the part after it is empty, keep what came before;
  *     - if the part before it is empty, keep what came after;
@@ -28,7 +30,7 @@
 
 import { memoizeBounded } from "./format.ts"
 const TAG_NAME = String.raw`(?:[A-Za-z][A-Za-z0-9_-]*:)?(?:think(?:ing)?|reasoning|thought)`
-const PAIRED_RE = new RegExp(String.raw`<${TAG_NAME}>[\s\S]*?</${TAG_NAME}>`, "gi")
+const TAG_RE = new RegExp(String.raw`</?${TAG_NAME}>`, "gi")
 const OPEN_RE = new RegExp(String.raw`<${TAG_NAME}>`, "gi")
 const CLOSE_RE = new RegExp(String.raw`</${TAG_NAME}>`, "gi")
 const MAX_PASSES = 8
@@ -42,13 +44,49 @@ const MAX_PASSES = 8
 const PROBE_MEMO_LIMIT = 2048
 const probe = memoizeBounded((value: string): string => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""), PROBE_MEMO_LIMIT)
 
+/**
+ * Remove balanced paired blocks depth-aware: each closer completes the span of its matching opener
+ * on a stack, so a block nested inside another ends at the outer closer, not the first one. Every
+ * completed span is recorded and overlapping spans merge, which also removes a balanced inner pair
+ * sitting inside an unterminated outer block. A stray closer (empty stack) and an unterminated
+ * opener stay in place for the later passes, which own their meaning.
+ */
+function removePairedBlocks(text: string): string {
+  const spans: Array<readonly [number, number]> = []
+  const openStack: number[] = []
+  for (const match of text.matchAll(TAG_RE)) {
+    if (match[0].startsWith("</")) {
+      const spanStart = openStack.pop()
+      if (spanStart !== undefined) spans.push([spanStart, match.index + match[0].length])
+    } else {
+      openStack.push(match.index)
+    }
+  }
+  if (spans.length === 0) return text
+  spans.sort((left, right) => left[0] - right[0] || right[1] - left[1])
+  let keptText = ""
+  let keptFrom = 0
+  let mergedEnd = -1
+  for (const [start, end] of spans) {
+    if (start >= mergedEnd) {
+      keptText += text.slice(keptFrom, start)
+      keptFrom = end
+      mergedEnd = end
+    } else if (end > mergedEnd) {
+      keptFrom = end // overlapping span reaches past the merged interval: skip to its end
+      mergedEnd = end
+    }
+  }
+  return keptText + text.slice(keptFrom)
+}
+
 export function stripReasoningControl(text: string): string {
   // Every reasoning tag starts with '<'. Clean model output (the common case) cannot match any of the
   // three passes, so skip the regex work entirely and return the same result the filter would reach.
   if (text.indexOf("<") < 0) return text.trim()
   let current = text
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const paired = current.replace(PAIRED_RE, "")
+    const paired = removePairedBlocks(current)
     if (paired !== current) {
       current = paired
       continue

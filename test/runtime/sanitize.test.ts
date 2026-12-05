@@ -34,6 +34,15 @@ describe("stripReasoningControl", () => {
     expect(stripReasoningControl("<thought>a</thought>keep")).toBe("keep")
   })
 
+  test("nested paired blocks are removed whole, keeping the visible text on both sides", () => {
+    expect(stripReasoningControl("before <reasoning>outer <reasoning>inner</reasoning> tail</reasoning> after")).toBe("before  after")
+    expect(stripReasoningControl("visible <reasoning>a <reasoning>b <reasoning>c</reasoning> d</reasoning> e</reasoning> answer")).toBe("visible  answer")
+    expect(stripReasoningControl("<ernie:think>outer <think>inner</think> tail</ernie:think>done")).toBe("done")
+    // A balanced inner pair inside an unterminated outer block is still removed whole, so the
+    // unterminated-opener pass (not the stray-closer pass) decides the tail: drop from the opener.
+    expect(stripReasoningControl("keep <reasoning>outer <reasoning>inner</reasoning> tail forever")).toBe("keep")
+  })
+
   test("stray closer with an unterminated reasoning preamble keeps the post-tag answer", () => {
     expect(stripReasoningControl("hmm, let me think about this</ernie:think>objective: done")).toBe("objective: done")
   })
