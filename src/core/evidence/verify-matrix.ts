@@ -244,15 +244,18 @@ export function evaluateCoveragePolicy(opts: {
     if (requiredNow.length === 0) {
       reasons.push("broad goal has no required verification checks in scope")
     }
-    const hasTypedScoped = requiredNow.some((c) => c.type !== "custom" || c.id !== "verify-command")
-    if (requiredNow.length > 0 && !hasTypedScoped) {
+    // True when any required check goes beyond the legacy verifyCommand custom check. A
+    // non-legacy custom-only matrix satisfies this yet still carries no typed check, so it
+    // falls through to the typed-coverage reason below instead of the generic-only one.
+    const hasNonLegacyCheck = requiredNow.some((c) => c.type !== "custom" || c.id !== "verify-command")
+    if (requiredNow.length > 0 && !hasNonLegacyCheck) {
       reasons.push("broad goal coverage is generic-only/unscoped (legacy verifyCommand alone is insufficient)")
       for (const c of requiredNow) unscoped.push(c.id)
     }
     // deterministic type coverage: for broad goals, required scoped coverage must include at least one non-generic typed check category
     // (typecheck/tests/lint/build/smoke/goal-declared) when checks exist; custom-only typed coverage is allowed only if explicitly goal-declared/typed.
     const typed = requiredNow.filter((c) => c.type === "typecheck" || c.type === "tests" || c.type === "lint" || c.type === "build" || c.type === "smoke" || c.type === "goal-declared")
-    if (requiredNow.length > 0 && typed.length === 0 && hasTypedScoped) {
+    if (requiredNow.length > 0 && typed.length === 0 && hasNonLegacyCheck) {
       reasons.push("broad goal requires scoped typed coverage (typecheck, targeted tests, lint/build as applicable, or goal-declared checks)")
     }
   }
