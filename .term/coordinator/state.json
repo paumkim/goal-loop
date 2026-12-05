@@ -1294,6 +1294,21 @@
       "submittedAt": "2026-12-05T15:30:37Z",
       "mergedAt": "2026-12-05T15:33:34Z",
       "mergedInto": "dev"
+    },
+    "dossier-attest-sha-dedupe-spelling": {
+      "agent": "build",
+      "paths": "src/core/evidence/dossier-attest.ts,test/core/dossier-attest.test.ts,dist/tui.js",
+      "branch": "wt/dossier-attest-sha-dedupe-spelling",
+      "worktree": "worktree/wt-dossier-attest-sha-dedupe-spelling",
+      "status": "done",
+      "createdAt": "2026-12-05T15:50:06Z",
+      "activityAt": "2026-12-05T15:50:17Z",
+      "activity": "submitted dossier-attest-sha-dedupe-spelling — awaiting merge",
+      "session": "ses_db92376bdffeuZl8EILLRbUnio",
+      "sessionAt": "2026-12-05T15:50:06Z",
+      "submittedAt": "2026-12-05T15:50:17Z",
+      "mergedAt": "2026-12-05T15:53:09Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
