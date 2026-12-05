@@ -1339,6 +1339,21 @@
       "submittedAt": "2026-12-05T16:17:31Z",
       "mergedAt": "2026-12-05T16:20:24Z",
       "mergedInto": "dev"
+    },
+    "work-loop-no-wake-automation": {
+      "agent": "ses_db9196c74ffeBG5Y6ep3kn94iF",
+      "paths": "src/plugin/goal-loop/work-directive.ts,src/core/parse/work.ts,src/core/parse.ts,test/plugin/work-loop.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html",
+      "branch": "wt/work-loop-no-wake-automation",
+      "worktree": "worktree/wt-work-loop-no-wake-automation",
+      "status": "done",
+      "createdAt": "2026-12-05T16:21:00Z",
+      "activityAt": "2026-12-05T16:25:51Z",
+      "activity": "submitted work-loop-no-wake-automation — awaiting merge",
+      "session": "ses_db9196c74ffeBG5Y6ep3kn94iF",
+      "sessionAt": "2026-12-05T16:21:00Z",
+      "submittedAt": "2026-12-05T16:25:51Z",
+      "mergedAt": "2026-12-05T16:28:45Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
