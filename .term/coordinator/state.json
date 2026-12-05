@@ -1264,6 +1264,21 @@
       ],
       "mergedAt": "2026-12-05T15:17:38Z",
       "mergedInto": "dev"
+    },
+    "preserved-count-source-only": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/advancement-checklist,packages/coordinator/test/advancement-checklist.test.ts,docs/changelog.html,package.json",
+      "branch": "wt/preserved-count-source-only",
+      "worktree": "worktree/wt-preserved-count-source-only",
+      "status": "done",
+      "createdAt": "2026-12-05T15:23:55Z",
+      "activityAt": "2026-12-05T15:25:59Z",
+      "activity": "submitted preserved-count-source-only — awaiting merge",
+      "session": "ses_db95b8ef8ffeTxYNM7T62z6t1F",
+      "sessionAt": "2026-12-05T15:23:55Z",
+      "submittedAt": "2026-12-05T15:25:59Z",
+      "mergedAt": "2026-12-05T15:28:52Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
