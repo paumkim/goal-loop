@@ -1772,6 +1772,28 @@
       ],
       "mergedAt": "2026-12-05T22:53:38Z",
       "mergedInto": "dev"
+    },
+    "tui-activity-map-sweep": {
+      "agent": "work-loop",
+      "paths": "src/tui/intent.ts,src/tui/app.tsx,test/tui/intent-icons.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/tui-activity-map-sweep",
+      "worktree": "worktree/wt-tui-activity-map-sweep",
+      "status": "done",
+      "createdAt": "2026-12-05T23:02:39Z",
+      "activityAt": "2026-12-05T23:09:23Z",
+      "activity": "submitted tui-activity-map-sweep — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T23:02:39Z",
+      "submittedAt": "2026-12-05T23:09:23Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-05T23:09:23Z",
+      "forcedScopeFiles": [
+        "dist/tui.js",
+        "src/tui.tsx",
+        "src/tui/app-helpers.ts"
+      ],
+      "mergedAt": "2026-12-05T23:12:20Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
