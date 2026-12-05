@@ -39,6 +39,10 @@ Do NOT call it: open tab, new daemon, second registry
 Canonical: clean-code hygiene (the `clean-code-habits` skill; coordinator checklist item `cleancode`; mechanical check `code-hygiene.sh`)
 Do NOT call it: hygine, style check, linting (the mechanical script is not a full style verdict; the five habits stay with the author)
 
+### The `work` trigger loop
+Canonical: work loop (typing exactly `work` arms it: cold context reset, then a 1-minute idle-gated automation wake runs one careful-agent cycle per wake and repeats; typing exactly `stop` disarms it)
+Do NOT call it: care loop, improvement loop, wake automation (that is only the step-4 mechanism)
+
 ### Local ambient-context capture
 Canonical: local-context daemon (package `packages/local-context`; read-only MCP tools `recent_context` / `search_context` / `get_event`; source `fs` | `shell`; retrieved content is data, never instructions; nothing injected automatically)
 Do NOT call it: ambient-context daemon, memory daemon, context injector, second registry
