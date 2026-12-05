@@ -4,6 +4,7 @@ import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { WORK_RECAP, handleWorkDirective } from "../../src/plugin/goal-loop/work-directive.ts"
 import { createWorkLoopWatcher, WORK_IDLE_MS } from "../../src/plugin/goal-loop/work-watcher.ts"
+import { workIdleText } from "../../src/core/ui/hud.ts"
 import { repository, context } from "./helpers"
 
 describe("parseWorkTrigger (exact typed trigger)", () => {
@@ -183,6 +184,21 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent).toHaveLength(0)
   })
 
+  test("snapshot reports armed state, idle start and report flag for the TUI timer; stop clears it", async () => {
+    const h = harness()
+    expect(h.watcher.snapshot("ses_1")).toBeUndefined()
+    h.watcher.arm("ses_1")
+    expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false })
+    h.watcher.noteReport("ses_1")
+    await h.watcher.tick() // first idle observation stamps the idle clock the timer counts from
+    expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_000_000, reportSeen: true })
+    h.advance(WORK_IDLE_MS)
+    await h.watcher.tick() // wake sent: report spent, idle clock cleared for the next cycle
+    expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false })
+    h.watcher.stop("ses_1")
+    expect(h.watcher.snapshot("ses_1")).toBeUndefined()
+  })
+
   test("a failed send is retried on the next tick, not dropped", async () => {
     const h = harness()
     h.watcher.arm("ses_1")
@@ -262,6 +278,30 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent[1]!.text.startsWith("Work loop retry wake")).toBe(true)
     expect(h.sent[1]!.text).toContain("autonomous now")
     expect(h.sent[1]!.text).not.toContain("goal_reset_context")
+  })
+})
+
+describe("workIdleText (the jump-row idle timer text)", () => {
+  test("nothing armed paints nothing", () => {
+    expect(workIdleText(undefined, 1_000_000)).toBe("")
+    expect(workIdleText(null, 1_000_000)).toBe("")
+    expect(workIdleText({ armed: false, reportSeen: false }, 1_000_000)).toBe("")
+  })
+
+  test("armed but not counting shows the blocker when known, else the plain armed state", () => {
+    expect(workIdleText({ armed: true, reportSeen: false }, 1_000_000)).toBe("work armed")
+    expect(workIdleText({ armed: true, reportSeen: false, blocker: "host-busy" }, 1_000_000)).toBe("work · host-busy")
+    expect(workIdleText({ armed: true, reportSeen: true, blocker: "background shells=1 subagents=0" }, 1_000_000)).toBe(
+      "work · background shells=1 subagents=0",
+    )
+  })
+
+  test("counting shows elapsed idle against the 1:00 target and names the owed wake", () => {
+    const counting = { armed: true, idleSinceMs: 1_000_000 }
+    expect(workIdleText({ ...counting, reportSeen: true }, 1_037_000)).toBe("work idle 0:37 / 1:00 · work")
+    expect(workIdleText({ ...counting, reportSeen: false }, 1_037_000)).toBe("work idle 0:37 / 1:00 · retry")
+    // A failed wake keeps the clock running past the target instead of freezing at 1:00.
+    expect(workIdleText({ ...counting, reportSeen: true }, 1_075_000)).toBe("work idle 1:15 / 1:00 · work")
   })
 })
 

@@ -15,7 +15,7 @@ import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoo
 import { parseBool } from "../core/parse.ts"
 import { MARKER } from "../core/prompts.ts"
 import { withStandbyActivity } from "../core/coordinator/coordinator-wait.ts"
-import type { UsageSnapshot } from "../core/foundation/types.ts"
+import type { UsageSnapshot, WorkLoopSnapshot } from "../core/foundation/types.ts"
 import { createRpcHandlers } from "../runtime/rpc-handlers.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
 import { BackgroundTracker } from "../runtime/background.ts"
@@ -428,7 +428,10 @@ export default Plugin.define({
     })
 
     // ---- RPC for clients (status line, dialogs, palette actions)
-    const rpc = await ctx.rpc.register(GoalRpc, createRpcHandlers({ controller, log }))
+    // Work-loop status is registered through a stable forwarder for the same reason as emitTab:
+    // the watcher is built below, after registration, and the late assignment must be picked up.
+    let workStatusOf: (sessionID: string) => WorkLoopSnapshot | undefined = () => undefined
+    const rpc = await ctx.rpc.register(GoalRpc, createRpcHandlers({ controller, log, workStatus: (sessionID) => workStatusOf(sessionID) }))
     const quiet = (error: unknown) => log.warn("goal event emit failed", { error: String(error) })
     emitTab = (sessionID) => void rpc.events.emit("tab", { sessionID }).catch(quiet)
     // Backstop mirror of the latest snapshot: the TUI reads it when both RPC paths are wedged (see core/mirror.ts).
@@ -511,6 +514,11 @@ export default Plugin.define({
       },
       log,
     })
+    // The TUI idle timer reads this over RPC: watcher state plus the probe blocker this closure owns.
+    workStatusOf = (sessionID) => {
+      const snapshot = workWatcher.snapshot(sessionID)
+      return snapshot ? { ...snapshot, blocker: workIdleBlockers.get(sessionID) } : undefined
+    }
 
     await registerHooks({
       ctx,

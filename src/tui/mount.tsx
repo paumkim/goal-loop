@@ -16,10 +16,11 @@ import { useTerminalDimensions } from "@opentui/solid"
 import type { JSX } from "@opentui/solid"
 import { createMemo, createSignal, createEffect, onCleanup, Show, ErrorBoundary } from "solid-js"
 import { buildLoopDossier } from "../core/evidence/dossier.ts"
-import type { GoalSnapshot } from "../core/foundation/types.ts"
+import type { GoalSnapshot, WorkLoopSnapshot } from "../core/foundation/types.ts"
+import { GoalRpc } from "../runtime/rpc.ts"
 import type { GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { HudCard, hudCardRows, pinBudget, type HudCardTheme } from "./hud/card.tsx"
-import { pillModel, pinSuffix, motionDisabled, terminalPill, isRetryStuck, pillMotionNeeded, breathCrest, BREATH_PHASE_MS, achievedAckAccentColor, contextMenuRows, nextMenuIndex, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type NeutralTheme } from "../core/ui/hud.ts"
+import { pillModel, pinSuffix, motionDisabled, terminalPill, isRetryStuck, pillMotionNeeded, breathCrest, BREATH_PHASE_MS, achievedAckAccentColor, workIdleText, contextMenuRows, nextMenuIndex, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type NeutralTheme } from "../core/ui/hud.ts"
 import { withIntentGlyph, intentWord, activityBadgeCells, intentAccent, intentForActivity, pillActivityIntent, type AgentIntent, type ActivityMap } from "./intent.ts"
 import { elapsedOf } from "./app-helpers.ts"
 
@@ -186,6 +187,52 @@ export const createHudView = (deps: HudViewDeps) => {
         return 0
       }
     }
+    // Work-loop idle timer: polled once a second from this mount (the server's watcher state is the
+    // only place that knows real idleness). A failed read keeps the last paint; an explicit null
+    // (not armed) clears it. The local clock signal advances on the same beat so the countdown
+    // keeps ticking between successful polls from the last known idle start.
+    const [work, setWork] = createSignal<WorkLoopSnapshot | null>(null)
+    const [workNow, setWorkNow] = createSignal(Date.now())
+    createEffect(() => {
+      if (!props.sessionID) return
+      let liveFetch = true
+      const fetchWork = async () => {
+        try {
+          const client = (context as unknown as {
+            client?: { rpc?: (definition: typeof GoalRpc) => { work(input: { sessionID: string }, at?: unknown): Promise<{ work?: WorkLoopSnapshot | null }> } }
+          }).client
+          const rpc = client?.rpc?.(GoalRpc)
+          if (!rpc) return
+          let at: unknown
+          try {
+            const location = context.data?.session?.get?.(props.sessionID)?.location ?? context.location
+            if (location) at = { location }
+          } catch { /* fall back to no directory routing */ }
+          const result = await rpc.work({ sessionID: props.sessionID }, at)
+          if (!liveFetch) return
+          // Explicit null = not armed (clear); a missing work field must not clear a live paint.
+          if (result.work === null) setWork(null)
+          else if (result.work) setWork(result.work)
+          setWorkNow(Date.now())
+        } catch {
+          // Keep the last paint: one dropped read must not blink the timer off.
+        }
+      }
+      void fetchWork()
+      const timer = setInterval(() => {
+        setWorkNow(Date.now())
+        void fetchWork()
+      }, 1_000)
+      onCleanup(() => {
+        liveFetch = false
+        clearInterval(timer)
+      })
+    })
+    const workText = (): string => workIdleText(work(), workNow())
+    const workCells = (): number => {
+      const text = workText()
+      return text ? text.length + 3 : 0
+    }
     // One derivation behind the glyph, the word, the accent and the budget: the same activity intent
     // paints all four, so a delegated wait cannot show a delegating icon with a stale `done` word.
     const pillIntent = (): AgentIntent | undefined => pillActivityIntent(activeIntent(), goal())
@@ -205,7 +252,7 @@ export const createHudView = (deps: HudViewDeps) => {
         // so an 80-column floor never clips the state the pill exists to show.
         // A live activity word shares the same row as the state text, so it must come out of the
         // same budget: the state degrades through its existing ladder instead of clipping the word.
-        const budget = Math.max(8, mountWidthOr() - 1 - 2 - badgeCells()) // -1: the 1-cell right margin; -2: the caret cell rides the same row
+        const budget = Math.max(8, mountWidthOr() - 1 - 2 - badgeCells() - workCells()) // -1: right margin; -2: caret cell; the work timer shares this row when armed
         if (g) return pillModel(g, elapsed(), motionDisabled(process.env), budget, motionOk ? breathPhase() : undefined)
         const t = terminal()
         // The acknowledgment renders the frozen final elapsed; the goal is over, no extrapolation.
@@ -394,6 +441,9 @@ export const createHudView = (deps: HudViewDeps) => {
             {pillCells().rest}
           </text>
           <text fg={context.theme.text.faint} wrapMode="none" flexShrink={0}>{cardFor() ? " ▾" : " ▴"}</text>
+          <Show when={workText()}>
+            {(t) => <text fg={context.theme.text.faint} wrapMode="none" flexShrink={0}>{" · "}{t()}</text>}
+          </Show>
         </box>
         {/* The accordion's expanding panel: collapses to the persistent pill stripe above, expands
             upward from it. The pill is the panel's bottom seam when open — top={-(1 + cardRows())}
@@ -454,6 +504,15 @@ export const createHudView = (deps: HudViewDeps) => {
           )}
         </Show>
       </Show>
+        {/* No goal pill owns the jump row: the work timer takes the same 1-row stripe on its own,
+            so an armed loop is visible even in a session with no /goal. */}
+        <Show when={!showing() ? workText() : ""}>
+          {(t) => (
+            <box position="absolute" top={-1} left={0} height={1}>
+              <text fg={context.theme.text.muted} wrapMode="none">{t()}</text>
+            </box>
+          )}
+        </Show>
       </ErrorBoundary>
     )
   }

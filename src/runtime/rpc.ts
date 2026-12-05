@@ -28,6 +28,30 @@ export const GoalRpc = Rpc.define({
       input: sessionInput,
       output: { type: "object" },
     },
+    work: {
+      input: sessionInput,
+      output: {
+        type: "object",
+        properties: {
+          work: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  armed: { type: "boolean" },
+                  idleSinceMs: { type: "number" },
+                  reportSeen: { type: "boolean" },
+                  blocker: { type: "string" },
+                },
+                required: ["armed", "reportSeen"],
+              },
+              { type: "null" },
+            ],
+          },
+        },
+        required: ["work"],
+      },
+    },
     clear: {
       input: sessionInput,
       output: { type: "object", properties: { cleared: { type: "boolean" } }, required: ["cleared"] },

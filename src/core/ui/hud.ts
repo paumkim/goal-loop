@@ -4,7 +4,7 @@
  * No I/O, no JSX; everything here is unit-tested headlessly. Presentation lives in
  * `src/hud-card.tsx` (card), `src/tui-history.tsx` (dialog sections) and `src/tui.tsx` (wiring).
  */
-import { isLive, totalVerdictCount, type GoalSnapshot } from "../foundation/types.ts"
+import { isLive, totalVerdictCount, type GoalSnapshot, type WorkLoopSnapshot } from "../foundation/types.ts"
 import { cellWidth, formatDurationCoarse, nonNegative, truncate } from "./format.ts"
 import { verdictStreak } from "../telemetry/history.ts"
 
@@ -445,6 +445,27 @@ export const pinSuffix = (condition: string, conditionMax: number, ascii: boolea
   const flat = condition.replace(/\s+/g, " ").trim()
   if (flat.length === 0) return ""
   return `${PIN_PREFIX}${truncate(flat, budget, ascii ? "..." : "\u2026")}`
+}
+
+/** Complete-idle time the work watcher requires before it wakes an armed session (mirrors `WORK_IDLE_MS`). */
+export const WORK_IDLE_TARGET_MS = 60_000
+
+const idleClock = (ms: number): string => {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000))
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`
+}
+
+/**
+ * The jump-row text for an armed work loop: the live idle countdown while the session is being
+ * observed completely idle (`work idle 0:37 / 1:00 · work`, or `· retry` when no summary report
+ * was captured), the known blocker while it is not (`work · host-busy`), else the plain armed
+ * state. Empty when nothing is armed. Pure: callers pass the current time so tests pin the text.
+ */
+export const workIdleText = (work: WorkLoopSnapshot | null | undefined, nowMs: number): string => {
+  if (!work?.armed) return ""
+  if (work.idleSinceMs === undefined) return work.blocker ? `work · ${work.blocker}` : "work armed"
+  const elapsed = idleClock(nowMs - work.idleSinceMs)
+  return `work idle ${elapsed} / ${idleClock(WORK_IDLE_TARGET_MS)} · ${work.reportSeen ? "work" : "retry"}`
 }
 
 /**

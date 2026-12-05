@@ -382,6 +382,20 @@ export interface GoalSnapshot extends GoalRecord {
   readonly contextLimit?: number
 }
 
+/**
+ * Live work-loop watcher state for one session, served over RPC so the TUI can paint the idle
+ * countdown. Presence means armed; `idleSinceMs` is set only while the session is being observed
+ * completely idle (the wake fires at `idleSinceMs + WORK_IDLE_MS`), `reportSeen` picks the wake
+ * path (fresh `work` reset vs no-reset retry), and `blocker` — when the server knows it — names
+ * why the idle clock is not running.
+ */
+export interface WorkLoopSnapshot {
+  readonly armed: boolean
+  readonly idleSinceMs?: number
+  readonly reportSeen: boolean
+  readonly blocker?: string
+}
+
 export interface ModelRef {
   readonly providerID: string
   readonly id: string
