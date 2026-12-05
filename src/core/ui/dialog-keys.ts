@@ -89,7 +89,7 @@ export interface DialogStatusDeps {
 }
 
 /**
- * The ten core commands, in footer-reading order (pin, fold, copies, the digit chords and the `m` fold chord and the `t` view chord when wired, then the scroll ladder). Sixteen with both wired plus the view chord.
+ * The ten core commands, in footer-reading order (pin, fold, copies, then the scroll ladder). Sixteen with every wired extra in place — the four digit chords, `m`, and the `t` view chord, none of them counted twice.
  * Every handler swallows its errors: a dead snapshot or a detached scrollbox must never throw out
  * of a key event — host modal chrome owns the interaction, the plugin owns nothing here.
  */
