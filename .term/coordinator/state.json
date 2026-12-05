@@ -1637,6 +1637,21 @@
       "submittedAt": "2026-12-05T20:45:59Z",
       "mergedAt": "2026-12-05T20:48:57Z",
       "mergedInto": "dev"
+    },
+    "invariant-sweep-narrow-scope": {
+      "agent": "tinsel-alpha",
+      "paths": "script/gate/invariant-sweep.ts,test/script/invariant-sweep.test.ts",
+      "branch": "wt/invariant-sweep-narrow-scope",
+      "worktree": "worktree/wt-invariant-sweep-narrow-scope",
+      "status": "done",
+      "createdAt": "2026-12-05T20:57:03Z",
+      "activityAt": "2026-12-05T20:59:44Z",
+      "activity": "submitted invariant-sweep-narrow-scope — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T20:57:03Z",
+      "submittedAt": "2026-12-05T20:59:44Z",
+      "mergedAt": "2026-12-05T21:02:42Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
