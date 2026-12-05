@@ -1,6 +1,6 @@
 // @bun
 // src/tui/app.tsx
-import { createElement as _$createElement12, setProp as _$setProp12, insert as _$insert12, effect as _$effect12, mergeProps as _$mergeProps, createComponent as _$createComponent8, insertNode as _$insertNode11, createTextNode as _$createTextNode9, use as _$use3 } from "@opentui/solid";
+import { createElement as _$createElement12, setProp as _$setProp12, insert as _$insert12, effect as _$effect12, mergeProps as _$mergeProps, createComponent as _$createComponent8, insertNode as _$insertNode11, createTextNode as _$createTextNode10, use as _$use3 } from "@opentui/solid";
 import { Plugin } from "@opencode/plugin/tui";
 import { TextAttributes as TextAttributes9 } from "@opentui/core";
 import { useTerminalDimensions as useTerminalDimensions3 } from "@opentui/solid";
@@ -1090,6 +1090,19 @@ var pinSuffix = (condition, conditionMax, ascii = false) => {
   if (flat.length === 0)
     return "";
   return `${PIN_PREFIX}${truncate(flat, budget, ascii ? "..." : "\u2026")}`;
+};
+var WORK_IDLE_TARGET_MS = 60000;
+var idleClock = (ms) => {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
+};
+var workIdleText = (work, nowMs) => {
+  if (!work?.armed)
+    return "";
+  if (work.idleSinceMs === undefined)
+    return work.blocker ? `work \xB7 ${work.blocker}` : "work armed";
+  const elapsed = idleClock(nowMs - work.idleSinceMs);
+  return `work idle ${elapsed} / ${idleClock(WORK_IDLE_TARGET_MS)} \xB7 ${work.reportSeen ? "work" : "retry"}`;
 };
 var motionDisabled = (env) => env.NO_COLOR !== undefined || env.TERM === "dumb";
 var stateAccentColor = (theme, status, stuck, mono) => {
@@ -5951,6 +5964,30 @@ var GoalRpc = Rpc.define({
       input: sessionInput,
       output: { type: "object" }
     },
+    work: {
+      input: sessionInput,
+      output: {
+        type: "object",
+        properties: {
+          work: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  armed: { type: "boolean" },
+                  idleSinceMs: { type: "number" },
+                  reportSeen: { type: "boolean" },
+                  blocker: { type: "string" }
+                },
+                required: ["armed", "reportSeen"]
+              },
+              { type: "null" }
+            ]
+          }
+        },
+        required: ["work"]
+      }
+    },
     clear: {
       input: sessionInput,
       output: { type: "object", properties: { cleared: { type: "boolean" } }, required: ["cleared"] }
@@ -6194,7 +6231,7 @@ var refreshThenStorage = async (refresh, refreshFromStorage) => {
 var elapsedOf = (g, receivedAt, nowMs) => g.status === "active" ? g.elapsedMs + Math.max(0, nowMs - (receivedAt ?? nowMs)) : g.elapsedMs;
 
 // src/tui/mount.tsx
-import { createElement as _$createElement11, setProp as _$setProp11, insert as _$insert11, memo as _$memo10, insertNode as _$insertNode10, effect as _$effect11, createComponent as _$createComponent7, use as _$use2 } from "@opentui/solid";
+import { createElement as _$createElement11, setProp as _$setProp11, insert as _$insert11, memo as _$memo10, createComponent as _$createComponent7, insertNode as _$insertNode10, effect as _$effect11, createTextNode as _$createTextNode9, use as _$use2 } from "@opentui/solid";
 import { TextAttributes as TextAttributes8 } from "@opentui/core";
 import { useTerminalDimensions as useTerminalDimensions2 } from "@opentui/solid";
 import { createMemo as createMemo2, createSignal as createSignal5, createEffect as createEffect2, onCleanup as onCleanup3, Show as Show6, ErrorBoundary } from "solid-js";
@@ -6324,6 +6361,53 @@ var createHudView = (deps) => {
         return 0;
       }
     };
+    const [work, setWork] = createSignal5(null);
+    const [workNow, setWorkNow] = createSignal5(Date.now());
+    createEffect2(() => {
+      if (!props.sessionID)
+        return;
+      let liveFetch = true;
+      const fetchWork = async () => {
+        try {
+          const client = context.client;
+          const rpc = client?.rpc?.(GoalRpc);
+          if (!rpc)
+            return;
+          let at;
+          try {
+            const location = context.data?.session?.get?.(props.sessionID)?.location ?? context.location;
+            if (location)
+              at = {
+                location
+              };
+          } catch {}
+          const result = await rpc.work({
+            sessionID: props.sessionID
+          }, at);
+          if (!liveFetch)
+            return;
+          if (result.work === null)
+            setWork(null);
+          else if (result.work)
+            setWork(result.work);
+          setWorkNow(Date.now());
+        } catch {}
+      };
+      fetchWork();
+      const timer = setInterval(() => {
+        setWorkNow(Date.now());
+        fetchWork();
+      }, 1000);
+      onCleanup3(() => {
+        liveFetch = false;
+        clearInterval(timer);
+      });
+    });
+    const workText = () => workIdleText(work(), workNow());
+    const workCells = () => {
+      const text = workText();
+      return text ? text.length + 3 : 0;
+    };
     const pillIntent = () => pillActivityIntent(activeIntent(), goal());
     const badgeCells = () => {
       const intent = pillIntent();
@@ -6332,7 +6416,7 @@ var createHudView = (deps) => {
     const pill = () => {
       try {
         const g = goal();
-        const budget = Math.max(8, mountWidthOr() - 1 - 2 - badgeCells());
+        const budget = Math.max(8, mountWidthOr() - 1 - 2 - badgeCells() - workCells());
         if (g)
           return pillModel(g, elapsed(), motionDisabled(process.env), budget, motionOk ? breathPhase() : undefined);
         const t = terminal();
@@ -6464,7 +6548,7 @@ var createHudView = (deps) => {
     return _$createComponent7(ErrorBoundary, {
       fallback: () => _$createElement11("box"),
       get children() {
-        return _$createComponent7(Show6, {
+        return [_$createComponent7(Show6, {
           get when() {
             return showing();
           },
@@ -6501,6 +6585,20 @@ var createHudView = (deps) => {
               _$setProp11(_el$4, "wrapMode", "none");
               _$setProp11(_el$4, "flexShrink", 0);
               _$insert11(_el$4, () => cardFor() ? " \u25BE" : " \u25B4");
+              _$insert11(_el$, _$createComponent7(Show6, {
+                get when() {
+                  return workText();
+                },
+                children: (t) => (() => {
+                  var _el$6 = _$createElement11("text"), _el$7 = _$createTextNode9(` \xB7 `);
+                  _$insertNode10(_el$6, _el$7);
+                  _$setProp11(_el$6, "wrapMode", "none");
+                  _$setProp11(_el$6, "flexShrink", 0);
+                  _$insert11(_el$6, t, null);
+                  _$effect11((_$p) => _$setProp11(_el$6, "fg", context.theme.text.faint, _$p));
+                  return _el$6;
+                })()
+              }), null);
               _$effect11((_p$) => {
                 var _v$ = glyphColor(), _v$2 = pillAttrs(), _v$3 = color(), _v$4 = pillAttrs(), _v$5 = context.theme.text.faint;
                 _v$ !== _p$.e && (_p$.e = _$setProp11(_el$2, "fg", _v$, _p$.e));
@@ -6522,7 +6620,7 @@ var createHudView = (deps) => {
                 return cardFor();
               },
               children: (g) => (() => {
-                var _el$6 = _$createElement11("box");
+                var _el$8 = _$createElement11("box");
                 _$use2((el) => {
                   el.onSizeChange = () => {
                     const w = el.width;
@@ -6532,12 +6630,12 @@ var createHudView = (deps) => {
                   const w = el.width;
                   if (w > 0)
                     setMountWidth(w);
-                }, _el$6);
-                _$setProp11(_el$6, "position", "absolute");
-                _$setProp11(_el$6, "left", 0);
-                _$setProp11(_el$6, "right", 0);
-                _$setProp11(_el$6, "zIndex", 10);
-                _$insert11(_el$6, _$createComponent7(Show6, {
+                }, _el$8);
+                _$setProp11(_el$8, "position", "absolute");
+                _$setProp11(_el$8, "left", 0);
+                _$setProp11(_el$8, "right", 0);
+                _$setProp11(_el$8, "zIndex", 10);
+                _$insert11(_el$8, _$createComponent7(Show6, {
                   get when() {
                     return mountWidth() !== undefined;
                   },
@@ -6602,18 +6700,34 @@ var createHudView = (deps) => {
                 }));
                 _$effect11((_p$) => {
                   var _v$6 = -(1 + cardRows()), _v$7 = cardRows();
-                  _v$6 !== _p$.e && (_p$.e = _$setProp11(_el$6, "top", _v$6, _p$.e));
-                  _v$7 !== _p$.t && (_p$.t = _$setProp11(_el$6, "height", _v$7, _p$.t));
+                  _v$6 !== _p$.e && (_p$.e = _$setProp11(_el$8, "top", _v$6, _p$.e));
+                  _v$7 !== _p$.t && (_p$.t = _$setProp11(_el$8, "height", _v$7, _p$.t));
                   return _p$;
                 }, {
                   e: undefined,
                   t: undefined
                 });
-                return _el$6;
+                return _el$8;
               })()
             })];
           }
-        });
+        }), _$createComponent7(Show6, {
+          get when() {
+            return _$memo10(() => !!!showing())() ? workText() : "";
+          },
+          children: (t) => (() => {
+            var _el$9 = _$createElement11("box"), _el$0 = _$createElement11("text");
+            _$insertNode10(_el$9, _el$0);
+            _$setProp11(_el$9, "position", "absolute");
+            _$setProp11(_el$9, "top", -1);
+            _$setProp11(_el$9, "left", 0);
+            _$setProp11(_el$9, "height", 1);
+            _$setProp11(_el$0, "wrapMode", "none");
+            _$insert11(_el$0, t);
+            _$effect11((_$p) => _$setProp11(_el$0, "fg", context.theme.text.muted, _$p));
+            return _el$9;
+          })()
+        })];
       }
     });
   };
@@ -7134,7 +7248,7 @@ var app_default = Plugin.define({
             get children() {
               return [(() => {
                 var _el$9 = _$createElement12("text");
-                _$insertNode11(_el$9, _$createTextNode9(`goal detail failed to render`));
+                _$insertNode11(_el$9, _$createTextNode10(`goal detail failed to render`));
                 _$effect12((_p$) => {
                   var _v$5 = TextAttributes9.BOLD, _v$6 = context.theme.text.feedback.warning.base;
                   _v$5 !== _p$.e && (_p$.e = _$setProp12(_el$9, "attributes", _v$5, _p$.e));
@@ -7153,7 +7267,7 @@ var app_default = Plugin.define({
                 return _el$1;
               })(), (() => {
                 var _el$10 = _$createElement12("text");
-                _$insertNode11(_el$10, _$createTextNode9(`esc to close \xB7 your session is unaffected`));
+                _$insertNode11(_el$10, _$createTextNode10(`esc to close \xB7 your session is unaffected`));
                 _$effect12((_$p) => _$setProp12(_el$10, "fg", context.theme.text.faint, _$p));
                 return _el$10;
               })()];
@@ -7164,7 +7278,7 @@ var app_default = Plugin.define({
           return _$createComponent8(ClampedColumn, {
             get children() {
               return [(() => {
-                var _el$2 = _$createElement12("box"), _el$3 = _$createElement12("text"), _el$4 = _$createTextNode9(` /goal`), _el$5 = _$createElement12("box"), _el$6 = _$createElement12("text");
+                var _el$2 = _$createElement12("box"), _el$3 = _$createElement12("text"), _el$4 = _$createTextNode10(` /goal`), _el$5 = _$createElement12("box"), _el$6 = _$createElement12("text");
                 _$insertNode11(_el$2, _el$3);
                 _$insertNode11(_el$2, _el$5);
                 _$setProp12(_el$2, "flexDirection", "row");
@@ -7184,7 +7298,7 @@ var app_default = Plugin.define({
                 });
                 _$setProp12(_el$5, "onMouseOver", () => setStatusEscHovered(true));
                 _$setProp12(_el$5, "onMouseOut", () => setStatusEscHovered(false));
-                _$insertNode11(_el$6, _$createTextNode9(`esc`));
+                _$insertNode11(_el$6, _$createTextNode10(`esc`));
                 _$effect12((_p$) => {
                   var _v$ = TextAttributes9.BOLD, _v$2 = context.theme.text.base, _v$3 = statusEscHovered() ? context.theme.text.base : context.theme.text.muted, _v$4 = statusEscHovered() ? TextAttributes9.BOLD : undefined;
                   _v$ !== _p$.e && (_p$.e = _$setProp12(_el$3, "attributes", _v$, _p$.e));

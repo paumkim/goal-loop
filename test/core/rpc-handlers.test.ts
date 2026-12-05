@@ -133,6 +133,26 @@ describe("goal RPC handlers", () => {
     expect(await handlers(s).clear({})).toEqual({ cleared: false })
   })
 
+  test("work returns the watcher snapshot, null when unarmed/absent, and null (never a throw) on failure", async () => {
+    const s = stub()
+    const snapshotWork = { armed: true, idleSinceMs: 5000, reportSeen: true }
+    const withWork = createRpcHandlers({ controller: s, log: silentLog, workStatus: (sessionID) => (sessionID === "ses_test" ? snapshotWork : undefined) })
+    expect(await withWork.work({ sessionID: "ses_test" })).toEqual({ work: snapshotWork })
+    expect(await withWork.work({ sessionID: "ses_other" })).toEqual({ work: null })
+    // No workStatus dep at all (lightweight constructions) answers null.
+    expect(await handlers(s).work({ sessionID: "ses_test" })).toEqual({ work: null })
+    // A throwing status source degrades to null; malformed input never calls it.
+    const broken = createRpcHandlers({
+      controller: s,
+      log: silentLog,
+      workStatus: () => { throw new Error("watcher exploded") },
+    })
+    expect(await broken.work({ sessionID: "ses_test" })).toEqual({ work: null })
+    for (const input of [undefined, null, {}, { sessionID: "" }, { sessionID: 42 }]) {
+      expect(await withWork.work(input)).toEqual({ work: null })
+    }
+  })
+
   test("the wire output matches the GoalRpc contract (goal object|null, goals array, cleared boolean)", async () => {
     const s = stub({ restored: true })
     const h = handlers(s)

@@ -1,5 +1,5 @@
 import { errorMessage } from "../core/errors/index.ts"
-import type { GoalSnapshot, UsageSnapshot } from "../core/foundation/types.ts"
+import type { GoalSnapshot, UsageSnapshot, WorkLoopSnapshot } from "../core/foundation/types.ts"
 import { isRecord } from "../core/coordinator/wire.ts"
 import type { Logger } from "./ports.ts"
 
@@ -27,7 +27,12 @@ const sessionIDOf = (input: unknown): string => {
  * a broken controller or a storage failure yields a benign fallback (`goal: null`, `goals: []`, `cleared: false`)
  * instead of an exception that surfaces to the client as an HTTP 500.
  */
-export function createRpcHandlers(deps: { controller: RpcGoalController; log: Logger }) {
+export function createRpcHandlers(deps: {
+  controller: RpcGoalController
+  log: Logger
+  /** Live work-loop state; absent in lightweight constructions, which then answer `work: null`. */
+  workStatus?: (sessionID: string) => WorkLoopSnapshot | null | undefined | Promise<WorkLoopSnapshot | null | undefined>
+}) {
   const { controller, log } = deps
   const warn = (what: string, error: unknown) => log.warn(`goal rpc ${what} failed`, { error: errorMessage(error) })
 
@@ -64,6 +69,16 @@ export function createRpcHandlers(deps: { controller: RpcGoalController; log: Lo
     return {}
   }
 
+  const work = async (input: unknown): Promise<{ work: WorkLoopSnapshot | null }> => {
+    try {
+      const sessionID = sessionIDOf(input)
+      return { work: (await deps.workStatus?.(sessionID)) ?? null }
+    } catch (error) {
+      warn("work", error)
+      return { work: null }
+    }
+  }
+
   const clear = async (input: unknown): Promise<{ cleared: boolean }> => {
     try {
       return { cleared: controller.clear(sessionIDOf(input)) }
@@ -73,6 +88,6 @@ export function createRpcHandlers(deps: { controller: RpcGoalController; log: Lo
     }
   }
 
-  return { get, list, status, clear }
+  return { get, list, status, work, clear }
 }
 

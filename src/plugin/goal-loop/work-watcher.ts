@@ -19,6 +19,7 @@
  * trackers; nothing here can fire into a session the user has not armed this load).
  */
 import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
+import type { WorkLoopSnapshot } from "../../core/foundation/types.ts"
 import { workRetryText, workStartText } from "./work-directive.ts"
 
 /** Continuous complete-idle time an armed session must reach before the watcher wakes it. */
@@ -51,6 +52,8 @@ export interface WorkLoopWatcher {
   /** A summary report was just captured for this armed session (event pump, terminal turns). */
   noteReport: (sessionID: string) => void
   isArmed: (sessionID: string) => boolean
+  /** Live armed state for the TUI idle timer; undefined when the session is not armed. */
+  snapshot: (sessionID: string) => WorkLoopSnapshot | undefined
   tick: () => Promise<void>
 }
 
@@ -133,6 +136,11 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       if (state) state.reportSeen = true
     },
     isArmed: (sessionID) => sessions.has(sessionID),
+    snapshot: (sessionID) => {
+      const state = sessions.get(sessionID)
+      if (!state) return undefined
+      return { armed: true, idleSinceMs: state.idleSince, reportSeen: state.reportSeen }
+    },
     tick,
   }
 }
