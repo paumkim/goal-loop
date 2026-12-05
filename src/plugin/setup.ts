@@ -584,7 +584,18 @@ export default Plugin.define({
         }, WORK_WATCHER_TICK_MS)
     ;(workWatcherTimer as { unref?: () => void } | undefined)?.unref?.()
 
-    startEventPump({ ctx, log, probe, lifetime, controller, background, compactor, onSessionReport: (sessionID) => workWatcher.noteReport(sessionID) })
+    startEventPump({
+      ctx, log, probe, lifetime, controller, background, compactor,
+      onSessionReport: (sessionID) => workWatcher.noteReport(sessionID),
+      // These session-keyed maps otherwise keep an entry for every session that ever existed;
+      // a deleted session's dedupe keys and pending wake retry can never be read again.
+      onSessionDeleted: (sessionID) => {
+        seenBackgroundResults.delete(sessionID)
+        for (const [address, pending] of pendingMessageWakes) {
+          if (address === sessionID || pending.sessionID === sessionID) pendingMessageWakes.delete(address)
+        }
+      },
+    })
 
     // Restore is started without blocking setup, but teardown must wait for it: otherwise it can adopt
     // goals and commit through a controller that dispose() has already invalidated and flushed.
