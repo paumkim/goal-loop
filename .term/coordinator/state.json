@@ -1533,6 +1533,47 @@
       "submittedAt": "2026-12-05T19:30:28Z",
       "mergedAt": "2026-12-05T19:33:25Z",
       "mergedInto": "dev"
+    },
+    "work-wake-lean-trigger": {
+      "agent": "tinsel-alpha",
+      "paths": "src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/work-watcher.ts,test/plugin/work-loop.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/work-wake-lean-trigger",
+      "worktree": "worktree/wt-work-wake-lean-trigger",
+      "status": "done",
+      "createdAt": "2026-12-05T19:44:12Z",
+      "activityAt": "2026-12-05T19:48:47Z",
+      "activity": "submitted work-wake-lean-trigger — awaiting merge",
+      "session": "ses_db8b557f0ffeoYWBVSV7Lascdu",
+      "sessionAt": "2026-12-05T19:44:12Z",
+      "submittedAt": "2026-12-05T19:48:47Z",
+      "mergedAt": "2026-12-05T19:51:44Z",
+      "mergedInto": "dev"
+    },
+    "host-child-orphan-sessions": {
+      "agent": "tinsel-alpha",
+      "paths": "src/plugin/host-child.ts,test/plugin/planner.test.ts",
+      "branch": "wt/host-child-orphan-sessions",
+      "worktree": "worktree/wt-host-child-orphan-sessions",
+      "status": "done",
+      "createdAt": "2026-12-05T19:45:52Z",
+      "activityAt": "2026-12-05T19:45:52Z",
+      "activity": "claimed host-child-orphan-sessions — ready for work",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T19:45:52Z",
+      "releasedAt": "2026-12-05T19:47:19Z",
+      "releaseReason": "released"
+    },
+    "coordinator-gnu-mv-portability": {
+      "agent": "tinsel-alpha",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/worktree-dir-rename.test.ts",
+      "branch": "wt/coordinator-gnu-mv-portability",
+      "worktree": "worktree/wt-coordinator-gnu-mv-portability",
+      "status": "claimed",
+      "createdAt": "2026-12-05T19:47:48Z",
+      "activityAt": "2026-12-05T19:47:48Z",
+      "activity": "claimed coordinator-gnu-mv-portability — ready for work",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T19:47:48Z"
     }
   },
   "mergeLock": null,
