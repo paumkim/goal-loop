@@ -14,12 +14,19 @@
  *   - no report was captured: a retry wake (`workRetryText`) that runs the cycle in the
  *     still-carried context without resetting, so a lost/empty turn is retried instead of
  *     silently ending the loop.
- * `stop` disarms. State is in-memory per plugin instance: a plugin reload disarms armed
- * sessions until the user types `work` again (the same posture as the other in-memory
- * trackers; nothing here can fire into a session the user has not armed this load).
+ * `stop` disarms.
+ *
+ * Armed state is persisted to plugin storage (`work/v1/<sessionID>`), mirroring goal and
+ * standby-obligation records. In-memory-only state died at the worst moment: the host
+ * reloads the plugin when files under the project change, and a work cycle ends by
+ * landing exactly such a change — the reload disposed the instance holding the arm, so
+ * the timer never painted and the loop never woke again. The durable record survives
+ * reloads, multi-instance loads and host restarts; the in-memory map is a cache the tick
+ * rehydrates from storage before probing.
  */
 import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
 import type { WorkLoopSnapshot } from "../../core/foundation/types.ts"
+import type { StoragePort } from "../../runtime/ports.ts"
 import { workRetryText, workStartText } from "./work-directive.ts"
 
 /** Continuous complete-idle time an armed session must reach before the watcher wakes it. */
@@ -28,9 +35,31 @@ export const WORK_IDLE_MS = 60_000
 export const WORK_WATCHER_TICK_MS = 5_000
 /**
  * Bound on one idle probe or wake send. The tick holds a re-entrancy guard across those awaits, so a
- * single host call that never resolves would otherwise wedge every later tick (and the loop) forever.
+ * single host call that never resolves would wedge every later tick (and the loop) forever.
  */
 export const WORK_PROBE_TIMEOUT_MS = 10_000
+
+const RECORD_PREFIX = "work/v1/"
+
+interface WorkWatchRecord {
+  version: 1
+  sessionID: string
+  reportSeen: boolean
+  idleSinceMs?: number
+  armedAtMs: number
+}
+
+const keyFor = (sessionID: string): string => `${RECORD_PREFIX}${sessionID}`
+
+/** Parse one stored record; the key suffix, not the body, is authoritative for the session id. */
+function parseRecord(key: string, value: unknown): WorkWatchRecord | undefined {
+  if (typeof value !== "object" || value === null) return undefined
+  const r = value as Partial<WorkWatchRecord>
+  if (r.version !== 1 || typeof r.sessionID !== "string" || typeof r.reportSeen !== "boolean" || typeof r.armedAtMs !== "number") return undefined
+  if (key.slice(RECORD_PREFIX.length) !== r.sessionID) return undefined
+  if (r.idleSinceMs !== undefined && typeof r.idleSinceMs !== "number") return undefined
+  return { version: 1, sessionID: r.sessionID, reportSeen: r.reportSeen, idleSinceMs: r.idleSinceMs, armedAtMs: r.armedAtMs }
+}
 
 export interface WorkLoopWatcherDeps {
   /** False in probe mode: armed sessions never wake unattended from a probe server. */
@@ -39,6 +68,11 @@ export interface WorkLoopWatcherDeps {
   /** True only when the session has no execution, tool work, shell, or subagent in flight. */
   readonly isIdle: (sessionID: string) => Promise<boolean>
   readonly send: (sessionID: string, text: string) => Promise<void>
+  /**
+   * Durable armed-state store (plugin storage). Absent in tests and probe mode: the watcher then
+   * keeps state in memory only, exactly as before persistence existed.
+   */
+  readonly storage?: StoragePort
   /** Per-probe/send bound; defaults to `WORK_PROBE_TIMEOUT_MS`. Tests pass a small value. */
   readonly probeTimeoutMs?: number
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
@@ -54,6 +88,8 @@ export interface WorkLoopWatcher {
   isArmed: (sessionID: string) => boolean
   /** Live armed state for the TUI idle timer; undefined when the session is not armed. */
   snapshot: (sessionID: string) => WorkLoopSnapshot | undefined
+  /** Reload persisted armed state into the in-memory cache. Never rejects. */
+  hydrate: () => Promise<void>
   tick: () => Promise<void>
 }
 
@@ -62,10 +98,14 @@ interface WorkWatchState {
   reportSeen: boolean
   /** First tick at which the session was observed completely idle; undefined while active. */
   idleSince: number | undefined
+  /** When the session was armed; persisted for diagnostics, not used for gating. */
+  armedAtMs: number
 }
 
 export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatcher {
   const sessions = new Map<string, WorkWatchState>()
+  /** Per-session write chains: transitions land in storage in the order they happened here. */
+  const chains = new Map<string, Promise<void>>()
   let ticking = false
   const probeTimeoutMs = deps.probeTimeoutMs ?? WORK_PROBE_TIMEOUT_MS
   /** Race one host probe/send against the bound; a timeout rejects so the tick can move on and retry. */
@@ -82,14 +122,72 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       if (timer !== undefined) clearTimeout(timer)
     }
   }
+  /** Queue one storage write for a session; failures are logged, never thrown into callers. */
+  const persist = (sessionID: string, write: () => Promise<void>): Promise<void> => {
+    if (!deps.storage) return Promise.resolve()
+    const previous = chains.get(sessionID) ?? Promise.resolve()
+    const next = previous
+      .catch(() => {})
+      .then(write)
+      .catch((error) => {
+        deps.log?.warn("goal work-loop state persist failed", { sessionID, error: String(error) })
+      })
+      .finally(() => {
+        if (chains.get(sessionID) === next) chains.delete(sessionID)
+      })
+    chains.set(sessionID, next)
+    return next
+  }
+  const saveState = (sessionID: string, state: WorkWatchState): Promise<void> =>
+    persist(sessionID, () =>
+      deps.storage!.set(keyFor(sessionID), {
+        version: 1,
+        sessionID,
+        reportSeen: state.reportSeen,
+        idleSinceMs: state.idleSince,
+        armedAtMs: state.armedAtMs,
+      } satisfies WorkWatchRecord),
+    )
+  const removeState = (sessionID: string): void => {
+    void persist(sessionID, () => deps.storage!.remove(keyFor(sessionID)))
+  }
+  const hydrate = async (): Promise<void> => {
+    if (!deps.storage) return
+    try {
+      const stored = new Map<string, WorkWatchState>()
+      let after: string | undefined
+      do {
+        const page = await deps.storage.scan({ prefix: RECORD_PREFIX, limit: 200, ...(after ? { after } : {}) })
+        for (const entry of page.entries) {
+          const record = parseRecord(entry.key, entry.value)
+          if (record) stored.set(record.sessionID, { reportSeen: record.reportSeen, idleSince: record.idleSinceMs, armedAtMs: record.armedAtMs })
+        }
+        after = page.next
+      } while (after)
+      // A session with a write still in flight owns fresher truth than this scan; leave it alone.
+      for (const [sessionID, state] of stored) {
+        if (!chains.has(sessionID)) sessions.set(sessionID, state)
+      }
+      for (const sessionID of [...sessions.keys()]) {
+        if (!stored.has(sessionID) && !chains.has(sessionID)) sessions.delete(sessionID)
+      }
+    } catch (error) {
+      deps.log?.warn("goal work-loop state restore failed", { error: String(error) })
+    }
+  }
   const arm = (sessionID: string): void => {
     if (!isSessionId(sessionID)) return
-    sessions.set(sessionID, { reportSeen: false, idleSince: undefined })
+    const state: WorkWatchState = { reportSeen: false, idleSince: undefined, armedAtMs: deps.now() }
+    sessions.set(sessionID, state)
+    void saveState(sessionID, state)
   }
   const tick = async (): Promise<void> => {
     if (!deps.enabled || ticking) return
     ticking = true
     try {
+      await bounded(hydrate()).catch((error) => {
+        deps.log?.warn("goal work-loop state restore timed out", { error: String(error) })
+      })
       const now = deps.now()
       for (const sessionID of [...sessions.keys()]) {
         let idle = false
@@ -104,23 +202,44 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         const state = sessions.get(sessionID)
         if (!state) continue
         if (!idle) {
-          state.idleSince = undefined
+          if (state.idleSince !== undefined) {
+            state.idleSince = undefined
+            void saveState(sessionID, state)
+          }
           continue
         }
-        if (state.idleSince === undefined) state.idleSince = now
+        if (state.idleSince === undefined) {
+          state.idleSince = now
+          void saveState(sessionID, state)
+        }
         if (now - state.idleSince < WORK_IDLE_MS) continue
         const text = state.reportSeen ? workStartText(sessionID) : workRetryText(sessionID)
+        // Claim before sending: clear the owed wake durably first, so a second instance ticking
+        // the same record cannot send a duplicate. A failed send restores the debt below.
+        const owedReportSeen = state.reportSeen
+        const owedIdleSince = state.idleSince
+        state.reportSeen = false
+        state.idleSince = undefined
+        await bounded(saveState(sessionID, state)).catch(() => {})
         try {
           await bounded(deps.send(sessionID, text))
         } catch (error) {
-          // Keep idleSince: the session is still owed this wake, next tick retries it.
+          if (/not ?found/i.test(String(error))) {
+            // The session is gone: a persisted arm for it would retry forever. Disarm for good.
+            sessions.delete(sessionID)
+            removeState(sessionID)
+            deps.log?.warn("goal work-loop wake failed: session not found, disarmed", { sessionID, error: String(error) })
+            continue
+          }
+          // Keep the debt: restore the owed wake so the next tick retries it.
+          const current = sessions.get(sessionID)
+          if (current) {
+            current.reportSeen = owedReportSeen
+            current.idleSince = owedIdleSince
+            void saveState(sessionID, current)
+          }
           deps.log?.warn("goal work-loop wake failed", { sessionID, error: String(error) })
-          continue
         }
-        const after = sessions.get(sessionID)
-        if (!after) continue
-        after.reportSeen = false
-        after.idleSince = undefined
       }
     } finally {
       ticking = false
@@ -130,10 +249,14 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     arm,
     stop: (sessionID) => {
       sessions.delete(sessionID)
+      removeState(sessionID)
     },
     noteReport: (sessionID) => {
       const state = sessions.get(sessionID)
-      if (state) state.reportSeen = true
+      if (state) {
+        state.reportSeen = true
+        void saveState(sessionID, state)
+      }
     },
     isArmed: (sessionID) => sessions.has(sessionID),
     snapshot: (sessionID) => {
@@ -141,6 +264,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       if (!state) return undefined
       return { armed: true, idleSinceMs: state.idleSince, reportSeen: state.reportSeen }
     },
+    hydrate,
     tick,
   }
 }

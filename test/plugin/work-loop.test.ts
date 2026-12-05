@@ -199,6 +199,128 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.watcher.snapshot("ses_1")).toBeUndefined()
   })
 
+  // --- durable armed state ---------------------------------------------------
+  // Regression: the arm lived in instance memory only. The host reloads the plugin when
+  // project files change, and a work cycle ends by landing such a change — the reload
+  // disposed the instance holding the arm, so the timer never painted and the loop
+  // never woke. Armed state now persists to plugin storage (`work/v1/<sessionID>`).
+  const fakeStorage = () => {
+    const map = new Map<string, unknown>()
+    return {
+      map,
+      get: async (key: string) => map.get(key),
+      set: async (key: string, value: unknown) => {
+        map.set(key, value)
+      },
+      remove: async (key: string) => {
+        map.delete(key)
+      },
+      scan: async (options: { prefix: string; after?: string; limit?: number }) => ({
+        entries: [...map.entries()]
+          .filter(([key]) => key.startsWith(options.prefix) && (options.after === undefined || key > options.after))
+          .sort(([a], [b]) => (a < b ? -1 : 1))
+          .slice(0, options.limit ?? 200)
+          .map(([key, value]) => ({ key, value })),
+      }),
+    }
+  }
+  const flushWrites = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+  const persistedWatcher = (storage: ReturnType<typeof fakeStorage>, clock: { now: number }, sent: Array<{ sessionID: string; text: string }>, flags: { failSend: boolean } = { failSend: false }) =>
+    createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (sessionID, text) => {
+        if (flags.failSend) throw new Error("prompt failed")
+        sent.push({ sessionID, text })
+      },
+    })
+
+  test("persisted arm survives a watcher restart (plugin reload) and still wakes", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sentFirst: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sentFirst)
+    first.arm("ses_1")
+    first.noteReport("ses_1")
+    await flushWrites()
+    expect(storage.map.has("work/v1/ses_1")).toBe(true)
+
+    // The reload: a brand-new instance starts with an empty cache.
+    const sentSecond: Array<{ sessionID: string; text: string }> = []
+    const second = persistedWatcher(storage, clock, sentSecond)
+    expect(second.snapshot("ses_1")).toBeUndefined()
+    await second.hydrate()
+    expect(second.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: true })
+    await second.tick() // idle clock restarts from the observed idle minute
+    clock.now += WORK_IDLE_MS
+    await second.tick()
+    expect(sentSecond).toHaveLength(1)
+    expect(sentSecond[0]!.text).toContain("goal_reset_context")
+  })
+
+  test("stop removes the persisted arm, so a reload cannot resurrect it", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sent)
+    first.arm("ses_1")
+    await flushWrites()
+    first.stop("ses_1")
+    await flushWrites()
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+
+    const second = persistedWatcher(storage, clock, sent)
+    await second.hydrate()
+    expect(second.snapshot("ses_1")).toBeUndefined()
+    await second.tick()
+    clock.now += WORK_IDLE_MS * 2
+    await second.tick()
+    expect(sent).toHaveLength(0)
+  })
+
+  test("two instances sharing storage send the wake once: the first claims it before sending", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sentA: Array<{ sessionID: string; text: string }> = []
+    const sentB: Array<{ sessionID: string; text: string }> = []
+    const a = persistedWatcher(storage, clock, sentA)
+    const b = persistedWatcher(storage, clock, sentB)
+    a.arm("ses_1")
+    a.noteReport("ses_1")
+    await flushWrites()
+    await b.hydrate()
+    await a.tick() // starts (and persists) the idle clock
+    await flushWrites()
+    clock.now += WORK_IDLE_MS
+    await a.tick() // claims the wake in storage, then sends it
+    await flushWrites()
+    await b.tick() // hydrates the claimed state: its idle clock restarts, no duplicate send
+    expect(sentA).toHaveLength(1)
+    expect(sentB).toHaveLength(0)
+  })
+
+  test("a failed send restores the owed wake in storage for the next instance to retry", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const flags = { failSend: true }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sent, flags)
+    first.arm("ses_1")
+    first.noteReport("ses_1")
+    await flushWrites()
+    await first.tick()
+    clock.now += WORK_IDLE_MS
+    await first.tick() // send fails: the claim must be rolled back durably
+    await flushWrites()
+    expect(sent).toHaveLength(0)
+
+    const second = persistedWatcher(storage, clock, sent, { failSend: false })
+    await second.hydrate()
+    expect(second.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_000_000, reportSeen: true })
+  })
+
   test("a failed send is retried on the next tick, not dropped", async () => {
     const h = harness()
     h.watcher.arm("ses_1")
@@ -312,6 +434,13 @@ describe("work watcher wiring in setup", () => {
     // (the controller kickoff documents this failure); the wake must resume explicitly.
     expect(src).toMatch(/ctx\.session\.synthetic\(\{[\s\S]*?"work loop wake"[\s\S]*?resume: true/)
     expect(src).not.toMatch(/ctx\.session\.prompt\(\{ sessionID, text, delivery: "steer" \}/)
+  })
+
+  test("the watcher is wired to durable plugin storage and rehydrated on setup", () => {
+    const src = readFileSync(new URL("../../src/plugin/setup.ts", import.meta.url), "utf8")
+    // Probe stays memory-only (read-only storage); live instances persist and restore the arm.
+    expect(src).toContain("storage: probe ? undefined : ctx.storage")
+    expect(src).toContain("void workWatcher.hydrate()")
   })
 })
 
