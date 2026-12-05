@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -163,6 +163,32 @@ describe("legacy fallback and migration", () => {
     expect(JSON.parse(readFileSync(join(dir, ".term/coordinator/config.json"), "utf8")).worktreeDir).toBe("worktree")
     expect(state().leases["migrated"].worktree).toBe("worktree/wt-migrated")
     expect(git(dir, ["worktree", "list", "--porcelain"])).toContain(`worktree ${join(dir, "worktree", "wt-migrated")}`)
+  })
+
+  test("migration into an existing destination needs no GNU-only mv -t (BSD mv has none)", () => {
+    setup()
+    // Destination already exists (a new-style lease claimed before the move): the per-entry
+    // branch runs instead of the whole-directory mv. A stub mv that rejects -t like BSD/macOS
+    // mv does must not fail the migration, and hidden entries move with the rest.
+    const realMv = execFileSync("sh", ["-c", "command -v mv"], { encoding: "utf8" }).trim()
+    const stubDir = join(dir, "stubbin")
+    mkdirSync(stubDir)
+    const stub = join(stubDir, "mv")
+    writeFileSync(stub, `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = "-t" ]; then echo "mv: illegal option -- t" >&2; exit 1; fi\ndone\nexec "${realMv}" "$@"\n`)
+    chmodSync(stub, 0o755)
+    mkdirSync(join(dir, "worktree"), { recursive: true })
+    seedWorktree("migrated", "worktrees/wt-migrated", "done")
+    writeFileSync(join(dir, "worktrees", ".hidden-keep"), "hidden\n")
+    const result = spawnSync(SCRIPT, ["migrate-worktree-dir"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...GIT_ENV, PATH: `${stubDir}:${process.env.PATH}` },
+    })
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("migrated worktree dir: worktrees -> worktree")
+    expect(existsSync(join(dir, "worktree", "wt-migrated"))).toBe(true)
+    expect(existsSync(join(dir, "worktree", ".hidden-keep"))).toBe(true)
+    expect(existsSync(join(dir, "worktrees"))).toBe(false)
   })
 
   test("migration refuses while an active lease still uses the legacy directory", () => {
