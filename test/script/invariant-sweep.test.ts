@@ -34,13 +34,25 @@ describe("pathsOf", () => {
 })
 
 describe("behavior change detection", () => {
-  test("flags src/core and src/runtime paths only", () => {
+  test("flags every shipped source surface, not just core and runtime", () => {
     expect(isBehaviorPath("src/core/prompts.ts")).toBe(true)
     expect(isBehaviorPath("src/runtime/controller.ts")).toBe(true)
+    expect(isBehaviorPath("src/index.ts")).toBe(true)
+    expect(isBehaviorPath("src/plugin/host-hooks.ts")).toBe(true)
+    expect(isBehaviorPath("src/plugin/goal-loop/queue-adapter.ts")).toBe(true)
+    expect(isBehaviorPath("src/tui.tsx")).toBe(true)
+    expect(isBehaviorPath("src/tui-history.tsx")).toBe(true)
+    expect(isBehaviorPath("src/tui/app.tsx")).toBe(true)
+    expect(isBehaviorPath("src/hud-card.tsx")).toBe(true)
+    expect(isBehaviorPath("src/status-dialog.tsx")).toBe(true)
+    expect(isBehaviorPath("src/harness.ts")).toBe(true)
+    expect(isBehaviorPath("bin/goal-loop.mjs")).toBe(true)
+    expect(isBehaviorPath("packages/coordinator/bin/coordinator")).toBe(true)
     expect(isBehaviorPath("src/core")).toBe(false)
-    expect(isBehaviorPath("src/index.ts")).toBe(false)
+    expect(isBehaviorPath("src/agents/README.md")).toBe(false)
     expect(isBehaviorPath("script/gate/invariant-sweep.ts")).toBe(false)
     expect(isBehaviorPath("test/core.test.ts")).toBe(false)
+    expect(isBehaviorPath("README.md")).toBe(false)
   })
 
   test("extracts behavior changes in stable order", () => {
@@ -52,7 +64,7 @@ describe("behavior change detection", () => {
 })
 
 describe("diagnose", () => {
-  test("passes when there are no src/core or src/runtime changes", () => {
+  test("passes when there are no shipped behavior changes", () => {
     expect(diagnose(["README.md", "docs/changelog.html", "scripts/x.ts"])).toEqual([])
     expect(diagnose([])).toEqual([])
   })
@@ -64,24 +76,33 @@ describe("diagnose", () => {
 
   test("fails listing missing companions and the behavior changes", () => {
     expect(diagnose(["src/core/prompts.ts"])).toEqual([
-      "SPEC.md not updated for src/core|src/runtime behavior changes",
-      "docs/changelog.html not updated for src/core|src/runtime behavior changes",
+      "SPEC.md not updated for behavior changes",
+      "docs/changelog.html not updated for behavior changes",
       "behavior changes: src/core/prompts.ts",
     ])
   })
 
   test("fails when only SPEC.md is missing", () => {
     expect(diagnose(["src/runtime/controller.ts", "docs/changelog.html"])).toEqual([
-      "SPEC.md not updated for src/core|src/runtime behavior changes",
+      "SPEC.md not updated for behavior changes",
       "behavior changes: src/runtime/controller.ts",
     ])
   })
 
   test("fails when only docs/changelog.html is missing", () => {
     expect(diagnose(["src/core/foundation/types.ts", "SPEC.md"])).toEqual([
-      "docs/changelog.html not updated for src/core|src/runtime behavior changes",
+      "docs/changelog.html not updated for behavior changes",
       "behavior changes: src/core/foundation/types.ts",
     ])
+  })
+
+  test("a bin-only CLI change trips the gate like a core change", () => {
+    expect(diagnose(["bin/goal-loop.mjs"])).toEqual([
+      "SPEC.md not updated for behavior changes",
+      "docs/changelog.html not updated for behavior changes",
+      "behavior changes: bin/goal-loop.mjs",
+    ])
+    expect(diagnose(["packages/coordinator/bin/coordinator", "SPEC.md", "docs/changelog.html"])).toEqual([])
   })
 })
 
@@ -152,6 +173,17 @@ describe("CLI integration (temp git repo)", () => {
     const result = run()
     expect(result.status).toBe(0)
     expect(`${result.stdout}`).toContain("invariant-sweep: ok")
+  })
+
+  test("fails for a staged bin/ CLI change missing companions", () => {
+    mkdirSync(join(dir, "bin"), { recursive: true })
+    writeFileSync(join(dir, "bin", "goal-loop.mjs"), "export const x = 1\n")
+    git(["add", "bin/goal-loop.mjs"])
+    const result = run()
+    expect(result.status).toBe(1)
+    const out = `${result.stdout}\n${result.stderr}`
+    expect(out).toContain("bin/goal-loop.mjs")
+    expect(out).toContain("SPEC.md not updated")
   })
 
   test("fails for staged runtime behavior changes missing companions", () => {

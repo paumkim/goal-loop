@@ -3,8 +3,9 @@
  * invariant-sweep: standing gate for behavior-change hygiene.
  *
  * What it does
- *   Fails when `src/core/**` or `src/runtime/**` behavior changes lack matching
- *   `SPEC.md` and `docs/changelog.html` updates in the same change set.
+ *   Fails when shipped behavior changes (any `src/**` TypeScript source, the
+ *   CLI bins, or the coordinator binary) lack matching `SPEC.md` and
+ *   `docs/changelog.html` updates in the same change set.
  *
  * How "change set" is detected
  *   Union of: working-tree/index changes (`git status --porcelain`, including
@@ -14,7 +15,9 @@
  *   empty and the gate passes.
  *
  * What counts
- *   - behavior change: any changed path under `src/core/` or `src/runtime/`
+ *   - behavior change: any changed `.ts`/`.tsx` path under `src/`, or any path
+ *     under `bin/` or `packages/coordinator/bin/` (extension-gating `src/` keeps
+ *     docs sitting beside code, e.g. `src/agents/README.md`, out of the set)
  *   - required companions: `SPEC.md` and `docs/changelog.html`
  *
  * CI push ranges: on a push to dev/main HEAD IS the integration ref, so the merge-base change set
@@ -29,15 +32,17 @@
  */
 import { collectChangedPaths as collectChangedPathsCore, pathsOf } from "../../src/core/coordinator/changed-paths.ts"
 
-/** Paths that constitute a behavior change requiring spec/changelog alignment. */
-const BEHAVIOR_PREFIXES = ["src/core/", "src/runtime/"] as const
+/** Bin surfaces that constitute a behavior change requiring spec/changelog alignment. */
+const BEHAVIOR_DIR_PREFIXES = ["bin/", "packages/coordinator/bin/"] as const
+/** Every shipped TypeScript source under `src/`: core, runtime, plugin/hooks, TUI, and loose entry files. */
+const SOURCE_PATH = /^src\/.*\.(?:ts|tsx)$/
 const SPEC_PATH = "SPEC.md"
 const CHANGELOG_PATH = "docs/changelog.html"
 
 export { pathsOf }
 
 export const isBehaviorPath = (path: string): boolean =>
-  BEHAVIOR_PREFIXES.some((prefix) => path.startsWith(prefix))
+  SOURCE_PATH.test(path) || BEHAVIOR_DIR_PREFIXES.some((prefix) => path.startsWith(prefix))
 
 export function behaviorChanges(paths: readonly string[]): string[] {
   return paths.filter(isBehaviorPath).sort()
@@ -49,8 +54,8 @@ export function diagnose(changed: readonly string[]): string[] {
   if (touched.length === 0) return []
   const set = new Set(changed)
   const failures: string[] = []
-  if (!set.has(SPEC_PATH)) failures.push(`${SPEC_PATH} not updated for src/core|src/runtime behavior changes`)
-  if (!set.has(CHANGELOG_PATH)) failures.push(`${CHANGELOG_PATH} not updated for src/core|src/runtime behavior changes`)
+  if (!set.has(SPEC_PATH)) failures.push(`${SPEC_PATH} not updated for behavior changes`)
+  if (!set.has(CHANGELOG_PATH)) failures.push(`${CHANGELOG_PATH} not updated for behavior changes`)
   if (failures.length > 0) {
     failures.push(`behavior changes: ${touched.join(", ")}`)
   }
@@ -62,7 +67,7 @@ export function formatFailures(failures: readonly string[]): string {
 }
 
 export function formatOk(): string {
-  return "invariant-sweep: ok (no src/core|src/runtime behavior changes without SPEC.md and docs/changelog.html updates)"
+  return "invariant-sweep: ok (no behavior changes without SPEC.md and docs/changelog.html updates)"
 }
 
 export function collectChangedPaths(cwd = process.cwd(), base?: string): string[] {
