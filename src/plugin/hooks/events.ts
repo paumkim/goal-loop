@@ -20,10 +20,16 @@ export interface EventPumpDeps {
   readonly compactor: AutoCompactor
   /** A session summary report was just persisted (terminal turn); the work-loop watcher reads this. */
   readonly onSessionReport?: (sessionID: string) => void
+  /**
+   * A session was deleted; wiring-owned session-keyed maps drop their entries for it, so they do
+   * not grow one entry per deleted session for the life of the plugin. The pump's own report
+   * dedupe mark is forgotten regardless of whether this callback is wired.
+   */
+  readonly onSessionDeleted?: (sessionID: string) => void
 }
 
 export function startEventPump(deps: EventPumpDeps): void {
-  const { ctx, log, probe, lifetime, controller, background, compactor, onSessionReport } = deps
+  const { ctx, log, probe, lifetime, controller, background, compactor, onSessionReport, onSessionDeleted } = deps
   // ---- event pump with reconnect
   const route = createRouter({ controller, background, log, compactor })
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
@@ -33,6 +39,22 @@ export function startEventPump(deps: EventPumpDeps): void {
   // succeeds, so a transient storage failure leaves the turn capturable on a replay instead of losing it
   // forever to a dedup hit on a report that was never stored.
   const lastSessionReport = new Map<string, string>()
+  // A deleted session can never capture another report, so its dedupe mark is dead weight — and
+  // the mark map otherwise keeps one entry per session that ever ended a turn. Forget it here,
+  // and let the wiring drop its own session-keyed maps the same way. A failing callback must
+  // never take the pump down with it.
+  const forgetDeletedSession = (event: ServerEvent): void => {
+    if (event.type !== "session.deleted") return
+    const data = event.data as { sessionID?: unknown } | undefined
+    const sessionID = typeof data?.sessionID === "string" ? data.sessionID : ""
+    if (!sessionID) return
+    lastSessionReport.delete(sessionID)
+    try {
+      onSessionDeleted?.(sessionID)
+    } catch (error) {
+      log.warn("session cleanup callback failed", { sessionID, error: String(error) })
+    }
+  }
   const captureSessionReport = async (event: ServerEvent): Promise<void> => {
     if (probe || !terminalTypes.has(event.type)) return
     const data = event.data as { sessionID?: unknown } | undefined
@@ -68,6 +90,7 @@ export function startEventPump(deps: EventPumpDeps): void {
         for await (const event of ctx.event.subscribe({ signal: lifetime.signal })) {
           backoff = 500
           route(event as ServerEvent)
+          forgetDeletedSession(event as ServerEvent)
           await captureSessionReport(event as ServerEvent)
         }
       } catch (error) {
