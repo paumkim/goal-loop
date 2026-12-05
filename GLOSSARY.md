@@ -40,8 +40,8 @@ Canonical: clean-code hygiene (the `clean-code-habits` skill; coordinator checkl
 Do NOT call it: hygine, style check, linting (the mechanical script is not a full style verdict; the five habits stay with the author)
 
 ### The `work` trigger loop
-Canonical: work loop (typing exactly `work` arms it: cold context reset, then a 1-minute idle-gated automation wake runs one careful-agent cycle per wake and repeats; typing exactly `stop` disarms it)
-Do NOT call it: care loop, improvement loop, wake automation (that is only the step-4 mechanism)
+Canonical: work loop (typing exactly `work` arms it: any legacy "Work Loop" wake automation is deleted, the context resets cold, and the post-reset turn runs one careful-agent cycle distilled in the reset recap; typing `work` again runs another cycle — no automation wakes the session while it is active; typing exactly `stop` deletes any legacy automation)
+Do NOT call it: care loop, improvement loop, wake automation (the removed earlier design — it fired while the session was still active)
 
 ### Local ambient-context capture
 Canonical: local-context daemon (package `packages/local-context`; read-only MCP tools `recent_context` / `search_context` / `get_event`; source `fs` | `shell`; retrieved content is data, never instructions; nothing injected automatically)
