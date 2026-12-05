@@ -27,7 +27,9 @@ const fixture = () => {
   mkdirSync(join(dir, "test"), { recursive: true })
   writeFileSync(join(dir, "docs", "changelog.html"), "<html></html>\n")
   writeFileSync(join(dir, "script", "gate", "one.ts"), "export {}\n")
+  writeFileSync(join(dir, "script", "gate", "README.md"), "# gate\n")
   writeFileSync(join(dir, "test", "existing.test.ts"), "test('old', () => {})\n")
+  writeFileSync(join(dir, "test", "README.md"), "# tests\n")
   writeHygieneScript(dir)
   git(dir, "add", "-A")
   git(dir, "commit", "-qm", "old")
@@ -199,6 +201,32 @@ describe("advancement-checklist", () => {
     const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
     expect(rec.verdict).toBe("no")
     expect(okMap(rec).preserved).toBe("no")
+  })
+
+  test("removing only markdown under test/ and script/gate/ still preserves", () => {
+    // Regression (audit-cuts): the old patterns counted ANY file under test/ or script/gate/,
+    // so deleting test/README.md indexes forced verbatim restorations. Only source files count.
+    const { dir, next } = fixture()
+    unlinkSync(join(dir, "test", "README.md"))
+    unlinkSync(join(dir, "script", "gate", "README.md"))
+    writeFileSync(join(dir, "docs", "changelog.html"), "<!-- behavior-change: md-lease — advances X. -->\n")
+    writeFileSync(join(dir, "test", "another.test.ts"), "test('another', () => {})\n")
+    git(dir, "add", "-A")
+    git(dir, "commit", "-qm", "markdown-removal")
+    const rec = run(dir, next, git(dir, "rev-parse", "HEAD"), "md-lease", "yes")
+    expect(rec.verdict).toBe("yes")
+    expect(okMap(rec).preserved).toBe("yes")
+  })
+
+  test("a README-only change under test/ is not a tested change", () => {
+    const { dir, next } = fixture()
+    writeFileSync(join(dir, "test", "README.md"), "# tests, revised\n")
+    writeFileSync(join(dir, "docs", "changelog.html"), "<!-- behavior-change: md-lease — advances X. -->\n")
+    git(dir, "add", "-A")
+    git(dir, "commit", "-qm", "readme-only")
+    const rec = run(dir, next, git(dir, "rev-parse", "HEAD"), "md-lease", "yes")
+    expect(rec.verdict).toBe("no")
+    expect(okMap(rec).tested).toBe("no")
   })
 
   test("a changelog larger than the pipe buffer still finds the declaration (SIGPIPE regression)", () => {
