@@ -1607,6 +1607,21 @@
       "submittedAt": "2026-12-05T20:27:27Z",
       "mergedAt": "2026-12-05T20:30:24Z",
       "mergedInto": "dev"
+    },
+    "coordinator-readme-merge-next-contract": {
+      "agent": "tinsel-alpha",
+      "paths": "packages/coordinator/README.md,packages/coordinator/test/readme-merge-next.test.ts",
+      "branch": "wt/coordinator-readme-merge-next-contract",
+      "worktree": "worktree/wt-coordinator-readme-merge-next-contract",
+      "status": "done",
+      "createdAt": "2026-12-05T20:35:07Z",
+      "activityAt": "2026-12-05T20:37:07Z",
+      "activity": "submitted coordinator-readme-merge-next-contract — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T20:35:07Z",
+      "submittedAt": "2026-12-05T20:37:07Z",
+      "mergedAt": "2026-12-05T20:40:04Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
