@@ -2701,7 +2701,17 @@ do_migrate_worktree_dir() {
   fi
   # The destination may already exist (new-style leases claimed before the move).
   if [ -d "$dst" ]; then
-    if find "$src" -mindepth 1 -maxdepth 1 -exec mv -t "$dst" {} + 2>/dev/null; then
+    # Move entry by entry with plain `mv <entry> <dst>/`: `mv -t` is GNU-only (absent on
+    # BSD/macOS), where a find -exec mv -t fails every migration into an existing destination.
+    # The three globs cover plain and dot entries; an unmatched glob stays literal and is
+    # skipped by the existence guard, so an empty source still counts as moved.
+    local move_failed=0 entry
+    for entry in "$src"/* "$src"/.[!.]* "$src"/..?*; do
+      if [ -e "$entry" ] || [ -L "$entry" ]; then
+        mv "$entry" "$dst/" || move_failed=1
+      fi
+    done
+    if [ "$move_failed" -eq 0 ]; then
       rmdir "$src" 2>/dev/null || true
     else
       printf 'error: failed to move legacy worktree contents into %s\n' "$dst" >&2
