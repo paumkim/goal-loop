@@ -1,10 +1,9 @@
 /**
- * Read-only triage of TODO/FIXME/HACK/XXX marker comments for the improvement backlog.
+ * Read-only triage of TODO/FIXME/HACK/XXX marker comments.
  *
- * Two halves, deliberately separated so the planner can classify without I/O in tests:
+ * Two halves, deliberately separated so tests can classify without I/O:
  *   - `classifyTodoCandidates` is pure over already-collected text files.
- *   - `collectTrackedTextFiles` is the only filesystem/git boundary, used by the audit script
- *     and by the opt-in planner feed.
+ *   - `collectTrackedTextFiles` is the only filesystem/git boundary, used by the audit script.
  *
  * The classifier is intentionally conservative. The repo contains many marker-shaped tokens
  * that are not debt: Roman-numeral workstream labels, `mktemp` `.XXXXXX` templates, base64
@@ -17,7 +16,15 @@
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { normalizeDedupeKey } from "./improvement-backlog.ts"
+
+/** Stable slug for a dedupe/id key (lowercase, trim, collapse separators). Local copy: the retired backlog ledger owned the original. */
+function normalizeDedupeKey(key: string): string {
+  return key
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+}
 
 type TodoMarker = "TODO" | "FIXME" | "HACK" | "XXX"
 
@@ -45,7 +52,7 @@ interface RejectedMarker {
 interface TodoTriageResult {
   /** Raw uppercase word-boundary marker matches before filtering. */
   readonly beforeCount: number
-  /** Actionable marker comments after filtering and dedupe. */
+  /** Actionable marker comments after filtering. */
   readonly afterCount: number
   readonly candidates: readonly TodoCandidate[]
   readonly rejected: readonly RejectedMarker[]
@@ -56,8 +63,7 @@ const EXCLUDED_PATHS = new Set([
   "spec.md",
   "spec-workstreams.md",
   "docs/changelog.html",
-  "docs/improvement-backlog.json",
-  "docs/todo-comment-triage.md",
+  "specs/archive/improvement-backlog.json",
 ])
 
 /** Path prefixes that contain definitions/runtime bookkeeping rather than source debt. */
@@ -134,29 +140,6 @@ export function classifyTodoCandidates(files: readonly ScannedTextFile[]): TodoT
 }
 
 /**
- * Drop candidates already present in the ledger or satisfied by completed conditions/history.
- * Both exact normalized keys and substring matches against normalized completed texts are used,
- * mirroring `selectBacklogSuggestion`'s existing de-dup rules. A marker cannot force-arm a goal:
- * the caller only ever passes the survivors as a planner hint.
- */
-export function dedupeCandidates(
-  candidates: readonly TodoCandidate[],
-  reservedKeys: readonly string[] = [],
-  reservedTexts: readonly string[] = [],
-): readonly TodoCandidate[] {
-  const used = new Set(reservedKeys.map(normalizeDedupeKey).filter(Boolean))
-  const haystacks = reservedTexts.map(normalizeDedupeKey).filter(Boolean)
-  const out: TodoCandidate[] = []
-  for (const candidate of candidates) {
-    const keys = [candidate.id, candidate.payload].map(normalizeDedupeKey).filter(Boolean)
-    if (keys.some((key) => used.has(key) || haystacks.some((text) => text.includes(key)))) continue
-    keys.forEach((key) => used.add(key))
-    out.push(candidate)
-  }
-  return out
-}
-
-/**
  * Collect tracked, text-shaped files from a git working tree. Binary files (NUL bytes) and
  * unreadable paths are skipped. Marker-shaped paths such as `mktemp` templates are handled by
  * the classifier, not here, so the audit keeps an honest before-count.
@@ -184,7 +167,7 @@ export function collectTrackedTextFiles(root: string): readonly ScannedTextFile[
   return files
 }
 
-/** Convenience for the audit script and the planner feed: collect then classify. */
+/** Convenience for the audit script: collect then classify. */
 export function triageTrackedFiles(root: string): TodoTriageResult {
   return classifyTodoCandidates(collectTrackedTextFiles(root))
 }

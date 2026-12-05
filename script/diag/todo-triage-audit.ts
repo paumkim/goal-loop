@@ -1,13 +1,12 @@
 #!/usr/bin/env bun
 /**
- * Read-only TODO/FIXME/HACK/XXX triage for the improvement backlog.
+ * Read-only TODO/FIXME/HACK/XXX triage.
  *
  * `bun script/diag/todo-triage-audit.ts` scans tracked, text-shaped files and prints the raw
  * marker count ("before") alongside the actionable marker-comment count ("after"), with the
  * surviving candidates as JSON. It never writes to the repository.
  *
- * The classifier lives in src/core/telemetry/todo-candidates.ts so the planner's opt-in feed and this
- * audit share the same exclusions and de-dupe rules.
+ * The classifier lives in src/core/telemetry/todo-candidates.ts; this audit shares its exclusions.
  */
 import { join } from "node:path";
 import { triageTrackedFiles } from "../../src/core/telemetry/todo-candidates.ts";

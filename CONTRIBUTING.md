@@ -19,7 +19,7 @@ Never commit to `dev` or `main`. In this coordinator repo:
 1. `coordinator claim <slug> --agent <you> --paths <scope>` — work only in the resulting `wt/<slug>`
    worktree.
 2. Commit there with a message that states what changed.
-3. `coordinator submit` — checks claimed paths against the commits, then parks the lease.
+3. `coordinator submit` — checks claimed paths against the commits; the lease is merge-ready, not done.
 4. On the merge wake, run `coordinator merge-next --wait --target <slug>` from the main repo.
    `submit` alone is not done: done means the lease is merged and its worktree is gone.
 

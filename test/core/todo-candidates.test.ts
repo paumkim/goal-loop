@@ -6,7 +6,6 @@ import { join } from "node:path"
 import {
   classifyTodoCandidates,
   collectTrackedTextFiles,
-  dedupeCandidates,
   triageTrackedFiles,
   type ScannedTextFile,
 } from "../../src/core/telemetry/todo-candidates.ts"
@@ -92,37 +91,6 @@ describe("classifyTodoCandidates", () => {
     ])
     expect(result.beforeCount).toBe(1)
     expect(result.candidates).toEqual([])
-  })
-})
-
-describe("dedupeCandidates", () => {
-  const candidate = {
-    id: "todo-src-worker-ts-12",
-    marker: "TODO" as const,
-    path: "src/worker.ts",
-    line: 12,
-    payload: "add retry logging for transient failures",
-  }
-
-  test("drops candidates whose id or payload is already reserved", () => {
-    expect(dedupeCandidates([candidate], ["todo-src-worker-ts-12"])).toEqual([])
-    expect(dedupeCandidates([candidate], [], ["Add retry logging for transient failures"])).toEqual([])
-  })
-
-  test("keeps distinct candidates and de-dupes repeats by payload", () => {
-    const other = {
-      ...candidate,
-      id: "todo-src-other-ts-4",
-      path: "src/other.ts",
-      line: 4,
-      payload: "trim the stale cache after deploy",
-    }
-    expect(dedupeCandidates([candidate, other])).toEqual([candidate, other])
-    expect(dedupeCandidates([candidate, { ...other, payload: candidate.payload }])).toEqual([candidate])
-  })
-
-  test("an empty reservation leaves candidates untouched", () => {
-    expect(dedupeCandidates([candidate], [], [])).toEqual([candidate])
   })
 })
 

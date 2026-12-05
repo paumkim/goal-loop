@@ -21,13 +21,12 @@ import {
   standbyKey,
   standbySessionFromKey,
   standbySlugFromKey,
-  standbySlugFromSubmitOutput,
   withStandbyActivity,
   type CoordinatorState,
 } from "../../src/core/coordinator/coordinator-wait.ts"
 import type { BackgroundPort } from "../../src/runtime/ports.ts"
 
-/** The negation the parkStandby caller now applies directly to isMergeTurn. */
+/** Local negation pinning the caller side of the isMergeTurn predicate. */
 const needsStandbyAtCaller = (value: CoordinatorState | undefined, slug: string): boolean => !value || !isMergeTurn(value, slug)
 
 const state = (overrides: Partial<CoordinatorState> = {}): CoordinatorState => ({
@@ -154,16 +153,6 @@ describe("coordinator standby", () => {
   test("a live merge lock defers the wake until it clears", () => {
     expect(isMergeTurn(state({ mergeLock: { holder: "other" } }), "earlier")).toBe(false)
     expect(isMergeTurn(state({ mergeLock: null }), "earlier")).toBe(true)
-  })
-
-  test("a successful coordinator submit output parks the submitting worker automatically", () => {
-    expect(standbySlugFromSubmitOutput({ output: "submitted wt/coordinator-wait-wake\n" })).toBe("coordinator-wait-wake")
-    expect(
-      standbySlugFromSubmitOutput({ content: [{ type: "text", text: "prelude\nsubmitted wt/my-slug" }] }),
-    ).toBe("my-slug")
-    expect(standbySlugFromSubmitOutput({ output: "error: no claimed lease" })).toBeUndefined()
-    expect(standbySlugFromSubmitOutput({ output: "discuss how to submit wt/other-slug later" })).toBeUndefined()
-    expect(standbySlugFromSubmitOutput(undefined)).toBeUndefined()
   })
 
   test("a successful coordinator claim output is recognized for automatic session registration", () => {

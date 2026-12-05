@@ -11,7 +11,6 @@ import {
 import { registerSessionOnLease } from "../../core/coordinator/coordinator-identity.ts"
 import { claimedSlugFromClaimOutput } from "../../core/coordinator/coordinator-wait.ts"
 import { evaluatorChildBySession } from "../../harness.ts"
-import type { ParkResult } from "./shared.ts"
 
 export interface ToolDeps {
   readonly ctx: Plugin.Context
@@ -23,7 +22,6 @@ export interface ToolDeps {
   readonly replyViaJudge: (workerSessionID: string, sender: string, body: string) => Promise<boolean>
   readonly deliverMessageWake: (sessionID: string, address: string) => Promise<"steer" | undefined>
   readonly pendingMessageWakes: Map<string, { sessionID: string; attempts: number }>
-  readonly parkStandby: (sessionID: string, slug: string, address: string) => Promise<ParkResult>
   readonly resetPending: Map<string, string>
   readonly recapMaxLines: number
   readonly recapMaxChars: number
@@ -237,7 +235,6 @@ export interface ToolHookDeps {
   readonly ctx: Plugin.Context
   readonly log: Logger
   readonly agentIdFor: (sessionID: string) => Promise<string>
-  readonly parkStandby: (sessionID: string, slug: string, address: string) => Promise<ParkResult>
   readonly coordinatorBin: string | undefined
 }
 

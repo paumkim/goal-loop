@@ -2,24 +2,19 @@
 import type { Plugin } from "@opencode/plugin"
 import type { EmitterPort, Logger } from "../../runtime/ports.ts"
 import type { createHarness } from "../../harness.ts"
-import type { StandbyRecord } from "../../core/coordinator/coordinator-wait.ts"
 import { AgentMessaging, MESSAGE_PREFIX } from "../../runtime/messaging.ts"
 import { systemClock } from "../../runtime/ports.ts"
 import {
-  isMergeTurn,
   isMergeTurnWakeText,
   isSessionId,
   isStandbyRecord,
   mergeObligationSessionFromKey,
   MERGE_OBLIGATION_PREFIX,
-  readCoordinatorState,
-  standbyKey,
   standbySessionFromKey,
   STANDBY_PREFIX,
 } from "../../core/coordinator/coordinator-wait.ts"
 import { formatMessageWake, judgeMessageRequest } from "../../core/prompts.ts"
 import { classifyJudgeText } from "../../core/judging/judge-dispatch.ts"
-import type { ParkResult } from "./shared.ts"
 
 type Harness = ReturnType<typeof createHarness>
 
@@ -47,7 +42,6 @@ export interface MessagingDeps {
   readonly ctx: Plugin.Context
   readonly log: Logger
   readonly probe: boolean
-  readonly coordinatorStatePath: string | undefined
   readonly lifetime: AbortController
   readonly emit: EmitterPort
   readonly sessionModel: Harness["sessionModel"]
@@ -56,7 +50,7 @@ export interface MessagingDeps {
 
 /** Agent messaging, standby counters and the message/judge wake helpers shared by tools and the watcher. */
 export function setupMessaging(deps: MessagingDeps) {
-  const { ctx, log, probe, coordinatorStatePath, lifetime, emit, sessionModel, spawnEvaluator } = deps
+  const { ctx, log, probe, lifetime, emit, sessionModel, spawnEvaluator } = deps
   // Agent-to-agent messaging lives here, inside the plugin's setup(): the tools and the unread hint below exist
   // only while the goal-plugin is enabled, and disappear with it. A worker's messages are tagged with the id of
   // its parent session (the "parent agent"), so each parent is both sender and receiver across parallel tasks.
@@ -202,25 +196,6 @@ export function setupMessaging(deps: MessagingDeps) {
       return false
     }
   }
-  /**
-   * One parking path for the explicit tool and the submit hook: idempotent re-parks just refresh the record.
-   * "ready" means the lease is already the merge head, so the live submitter lands it in this turn and no
-   * standby record (and therefore no generic wake message) is created. "unavailable" means standby is off.
-   */
-  const parkStandby = async (sessionID: string, slug: string, _address: string): Promise<ParkResult> => {
-    // Merge-turn wakes go to the real worker session, never a parent/room alias. Invalid ids must not touch shared kv.
-    if (!isSessionId(sessionID)) return "unavailable"
-    if (probe || !coordinatorStatePath) return "unavailable"
-    const state = await readCoordinatorState(coordinatorStatePath)
-    // A lease that is already the merge head needs no standby: its live submitter lands it this turn.
-    // An unreadable state fails closed to parking.
-    if (state && isMergeTurn(state, slug)) return "ready"
-    const key = standbyKey(sessionID, slug)
-    const record: StandbyRecord = { slug, address: sessionID, at: systemClock.now() }
-    await ctx.storage.set(key, record as unknown as Parameters<typeof ctx.storage.set>[1])
-    addStandby(key, sessionID)
-    return "parked"
-  }
   return {
     messaging,
     standbySessions,
@@ -231,6 +206,5 @@ export function setupMessaging(deps: MessagingDeps) {
     deliverMessageWake,
     replayMessageWakes,
     replyViaJudge,
-    parkStandby,
   }
 }
