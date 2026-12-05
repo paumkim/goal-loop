@@ -1752,6 +1752,26 @@
       "submittedAt": "2026-12-05T22:31:07Z",
       "mergedAt": "2026-12-05T22:34:05Z",
       "mergedInto": "dev"
+    },
+    "session-maps-prune-on-delete": {
+      "agent": "tinsel-alpha",
+      "paths": "src/plugin/hooks/events.ts,src/plugin/setup.ts,test/plugin/event-pump-prune.test.ts",
+      "branch": "wt/session-maps-prune-on-delete",
+      "worktree": "worktree/wt-session-maps-prune-on-delete",
+      "status": "done",
+      "createdAt": "2026-12-05T22:42:20Z",
+      "activityAt": "2026-12-05T22:50:40Z",
+      "activity": "submitted session-maps-prune-on-delete — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T22:42:20Z",
+      "submittedAt": "2026-12-05T22:50:40Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-05T22:50:40Z",
+      "forcedScopeFiles": [
+        "SPEC.md"
+      ],
+      "mergedAt": "2026-12-05T22:53:38Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
