@@ -1622,6 +1622,21 @@
       "submittedAt": "2026-12-05T20:37:07Z",
       "mergedAt": "2026-12-05T20:40:04Z",
       "mergedInto": "dev"
+    },
+    "verify-matrix-has-typed-scoped": {
+      "agent": "tinsel-alpha",
+      "paths": "src/core/evidence/verify-matrix.ts,test/core/verify-matrix-goal-declared.test.ts",
+      "branch": "wt/verify-matrix-has-typed-scoped",
+      "worktree": "worktree/wt-verify-matrix-has-typed-scoped",
+      "status": "done",
+      "createdAt": "2026-12-05T20:44:58Z",
+      "activityAt": "2026-12-05T20:45:59Z",
+      "activity": "submitted verify-matrix-has-typed-scoped — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T20:44:58Z",
+      "submittedAt": "2026-12-05T20:45:59Z",
+      "mergedAt": "2026-12-05T20:48:57Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
