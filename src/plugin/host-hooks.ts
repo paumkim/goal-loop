@@ -9,6 +9,7 @@ import type { Evaluator } from "../runtime/evaluator.ts"
 import type { QueueStartInput, QueueStartResult } from "./goal-loop/queue-adapter.ts"
 import type { AgentMessaging } from "../runtime/messaging.ts"
 import { handleGoalLoopDirective } from "./goal-loop/raw-directive.ts"
+import { handleWorkDirective } from "./goal-loop/work-directive.ts"
 import { EVALUATOR_AGENT_ID } from "../core/judging/evaluator-agent.ts"
 import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER } from "../core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "../core/prompts.ts"
@@ -83,6 +84,9 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // Raw /loop directive handling is owned by the loop command's own module (../../plugin/goal-loop/),
       // not by this shared hook file. A plain prompt falls through to the normal onUserPrompt path below.
       if (await handleGoalLoopDirective(event, deps)) return
+      // The bare `work` trigger (and its `stop`) is handled the same way, in its own module:
+      // exact-match only, so ordinary prompts still fall through.
+      if (await handleWorkDirective(event, deps)) return
       await controller.onUserPrompt(event.sessionID)
     })
     // Evaluator-only shaping of harness-child generations. The child already runs on the plugin's deny-all
