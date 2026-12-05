@@ -478,7 +478,10 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     const judgeBody = code.slice(code.indexOf("const spawnEvaluator ="), code.indexOf("const evaluatorContext ="))
     expect(judgeBody).not.toContain("session.synthetic")
     expect(judgeBody).not.toContain("Goal Achieved.")
-    expect(code).not.toContain("session.remove")
+    // A verdict never removes the child: it persists and stays navigable. The one removal site is the
+    // shared helper's failed/aborted cache drop, so an abandoned child does not orphan in the host list.
+    expect(judgeBody).not.toContain("session.remove")
+    expect(code.match(/session\.remove/g) ?? []).toHaveLength(1)
     expect(code.match(/delivery: "queue"/g) ?? []).toHaveLength(0)
     expect(code.match(/resume: false/g) ?? []).toHaveLength(0)
     expect(code).toContain("isSubagentReport(m.metadata, EVALUATOR_AGENT_ID)")

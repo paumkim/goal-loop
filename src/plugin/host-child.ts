@@ -133,7 +133,17 @@ export async function spawnHostChild({
       active.delete(id)
       // A failed or interrupted generation may have left the child in a bad state; drop it so the next
       // generation starts from a clean child. Successful children stay cached and are reused.
-      if ((failure !== undefined || signal.aborted) && cache.get(sessionID) === id) cache.delete(sessionID)
+      if ((failure !== undefined || signal.aborted) && cache.get(sessionID) === id) {
+        cache.delete(sessionID)
+        // Dropping the cache entry alone orphans the abandoned child in the host's session list, so
+        // remove it too. Best-effort and unawaited: a hung or failing remove must never wedge or fail
+        // this generation, and generations stay serialized per owner regardless.
+        try {
+          void host.session.remove?.({ sessionID: id })?.catch(() => {})
+        } catch {
+          // A synchronously throwing remove is the same best-effort miss as a rejected one.
+        }
+      }
     }
   })
 }
