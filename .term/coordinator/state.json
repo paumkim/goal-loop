@@ -1393,6 +1393,21 @@
       "submittedAt": "2026-12-05T16:43:28Z",
       "mergedAt": "2026-12-05T16:46:22Z",
       "mergedInto": "dev"
+    },
+    "standby-tick-ignores-teardown": {
+      "agent": "build",
+      "paths": "src/plugin/hooks/standby.ts,src/plugin/setup.ts,test/plugin/standby-host-busy.test.ts",
+      "branch": "wt/standby-tick-ignores-teardown",
+      "worktree": "worktree/wt-standby-tick-ignores-teardown",
+      "status": "done",
+      "createdAt": "2026-12-05T17:13:46Z",
+      "activityAt": "2026-12-05T17:18:32Z",
+      "activity": "submitted standby-tick-ignores-teardown — awaiting merge",
+      "session": "ses_db8da8effffechMVwABENcQh0D",
+      "sessionAt": "2026-12-05T17:13:46Z",
+      "submittedAt": "2026-12-05T17:18:32Z",
+      "mergedAt": "2026-12-05T17:21:26Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
