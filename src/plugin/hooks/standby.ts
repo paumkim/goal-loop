@@ -32,6 +32,13 @@ export interface StandbyWatcherDeps {
   readonly ctx: Plugin.Context
   readonly log: Logger
   readonly probe: boolean
+  /**
+   * Plugin teardown signal. Dispose clears the interval but cannot cancel a tick already in flight, so
+   * an aborted tick must stop before it scans, prompts or retires records — the next plugin instance
+   * re-derives the same wake from the durable records left untouched. Optional so test constructions
+   * that never dispose keep behaving exactly as before.
+   */
+  readonly lifetime?: AbortSignal
   readonly coordinatorStatePath: string | undefined
   readonly coordinatorBin: string | undefined
   readonly controller: GoalController
@@ -87,7 +94,9 @@ export async function hostSessionBusy(ctx: Plugin.Context, sessionID: string): P
 }
 
 export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof setInterval> {
-  const { ctx, log, probe, coordinatorStatePath, coordinatorBin, controller, messaging, isBusy, addStandby, releaseStandby } = deps
+  const { ctx, log, probe, lifetime, coordinatorStatePath, coordinatorBin, controller, messaging, isBusy, addStandby, releaseStandby } =
+    deps
+  const tornDown = (): boolean => lifetime?.aborted === true
   // ---- coordinator standby watcher
   // Background tick only: an agent parked after `coordinator submit` never polls the queue inside its turn.
   // When its submitted lease reaches the FIFO head and no merge holds the lock, send a message through the
@@ -128,11 +137,12 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
     if (standbyTickRunning) return
     standbyTickRunning = true
     void (async () => {
-      if (probe || !coordinatorStatePath) return
+      if (probe || !coordinatorStatePath || tornDown()) return
       const [standbyScan, obligationScan] = await Promise.all([
         ctx.storage.scan({ prefix: STANDBY_PREFIX }),
         ctx.storage.scan({ prefix: MERGE_OBLIGATION_PREFIX }),
       ])
+      if (tornDown()) return
       const state = await readCoordinatorState(coordinatorStatePath)
       if (!state) return
       const now = systemClock.now()
@@ -244,6 +254,10 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
 
       const seenWakeKeys = new Set<string>()
       for (const wake of wakes) {
+        // Teardown landed while this tick was gathering wakes: stop before delivering any of them and
+        // leave every record untouched for the next instance. A wake already sent is not rolled back —
+        // it still retires its record below (at-least-once), so this guard sits before `send`, not after.
+        if (tornDown()) break
         // One durable record can appear on both scans, and recovery can see the same head: deliver at most once.
         if (seenWakeKeys.has(wake.key)) continue
         seenWakeKeys.add(wake.key)

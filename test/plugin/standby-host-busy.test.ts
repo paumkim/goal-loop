@@ -13,7 +13,10 @@ import { mergeTurnWakeText } from "../../src/core/coordinator/coordinator-wait.t
 
 const BIN = "coordinator"
 
-function harness(sessionInfo: unknown, opts: { isBusy?: boolean; isExecuting?: boolean } = {}) {
+function harness(
+  sessionInfo: unknown,
+  opts: { isBusy?: boolean; isExecuting?: boolean; lifetime?: AbortSignal; abortOnScan?: AbortController } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "standby-host-busy-"))
   const statePath = join(dir, "state.json")
   const state = {
@@ -25,7 +28,10 @@ function harness(sessionInfo: unknown, opts: { isBusy?: boolean; isExecuting?: b
   const stores = new Map<string, unknown>()
   const ctx = {
     storage: {
-      scan: async () => ({ entries: [] as Array<{ key: string; value: unknown }> }),
+      scan: async () => {
+        opts.abortOnScan?.abort()
+        return { entries: [] as Array<{ key: string; value: unknown }> }
+      },
       set: async (key: string, value: unknown) => { stores.set(key, value) },
       remove: async (key: string) => { stores.delete(key) },
     },
@@ -41,6 +47,7 @@ function harness(sessionInfo: unknown, opts: { isBusy?: boolean; isExecuting?: b
     ctx: ctx as any,
     log: { warn() {}, info() {}, debug() {}, error() {} } as any,
     probe: false,
+    lifetime: opts.lifetime,
     coordinatorStatePath: statePath,
     coordinatorBin: BIN,
     controller: { isExecuting: () => opts.isExecuting ?? false } as any,
@@ -57,7 +64,7 @@ function harness(sessionInfo: unknown, opts: { isBusy?: boolean; isExecuting?: b
     return prompts.slice(before)
   }
   const cleanup = () => { clearInterval(watcher); rmSync(dir, { recursive: true, force: true }) }
-  return { run, cleanup }
+  return { run, cleanup, stores }
 }
 
 describe("merge-turn wake honors host-authoritative execution state", () => {
@@ -91,6 +98,27 @@ describe("merge-turn wake honors host-authoritative execution state", () => {
     const suite = harness({ time: { busy: 2000, idle: 1000 } }, { isBusy: false, isExecuting: false })
     try {
       expect(await suite.run()).toHaveLength(0)
+    } finally { suite.cleanup() }
+  })
+
+  test("a tick already torn down before it runs does not wake", async () => {
+    const teardown = new AbortController()
+    teardown.abort()
+    const suite = harness({ time: { created: 1 } }, { lifetime: teardown.signal })
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.stores.size).toBe(0)
+    } finally { suite.cleanup() }
+  })
+
+  test("teardown landing while a tick scans suppresses its wake and leaves the record untouched", async () => {
+    // Dispose clears the interval but cannot cancel the async tick already in flight; the dying
+    // instance must not steer the session (the fresh instance re-delivers from the untouched record).
+    const teardown = new AbortController()
+    const suite = harness({ time: { created: 1 } }, { lifetime: teardown.signal, abortOnScan: teardown })
+    try {
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.stores.size).toBe(0)
     } finally { suite.cleanup() }
   })
 
