@@ -588,9 +588,13 @@ export default Plugin.define({
       ctx, log, probe, lifetime, controller, background, compactor,
       onSessionReport: (sessionID) => workWatcher.noteReport(sessionID),
       // These session-keyed maps otherwise keep an entry for every session that ever existed;
-      // a deleted session's dedupe keys and pending wake retry can never be read again.
+      // a deleted session's dedupe keys, pending wake retry, reset marks and idle blocker can
+      // never be read again.
       onSessionDeleted: (sessionID) => {
         seenBackgroundResults.delete(sessionID)
+        resetPending.delete(sessionID)
+        resetTrimSessions.delete(sessionID)
+        workIdleBlockers.delete(sessionID)
         for (const [address, pending] of pendingMessageWakes) {
           if (address === sessionID || pending.sessionID === sessionID) pendingMessageWakes.delete(address)
         }
