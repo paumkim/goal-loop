@@ -1829,6 +1829,21 @@
       "submittedAt": "2026-12-05T23:36:17Z",
       "mergedAt": "2026-12-05T23:39:16Z",
       "mergedInto": "dev"
+    },
+    "setup-maps-prune-on-delete": {
+      "agent": "work-loop",
+      "paths": "src/plugin/setup.ts,test/plugin/session-deleted-prune.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/setup-maps-prune-on-delete",
+      "worktree": "worktree/wt-setup-maps-prune-on-delete",
+      "status": "done",
+      "createdAt": "2026-12-05T23:43:52Z",
+      "activityAt": "2026-12-05T23:46:13Z",
+      "activity": "submitted setup-maps-prune-on-delete — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T23:43:52Z",
+      "submittedAt": "2026-12-05T23:46:13Z",
+      "mergedAt": "2026-12-05T23:49:13Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
