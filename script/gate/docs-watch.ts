@@ -257,9 +257,10 @@ export function parentLinkVerdict(pageRel: string, html: string): string | undef
 }
 
 /**
- * Structural verdict for a docs page: exactly one footer, and nothing renderable after `</html>`.
- * The changelog keeps its behavior-change log in comments after the close tag, so comments are
- * stripped before the trailing-content check — a raw prose line there would render as visible text.
+ * Structural verdict for a docs page: exactly one footer, no bare text after that footer, and
+ * nothing renderable after `</html>`. The changelog keeps its behavior-change log in comments
+ * after the close tag, so comments are stripped before the content checks — a raw prose line
+ * in either place would render as visible text.
  */
 export function pageStructureVerdict(pageRel: string, html: string): string | undefined {
   // Comments carry the behavior-change log and may quote markup; strip them before inspecting structure.
@@ -269,7 +270,13 @@ export function pageStructureVerdict(pageRel: string, html: string): string | un
   const close = markup.indexOf("</html>");
   if (close === -1) return `${pageRel}: no </html> found`;
   const trailing = markup.slice(close + "</html>".length).trim();
-  return trailing ? `${pageRel}: non-comment content after </html>: ${trailing.slice(0, 80)}` : undefined;
+  if (trailing) return `${pageRel}: non-comment content after </html>: ${trailing.slice(0, 80)}`;
+  // Only the stretch between the footer and the first script (or the body close) is in scope:
+  // a script body is text by design, and everything past the footer is script/markup chrome.
+  const afterFooter = markup.slice(markup.indexOf("</footer>") + "</footer>".length);
+  const tail = afterFooter.split(/<script\b/)[0]?.split("</body>")[0] ?? "";
+  const bareText = tail.replace(/<[^>]*>/g, "").trim();
+  return bareText ? `${pageRel}: bare text after </footer>: ${bareText.slice(0, 80)}` : undefined;
 }
 
 /** The multi-line failure report: header, one `  - <failure>` per line, then the fix hint. */
