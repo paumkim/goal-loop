@@ -1,8 +1,8 @@
 /**
  * Pure helpers for `script/release/e2e.ts`, split out so the end-to-end harness's decision points can be
  * unit-tested without spawning a server. The executable (`e2e.ts`) owns process spawn, filesystem writes
- * and exit codes. Everything here is deterministic and import-safe except {@link findFreePort}, whose
- * whole job is asking the OS for a free loopback port.
+ * and exit codes. Everything here is deterministic and import-safe except {@link findFreePort} (the OS
+ * port probe) and {@link exitAfterFlush}, whose flush/exit seams are injected by the caller.
  * Not shipped (script/ is not in package.json `files`); this file lives in script/ only.
  */
 
@@ -134,4 +134,38 @@ export async function pollWithRetry<T>(fetch: () => Promise<T>, options: PollWit
       if (delayMs > 0) await sleep(delayMs)
     }
   }
+}
+
+/** Options for {@link exitAfterFlush}. */
+export interface ExitAfterFlushOptions {
+  /** Drain pending output (e.g. end the server-log stream and wait for it to finish). */
+  readonly flush: () => Promise<void>
+  /** Terminate the process with the requested code; injected so tests never really exit. */
+  readonly exit: (code: number) => void
+  /** Bound on the flush wait in ms. Defaults to 2000, the harness's previous finally-block bound. */
+  readonly timeoutMs?: number
+  /** How to wait; injected by tests and by the harness's own sleep. Defaults to a real timer. */
+  readonly sleep?: (ms: number) => Promise<void>
+}
+
+/**
+ * Call `exit(code)` once `flush` settles, giving up waiting after `timeoutMs`.
+ *
+ * The signal path used to end the log stream and exit synchronously in the same tick, truncating
+ * whatever buffered server output had not reached disk — the normal finally path already waited
+ * (bounded) for the stream to finish, so the Ctrl-C path was the only lossy one. A flush that
+ * rejects (broken stream) or never settles (wedged stream) must still exit: the bounded race
+ * guarantees termination, and a second signal during the wait is the caller's guard to make.
+ */
+export async function exitAfterFlush(code: number, options: ExitAfterFlushOptions): Promise<void> {
+  const timeoutMs = options.timeoutMs ?? 2_000
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
+    throw new Error(`timeoutMs must be a finite non-negative number (got ${formatValue(timeoutMs)})`)
+  }
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  const flushed = (async () => {
+    await options.flush()
+  })().catch(() => {})
+  await Promise.race([flushed, sleep(timeoutMs)]).catch(() => {})
+  options.exit(code)
 }
