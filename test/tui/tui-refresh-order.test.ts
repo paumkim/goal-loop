@@ -84,6 +84,17 @@ describe("refreshThenStorage", () => {
     expect(src).toMatch(/for \(const sessionID of staleRecentlyTerminalSessionIDs\(entries\(\), staleNow\)\) repullStale\(sessionID\)/)
   })
 
+  test("a dialog refresh landing after a session switch cannot flip the new dialog's stale banner", () => {
+    const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
+    // The dialog-open refresh is async: opening session B's dialog before session A's refresh lands
+    // let A's answer paint or clear the staleness banner on B. Both the resolve and reject branches
+    // must apply only while the refreshed session is still the one on screen, and the old unguarded
+    // one-liner must not come back.
+    expect(src).toMatch(/if \(statusDialogSession\(\) === sessionID\) setDialogNoticeStale\(!fresh\)/)
+    expect(src).toMatch(/if \(statusDialogSession\(\) === sessionID\) setDialogNoticeStale\(true\)/)
+    expect(src).not.toMatch(/\.then\(\(fresh\) => setDialogNoticeStale\(!fresh\)\)/)
+  })
+
   test("a hung re-pull blocks a second one for the same session", () => {
     const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
     // A late answer from a stacked pull can last-write-win through put() and roll a live pill back,

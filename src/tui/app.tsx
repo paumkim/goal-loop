@@ -211,9 +211,9 @@ export default Plugin.define({
       hud.setHudSession(undefined)
       setDialogNoticeStale(false)
       setDialogOthersStale(false)
-      // Pull a fresh snapshot (with spend) so the dialog renders current data; the notice text stays the fallback.
-      // If the RPC rejects or the payload cannot be parsed, say so in the dialog — never let stale chrome pass as fresh.
-      void refresh(sessionID).then((fresh) => setDialogNoticeStale(!fresh)).catch(() => setDialogNoticeStale(true))
+      // Pull a fresh snapshot (with spend) so the dialog renders current data; the notice text stays the fallback. A rejected or
+      // unparseable RPC says so via the stale flag — but only while this session still owns the dialog, never a switched-to one.
+      void refresh(sessionID).then((fresh) => { if (statusDialogSession() === sessionID) setDialogNoticeStale(!fresh) }).catch(() => { if (statusDialogSession() === sessionID) setDialogNoticeStale(true) })
       void refreshOthers()
       // Set the flag after show() so the onClose of a dialog replaced by this call cannot flip it back off.
       context.ui.dialog.show(
