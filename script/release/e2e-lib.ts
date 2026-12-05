@@ -63,3 +63,44 @@ export const refuseConfigMessage = (opencodeJson: string): string =>
 
 /** Process exit code for the run: 0 only when the goal resolved as achieved. */
 export const goalExitCode = (status: string | undefined): number => (status === "achieved" ? 0 : 1)
+
+/** Options for {@link pollWithRetry}. */
+export interface PollWithRetryOptions {
+  /** Total tries (first try plus retries). Must be a positive integer. */
+  readonly maxAttempts: number
+  /** Wait between a failed try and the next one. Defaults to no wait. */
+  readonly delayMs?: number
+  /** How to wait; injected by tests and by the harness's own sleep. Defaults to a real timer. */
+  readonly sleep?: (ms: number) => Promise<void>
+  /** Called on every failed try with the error and the 1-based attempt number, before any wait. */
+  readonly onFailure?: (error: unknown, attempt: number) => void
+}
+
+/**
+ * Poll `fetch` until it succeeds, retrying transient failures within a bounded attempt budget.
+ *
+ * The e2e harness polls the goal every few seconds for up to ten minutes; one transient RPC
+ * failure used to throw out of the poll loop and abort the whole run (discarding the live-model
+ * spend already made). A failure is now reported through `onFailure`, waited out for `delayMs`,
+ * and retried; only when the budget is exhausted does the last error propagate, so a genuinely
+ * dead server still fails the run instead of being masked until the outer timeout.
+ */
+export async function pollWithRetry<T>(fetch: () => Promise<T>, options: PollWithRetryOptions): Promise<T> {
+  const { maxAttempts, delayMs = 0, onFailure } = options
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
+    throw new Error(`maxAttempts must be a positive integer (got ${formatValue(maxAttempts)})`)
+  }
+  if (!Number.isFinite(delayMs) || delayMs < 0) {
+    throw new Error(`delayMs must be a finite non-negative number (got ${formatValue(delayMs)})`)
+  }
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fetch()
+    } catch (error) {
+      onFailure?.(error, attempt)
+      if (attempt >= maxAttempts) throw error
+      if (delayMs > 0) await sleep(delayMs)
+    }
+  }
+}
