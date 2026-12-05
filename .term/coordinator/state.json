@@ -1360,12 +1360,24 @@
       "paths": "src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/work-watcher.ts,src/plugin/hooks/standby.ts,src/plugin/hooks/events.ts,src/plugin/host-hooks.ts,src/plugin/setup.ts,test/plugin/work-loop.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html",
       "branch": "wt/work-watcher-idle-loop",
       "worktree": "worktree/wt-work-watcher-idle-loop",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-05T16:38:33Z",
-      "activityAt": "2026-12-05T16:38:33Z",
-      "activity": "claimed work-watcher-idle-loop — ready for work",
+      "activityAt": "2026-12-05T16:52:18Z",
+      "activity": "submitted work-watcher-idle-loop — awaiting merge",
       "session": "ses_db9196c74ffeBG5Y6ep3kn94iF",
-      "sessionAt": "2026-12-05T16:38:33Z"
+      "sessionAt": "2026-12-05T16:38:33Z",
+      "submittedAt": "2026-12-05T16:52:18Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-05T16:52:18Z",
+      "forcedScopeFiles": [
+        "src/plugin/hooks/index.ts",
+        "test/coordinator/standby-reentrancy.test.ts",
+        "test/plugin/helpers.ts",
+        "test/plugin/setup.test.ts",
+        "test/rubric/rubric-controller.test.ts"
+      ],
+      "mergedAt": "2026-12-05T16:58:26Z",
+      "mergedInto": "dev"
     },
     "update-project-scope-fallback": {
       "agent": "build",
