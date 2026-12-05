@@ -16,16 +16,22 @@ export const createTimerBookkeeping = () => {
   const toolEventDisposers: Array<() => void> = []
   let statusCopiedTimer: ReturnType<typeof setTimeout> | undefined
   let clockTimer: ReturnType<typeof setInterval> | undefined
+  const cancelIntentTimer = (sessionID: string): void => {
+    const pending = intentTimers.get(sessionID)
+    if (pending !== undefined) clearTimeout(pending)
+    intentTimers.delete(sessionID)
+  }
   return {
     /** Restart one session's notice-fade timer; the expiry callback is the caller's signal update. */
     noteIntent: (sessionID: string, ms: number, onExpire: () => void): void => {
-      const pending = intentTimers.get(sessionID)
-      if (pending !== undefined) clearTimeout(pending)
+      cancelIntentTimer(sessionID)
       intentTimers.set(sessionID, setTimeout(() => {
         intentTimers.delete(sessionID)
         onExpire()
       }, ms))
     },
+    /** Cancel one session's pending notice fade without firing it (an interrupted turn clears state outright). */
+    clearIntent: cancelIntentTimer,
     /** Self-terminating terminal acknowledgment: it removes itself from the tracked set when it fires. */
     noteTerminal: (ms: number, onExpire: () => void): void => {
       const timer = setTimeout(() => {

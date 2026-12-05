@@ -6132,6 +6132,13 @@ var applyIntentSignal = (map, signal) => {
   }
   if (next === current)
     return map;
+  if (next.notice === undefined && Object.keys(next.calls).length === 0) {
+    if (!(signal.sessionID in map))
+      return map;
+    const pruned = { ...map };
+    delete pruned[signal.sessionID];
+    return pruned;
+  }
   return { ...map, [signal.sessionID]: next };
 };
 var intentForActivity = (activity) => {
@@ -6149,6 +6156,11 @@ var fadeNotice = (map, sessionID) => {
   const current = map[sessionID];
   if (current === undefined || current.notice === undefined)
     return map;
+  if (Object.keys(current.calls).length === 0) {
+    const pruned = { ...map };
+    delete pruned[sessionID];
+    return pruned;
+  }
   return { ...map, [sessionID]: { calls: current.calls, notice: undefined } };
 };
 var NOTICE_SIGNALS = new Set([
@@ -6166,16 +6178,21 @@ var createTimerBookkeeping = () => {
   const toolEventDisposers = [];
   let statusCopiedTimer;
   let clockTimer;
+  const cancelIntentTimer = (sessionID) => {
+    const pending = intentTimers.get(sessionID);
+    if (pending !== undefined)
+      clearTimeout(pending);
+    intentTimers.delete(sessionID);
+  };
   return {
     noteIntent: (sessionID, ms, onExpire) => {
-      const pending = intentTimers.get(sessionID);
-      if (pending !== undefined)
-        clearTimeout(pending);
+      cancelIntentTimer(sessionID);
       intentTimers.set(sessionID, setTimeout(() => {
         intentTimers.delete(sessionID);
         onExpire();
       }, ms));
     },
+    clearIntent: cancelIntentTimer,
     noteTerminal: (ms, onExpire) => {
       const timer = setTimeout(() => {
         terminalTimers.delete(timer);
@@ -7077,6 +7094,8 @@ var app_default = Plugin.define({
       if (!sid)
         return;
       setActivity((previous) => applyIntentSignal(previous, signal));
+      if (signal.type === "execution-interrupted")
+        timers.clearIntent(sid);
       if (!NOTICE_SIGNALS.has(signal.type))
         return;
       timers.noteIntent(sid, INTENT_TTL_MS, () => setActivity((previous) => fadeNotice(previous, sid)));

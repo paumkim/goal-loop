@@ -76,14 +76,14 @@ export default Plugin.define({
     // view-local like the pin registry: no server state, no RPC, no mirror write. The host's typed event
     // stream is the only source of truth (`session.tool.called` has no tool name; `session.tool.input.started`
     // does), and every signal is folded through the pure reducer above. In-flight calls retire on the host's
-    // tool-result events, the same stream that drives the host's own tool output: a delegated `task` keeps its
-    // delegating icon through the child's whole "preparing" phase instead of timing out into the breath.
-    // Only outcome notices get a local fade timer, since no result event ever clears them.
+    // tool-result events, so a delegated `task` keeps its icon through "preparing" instead of the breath.
+    // Only outcome notices get a fade timer, and an interrupted turn cancels its session's pending fade.
     const [activity, setActivity] = createSignal<ActivityMap>({})
     const noteSignal = (signal: IntentSignal): void => {
       const sid = signal.sessionID
       if (!sid) return
       setActivity((previous) => applyIntentSignal(previous, signal))
+      if (signal.type === "execution-interrupted") timers.clearIntent(sid)
       if (!NOTICE_SIGNALS.has(signal.type)) return
       timers.noteIntent(sid, INTENT_TTL_MS, () => setActivity((previous) => fadeNotice(previous, sid)))
     }
