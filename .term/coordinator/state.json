@@ -1722,6 +1722,21 @@
       "submittedAt": "2026-12-05T22:09:29Z",
       "mergedAt": "2026-12-05T22:12:26Z",
       "mergedInto": "dev"
+    },
+    "e2e-os-free-port": {
+      "agent": "tinsel-alpha",
+      "paths": "script/release/e2e.ts,script/release/e2e-lib.ts,test/release/e2e-lib.test.ts",
+      "branch": "wt/e2e-os-free-port",
+      "worktree": "worktree/wt-e2e-os-free-port",
+      "status": "done",
+      "createdAt": "2026-12-05T22:17:05Z",
+      "activityAt": "2026-12-05T22:19:53Z",
+      "activity": "submitted e2e-os-free-port — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T22:17:05Z",
+      "submittedAt": "2026-12-05T22:19:53Z",
+      "mergedAt": "2026-12-05T22:22:50Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
