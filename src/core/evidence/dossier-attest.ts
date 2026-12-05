@@ -107,7 +107,10 @@ function sameShaSpelling(left: string, right: string): boolean {
  * row it cannot read is counted in `malformed`, never silently dropped.
  */
 export function parseAttestationAppendix(markdown: string): ParsedAttestation {
-  const lines = markdown.split("\n")
+  // Normalize CRLF/CR to LF first, exactly like the sibling dossier parsers (dossier-view,
+  // dossier-outline): a CR-only file is otherwise one line, so the appendix heading is
+  // never found and a sealed dossier reads back as unsealed.
+  const lines = markdown.replace(/\r\n?/g, "\n").split("\n")
   const heading = lines.findIndex((line) => line.startsWith("## Attestation"))
   if (heading === -1) return { kind: "unsealed" }
   const section: string[] = []
