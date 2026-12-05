@@ -515,6 +515,7 @@ export default Plugin.define({
       ctx,
       log,
       probe,
+      lifetime: lifetime.signal,
       coordinatorStatePath,
       coordinatorBin,
       controller,
