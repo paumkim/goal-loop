@@ -1692,6 +1692,21 @@
       ],
       "mergedAt": "2026-12-05T21:41:04Z",
       "mergedInto": "dev"
+    },
+    "mirror-remove-blocks-convergence": {
+      "agent": "tinsel-alpha",
+      "paths": "src/core/judging/mirror.ts,src/tui/app.tsx,src/tui/app-helpers.ts,test/tui/mirror.test.ts,test/tui/tui-refresh-order.test.ts,dist/tui.js",
+      "branch": "wt/mirror-remove-blocks-convergence",
+      "worktree": "worktree/wt-mirror-remove-blocks-convergence",
+      "status": "done",
+      "createdAt": "2026-12-05T21:46:49Z",
+      "activityAt": "2026-12-05T21:48:11Z",
+      "activity": "submitted mirror-remove-blocks-convergence — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T21:46:49Z",
+      "submittedAt": "2026-12-05T21:48:11Z",
+      "mergedAt": "2026-12-05T21:55:41Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
