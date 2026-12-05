@@ -483,6 +483,10 @@ export default Plugin.define({
     }
     const workWatcher = createWorkLoopWatcher({
       enabled: !probe,
+      // Armed state is durable (plugin storage), not instance memory: the host reloads this
+      // plugin on project file changes — a work cycle ends by landing one — and an in-memory
+      // arm died in that reload, before the timer could paint or the wake could fire.
+      storage: probe ? undefined : ctx.storage,
       now: () => systemClock.now(),
       isIdle: async (sessionID) => {
         if (controller.isExecuting(sessionID)) {
@@ -514,6 +518,9 @@ export default Plugin.define({
       },
       log,
     })
+    // A fresh instance (reload/restart) starts with an empty cache: pull persisted arms in now so
+    // the timer and the first tick see them without waiting for a tick boundary. Never rejects.
+    void workWatcher.hydrate()
     // The TUI idle timer reads this over RPC: watcher state plus the probe blocker this closure owns.
     workStatusOf = (sessionID) => {
       const snapshot = workWatcher.snapshot(sessionID)
