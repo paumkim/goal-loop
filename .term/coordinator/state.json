@@ -1577,6 +1577,21 @@
       "submittedAt": "2026-12-05T19:51:45Z",
       "mergedAt": "2026-12-05T19:56:14Z",
       "mergedInto": "dev"
+    },
+    "docs-changelog-bare-prose-after-footer": {
+      "agent": "tinsel-alpha",
+      "paths": "docs/changelog.html,script/gate/docs-watch.ts,test/docs/docs-watch-helpers.test.ts",
+      "branch": "wt/docs-changelog-bare-prose-after-footer",
+      "worktree": "worktree/wt-docs-changelog-bare-prose-after-footer",
+      "status": "done",
+      "createdAt": "2026-12-05T20:08:57Z",
+      "activityAt": "2026-12-05T20:11:31Z",
+      "activity": "submitted docs-changelog-bare-prose-after-footer — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T20:08:57Z",
+      "submittedAt": "2026-12-05T20:11:31Z",
+      "mergedAt": "2026-12-05T20:14:27Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
