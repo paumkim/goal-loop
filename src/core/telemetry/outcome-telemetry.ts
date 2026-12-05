@@ -110,7 +110,12 @@ function bump(counts: Record<string, number>, key: string): void {
 }
 
 function sortedCounts(counts: Readonly<Record<string, number>>): Array<[string, number]> {
-  return Object.entries(counts).sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0].localeCompare(b[0])))
+  // Equal counts tiebreak by code-unit order, not localeCompare: ICU collation is locale-dependent
+  // (case, punctuation and accents rank differently per locale), so the same journal could order
+  // differently on different machines.
+  return Object.entries(counts).sort((a, b) =>
+    b[1] !== a[1] ? b[1] - a[1] : a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0,
+  )
 }
 
 /**

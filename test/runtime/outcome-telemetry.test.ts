@@ -183,6 +183,13 @@ describe("summarizeOutcomeTelemetry", () => {
     expect(s.failureThemes[1]?.recurring).toBe(false)
   })
 
+  test("equal-count themes tiebreak by code-unit order, not locale collation", () => {
+    // ICU collation ranks "é" beside "e" (éclair before zebra); code-unit order ranks
+    // "z" (0x7A) before "é" (0xE9). The tiebreak must not depend on the host locale.
+    const s = summarizeOutcomeTelemetry([verdict("zebra failure"), verdict("éclair failure")])
+    expect(s.failureThemes.map((t) => t.theme)).toEqual(["zebra failure", "éclair failure"])
+  })
+
   test("a plain-object not_met verdict still lands in failureThemes after the guard removal", () => {
     // summarizeOutcomeTelemetry narrows `entry` with one isRecord guard at the top of the loop.
     // This plain object exercises that path: its reason must still be normalized and counted.

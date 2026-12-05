@@ -190,6 +190,18 @@ describe("session report helpers", () => {
     expect(await loadSessionReports(port)).toEqual([{ sessionID: "ses_A", at: 2, text: "new" }])
   })
 
+  test("equal stamps tiebreak by code-unit order, not locale collation (deterministic across machines)", async () => {
+    const { port, map } = memoryStorage()
+    // Code-unit order ranks "ses_Z" (Z = 0x5A) before "ses_a" (a = 0x61) and "ses_m" last; ICU
+    // localeCompare ranks by letter first (a < m < Z), so under localeCompare ses_Z would sort
+    // last and be the entry pruned at the cap below.
+    await saveSessionReport(port, { sessionID: "ses_a", at: 5, text: "a" })
+    await saveSessionReport(port, { sessionID: "ses_Z", at: 5, text: "Z" })
+    expect((await loadSessionReports(port)).map((r) => r.sessionID)).toEqual(["ses_Z", "ses_a"])
+    await saveSessionReport(port, { sessionID: "ses_m", at: 5, text: "m" }, 2)
+    expect([...map.keys()].sort()).toEqual([`${SESSION_REPORT_PREFIX}ses_Z`, `${SESSION_REPORT_PREFIX}ses_a`])
+  })
+
   test("invalid stored entries are dropped and the digest is bounded", async () => {
     const { port, map } = memoryStorage()
     map.set(`${SESSION_REPORT_PREFIX}bad`, { sessionID: "bad", at: "now", text: "x" })
