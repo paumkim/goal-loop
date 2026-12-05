@@ -1737,6 +1737,21 @@
       "submittedAt": "2026-12-05T22:19:53Z",
       "mergedAt": "2026-12-05T22:22:50Z",
       "mergedInto": "dev"
+    },
+    "e2e-signal-log-flush": {
+      "agent": "tinsel-alpha",
+      "paths": "script/release/e2e.ts,script/release/e2e-lib.ts,test/release/e2e-lib.test.ts",
+      "branch": "wt/e2e-signal-log-flush",
+      "worktree": "worktree/wt-e2e-signal-log-flush",
+      "status": "done",
+      "createdAt": "2026-12-05T22:27:55Z",
+      "activityAt": "2026-12-05T22:31:07Z",
+      "activity": "submitted e2e-signal-log-flush — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T22:27:56Z",
+      "submittedAt": "2026-12-05T22:31:07Z",
+      "mergedAt": "2026-12-05T22:34:05Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
