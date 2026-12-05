@@ -1279,6 +1279,21 @@
       "submittedAt": "2026-12-05T15:25:59Z",
       "mergedAt": "2026-12-05T15:28:52Z",
       "mergedInto": "dev"
+    },
+    "prune-test-readme-indexes": {
+      "agent": "build",
+      "paths": "packages/coordinator/test/README.md,packages/local-context/test/README.md,packages/loop/test/README.md,test/README.md,test/coordinator/README.md,test/core/README.md,test/docs/README.md,test/plugin/README.md,test/release/README.md,test/rubric/README.md,test/runtime/README.md,test/script/README.md,test/spec/README.md,test/tui/README.md,test/tui/__snapshots__/README.md,script/gate/README.md,test/core/structure.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/prune-test-readme-indexes",
+      "worktree": "worktree/wt-prune-test-readme-indexes",
+      "status": "done",
+      "createdAt": "2026-12-05T15:29:25Z",
+      "activityAt": "2026-12-05T15:30:37Z",
+      "activity": "submitted prune-test-readme-indexes — awaiting merge",
+      "session": "ses_db95b8ef8ffeTxYNM7T62z6t1F",
+      "sessionAt": "2026-12-05T15:29:25Z",
+      "submittedAt": "2026-12-05T15:30:37Z",
+      "mergedAt": "2026-12-05T15:33:34Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
