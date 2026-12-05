@@ -1098,12 +1098,23 @@ export async function resolveLatestRef(channel, opts = {}) {
 export async function update(args, opts = {}) {
   const checkOnly = args.includes("--check");
   const dryRun = args.includes("--dry-run");
-  const prefs = opts.prefs ?? readUpdatePrefs(args, opts);
+  let prefs = opts.prefs ?? readUpdatePrefs(args, opts);
   try {
+    let state = readPluginState(args, opts);
+    // No scope passed (the bare-`/loop` periodic check passes none): a project-installed
+    // plugin is invisible to the global default, so fall back to the project config in
+    // cwd once. An explicit --global/--project is never overridden, and prefs follow the
+    // entry that won — its pin ref and nested update options live there, not in global.
+    if (!state.spec && !args.includes("--global") && !args.includes("--project")) {
+      const projectState = readPluginState(["--project"], opts);
+      if (projectState.spec) {
+        state = projectState;
+        if (!opts.prefs) prefs = readUpdatePrefs(["--project"], opts);
+      }
+    }
     if (prefs.mode === "off") {
       return { code: 0, stdout: `update mode is off (channel ${prefs.channel}); nothing was checked; enable with 'goal-loop updates auto'\n`, stderr: "" };
     }
-    const state = readPluginState(args, opts);
     if (!state.spec) {
       return { code: 1, stdout: "", stderr: `goal-loop: plugin is not installed in ${state.scope.file}; run 'goal-loop install' first\n` };
     }

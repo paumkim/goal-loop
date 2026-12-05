@@ -37,6 +37,15 @@ function fixture(f: ReturnType<typeof fakeHome>, spec = "github:paumkim/goal-loo
   writeFileSync(f.file, `{\n  "$schema": "https://opencode.ai/config.json",\n  "model": "test/model",\n  "plugins": [\n    ${entry}\n  ]\n}\n`);
 }
 
+/** A project-scoped checkout (cwd config) holding the plugin entry; the global home stays empty. */
+function projectFixture(spec = "github:paumkim/goal-loop#v1.2.0", options?: Record<string, unknown>): { project: string; file: string } {
+  const project = mkdtempSync(join(tmpdir(), "goal-loop-project-test-"));
+  const file = join(project, "opencode.json");
+  const entry = options === undefined ? JSON.stringify(spec) : JSON.stringify({ package: spec, options });
+  writeFileSync(file, `{\n  "model": "test/model",\n  "plugins": [\n    ${entry}\n  ]\n}\n`);
+  return { project, file };
+}
+
 /** Route by URL fragment; unknown URLs fail loudly so a typo in the implementation cannot pass. */
 function stubFetch(routes: Record<string, unknown>) {
   return async (url: string) => {
@@ -196,6 +205,43 @@ describe("update", () => {
       expect(r.stderr).toContain("goal-loop install");
       expect(readFileSync(f.file, "utf8")).toBe('{"model":"test/model"}\n');
     } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("with no scope passed, a project-only install is found and updated in place", async () => {
+    const f = fakeHome();
+    const p = projectFixture();
+    const opts = { env: envFor(f.home, f.xdg), cwd: p.project, fetch: stubFetch(releaseRoutes()) };
+    try {
+      const r = await update([], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("restart opencode");
+      expect(readFileSync(p.file, "utf8")).toContain('"package":"github:paumkim/goal-loop#v2.0.0"');
+      expect(existsSync(f.file)).toBe(false); // the empty global config is never created or touched
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(p.project, { recursive: true, force: true }); }
+  });
+
+  test("an explicit --global never falls back to a project install", async () => {
+    const f = fakeHome();
+    const p = projectFixture();
+    const opts = { env: envFor(f.home, f.xdg), cwd: p.project, fetch: stubFetch(releaseRoutes()) };
+    try {
+      const r = await update(["--global", "--check"], opts as never);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain(`goal-loop: plugin is not installed in ${f.file}`);
+      expect(readFileSync(p.file, "utf8")).toContain("#v1.2.0");
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(p.project, { recursive: true, force: true }); }
+  });
+
+  test("update prefs nested in the project entry (mode off) are honored on the fallback path", async () => {
+    const f = fakeHome();
+    const p = projectFixture("github:paumkim/goal-loop#v1.2.0", { update: { channel: "main", mode: "off" } });
+    const opts = { env: envFor(f.home, f.xdg), cwd: p.project, fetch: stubFetch(releaseRoutes()) };
+    try {
+      const r = await update([], opts as never);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("update mode is off");
+      expect(readFileSync(p.file, "utf8")).toContain("#v1.2.0");
+    } finally { rmSync(f.home, { recursive: true, force: true }); rmSync(p.project, { recursive: true, force: true }); }
   });
 });
 
