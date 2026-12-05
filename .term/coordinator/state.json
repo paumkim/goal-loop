@@ -1503,6 +1503,21 @@
       ],
       "mergedAt": "2026-12-05T19:01:55Z",
       "mergedInto": "dev"
+    },
+    "sanitize-nested-tag-bound": {
+      "agent": "tinsel-alpha",
+      "paths": "src/core/ui/sanitize.ts,test/runtime/sanitize.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/sanitize-nested-tag-bound",
+      "worktree": "worktree/wt-sanitize-nested-tag-bound",
+      "status": "done",
+      "createdAt": "2026-12-05T19:07:43Z",
+      "activityAt": "2026-12-05T19:13:13Z",
+      "activity": "submitted sanitize-nested-tag-bound — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-05T19:07:43Z",
+      "submittedAt": "2026-12-05T19:13:13Z",
+      "mergedAt": "2026-12-05T19:16:10Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
