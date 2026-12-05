@@ -186,6 +186,14 @@ export const applyIntentSignal = (map: ActivityMap, signal: IntentSignal): Activ
       break
   }
   if (next === current) return map
+  // An entry with no running calls and no notice paints exactly like an absent one, so drop it
+  // instead of keeping it: sessions come and go, and the map must not grow by one per session seen.
+  if (next.notice === undefined && Object.keys(next.calls).length === 0) {
+    if (!(signal.sessionID in map)) return map
+    const pruned = { ...map }
+    delete pruned[signal.sessionID]
+    return pruned
+  }
   return { ...map, [signal.sessionID]: next }
 }
 
@@ -220,10 +228,16 @@ export const INTENT_TTL_MS = 4_000
 /**
  * Fade a session's transient notice without touching its in-flight calls. Pure so the timer contract is
  * testable headlessly: a delegated call's icon survives every expiry beat until its actual result lands.
+ * When no calls remain either, the faded entry is dropped rather than kept as an empty shell.
  */
 export const fadeNotice = (map: ActivityMap, sessionID: string): ActivityMap => {
   const current = map[sessionID]
   if (current === undefined || current.notice === undefined) return map
+  if (Object.keys(current.calls).length === 0) {
+    const pruned = { ...map }
+    delete pruned[sessionID]
+    return pruned
+  }
   return { ...map, [sessionID]: { calls: current.calls, notice: undefined } }
 }
 

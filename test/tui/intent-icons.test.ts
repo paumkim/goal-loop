@@ -1,13 +1,14 @@
 /**
  * Pins the live activity-icon contract: the nine nerd codepoints from the design snippet, the ASCII arm
  * that stands in under reduced color, the tool-name → intent fold, and the one-cell swap into the pill
- * that keeps the HUD's width budget intact. Pure/headless: no host, no RPC, no timer dependency.
+ * that keeps the HUD's width budget intact. Headless: no host, no RPC (one short real-timer case).
  */
 import { describe, expect, test } from "bun:test"
 import stringWidth from "string-width"
 import { AGENT_ICONS, INTENT_TTL_MS, NO_ACTIVITY, NOTICE_SIGNALS, activityBadgeCells, intentWord, applyIntentSignal, fadeNotice, intentAccent, intentForActivity, intentGlyph, pillActivityIntent, resolveToolIntent, withIntentGlyph, type AgentIntent, type ActivityMap, type IntentSignal } from "../../src/tui.tsx"
 import { pillModel, waitingOnSubagents } from "../../src/core/ui/hud.ts"
 import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
+import { createTimerBookkeeping } from "../../src/tui/app-helpers.ts"
 
 const INTENTS: readonly AgentIntent[] = ["thinking", "reading", "writing", "executing", "web", "memory", "waiting", "done", "error", "delegating"]
 
@@ -208,6 +209,22 @@ describe("live tool-use lifecycle", () => {
     expect(intentForActivity(state["ses_other"])).toBe("executing")
   })
 
+  test("an interrupted turn drops the session's entry instead of leaving an empty one behind", () => {
+    const started = fold([input("c1", "read")])
+    const interrupted = applyIntentSignal(started, { type: "execution-interrupted", sessionID: SID })
+    expect(SID in interrupted).toBe(false)
+  })
+
+  test("clearing the last call or the last notice prunes the entry, so the map cannot grow per session", () => {
+    const oneCall = fold([input("c1", "read")])
+    expect(SID in applyIntentSignal(oneCall, { type: "tool-success", sessionID: SID, callID: "c1" })).toBe(false)
+    const askedOnly = fold([{ type: "permission-asked", sessionID: SID }])
+    expect(SID in applyIntentSignal(askedOnly, { type: "permission-replied", sessionID: SID })).toBe(false)
+    // A notice with no calls is still shown, so its entry stays until the fade.
+    const failed = fold([input("c1", "bash"), { type: "tool-failed", sessionID: SID, callID: "c1" }])
+    expect(failed[SID]?.notice).toBe("error")
+  })
+
   test("irrelevant completion signals do not mutate the map", () => {
     const state = fold([input("c1", "read")])
     const staleSuccess = applyIntentSignal(state, { type: "tool-success", sessionID: SID, callID: "never-started" })
@@ -259,6 +276,12 @@ describe("tool-result-timed icons", () => {
     expect(faded[SID]?.calls).toEqual({ c2: "writing" })
     expect(intentForActivity(faded[SID])).toBe("writing")
     expect(fadeNotice(faded, SID)).toBe(faded) // idempotent
+  })
+
+  test("fading the only notice of a call-free session drops its entry", () => {
+    const withNotice = fold([{ type: "execution-succeeded", sessionID: SID }])
+    const faded = fadeNotice(withNotice, SID)
+    expect(SID in faded).toBe(false)
   })
 
   test("no session or no notice means the expiry beat does not allocate a map", () => {
@@ -355,5 +378,20 @@ describe("waiting-for-subagent pill", () => {
     expect(swapped.glyph).toBe(AGENT_ICONS.delegating.nerd)
     expect(swapped.rest).toContain("goal waiting for 4 subagents")
     expect(stringWidth(swapped.glyph + swapped.rest)).toBe(stringWidth(text))
+  })
+})
+
+describe("intent fade timer bookkeeping", () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  test("clearIntent cancels a pending fade so an interrupted turn's stale timer never fires", async () => {
+    const timers = createTimerBookkeeping()
+    let fired = 0
+    timers.noteIntent("ses_a", 10, () => { fired += 1 })
+    timers.clearIntent("ses_a")
+    timers.noteIntent("ses_b", 10, () => { fired += 10 })
+    await wait(40)
+    expect(fired).toBe(10) // only the un-cleared session's timer fired
+    timers.dispose()
   })
 })
