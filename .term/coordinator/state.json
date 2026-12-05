@@ -1423,6 +1423,21 @@
       "submittedAt": "2026-12-05T17:32:14Z",
       "mergedAt": "2026-12-05T17:35:10Z",
       "mergedInto": "dev"
+    },
+    "dialog-notice-stale-session": {
+      "agent": "tinsel-alpha",
+      "paths": "src/tui/app.tsx,dist/tui.js,test/tui/tui-refresh-order.test.ts",
+      "branch": "wt/dialog-notice-stale-session",
+      "worktree": "worktree/wt-dialog-notice-stale-session",
+      "status": "done",
+      "createdAt": "2026-12-05T17:46:42Z",
+      "activityAt": "2026-12-05T17:54:41Z",
+      "activity": "submitted dialog-notice-stale-session — awaiting merge",
+      "session": "ses_db8b557f0ffeoYWBVSV7Lascdu",
+      "sessionAt": "2026-12-05T17:46:42Z",
+      "submittedAt": "2026-12-05T17:54:41Z",
+      "mergedAt": "2026-12-05T17:57:36Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
