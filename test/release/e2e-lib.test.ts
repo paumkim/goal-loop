@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
+import { createServer } from "node:net"
 import { join } from "node:path"
 import {
   DEFAULT_MODEL,
@@ -18,6 +19,7 @@ import {
   refuseConfigMessage,
   goalExitCode,
   pollWithRetry,
+  findFreePort,
 } from "../../script/release/e2e-lib.ts"
 
 describe("resolveModel", () => {
@@ -157,6 +159,23 @@ describe("pollWithRetry", () => {
       ),
     ).rejects.toThrow("maxAttempts must be a positive integer")
     expect(calls).toBe(0)
+  })
+})
+
+describe("findFreePort", () => {
+  test("returns an OS-assigned loopback port that can be bound after the probe closes", async () => {
+    const port = await findFreePort()
+    expect(Number.isInteger(port)).toBe(true)
+    expect(port).toBeGreaterThan(0)
+    expect(port).toBeLessThanOrEqual(65_535)
+    // The picked port must really be free on loopback (the harness server's bind
+    // address), not a guess from a fixed window that another run may already hold.
+    const probe = createServer()
+    await new Promise<void>((resolve, reject) => {
+      probe.once("error", reject)
+      probe.listen(port, "127.0.0.1", resolve)
+    })
+    await new Promise<void>((resolve, reject) => probe.close((error) => (error ? reject(error) : resolve())))
   })
 })
 

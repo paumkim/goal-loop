@@ -1,10 +1,12 @@
 /**
  * Pure helpers for `script/release/e2e.ts`, split out so the end-to-end harness's decision points can be
- * unit-tested without spawning a server. The executable (`e2e.ts`) owns all I/O: process spawn,
- * filesystem writes, network, exit codes. Everything here is deterministic and import-safe.
+ * unit-tested without spawning a server. The executable (`e2e.ts`) owns process spawn, filesystem writes
+ * and exit codes. Everything here is deterministic and import-safe except {@link findFreePort}, whose
+ * whole job is asking the OS for a free loopback port.
  * Not shipped (script/ is not in package.json `files`); this file lives in script/ only.
  */
 
+import { createServer } from "node:net"
 import { formatValue } from "../../src/core/errors/index.ts"
 
 /** The default model, used when neither the positional argument nor E2E_MODEL is set. */
@@ -63,6 +65,35 @@ export const refuseConfigMessage = (opencodeJson: string): string =>
 
 /** Process exit code for the run: 0 only when the goal resolved as achieved. */
 export const goalExitCode = (status: string | undefined): number => (status === "achieved" ? 0 : 1)
+
+/**
+ * Ask the OS for a currently-free loopback TCP port by binding port 0 and reading back the
+ * assignment, then release the probe so the harness server can take the port.
+ *
+ * The old fixed window (4700 plus a random offset under 200) collided whenever parallel e2e runs
+ * drew the same offset: the spawned server could not bind, and the readiness loop burned its full
+ * ~60s against a foreign or absent listener. Binding port 0 picks from the OS ephemeral range, so
+ * concurrent runs never draw the same already-held port. A tiny race remains between the probe
+ * closing and the server binding (another process could claim the port in between); that window is
+ * far narrower than racing over 200 fixed candidates, and a lost race still surfaces as the server
+ * failing to start rather than silently talking to the wrong server.
+ */
+export async function findFreePort(host = "127.0.0.1"): Promise<number> {
+  const probe = createServer()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      probe.once("error", reject)
+      probe.listen(0, host, resolve)
+    })
+    const address = probe.address()
+    if (address === null || typeof address === "string") {
+      throw new Error(`could not determine a free port on ${host} (got ${formatValue(address)})`)
+    }
+    return address.port
+  } finally {
+    if (probe.listening) await new Promise<void>((resolve) => probe.close(() => resolve()))
+  }
+}
 
 /** Options for {@link pollWithRetry}. */
 export interface PollWithRetryOptions {
