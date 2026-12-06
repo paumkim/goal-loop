@@ -2744,7 +2744,9 @@ var ElsewhereBlock = (props) => {
       if (props.onToggleExpandedOthers)
         return props.onToggleExpandedOthers();
       setLocalOthersExpanded((v) => !v);
-    } catch {}
+    } catch (error) {
+      logUiError("toggle elsewhere failed", error);
+    }
   };
   return _$createComponent4(Show3, {
     get when() {
@@ -2799,7 +2801,9 @@ var ElsewhereBlock = (props) => {
                   event.stopPropagation();
                   try {
                     jump(other.sessionID);
-                  } catch {}
+                  } catch (error) {
+                    logUiError("open elsewhere transcript failed", error);
+                  }
                 } : undefined);
                 _$setProp7(_el$9, "onMouseOver", jump ? () => setOthersHovered(other.sessionID) : undefined);
                 _$setProp7(_el$9, "onMouseOut", jump ? () => setOthersHovered(null) : undefined);
@@ -3000,7 +3004,9 @@ var StatusDialogBody = (props) => {
     if (host) {
       try {
         host(next);
-      } catch {}
+      } catch (error) {
+        logUiError("switch dialog view failed", error);
+      }
     } else {
       setLocalView(next);
     }
@@ -7276,7 +7282,9 @@ var app_default = Plugin.define({
     const closeStatusDialog = () => {
       try {
         context.ui.dialog.clear();
-      } catch {}
+      } catch (error) {
+        logUiError("close status dialog failed", error);
+      }
       setStatusDialogOpen(false);
       setStatusDialogSession(undefined);
       setStatusFindOpen(false);
@@ -7726,8 +7734,10 @@ var app_default = Plugin.define({
           } catch (error) {
             clearFailed(error);
           }
-        }).catch(() => {});
-      } catch {}
+        }).catch((error) => logUiError("clear confirmation failed", error));
+      } catch (error) {
+        logUiError("clear confirmation failed", error);
+      }
     };
     const openDashboard = (sessionID) => {
       if (!sessionID)

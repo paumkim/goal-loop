@@ -85,6 +85,13 @@ describe("src/tui.tsx user-facing error surfaces", () => {
     expect(source).toContain('logUiError("open tab failed", error)')
   })
 
+  test("dialog close and clear-confirmation faults reach the host log", () => {
+    // dialog.clear() and dialog.confirm() stay best-effort/fail-closed — flags reset, nothing
+    // cleared — but a click that does nothing and leaves no line reads as a dead control.
+    expect(source).toContain('logUiError("close status dialog failed", error)')
+    expect(source.match(/logUiError\("clear confirmation failed", error\)/g) ?? []).toHaveLength(2)
+  })
+
   test("the two stack sites keep a plain user line beside a full-error log call", () => {
     const dialogCatch = source.slice(source.indexOf('showStatusDialogInner(sessionID, fallback)'), source.indexOf("const showStatusDialogInner"))
     expect(dialogCatch).toContain("logUiError(\"status dialog failed\", error)")
@@ -144,6 +151,16 @@ describe("src/tui presentational copy/button handlers", () => {
     expect(card).toContain('logUiError("hud menu collapse failed", error)')
     expect(card).toContain('logUiError("hud context toggle failed", error)')
     expect(card.match(/logUiError\(/g) ?? []).toHaveLength(5)
+  })
+
+  test("elsewhere fold/jump and view-strip faults reach the host log", () => {
+    // The fold toggle, the elsewhere-row jump and the view-strip switch have no in-modal ack:
+    // a faulting host callback must still leave a host-log line instead of a dead click.
+    const elsewhere = strip(readFileSync(new URL("../../src/tui/dialog/status/elsewhere.tsx", import.meta.url), "utf8"))
+    expect(elsewhere).toContain('logUiError("toggle elsewhere failed", error)')
+    expect(elsewhere).toContain('logUiError("open elsewhere transcript failed", error)')
+    const body = strip(readFileSync(new URL("../../src/tui/dialog/status/body.tsx", import.meta.url), "utf8"))
+    expect(body).toContain('logUiError("switch dialog view failed", error)')
   })
 
   test("history reason-copy faults reach the host log (ledger and trail)", () => {

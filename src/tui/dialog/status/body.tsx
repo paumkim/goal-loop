@@ -21,6 +21,7 @@ import { signAckSegment, type SignOutcome } from "../../../core/evidence/sign-re
 import { sealAckSegment, type SealOutcome } from "../../../core/evidence/dossier-seal.ts"
 import { HistoryBlock, type HistoryTheme } from "../../history/index.tsx"
 import { Affordance } from "../../affordance.tsx"
+import { logUiError } from "../../app-helpers.ts"
 import { COPY_ACK_MS, SWEEP_ACK_MS } from "../../constants.ts"
 import { LABEL } from "../../../core/telemetry/history.ts"
 import { rowAck, SWEEP_FAILURE_ACK } from "./helpers.ts"
@@ -97,8 +98,8 @@ export const StatusDialogBody = (props: {
     if (host) {
       try {
         host(next)
-      } catch {
-        // The host detached — the strip is chrome, not a command.
+      } catch (error) {
+        logUiError("switch dialog view failed", error)
       }
     } else {
       setLocalView(next)

@@ -180,9 +180,7 @@ export default Plugin.define({
     const closeStatusDialog = () => {
       try {
         context.ui.dialog.clear()
-      } catch {
-        // Best-effort; the flags reset regardless so the keymap layer disarms.
-      }
+      } catch (error) { logUiError("close status dialog failed", error) }
       setStatusDialogOpen(false)
       setStatusDialogSession(undefined)
       setStatusFindOpen(false)
@@ -587,11 +585,10 @@ export default Plugin.define({
               clearFailed(error)
             }
           })
-          .catch(() => {
-            // Fail closed: no confirmation, no clear.
-          })
-      } catch {
-        // Fail closed: no confirmation, no clear.
+          .catch((error) => logUiError("clear confirmation failed", error))
+      } catch (error) {
+        // Fail closed: no confirmation, no clear — but the fault still logs.
+        logUiError("clear confirmation failed", error)
       }
     }
     const openDashboard = (sessionID: string | undefined) => {
