@@ -1,11 +1,18 @@
 /**
- * Source-level regression guard for the TUI's user-facing error surfaces. A formatter unit test proves
- * the helper is correct; this test proves the TUI actually uses it and has not reintroduced a raw stack
- * or the copy-pasted `error instanceof Error ? error : error` tautology at any toast/fallback site.
+ * Kept pins only: negative/exhaustiveness guards plus app/mount setup-closure sites pending extraction.
+ * A formatter unit test proves the helper is correct; this file proves the TUI has not reintroduced a
+ * raw stack or the copy-pasted `error instanceof Error ? error : error` tautology at any toast/fallback
+ * site, and that the setup closures in `app.tsx`/`mount.tsx` (toaster/copier/clear/closer/openers/
+ * releaser/work-poll/key-handlers/ErrorBoundary — extraction is a next lease) still log their faults.
  *
- * Formally kept pin (residual-src-read-test-pins): the `logUiError` sites below are
- * setup-closure call sites with no host harness to fault each callback, so no behavioral
- * equivalent exists.
+ * Injectable-surface error logging is behavioral via fault-injection tests, which replaced the positive
+ * title pins that used to live here: dossier actions (`dossier-goal-dir.test.tsx`), notices
+ * (`notice-attention-log-errors.test.ts`), the session cache (`session-cache-ensure.test.ts`), the RPC
+ * pump (`rpc-pump-setup.test.ts`), the HUD card (`tui-render-card-menu.test.tsx`), the dialog body
+ * (`status-dialog-failure.test.tsx`), elsewhere (`tui-render-elsewhere.test.tsx`) and history
+ * (`tui-render-history.test.tsx`) — each faults a real callback and asserts the exact log title.
+ *
+ * Formally kept pin (residual-src-read-test-pins).
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
@@ -49,19 +56,12 @@ describe("src/tui.tsx user-facing error surfaces", () => {
   })
 
   test("every individual failed-action path is routed, not just counted in aggregate", () => {
-    // One assertion per pre-fix failure site (file:line at the time of the audit):
-    // 744 copy, 754 export, 776 verify, 799 reach, 822 sign, 840/852/876 attest,
-    // 889 review, 916 seal, 929 index, 951 clear.
+    // Copy and clear are app.tsx setup-closure sites pending extraction (next lease), so their
+    // titles stay pinned here. The dossier titles (export/verify/reach/sign/attest/review/seal/index)
+    // moved to `createDossierActions` in actions.ts and are fault-injected behaviorally in
+    // dossier-goal-dir.test.tsx — every actions.ts site, attest's three included.
     const titles = [
       "copy failed",
-      "export failed",
-      "verify failed",
-      "reach check failed",
-      "sign check failed",
-      "attest failed",
-      "review failed",
-      "seal failed",
-      "index failed",
       "clear failed",
     ]
     for (const title of titles) {
@@ -162,87 +162,50 @@ describe("src/tui/mount.tsx HUD keymap handlers", () => {
 describe("src/tui presentational copy/button handlers", () => {
   const strip = (raw: string) => raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
 
-  test("HUD card button, menu-row, copy, collapse and context-toggle faults reach the host log", () => {
+  test("HUD card catches never swallow silently and keep exactly five log sites", () => {
     const card = strip(readFileSync(new URL("../../src/tui/hud/card.tsx", import.meta.url), "utf8"))
-    // Every catch in the card guards a host callback (button/menu press, condition copy,
-    // menu collapse, context toggle): the panel must survive it, and the fault must log.
+    // The five titles (button/menu-row/copy-condition/menu-collapse/context-toggle) are
+    // fault-injected in tui-render-card-menu.test.tsx; what stays here is the guard that no
+    // catch in the card may swallow a host-callback fault silently.
     expect(card).not.toMatch(/catch \{\s*\}/)
-    expect(card).toContain('logUiError("hud button failed", error)')
-    expect(card).toContain('logUiError("hud menu row failed", error)')
-    expect(card).toContain('logUiError("hud copy condition failed", error)')
-    expect(card).toContain('logUiError("hud menu collapse failed", error)')
-    expect(card).toContain('logUiError("hud context toggle failed", error)')
     expect(card.match(/logUiError\(/g) ?? []).toHaveLength(5)
   })
 
-  test("elsewhere fold/jump and view-strip faults reach the host log", () => {
-    // The fold toggle, the elsewhere-row jump and the view-strip switch have no in-modal ack:
-    // a faulting host callback must still leave a host-log line instead of a dead click.
-    const elsewhere = strip(readFileSync(new URL("../../src/tui/dialog/status/elsewhere.tsx", import.meta.url), "utf8"))
-    expect(elsewhere).toContain('logUiError("toggle elsewhere failed", error)')
-    expect(elsewhere).toContain('logUiError("open elsewhere transcript failed", error)')
+  test("dialog body catches never swallow silently and keep exactly eleven log sites", () => {
     const body = strip(readFileSync(new URL("../../src/tui/dialog/status/body.tsx", import.meta.url), "utf8"))
-    expect(body).toContain('logUiError("switch dialog view failed", error)')
-  })
-
-  test("dialog body copy and sweep-row faults reach the host log", () => {
-    const body = strip(readFileSync(new URL("../../src/tui/dialog/status/body.tsx", import.meta.url), "utf8"))
-    // The in-row fail ack still paints on a fault; the host log now also records it, as the
-    // HUD-card and history copy catches already do — a transient glyph alone leaves no trace.
+    // The ten row titles plus the view-switch title are fault-injected in
+    // status-dialog-failure.test.tsx (each asserts its log line, plus the fail ack that paints);
+    // what stays here is the guard that no row catch may swallow silently, and the exhaustiveness
+    // count over every log call in the file: the 10 row catches plus the view-switch.
     expect(body).not.toContain("catch {")
-    for (const title of [
-      "copy condition failed",
-      "copy reason failed",
-      "copy verify failed",
-      "copy dossier failed",
-      "save dossier failed",
-      "verify dossier failed",
-      "reach dossier failed",
-      "sign dossier failed",
-      "seal dossier failed",
-      "copy dossier section failed",
-    ]) {
-      expect(body, `${title} is logged`).toContain(`logUiError("${title}", error)`)
-    }
-    // The count pins every log call in the file: the 10 row catches above plus the view-switch.
     expect(body.match(/logUiError\(/g) ?? []).toHaveLength(11)
   })
 
-  test("notice-handler and snapshot ack-probe faults reach the host log", () => {
-    // The notice handler's toast says "see logs", so its catch must actually log; the snapshot
-    // cache's completion-ack probe must not swallow a fault either — intake continues either way.
-    const notices = strip(readFileSync(new URL("../../src/tui/notices.ts", import.meta.url), "utf8"))
-    const onNotice = notices.slice(notices.indexOf("const onNotice ="), notices.indexOf("const onNoticeInner"))
-    expect(onNotice).toContain('logUiError("notice handler failed", error)')
+  test("session cache catches never swallow silently and keep exactly three log sites", () => {
+    // The three titles (notice handler is in notices.ts, fault-injected in
+    // notice-attention-log-errors.test.ts; snapshot ack probe and the two ensure failures are in
+    // session-cache-ensure.test.ts) are behavioral now; what stays here is the guard that no
+    // cache catch may swallow silently, and the exhaustiveness count over its log calls.
     const cache = strip(readFileSync(new URL("../../src/tui/session-cache.ts", import.meta.url), "utf8"))
     expect(cache).not.toContain("catch {")
-    expect(cache).toContain('logUiError("snapshot ack probe failed", error)')
-    // The first-view pull and its storage backstop log too: a wedged RPC used to reach neither
-    // the mirror nor the host log on `ensure`'s rejection path (see session-cache-ensure tests).
-    expect(cache).toContain('logUiError("ensure pull failed", error)')
-    expect(cache).toContain('logUiError("ensure storage refresh failed", error)')
     expect(cache.match(/logUiError\(/g) ?? []).toHaveLength(3)
   })
 
-  test("rpc pump event-handler faults reach the host log", () => {
-    // A changed/notice/tab event that faults in its handler must not take the render tree
-    // down, but a silently swallowed fault reads as a dead pill or a missing notice/tab.
+  test("rpc pump catches never swallow silently and keep exactly four log sites", () => {
+    // The three handler titles and the shared pumpLog wiring into all three pumps (a dropped
+    // changed/notice/tab stream is traced) are fault-injected in rpc-pump-setup.test.ts; what
+    // stays here is the silent-swallow guard and the exhaustiveness count over its log calls:
+    // the three handler catches plus the pumpLog sink definition.
     const pump = strip(readFileSync(new URL("../../src/tui/rpc-pump-setup.ts", import.meta.url), "utf8"))
     expect(pump).not.toContain("catch {")
-    expect(pump).toContain('logUiError("changed event handler failed", error)')
-    expect(pump).toContain('logUiError("notice event handler failed", error)')
-    expect(pump).toContain('logUiError("tab event handler failed", error)')
-    // The fourth call is the shared pumpLog sink wired into all three pumps, so a dropped
-    // or ended stream (or failed catch-up) is traced instead of re-subscribing silently.
     expect(pump.match(/logUiError\(/g) ?? []).toHaveLength(4)
-    expect(pump.match(/log: pumpLog/g) ?? []).toHaveLength(3)
   })
 
-  test("history reason-copy faults reach the host log (ledger and trail)", () => {
+  test("history catches never swallow silently and keep exactly two log sites", () => {
+    // Both titles (ledger and trail) are fault-injected in tui-render-history.test.tsx; what
+    // stays here is the silent-swallow guard and the exhaustiveness count.
     const history = strip(readFileSync(new URL("../../src/tui/history/index.tsx", import.meta.url), "utf8"))
     expect(history).not.toMatch(/catch \{\s*\}/)
-    expect(history).toContain('logUiError("history copy reason failed", error)')
-    expect(history).toContain('logUiError("history trail copy failed", error)')
     expect(history.match(/logUiError\(/g) ?? []).toHaveLength(2)
   })
 })

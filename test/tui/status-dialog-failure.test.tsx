@@ -65,23 +65,51 @@ const clickRow = async (setup: Setup, needle: string): Promise<string> => {
   return setup.captureCharFrame().split("\n")[at!.y]!
 }
 
+const captureConsoleError = () => {
+  const logged: unknown[][] = []
+  const original = console.error
+  console.error = (...args: unknown[]) => { logged.push(args) }
+  return {
+    logged,
+    restore: () => { console.error = original },
+    countFor: (text: string) => logged.filter((args) => String(args[0]).includes(text)).length,
+  }
+}
+
 const mount = (props: {
   onCopyCondition?: () => void
+  onCopyReason?: () => void
+  onCopyVerify?: () => void
+  onCopyDossier?: () => void
   onSaveDossier?: () => void
   onVerifyDossier?: () => VerifyOutcome | undefined
+  onReachDossier?: () => unknown
+  onSignDossier?: () => unknown
+  onSealDossier?: () => unknown
+  onCopyDossierSection?: () => void
+  onViewChange?: (view: "overview" | "ledger" | "dossier") => void
+  goalOverrides?: Partial<GoalSnapshot>
   view?: () => "overview" | "ledger" | "dossier"
 }): Promise<Setup> => {
   const node = (): JSX.Element => (
     <StatusDialogBody
-      goal={goal()}
+      goal={props.goalOverrides ? { ...goal(), ...props.goalOverrides } : goal()}
       fallback="fb"
       theme={theme}
       elapsedMs={() => 1000 * 60 * 12}
       nowMs={() => now}
       view={props.view}
       onCopyCondition={props.onCopyCondition}
+      onCopyReason={props.onCopyReason}
+      onCopyVerify={props.onCopyVerify}
+      onCopyDossier={props.onCopyDossier}
       onSaveDossier={props.onSaveDossier}
       onVerifyDossier={props.onVerifyDossier}
+      onReachDossier={props.onReachDossier as never}
+      onSignDossier={props.onSignDossier as never}
+      onSealDossier={props.onSealDossier as never}
+      onCopyDossierSection={props.onCopyDossierSection}
+      onViewChange={props.onViewChange}
     />
   )
   return testRender(node, { width: 112, height: 44 }).then(async (setup) => { await setup.renderOnce(); return setup })
@@ -145,5 +173,148 @@ describe("in-modal failure acknowledgment (mouse-driven, same affordance cell as
     // A different row's ack never leaks into this row.
     expect(rowAck("condition", "reason", "reason", "✓ copied")).toBeNull()
     expect(rowAck("reason", "reason", "reason", "✓ copied")).toBe(FAILURE_ACK)
+  })
+})
+
+/**
+ * Fault injection for every dialog-body error title: a throwing host callback must both paint its
+ * fail ack (above) and reach `logUiError` under its own title — a transient glyph alone leaves no
+ * trace in the host log.
+ */
+describe("dialog body host-callback faults log under their exact titles", () => {
+  const boom = (message: string) => () => { throw new Error(message) }
+
+  test("copy condition fault logs and paints ! failed", async () => {
+    const captured = captureConsoleError()
+    const setup = await mount({ onCopyCondition: boom("clipboard blocked") })
+    const failedLine = await clickRow(setup, "ship the release notes")
+    await setup.renderer.destroy()
+    captured.restore()
+    expect(failedLine).toContain(FAILURE_ACK)
+    expect(captured.countFor("goal-loop: copy condition failed")).toBe(1)
+  })
+
+  test("copy reason fault logs and paints ! failed", async () => {
+    const captured = captureConsoleError()
+    const setup = await mount({ onCopyReason: boom("clipboard blocked") })
+    const failedLine = await clickRow(setup, "Evaluator: docs build still fails")
+    await setup.renderer.destroy()
+    captured.restore()
+    expect(failedLine).toContain(FAILURE_ACK)
+    expect(captured.countFor("goal-loop: copy reason failed")).toBe(1)
+  })
+
+  test("copy verify fault logs and paints ! failed", async () => {
+    const captured = captureConsoleError()
+    const setup = await mount({
+      onCopyVerify: boom("clipboard blocked"),
+      goalOverrides: { lastVerify: { command: "bun test", code: 0, tail: "all green", at: now - 60_000 } },
+    })
+    // The verify row is multi-line: its affordance cell (and ack) rides the row's first line,
+    // and the tail text sits in a nested box — click the row label, assert on the whole frame.
+    const at = findIn(setup.captureCharFrame(), "verify")
+    expect(at).toBeDefined()
+    await setup.mockMouse.click(at!.x + 1, at!.y)
+    await setup.renderOnce()
+    const frame = setup.captureCharFrame()
+    await setup.renderer.destroy()
+    captured.restore()
+    expect(frame).toContain(FAILURE_ACK)
+    expect(captured.countFor("goal-loop: copy verify failed")).toBe(1)
+  })
+
+  test("copy dossier fault logs and paints ! failed", async () => {
+    const captured = captureConsoleError()
+    const setup = await mount({ view: () => "dossier", onCopyDossier: boom("clipboard blocked") })
+    const failedLine = await clickRow(setup, "the whole record as markdown")
+    await setup.renderer.destroy()
+    captured.restore()
+    expect(failedLine).toContain(FAILURE_ACK)
+    expect(captured.countFor("goal-loop: copy dossier failed")).toBe(1)
+  })
+
+  test("save dossier fault logs and paints ! failed", async () => {
+    const captured = captureConsoleError()
+    const setup = await mount({ view: () => "dossier", onSaveDossier: boom("disk full") })
+    const failedLine = await clickRow(setup, "the whole record as a file")
+    await setup.renderer.destroy()
+    captured.restore()
+    expect(failedLine).toContain(FAILURE_ACK)
+    expect(captured.countFor("goal-loop: save dossier failed")).toBe(1)
+  })
+
+  test("verify dossier fault logs and paints the sweep failure ack", async () => {
+    const captured = captureConsoleError()
+    const setup = await mount({ view: () => "dossier", onVerifyDossier: boom("git missing") })
+    const failedLine = await clickRow(setup, "the shas the record quotes, checked")
+    await setup.renderer.destroy()
+    captured.restore()
+    expect(failedLine).toContain(SWEEP_FAILURE_ACK.trim())
+    expect(captured.countFor("goal-loop: verify dossier failed")).toBe(1)
+  })
+
+  test("reach dossier fault logs and paints the sweep failure ack", async () => {
+    const captured = captureConsoleError()
+    const setup = await mount({ view: () => "dossier", onReachDossier: boom("git missing") })
+    const failedLine = await clickRow(setup, "the shas the record quotes, on this line")
+    await setup.renderer.destroy()
+    captured.restore()
+    expect(failedLine).toContain(SWEEP_FAILURE_ACK.trim())
+    expect(captured.countFor("goal-loop: reach dossier failed")).toBe(1)
+  })
+
+  test("sign dossier fault logs and paints the sweep failure ack", async () => {
+    const captured = captureConsoleError()
+    const setup = await mount({ view: () => "dossier", onSignDossier: boom("git missing") })
+    const failedLine = await clickRow(setup, "the shas the record quotes, signed")
+    await setup.renderer.destroy()
+    captured.restore()
+    expect(failedLine).toContain(SWEEP_FAILURE_ACK.trim())
+    expect(captured.countFor("goal-loop: sign dossier failed")).toBe(1)
+  })
+
+  test("seal dossier fault logs and paints the sweep failure ack", async () => {
+    const captured = captureConsoleError()
+    const setup = await mount({ view: () => "dossier", onSealDossier: boom("disk full") })
+    const failedLine = await clickRow(setup, "the record, sealed into a file")
+    await setup.renderer.destroy()
+    captured.restore()
+    expect(failedLine).toContain(SWEEP_FAILURE_ACK.trim())
+    expect(captured.countFor("goal-loop: seal dossier failed")).toBe(1)
+  })
+
+  test("copy dossier section fault logs and paints ! failed on the chip", async () => {
+    const captured = captureConsoleError()
+    const setup = await mount({ view: () => "dossier", onCopyDossierSection: boom("clipboard blocked") })
+    expect(setup.captureCharFrame()).not.toContain(FAILURE_ACK)
+    const at = findIn(setup.captureCharFrame(), "verdicts")
+    expect(at).toBeDefined()
+    await setup.mockMouse.click(at!.x, at!.y)
+    await setup.renderOnce()
+    const frame = setup.captureCharFrame()
+    await setup.renderer.destroy()
+    captured.restore()
+    expect(frame).toContain(FAILURE_ACK)
+    expect(captured.countFor("goal-loop: copy dossier section failed")).toBe(1)
+  })
+
+  test("a throwing view switch logs switch dialog view failed and the controlled view is unchanged", async () => {
+    const captured = captureConsoleError()
+    const attempts: string[] = []
+    const setup = await mount({
+      view: () => "overview",
+      onViewChange: (next) => { attempts.push(next); throw new Error("view host gone") },
+    })
+    const at = findIn(setup.captureCharFrame(), "ledger")
+    expect(at).toBeDefined()
+    await setup.mockMouse.click(at!.x + 1, at!.y)
+    await setup.renderOnce()
+    const frame = setup.captureCharFrame()
+    await setup.renderer.destroy()
+    captured.restore()
+    expect(attempts).toEqual(["ledger"])
+    expect(captured.countFor("goal-loop: switch dialog view failed")).toBe(1)
+    // Controlled view never moved: the overview (condition row) still paints.
+    expect(frame).toContain("ship the release notes")
   })
 })

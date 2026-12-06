@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { createSignal } from "solid-js"
 import { testRender } from "@opentui/solid"
 import { RGBA } from "@opentui/core"
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createDossierActions } from "../../src/tui/actions.ts"
@@ -155,5 +155,85 @@ describe("dossier actions resolve the goal session directory", () => {
     expect(toasts.join("\n")).not.toContain("no sealed dossier")
     expect(reports.join("\n")).toContain(goalDir)
     expect(existsSync(join(goalDir, readdirSync(goalDir).find((name) => name.startsWith("goal-dossier-index-"))!))).toBe(true)
+  })
+})
+
+/**
+ * Fault injection: the success toast is inside every action's try, so a throwing `safeToast` drives
+ * the catch exactly as a failed export/probe would — and the catch must route to `toastError` under
+ * the action's own title, never swallow or rethrow. (A throwing clipboard is swallowed by
+ * `copyReport` by design, and the git probes never throw, so the toast seam is the injectable door.)
+ */
+describe("dossier action failures route to toastError under their own title", () => {
+  const faultyHarness = () => {
+    const failures: { title: string; message: string; detail?: string }[] = []
+    const actions = createDossierActions({
+      copyToClipboard: () => true,
+      safeToast: () => { throw new Error("toast sink gone") },
+      toastError: (title, error, _sessionID, detail) => {
+        failures.push({ title, message: String(error), ...(detail === undefined ? {} : { detail }) })
+      },
+      directory: goalDir,
+    })
+    return { actions, failures }
+  }
+
+  test("every goal-bearing action toasts its failure under its exact title", () => {
+    const goal = goalAt(goalDir)
+    const cases: [string, (a: ReturnType<typeof faultyHarness>["actions"]) => void][] = [
+      ["export failed", (a) => a.exportDossier("ses_dir_test", goal)],
+      ["verify failed", (a) => a.verifyRecordAction("ses_dir_test", goal)],
+      ["reach check failed", (a) => a.reachRecordAction("ses_dir_test", goal)],
+      ["sign check failed", (a) => a.signRecordAction("ses_dir_test", goal)],
+      ["review failed", (a) => a.reviewRecordAction("ses_dir_test", goal)],
+      ["seal failed", (a) => a.sealRecordAction("ses_dir_test", goal)],
+      ["index failed", (a) => a.dossierIndexAction("ses_dir_test")],
+    ]
+    for (const [title, run] of cases) {
+      const { actions, failures } = faultyHarness()
+      run(actions)
+      expect(failures.map((f) => f.title)).toEqual([title])
+      expect(failures[0]!.message).toContain("toast sink gone")
+    }
+  })
+
+  test("attest routes all three sites to toastError(\"attest failed\"): unreadable directory, unreadable newest file, throwing success toast", () => {
+    const goal = goalAt(goalDir)
+
+    // Site 1: the directory listing itself fails (inner catch, detail names the directory).
+    const missingDir = join(goalDir, "no-such-directory")
+    const unreadable = createDossierActions({
+      copyToClipboard: () => true,
+      safeToast: () => {},
+      toastError: (title, error, _sessionID, detail) => {
+        expect(title).toBe("attest failed")
+        expect(detail).toBe(`cannot read ${missingDir}`)
+        expect(String(error)).toContain("ENOENT")
+      },
+    })
+    unreadable.attestSealedDossierAction("ses_dir_test", goalAt(missingDir))
+
+    // Site 2: the newest candidate lists but cannot be read back (a directory wearing a sealed name
+    // makes readFileSync throw EISDIR; inner catch, detail names the file).
+    const sealedName = "goal-dossier-sealed-20990101-000000.md"
+    mkdirSync(join(goalDir, sealedName))
+    const unreadableFile = createDossierActions({
+      copyToClipboard: () => true,
+      safeToast: () => {},
+      toastError: (title, _error, _sessionID, detail) => {
+        expect(title).toBe("attest failed")
+        expect(detail).toBe(`cannot read ${sealedName}`)
+      },
+    })
+    unreadableFile.attestSealedDossierAction("ses_dir_test", goal)
+    rmSync(join(goalDir, sealedName), { recursive: true, force: true })
+
+    // Site 3: the outer catch — a real sealed dossier attests, then the success toast throws.
+    exportSealedDossier(goal, now, goalDir, { verify: () => true, reach: () => true, sign: () => true })
+    const { actions, failures } = faultyHarness()
+    actions.attestSealedDossierAction("ses_dir_test", goal)
+    expect(failures.map((f) => f.title)).toEqual(["attest failed"])
+    expect(failures[0]!.detail).toBeUndefined()
+    expect(failures[0]!.message).toContain("toast sink gone")
   })
 })

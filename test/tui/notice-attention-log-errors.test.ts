@@ -18,23 +18,23 @@ const achievedNotice: Notice = {
 
 interface Harness {
   readonly errors: string[]
-  readonly toasts: Array<{ title?: string }>
+  readonly toasts: Array<{ title?: string; message?: string }>
   readonly notifyCalls: number[]
   readonly onNotice: (notice: Notice) => void
   /** Restore console.error; call only after pending notify promises have settled. */
   readonly dispose: () => void
 }
 
-function harness(notify: (input: unknown) => Promise<unknown>): Harness {
+function harness(notify: (input: unknown) => Promise<unknown>, showStatusDialog: () => void = () => {}): Harness {
   const errors: string[] = []
-  const toasts: Array<{ title?: string }> = []
+  const toasts: Array<{ title?: string; message?: string }> = []
   const notifyCalls: number[] = []
   const originalError = console.error
   console.error = (...args: unknown[]): void => {
     errors.push(args.map((arg) => (arg instanceof Error ? arg.message : String(arg))).join(" "))
   }
   const { onNotice } = createNotices({
-    showStatusDialog: () => {},
+    showStatusDialog,
     // The notice is for another session: "achieved" is attention-worthy regardless of the current tab.
     currentSession: () => "ses_current",
     safeToast: (options) => {
@@ -94,6 +94,21 @@ describe("notice attention notify failures", () => {
     delivery.dispose()
     expect(delivery.notifyCalls).toHaveLength(1)
     expect(delivery.errors).toEqual([])
+  })
+
+  test("a throwing status-dialog open is logged as notice handler failed and toasted as see-logs", () => {
+    // The catch's toast literally says "see logs", so its catch must actually log — fault the
+    // dialog open on a kind:"status" notice and both halves of that contract must land.
+    const delivery = harness(
+      () => Promise.resolve(undefined),
+      () => { throw new Error("dialog host gone") },
+    )
+    expect(() => delivery.onNotice({ sessionID: "ses_current", kind: "status", level: "info", title: "Goal active", message: "Goal active: ship it" })).not.toThrow()
+    delivery.dispose()
+    expect(delivery.errors.some((line) => line.includes("goal-loop: notice handler failed"))).toBe(true)
+    expect(delivery.errors.some((line) => line.includes("dialog host gone"))).toBe(true)
+    expect(delivery.toasts).toHaveLength(1)
+    expect(delivery.toasts[0]).toMatchObject({ title: "goal plugin notice handler failed", message: "see logs", variant: "error" })
   })
 
   test("a foreign non-attention notice never notifies and logs nothing", async () => {

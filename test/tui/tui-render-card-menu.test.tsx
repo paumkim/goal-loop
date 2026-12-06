@@ -17,6 +17,20 @@ describe("HUD card context menu (right-click)", () => {
     onCopyReason?: (reason: string) => void
     onCopyDossier?: () => void
     onSaveDossier?: () => void
+    onDetails?: () => void
+    onCloseMenu?: () => void
+    onToggleContext?: () => void
+  }
+
+  const captureConsoleError = () => {
+    const logged: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => { logged.push(args) }
+    return {
+      logged,
+      restore: () => { console.error = original },
+      countFor: (text: string) => logged.filter((args) => String(args[0]).includes(text)).length,
+    }
   }
 
   const renderCardHarness = async (goal: GoalSnapshot, spies: MenuSpies = {}, menuRows?: () => readonly ContextMenuRow[]) => {
@@ -28,12 +42,12 @@ describe("HUD card context menu (right-click)", () => {
           theme={theme}
           elapsedMs={() => 1000 * 60 * 12}
           onClose={() => {}}
-          onDetails={() => {}}
+          onDetails={() => spies.onDetails?.()}
           onClear={() => spies.onClear?.()}
           onCopyCondition={(c) => spies.onCopyCondition?.(c)}
           contextOpen={open()}
-          onToggleContext={() => setOpen((v) => !v)}
-          onCloseMenu={() => setOpen(false)}
+          onToggleContext={() => { if (spies.onToggleContext) spies.onToggleContext(); else setOpen((v) => !v) }}
+          onCloseMenu={() => { if (spies.onCloseMenu) spies.onCloseMenu(); else setOpen(false) }}
           onCopyReason={spies.onCopyReason ? (r) => spies.onCopyReason?.(r) : undefined}
           onCopyDossier={spies.onCopyDossier ? () => spies.onCopyDossier?.() : undefined}
           onSaveDossier={spies.onSaveDossier ? () => spies.onSaveDossier?.() : undefined}
@@ -217,5 +231,86 @@ describe("HUD card context menu (right-click)", () => {
     await setup2.renderOnce()
     expect(copied).toBeUndefined()
     await setup2.renderer.destroy()
+  })
+
+  test("a throwing details button logs hud button failed and the card survives", async () => {
+    const captured = captureConsoleError()
+    const setup = await renderCardHarness(snapshotGoal(), { onDetails: () => { throw new Error("dialog host gone") } })
+    try {
+      const at = findIn(setup.captureCharFrame(), "details")
+      expect(at).toBeDefined()
+      await setup.mockMouse.click(at!.x + 2, at!.y)
+      await setup.renderOnce()
+    } finally {
+      await setup.renderer.destroy()
+      captured.restore()
+    }
+    expect(captured.countFor("goal-loop: hud button failed")).toBe(1)
+    expect(captured.logged.some((args) => args[1] instanceof Error && (args[1] as Error).message === "dialog host gone")).toBe(true)
+  })
+
+  test("a throwing menu-row action logs hud menu row failed", async () => {
+    const captured = captureConsoleError()
+    const setup = await renderCardHarness(snapshotGoal(), { onCopyReason: () => { throw new Error("clipboard gone") } })
+    try {
+      await rightClickCard(setup, setup.captureCharFrame())
+      const at = findIn(setup.captureCharFrame(), "copy evaluator reason")
+      expect(at).toBeDefined()
+      await setup.mockMouse.click(at!.x + 2, at!.y)
+      await setup.renderOnce()
+    } finally {
+      await setup.renderer.destroy()
+      captured.restore()
+    }
+    expect(captured.countFor("goal-loop: hud menu row failed")).toBe(1)
+    expect(captured.logged.some((args) => args[1] instanceof Error && (args[1] as Error).message === "clipboard gone")).toBe(true)
+  })
+
+  test("a throwing condition copy logs hud copy condition failed", async () => {
+    const captured = captureConsoleError()
+    const setup = await renderCardHarness(snapshotGoal(), { onCopyCondition: () => { throw new Error("clipboard blocked") } })
+    try {
+      const at = findIn(setup.captureCharFrame(), "condition")
+      expect(at).toBeDefined()
+      await setup.mockMouse.click(at!.x + 2, at!.y)
+      await setup.renderOnce()
+    } finally {
+      await setup.renderer.destroy()
+      captured.restore()
+    }
+    expect(captured.countFor("goal-loop: hud copy condition failed")).toBe(1)
+  })
+
+  test("a throwing menu collapse after a successful action logs hud menu collapse failed", async () => {
+    const captured = captureConsoleError()
+    const setup = await renderCardHarness(snapshotGoal(), {
+      onCopyCondition: () => {},
+      onCloseMenu: () => { throw new Error("menu state gone") },
+    })
+    try {
+      await rightClickCard(setup, setup.captureCharFrame())
+      const at = findIn(setup.captureCharFrame(), "copy condition")
+      expect(at).toBeDefined()
+      await setup.mockMouse.click(at!.x + 2, at!.y)
+      await setup.renderOnce()
+    } finally {
+      await setup.renderer.destroy()
+      captured.restore()
+    }
+    expect(captured.countFor("goal-loop: hud menu collapse failed")).toBe(1)
+    // the row action itself succeeded, so no menu-row failure may be logged for it
+    expect(captured.countFor("hud menu row failed")).toBe(0)
+  })
+
+  test("a throwing context toggle on right-click logs hud context toggle failed", async () => {
+    const captured = captureConsoleError()
+    const setup = await renderCardHarness(snapshotGoal(), { onToggleContext: () => { throw new Error("menu state gone") } })
+    try {
+      await rightClickCard(setup, setup.captureCharFrame())
+    } finally {
+      await setup.renderer.destroy()
+      captured.restore()
+    }
+    expect(captured.countFor("goal-loop: hud context toggle failed")).toBe(1)
   })
 })

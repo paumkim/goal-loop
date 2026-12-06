@@ -37,6 +37,7 @@ const flush = async () => {
 const harness = (deps: {
   readonly fetch: (sessionID: string) => Promise<unknown>
   readonly refreshFromStorage: (sessionID: string) => Promise<boolean>
+  readonly releaseCompletion?: (sessionID: string) => void
 }) => {
   let state: Record<string, GoalSnapshotCacheEntry> = {}
   const cache = createSessionCache({
@@ -50,7 +51,7 @@ const harness = (deps: {
       return state
     }) as never,
     statusDialogSession: () => undefined,
-    releaseCompletion: () => {},
+    releaseCompletion: deps.releaseCompletion ?? (() => {}),
     noteTerminal: () => {},
     dropTerminal: () => {},
     refreshFromStorage: deps.refreshFromStorage,
@@ -162,6 +163,29 @@ describe("createSessionCache.ensure — first-view pull fallback", () => {
       cache.ensure("ses_ensure")
       await flush()
       expect(captured.countFor("ensure storage refresh failed")).toBe(1)
+    } finally {
+      captured.restore()
+    }
+  })
+})
+
+describe("createSessionCache.put — snapshot ack probe failure", () => {
+  test("a throwing releaseCompletion on the live→terminal intake logs and the terminal snapshot still lands", () => {
+    const captured = captureConsoleError()
+    try {
+      const { cache, entries } = harness({
+        fetch: () => Promise.resolve({}),
+        refreshFromStorage: async () => false,
+        releaseCompletion: () => { throw new Error("chrome release gone") },
+      })
+      // Preset a live entry so the next intake is the live→terminal transition the probe guards.
+      cache.put("ses_ensure", liveSnapshot())
+      expect(entries()["ses_ensure"]?.goal?.status).toBe("active")
+      cache.put("ses_ensure", { ...liveSnapshot(), status: "achieved" } as GoalSnapshot)
+      expect(captured.countFor("goal-loop: snapshot ack probe failed")).toBe(1)
+      expect(captured.logged.some((args) => args[1] instanceof Error && (args[1] as Error).message === "chrome release gone")).toBe(true)
+      // The probe is best-effort chrome: intake continues past it and applies the snapshot.
+      expect(entries()["ses_ensure"]?.goal?.status).toBe("achieved")
     } finally {
       captured.restore()
     }
