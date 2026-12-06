@@ -3577,6 +3577,21 @@
       ],
       "mergedAt": "2026-12-06T20:45:09Z",
       "mergedInto": "dev"
+    },
+    "coordinator-fail-closed": {
+      "agent": "tinsel-alpha",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,packages/coordinator/README.md,packages/coordinator/test/readme-merge-next.test.ts,test/coordinator/coordinator-merge-safety.test.ts,test/coordinator/merge-lock-fail-closed.test.ts,SPEC.md,docs/changelog.html,script/gate/src-read-lint.ts",
+      "branch": "wt/coordinator-fail-closed",
+      "worktree": "worktree/wt-coordinator-fail-closed",
+      "status": "done",
+      "createdAt": "2026-12-06T21:02:06Z",
+      "activityAt": "2026-12-06T21:12:29Z",
+      "activity": "submitted coordinator-fail-closed — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T21:02:06Z",
+      "submittedAt": "2026-12-06T21:12:29Z",
+      "mergedAt": "2026-12-06T21:14:37Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
