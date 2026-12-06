@@ -2347,6 +2347,21 @@
       "submittedAt": "2026-12-06T05:12:38Z",
       "mergedAt": "2026-12-06T05:14:26Z",
       "mergedInto": "dev"
+    },
+    "host-busy-probe-log-errors": {
+      "agent": "build",
+      "paths": "src/plugin/hooks/standby.ts,src/plugin/setup.ts,test/plugin/standby-host-busy.test.ts",
+      "branch": "wt/host-busy-probe-log-errors",
+      "worktree": "worktree/wt-host-busy-probe-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T05:19:45Z",
+      "activityAt": "2026-12-06T05:22:50Z",
+      "activity": "submitted host-busy-probe-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T05:19:45Z",
+      "submittedAt": "2026-12-06T05:22:50Z",
+      "mergedAt": "2026-12-06T05:24:37Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
