@@ -10,7 +10,7 @@
  * Usage: bun script/diag/diagnostics-summary.ts [directory]
  *   Defaults to <repo>/ .term/goal-loop/diagnostics (repo root inferred from this script's location).
  */
-import { existsSync, readFileSync, readdirSync } from "node:fs"
+import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
 
 interface DiagnosticArtifact {
@@ -40,9 +40,20 @@ interface DiagnosticsSummary {
 
 const TOP = 10
 
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
 /** Empty for a missing directory. Unparseable files are skipped: one bad artifact must not hide the rest. */
 export function loadArtifacts(dir: string): DiagnosticArtifact[] {
-  if (!existsSync(dir)) return []
+  try {
+    statSync(dir)
+  } catch (error) {
+    if (provesAbsence(error)) return []
+    throw error
+  }
   const out: DiagnosticArtifact[] = []
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".json")) continue

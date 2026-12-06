@@ -16,7 +16,7 @@
 import { OpenCode } from "@opencode/client"
 import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
-import { existsSync, mkdirSync, readFileSync, writeFileSync, createWriteStream, statSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync, createWriteStream, statSync } from "node:fs"
 import path from "node:path"
 import { renderTranscript } from "../../src/core/judging/transcript.ts"
 import { GoalRpc } from "../../src/runtime/rpc.ts"
@@ -42,9 +42,24 @@ const password = crypto.randomUUID()
 const headers = { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}` }
 const e2ePlugin = process.env.E2E_PLUGIN ?? pluginRoot.replaceAll("\\", "/")
 
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+/** Detection probe: true when present or presence-unknown; the following stat/read then fails loudly. */
+const presentOrUnknown = (path: string): boolean => {
+  try {
+    statSync(path)
+    return true
+  } catch (error) {
+    return !provesAbsence(error)
+  }
+}
+
 // The documented contract is an existing empty project dir. A missing path used to be created
 // silently, which hid typos by running the whole smoke test in the wrong place.
-if (!existsSync(project) || !statSync(project).isDirectory()) {
+if (!presentOrUnknown(project) || !statSync(project).isDirectory()) {
   throw new Error(`project directory does not exist: ${project} — create the empty directory first`)
 }
 
@@ -53,7 +68,7 @@ if (!existsSync(project) || !statSync(project).isDirectory()) {
 // up-to-date config no longer fails with EACCES), anything else stops with a clear message.
 const opencodeJson = path.join(project, ".opencode", "opencode.json")
 const intendedJson = buildIntendedConfig(e2ePlugin)
-const existingJson = existsSync(opencodeJson) ? readFileSync(opencodeJson, "utf8") : null
+const existingJson = presentOrUnknown(opencodeJson) ? readFileSync(opencodeJson, "utf8") : null
 const configAction = decideConfigAction(existingJson, intendedJson)
 if (configAction === "refuse") throw new Error(refuseConfigMessage(opencodeJson))
 
@@ -215,7 +230,7 @@ try {
     await client.session.command({ sessionID, name: "goal", text: "" })
     for (const file of ["notes/plan.md", "notes/done.txt"]) {
       const full = path.join(project, file)
-      say(file, existsSync(full) ? JSON.stringify(readFileSync(full, "utf8")) : "(missing)")
+      say(file, presentOrUnknown(full) ? JSON.stringify(readFileSync(full, "utf8")) : "(missing)")
     }
   } catch (error) {
     console.error("post-run diagnostics failed (goal result is unaffected):", error)

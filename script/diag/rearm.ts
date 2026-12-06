@@ -11,7 +11,18 @@
  *   in the repo, with the repo root and coordinator bin resolved from git (no
  *   hardcoded absolute paths, no secrets, no writes).
  */
-import { existsSync } from "node:fs"
+import { statSync } from "node:fs"
+
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+const presentOrUnknown = (path: string): boolean => {
+  try {
+    statSync(path)
+    return true
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code
+    return code !== "ENOENT" && code !== "ENOTDIR"
+  }
+}
 import { join } from "node:path"
 
 type Command = readonly string[]
@@ -87,7 +98,7 @@ const main = async (): Promise<void> => {
 
   const coordinatorBin = join(repoRoot, "packages", "coordinator", "bin", "coordinator")
   const coordinatorConfig = join(repoRoot, ".term", "coordinator", "config.json")
-  if (existsSync(coordinatorBin) && existsSync(coordinatorConfig)) {
+  if (presentOrUnknown(coordinatorBin) && presentOrUnknown(coordinatorConfig)) {
     section("coordinator status --json", [coordinatorBin, "status", "--json"], repoRoot)
     section("git worktree list", ["git", "worktree", "list"], repoRoot)
   } else {

@@ -19,7 +19,23 @@
  * `dist/` is rebuilt from `src/tui.tsx` after removal because the plugin's
  * `./tui` entry point imports it; leaving it deleted would break the plugin.
  */
-import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs"
+
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+export const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
+/** Detection probe: true when present or presence-unknown (`existsSync` follows symlinks, so a looped cache read as absent and verified clean). */
+export const presentOrUnknown = (path: string): boolean => {
+  try {
+    statSync(path)
+    return true
+  } catch (error) {
+    return !provesAbsence(error)
+  }
+}
 import { isAbsolute, join } from "node:path"
 
 /** A global cache path must have at least this many non-empty segments (e.g. /home/user/.cache). */
@@ -40,7 +56,7 @@ export interface ClearCachesConfig {
 
 /** Minimal fs surface so the deletion logic can be tested with stubbed path sources. */
 export interface CacheFs {
-  readonly existsSync: (path: string) => boolean
+  readonly presentOrUnknown: (path: string) => boolean
   /** Names of immediate subdirectories of `parent`. */
   readonly worktreeDirs: (parent: string) => readonly string[]
   readonly rmSync: (path: string) => void
@@ -82,18 +98,18 @@ export function clearCaches(config: ClearCachesConfig, fs: CacheFs, apply: boole
   const absent: CacheSource[] = []
 
   for (const item of config.globalPaths) {
-    if (fs.existsSync(item.path)) plan.push(item)
+    if (fs.presentOrUnknown(item.path)) plan.push(item)
     else absent.push(item)
   }
 
   const worktreeParent = join(config.repoRoot, config.worktreeDir)
   for (const name of fs.worktreeDirs(worktreeParent)) {
     const path = join(worktreeParent, name, "dist")
-    if (fs.existsSync(path)) plan.push({ label: `stale worktree dist (${name})`, path })
+    if (fs.presentOrUnknown(path)) plan.push({ label: `stale worktree dist (${name})`, path })
   }
 
   const repoDist = join(config.repoRoot, "dist")
-  if (fs.existsSync(repoDist)) plan.push({ label: "plugin build output", path: repoDist })
+  if (fs.presentOrUnknown(repoDist)) plan.push({ label: "plugin build output", path: repoDist })
 
   const removed: CacheSource[] = []
   if (apply) {
@@ -135,16 +151,20 @@ function findMainRoot(): string {
 function readWorktreeDir(mainRoot: string): string {
   for (const root of [mainRoot, repoRoot]) {
     const configFile = join(root, ".term", "coordinator", "config.json")
-    if (!existsSync(configFile)) continue
+    if (!presentOrUnknown(configFile)) continue
     try {
       const value: unknown = JSON.parse(readFileSync(configFile, "utf8"))
       if (value !== null && typeof value === "object" && "worktreeDir" in value) {
         const dir = (value as { worktreeDir: unknown }).worktreeDir
         if (typeof dir === "string" && dir.trim()) return dir.trim()
       }
-    } catch {
-      // Fall through to the default; an unparseable config must not block a dry run,
-      // but --apply must not silently target a different worktree directory.
+    } catch (error) {
+      // A coded fs failure (looped/unreadable config) aborts instead of silently
+      // targeting the default worktree directory; only an unparseable config
+      // falls through with a warning, so a dry run is never blocked by it.
+      const code = (error as { code?: unknown } | null)?.code
+      if (typeof code === "string" && !provesAbsence(error)) throw error
+      if (code === "ENOENT" || code === "ENOTDIR") continue
       console.error(`warning: could not parse coordinator config ${configFile}; falling back to worktreeDir "worktree" — confirm before --apply`)
     }
   }
@@ -152,9 +172,9 @@ function readWorktreeDir(mainRoot: string): string {
 }
 
 const realFs: CacheFs = {
-  existsSync,
+  presentOrUnknown,
   worktreeDirs: (parent) =>
-    existsSync(parent)
+    presentOrUnknown(parent)
       ? readdirSync(parent, { withFileTypes: true })
           .filter((entry) => entry.isDirectory())
           .map((entry) => entry.name)
@@ -192,13 +212,15 @@ function main(): void {
   console.log(run(["bun", "run", "check:dist"], repoRoot))
 
   for (const { label, path } of config.globalPaths) {
-    if (existsSync(path)) throw new Error(`stale ${label} remains: ${path}`)
+    if (presentOrUnknown(path)) throw new Error(`stale ${label} remains: ${path}`)
   }
+  // Readable-file check on purpose: a looped dist/tui.js must fail as not
+  // rebuilt, not pass as present.
   if (!existsSync(join(repoRoot, "dist", "tui.js"))) {
     throw new Error("dist/tui.js was not rebuilt from source")
   }
   const worktreeParent = join(repoRoot, config.worktreeDir)
-  if (realFs.worktreeDirs(worktreeParent).some((name) => existsSync(join(worktreeParent, name, "dist")))) {
+  if (realFs.worktreeDirs(worktreeParent).some((name) => presentOrUnknown(join(worktreeParent, name, "dist")))) {
     throw new Error("stale worktree dist remains")
   }
   console.log("verified: no stale build or plugin cache remains; dist rebuilt from source")

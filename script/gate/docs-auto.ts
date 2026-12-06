@@ -22,10 +22,26 @@
  *   base-ref defaults to `dev`; pass the pre-merge dev tip in merge-next.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { archiveOldestBlocks, ensureAnchor, WORKSTREAM_ARCHIVE_PATH } from "../diag/spec-anchors.ts";
 import { esc } from "./docs-watch.ts";
+
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+};
+
+/** Detection probe: true when present or presence-unknown; the following read then fails loudly. */
+const presentOrUnknown = (path: string): boolean => {
+  try {
+    statSync(path);
+    return true;
+  } catch (error) {
+    return !provesAbsence(error);
+  }
+};
 
 export const CHANGELOG_PATH = "docs/changelog.html";
 export const SPEC_PATH = "SPEC.md";
@@ -130,11 +146,11 @@ const main = (): void => {
   const root = repoRoot();
   const changelogPath = join(root, CHANGELOG_PATH);
   const specPath = join(root, SPEC_PATH);
-  if (!existsSync(changelogPath)) {
+  if (!presentOrUnknown(changelogPath)) {
     console.error(`docs-auto: ${CHANGELOG_PATH} is missing; nothing to update`);
     process.exit(1);
   }
-  if (!existsSync(specPath)) {
+  if (!presentOrUnknown(specPath)) {
     console.error(`docs-auto: ${SPEC_PATH} is missing; nothing to update`);
     process.exit(1);
   }
@@ -156,11 +172,13 @@ const main = (): void => {
   const changelog = readFileSync(changelogPath, "utf8");
   const spec = readFileSync(specPath, "utf8");
   const archivePath = join(root, WORKSTREAM_ARCHIVE_PATH);
-  const archive = existsSync(archivePath) ? readFileSync(archivePath, "utf8") : "";
+  const archive = presentOrUnknown(archivePath) ? readFileSync(archivePath, "utf8") : "";
   const next = applyAutoDocs(changelog, spec, slug, note, archive);
-  if (next.changelog !== changelog) writeFileSync(changelogPath, next.changelog);
-  if (next.spec !== spec) writeFileSync(specPath, next.spec);
+  // Archive first: a looped/unwritable archive must fail before SPEC loses the moved
+  // blocks, leaving them in neither file on disk.
   if (next.archive !== archive) writeFileSync(archivePath, next.archive);
+  if (next.spec !== spec) writeFileSync(specPath, next.spec);
+  if (next.changelog !== changelog) writeFileSync(changelogPath, next.changelog);
   console.log(`docs-auto: ${next.changelog === changelog ? "behavior-change already declared" : "behavior-change generated"} for ${slug}`);
   console.log(`docs-auto: SPEC anchor ${next.spec === spec ? "already present" : "ensured"} for ${slug}`);
   if (next.archivedSlugs.length) {

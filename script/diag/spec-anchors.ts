@@ -30,8 +30,24 @@
  *
  * Pure helpers are exported for `test/spec-anchors.test.ts`; I/O lives in main().
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+};
+
+/** Detection probe: true when present or presence-unknown; the following read then fails loudly. */
+const presentOrUnknown = (path: string): boolean => {
+  try {
+    statSync(path);
+    return true;
+  } catch (error) {
+    return !provesAbsence(error);
+  }
+};
 
 const ROOT = join(import.meta.dir, "..", "..");
 const SPEC = join(ROOT, "SPEC.md");
@@ -196,7 +212,7 @@ export function validateAnchors(spec: string, maxLines: number = SPEC_MAX_LINES)
  * (nothing movable left) instead of letting the merge gate discover it a turn later.
  */
 function autoArchive(spec: string, protectSlug: string): string {
-  const archive = existsSync(ARCHIVE) ? readFileSync(ARCHIVE, "utf8") : "";
+  const archive = presentOrUnknown(ARCHIVE) ? readFileSync(ARCHIVE, "utf8") : "";
   const archival = archiveOldestBlocks(spec, archive, { protectSlug });
   if (archival.archivedSlugs.length) {
     writeFileSync(ARCHIVE, archival.archive);
