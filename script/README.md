@@ -10,7 +10,7 @@ lives in exactly one group below and is linked from this file.
 | --- | --- |
 | `build.ts` | Compile `src/tui.tsx` into `dist/tui.js`; `--check` fails on a stale artifact. |
 | `docs-watch.ts` | Derive changelog rows and page stamps; `check` fails when they are stale. |
-| `docs-auto.ts` | Insert a factual `behavior-change: <slug>` note when absent and ensure a per-slug SPEC anchor; `coordinator merge-next` calls it on the merged tree, commits the result, then runs `docs-watch.ts once`. No hand editing required. |
+| `docs-auto.ts` | Insert a factual `behavior-change: <slug>` note when absent, ensure a per-slug SPEC anchor, and auto-archive the oldest per-slug SPEC blocks to `specs/archive/workstreams.md` when SPEC.md exceeds its 2,070-line cap; `coordinator merge-next` calls it on the merged tree, commits the result, then runs `docs-watch.ts once`. No hand editing required. |
 | `invariant-sweep.ts` | Require `SPEC.md` + `docs/changelog.html` beside `src/core`/`src/runtime` behavior changes. Honors `GOAL_INVARIANT_BASE` for CI push ranges. |
 | `spec-check.ts` | Compute pack/test counts at gate time; never writes a marker. |
 | `tui-load-check.ts` | Load the built TUI entry to catch wiring errors a typecheck misses. |
@@ -42,7 +42,7 @@ frames the UI snapshot tests assert; the shared helpers keep flag parsing and th
 | `coordinator-bench.ts` | Stress the coordinator lease/lock paths. |
 | `diagnostics-summary.ts` | Summarize diagnostic artifacts (`bun run diag`). |
 | `rearm.ts` | Re-arm a stored goal (`bun run rearm`). |
-| `spec-anchors.ts` | Ensure/append per-slug SPEC workstream anchors. |
+| `spec-anchors.ts` | Ensure/append per-slug SPEC workstream anchors (zero-line inline anchors); `archive` rotates the oldest blocks into `specs/archive/workstreams.md` when SPEC.md exceeds its cap. `ensure`/`append` archive automatically too. |
 | `tabs.ts` | Instant roster of open session tabs (`list`, `count`, `new`, `open`); create or resume a tab in the current project. Run as `bun run tabs`. |
 | `todo-triage-audit.ts` | Read-only `TODO` marker triage. |
 

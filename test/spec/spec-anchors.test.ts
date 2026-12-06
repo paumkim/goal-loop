@@ -1,6 +1,15 @@
 /** Unit tests for the pure helpers behind the append-only per-slug SPEC.md anchors. */
 import { describe, expect, test } from "bun:test"
-import { REGION_END, REGION_START, appendAnchor, ensureAnchor, listAnchors, validateAnchors } from "../../script/diag/spec-anchors.ts"
+import {
+  REGION_END,
+  REGION_START,
+  appendAnchor,
+  archiveOldestBlocks,
+  ensureAnchor,
+  listAnchors,
+  specLineCount,
+  validateAnchors,
+} from "../../script/diag/spec-anchors.ts"
 
 const base = (blocks = "") => `# SPEC\n\n${REGION_START}\n${blocks}${REGION_END}\n\n## Historical workstreams\n`
 
@@ -8,8 +17,14 @@ describe("ensureAnchor", () => {
   test("inserts a balanced empty anchor just before the region end", () => {
     const spec = base()
     const next = ensureAnchor(spec, "my-slug")
-    expect(next).toContain("<!-- workstream:my-slug:start -->\n<!-- workstream:my-slug:end -->")
+    expect(next).toContain("<!-- workstream:my-slug:start --><!-- workstream:my-slug:end -->")
     expect(next.indexOf("my-slug")).toBeLessThan(next.indexOf(REGION_END))
+  })
+
+  test("adds zero lines: an empty anchor must not spend against the SPEC cap", () => {
+    const spec = ensureAnchor(base(), "a")
+    expect(specLineCount(ensureAnchor(spec, "b"))).toBe(specLineCount(spec))
+    expect(specLineCount(ensureAnchor(base(), "my-slug"))).toBe(specLineCount(base()))
   })
 
   test("is idempotent", () => {
@@ -34,7 +49,15 @@ describe("appendAnchor", () => {
     const spec = ensureAnchor(ensureAnchor(base(), "a"), "b")
     const next = appendAnchor(spec, "a", "### a prose\nline two")
     expect(next).toContain("<!-- workstream:a:start -->\n\n### a prose\nline two\n<!-- workstream:a:end -->")
-    expect(next).toContain("<!-- workstream:b:start -->\n<!-- workstream:b:end -->")
+    expect(next).toContain("<!-- workstream:b:start --><!-- workstream:b:end -->")
+    expect(validateAnchors(next)).toEqual([])
+  })
+
+  test("keeps single-line prose inline at zero added lines", () => {
+    const spec = ensureAnchor(base(), "a")
+    const next = appendAnchor(spec, "a", "one line of prose")
+    expect(next).toContain("<!-- workstream:a:start -->one line of prose<!-- workstream:a:end -->")
+    expect(specLineCount(next)).toBe(specLineCount(spec))
     expect(validateAnchors(next)).toEqual([])
   })
 
@@ -60,6 +83,66 @@ describe("appendAnchor", () => {
   })
 })
 
+describe("archiveOldestBlocks", () => {
+  // Document order: old (whole lines), packed+empty+new-start sharing one line, new.
+  const fixture = () =>
+    `${REGION_START}\n` +
+    `<!-- workstream:old:start -->\nold prose\n<!-- workstream:old:end -->\n` +
+    `<!-- workstream:packed:start -->packed prose<!-- workstream:packed:end -->` +
+    `<!-- workstream:empty:start --><!-- workstream:empty:end -->` +
+    `<!-- workstream:new:start -->\nnew prose\n<!-- workstream:new:end -->\n` +
+    `${REGION_END}\n`
+
+  test("moves the oldest non-empty block verbatim until the spec is under the cap", () => {
+    const spec = fixture()
+    const maxLines = specLineCount(spec) - 2
+    const out = archiveOldestBlocks(spec, "# Archive\n", { maxLines })
+    expect(out.archivedSlugs).toEqual(["old"])
+    expect(specLineCount(out.spec)).toBeLessThanOrEqual(maxLines)
+    expect(out.spec).not.toContain("old prose")
+    expect(out.archive).toContain("<!-- workstream:old:start -->\nold prose\n<!-- workstream:old:end -->")
+    // Younger blocks (packed inline, empty, newest) stay put.
+    expect(out.spec).toContain("packed prose")
+    expect(out.spec).toContain("<!-- workstream:empty:start --><!-- workstream:empty:end -->")
+    expect(out.spec).toContain("new prose")
+    expect(validateAnchors(out.spec)).toEqual([])
+  })
+
+  test("is idempotent once under the cap", () => {
+    const spec = fixture()
+    const maxLines = specLineCount(spec) - 2
+    const once = archiveOldestBlocks(spec, "# Archive\n", { maxLines })
+    const twice = archiveOldestBlocks(once.spec, once.archive, { maxLines })
+    expect(twice.spec).toBe(once.spec)
+    expect(twice.archive).toBe(once.archive)
+    expect(twice.archivedSlugs).toEqual([])
+  })
+
+  test("never moves the protected slug, even when it is not the newest", () => {
+    const spec = fixture()
+    // Packed removal reclaims no line; evicting packed + new (-2) is what gets under -2.
+    const maxLines = specLineCount(spec) - 2
+    const out = archiveOldestBlocks(spec, "", { maxLines, protectSlug: "old" })
+    expect(specLineCount(out.spec)).toBeLessThanOrEqual(maxLines)
+    expect(out.spec).toContain("<!-- workstream:old:start -->")
+    expect(out.spec).toContain("old prose")
+    expect(out.archivedSlugs).not.toContain("old")
+    expect(out.archivedSlugs.length).toBeGreaterThan(0)
+  })
+
+  test("leaves an under-cap spec and the archive untouched", () => {
+    const spec = fixture()
+    const out = archiveOldestBlocks(spec, "# Archive\n", { maxLines: specLineCount(spec) })
+    expect(out).toEqual({ spec, archive: "# Archive\n", archivedSlugs: [] })
+  })
+
+  test("skips empty anchors and reports nothing movable instead of discarding prose", () => {
+    const spec = `${REGION_START}\n<!-- workstream:empty:start --><!-- workstream:empty:end -->\n${REGION_END}\n`
+    const out = archiveOldestBlocks(spec, "# Archive\n", { maxLines: 2 })
+    expect(out).toEqual({ spec, archive: "# Archive\n", archivedSlugs: [] })
+  })
+})
+
 describe("validateAnchors", () => {
   test("flags an unbalanced anchor", () => {
     const spec = base("<!-- workstream:a:start -->\n").replace(REGION_END, "")
@@ -75,6 +158,12 @@ describe("validateAnchors", () => {
   test("listAnchors returns only balanced slugs", () => {
     const spec = base("<!-- workstream:a:start -->\nonly start\n<!-- workstream:b:start -->\n<!-- workstream:b:end -->\n")
     expect(listAnchors(spec)).toEqual(["b"])
+  })
+
+  test("flags a spec over the line cap and names the archive fix", () => {
+    expect(validateAnchors(base(), 2).join(" ")).toContain("exceeds 2 lines")
+    expect(validateAnchors(base(), 2).join(" ")).toContain("spec-anchors archive")
+    expect(validateAnchors(base())).toEqual([])
   })
 
   test("reports inverted markers alone without diagnosing an empty region", () => {
