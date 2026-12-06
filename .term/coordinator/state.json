@@ -2649,6 +2649,21 @@
       "submittedAt": "2026-12-06T08:02:58Z",
       "mergedAt": "2026-12-06T08:04:46Z",
       "mergedInto": "dev"
+    },
+    "shell-output-read-log-errors": {
+      "agent": "build",
+      "paths": "src/agents/foreground.ts,test/agents/foreground.test.ts",
+      "branch": "wt/shell-output-read-log-errors",
+      "worktree": "worktree/wt-shell-output-read-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T08:07:30Z",
+      "activityAt": "2026-12-06T08:10:44Z",
+      "activity": "submitted shell-output-read-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T08:07:30Z",
+      "submittedAt": "2026-12-06T08:10:44Z",
+      "mergedAt": "2026-12-06T08:12:32Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
