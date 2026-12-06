@@ -4,7 +4,7 @@
  * roots; graceful shutdown drains the writer and removes the socket. Nothing is
  * injected anywhere; capture is one-way into local SQLite.
  */
-import { createServer, type Server, type Socket } from "node:net"
+import { createConnection, createServer, type Server, type Socket } from "node:net"
 import { mkdirSync, chmodSync, rmSync, statSync, unlinkSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { EventStore } from "./store.ts"
@@ -46,6 +46,24 @@ const removeStaleSocket = (path: string): void => {
   }
 }
 
+/**
+ * True when a process still accepts connections on `path`. A crashed daemon leaves a socket file
+ * with no listener, so connecting fails immediately (ECONNREFUSED); only a successful connection
+ * proves that the path is owned by a live process and must not be unlinked.
+ */
+const socketHasListener = (path: string): Promise<boolean> =>
+  new Promise((resolve) => {
+    const probe = createConnection(path)
+    probe.once("connect", () => {
+      probe.destroy()
+      resolve(true)
+    })
+    probe.once("error", () => {
+      probe.destroy()
+      resolve(false)
+    })
+  })
+
 export async function startDaemon(options: DaemonOptions = {}): Promise<RunningDaemon> {
   const socketPath = options.socketPath ?? defaultSocketPath()
   const dbPath = options.dbPath ?? defaultDbPath()
@@ -56,6 +74,14 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
   ensureDir(dirname(dbPath))
   ensureDir(dirname(socketPath))
   if (dirname(socketPath) === socketDir()) ensureDir(socketDir())
+
+  // One daemon per socket: a live listener owns the path and must never be unlinked out from
+  // under its clients. Only a path that refuses connections is a crash leftover safe to replace.
+  // Probed before the store and watchers exist so a refused start leaves nothing running.
+  if (await socketHasListener(socketPath)) {
+    throw new Error(`local-context daemon already running on ${socketPath}`)
+  }
+  removeStaleSocket(socketPath)
 
   const store = new EventStore(dbPath, extraPatterns)
 
@@ -78,7 +104,6 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
   const watcher: WatcherHandle | undefined = watchRoots.length > 0 ? startWatcher(watchRoots, accept, extraPatterns, options.debounceMs) : undefined
 
   // --- shell telemetry listener on a local Unix socket ---
-  removeStaleSocket(socketPath)
   const server: Server = createServer((socket: Socket) => {
     let buffer = ""
     socket.setEncoding("utf8")
