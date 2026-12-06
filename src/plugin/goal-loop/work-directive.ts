@@ -43,7 +43,7 @@ export const WORK_AUTOMATION_NAME = "Work Loop"
  */
 export const WORK_RECAP = [
   "STATE: work loop armed — autonomous mode; reset on purpose.",
-  "NEXT: own one full cycle now, no asking: inspect backlog/history, specs, tests, tree/instructions; confirm clean+green baseline; claim ONE batched lease per theme/subsystem — all related items/sites (behavior fixes first, pure logging last), never a lone tiny slice if siblings remain. Fix → regression test → land via coordinator; report verified facts vs assumptions. Nothing safe: ≤3 lines, evidence; never manufacture churn.",
+  "NEXT: own one full cycle now, no asking: inspect backlog/history, specs, tests, tree/instructions; confirm clean+green baseline; claim ONE batched lease per theme/subsystem — all related items/sites (behavior fixes first, pure logging last), never a lone tiny slice if siblings remain. Fix → regression test → land via coordinator; report verified facts vs assumptions. Nothing safe: 1 short line, hash+why; never manufacture churn.",
   "WAKE: watcher re-triggers after 1 minute completely idle post-report (none → retry). Typing `stop` disarms.",
 ].join("\n")
 
@@ -87,7 +87,7 @@ export function workRetryText(sessionID: string): string {
 ---
 ${WORK_RECAP.split("\n").slice(1).join("\n")}
 ---
-Finish with a summary report (what changed, why, files, verification, risks); nothing safe left → say so briefly (≤3 lines) with evidence; never manufacture churn.`
+Finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.`
 }
 
 /** Returns true when the prompt was a work trigger and has been fully rewritten. */

@@ -34,6 +34,8 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(WORK_RECAP).toContain("verified facts vs assumptions")
     expect(WORK_RECAP).toContain("WAKE: watcher re-triggers after 1 minute completely idle post-report (none → retry)")
     expect(WORK_RECAP).toContain("never manufacture churn")
+    expect(WORK_RECAP).toContain("1 short line, hash+why")
+    expect(WORK_RECAP).not.toContain("≤3 lines")
     expect(WORK_RECAP).not.toContain("every 1 minute")
   })
 
