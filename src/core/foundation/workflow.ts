@@ -4,7 +4,7 @@
  * Pure layout decisions and template content live here; all fs writes are intentional, idempotent,
  * and never overwrite existing user content. Callers wire this from bootstrap/setup entrypoints.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { branchExists, findRepository, headSha } from "../coordinator/git.ts"
 
@@ -252,8 +252,27 @@ Read these before changing behavior:
 export const MAINTENANCE_START_MARKER = "<!-- goal-loop:maintenance:start -->"
 export const MAINTENANCE_END_MARKER = "<!-- goal-loop:maintenance:end -->"
 
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown, never safe-to-write. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
+/**
+ * Tri-state presence probe for the scaffold writes below, which promise "never overwrite":
+ * `existsSync` also reports false for ELOOP/EACCES/EMFILE, so unknown must read as present.
+ */
+const pathPresence = (path: string): "present" | "absent" | "unknown" => {
+  try {
+    statSync(path)
+    return "present"
+  } catch (error) {
+    return provesAbsence(error) ? "absent" : "unknown"
+  }
+}
+
 function ensureDir(dir: string, rel: string, created: string[], existing: string[]): void {
-  if (existsSync(dir)) {
+  if (pathPresence(dir) !== "absent") {
     existing.push(rel)
     return
   }
@@ -262,30 +281,39 @@ function ensureDir(dir: string, rel: string, created: string[], existing: string
 }
 
 function ensureFile(path: string, rel: string, content: string, created: string[], existing: string[]): void {
-  if (existsSync(path)) {
+  if (pathPresence(path) !== "absent") {
     existing.push(rel)
     return
   }
   mkdirSync(dirname(path), { recursive: true })
-  writeFileSync(path, content.endsWith("\n") ? content : `${content}\n`, "utf8")
+  try {
+    // `wx` is the atomic backstop: a file created between the probe and here still wins.
+    writeFileSync(path, content.endsWith("\n") ? content : `${content}\n`, { encoding: "utf8", flag: "wx" })
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === "EEXIST") {
+      existing.push(rel)
+      return
+    }
+    throw error
+  }
   created.push(rel)
 }
 
 /** Append missing gitignore lines (exact trimmed-line match). Never removes existing lines. */
 export function appendGitignoreRules(projectRoot: string, wanted: readonly string[], notes?: string[]): { created: boolean; added: string[]; existed: boolean } {
   const gitignorePath = join(projectRoot, ".gitignore")
-  const existed = existsSync(gitignorePath)
+  let existed = false
   let content = ""
-  if (existed) {
-    try {
-      content = readFileSync(gitignorePath, "utf8")
-    } catch (error) {
-      // Existing but unreadable: appending from an empty read would rewrite the file with
-      // only the wanted rules and drop every existing line. Leave it unchanged — and trace
-      // it in `notes` like the other scaffold reads, or the missing rules (and the
-      // untracked runtime files they would have covered) leave no sign anything failed.
+  try {
+    content = readFileSync(gitignorePath, "utf8")
+    existed = true
+  } catch (error) {
+    if (!provesAbsence(error)) {
+      // Existing (or presence-unknown) but unreadable: appending from an empty read would
+      // rewrite the file with only the wanted rules and drop every existing line. Leave it
+      // unchanged and trace it in `notes`, or the missing rules leave no sign anything failed.
       notes?.push(`.gitignore: could not be read (${String(error)}), left unchanged`)
-      return { created: false, added: [], existed }
+      return { created: false, added: [], existed: true }
     }
   }
   const lines = content.split("\n").map((line) => line.trim())
@@ -336,13 +364,13 @@ export function ensureGoalRuntimeLayout(projectRoot: string, learningPath?: stri
     if (parent.startsWith(resolve(projectRoot))) {
       const rel = parent.slice(resolve(projectRoot).length).replace(/^\/+/, "") || "."
       if (rel !== ".term/goal-loop" && rel !== ".term" && rel !== ".") {
-        if (existsSync(parent)) existing.push(rel)
+        if (pathPresence(parent) !== "absent") existing.push(rel)
         else {
           mkdirSync(parent, { recursive: true })
           created.push(rel)
         }
       }
-    } else if (!existsSync(parent)) {
+    } else if (pathPresence(parent) === "absent") {
       mkdirSync(parent, { recursive: true })
       // Outside project root: report absolute for clarity.
       created.push(parent)
@@ -432,7 +460,7 @@ export function ensureWorkflowDocs(projectRoot: string): { created: string[]; ex
   ensureFile(join(projectRoot, "SPEC.md"), "SPEC.md", specTemplate(), created, existing)
   // Seed docs/README.md (and docs/ dir) as a lightweight index/maintenance note.
   const docsDir = join(projectRoot, "docs")
-  if (!existsSync(docsDir)) {
+  if (pathPresence(docsDir) === "absent") {
     mkdirSync(docsDir, { recursive: true })
     created.push("docs/")
   } else {
@@ -506,7 +534,6 @@ function insertScriptEntry(text: string, key: string, value: string): string {
  */
 function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added" | "present" | "missing" | "failed" {
   const path = join(projectRoot, "package.json")
-  if (!existsSync(path)) return "missing"
   try {
     const original = readFileSync(path, "utf8")
     const parsed = JSON.parse(original) as { scripts?: Record<string, unknown> }
@@ -518,10 +545,11 @@ function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added"
     writeFileSync(path, updated, "utf8")
     return "added"
   } catch (error) {
-    // A missing package.json is the ordinary no-package case above and stays silent. Any other
-    // failure (unreadable, malformed, or a failed write) leaves the file unchanged and a trace in
-    // `notes` — logged once per startup as "startup scaffold" — instead of silently skipping the
-    // boundary script the scaffold just pointed AGENTS.md at.
+    // Only a proved-absent package.json is the ordinary no-package case and stays silent; an
+    // `existsSync` pre-check would read a presence-unknown file as missing and skip this trace.
+    // Any other failure leaves the file unchanged and traced in `notes` instead of silently
+    // skipping the boundary script the scaffold just pointed AGENTS.md at.
+    if (provesAbsence(error)) return "missing"
     notes.push(`package.json: could not be read or updated (${String(error)}), scripts.check:boundaries not added`)
     return "failed"
   }
@@ -546,12 +574,14 @@ export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaff
   const agentsPath = join(projectRoot, "AGENTS.md")
   let agents = ""
   let agentsUnreadable = false
-  if (existsSync(agentsPath)) {
-    try {
-      agents = readFileSync(agentsPath, "utf8")
-    } catch {
-      // Existing but unreadable: treating it as empty would rewrite AGENTS.md with only
-      // the pointer block and destroy its contents. Leave it unchanged instead.
+  try {
+    agents = readFileSync(agentsPath, "utf8")
+  } catch (error) {
+    if (!provesAbsence(error)) {
+      // Existing (or presence-unknown) but unreadable: treating it as empty would rewrite
+      // AGENTS.md with only the pointer block and destroy its contents. Leave it unchanged
+      // instead. Gating on `existsSync` first would misread a presence-unknown file as
+      // absent and take exactly that destructive path.
       agentsUnreadable = true
     }
   }
