@@ -22,6 +22,10 @@ export interface QueueStartInput {
   readonly api?: OpenCode
   /** Re-tick cadence in ms. 0 disables the heartbeat (used by CLI-driven and test paths). */
   readonly heartbeatMs?: number
+  /** Reports a failed heartbeat/manual tick. The tick is dropped and retried on the next beat, so
+   * this callback is the only trace that the loop is stalled. An unchanged repeat failure is
+   * reported once per failure run, not once per beat. */
+  readonly onTickError?: (sessionID: string, error: unknown) => void
 }
 
 export interface QueueStartResult {
@@ -42,6 +46,9 @@ const DUPLICATE_WINDOW_MS = 2_000
 interface SessionLoop {
   dir: string
   timer?: ReturnType<typeof setInterval>
+  onTickError?: (sessionID: string, error: unknown) => void
+  /** String() of the last reported tick failure; an identical repeat stays silent until a tick succeeds. */
+  lastTickError?: string
 }
 
 const loops = new Map<string, SessionLoop>()
@@ -61,7 +68,11 @@ function stopHeartbeat(sessionID: string): void {
 }
 
 /** One heartbeat / manual re-drive. Exported so it can be tested and called by hosts without a timer. */
-export function tickQueueLoop(sessionID: string, api?: OpenCode): Decision | undefined {
+export function tickQueueLoop(
+  sessionID: string,
+  api?: OpenCode,
+  onTickError?: (sessionID: string, error: unknown) => void,
+): Decision | undefined {
   const entry = loops.get(sessionID)
   const dir = entry?.dir
   if (!dir) return undefined
@@ -71,12 +82,32 @@ export function tickQueueLoop(sessionID: string, api?: OpenCode): Decision | und
     // never in a stale parent read from an old queue or a separately-created session.
     const engine = new Engine({ ...cfg, parent: sessionID }, api ?? new LiveOpenCode())
     const decision = engine.tick()
+    entry.lastTickError = undefined
     // A completed or stopped loop needs no more heartbeats.
     if (decision.action === "complete") stopHeartbeat(sessionID)
     return decision
-  } catch {
-    // A broken tick must not crash the host's timer; the next beat retries.
+  } catch (error) {
+    // A broken tick must not crash the host's timer; the next beat retries. It must still leave a
+    // trace — a persistently broken tick otherwise stalls the loop as silently as no heartbeat.
+    reportTickError(entry, sessionID, error, onTickError ?? entry.onTickError)
     return undefined
+  }
+}
+
+function reportTickError(
+  entry: SessionLoop,
+  sessionID: string,
+  error: unknown,
+  report: ((sessionID: string, error: unknown) => void) | undefined,
+): void {
+  if (!report) return
+  const fingerprint = String(error)
+  if (entry.lastTickError === fingerprint) return
+  entry.lastTickError = fingerprint
+  try {
+    report(sessionID, error)
+  } catch {
+    // Reporting runs in the tick's catch; a throwing reporter must not take the heartbeat down.
   }
 }
 
@@ -106,12 +137,12 @@ export function startQueueLoop(input: QueueStartInput): QueueStartResult {
 
   try {
     const result = engine.start(input.objective)
-    scheduleHeartbeat(input.sessionID, cfg.dir, api, cadence, result.decision)
+    scheduleHeartbeat(input.sessionID, cfg.dir, api, cadence, result.decision, input.onTickError)
     return result
   } catch (error) {
     // A failed first dispatch leaves the objective queued (the engine rolls the active mark back).
     // Keep the heartbeat so a later beat finishes the job instead of stranding the queue.
-    scheduleHeartbeat(input.sessionID, cfg.dir, api, cadence, { action: "idle", reason: "start failed" })
+    scheduleHeartbeat(input.sessionID, cfg.dir, api, cadence, { action: "idle", reason: "start failed" }, input.onTickError)
     throw error
   }
 }
@@ -122,9 +153,11 @@ function scheduleHeartbeat(
   api: OpenCode,
   cadence: number,
   decision: Decision,
+  onTickError?: (sessionID: string, error: unknown) => void,
 ): void {
   const entry = loops.get(sessionID) ?? { dir }
   entry.dir = dir
+  if (onTickError) entry.onTickError = onTickError
   clearHeartbeat(entry)
   if (cadence > 0 && decision.action !== "complete") {
     const timer = setInterval(() => tickQueueLoop(sessionID, api), cadence)
