@@ -3,9 +3,12 @@
  * when the backlog subsystem was deleted, so fix leases that landed afterwards never
  * updated its statuses. The close-closed-backlogs audit verified every open item
  * against HEAD and closed the 65 already resolved, each with closure evidence
- * (implementing commit or current-HEAD location). This pin keeps the ledger honest:
- * only the two items that still describe HEAD may remain open, and spot-checked
- * closures must carry their evidence hashes.
+ * (implementing commit or current-HEAD location). The decompose-open-backlog-items
+ * lease (2026-12-06) then split the last two open findings — merge-next-complexity
+ * and test-source-grep-pins — into lease-sized items in the live backlog
+ * (docs/improvement-backlog.json), closing both parents here with decomposition
+ * evidence and leaving zero open items in this frozen ledger. This pin keeps the
+ * ledger honest, and spot-checked closures must carry their evidence hashes.
  *
  * Closure protocol for any backlog item (the genuine-close standard this gate enforces):
  * close the item in the same lease as its fix, and flip status to done only after
@@ -76,10 +79,39 @@ const hasResolvableAnchor = (evidenceText: string): boolean => {
 }
 
 describe("archived improvement ledger closure audit", () => {
-  test("only the two still-open findings remain open", () => {
+  test("no archived findings remain open after the decomposition lease", () => {
     const open = ledger.items.filter((item) => item.status === "open").map((item) => item.id).sort()
-    expect(open).toEqual(["merge-next-complexity", "test-source-grep-pins"])
-    expect(ledger.items.filter((item) => item.status === "done")).toHaveLength(145)
+    expect(open).toEqual([])
+    expect(ledger.items.filter((item) => item.status === "done")).toHaveLength(147)
+  })
+
+  test("decomposed parents point at open lease-sized items in the live backlog", () => {
+    const live = JSON.parse(readFileSync(join(ROOT, "docs/improvement-backlog.json"), "utf8")) as {
+      items: Array<{ id: string; status: string; related?: string[] }>
+    }
+    const liveById = new Map(live.items.map((item) => [item.id, item]))
+    const expectOpenChildren = (parent: string, children: string[]) => {
+      expect(byId.get(parent)?.status).toBe("done")
+      for (const child of children) {
+        expect(liveById.get(child)?.status, child).toBe("open")
+        expect(liveById.get(child)?.related).toContain(parent)
+      }
+    }
+    expectOpenChildren("merge-next-complexity", [
+      "merge-next-args-extract",
+      "merge-next-fifo-extract",
+      "merge-next-bookkeeping-extract",
+      "merge-next-preflight-extract",
+      "merge-next-docs-fold-extract",
+      "merge-next-gate-extract",
+      "merge-next-land-extract",
+      "merge-next-lock-fail-extract",
+    ])
+    expectOpenChildren("test-source-grep-pins", [
+      "judge-wiring-source-pins-behavioral",
+      "command-separation-source-pins",
+      "src-read-test-lint",
+    ])
   })
 
   test("ids are unique and every status is open or done", () => {
