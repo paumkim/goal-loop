@@ -2427,6 +2427,21 @@
       "submittedAt": "2026-12-06T05:55:32Z",
       "mergedAt": "2026-12-06T05:57:20Z",
       "mergedInto": "dev"
+    },
+    "checkin-busy-log-errors": {
+      "agent": "build",
+      "paths": "src/runtime/controller/evaluation.ts,test/runtime/controller-background-deferral.test.ts",
+      "branch": "wt/checkin-busy-log-errors",
+      "worktree": "worktree/wt-checkin-busy-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T06:03:38Z",
+      "activityAt": "2026-12-06T06:07:10Z",
+      "activity": "submitted checkin-busy-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T06:03:38Z",
+      "submittedAt": "2026-12-06T06:07:10Z",
+      "mergedAt": "2026-12-06T06:08:57Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
