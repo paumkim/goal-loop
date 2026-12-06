@@ -105,6 +105,36 @@ describe("never destroy uncommitted work (requirement 1)", () => {
     expect(readFileSync(join(wt, "still-here.txt"), "utf8")).toBe("bytes\n")
   })
 
+  test("gitignored files in the lease worktree are preserved before a forced removal", () => {
+    setup("true")
+    const wt = claimCommitSubmit(
+      "preserve-ignored",
+      {
+        ".gitignore": "ignored.env\nnode_modules/\n",
+        "ignored.env": "secret bytes\n",
+        "node_modules/dep/index.js": "dependency\n",
+        "committed.txt": "in\n",
+      },
+      "2026-11-02T10:00:00+00:00",
+    )
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(0)
+    // The ignored file is uncommitted in the worktree; plain status cannot see it, so the
+    // old removal path force-deleted it with nothing saved.
+    expect(savedRefs().length).toBe(1)
+    const ref = savedRefs()[0]!
+    expect(git(dir, ["show", `${ref}^3:ignored.env`])).toBe("secret bytes\n")
+    // node_modules is a reproducible dependency tree, not user work: it is deliberately
+    // excluded so a real install is never copied into the stash on every removal.
+    expect(gitAllowFail(dir, ["show", `${ref}^3:node_modules/dep/index.js`]).status).not.toBe(0)
+    // The saved ref restores the ignored bytes like any other stash.
+    git(dir, ["stash", "apply", ref])
+    expect(readFileSync(join(dir, "ignored.env"), "utf8")).toBe("secret bytes\n")
+    git(dir, ["reset", "--hard", "HEAD"])
+    rmSync(join(dir, "ignored.env"), { force: true })
+    rmSync(join(dir, "node_modules"), { recursive: true, force: true })
+  })
+
   test("state.json-only dirt is the sanctioned exemption and does not block worktree removal", () => {
     setup("true")
     const wtLease = claimCommitSubmit("exempt", { committed: "y\n" }, "2026-11-02T10:00:00+00:00")

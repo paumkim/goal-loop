@@ -128,12 +128,13 @@ implicit guesses with facts.
 
 ## Uncommitted bytes are safe
 
-Any path that deletes a worktree first stashes the non-exempt dirt into
-`refs/coordinator/saved/<slug>-<epoch>` (a real stash commit, also listed in `git stash list`)
-and prints recovery commands, e.g. `git stash apply refs/coordinator/saved/<slug>-<epoch>`.
-The only exempt dirt is `.term/coordinator/state.json`. Claim and submit leave it dirty
-by design, and the merge flow restores it. Your uncommitted work never vanishes with a
-worktree.
+Any path that deletes a worktree first stashes the non-exempt dirt — gitignored files
+included — into `refs/coordinator/saved/<slug>-<epoch>` (a real stash commit, also listed
+in `git stash list`) and prints recovery commands, e.g.
+`git stash apply refs/coordinator/saved/<slug>-<epoch>`. The exempt dirt is
+`.term/coordinator/state.json` and the reproducible `node_modules` tree: claim and submit
+leave state.json dirty by design, and the merge flow restores it; a dependency install is
+rebuilt, not saved. Your uncommitted work never vanishes with a worktree.
 
 ## Worktree directory: `worktree/` (legacy `worktrees/`)
 
