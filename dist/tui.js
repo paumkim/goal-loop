@@ -5238,6 +5238,20 @@ var createGoalMirror = (dir = join2(tmpdir(), "goal-loop-mirror")) => {
   const remove = (sessionID) => {
     try {
       rmSync(fileFor(dir, sessionID), { force: true });
+    } catch (error) {
+      try {
+        console.warn("goal mirror remove failed", { sessionID, error: String(error) });
+      } catch {}
+    }
+  };
+  const readFailureBySession = new Map;
+  const warnReadFailureOnce = (sessionID, error) => {
+    const signature = String(error);
+    if (readFailureBySession.get(sessionID) === signature)
+      return;
+    readFailureBySession.set(sessionID, signature);
+    try {
+      console.warn("goal mirror read failed", { sessionID, error: signature });
     } catch {}
   };
   const read = (sessionID, directory) => {
@@ -5250,8 +5264,14 @@ var createGoalMirror = (dir = join2(tmpdir(), "goal-loop-mirror")) => {
         return;
       if (directory && !sameDirectory(parsed.directory, directory))
         return;
+      readFailureBySession.delete(sessionID);
       return parsed;
-    } catch {
+    } catch (error) {
+      if (error?.code === "ENOENT") {
+        readFailureBySession.delete(sessionID);
+        return;
+      }
+      warnReadFailureOnce(sessionID, error);
       return;
     }
   };
