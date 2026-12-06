@@ -3231,6 +3231,26 @@
       "submittedAt": "2026-12-06T14:46:59Z",
       "mergedAt": "2026-12-06T14:48:54Z",
       "mergedInto": "dev"
+    },
+    "detection-presence-probes": {
+      "agent": "opencode",
+      "paths": "src/core/coordinator/git.ts,src/core/foundation/bootstrap.ts,src/core/foundation/workflow.ts,src/core/judging/mirror.ts,packages/local-context/src/store.ts,packages/coordinator/bin/coordinator,test/coordinator/git.test.ts,test/coordinator/bootstrap.test.ts,test/tui/mirror.test.ts,test/core/workflow-presence-probes.test.ts,packages/local-context/test/readonly-errors.test.ts,test/coordinator/coordinator.test.ts",
+      "branch": "wt/detection-presence-probes",
+      "worktree": "worktree/wt-detection-presence-probes",
+      "status": "done",
+      "createdAt": "2026-12-06T15:00:37Z",
+      "activityAt": "2026-12-06T15:08:54Z",
+      "activity": "submitted detection-presence-probes — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T15:00:37Z",
+      "submittedAt": "2026-12-06T15:08:54Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T15:08:54Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-12-06T15:10:49Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
