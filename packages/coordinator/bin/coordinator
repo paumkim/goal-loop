@@ -6,8 +6,9 @@ set -uo pipefail
 #
 # Merge safety invariants (see docs/parallel-work.md):
 #   1. Uncommitted bytes are never destroyed. Any worktree removal first stashes the
-#      non-exempt dirt into a named ref (refs/coordinator/saved/<slug>-<ts>) and prints
-#      recovery commands. Only .term/coordinator/state.json dirt is exempt.
+#      non-exempt dirt — gitignored files included — into a named ref
+#      (refs/coordinator/saved/<slug>-<ts>) and prints recovery commands. Only
+#      .term/coordinator/state.json and the reproducible node_modules tree are exempt.
 #   2. Merge work happens in a dedicated worktree (worktree/wt-merge-check-*), never in
 #      the main checkout. The main checkout must be on dev and tracked-clean at the
 #      start of a merge step and is fast-forwarded onto the verified scratch branch.
@@ -518,12 +519,19 @@ dirty_count() {
 }
 
 # Stash the non-exempt dirt of a worktree into a named ref so the bytes survive
-# worktree removal. Returns 0 when the worktree is (now) clean of non-exempt dirt.
+# worktree removal. `include_ignored=1` also saves gitignored files (node_modules is
+# excluded: it is a reproducible dependency tree, not user work). Returns 0 when the
+# worktree is (now) clean of non-exempt dirt.
 preserve_dirt() {
-  local wt="$1" slug="$2" ts ref sha
+  local wt="$1" slug="$2" include_ignored="${3:-0}" ts ref sha
   ts=$(now_epoch)
   ref="refs/coordinator/saved/${slug}-${ts}"
-  (cd "$wt" && git stash push -q -u -m "coordinator: uncommitted work for lease ${slug} at ${ts}" -- . ':(exclude).term/coordinator/state.json') || {
+  local -a stash_flags=(-u) pathspec=(-- . ':(exclude).term/coordinator/state.json')
+  if [ "$include_ignored" = "1" ]; then
+    stash_flags=(-a)
+    pathspec+=( ':(exclude)node_modules' )
+  fi
+  (cd "$wt" && git stash push -q "${stash_flags[@]}" -m "coordinator: uncommitted work for lease ${slug} at ${ts}" "${pathspec[@]}") || {
     printf 'error: could not stash uncommitted work in %s; leaving the worktree in place\n' "$wt" >&2
     return 1
   }
@@ -537,6 +545,7 @@ preserve_dirt() {
     return 1
   }
   printf 'warning: preserved uncommitted work from %s\n' "$wt" >&2
+  [ "$include_ignored" = "1" ] && printf '  (gitignored files included; node_modules excluded)\n' >&2
   printf '  ref: %s (%s)\n' "$ref" "$sha" >&2
   printf '  recover: git stash apply %s\n' "$ref" >&2
   printf '       or: git branch recover-%s-%s %s && git stash apply recover-%s-%s\n' "$slug" "$ts" "$ref" "$slug" "$ts" >&2
@@ -544,17 +553,26 @@ preserve_dirt() {
 }
 
 # Remove a linked worktree without ever destroying uncommitted bytes. Only the
-# sanctioned .term/coordinator/state.json dirt may be lost.
+# sanctioned .term/coordinator/state.json dirt and reproducible node_modules may be lost.
+# `preserve_ignored=1` (lease worktrees) also saves gitignored files; coordinator scratch
+# worktrees pass 0 because their ignored files are runner artifacts, not user work.
 safe_remove_worktree() {
-  local wt="$1" slug="$2" reason="${3:-cleanup}"
+  local wt="$1" slug="$2" reason="${3:-cleanup}" preserve_ignored="${4:-0}"
   [ -d "$wt" ] || return 0
-  local dirty
+  local dirty include_ignored=0 ignored=0
   dirty=$(git -C "$wt" status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null || true)
-  if [ -n "$dirty" ]; then
-    preserve_dirt "$wt" "$slug" || return 1
+  if [ "$preserve_ignored" = "1" ]; then
+    # Plain status hides gitignored files that `worktree remove --force` would delete.
+    # Count them (excluding node_modules), so a worktree whose only dirt is ignored is
+    # still stashed before removal.
+    ignored=$(git -C "$wt" status --porcelain --ignored -- . ':(exclude).term/coordinator/state.json' ':(exclude)node_modules' 2>/dev/null | grep -c '^!!' || true)
+    [ "${ignored:-0}" -gt 0 ] && include_ignored=1
   fi
-  # Remaining dirt (if any) is the exempt state.json record; plain remove first,
-  # force only as a last resort — bytes are already safe by now.
+  if [ -n "$dirty" ] || [ "$include_ignored" = "1" ]; then
+    preserve_dirt "$wt" "$slug" "$include_ignored" || return 1
+  fi
+  # Remaining dirt (if any) is the exempt state.json record and node_modules; plain
+  # remove first, force only as a last resort — bytes are already safe by now.
   git -C "$MAIN_ROOT" worktree remove "$wt" >/dev/null 2>&1 || git -C "$MAIN_ROOT" worktree remove --force "$wt" >/dev/null 2>&1 || {
     printf 'warning: could not remove worktree %s; left in place\n' "$wt" >&2
     return 1
@@ -1238,7 +1256,7 @@ do_release() {
   release_release_lock
 
   if [ -d "$wt_abs" ]; then
-    if ! safe_remove_worktree "$wt_abs" "$slug" "released"; then
+    if ! safe_remove_worktree "$wt_abs" "$slug" "released" "1"; then
       printf 'warning: could not remove worktree %s; lease %s is marked done\n' "$wt_rel" "$slug" >&2
     fi
   fi
@@ -2144,7 +2162,7 @@ finish_merged_lease() {
   if wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
     warn_legacy_lease_path "$wt_rel"
     wt_abs="$MAIN_ROOT/$wt_rel"
-    safe_remove_worktree "$wt_abs" "$slug" "merged lease" || true
+    safe_remove_worktree "$wt_abs" "$slug" "merged lease" "1" || true
   else
     printf 'warning: lease %s records a worktree outside %s/; skipped cleanup (no path was touched)\n' "$slug" "$WORKTREE_DIR" >&2
   fi
