@@ -32,6 +32,43 @@ describe("background tracker", () => {
     expect(await tracker.busy(SID)).toEqual({ subagents: 0, shells: 0 })
   })
 
+  test("a rejecting parent lookup is reported once, survives as not-a-descendant, and deletion re-arms the report", async () => {
+    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    let failing = true
+    const tracker = new BackgroundTracker({
+      parentOf: async () => {
+        if (failing) throw new Error("host session read down")
+        return SID
+      },
+      log: { info() {}, error() {}, warn: (message: string, fields?: Record<string, unknown>) => void warnings.push({ message, fields }) } as any,
+    })
+    // Running, but its parent link was never event-fed (created before listening), so busy()
+    // must consult parentOf — the host-read path under test.
+    tracker.executionStarted("worker")
+
+    // Folding the rejection to undefined silently reads as "not a descendant" (0 subagents);
+    // the fallback stays, but exactly one warning per failure run must leave a trace.
+    expect(await tracker.busy(SID)).toEqual({ subagents: 0, shells: 0 })
+    expect(await tracker.busy(SID)).toEqual({ subagents: 0, shells: 0 })
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]!.message).toContain("background parent lookup failed")
+    expect(warnings[0]!.fields).toMatchObject({ sessionID: "worker" })
+    expect(String(warnings[0]!.fields?.error)).toContain("host session read down")
+
+    // Recovery: the lookup succeeds, the worker counts again, and no new warning fires.
+    failing = false
+    expect(await tracker.busy(SID)).toEqual({ subagents: 1, shells: 0 })
+    expect(warnings).toHaveLength(1)
+
+    // Deletion forgets the cached parent and the reported failure, so a reused id whose
+    // lookup fails again is a new run and reports again (still not a descendant).
+    tracker.sessionDeleted("worker")
+    tracker.executionStarted("worker")
+    failing = true
+    expect(await tracker.busy(SID)).toEqual({ subagents: 0, shells: 0 })
+    expect(warnings).toHaveLength(2)
+  })
+
   test("re-registering a reused child is idempotent and deletion forgets its identity", async () => {
     const tracker = new BackgroundTracker({ parentOf: async () => SID })
     startChild(tracker, "judge")
