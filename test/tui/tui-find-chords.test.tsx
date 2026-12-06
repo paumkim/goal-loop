@@ -3,17 +3,21 @@
  * feeds that signal to the keymap factory, and single-letter/digit chords yield to typing while the
  * query owns the keyboard. Mounts the real dialog body and clicks the real find row; no mocked dialog.
  *
- * Formally kept pin (residual-src-read-test-pins): the app.tsx glue below has no TUI host
- * harness that mounts the app root, so the signal wiring has no behavioral equivalent.
+ * The find-open state is the production `createFindOpenState` factory from `src/tui/app-helpers.ts` —
+ * the same object `app.tsx` destructures — so the signal, its setter and its reset are exercised
+ * behaviorally here, not through a test-owned signal. Residual accepted trust: `app.tsx` passing the
+ * factory members at its call sites (the dialog prop, the keymap layer, the three reset sites) is
+ * factory-callsite trust, the same posture as the tui-refresh lease: no harness mounts the app root,
+ * so those three one-line pass-throughs have no behavioral equivalent and are not claimed here.
  */
 import { describe, expect, test } from "bun:test"
 import { createSignal } from "solid-js"
 import { testRender } from "@opentui/solid"
 import { RGBA } from "@opentui/core"
 import type { JSX } from "@opentui/solid"
-import { readFileSync } from "node:fs"
 import { StatusDialogBody } from "../../src/status-dialog.tsx"
 import { dialogStatusCommands } from "../../src/core/ui/dialog-keys.ts"
+import { createFindOpenState } from "../../src/tui/app-helpers.ts"
 import type { HistoryTheme } from "../../src/tui-history.tsx"
 import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
@@ -57,13 +61,13 @@ const findIn = (frame: string, needle: string) => {
 
 describe("the dossier find bar yields single-key chords to typing", () => {
   test("host signal follows the bar; p/x/c/r and digit chords disarm, scroll keys stay armed", async () => {
-    const [hostFindOpen, setHostFindOpen] = createSignal(false)
+    const findState = createFindOpenState()
     const [view, setView] = createSignal<"overview" | "ledger" | "dossier">("dossier")
     let pins = 0
     let transcripts = 0
     const commands = dialogStatusCommands({
       open: () => true,
-      findOpen: hostFindOpen,
+      findOpen: findState.findOpen,
       session: () => goal.sessionID,
       togglePin: () => { pins += 1 },
       toggleExpanded: () => {},
@@ -78,11 +82,11 @@ describe("the dossier find bar yields single-key chords to typing", () => {
     })
     const byBind = (bind: string) => commands.find((command) => command.bind === bind)!
     const Harness = (): JSX.Element => (
-      <StatusDialogBody goal={goal} fallback="fb" theme={theme} elapsedMs={() => 1_000} nowMs={() => now} view={view} onViewChange={setView} onFindOpenChange={setHostFindOpen} />
+      <StatusDialogBody goal={goal} fallback="fb" theme={theme} elapsedMs={() => 1_000} nowMs={() => now} view={view} onViewChange={setView} onFindOpenChange={findState.setFindOpen} />
     )
     const setup = await testRender(() => <Harness />, { width: 112, height: 44 })
     await setup.renderOnce()
-    expect(hostFindOpen()).toBe(false)
+    expect(findState.findOpen()).toBe(false)
     for (const bind of ["p", "x", "c", "r", "1"]) expect(byBind(bind).enabled()).toBe(true)
     expect(byBind("down").enabled()).toBe(true)
 
@@ -90,7 +94,7 @@ describe("the dossier find bar yields single-key chords to typing", () => {
     expect(open).toBeDefined()
     await setup.mockMouse.click(open!.x + 2, open!.y)
     await setup.renderOnce()
-    expect(hostFindOpen()).toBe(true)
+    expect(findState.findOpen()).toBe(true)
     for (const bind of ["p", "x", "c", "r", "1"]) {
       expect(byBind(bind).enabled()).toBe(false)
       expect(byBind(bind).run()).toBe(false) // the host keeps dispatching the keystroke to the input
@@ -99,39 +103,41 @@ describe("the dossier find bar yields single-key chords to typing", () => {
     expect(transcripts).toBe(0)
     expect(byBind("down").enabled()).toBe(true) // scroll keys are still dialog keys
 
+    // The production reset (app.tsx close / onClose / teardown) clears a signal the dialog opened,
+    // and the chords arm again at once — typing reaches the dialog keys, not the query.
+    findState.resetFindOpen()
+    await setup.renderOnce()
+    expect(findState.findOpen()).toBe(false)
+    expect(byBind("p").enabled()).toBe(true)
+    expect(byBind("p").run()).not.toBe(false)
+    expect(pins).toBe(1)
+
     const close = findIn(setup.captureCharFrame(), "hide find")
     expect(close).toBeDefined()
     await setup.mockMouse.click(close!.x + 2, close!.y)
     await setup.renderOnce()
-    expect(hostFindOpen()).toBe(false)
+    expect(findState.findOpen()).toBe(false)
     expect(byBind("p").enabled()).toBe(true)
     expect(byBind("p").run()).not.toBe(false)
-    expect(pins).toBe(1)
+    expect(pins).toBe(2)
     await setup.renderer.destroy()
   })
 
   test("leaving the dossier tab reports find closed without a second click", async () => {
-    const [hostFindOpen, setHostFindOpen] = createSignal(false)
+    const findState = createFindOpenState()
     const [view, setView] = createSignal<"overview" | "ledger" | "dossier">("dossier")
     const Harness = (): JSX.Element => (
-      <StatusDialogBody goal={goal} fallback="fb" theme={theme} elapsedMs={() => 1_000} nowMs={() => now} view={view} onViewChange={setView} onFindOpenChange={setHostFindOpen} />
+      <StatusDialogBody goal={goal} fallback="fb" theme={theme} elapsedMs={() => 1_000} nowMs={() => now} view={view} onViewChange={setView} onFindOpenChange={findState.setFindOpen} />
     )
     const setup = await testRender(() => <Harness />, { width: 112, height: 44 })
     await setup.renderOnce()
     const open = findIn(setup.captureCharFrame(), "find in the record")
     await setup.mockMouse.click(open!.x + 2, open!.y)
     await setup.renderOnce()
-    expect(hostFindOpen()).toBe(true)
+    expect(findState.findOpen()).toBe(true)
     setView("overview")
     await setup.renderOnce()
-    expect(hostFindOpen()).toBe(false)
+    expect(findState.findOpen()).toBe(false)
     await setup.renderer.destroy()
-  })
-
-  test("the TUI host actually passes the signal both ways and resets it on close", () => {
-    const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
-    expect(src).toContain("onFindOpenChange={setStatusFindOpen}")
-    expect(src).toContain("findOpen: statusFindOpen,")
-    expect(src.match(/setStatusFindOpen\(false\)/g)?.length).toBeGreaterThanOrEqual(3)
   })
 })

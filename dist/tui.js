@@ -4,7 +4,7 @@ import { createElement as _$createElement12, setProp as _$setProp12, insert as _
 import { Plugin } from "@opencode/plugin/tui";
 import { TextAttributes as TextAttributes9 } from "@opentui/core";
 import { useTerminalDimensions as useTerminalDimensions3 } from "@opentui/solid";
-import { createSignal as createSignal7, ErrorBoundary as ErrorBoundary2 } from "solid-js";
+import { createSignal as createSignal8, ErrorBoundary as ErrorBoundary2 } from "solid-js";
 
 // node_modules/ansi-regex/index.js
 function ansiRegex({ onlyFirst = false } = {}) {
@@ -873,7 +873,7 @@ function userFacingError(error, maxLength = USER_ERROR_MAX_LENGTH) {
 
 // src/tui/dialog/status/body.tsx
 import { createElement as _$createElement9, setProp as _$setProp9, insert as _$insert9, effect as _$effect9, insertNode as _$insertNode8, createComponent as _$createComponent5, createTextNode as _$createTextNode7, memo as _$memo8 } from "@opentui/solid";
-import { For as For4, Show as Show4, createEffect, createMemo, createSignal as createSignal3, onCleanup as onCleanup2, untrack } from "solid-js";
+import { For as For4, Show as Show4, createEffect, createMemo, createSignal as createSignal4, onCleanup as onCleanup2, untrack } from "solid-js";
 
 // src/core/ui/find.ts
 var FOLD_MEMO_LIMIT = 8192;
@@ -1759,7 +1759,7 @@ function sealAckSegment(seal, ascii) {
 // src/tui/history/index.tsx
 import { createElement as _$createElement2, setProp as _$setProp2, insert as _$insert2, effect as _$effect2, createComponent as _$createComponent, insertNode as _$insertNode, memo as _$memo2, createTextNode as _$createTextNode } from "@opentui/solid";
 import { TextAttributes as TextAttributes2 } from "@opentui/core";
-import { For, Show, createSignal, onCleanup } from "solid-js";
+import { For, Show, createSignal as createSignal2, onCleanup } from "solid-js";
 
 // src/tui/affordance.tsx
 import { createElement as _$createElement, setProp as _$setProp, memo as _$memo, insert as _$insert, effect as _$effect } from "@opentui/solid";
@@ -2069,6 +2069,14 @@ var NOTICE_SIGNALS = new Set([
 ]);
 
 // src/tui/app-helpers.ts
+import { createSignal } from "solid-js";
+var createFindOpenState = () => {
+  const [findOpen, setFindOpen] = createSignal(false);
+  const resetFindOpen = () => {
+    setFindOpen(false);
+  };
+  return { findOpen, setFindOpen, resetFindOpen };
+};
 var createTimerBookkeeping = () => {
   const intentTimers = new Map;
   const terminalTimers = new Set;
@@ -2219,8 +2227,8 @@ var WhyLedger = (props) => {
   const theme = () => props.theme;
   const mono = () => props.mono === true;
   const ascii = () => props.ascii?.() === true || motionDisabled(process.env);
-  const [hovered, setHovered] = createSignal(null);
-  const [copied, setCopied] = createSignal(null);
+  const [hovered, setHovered] = createSignal2(null);
+  const [copied, setCopied] = createSignal2(null);
   let timer;
   const copy = (entry, key) => {
     if (!props.onCopyReason)
@@ -2327,7 +2335,7 @@ var VerdictTrail = (props) => {
   const dropped = () => props.dropped ?? 0;
   const trail = () => trailWindow(props.history, 24);
   const total = () => trail().total + dropped();
-  const [copiedTurn, setCopiedTurn] = createSignal(null);
+  const [copiedTurn, setCopiedTurn] = createSignal2(null);
   let copiedTimer;
   onCleanup(() => {
     if (copiedTimer)
@@ -2763,7 +2771,7 @@ var FindBar = (props) => {
 
 // src/tui/dialog/status/elsewhere.tsx
 import { createElement as _$createElement7, setProp as _$setProp7, insert as _$insert7, effect as _$effect7, insertNode as _$insertNode6, createTextNode as _$createTextNode5, createComponent as _$createComponent4, memo as _$memo6 } from "@opentui/solid";
-import { For as For3, Show as Show3, createSignal as createSignal2 } from "solid-js";
+import { For as For3, Show as Show3, createSignal as createSignal3 } from "solid-js";
 var ElsewhereBlock = (props) => {
   const OTHERS_VISIBLE = FOREIGN_ROWS_VISIBLE;
   const OTHERS_CONDITION_MAX = 34;
@@ -2786,9 +2794,9 @@ var ElsewhereBlock = (props) => {
     const rows = foreignLiveRows(props.others, props.ownSessionID);
     return rows.length > 0 ? rows : undefined;
   };
-  const [othersHovered, setOthersHovered] = createSignal2(null);
-  const [localOthersExpanded, setLocalOthersExpanded] = createSignal2(false);
-  const [foldHovered, setFoldHovered] = createSignal2(false);
+  const [othersHovered, setOthersHovered] = createSignal3(null);
+  const [localOthersExpanded, setLocalOthersExpanded] = createSignal3(false);
+  const [foldHovered, setFoldHovered] = createSignal3(false);
   const othersExpanded = () => props.expandedOthers?.() ?? localOthersExpanded();
   const toggleOthersExpanded = () => {
     try {
@@ -3048,7 +3056,7 @@ var StatusDialogBody = (props) => {
   const theme = () => props.theme;
   const ascii = motionDisabled(process.env) || props.mono === true;
   const mono = () => props.mono === true;
-  const [localView, setLocalView] = createSignal3("overview");
+  const [localView, setLocalView] = createSignal4("overview");
   const view = () => props.view?.() ?? localView();
   const setView = (next) => {
     const host = props.onViewChange;
@@ -3070,9 +3078,9 @@ var StatusDialogBody = (props) => {
   });
   const dossierRows = createMemo(() => dossierText() === undefined ? [] : dossierLines(dossierText()));
   const outline = createMemo(() => dossierText() === undefined ? [] : dossierOutline(dossierText()));
-  const [findOpen, setFindOpen] = createSignal3(false);
-  const [findQuery, setFindQuery] = createSignal3("");
-  const [findRef, setFindRef] = createSignal3(undefined);
+  const [findOpen, setFindOpen] = createSignal4(false);
+  const [findQuery, setFindQuery] = createSignal4("");
+  const [findRef, setFindRef] = createSignal4(undefined);
   const findQueryNow = () => findOpen() ? findQuery() : "";
   createEffect(() => props.onFindOpenChange?.(findOpen()));
   onCleanup2(() => {
@@ -3121,9 +3129,9 @@ var StatusDialogBody = (props) => {
     const goal = g();
     return goal ? evaluatorHint(goal) : null;
   };
-  const [copied, setCopied] = createSignal3(null);
+  const [copied, setCopied] = createSignal4(null);
   let copiedTimer;
-  const [failed, setFailed] = createSignal3(null);
+  const [failed, setFailed] = createSignal4(null);
   let failedTimer;
   const acknowledge = (key) => {
     if (failed() === key) {
@@ -3153,45 +3161,45 @@ var StatusDialogBody = (props) => {
     if (failedTimer)
       clearTimeout(failedTimer);
   });
-  const [verifyAck, setVerifyAck] = createSignal3(null);
+  const [verifyAck, setVerifyAck] = createSignal4(null);
   let verifyTimer;
   onCleanup2(() => {
     if (verifyTimer)
       clearTimeout(verifyTimer);
   });
   const verifySuffix = () => verifyAck() ?? "";
-  const [reachAck, setReachAck] = createSignal3(null);
+  const [reachAck, setReachAck] = createSignal4(null);
   let reachTimer;
   onCleanup2(() => {
     if (reachTimer)
       clearTimeout(reachTimer);
   });
   const reachSuffix = () => reachAck() ?? "";
-  const [signAck, setSignAck] = createSignal3(null);
+  const [signAck, setSignAck] = createSignal4(null);
   let signTimer;
   onCleanup2(() => {
     if (signTimer)
       clearTimeout(signTimer);
   });
   const signSuffix = () => signAck() ?? "";
-  const [sealAck, setSealAck] = createSignal3(null);
+  const [sealAck, setSealAck] = createSignal4(null);
   let sealTimer;
   onCleanup2(() => {
     if (sealTimer)
       clearTimeout(sealTimer);
   });
   const sealSuffix = () => sealAck() ?? "";
-  const [reasonHovered, setReasonHovered] = createSignal3(false);
-  const [conditionHovered, setConditionHovered] = createSignal3(false);
-  const [verifyHovered, setVerifyHovered] = createSignal3(false);
-  const [dossierHovered, setDossierHovered] = createSignal3(false);
-  const [saveHovered, setSaveHovered] = createSignal3(false);
-  const [verifyDossierHovered, setVerifyDossierHovered] = createSignal3(false);
-  const [reachDossierHovered, setReachDossierHovered] = createSignal3(false);
-  const [signDossierHovered, setSignDossierHovered] = createSignal3(false);
-  const [sealDossierHovered, setSealDossierHovered] = createSignal3(false);
-  const [findHovered, setFindHovered] = createSignal3(false);
-  const [closeHovered, setCloseHovered] = createSignal3(false);
+  const [reasonHovered, setReasonHovered] = createSignal4(false);
+  const [conditionHovered, setConditionHovered] = createSignal4(false);
+  const [verifyHovered, setVerifyHovered] = createSignal4(false);
+  const [dossierHovered, setDossierHovered] = createSignal4(false);
+  const [saveHovered, setSaveHovered] = createSignal4(false);
+  const [verifyDossierHovered, setVerifyDossierHovered] = createSignal4(false);
+  const [reachDossierHovered, setReachDossierHovered] = createSignal4(false);
+  const [signDossierHovered, setSignDossierHovered] = createSignal4(false);
+  const [sealDossierHovered, setSealDossierHovered] = createSignal4(false);
+  const [findHovered, setFindHovered] = createSignal4(false);
+  const [closeHovered, setCloseHovered] = createSignal4(false);
   const copyCondition = (condition) => {
     if (!props.onCopyCondition)
       return;
@@ -4196,7 +4204,7 @@ var StatusDialogBody = (props) => {
 // src/tui/hud/card.tsx
 import { createElement as _$createElement10, setProp as _$setProp10, memo as _$memo9, insert as _$insert10, createComponent as _$createComponent6, insertNode as _$insertNode9, effect as _$effect10, createTextNode as _$createTextNode8 } from "@opentui/solid";
 import { TextAttributes as TextAttributes7 } from "@opentui/core";
-import { createSignal as createSignal4, Show as Show5 } from "solid-js";
+import { createSignal as createSignal5, Show as Show5 } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
 var stateWord2 = (goal) => goal.status === "active" ? activityWord(goal) : goal.status;
 var CONTEXT_MENU_ROWS = 5;
@@ -4385,7 +4393,7 @@ var DialogFooter = (props) => {
   })();
 };
 var HudButton = (props) => {
-  const [hovered, setHovered] = createSignal4(false);
+  const [hovered, setHovered] = createSignal5(false);
   const mono = () => props.mono === true;
   return (() => {
     var _el$4 = _$createElement10("box"), _el$5 = _$createElement10("text");
@@ -4426,7 +4434,7 @@ var HudButton = (props) => {
   })();
 };
 var HudMenuRow = (props) => {
-  const [hovered, setHovered] = createSignal4(false);
+  const [hovered, setHovered] = createSignal5(false);
   const mono = () => props.mono === true;
   const enabled = () => props.enabled !== false;
   const active = () => enabled() && (hovered() || props.selected === true);
@@ -4482,8 +4490,8 @@ var HudCard = (props) => {
   const dimensions = useTerminalDimensions();
   const width = () => props.width ?? cardWidth(dimensions().width);
   const conditionCells = () => conditionWidth(width());
-  const [conditionHovered, setConditionHovered] = createSignal4(false);
-  const [whyHovered, setWhyHovered] = createSignal4(false);
+  const [conditionHovered, setConditionHovered] = createSignal5(false);
+  const [whyHovered, setWhyHovered] = createSignal5(false);
   const title = () => `${goalGlyph(ascii())} /goal`;
   const borderColor = () => borderAccentColor(theme(), g().status, {
     stuck: isRetryStuck(g())
@@ -6397,7 +6405,7 @@ var GoalRpc = Rpc.define({
 import { createElement as _$createElement11, setProp as _$setProp11, insert as _$insert11, memo as _$memo10, createComponent as _$createComponent7, insertNode as _$insertNode10, effect as _$effect11, createTextNode as _$createTextNode9, use as _$use2 } from "@opentui/solid";
 import { TextAttributes as TextAttributes8 } from "@opentui/core";
 import { useTerminalDimensions as useTerminalDimensions2 } from "@opentui/solid";
-import { createMemo as createMemo2, createSignal as createSignal5, createEffect as createEffect2, onCleanup as onCleanup3, Show as Show6, ErrorBoundary } from "solid-js";
+import { createMemo as createMemo2, createSignal as createSignal6, createEffect as createEffect2, onCleanup as onCleanup3, Show as Show6, ErrorBoundary } from "solid-js";
 var createHudView = (deps) => {
   const {
     context,
@@ -6415,7 +6423,7 @@ var createHudView = (deps) => {
     exportDossier
   } = deps;
   const motionOk = !reducedColor;
-  const [pinned, setPinned] = createSignal5(new Set);
+  const [pinned, setPinned] = createSignal6(new Set);
   const isPinned = (sessionID) => Boolean(sessionID && pinned().has(sessionID));
   const togglePin = (sessionID) => {
     if (!sessionID)
@@ -6440,10 +6448,10 @@ var createHudView = (deps) => {
       return next;
     });
   };
-  const [breathPhase, setBreathPhase] = createSignal5(0);
-  const [getHudSession, setHudSession] = createSignal5(undefined);
-  const [contextOpen, setContextOpen] = createSignal5(false);
-  const [contextIndex, setContextIndex] = createSignal5(0);
+  const [breathPhase, setBreathPhase] = createSignal6(0);
+  const [getHudSession, setHudSession] = createSignal6(undefined);
+  const [contextOpen, setContextOpen] = createSignal6(false);
+  const [contextIndex, setContextIndex] = createSignal6(0);
   const contextRowsFor = (sessionID) => {
     try {
       const goal = sessionID ? entries()[sessionID]?.goal : undefined;
@@ -6496,7 +6504,7 @@ var createHudView = (deps) => {
     }
   };
   const render = (props) => {
-    const [hovered, setHovered] = createSignal5(false);
+    const [hovered, setHovered] = createSignal6(false);
     const goal = createMemo2(() => {
       try {
         return live(props.sessionID);
@@ -6522,8 +6530,8 @@ var createHudView = (deps) => {
         return 0;
       }
     };
-    const [work, setWork] = createSignal5(null);
-    const [workNow, setWorkNow] = createSignal5(Date.now());
+    const [work, setWork] = createSignal6(null);
+    const [workNow, setWorkNow] = createSignal6(Date.now());
     createEffect2(() => {
       if (!props.sessionID)
         return;
@@ -6690,7 +6698,7 @@ var createHudView = (deps) => {
         return achievedAckAccentColor(context.theme, (terminal() ?? goal())?.history, false);
       return context.theme.text.muted;
     };
-    const [mountWidth, setMountWidth] = createSignal5(undefined);
+    const [mountWidth, setMountWidth] = createSignal6(undefined);
     const mountWidthOr = () => mountWidth() ?? dimensions().width;
     const cardFor = () => {
       const g = showing();
@@ -7065,11 +7073,11 @@ var createSessionCache = (deps) => {
 };
 
 // src/tui/notices.ts
-import { createSignal as createSignal6 } from "solid-js";
+import { createSignal as createSignal7 } from "solid-js";
 var ATTENTION_KINDS = new Set(["achieved", "impossible", "failed", "paused", "error"]);
 var NOTICE_TRAIL_CAP = 8;
 var createNotices = (deps) => {
-  const [noticeTrail, setNoticeTrail] = createSignal6({});
+  const [noticeTrail, setNoticeTrail] = createSignal7({});
   const noteNotice = (notice) => {
     setNoticeTrail((previous) => {
       const tail = [...previous[notice.sessionID] ?? [], notice].slice(-NOTICE_TRAIL_CAP);
@@ -7275,11 +7283,11 @@ var app_default = Plugin.define({
   setup(context) {
     const timers = createTimerBookkeeping();
     const rpc = context.client.rpc(GoalRpc);
-    const [entries, setEntries] = createSignal7({});
-    const [now, setNow] = createSignal7(Date.now());
-    const [statusDialogOpen, setStatusDialogOpen] = createSignal7(false);
-    const [others, setOthers] = createSignal7([]);
-    const [activity, setActivity] = createSignal7({});
+    const [entries, setEntries] = createSignal8({});
+    const [now, setNow] = createSignal8(Date.now());
+    const [statusDialogOpen, setStatusDialogOpen] = createSignal8(false);
+    const [others, setOthers] = createSignal8([]);
+    const [activity, setActivity] = createSignal8({});
     const noteSignal = (signal) => {
       const sid = signal.sessionID;
       if (!sid)
@@ -7327,7 +7335,7 @@ var app_default = Plugin.define({
       type: "execution-interrupted",
       sessionID: event.data.sessionID
     })));
-    const [dialogOthersStale, setDialogOthersStale] = createSignal7(false);
+    const [dialogOthersStale, setDialogOthersStale] = createSignal8(false);
     const refreshOthers = () => rpc.list({}).then((result) => {
       const goals = parseListGoalOutput(result);
       if (!goals) {
@@ -7341,12 +7349,16 @@ var app_default = Plugin.define({
       logUiError("refresh-others", error);
       setDialogOthersStale(true);
     });
-    const [statusDialogSession, setStatusDialogSession] = createSignal7(undefined);
-    const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal7(false);
-    const [dialogView, setDialogView] = createSignal7("overview");
-    const [dialogNoticeStale, setDialogNoticeStale] = createSignal7(false);
-    const [statusFindOpen, setStatusFindOpen] = createSignal7(false);
-    const [scrollRef, setScrollRef] = createSignal7(undefined);
+    const [statusDialogSession, setStatusDialogSession] = createSignal8(undefined);
+    const [foreignMoreExpanded, setForeignMoreExpanded] = createSignal8(false);
+    const [dialogView, setDialogView] = createSignal8("overview");
+    const [dialogNoticeStale, setDialogNoticeStale] = createSignal8(false);
+    const {
+      findOpen: statusFindOpen,
+      setFindOpen: setStatusFindOpen,
+      resetFindOpen
+    } = createFindOpenState();
+    const [scrollRef, setScrollRef] = createSignal8(undefined);
     const statusBody = (sessionID, fallback) => {
       const entry = () => entries()[sessionID];
       const goal = () => entry()?.goal ?? undefined;
@@ -7422,7 +7434,7 @@ var app_default = Plugin.define({
       }
       setStatusDialogOpen(false);
       setStatusDialogSession(undefined);
-      setStatusFindOpen(false);
+      resetFindOpen();
       setScrollRef(undefined);
     };
     const showStatusDialog = (sessionID, fallback) => {
@@ -7556,7 +7568,7 @@ var app_default = Plugin.define({
       }), () => {
         setStatusDialogOpen(false);
         setStatusDialogSession(undefined);
-        setStatusFindOpen(false);
+        resetFindOpen();
         setScrollRef(undefined);
       });
       context.ui.dialog.set({
@@ -7582,8 +7594,8 @@ var app_default = Plugin.define({
         }
       }
     };
-    const [terminalAcks, setTerminalAcks] = createSignal7({});
-    const [flashing, setFlashing] = createSignal7(new Set);
+    const [terminalAcks, setTerminalAcks] = createSignal8({});
+    const [flashing, setFlashing] = createSignal8(new Set);
     const releaseCompletion = (sessionID) => {
       try {
         if (hud.getHudSession() === sessionID)
@@ -7760,8 +7772,8 @@ var app_default = Plugin.define({
         refreshOthers();
     }, TICK_MS);
     const reducedColor = motionDisabled(process.env);
-    const [statusCopied, setStatusCopied] = createSignal7(false);
-    const [statusEscHovered, setStatusEscHovered] = createSignal7(false);
+    const [statusCopied, setStatusCopied] = createSignal8(false);
+    const [statusEscHovered, setStatusEscHovered] = createSignal8(false);
     const flashStatusCopied = () => {
       setStatusCopied(true);
       timers.noteStatusCopy(COPY_ACK_MS, () => setStatusCopied(false));
@@ -7975,7 +7987,7 @@ var app_default = Plugin.define({
       setFlashing(new Set);
       setStatusDialogOpen(false);
       setStatusDialogSession(undefined);
-      setStatusFindOpen(false);
+      resetFindOpen();
       setScrollRef(undefined);
     };
   }
