@@ -2493,12 +2493,22 @@
       "paths": "src/runtime/evaluator.ts,src/plugin/setup.ts,src/core/foundation/config.ts,src/runtime/controller/verify.ts,src/runtime/ports.ts,test/runtime/evaluator.test.ts,test/runtime/verifier.test.ts,test/runtime/verify.test.ts,test/core/config-defaults.test.ts,docs/config.html,README.md,SPEC.md",
       "branch": "wt/native-timeout-flow",
       "worktree": "worktree/wt-native-timeout-flow",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-06T06:45:10Z",
-      "activityAt": "2026-12-06T06:45:10Z",
-      "activity": "claimed native-timeout-flow — ready for work",
+      "activityAt": "2026-12-06T06:56:49Z",
+      "activity": "submitted native-timeout-flow — awaiting merge",
       "session": "ses_db5f26d49ffegCT1evZjd3dBsB",
-      "sessionAt": "2026-12-06T06:45:10Z"
+      "sessionAt": "2026-12-06T06:45:10Z",
+      "submittedAt": "2026-12-06T06:56:49Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T06:56:49Z",
+      "forcedScopeFiles": [
+        "docs/runtime.html",
+        "src/core/foundation/types.ts",
+        "src/runtime/controller/scheduled-retry/evaluator-retry.ts"
+      ],
+      "mergedAt": "2026-12-06T06:58:38Z",
+      "mergedInto": "dev"
     },
     "host-config-log-errors": {
       "agent": "build",
