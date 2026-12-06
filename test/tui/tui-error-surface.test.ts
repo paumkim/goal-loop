@@ -92,6 +92,12 @@ describe("src/tui.tsx user-facing error surfaces", () => {
     expect(source.match(/logUiError\("clear confirmation failed", error\)/g) ?? []).toHaveLength(2)
   })
 
+  test("opening the dashboard logs a fault from the entries read", () => {
+    // showStatusDialog logs and toasts its own faults; the entries() read in openDashboard
+    // runs before it, so a dead signal there must not swallow the click without a line.
+    expect(source).toContain('logUiError("open dashboard failed", error)')
+  })
+
   test("the two stack sites keep a plain user line beside a full-error log call", () => {
     const dialogCatch = source.slice(source.indexOf('showStatusDialogInner(sessionID, fallback)'), source.indexOf("const showStatusDialogInner"))
     expect(dialogCatch).toContain("logUiError(\"status dialog failed\", error)")
@@ -161,6 +167,29 @@ describe("src/tui presentational copy/button handlers", () => {
     expect(elsewhere).toContain('logUiError("open elsewhere transcript failed", error)')
     const body = strip(readFileSync(new URL("../../src/tui/dialog/status/body.tsx", import.meta.url), "utf8"))
     expect(body).toContain('logUiError("switch dialog view failed", error)')
+  })
+
+  test("dialog body copy and sweep-row faults reach the host log", () => {
+    const body = strip(readFileSync(new URL("../../src/tui/dialog/status/body.tsx", import.meta.url), "utf8"))
+    // The in-row fail ack still paints on a fault; the host log now also records it, as the
+    // HUD-card and history copy catches already do — a transient glyph alone leaves no trace.
+    expect(body).not.toContain("catch {")
+    for (const title of [
+      "copy condition failed",
+      "copy reason failed",
+      "copy verify failed",
+      "copy dossier failed",
+      "save dossier failed",
+      "verify dossier failed",
+      "reach dossier failed",
+      "sign dossier failed",
+      "seal dossier failed",
+      "copy dossier section failed",
+    ]) {
+      expect(body, `${title} is logged`).toContain(`logUiError("${title}", error)`)
+    }
+    // The count pins every log call in the file: the 10 row catches above plus the view-switch.
+    expect(body.match(/logUiError\(/g) ?? []).toHaveLength(11)
   })
 
   test("history reason-copy faults reach the host log (ledger and trail)", () => {

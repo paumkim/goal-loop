@@ -235,7 +235,8 @@ export const StatusDialogBody = (props: {
     try {
       props.onCopyCondition(condition)
       acknowledge("condition")
-    } catch {
+    } catch (error) {
+      logUiError("copy condition failed", error)
       // Best-effort: the host may detach, but the failure still lands in the row's affordance cell.
       failAck("condition")
     }
@@ -245,7 +246,8 @@ export const StatusDialogBody = (props: {
     try {
       props.onCopyReason(reason)
       acknowledge("reason")
-    } catch {
+    } catch (error) {
+      logUiError("copy reason failed", error)
       // Best-effort: the host may detach, but the failure still lands in the row's affordance cell.
       failAck("reason")
     }
@@ -255,7 +257,8 @@ export const StatusDialogBody = (props: {
     try {
       props.onCopyVerify(tail || command)
       acknowledge("verify")
-    } catch {
+    } catch (error) {
+      logUiError("copy verify failed", error)
       // Best-effort: the host may detach, but the failure still lands in the row's affordance cell.
       failAck("verify")
     }
@@ -266,7 +269,8 @@ export const StatusDialogBody = (props: {
     try {
       props.onCopyDossier(text)
       acknowledge("dossier")
-    } catch {
+    } catch (error) {
+      logUiError("copy dossier failed", error)
       // Best-effort: the host may detach, but the failure still lands in the row's affordance cell.
       failAck("dossier")
     }
@@ -277,7 +281,8 @@ export const StatusDialogBody = (props: {
     try {
       props.onSaveDossier()
       acknowledge("save")
-    } catch {
+    } catch (error) {
+      logUiError("save dossier failed", error)
       // Best-effort: the host may detach, but the failure still lands in the row's affordance cell.
       failAck("save")
     }
@@ -292,7 +297,8 @@ export const StatusDialogBody = (props: {
         if (verifyTimer) clearTimeout(verifyTimer)
         verifyTimer = setTimeout(() => setVerifyAck(null), SWEEP_ACK_MS)
       }
-    } catch {
+    } catch (error) {
+      logUiError("verify dossier failed", error)
       // Best-effort: reuse the sweep's own ack signal so the row carries one ack — its failure.
       setVerifyAck(SWEEP_FAILURE_ACK)
       if (verifyTimer) clearTimeout(verifyTimer)
@@ -309,7 +315,8 @@ export const StatusDialogBody = (props: {
         if (reachTimer) clearTimeout(reachTimer)
         reachTimer = setTimeout(() => setReachAck(null), SWEEP_ACK_MS)
       }
-    } catch {
+    } catch (error) {
+      logUiError("reach dossier failed", error)
       // Best-effort: reuse the sweep's own ack signal so the row carries one ack — its failure.
       setReachAck(SWEEP_FAILURE_ACK)
       if (reachTimer) clearTimeout(reachTimer)
@@ -326,7 +333,8 @@ export const StatusDialogBody = (props: {
         if (signTimer) clearTimeout(signTimer)
         signTimer = setTimeout(() => setSignAck(null), SWEEP_ACK_MS)
       }
-    } catch {
+    } catch (error) {
+      logUiError("sign dossier failed", error)
       // Best-effort: reuse the sweep's own ack signal so the row carries one ack — its failure.
       setSignAck(SWEEP_FAILURE_ACK)
       if (signTimer) clearTimeout(signTimer)
@@ -343,7 +351,8 @@ export const StatusDialogBody = (props: {
         if (sealTimer) clearTimeout(sealTimer)
         sealTimer = setTimeout(() => setSealAck(null), SWEEP_ACK_MS)
       }
-    } catch {
+    } catch (error) {
+      logUiError("seal dossier failed", error)
       // Best-effort: reuse the sweep's own ack signal so the row carries one ack — its failure.
       setSealAck(SWEEP_FAILURE_ACK)
       if (sealTimer) clearTimeout(sealTimer)
@@ -356,7 +365,8 @@ export const StatusDialogBody = (props: {
     try {
       props.onCopyDossierSection(entry.label, entry.raw)
       acknowledge(`section:${entry.id}`)
-    } catch {
+    } catch (error) {
+      logUiError("copy dossier section failed", error)
       // Best-effort: the host may detach, but the failure still lands in the chip's affordance cell.
       failAck(`section:${entry.id}`)
     }
