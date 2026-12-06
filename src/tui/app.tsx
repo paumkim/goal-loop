@@ -324,7 +324,7 @@ export default Plugin.define({
         hud.setContextOpen(false)
         hud.setContextIndex(0)
         hud.dropPin(sessionID)
-      } catch {}
+      } catch (error) { logUiError("hud completion release failed", error) }
     }
     const noteTerminal = (sessionID: string, goal: GoalSnapshot) => {
       const ack = { goal, at: Date.now() }
@@ -686,7 +686,7 @@ export default Plugin.define({
         const sessionID = currentSession()
         const goal = live(sessionID) ?? entries()[sessionID ?? ""]?.goal
         action(sessionID, goal)
-      } catch {}
+      } catch (error) { logUiError("dossier action failed", error) }
     }
 
     registerGlobalKeymap({

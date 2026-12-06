@@ -405,7 +405,7 @@ export const createHudView = (deps: HudViewDeps) => {
         if (statusDialogOpen()) return
         setContextOpen(false)
         setHudSession((current) => (props.sessionID && current === props.sessionID ? undefined : props.sessionID))
-      } catch {}
+      } catch (error) { logUiError("hud toggle failed", error) }
     }
     return (
       <ErrorBoundary fallback={() => <box />}>
@@ -432,7 +432,7 @@ export const createHudView = (deps: HudViewDeps) => {
               // Right click opens the dashboard directly; left click toggles the card; other buttons are inert.
               if (event.button === 2) openDashboard(props.sessionID)
               else if (event.button === 0) toggleHud()
-            } catch {}
+            } catch (error) { logUiError("hud pill mouse-up failed", error) }
           }}
         >
           <text fg={glyphColor()} wrapMode="none" flexShrink={0} attributes={pillAttrs()}>

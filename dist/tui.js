@@ -6590,7 +6590,9 @@ var createHudView = (deps) => {
           return;
         setContextOpen(false);
         setHudSession((current) => props.sessionID && current === props.sessionID ? undefined : props.sessionID);
-      } catch {}
+      } catch (error) {
+        logUiError("hud toggle failed", error);
+      }
     };
     return _$createComponent7(ErrorBoundary, {
       fallback: () => _$createElement11("box"),
@@ -6621,7 +6623,9 @@ var createHudView = (deps) => {
                     openDashboard(props.sessionID);
                   else if (event.button === 0)
                     toggleHud();
-                } catch {}
+                } catch (error) {
+                  logUiError("hud pill mouse-up failed", error);
+                }
               });
               _$setProp11(_el$2, "wrapMode", "none");
               _$setProp11(_el$2, "flexShrink", 0);
@@ -7438,7 +7442,9 @@ var app_default = Plugin.define({
         hud.setContextOpen(false);
         hud.setContextIndex(0);
         hud.dropPin(sessionID);
-      } catch {}
+      } catch (error) {
+        logUiError("hud completion release failed", error);
+      }
     };
     const noteTerminal = (sessionID, goal) => {
       const ack = {
@@ -7789,7 +7795,9 @@ var app_default = Plugin.define({
         const sessionID = currentSession();
         const goal = live(sessionID) ?? entries()[sessionID ?? ""]?.goal;
         action(sessionID, goal);
-      } catch {}
+      } catch (error) {
+        logUiError("dossier action failed", error);
+      }
     };
     registerGlobalKeymap({
       addLayer: (factory) => context.keymap.layer(factory),
