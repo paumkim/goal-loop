@@ -7,10 +7,10 @@
  * lease (2026-12-06) then split the last two open findings — merge-next-complexity
  * and test-source-grep-pins — into lease-sized items in the live backlog
  * (docs/improvement-backlog.json), closing both parents here with decomposition
- * evidence and leaving zero open items in this frozen ledger. The
- * test-source-grep-pins children then landed done in src-read-test-pins-migration
- * (2026-12-06) with closure evidence; the merge-next children remain open.
- * This pin keeps the
+ * evidence and leaving zero open items in this frozen ledger. Both sets of
+ * children then landed done with closure evidence: test-source-grep-pins in
+ * src-read-test-pins-migration and merge-next-complexity in
+ * merge-next-extractions (2026-12-06). This pin keeps the
  * ledger honest, and spot-checked closures must carry their evidence hashes.
  *
  * Closure protocol for any backlog item (the genuine-close standard this gate enforces):
@@ -93,13 +93,6 @@ describe("archived improvement ledger closure audit", () => {
       items: Array<{ id: string; status: string; related?: string[]; evidence?: string[] }>
     }
     const liveById = new Map(live.items.map((item) => [item.id, item]))
-    const expectOpenChildren = (parent: string, children: string[]) => {
-      expect(byId.get(parent)?.status).toBe("done")
-      for (const child of children) {
-        expect(liveById.get(child)?.status, child).toBe("open")
-        expect(liveById.get(child)?.related).toContain(parent)
-      }
-    }
     const expectDoneChildren = (parent: string, children: string[]) => {
       expect(byId.get(parent)?.status).toBe("done")
       for (const child of children) {
@@ -113,7 +106,9 @@ describe("archived improvement ledger closure audit", () => {
         expect(hasResolvableAnchor(evidence), child).toBe(true)
       }
     }
-    expectOpenChildren("merge-next-complexity", [
+    // Landed together in merge-next-extractions, sequenced args/FIFO/preflight/
+    // docs-fold/gate/land/bookkeeping with the lock/fail plumbing extracted last.
+    expectDoneChildren("merge-next-complexity", [
       "merge-next-args-extract",
       "merge-next-fifo-extract",
       "merge-next-bookkeeping-extract",

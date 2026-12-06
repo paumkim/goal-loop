@@ -6,18 +6,68 @@
 # directly. Sourcing is load-bearing, not cosmetic: these functions must run
 # in the coordinator's own shell because do_merge_next installs EXIT/TERM/
 # INT/HUP traps, holds the merge flock on fd 9, and shares locals
-# (scratch, merge_wt, rebase_*, STATE_STASH) with its nested fail() and
-# release_merge_lock() closures. A separate process would inherit none of
-# that. Shared helpers (lease_field, state_*, trial_merge,
+# (scratch, merge_wt, rebase_*, STATE_STASH) with the top-level fail() and
+# release_merge_lock() helpers through bash dynamic scoping: they declare
+# none of those names and resolve them from do_merge_next's frame at call
+# time. A separate process would inherit none of that. Shared helpers
+# (lease_field, state_*, trial_merge,
 # safe_remove_worktree, ...) stay defined in `coordinator` and resolve at
 # call time, after every definition has loaded. The merge-safety invariants
 # at the top of `coordinator` apply unchanged to this file.
 
-do_merge_next() {
-  need_jq
-  ensure_state
-  read_config
-  local review=0 target="" explicit_target=0 wait=0 force=0 wait_for_turn=0
+# Merge lock release + failure plumbing, used by every do_merge_next phase and by
+# the EXIT/TERM/INT/HUP traps (codes 143/130/129 installed at the call site). These
+# were nested closures; as top-level helpers they declare NONE of the shared names
+# (lock_dir/lock_file/scratch/merge_wt/rebase_wt/rebase_branch): bash dynamic scope
+# resolves them from do_merge_next's frame at call time, which is exactly how the
+# closures reached them, including from phases called by do_merge_next and from trap
+# handlers firing inside those phases. fail() exits 1 after cleanup, as before.
+release_merge_lock() {
+  restore_state_stash
+  if [ -f "$STATE_FILE" ] && command -v jq >/dev/null 2>&1; then
+    (
+      exec 8<>"$DATA_DIR/.state.lock" 2>/dev/null || exit 0
+      if command -v flock >/dev/null 2>&1; then flock 8 || exit 0; fi
+      local _tmp
+      _tmp=$(mktemp "$DATA_DIR/.state.XXXXXX" 2>/dev/null) || exit 0
+      if jq '.mergeLock = null' "$STATE_FILE" > "$_tmp" 2>/dev/null; then
+        chmod 644 "$_tmp" 2>/dev/null || true
+        mv "$_tmp" "$STATE_FILE"
+      else
+        rm -f "$_tmp"
+      fi
+    )
+  fi
+  : > "$lock_file" 2>/dev/null || true
+  rm -f "$lock_dir/holder" 2>/dev/null || true
+  rmdir "$lock_dir" 2>/dev/null || true
+  if command -v flock >/dev/null 2>&1; then flock -u 9 2>/dev/null || true; fi
+  { exec 9>&-; } 2>/dev/null || true
+  trap - EXIT
+  return 0
+}
+# fail(): leave dev untouched, clean up the scratch machinery, print recovery. $1=message, $2=recovery hint (optional)
+fail() {
+  printf 'error: %s\n' "$1" >&2
+  [ -n "${2:-}" ] && printf 'recovery: %s\n' "$2" >&2
+  # remove the merge worktree without ever destroying bytes (it should be clean after --abort; be safe anyway)
+  if present_or_unknown "$merge_wt"; then
+    safe_remove_worktree "$merge_wt" "${scratch}" "failed merge" >/dev/null 2>&1 || true
+  fi
+  git -C "$MAIN_ROOT" branch -D "$scratch" >/dev/null 2>&1 || true
+  if [ -n "$rebase_wt" ] && present_or_unknown "$rebase_wt"; then
+    safe_remove_worktree "$rebase_wt" "${rebase_branch:-rebase-scratch}" "failed auto-rebase" >/dev/null 2>&1 || true
+  fi
+  [ -n "$rebase_branch" ] && git -C "$MAIN_ROOT" branch -D "$rebase_branch" >/dev/null 2>&1 || true
+  release_merge_lock
+  exit 1
+}
+
+# Parse merge-next flags and validate an explicit target. Assigns the caller's
+# review/target/explicit_target/wait/force/wait_for_turn locals (bash dynamic
+# scope: do_merge_next declares them before the call). Returns 2 after printing
+# usage for --help; every error path exits 1 exactly as the inline loop did.
+merge_next_parse_args() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --help|-h)
@@ -29,7 +79,7 @@ do_merge_next() {
         printf '                   a stale target onto current dev and gate the merged tree before landing\n'
         printf '  --wait-for-turn  wait until the target is the head of the FIFO merge queue\n'
         printf '  --force          land a non-head lease now, overriding the FIFO guard\n'
-        return 0 ;;
+        return 2 ;;
       --review)
         review=1; shift ;;
       --wait)
@@ -60,68 +110,19 @@ do_merge_next() {
     printf 'error: invalid lease name %s (expected slugify output)\n' "$target" >&2
     exit 1
   fi
+}
 
-  local caller_slug=""
-  local cur_branch
-  cur_branch=$(git -C "$ROOT" branch --show-current 2>/dev/null || printf '')
-  case "$cur_branch" in
-    wt/*) caller_slug="${cur_branch#wt/}" ;;
-  esac
+# Oldest submitted lease in the merge snapshot: the FIFO head that owns the next merge.
+fifo_head() {
+  jq -r '[ .leases | to_entries[] | select(.value.status=="submitted") ]
+         | sort_by(.value.submittedAt // .value.createdAt // "") | .[0].key // empty' "$(merge_state_snapshot)" 2>/dev/null || true
+}
 
-  local slug branch
-  if [ -n "$target" ]; then
-    slug="$target"
-  else
-    # Default to the caller's own submitted lease; never land someone else's lease without --target.
-    slug="$caller_slug"
-    if [ -z "$slug" ]; then
-      local any_submitted
-      any_submitted=$(jq -r '[.leases | to_entries[] | select(.value.status=="submitted") | .key] | .[0] // empty' "$(merge_state_snapshot)" 2>/dev/null || true)
-      if [ -n "$any_submitted" ]; then
-        printf 'error: merge-next must target a lease explicitly; run from your wt/<slug> worktree or pass --target <slug> (submitted: %s)\n' "$any_submitted" >&2
-      else
-        printf 'no submitted tasks\n'
-      fi
-      if [ -n "$any_submitted" ]; then exit 1; else return 0; fi
-    fi
-  fi
-
-  # --wait / --wait-for-turn drain any peer merge before validating or reading the
-  # FIFO head: while a merge runs, the live state file is reset to the committed
-  # copy and a lease submitted after it started exists only in the pre-merge
-  # snapshot, so reading live state first reports a queued lease as missing
-  # ("no lease for") and the caller retries by hand. Pre-lock lease reads below
-  # use that snapshot; the authoritative re-read happens inside the lock.
-  if [ "$wait" -eq 1 ] || [ "$wait_for_turn" -eq 1 ]; then
-    do_await_merge || exit 1
-  fi
-
-  # Validate target lease (re-read inside lock below as well) and ownership.
-  local lease_status
-  lease_status=$(lease_field "$slug" status "" "$(merge_state_snapshot)")
-  if [ -z "$lease_status" ]; then
-    printf 'error: no lease for %s\n' "$slug" >&2
-    exit 1
-  fi
-  if [ "$lease_status" != "submitted" ]; then
-    if [ "$explicit_target" -eq 0 ] && [ -z "$caller_slug" ]; then
-      printf 'no submitted tasks\n'
-      return 0
-    fi
-    printf 'error: lease %s is %s, expected submitted\n' "$slug" "$lease_status" >&2
-    exit 1
-  fi
-  if [ "$explicit_target" -eq 0 ] && [ "$slug" != "$caller_slug" ]; then
-    printf 'error: refusing to land lease %s (not owned by caller); pass --target %s to land it explicitly\n' "$slug" "$slug" >&2
-    exit 1
-  fi
-
-  # FIFO: the oldest submitted lease owns the next merge. Landing a non-head lease out of order is
-  # what forces everyone behind it to rebase; refuse unless --force, or wait with --wait-for-turn.
-  fifo_head() {
-    jq -r '[ .leases | to_entries[] | select(.value.status=="submitted") ]
-           | sort_by(.value.submittedAt // .value.createdAt // "") | .[0].key // empty' "$(merge_state_snapshot)" 2>/dev/null || true
-  }
+# FIFO guard: refuse to land a non-head lease out of order unless --force, or wait
+# with --wait-for-turn until this lease reaches the head. $1=slug $2=force $3=wait_for_turn.
+# Every refusal/usage message stays byte-identical to the inline block it replaces.
+merge_next_wait_for_fifo_head() {
+  local slug="$1" force="$2" wait_for_turn="$3"
   local head
   head=$(fifo_head)
   if [ -n "$head" ] && [ "$slug" != "$head" ] && [ "$force" -eq 0 ]; then
@@ -147,77 +148,19 @@ do_merge_next() {
       exit 1
     fi
   fi
+}
 
-  branch=$(lease_field "$slug" branch "wt/$slug" "$(merge_state_snapshot)")
-
-  # (--wait already drained the peer merge lock above; at the stale-base guard
-  # below it auto-rebases a stale target onto current dev and the merged-tree
-  # gate then validates what lands. The lock is still acquired below under the
-  # same flock.)
-
-  # acquire serial lock: flock (when available) plus a mkdir lock dir for visibility
-  local lock_dir="$DATA_DIR/.merge-lock"
-  local lock_file="$DATA_DIR/.merge-lock-file"
-  local epoch started_iso
-  epoch=$(now_epoch)
-  started_iso=$(now_iso)
-  acquire_merge_lock "$lock_dir" "$lock_file" "$slug" "$branch" "$epoch" "$started_iso" || exit 1
-
-  # A wt branch that records only .term/coordinator/state.json lease bookkeeping must merge cleanly
-  # through the gate. The state file is exempt from the cleanliness check below (claim/submit leave it
-  # dirty by design), but the trial merge refuses path-level when the worktree copy differs from HEAD.
-  # Stash the dirt for the duration of the merge and restore it before the lease is recorded done
-  # (or on any failure), so the submitted record is never lost.
-  local scratch="merge-check-${slug}-${epoch}-$$"
-  local merge_wt="$MAIN_ROOT/$WORKTREE_DIR/wt-${scratch}"
-  local merge_wt_rel="$WORKTREE_DIR/wt-${scratch}"
-  # Auto-rebase scratch state (only used by `merge-next --wait`); cleared by fail()/release on any exit.
-  local rebase_wt="" rebase_branch="" auto_rebased=0
-
-  release_merge_lock() {
-    restore_state_stash
-    if [ -f "$STATE_FILE" ] && command -v jq >/dev/null 2>&1; then
-      (
-        exec 8<>"$DATA_DIR/.state.lock" 2>/dev/null || exit 0
-        if command -v flock >/dev/null 2>&1; then flock 8 || exit 0; fi
-        local _tmp
-        _tmp=$(mktemp "$DATA_DIR/.state.XXXXXX" 2>/dev/null) || exit 0
-        if jq '.mergeLock = null' "$STATE_FILE" > "$_tmp" 2>/dev/null; then
-          chmod 644 "$_tmp" 2>/dev/null || true
-          mv "$_tmp" "$STATE_FILE"
-        else
-          rm -f "$_tmp"
-        fi
-      )
-    fi
-    : > "$lock_file" 2>/dev/null || true
-    rm -f "$lock_dir/holder" 2>/dev/null || true
-    rmdir "$lock_dir" 2>/dev/null || true
-    if command -v flock >/dev/null 2>&1; then flock -u 9 2>/dev/null || true; fi
-    { exec 9>&-; } 2>/dev/null || true
-    trap - EXIT
-    return 0
-  }
-  # fail(): leave dev untouched, clean up the scratch machinery, print recovery. $1=message, $2=recovery hint (optional)
-  fail() {
-    printf 'error: %s\n' "$1" >&2
-    [ -n "${2:-}" ] && printf 'recovery: %s\n' "$2" >&2
-    # remove the merge worktree without ever destroying bytes (it should be clean after --abort; be safe anyway)
-    if present_or_unknown "$merge_wt"; then
-      safe_remove_worktree "$merge_wt" "${scratch}" "failed merge" >/dev/null 2>&1 || true
-    fi
-    git -C "$MAIN_ROOT" branch -D "$scratch" >/dev/null 2>&1 || true
-    if [ -n "$rebase_wt" ] && present_or_unknown "$rebase_wt"; then
-      safe_remove_worktree "$rebase_wt" "${rebase_branch:-rebase-scratch}" "failed auto-rebase" >/dev/null 2>&1 || true
-    fi
-    [ -n "$rebase_branch" ] && git -C "$MAIN_ROOT" branch -D "$rebase_branch" >/dev/null 2>&1 || true
-    release_merge_lock
-    exit 1
-  }
-  trap 'release_merge_lock' EXIT
-  trap 'release_merge_lock; exit 143' TERM
-  trap 'release_merge_lock; exit 130' INT
-  trap 'release_merge_lock; exit 129' HUP
+# In-lock preflight phase of do_merge_next: authoritative lease re-read + merge-owner
+# record, stale scratch pruning, main-clean check, stale-base refusal (incl. the
+# --wait auto-rebase), worktree drift guard, and the exempt-dirt state stash timed
+# to the trial merge. $1=slug $2=epoch $3=wait. Deliberately declares NO locals for
+# branch/lease_status/dev_tip/merge_base/wt_rel/wt_abs/recorded/auto_rebased/
+# rebase_wt/rebase_branch: bash dynamic scope resolves them to do_merge_next's
+# locals at call time, exactly as the inline block did, and later phases read
+# dev_tip/wt_abs/auto_rebased back through the same names. fail() exits from here
+# identically (dev untouched on every refusal).
+merge_next_preflight() {
+  local slug="$1" epoch="$2" wait="$3"
   # Re-read lease inside the state lock and record merge owner atomically.
   state_lock
   lease_status=$(lease_field "$slug" status)
@@ -266,7 +209,6 @@ do_merge_next() {
   fi
 
   # Refuse stale-base leases loudly before any merge work; dev must be untouched on failure.
-  local dev_tip merge_base wt_rel wt_abs recorded
   dev_tip=$(git -C "$MAIN_ROOT" rev-parse "$DEV_BRANCH" 2>/dev/null || printf '')
   merge_base=$(git -C "$MAIN_ROOT" merge-base "$DEV_BRANCH" "$branch" 2>/dev/null || printf '')
   if [ -n "$dev_tip" ] && [ -n "$merge_base" ] && [ "$merge_base" != "$dev_tip" ]; then
@@ -401,32 +343,14 @@ do_merge_next() {
     fi
     state_unlock
   fi
+}
 
-  git -C "$MAIN_ROOT" fetch >/dev/null 2>&1 || true
-
-  # Two-phase merge. Phase 1 (here): merge onto a scratch branch inside a DEDICATED worktree
-  # (never the main checkout), re-count the SPEC marker on the merged tree, run the gate on the
-  # merged result, and only then phase 2: fast-forward dev. --review stops before phase 2.
-  local trial_rc=0
-  trial_merge "$scratch" "$merge_wt" "$branch" "$DEV_BRANCH" "$MAIN_ROOT" "$WORKTREE_DIR" || trial_rc=$?
-  if [ "$trial_rc" -ne 0 ]; then
-    case "$trial_rc" in
-      1) fail "cannot create scratch branch $scratch" ;;
-      2) fail "cannot create merge worktree $merge_wt" "git -C $MAIN_ROOT branch -D $scratch" ;;
-      3)
-        local wt_path wt_abs
-        recorded=$(lease_field "$slug" worktree)
-        if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
-          fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
-            "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
-        fi
-        wt_abs="$MAIN_ROOT/$wt_rel"
-        fail "merge conflict merging $branch into $DEV_BRANCH (dev untouched)" \
-          "resolve in the claimant's worktree: git -C $wt_abs rebase $DEV_BRANCH, git -C $wt_abs add <resolved>, git -C $wt_abs rebase --continue, re-run 'bun run check' there, then coordinator merge-next"
-        ;;
-    esac
-  fi
-
+# Merged-tree docs phase of do_merge_next: SPEC count probe, per-slug changelog-pending
+# fold, pipeline-owned docs insert (docs-auto), and docs-watch regeneration, each
+# committed on the scratch branch in the original order. $1=slug $2=scratch
+# $3=merge_wt $4=branch $5=dev_tip. Refusals exit through fail() (dev untouched).
+merge_next_docs_fold() {
+  local slug="$1" scratch="$2" merge_wt="$3" branch="$4" dev_tip="$5"
   # Counts are computed by script/gate/spec-check.ts at gate time; nothing is stored in SPEC.md, so
   # there is no marker to re-count and no SPEC.md rewrite. Run the count probe as an early preflight —
   # unless the merged-tree gate already runs it: when the resolved gate is this repo's own
@@ -569,9 +493,15 @@ do_merge_next() {
         "fix docs freshness in the branch (bun script/gate/docs-watch.ts once and commit), then re-run coordinator merge-next"
     fi
   fi
+}
 
-  preflight_merge_risks "$scratch" "$slug"
-
+# Merged-tree gate phase of do_merge_next: resolve and run the target repo's check
+# on the merged result (skip-with-notice when a repo declares no check, fail closed
+# when the merged tree lost its check script), then the genuine-advancement
+# comparison against dev's pre-merge tip. $1=slug $2=scratch $3=merge_wt
+# $4=dev_tip $5=auto_rebased $6=wt_abs $7=branch. Refusals exit through fail().
+merge_next_gate() {
+  local slug="$1" scratch="$2" merge_wt="$3" dev_tip="$4" auto_rebased="$5" wt_abs="$6" branch="$7"
   # The gate runs on the merged result, not on dev's pre-merge HEAD. The command
   # comes from the target repo (or an explicit override); a repo that declares no
   # check skips the gate with a notice instead of failing every merge.
@@ -599,7 +529,7 @@ do_merge_next() {
 
   # Genuine-advancement gate: compare dev's pre-merge tip with the merged tree before dev moves.
   # Every item must read yes; a NO leaves dev untouched and names the items to fix.
-  local advancement_json advancement_failed
+  local advancement_json advancement_failed advancement_fixes
   if present_or_unknown "$ADVANCEMENT_BIN" && present_or_unknown "$merge_wt/docs/changelog.html" && present_or_unknown "$merge_wt/test"; then
     advancement_json=$(bash "$ADVANCEMENT_BIN" "$merge_wt" "$dev_tip" "$scratch" "$slug" "$advancement_green" 2>/dev/null || true)
     if [ -z "$advancement_json" ]; then
@@ -619,7 +549,15 @@ do_merge_next() {
   else
     printf 'advancement checklist: skipped (no changelog page or test suite in merged tree)\n'
   fi
+}
 
+# Landing phase of do_merge_next: --review stop before the fast-forward, main-clean
+# re-verify, the fast-forward itself, post-merge health pass, scratch cleanup, and
+# finish_merged_lease. $1=slug $2=branch $3=scratch $4=merge_wt $5=merge_wt_rel
+# $6=review. The --review path returns from this helper; do_merge_next calls it as
+# its last statement, so the observable control flow is unchanged.
+merge_next_land() {
+  local slug="$1" branch="$2" scratch="$3" merge_wt="$4" merge_wt_rel="$5" review="$6"
   if [ "$review" -eq 1 ]; then
     printf 'review: merged result verified green on branch %s (worktree %s)\n' "$scratch" "$merge_wt_rel"
     printf 'inspect: git -C %s diff %s...%s\n' "$MAIN_ROOT" "$DEV_BRANCH" "$scratch"
@@ -678,33 +616,155 @@ do_merge_next() {
   printf 'merged into %s\n' "$DEV_BRANCH"
 }
 
-# Mark a lease done after its scratch branch landed on dev, remove its worktree
-# (preserving any uncommitted bytes), delete the wt branch, and commit the
-# bookkeeping union of state.json. Shared by merge-next and merge-done.
-finish_merged_lease() {
-  local slug="$1" branch="$2"
-  # Bring back the exempt dirt (it carries this lease's submitted record) before flipping it done.
-  # If the restore fails, the committed tree still has the pre-merge snapshot: flipping the lease
-  # done here would lose the done record and any lease claimed during the merge. Keep it submitted.
-  if ! restore_state_stash; then
-    printf 'error: could not restore live state; lease %s stays submitted (stash kept at %s)\n' "$slug" "$STATE_STASH" >&2
-    return 1
+do_merge_next() {
+  need_jq
+  ensure_state
+  read_config
+  local review=0 target="" explicit_target=0 wait=0 force=0 wait_for_turn=0
+  # Returns nonzero only when --help printed usage (error paths exit inside).
+  if ! merge_next_parse_args "$@"; then return 0; fi
+
+  local caller_slug=""
+  local cur_branch
+  cur_branch=$(git -C "$ROOT" branch --show-current 2>/dev/null || printf '')
+  case "$cur_branch" in
+    wt/*) caller_slug="${cur_branch#wt/}" ;;
+  esac
+
+  local slug branch
+  if [ -n "$target" ]; then
+    slug="$target"
+  else
+    # Default to the caller's own submitted lease; never land someone else's lease without --target.
+    slug="$caller_slug"
+    if [ -z "$slug" ]; then
+      local any_submitted
+      any_submitted=$(jq -r '[.leases | to_entries[] | select(.value.status=="submitted") | .key] | .[0] // empty' "$(merge_state_snapshot)" 2>/dev/null || true)
+      if [ -n "$any_submitted" ]; then
+        printf 'error: merge-next must target a lease explicitly; run from your wt/<slug> worktree or pass --target <slug> (submitted: %s)\n' "$any_submitted" >&2
+      else
+        printf 'no submitted tasks\n'
+      fi
+      if [ -n "$any_submitted" ]; then exit 1; else return 0; fi
+    fi
   fi
 
-  local ts
-  ts=$(now_iso)
-  state_jq --arg s "$slug" --arg ts "$ts" --arg dev "$DEV_BRANCH" '.leases[$s].status = "done" | .leases[$s].mergedAt = $ts | .leases[$s].mergedInto = $dev | .mergeLock = null'
-  # best-effort cleanup: remove the worktree and the wt branch so the repo does not fill with merged checkouts
-  local wt_rel wt_abs recorded
-  recorded=$(lease_field "$slug" worktree)
-  if wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
-    warn_legacy_lease_path "$wt_rel"
-    wt_abs="$MAIN_ROOT/$wt_rel"
-    safe_remove_worktree "$wt_abs" "$slug" "merged lease" "1" || true
-  else
-    printf 'warning: lease %s records a worktree outside %s/; skipped cleanup (no path was touched)\n' "$slug" "$WORKTREE_DIR" >&2
+  # --wait / --wait-for-turn drain any peer merge before validating or reading the
+  # FIFO head: while a merge runs, the live state file is reset to the committed
+  # copy and a lease submitted after it started exists only in the pre-merge
+  # snapshot, so reading live state first reports a queued lease as missing
+  # ("no lease for") and the caller retries by hand. Pre-lock lease reads below
+  # use that snapshot; the authoritative re-read happens inside the lock.
+  if [ "$wait" -eq 1 ] || [ "$wait_for_turn" -eq 1 ]; then
+    do_await_merge || exit 1
   fi
-  git -C "$MAIN_ROOT" branch -d "$branch" >/dev/null 2>&1 || true
+
+  # Validate target lease (re-read inside lock below as well) and ownership.
+  local lease_status
+  lease_status=$(lease_field "$slug" status "" "$(merge_state_snapshot)")
+  if [ -z "$lease_status" ]; then
+    printf 'error: no lease for %s\n' "$slug" >&2
+    exit 1
+  fi
+  if [ "$lease_status" != "submitted" ]; then
+    if [ "$explicit_target" -eq 0 ] && [ -z "$caller_slug" ]; then
+      printf 'no submitted tasks\n'
+      return 0
+    fi
+    printf 'error: lease %s is %s, expected submitted\n' "$slug" "$lease_status" >&2
+    exit 1
+  fi
+  if [ "$explicit_target" -eq 0 ] && [ "$slug" != "$caller_slug" ]; then
+    printf 'error: refusing to land lease %s (not owned by caller); pass --target %s to land it explicitly\n' "$slug" "$slug" >&2
+    exit 1
+  fi
+
+  # FIFO: the oldest submitted lease owns the next merge. Landing a non-head lease out of order is
+  # what forces everyone behind it to rebase; refuse unless --force, or wait with --wait-for-turn.
+  merge_next_wait_for_fifo_head "$slug" "$force" "$wait_for_turn"
+
+  branch=$(lease_field "$slug" branch "wt/$slug" "$(merge_state_snapshot)")
+
+  # (--wait already drained the peer merge lock above; at the stale-base guard
+  # below it auto-rebases a stale target onto current dev and the merged-tree
+  # gate then validates what lands. The lock is still acquired below under the
+  # same flock.)
+
+  # acquire serial lock: flock (when available) plus a mkdir lock dir for visibility
+  local lock_dir="$DATA_DIR/.merge-lock"
+  local lock_file="$DATA_DIR/.merge-lock-file"
+  local epoch started_iso
+  epoch=$(now_epoch)
+  started_iso=$(now_iso)
+  acquire_merge_lock "$lock_dir" "$lock_file" "$slug" "$branch" "$epoch" "$started_iso" || exit 1
+
+  # A wt branch that records only .term/coordinator/state.json lease bookkeeping must merge cleanly
+  # through the gate. The state file is exempt from the cleanliness check below (claim/submit leave it
+  # dirty by design), but the trial merge refuses path-level when the worktree copy differs from HEAD.
+  # Stash the dirt for the duration of the merge and restore it before the lease is recorded done
+  # (or on any failure), so the submitted record is never lost.
+  local scratch="merge-check-${slug}-${epoch}-$$"
+  local merge_wt="$MAIN_ROOT/$WORKTREE_DIR/wt-${scratch}"
+  local merge_wt_rel="$WORKTREE_DIR/wt-${scratch}"
+  # Auto-rebase scratch state (only used by `merge-next --wait`); cleared by fail()/release on any exit.
+  local rebase_wt="" rebase_branch="" auto_rebased=0
+
+  trap 'release_merge_lock' EXIT
+  trap 'release_merge_lock; exit 143' TERM
+  trap 'release_merge_lock; exit 130' INT
+  trap 'release_merge_lock; exit 129' HUP
+  # In-lock preflight: lease re-read, stale scratch pruning, main-clean check,
+  # stale-base refusal, worktree drift guard, exempt-dirt stash (merge_next_preflight).
+  # dev_tip/wt_rel/wt_abs/recorded are declared here: the phase reaches them via
+  # dynamic scope and the docs/gate phases below read dev_tip/wt_abs back.
+  local dev_tip="" merge_base="" wt_rel="" wt_abs="" recorded=""
+  merge_next_preflight "$slug" "$epoch" "$wait"
+
+  git -C "$MAIN_ROOT" fetch >/dev/null 2>&1 || true
+
+  # Two-phase merge. Phase 1 (here): merge onto a scratch branch inside a DEDICATED worktree
+  # (never the main checkout), re-count the SPEC marker on the merged tree, run the gate on the
+  # merged result, and only then phase 2: fast-forward dev. --review stops before phase 2.
+  local trial_rc=0
+  trial_merge "$scratch" "$merge_wt" "$branch" "$DEV_BRANCH" "$MAIN_ROOT" "$WORKTREE_DIR" || trial_rc=$?
+  if [ "$trial_rc" -ne 0 ]; then
+    case "$trial_rc" in
+      1) fail "cannot create scratch branch $scratch" ;;
+      2) fail "cannot create merge worktree $merge_wt" "git -C $MAIN_ROOT branch -D $scratch" ;;
+      3)
+        local wt_path wt_abs
+        recorded=$(lease_field "$slug" worktree)
+        if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
+          fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
+            "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
+        fi
+        wt_abs="$MAIN_ROOT/$wt_rel"
+        fail "merge conflict merging $branch into $DEV_BRANCH (dev untouched)" \
+          "resolve in the claimant's worktree: git -C $wt_abs rebase $DEV_BRANCH, git -C $wt_abs add <resolved>, git -C $wt_abs rebase --continue, re-run 'bun run check' there, then coordinator merge-next"
+        ;;
+    esac
+  fi
+
+  # Merged-tree docs phase: SPEC count probe, changelog fold, docs insert,
+  # docs-watch regeneration (merge_next_docs_fold).
+  merge_next_docs_fold "$slug" "$scratch" "$merge_wt" "$branch" "$dev_tip"
+
+  preflight_merge_risks "$scratch" "$slug"
+
+  # Gate + genuine-advancement verdict on the merged tree (merge_next_gate).
+  merge_next_gate "$slug" "$scratch" "$merge_wt" "$dev_tip" "$auto_rebased" "$wt_abs" "$branch"
+
+  # Landing phase: --review stop, re-verify + fast-forward + health (merge_next_land).
+  # Last statement: the --review path returns from the helper, ending the command.
+  merge_next_land "$slug" "$branch" "$scratch" "$merge_wt" "$merge_wt_rel" "$review"
+}
+
+# Bookkeeping commit for a merged lease: write the committed state.json as the union
+# of live state plus safe committed-only keys (never a done/absent live key), then
+# commit it on DEV_BRANCH only. $1=slug. Extracted verbatim from finish_merged_lease;
+# the state-restore ordering above it and every message stay identical.
+commit_merged_lease_bookkeeping() {
+  local slug="$1"
   # Bookkeeping policy: merge-next auto-commits the coordinator state file on dev.
   # Live is the source of truth. When writing the committed copy, only include a committed
   # key if the live file lacks it and its branch still exists and has unmerged commits.
@@ -774,6 +834,37 @@ finish_merged_lease() {
   elif [ "$cur_main" != "$DEV_BRANCH" ]; then
     printf 'warning: main checkout is on %s, expected %s; state.json bookkeeping left as exempt dirt (not committed)\n' "${cur_main:-<detached>}" "$DEV_BRANCH" >&2
   fi
+}
+
+# Mark a lease done after its scratch branch landed on dev, remove its worktree
+# (preserving any uncommitted bytes), delete the wt branch, and commit the
+# bookkeeping union of state.json. Shared by merge-next and merge-done.
+finish_merged_lease() {
+  local slug="$1" branch="$2"
+  # Bring back the exempt dirt (it carries this lease's submitted record) before flipping it done.
+  # If the restore fails, the committed tree still has the pre-merge snapshot: flipping the lease
+  # done here would lose the done record and any lease claimed during the merge. Keep it submitted.
+  if ! restore_state_stash; then
+    printf 'error: could not restore live state; lease %s stays submitted (stash kept at %s)\n' "$slug" "$STATE_STASH" >&2
+    return 1
+  fi
+
+  local ts
+  ts=$(now_iso)
+  state_jq --arg s "$slug" --arg ts "$ts" --arg dev "$DEV_BRANCH" '.leases[$s].status = "done" | .leases[$s].mergedAt = $ts | .leases[$s].mergedInto = $dev | .mergeLock = null'
+  # best-effort cleanup: remove the worktree and the wt branch so the repo does not fill with merged checkouts
+  local wt_rel wt_abs recorded
+  recorded=$(lease_field "$slug" worktree)
+  if wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
+    warn_legacy_lease_path "$wt_rel"
+    wt_abs="$MAIN_ROOT/$wt_rel"
+    safe_remove_worktree "$wt_abs" "$slug" "merged lease" "1" || true
+  else
+    printf 'warning: lease %s records a worktree outside %s/; skipped cleanup (no path was touched)\n' "$slug" "$WORKTREE_DIR" >&2
+  fi
+  git -C "$MAIN_ROOT" branch -d "$branch" >/dev/null 2>&1 || true
+  # Bookkeeping union write + DEV_BRANCH-only commit.
+  commit_merged_lease_bookkeeping "$slug"
 }
 
 # finish a two-phase (--review) merge: dev was already fast-forwarded by hand (or by the caller);

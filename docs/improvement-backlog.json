@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-06T17:49:08.000Z",
+  "updatedAt": "2026-12-06T18:11:23.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
-      "status": "open",
+      "status": "done",
       "id": "merge-next-args-extract",
       "title": "Extract merge-next argument parsing and target validation",
       "category": "refactor",
@@ -15,7 +15,8 @@
       "improvement": "Extract the argument loop and target/slug validation into a named parse step at the top of do_merge_next (codebase style: explicit locals, same usage text, same exit codes and error messages). No other phase changes in this lease.",
       "evidence": [
         "packages/coordinator/bin/merge-next.sh do_merge_next argument loop precedes the --wait drain comment",
-        "test/coordinator/coordinator-merge-safety.test.ts pins merge-next CLI behavior"
+        "test/coordinator/coordinator-merge-safety.test.ts pins merge-next CLI behavior",
+        "Implemented in merge-next-extractions (2026-12-06): flag loop, --target=/positional handling, wt/ stripping and valid_slug check moved verbatim into merge_next_parse_args in packages/coordinator/bin/merge-next.sh (caller declares the flag locals; --help returns 2 after printing usage, error paths still exit 1). Verified by bun test test/coordinator (315 pass)."
       ],
       "dedupeKeys": [
         "merge-next-args-extract",
@@ -26,7 +27,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "merge-next-fifo-extract",
       "title": "Extract FIFO-head validation out of do_merge_next",
       "category": "refactor",
@@ -37,7 +38,8 @@
       "improvement": "Move fifo_head to a top-level helper in merge-next.sh taking explicit arguments (slug, force/wait flags, state source) and keep every refusal/usage message byte-identical. Preserve the pre-lock snapshot read semantics described in the --wait drain comment.",
       "evidence": [
         "packages/coordinator/bin/merge-next.sh nested fifo_head definition inside do_merge_next",
-        "test/coordinator/priority-two-fifo-order.test.ts pins FIFO ordering behavior"
+        "test/coordinator/priority-two-fifo-order.test.ts pins FIFO ordering behavior",
+        "Implemented in merge-next-extractions (2026-12-06): fifo_head is a top-level helper and the FIFO refusal/wait block is merge_next_wait_for_fifo_head in packages/coordinator/bin/merge-next.sh, explicit slug/force/wait_for_turn args, messages byte-identical, pre-lock snapshot semantics kept. Verified by bun test test/coordinator/priority-two-fifo-order.test.ts and the full test/coordinator suite."
       ],
       "dedupeKeys": [
         "merge-next-fifo-extract",
@@ -48,7 +50,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "merge-next-bookkeeping-extract",
       "title": "Extract finish_merged_lease bookkeeping commit",
       "category": "refactor",
@@ -59,7 +61,8 @@
       "improvement": "Extract the bookkeeping-union write and commit into an explicit-argument helper called by finish_merged_lease; keep the state-restore ordering, the DEV_BRANCH-only rule, and all messages identical. Independent of the do_merge_next extraction order.",
       "evidence": [
         "packages/coordinator/bin/merge-next.sh finish_merged_lease bookkeeping policy comment",
-        "test/coordinator/merge-done-abort-prefix-and-lock.test.ts covers merge-done/finish behavior"
+        "test/coordinator/merge-done-abort-prefix-and-lock.test.ts covers merge-done/finish behavior",
+        "Implemented in merge-next-extractions (2026-12-06): the bookkeeping-union write and DEV_BRANCH-only commit moved verbatim into commit_merged_lease_bookkeeping in packages/coordinator/bin/merge-next.sh, called by finish_merged_lease with the slug explicit. Verified by bun test test/coordinator (315 pass)."
       ],
       "dedupeKeys": [
         "merge-next-bookkeeping-extract",
@@ -70,7 +73,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "merge-next-preflight-extract",
       "title": "Extract in-lock preflight phase of do_merge_next",
       "category": "refactor",
@@ -82,7 +85,8 @@
       "evidence": [
         "packages/coordinator/bin/merge-next.sh in-lock re-read, prune, stale-base, drift-guard and stash comments",
         "test/coordinator/coordinator-merge-safety.test.ts",
-        "test/coordinator/coordinator-lease-races.test.ts"
+        "test/coordinator/coordinator-lease-races.test.ts",
+        "Implemented in merge-next-extractions (2026-12-06): in-lock lease re-read, stale scratch pruning, main-clean check, stale-base refusal/auto-rebase, drift guard and exempt-dirt stash moved verbatim into merge_next_preflight in packages/coordinator/bin/merge-next.sh; shared locals (branch, dev_tip, wt_abs, auto_rebased, rebase_*) flow via the file's dynamic-scope convention with the caller declaring dev_tip/wt_rel/wt_abs/recorded. Verified by bun test test/coordinator (315 pass)."
       ],
       "dedupeKeys": [
         "merge-next-preflight-extract",
@@ -93,7 +97,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "merge-next-docs-fold-extract",
       "title": "Extract trial-merge docs-fold phase of do_merge_next",
       "category": "refactor",
@@ -104,7 +108,8 @@
       "improvement": "Extract the spec-probe through docs-regeneration span into one named docs-fold phase function. The scratch-branch commit contents and ordering (fold pending notes, insert behavior-change note and SPEC anchor, regenerate, commit) stay identical.",
       "evidence": [
         "packages/coordinator/bin/merge-next.sh changelog-fold, pipeline-owned docs and regenerate comments after the trial_merge call",
-        "test/coordinator/coordinator-changelog-fold.test.ts"
+        "test/coordinator/coordinator-changelog-fold.test.ts",
+        "Implemented in merge-next-extractions (2026-12-06): SPEC count probe, changelog-pending fold, docs-auto insert and docs-watch regeneration moved verbatim into merge_next_docs_fold in packages/coordinator/bin/merge-next.sh (slug/scratch/merge_wt/branch/dev_tip explicit), scratch-branch commit contents and ordering unchanged. Verified by bun test test/coordinator/coordinator-changelog-fold.test.ts and docs-auto.test.ts."
       ],
       "dedupeKeys": [
         "merge-next-docs-fold-extract",
@@ -115,7 +120,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "merge-next-gate-extract",
       "title": "Extract merged-tree gate phase of do_merge_next",
       "category": "refactor",
@@ -127,7 +132,8 @@
       "evidence": [
         "packages/coordinator/bin/merge-next.sh gate-on-merged-result and genuine-advancement comments",
         "test/coordinator/coordinator-merge-safety.test.ts",
-        "test/coordinator/merge-wake-failed-checks.test.ts"
+        "test/coordinator/merge-wake-failed-checks.test.ts",
+        "Implemented in merge-next-extractions (2026-12-06): gate resolution/run (skip-with-notice for no check, fail-closed for a lost check) plus the genuine-advancement comparison moved verbatim into merge_next_gate in packages/coordinator/bin/merge-next.sh. Verified by bun test test/coordinator/merge-wake-failed-checks.test.ts and packages/coordinator/test/advancement-checklist.test.ts."
       ],
       "dedupeKeys": [
         "merge-next-gate-extract",
@@ -138,7 +144,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "merge-next-land-extract",
       "title": "Extract landing and health phase of do_merge_next",
       "category": "refactor",
@@ -150,7 +156,8 @@
       "evidence": [
         "packages/coordinator/bin/merge-next.sh re-verify-before-moving-dev and post-merge health comments",
         "test/coordinator/coordinator-merge-safety.test.ts",
-        "test/coordinator/coordinator-wait.test.ts"
+        "test/coordinator/coordinator-wait.test.ts",
+        "Implemented in merge-next-extractions (2026-12-06): --review stop, main-clean re-verify, fast-forward and the post-merge health pass moved verbatim into merge_next_land in packages/coordinator/bin/merge-next.sh, called as do_merge_next's last statement so the --review return is observably unchanged. Verified by bun test test/coordinator (315 pass)."
       ],
       "dedupeKeys": [
         "merge-next-land-extract",
@@ -161,7 +168,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "merge-next-lock-fail-extract",
       "title": "Extract merge lock and fail/trap plumbing (last, highest risk)",
       "category": "refactor",
@@ -174,7 +181,8 @@
         "packages/coordinator/bin/merge-next.sh header: traps, fd 9 flock and shared locals with nested fail/release_merge_lock",
         "test/coordinator/merge-holder-field.test.ts",
         "test/coordinator/coordinator-concurrency-audit.test.ts",
-        "test/coordinator/merge-done-abort-prefix-and-lock.test.ts"
+        "test/coordinator/merge-done-abort-prefix-and-lock.test.ts",
+        "Implemented last in merge-next-extractions (2026-12-06): release_merge_lock and fail moved from nested closures to top-level helpers in packages/coordinator/bin/merge-next.sh declaring none of the shared locals (dynamic scope from do_merge_next's frame, as the closures resolved them), trap set and codes 143/130/129 unchanged; proven by bun test test/coordinator/merge-done-abort-prefix-and-lock.test.ts, merge-holder-field.test.ts and the full test/coordinator suite (315 pass)."
       ],
       "dedupeKeys": [
         "merge-next-lock-fail-extract",
