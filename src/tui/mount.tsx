@@ -20,9 +20,9 @@ import type { GoalSnapshot, WorkLoopSnapshot } from "../core/foundation/types.ts
 import { GoalRpc } from "../runtime/rpc.ts"
 import type { GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { HudCard, hudCardRows, pinBudget, type HudCardTheme } from "./hud/card.tsx"
-import { pillModel, pinSuffix, motionDisabled, terminalPill, isRetryStuck, pillMotionNeeded, breathCrest, BREATH_PHASE_MS, achievedAckAccentColor, workIdleText, contextMenuRows, nextMenuIndex, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type NeutralTheme } from "../core/ui/hud.ts"
+import { pillModel, pinSuffix, motionDisabled, terminalPill, isRetryStuck, pillMotionNeeded, breathCrest, BREATH_PHASE_MS, achievedAckAccentColor, workIdleText, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type NeutralTheme } from "../core/ui/hud.ts"
 import { withIntentGlyph, intentWord, activityBadgeCells, intentAccent, intentForActivity, pillActivityIntent, type AgentIntent, type ActivityMap } from "./intent.ts"
-import { elapsedOf, logUiError } from "./app-helpers.ts"
+import { contextRowsForGoal, createHudKeyHandlers, createWorkLoopPoller, elapsedOf, logUiError } from "./app-helpers.ts"
 
 /** The clipboard target names the mount's copy callbacks use; mirrors the composition root's own union. */
 type CopyWhat = "condition" | "reason" | "summary" | "verify" | "dossier" | "section"
@@ -113,15 +113,12 @@ export const createHudView = (deps: HudViewDeps) => {
   // data alone — there is no wiring half to recheck here.
   const contextRowsFor = (sessionID: string | undefined) => {
     try {
-      const goal = sessionID ? entries()[sessionID]?.goal : undefined
-      return contextMenuRows({
-        hasReason: Boolean(goal?.reason),
-        hasDossier: Boolean(goal),
-      })
+      return contextRowsForGoal(sessionID ? entries()[sessionID]?.goal : undefined)
     } catch {
-      return contextMenuRows({ hasReason: false, hasDossier: false })
+      return contextRowsForGoal(undefined)
     }
   }
+  const hudKeyHandlers = createHudKeyHandlers({ contextOpen, setContextOpen, setContextIndex, getHudSession, setHudSession, contextRowsFor })
   const activateContextMenu = (sessionID: string | undefined) => {
     try {
       if (!sessionID) return
@@ -195,37 +192,28 @@ export const createHudView = (deps: HudViewDeps) => {
     createEffect(() => {
       if (!props.sessionID) return
       let liveFetch = true
-      let lastWorkPollError: string | undefined
-      const fetchWork = async () => {
-        try {
+      const fetchWork = createWorkLoopPoller({
+        readWork: async () => {
           const client = (context as unknown as {
             client?: { rpc?: (definition: typeof GoalRpc) => { work(input: { sessionID: string }, at?: unknown): Promise<{ work?: WorkLoopSnapshot | null }> } }
           }).client
           const rpc = client?.rpc?.(GoalRpc)
-          if (!rpc) return
+          if (!rpc) return undefined
           let at: unknown
           try {
             const location = context.data?.session?.get?.(props.sessionID)?.location ?? context.location
             if (location) at = { location }
           } catch { /* fall back to no directory routing */ }
-          const result = await rpc.work({ sessionID: props.sessionID }, at)
-          if (!liveFetch) return
-          lastWorkPollError = undefined
+          return await rpc.work({ sessionID: props.sessionID }, at)
+        },
+        isCurrent: () => liveFetch,
+        applyResult: (result: { work?: WorkLoopSnapshot | null }) => {
           // Explicit null = not armed (clear); a missing work field must not clear a live paint.
           if (result.work === null) setWork(null)
           else if (result.work) setWork(result.work)
-          setWorkNow(Date.now())
-        } catch (error) {
-          // Keep the last paint: one dropped read must not blink the timer off. But a poll that
-          // fails every second must still leave a trace — once per distinct failure, or the
-          // host log floods at the poll cadence; a success above clears the memory.
-          const signature = String(error)
-          if (signature !== lastWorkPollError) {
-            lastWorkPollError = signature
-            logUiError("work-loop poll failed", error)
-          }
-        }
-      }
+        },
+        markTick: () => setWorkNow(Date.now()),
+      })
       void fetchWork()
       const timer = setInterval(() => {
         setWorkNow(Date.now())
@@ -544,7 +532,7 @@ export const createHudView = (deps: HudViewDeps) => {
           group: "Goal",
           bind: "escape",
           enabled: () => getHudSession() !== undefined && !statusDialogOpen(),
-          run: () => { try { if (contextOpen()) { setContextOpen(false); setContextIndex(0) } else { setHudSession(undefined) } } catch (error) { logUiError("hud key handler failed", error) } },
+          run: () => hudKeyHandlers.dismiss(),
         },
       ],
     }))
@@ -562,7 +550,7 @@ export const createHudView = (deps: HudViewDeps) => {
           group: "Goal",
           bind: "up",
           enabled: () => contextOpen(),
-          run: () => { try { setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession()))) } catch (error) { logUiError("hud key handler failed", error) } },
+          run: () => hudKeyHandlers.menuUp(),
         },
         {
           id: "goal.hud.menu-down",
@@ -570,7 +558,7 @@ export const createHudView = (deps: HudViewDeps) => {
           group: "Goal",
           bind: "down",
           enabled: () => contextOpen(),
-          run: () => { try { setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession()))) } catch (error) { logUiError("hud key handler failed", error) } },
+          run: () => hudKeyHandlers.menuDown(),
         },
         {
           id: "goal.hud.menu-activate",

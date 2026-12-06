@@ -2208,6 +2208,197 @@ var expireEntriesAndSweepActivity = (deps) => {
   deps.setEntries(() => nextEntries);
   deps.setActivity((previous) => pruneActivityMapToKnownSessions(previous, nextEntries));
 };
+var createToaster = (deps) => {
+  const safeToast = (options) => {
+    try {
+      deps.showToast({ ...options, variant: options.variant ?? "info" });
+    } catch {}
+  };
+  const toastError = (title, error, sessionID, detail) => {
+    logUiError(title, error);
+    safeToast({
+      title,
+      message: detail ? `${detail}: ${userFacingError(error)}` : userFacingError(error),
+      variant: "error",
+      duration: TOAST_ERROR_MS,
+      sessionID
+    });
+  };
+  return { safeToast, toastError };
+};
+var createClipboardCopier = (deps) => {
+  const copyLabel = {
+    condition: { title: "condition copied", message: "goal condition is on the clipboard" },
+    reason: { title: "reason copied", message: "the evaluator's reason is on the clipboard" },
+    summary: { title: "summary copied", message: "the summary is on the clipboard" },
+    verify: { title: "verify tail copied", message: "the verifier output tail is on the clipboard" },
+    dossier: { title: "dossier copied", message: "the goal dossier markdown is on the clipboard" },
+    section: { title: "section copied", message: "the quoted dossier section is on the clipboard" }
+  };
+  return (text, sessionID, what = "condition") => {
+    try {
+      const ok = deps.copyOSC52(text);
+      const label = copyLabel[what];
+      deps.safeToast({
+        title: ok ? label.title : "copy unavailable",
+        message: ok ? label.message : "the terminal refused OSC52 clipboard access",
+        variant: ok ? "success" : "warning",
+        duration: TOAST_COPY_MS,
+        sessionID
+      });
+      return ok;
+    } catch (error) {
+      deps.toastError("copy failed", error, sessionID);
+      return false;
+    }
+  };
+};
+var createClearGoalRequester = (deps) => (sessionID) => {
+  if (!sessionID)
+    return;
+  try {
+    const message = "Clear the armed goal and its history? This cannot be undone.";
+    deps.confirm({ title: "Clear goal", message, label: { confirm: "clear goal", cancel: "keep" } }).then((ok) => {
+      if (ok !== true)
+        return;
+      const clearFailed = (error) => deps.toastError("clear failed", error, sessionID);
+      try {
+        deps.clear(sessionID).catch(clearFailed);
+      } catch (error) {
+        clearFailed(error);
+      }
+    }).catch((error) => logUiError("clear confirmation failed", error));
+  } catch (error) {
+    logUiError("clear confirmation failed", error);
+  }
+};
+var createDashboardOpener = (deps) => (sessionID) => {
+  if (!sessionID)
+    return;
+  try {
+    const g = deps.entries()[sessionID]?.goal;
+    deps.showStatusDialog(sessionID, g?.condition ?? "goal");
+  } catch (error) {
+    logUiError("open dashboard failed", error);
+  }
+};
+var createStatusDialogCloser = (deps) => () => {
+  try {
+    deps.clearDialog();
+  } catch (error) {
+    logUiError("close status dialog failed", error);
+  }
+  deps.setOpen(false);
+  deps.setSession(undefined);
+  deps.resetFindOpen();
+  deps.clearScrollRef(undefined);
+};
+var createHostOpeners = (deps) => ({
+  openViewTranscript: (sessionID) => {
+    try {
+      deps.navigateToSession(sessionID);
+    } catch (error) {
+      logUiError("view transcript failed", error);
+    }
+  },
+  openTranscript: (sessionID) => {
+    try {
+      deps.navigateToSession(sessionID);
+    } catch (error) {
+      logUiError("open transcript failed", error);
+    }
+  },
+  openTab: (sessionID) => {
+    try {
+      deps.openTab(sessionID);
+    } catch (error) {
+      logUiError("open tab failed", error);
+    }
+  }
+});
+var createCompletionReleaser = (deps) => (sessionID) => {
+  try {
+    if (deps.hud().getHudSession() === sessionID)
+      deps.hud().setHudSession(undefined);
+    deps.hud().setContextOpen(false);
+    deps.hud().setContextIndex(0);
+    deps.hud().dropPin(sessionID);
+  } catch (error) {
+    logUiError("hud completion release failed", error);
+  }
+};
+var createDossierActionRunner = (deps) => (action) => {
+  try {
+    const sessionID = deps.currentSession();
+    const goal = deps.live(sessionID) ?? deps.entries()[sessionID ?? ""]?.goal;
+    action(sessionID, goal);
+  } catch (error) {
+    logUiError("dossier action failed", error);
+  }
+};
+var createStatusDialogShower = (deps) => (sessionID, fallback) => {
+  try {
+    deps.showInner(sessionID, fallback);
+  } catch (error) {
+    logUiError("status dialog failed", error);
+    try {
+      deps.showToast({ title: "goal plugin error (dialog)", message: userFacingError(error), variant: "error", duration: TOAST_DIALOG_ERROR_MS });
+    } catch {}
+  }
+};
+var createWorkLoopPoller = (deps) => {
+  let lastWorkPollError;
+  return async () => {
+    try {
+      const result = await deps.readWork();
+      if (result === undefined)
+        return;
+      if (!deps.isCurrent())
+        return;
+      lastWorkPollError = undefined;
+      deps.applyResult(result);
+      deps.markTick();
+    } catch (error) {
+      const signature = String(error);
+      if (signature !== lastWorkPollError) {
+        lastWorkPollError = signature;
+        logUiError("work-loop poll failed", error);
+      }
+    }
+  };
+};
+var createHudKeyHandlers = (deps) => ({
+  dismiss: () => {
+    try {
+      if (deps.contextOpen()) {
+        deps.setContextOpen(false);
+        deps.setContextIndex(0);
+      } else {
+        deps.setHudSession(undefined);
+      }
+    } catch (error) {
+      logUiError("hud key handler failed", error);
+    }
+  },
+  menuUp: () => {
+    try {
+      deps.setContextIndex((v) => nextMenuIndex(v, -1, deps.contextRowsFor(deps.getHudSession())));
+    } catch (error) {
+      logUiError("hud key handler failed", error);
+    }
+  },
+  menuDown: () => {
+    try {
+      deps.setContextIndex((v) => nextMenuIndex(v, 1, deps.contextRowsFor(deps.getHudSession())));
+    } catch (error) {
+      logUiError("hud key handler failed", error);
+    }
+  }
+});
+var contextRowsForGoal = (goal) => contextMenuRows({
+  hasReason: Boolean(goal?.reason),
+  hasDossier: Boolean(goal)
+});
 
 // src/tui/history/index.tsx
 var verdictRowKey = (entry, index) => `${entry.at}:${index}`;
@@ -6454,18 +6645,19 @@ var createHudView = (deps) => {
   const [contextIndex, setContextIndex] = createSignal6(0);
   const contextRowsFor = (sessionID) => {
     try {
-      const goal = sessionID ? entries()[sessionID]?.goal : undefined;
-      return contextMenuRows({
-        hasReason: Boolean(goal?.reason),
-        hasDossier: Boolean(goal)
-      });
+      return contextRowsForGoal(sessionID ? entries()[sessionID]?.goal : undefined);
     } catch {
-      return contextMenuRows({
-        hasReason: false,
-        hasDossier: false
-      });
+      return contextRowsForGoal(undefined);
     }
   };
+  const hudKeyHandlers = createHudKeyHandlers({
+    contextOpen,
+    setContextOpen,
+    setContextIndex,
+    getHudSession,
+    setHudSession,
+    contextRowsFor
+  });
   const activateContextMenu = (sessionID) => {
     try {
       if (!sessionID)
@@ -6536,9 +6728,8 @@ var createHudView = (deps) => {
       if (!props.sessionID)
         return;
       let liveFetch = true;
-      let lastWorkPollError;
-      const fetchWork = async () => {
-        try {
+      const fetchWork = createWorkLoopPoller({
+        readWork: async () => {
           const client = context.client;
           const rpc = client?.rpc?.(GoalRpc);
           if (!rpc)
@@ -6551,25 +6742,19 @@ var createHudView = (deps) => {
                 location
               };
           } catch {}
-          const result = await rpc.work({
+          return await rpc.work({
             sessionID: props.sessionID
           }, at);
-          if (!liveFetch)
-            return;
-          lastWorkPollError = undefined;
+        },
+        isCurrent: () => liveFetch,
+        applyResult: (result) => {
           if (result.work === null)
             setWork(null);
           else if (result.work)
             setWork(result.work);
-          setWorkNow(Date.now());
-        } catch (error) {
-          const signature = String(error);
-          if (signature !== lastWorkPollError) {
-            lastWorkPollError = signature;
-            logUiError("work-loop poll failed", error);
-          }
-        }
-      };
+        },
+        markTick: () => setWorkNow(Date.now())
+      });
       fetchWork();
       const timer = setInterval(() => {
         setWorkNow(Date.now());
@@ -6923,18 +7108,7 @@ var createHudView = (deps) => {
         group: "Goal",
         bind: "escape",
         enabled: () => getHudSession() !== undefined && !statusDialogOpen(),
-        run: () => {
-          try {
-            if (contextOpen()) {
-              setContextOpen(false);
-              setContextIndex(0);
-            } else {
-              setHudSession(undefined);
-            }
-          } catch (error) {
-            logUiError("hud key handler failed", error);
-          }
-        }
+        run: () => hudKeyHandlers.dismiss()
       }]
     }));
     keymap.layer(() => ({
@@ -6947,26 +7121,14 @@ var createHudView = (deps) => {
         group: "Goal",
         bind: "up",
         enabled: () => contextOpen(),
-        run: () => {
-          try {
-            setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession())));
-          } catch (error) {
-            logUiError("hud key handler failed", error);
-          }
-        }
+        run: () => hudKeyHandlers.menuUp()
       }, {
         id: "goal.hud.menu-down",
         title: "Goal HUD menu: move down",
         group: "Goal",
         bind: "down",
         enabled: () => contextOpen(),
-        run: () => {
-          try {
-            setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession())));
-          } catch (error) {
-            logUiError("hud key handler failed", error);
-          }
-        }
+        run: () => hudKeyHandlers.menuDown()
       }, {
         id: "goal.hud.menu-activate",
         title: "Goal HUD menu: activate the selected row",
@@ -7359,6 +7521,17 @@ var app_default = Plugin.define({
       resetFindOpen
     } = createFindOpenState();
     const [scrollRef, setScrollRef] = createSignal8(undefined);
+    const {
+      openViewTranscript,
+      openTranscript,
+      openTab
+    } = createHostOpeners({
+      navigateToSession: (sessionID) => context.ui.router.navigate({
+        type: "session",
+        sessionID
+      }),
+      openTab: (sessionID) => context.ui.tabs.open(sessionID)
+    });
     const statusBody = (sessionID, fallback) => {
       const entry = () => entries()[sessionID];
       const goal = () => entry()?.goal ?? undefined;
@@ -7401,16 +7574,7 @@ var app_default = Plugin.define({
           return sealRecordAction(sessionID, g);
         },
         onCopyDossierSection: (_label, raw) => copyToClipboard(raw, sessionID, "section"),
-        onViewTranscript: (target) => {
-          try {
-            context.ui.router.navigate({
-              type: "session",
-              sessionID: target
-            });
-          } catch (error) {
-            logUiError("view transcript failed", error);
-          }
-        },
+        onViewTranscript: openViewTranscript,
         mono: reducedColor,
         view: () => dialogView(),
         onViewChange: (v) => setDialogView(v),
@@ -7426,32 +7590,17 @@ var app_default = Plugin.define({
         onFindOpenChange: setStatusFindOpen
       }));
     };
-    const closeStatusDialog = () => {
-      try {
-        context.ui.dialog.clear();
-      } catch (error) {
-        logUiError("close status dialog failed", error);
-      }
-      setStatusDialogOpen(false);
-      setStatusDialogSession(undefined);
-      resetFindOpen();
-      setScrollRef(undefined);
-    };
-    const showStatusDialog = (sessionID, fallback) => {
-      try {
-        showStatusDialogInner(sessionID, fallback);
-      } catch (error) {
-        logUiError("status dialog failed", error);
-        try {
-          context.ui.toast.show({
-            title: "goal plugin error (dialog)",
-            message: userFacingError(error),
-            variant: "error",
-            duration: TOAST_DIALOG_ERROR_MS
-          });
-        } catch {}
-      }
-    };
+    const closeStatusDialog = createStatusDialogCloser({
+      clearDialog: () => context.ui.dialog.clear(),
+      setOpen: (open) => setStatusDialogOpen(open),
+      setSession: (sessionID) => setStatusDialogSession(sessionID),
+      resetFindOpen,
+      clearScrollRef: (value) => setScrollRef(value)
+    });
+    const showStatusDialog = createStatusDialogShower({
+      showInner: (sessionID, fallback) => showStatusDialogInner(sessionID, fallback),
+      showToast: (options) => context.ui.toast.show(options)
+    });
     const showStatusDialogInner = (sessionID, fallback) => {
       setScrollRef(undefined);
       setStatusEscHovered(false);
@@ -7596,17 +7745,9 @@ var app_default = Plugin.define({
     };
     const [terminalAcks, setTerminalAcks] = createSignal8({});
     const [flashing, setFlashing] = createSignal8(new Set);
-    const releaseCompletion = (sessionID) => {
-      try {
-        if (hud.getHudSession() === sessionID)
-          hud.setHudSession(undefined);
-        hud.setContextOpen(false);
-        hud.setContextIndex(0);
-        hud.dropPin(sessionID);
-      } catch (error) {
-        logUiError("hud completion release failed", error);
-      }
-    };
+    const releaseCompletion = createCompletionReleaser({
+      hud: () => hud
+    });
     const noteTerminal = (sessionID, goal) => {
       const ack = {
         goal,
@@ -7708,24 +7849,12 @@ var app_default = Plugin.define({
         return;
       }
     };
-    const safeToast = (options) => {
-      try {
-        context.ui.toast.show({
-          ...options,
-          variant: options.variant ?? "info"
-        });
-      } catch {}
-    };
-    const toastError = (title, error, sessionID, detail) => {
-      logUiError(title, error);
-      safeToast({
-        title,
-        message: detail ? `${detail}: ${userFacingError(error)}` : userFacingError(error),
-        variant: "error",
-        duration: TOAST_ERROR_MS,
-        sessionID
-      });
-    };
+    const {
+      safeToast,
+      toastError
+    } = createToaster({
+      showToast: (options) => context.ui.toast.show(options)
+    });
     const notices = createNotices({
       showStatusDialog,
       currentSession,
@@ -7747,13 +7876,7 @@ var app_default = Plugin.define({
       statusDialogOpen,
       refreshOthers,
       onNotice: notices.onNotice,
-      onTab: (sessionID) => {
-        try {
-          context.ui.tabs.open(sessionID);
-        } catch (error) {
-          logUiError("open tab failed", error);
-        }
-      },
+      onTab: openTab,
       catchUp: reconnectCatchUp
     });
     timers.startClock(() => {
@@ -7778,49 +7901,11 @@ var app_default = Plugin.define({
       setStatusCopied(true);
       timers.noteStatusCopy(COPY_ACK_MS, () => setStatusCopied(false));
     };
-    const copyLabel = {
-      condition: {
-        title: "condition copied",
-        message: "goal condition is on the clipboard"
-      },
-      reason: {
-        title: "reason copied",
-        message: "the evaluator's reason is on the clipboard"
-      },
-      summary: {
-        title: "summary copied",
-        message: "the summary is on the clipboard"
-      },
-      verify: {
-        title: "verify tail copied",
-        message: "the verifier output tail is on the clipboard"
-      },
-      dossier: {
-        title: "dossier copied",
-        message: "the goal dossier markdown is on the clipboard"
-      },
-      section: {
-        title: "section copied",
-        message: "the quoted dossier section is on the clipboard"
-      }
-    };
-    const copyToClipboard = (text, sessionID, what = "condition") => {
-      try {
-        const ok = context.renderer.copyToClipboardOSC52(text);
-        const label = copyLabel[what];
-        safeToast({
-          title: ok ? label.title : "copy unavailable",
-          message: ok ? label.message : "the terminal refused OSC52 clipboard access",
-          variant: ok ? "success" : "warning",
-          duration: TOAST_COPY_MS,
-          sessionID
-        });
-        return ok;
-      } catch (error) {
-        toastError("copy failed", error, sessionID);
-        return false;
-      }
-    };
+    const copyToClipboard = createClipboardCopier({
+      copyOSC52: (text) => context.renderer.copyToClipboardOSC52(text),
+      safeToast,
+      toastError
+    });
     const {
       exportDossier,
       verifyRecordAction,
@@ -7842,44 +7927,17 @@ var app_default = Plugin.define({
       toastError,
       directory: context.location?.directory
     });
-    const requestClearGoal = (sessionID) => {
-      if (!sessionID)
-        return;
-      try {
-        const message = "Clear the armed goal and its history? This cannot be undone.";
-        context.ui.dialog.confirm({
-          title: "Clear goal",
-          message,
-          label: {
-            confirm: "clear goal",
-            cancel: "keep"
-          }
-        }).then((ok) => {
-          if (ok !== true)
-            return;
-          const clearFailed = (error) => toastError("clear failed", error, sessionID);
-          try {
-            rpc.clear({
-              sessionID
-            }, at(sessionID)).catch(clearFailed);
-          } catch (error) {
-            clearFailed(error);
-          }
-        }).catch((error) => logUiError("clear confirmation failed", error));
-      } catch (error) {
-        logUiError("clear confirmation failed", error);
-      }
-    };
-    const openDashboard = (sessionID) => {
-      if (!sessionID)
-        return;
-      try {
-        const g = entries()[sessionID]?.goal;
-        showStatusDialog(sessionID, g?.condition ?? "goal");
-      } catch (error) {
-        logUiError("open dashboard failed", error);
-      }
-    };
+    const requestClearGoal = createClearGoalRequester({
+      confirm: (options) => context.ui.dialog.confirm(options),
+      clear: (sessionID) => rpc.clear({
+        sessionID
+      }, at(sessionID)),
+      toastError
+    });
+    const openDashboard = createDashboardOpener({
+      entries,
+      showStatusDialog
+    });
     const hud = createHudView({
       context,
       entries,
@@ -7919,16 +7977,7 @@ var app_default = Plugin.define({
           return sessionID ? entries()[sessionID]?.goal?.reason : undefined;
         },
         transcriptFor: (row) => foreignLiveRows(others(), statusDialogSession())[row - 1]?.sessionID,
-        openTranscript: (sessionID) => {
-          try {
-            context.ui.router.navigate({
-              type: "session",
-              sessionID
-            });
-          } catch (error) {
-            logUiError("open transcript failed", error);
-          }
-        },
+        openTranscript,
         foreignMoreVisible: () => foreignLiveRows(others(), statusDialogSession()).length > FOREIGN_ROWS_VISIBLE,
         toggleForeignMore: () => setForeignMoreExpanded((v) => !v),
         toggleView: () => setDialogView((v) => v === "overview" ? "ledger" : v === "ledger" ? "dossier" : "overview"),
@@ -7949,15 +7998,11 @@ var app_default = Plugin.define({
           sessionID
         }, at(sessionID)).catch((error) => logUiError("status request failed", error));
     };
-    const runDossierAction = (action) => {
-      try {
-        const sessionID = currentSession();
-        const goal = live(sessionID) ?? entries()[sessionID ?? ""]?.goal;
-        action(sessionID, goal);
-      } catch (error) {
-        logUiError("dossier action failed", error);
-      }
-    };
+    const runDossierAction = createDossierActionRunner({
+      currentSession,
+      live,
+      entries
+    });
     registerGlobalKeymap({
       addLayer: (factory) => context.keymap.layer(factory),
       live,
