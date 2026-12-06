@@ -13,11 +13,27 @@ export interface LocalContextConfig {
   readonly redactPatterns?: readonly RegExp[]
 }
 
-export function loadConfig(path: string = configPath()): LocalContextConfig {
+/**
+ * A missing config is the ordinary case (the path is probed by default) and stays silent; any
+ * other read failure — or unparseable content — also falls back to defaults, but surfaces through
+ * `onError` first. Without that trace a malformed config reads as "unset": `watchRoots` and the
+ * user's `redactPatterns` silently vanish, so the daemon watches nothing and capture is stored
+ * without the redaction the user asked for. A throwing `onError` hook is fenced off, mirroring
+ * the store's error hook.
+ */
+export function loadConfig(path: string = configPath(), onError?: (error: unknown) => void): LocalContextConfig {
+  const reportLoadError = (error: unknown): void => {
+    try {
+      onError?.(error)
+    } catch {
+      // A throwing error hook must not break the config read.
+    }
+  }
   let raw: string
   try {
     raw = readFileSync(path, "utf8")
-  } catch {
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== "ENOENT") reportLoadError(error)
     return {}
   }
   try {
@@ -31,7 +47,8 @@ export function loadConfig(path: string = configPath()): LocalContextConfig {
       ? configRecord["redactPatterns"].filter((v): v is string => typeof v === "string" && v !== "")
       : []
     return { watchRoots, redactPatterns: compileExtraPatterns(redactSources) }
-  } catch {
+  } catch (error) {
+    reportLoadError(error)
     return {}
   }
 }
