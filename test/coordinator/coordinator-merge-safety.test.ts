@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, symlinkSync } from "node:fs"
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, symlinkSync, utimesSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 
@@ -1134,3 +1134,124 @@ function existsSyncHolder(root: string): boolean {
     return false
   }
 }
+
+/** Claim in the fixture, delete one tracked path (or add extras), commit, submit. */
+const claimDeleteCommitSubmit = (slug: string, deletedRel: string) => {
+  expect(run(dir, ["claim", slug, "--agent", "t", "--paths", "."]).status).toBe(0)
+  const wt = join(dir, "worktree", `wt-${slug}`)
+  rmSync(join(wt, deletedRel), { recursive: true, force: true })
+  git(wt, ["add", "-A"])
+  git(wt, ["commit", "-q", "-m", `delete ${deletedRel}`], "2026-11-02T10:00:00+00:00")
+  expect(run(wt, ["submit"]).status).toBe(0)
+  return wt
+}
+
+const devTipOf = () => git(dir, ["rev-parse", "dev"]).trim()
+
+describe("fail-closed residuals (coordinator-fail-closed)", () => {
+  test("a branch that deleted script/gate/spec-check.ts refuses instead of skipping the count probe", () => {
+    setup("true")
+    mkdirSync(join(dir, "script", "gate"), { recursive: true })
+    writeFileSync(join(dir, "script", "gate", "spec-check.ts"), "process.stdout.write('spec-check: ok\\n')\n")
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "spec probe fixture"])
+    const wt = claimDeleteCommitSubmit("delete-spec-probe", "script/gate/spec-check.ts")
+    const before = devTipOf()
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("merged tree lost script/gate/spec-check.ts")
+    expect(devTipOf()).toBe(before)
+    expect(lease("delete-spec-probe")?.status).toBe("submitted")
+  })
+
+  test("a branch that deleted script/gate/docs-watch.ts refuses instead of skipping regeneration", () => {
+    setup("true")
+    mkdirSync(join(dir, "script", "gate"), { recursive: true })
+    writeFileSync(join(dir, "script", "gate", "docs-watch.ts"), "process.exit(0)\n")
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "docs-watch fixture"])
+    const wt = claimDeleteCommitSubmit("delete-docs-watch", "script/gate/docs-watch.ts")
+    const before = devTipOf()
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("merged tree lost script/gate/docs-watch.ts")
+    expect(devTipOf()).toBe(before)
+    expect(lease("delete-docs-watch")?.status).toBe("submitted")
+  })
+
+  test("a branch that deleted package.json refuses at the gate instead of skipping it as check-less", () => {
+    setup("true")
+    const wt = claimDeleteCommitSubmit("delete-manifest", "package.json")
+    const before = devTipOf()
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("declares no check script")
+    expect(devTipOf()).toBe(before)
+    expect(lease("delete-manifest")?.status).toBe("submitted")
+  })
+
+  test("a failed state restore on the fail() release path is loud and keeps the lock evidence", async () => {
+    setup("false")
+    const wt = claimCommitSubmit("restore-fail-release", { "landed.txt": "x\n" }, "2026-11-02T10:00:00+00:00", "landed.txt")
+    const marker = join(dir, ".term", "coordinator", ".stash-marker")
+    const merge = runAsync(["merge-next"], {
+      COORDINATOR_TEST_STATE_STASH_MARKER: marker,
+      COORDINATOR_TEST_STATE_STASH_SLEEP: "1",
+    }, wt)
+    expect(await waitFor(() => existsSync(marker), 4000)).toBe(true)
+    const stashPath = readFileSync(join(dir, ".term/coordinator/.merge-lock/state-stash"), "utf8").trim()
+    rmSync(stashPath, { force: true })
+    symlinkSync(stashPath, stashPath)
+    const merged = await merge
+    // The gate failure reaches fail(), whose release must surface the restore error
+    // (not read as a clean release) and leave holder/stash evidence for recovery.
+    expect(merged.status).toBe(1)
+    expect(merged.stderr).toContain("could not restore live coordinator state on merge release")
+    expect(lstatSync(stashPath).isSymbolicLink()).toBe(true)
+    expect(existsSync(join(dir, ".term/coordinator/.merge-lock/holder"))).toBe(true)
+    expect(readFileSync(join(dir, ".term/coordinator/.merge-lock-file"), "utf8")).toContain("slug=restore-fail-release")
+  }, 20000)
+
+  test("merge_lock_free without flock falls back to holder liveness instead of reporting a fresh lock clear", () => {
+    setup("true")
+    const lockDir = join(dir, ".term", "coordinator", ".merge-lock")
+    mkdirSync(lockDir, { recursive: true })
+    const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z")
+    writeFileSync(join(lockDir, "holder"), `slug=ghost-merge branch=wt/ghost-merge started=${nowIso}\n`)
+
+    // Control: with flock available, nobody holds it, so the pid-less record is stale-only.
+    const withFlock = run(dir, ["merge-status"])
+    expect(withFlock.status).toBe(0)
+    expect(JSON.parse(withFlock.stdout).mergeInProgress).toBe(false)
+
+    // Same tree, PATH without flock: acquisition serialises on the mkdir dir, so a fresh
+    // dir must read as held — never advertised clear while a merge may be writing it.
+    const binDir = join(dir, "no-flock-bin")
+    mkdirSync(binDir, { recursive: true })
+    for (const srcDir of ["/usr/bin", "/bin"]) {
+      for (const entry of readdirSync(srcDir)) {
+        if (entry === "flock") continue
+        const dest = join(binDir, entry)
+        if (!existsSync(dest)) {
+          try { symlinkSync(join(srcDir, entry), dest) } catch { /* dangling or raced entry: not needed */ }
+        }
+      }
+    }
+    expect(existsSync(join(binDir, "flock"))).toBe(false)
+    const withoutFlock = run(dir, ["merge-status"], { PATH: binDir })
+    expect(withoutFlock.status).toBe(0)
+    const held = JSON.parse(withoutFlock.stdout)
+    expect(held.mergeInProgress).toBe(true)
+    expect(held.holder).toBe("ghost-merge")
+    expect(held.recommendation).toContain("holder pid unknown")
+
+    // A holder past the stale window still reads free without flock (no false-hold forever):
+    // backdate both the recorded start and the lock dir mtime beyond STALE_SECONDS (3600).
+    const twoHoursAgo = new Date(Date.now() - 2 * 3600 * 1000)
+    writeFileSync(join(lockDir, "holder"), `slug=ghost-merge branch=wt/ghost-merge started=${twoHoursAgo.toISOString().replace(/\.\d+Z$/, "Z")}\n`)
+    utimesSync(lockDir, twoHoursAgo, twoHoursAgo)
+    const stale = run(dir, ["merge-status"], { PATH: binDir })
+    expect(stale.status).toBe(0)
+    expect(JSON.parse(stale.stdout).mergeInProgress).toBe(false)
+  })
+})

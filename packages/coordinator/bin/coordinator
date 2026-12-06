@@ -43,6 +43,14 @@ find_main_root() {
 # path. Unknown presence must reach the gate and fail there, never skip it.
 present_or_unknown() { [ -e "$1" ] || [ -L "$1" ]; }
 
+# True when path $2 exists in the committed tree at ref $1. Merge phases use this to tell a
+# branch that DELETED a load-bearing script/manifest (present at the dev tip, absent in the
+# merged tree: fail closed) from a repo that never had one (a non-repo fixture: skip with a
+# notice). A working-tree probe alone cannot distinguish the two.
+committed_tree_has() {
+  git -C "$MAIN_ROOT" cat-file -e "$1:$2" 2>/dev/null
+}
+
 MAIN_ROOT=$(find_main_root)
 ROOT=$(find_root)
 DATA_DIR="$MAIN_ROOT/.term/coordinator"
@@ -349,6 +357,19 @@ merge_lock_free() {
   if command -v flock >/dev/null 2>&1; then
     if ! flock -n 9; then { exec 9>&-; } 2>/dev/null || true; return 1; fi
     flock -u 9 2>/dev/null || true
+  else
+    # No flock: acquisition serialises on the mkdir lock dir, so fall back to holder
+    # liveness. A live, non-stale holder (or a fresh dir whose holder is not yet
+    # published) means held; a dead/stale holder or a dir past the reclaim window
+    # means free. Reporting free here would advertise a live merge as clear.
+    local lock_dir="$DATA_DIR/.merge-lock"
+    if [ -d "$lock_dir" ] && ! merge_holder_stale "$lock_dir"; then
+      local dir_age=$(( $(now_epoch) - $(stat -c %Y "$lock_dir" 2>/dev/null || printf '0') ))
+      if [ "$dir_age" -le "$STALE_SECONDS" ]; then
+        { exec 9>&-; } 2>/dev/null || true
+        return 1
+      fi
+    fi
   fi
   { exec 9>&-; } 2>/dev/null || true
   return 0
