@@ -6,7 +6,7 @@
  * mirror's contract and prove it closes the verdict -> pill loop end to end without the RPC or the bus.
  */
 import { describe, expect, test, beforeEach, afterEach } from "bun:test"
-import { mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createGoalMirror } from "../../src/core/judging/mirror.ts"
@@ -38,6 +38,20 @@ const record = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => ({
   waiting: false,
   ...overrides,
 })
+
+function warningsDuring(run: () => void): string[] {
+  const warnings: string[] = []
+  const original = console.warn
+  console.warn = (...args: unknown[]): void => {
+    warnings.push(args.map(String).join(" "))
+  }
+  try {
+    run()
+  } finally {
+    console.warn = original
+  }
+  return warnings
+}
 
 let dir: string
 beforeEach(() => {
@@ -94,6 +108,63 @@ describe("createGoalMirror", () => {
     expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined()
     writeFileSync(join(dir, "ses_m.json"), JSON.stringify({ version: 1, sessionID: "ses_m", status: "achieved" }), "utf8")
     expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined()
+  })
+
+  test("a missing mirror reads silently: ENOENT is the ordinary absent state, never warned", () => {
+    const mirror = createGoalMirror(dir)
+    const warnings = warningsDuring(() => expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined())
+    expect(warnings.some((line) => line.includes("goal mirror read failed"))).toBe(false)
+  })
+
+  test("a malformed mirror warns once per distinct failure, and a successful read re-arms the warning", () => {
+    const mirror = createGoalMirror(dir)
+    writeFileSync(join(dir, "ses_m.json"), "{ not json", "utf8")
+    // The TUI re-reads on every convergence tick: the same corrupt file must not warn per tick.
+    const first = warningsDuring(() => {
+      expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined()
+      expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined()
+    })
+    expect(first.filter((line) => line.includes("goal mirror read failed")).length).toBe(1)
+    // Recovery clears the dedupe memory, so corrupting the file again is reported afresh.
+    mirror.write(record())
+    expect(mirror.read("ses_m", "/tmp/m")?.status).toBe("active")
+    writeFileSync(join(dir, "ses_m.json"), "{ not json", "utf8")
+    const second = warningsDuring(() => expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined())
+    expect(second.filter((line) => line.includes("goal mirror read failed")).length).toBe(1)
+  })
+
+  test("an unreadable mirror (a directory at the file path) warns instead of passing as absent", () => {
+    const mirror = createGoalMirror(dir)
+    mkdirSync(join(dir, "ses_m.json"))
+    const warnings = warningsDuring(() => expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined())
+    expect(warnings.some((line) => line.includes("goal mirror read failed"))).toBe(true)
+  })
+
+  test("a failed remove warns instead of leaving a stale mirror silent", () => {
+    const mirror = createGoalMirror(dir)
+    // A non-empty directory at the mirror path makes the unlink fail; the file would survive a clear.
+    mkdirSync(join(dir, "ses_m.json"))
+    writeFileSync(join(dir, "ses_m.json", "child"), "x", "utf8")
+    const warnings = warningsDuring(() => expect(() => mirror.remove("ses_m")).not.toThrow())
+    expect(warnings.some((line) => line.includes("goal mirror remove failed"))).toBe(true)
+  })
+
+  test("a throwing logger never breaks the read or remove fallback", () => {
+    const mirror = createGoalMirror(dir)
+    writeFileSync(join(dir, "ses_m.json"), "{ not json", "utf8")
+    const original = console.warn
+    console.warn = () => {
+      throw new Error("logger failed")
+    }
+    try {
+      expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined()
+      rmSync(join(dir, "ses_m.json"))
+      mkdirSync(join(dir, "ses_m.json"))
+      writeFileSync(join(dir, "ses_m.json", "child"), "x", "utf8")
+      expect(() => mirror.remove("ses_m")).not.toThrow()
+    } finally {
+      console.warn = original
+    }
   })
 
   test("a record for a different session is dropped", () => {

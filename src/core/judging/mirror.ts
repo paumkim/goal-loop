@@ -78,8 +78,29 @@ export const createGoalMirror = (dir: string = join(tmpdir(), "goal-loop-mirror"
   const remove = (sessionID: string): void => {
     try {
       rmSync(fileFor(dir, sessionID), { force: true })
+    } catch (error) {
+      // A failed unlink leaves a stale mirror the TUI could resurrect after a clear, so it is
+      // warned (fenced) rather than silent; remove is infrequent, so no dedupe is needed.
+      try {
+        console.warn("goal mirror remove failed", { sessionID, error: String(error) })
+      } catch {
+        // The never-throws contract outranks the log line.
+      }
+    }
+  }
+
+  // The TUI re-reads the mirror on every convergence tick, so one unreadable/corrupt file would
+  // otherwise warn forever. Warn once per distinct failure per session; a successful read (or an
+  // ENOENT absence, the normal no-goal state) clears the memory so a later failure warns again.
+  const readFailureBySession = new Map<string, string>()
+  const warnReadFailureOnce = (sessionID: string, error: unknown): void => {
+    const signature = String(error)
+    if (readFailureBySession.get(sessionID) === signature) return
+    readFailureBySession.set(sessionID, signature)
+    try {
+      console.warn("goal mirror read failed", { sessionID, error: signature })
     } catch {
-      // Same posture.
+      // The never-throws contract outranks the log line.
     }
   }
 
@@ -92,8 +113,17 @@ export const createGoalMirror = (dir: string = join(tmpdir(), "goal-loop-mirror"
       if (parsed.sessionID !== sessionID) return undefined
       // Same directory discipline as the `changed` intake: a foreign project's record never paints here.
       if (directory && !sameDirectory(parsed.directory, directory)) return undefined
+      readFailureBySession.delete(sessionID)
       return parsed
-    } catch {
+    } catch (error) {
+      // ENOENT is the ordinary absent mirror (no goal yet, or cleared): never warn for it, and
+      // forget any earlier failure so a future corrupt file is reported afresh. Every other
+      // failure (unreadable, malformed JSON) must not pass as that absence.
+      if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+        readFailureBySession.delete(sessionID)
+        return undefined
+      }
+      warnReadFailureOnce(sessionID, error)
       return undefined
     }
   }
