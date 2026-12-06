@@ -2293,13 +2293,15 @@
       "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,package.json,test/release/package-integrity.test.ts",
       "branch": "wt/merge-next-file-split",
       "worktree": "worktree/wt-merge-next-file-split",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-06T04:45:44Z",
       "activityAt": "2026-12-06T04:48:58Z",
       "activity": "submitted merge-next-file-split — awaiting merge",
       "session": "ses_db65985b5ffeK0ohdSahsUuRxQ",
       "sessionAt": "2026-12-06T04:45:44Z",
-      "submittedAt": "2026-12-06T04:48:58Z"
+      "submittedAt": "2026-12-06T04:48:58Z",
+      "mergedAt": "2026-12-06T04:53:24Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
