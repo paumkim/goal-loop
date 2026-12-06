@@ -135,9 +135,12 @@ describe("changed-paths shared collector", () => {
       expect(() => collectChangedPaths(dir, { base: "does-not-exist" })).toThrow(/invalid change-set base/)
     })
 
-    test("bestEffort returns [] instead of throwing on failure", () => {
+    test("a non-git directory collects no paths instead of throwing", () => {
+      // The git runner already swallows command failures, so collection is best-effort
+      // without an option: no repository means no paths, never a throw.
       rmSync(join(dir, ".git"), { recursive: true, force: true })
-      expect(collectChangedPaths(dir, { bestEffort: true })).toEqual([])
+      expect(collectChangedPaths(dir)).toEqual([])
+      expect(collectChangeSetPaths(dir)).toEqual([])
     })
 
     test("resolveIntegrationBase finds merge-base with integration refs", () => {
