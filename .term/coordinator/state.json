@@ -3055,6 +3055,27 @@
       "submittedAt": "2026-12-06T12:50:21Z",
       "mergedAt": "2026-12-06T12:52:10Z",
       "mergedInto": "dev"
+    },
+    "ensure-pull-storage-fallback": {
+      "agent": "build",
+      "paths": "src/tui/session-cache.ts,test/tui/session-cache-ensure.test.ts",
+      "branch": "wt/ensure-pull-storage-fallback",
+      "worktree": "worktree/wt-ensure-pull-storage-fallback",
+      "status": "done",
+      "createdAt": "2026-12-06T12:58:31Z",
+      "activityAt": "2026-12-06T13:02:52Z",
+      "activity": "submitted ensure-pull-storage-fallback — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T12:58:31Z",
+      "submittedAt": "2026-12-06T13:02:52Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T13:02:52Z",
+      "forcedScopeFiles": [
+        "dist/tui.js",
+        "test/tui/tui-error-surface.test.ts"
+      ],
+      "mergedAt": "2026-12-06T13:04:42Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
