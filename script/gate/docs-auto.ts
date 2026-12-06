@@ -8,7 +8,10 @@
  *     `behavior-change: <slug>` declaration exists (agent-authored notes and folded
  *     .term/changelog-pending notes are preserved, never duplicated);
  *   - ensure SPEC.md has a balanced per-slug workstream anchor `<!-- workstream:<slug>:start/end -->`
- *     inside `<!-- per-slug-workstreams:start/end -->`, without rewriting existing prose.
+ *     inside `<!-- per-slug-workstreams:start/end -->`, without rewriting existing prose;
+ *   - when SPEC.md exceeds the spec-role-split line cap, archive the oldest non-empty
+ *     per-slug blocks verbatim into `specs/archive/workstreams.md` until it is back under
+ *     the cap (the current lease's block is never moved), so rotation costs no agent turn.
  *
  * The generated note is derived only from git: non-docs commit subjects and changed tracked paths.
  * It never invents semantic claims. If a caller already wrote a behavior-change/SPEC note, that
@@ -21,7 +24,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { REGION_END, REGION_START } from "../diag/spec-anchors.ts";
+import { archiveOldestBlocks, ensureAnchor, WORKSTREAM_ARCHIVE_PATH } from "../diag/spec-anchors.ts";
 import { esc } from "./docs-watch.ts";
 
 export const CHANGELOG_PATH = "docs/changelog.html";
@@ -87,39 +90,34 @@ export function deriveNote(slug: string, subjects: readonly string[], changedPat
 
 /**
  * Insert a balanced per-slug anchor inside the writable region WITHOUT adding lines.
- * `spec-role-split` caps SPEC.md length; `spec-anchors` `validateAnchors`/`appendAnchor`
- * accept `<!-- workstream:<slug>:start --><!-- workstream:<slug>:end -->` on one line,
- * and `REGION_END` may follow `end` on the same line. Idempotent; never rewrites prose.
+ * Delegates to `spec-anchors` `ensureAnchor` so the merge path and the manual CLI share
+ * one inline form; keeping a second copy is what let the CLI version spend two lines per
+ * anchor and push SPEC.md over its cap. Idempotent; never rewrites prose.
  */
 export function ensureSpecAnchor(spec: string, slug: string): string {
-  if (!slug || /[^A-Za-z0-9._-]/.test(slug)) throw new Error(`invalid slug: ${slug}`);
-  const startMarker = `<!-- workstream:${slug}:start -->`;
-  const endMarker = `<!-- workstream:${slug}:end -->`;
-  const regionStart = spec.indexOf(REGION_START);
-  const regionEnd = spec.indexOf(REGION_END);
-  if (regionStart === -1 || regionEnd === -1 || regionEnd < regionStart) {
-    throw new Error("SPEC.md is missing the per-slug-workstreams region");
-  }
-  const region = spec.slice(regionStart, regionEnd);
-  if (region.includes(startMarker)) {
-    // already present; do not rewrite prose or add lines
-    return spec;
-  }
-  return `${spec.slice(0, regionEnd)}${startMarker}${endMarker}${spec.slice(regionEnd)}`;
+  return ensureAnchor(spec, slug);
 }
 
-/** Pure core: add a behavior-change comment when absent; ensure SPEC anchor without rewriting prose. */
+/**
+ * Pure core: add a behavior-change comment when absent; ensure the SPEC anchor without
+ * rewriting prose. When `archive` text is supplied, also archive the oldest per-slug
+ * blocks into it until the spec is under the line cap (`archivedSlugs` names what moved);
+ * omitting it keeps the historical two-output behavior for callers with no archive.
+ */
 export function applyAutoDocs(
   changelogHtml: string,
   spec: string,
   slug: string,
   note: string,
-): { readonly changelog: string; readonly spec: string } {
+  archive?: string,
+): { readonly changelog: string; readonly spec: string; readonly archive: string; readonly archivedSlugs: string[] } {
   const changelog = hasBehaviorChange(changelogHtml, slug)
     ? changelogHtml
     : insertBehaviorChange(changelogHtml, slug, esc(note));
-  const nextSpec = ensureSpecAnchor(spec, slug);
-  return { changelog, spec: nextSpec };
+  const ensured = ensureSpecAnchor(spec, slug);
+  if (archive === undefined) return { changelog, spec: ensured, archive: "", archivedSlugs: [] };
+  const archival = archiveOldestBlocks(ensured, archive, { protectSlug: slug });
+  return { changelog, spec: archival.spec, archive: archival.archive, archivedSlugs: archival.archivedSlugs };
 }
 
 const main = (): void => {
@@ -157,11 +155,19 @@ const main = (): void => {
   const note = deriveNote(slug, subjects, changedPaths);
   const changelog = readFileSync(changelogPath, "utf8");
   const spec = readFileSync(specPath, "utf8");
-  const next = applyAutoDocs(changelog, spec, slug, note);
+  const archivePath = join(root, WORKSTREAM_ARCHIVE_PATH);
+  const archive = existsSync(archivePath) ? readFileSync(archivePath, "utf8") : "";
+  const next = applyAutoDocs(changelog, spec, slug, note, archive);
   if (next.changelog !== changelog) writeFileSync(changelogPath, next.changelog);
   if (next.spec !== spec) writeFileSync(specPath, next.spec);
+  if (next.archive !== archive) writeFileSync(archivePath, next.archive);
   console.log(`docs-auto: ${next.changelog === changelog ? "behavior-change already declared" : "behavior-change generated"} for ${slug}`);
   console.log(`docs-auto: SPEC anchor ${next.spec === spec ? "already present" : "ensured"} for ${slug}`);
+  if (next.archivedSlugs.length) {
+    console.log(
+      `docs-auto: archived ${next.archivedSlugs.length} oldest block(s) to ${WORKSTREAM_ARCHIVE_PATH}: ${next.archivedSlugs.join(", ")}`,
+    );
+  }
 };
 
 if (import.meta.main) main();

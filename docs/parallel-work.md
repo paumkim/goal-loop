@@ -43,7 +43,8 @@ The rules below are enforced by the binary, not by trust.
      `<!-- behavior-change: <slug> — ... -->` note when no `behavior-change: <slug>` exists
      (agent-authored notes and folded pending notes win, never duplicated) and ensures a balanced
      per-slug `<!-- workstream:<slug>:start/end -->` anchor in SPEC.md inside
-     `<!-- per-slug-workstreams:start/end -->` without rewriting existing prose; commits the result
+     `<!-- per-slug-workstreams:start/end -->` without rewriting existing prose (and archives the
+     oldest per-slug blocks to `specs/archive/workstreams.md` when SPEC.md exceeds its 2,070-line cap); commits the result
      on the scratch branch; disable with `COORDINATOR_SKIP_DOCS_AUTO=1`,
    - then regenerates page stamps (`bun script/gate/docs-watch.ts once`),
      committing the result on the scratch branch — parallel agents never edit the shared page,
@@ -187,8 +188,9 @@ Some files are shared by everyone: `.term/coordinator/state.json`, `docs/changel
 and `.term/changelog-pending` (defaults), plus whatever the repo adds to `sharedPaths` in
 `.term/coordinator/config.json` (comma-separated scopes). Shared files never fail the submit
 scope check. You do not need to hand-edit `docs/changelog.html`, write a manual `behavior-change`
-note, or run `spec-anchors`: merge-next auto-generates a factual `behavior-change: <slug>` entry
-and ensures the per-slug SPEC anchor on the merged tree. Optional manual control is still available:
+note, or run `spec-anchors`: merge-next auto-generates a factual `behavior-change: <slug>` entry,
+ensures the per-slug SPEC anchor on the merged tree, and auto-archives the oldest per-slug blocks
+to `specs/archive/workstreams.md` when SPEC.md exceeds its 2,070-line cap. Optional manual control is still available:
 write your note to `.term/changelog-pending/<slug>.md` (merge-next folds it in; your note wins over
 the generated one) or append your own prose to `<!-- workstream:<slug>:start/end -->`. SPEC.md
 prose is append-only at per-slug anchors (`bun script/diag/spec-anchors.ts ensure <slug>` /

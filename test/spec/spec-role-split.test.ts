@@ -10,6 +10,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { SPEC_MAX_LINES } from "../../script/diag/spec-anchors.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const spec = readFileSync(join(ROOT, "SPEC.md"), "utf8")
@@ -22,6 +23,8 @@ const workstreamHeadings = (text: string): string[] =>
 describe("SPEC role split", () => {
   test("SPEC.md stays a compact live spec (<= 2070 lines)", () => {
     expect(spec.split("\n").length).toBeLessThanOrEqual(2070)
+    // The auto-archive in spec-anchors/docs-auto must enforce this same cap, not a drifted copy.
+    expect(SPEC_MAX_LINES).toBe(2070)
   })
 
   test("the live-spec anchors stay in SPEC.md", () => {

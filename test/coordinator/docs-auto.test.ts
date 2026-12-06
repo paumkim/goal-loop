@@ -47,6 +47,22 @@ describe("applyAutoDocs", () => {
     expect(out.spec.indexOf("workstream:my-slug")).toBeLessThan(out.spec.indexOf(REGION_END))
   })
 
+  test("auto-archives the oldest blocks when the merged spec is over the line cap", () => {
+    // 2065 filler lines + a 12-line oldest block puts the merged spec over the 2070 cap;
+    // archiving that one block is what brings it back under.
+    const spec =
+      `# SPEC\n${"filler\n".repeat(2065)}${REGION_START}\n` +
+      `<!-- workstream:old:start -->\n${"old prose\n".repeat(10)}<!-- workstream:old:end -->\n${REGION_END}\n`
+    expect(spec.split("\n").length).toBeGreaterThan(2070)
+    const out = applyAutoDocs(PAGE, spec, "my-slug", "note", "# Archive\n")
+    expect(out.archivedSlugs).toEqual(["old"])
+    expect(out.spec.split("\n").length).toBeLessThanOrEqual(2070)
+    expect(out.spec).not.toContain("old prose")
+    expect(out.spec).toContain("<!-- workstream:my-slug:start --><!-- workstream:my-slug:end -->")
+    expect(out.archive).toContain("<!-- workstream:old:start -->")
+    expect(out.archive).toContain("old prose")
+  })
+
   test("escapes HTML in generated notes and keeps closing tags inside the page", () => {
     const out = applyAutoDocs(PAGE, SPEC, "my-slug", `a & b <c> "q" -->`)
     expect(out.changelog).toContain("a &amp; b &lt;c&gt; &quot;q&quot; --&gt;")
@@ -122,6 +138,38 @@ describe("docs-auto CLI on a temp repo", () => {
       // idempotent
       execFileSync("bun", [SCRIPT, "cli-slug", base], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
       expect(readFileSync(join(dir, "docs", "changelog.html"), "utf8")).toBe(changelog)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("archives the oldest SPEC blocks into the workstream archive when over the cap", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docs-auto-"))
+    try {
+      git(dir, ["init", "-q", "-b", "dev"])
+      mkdirSync(join(dir, "docs"), { recursive: true })
+      mkdirSync(join(dir, "specs", "archive"), { recursive: true })
+      writeFileSync(join(dir, "docs", "changelog.html"), PAGE)
+      writeFileSync(join(dir, "specs", "archive", "workstreams.md"), "# Archive\n")
+      const overCap =
+        `# SPEC\n${"filler\n".repeat(2065)}${REGION_START}\n` +
+        `<!-- workstream:old:start -->\n${"old prose\n".repeat(10)}<!-- workstream:old:end -->\n${REGION_END}\n`
+      writeFileSync(join(dir, "SPEC.md"), overCap)
+      git(dir, ["add", "-A"])
+      git(dir, ["commit", "-q", "-m", "initial"])
+      const base = git(dir, ["rev-parse", "HEAD"])
+      execFileSync("bun", [SCRIPT, "cli-slug", base], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+      const spec = readFileSync(join(dir, "SPEC.md"), "utf8")
+      const archive = readFileSync(join(dir, "specs", "archive", "workstreams.md"), "utf8")
+      expect(spec.split("\n").length).toBeLessThanOrEqual(2070)
+      expect(spec).not.toContain("old prose")
+      expect(spec).toContain("<!-- workstream:cli-slug:start --><!-- workstream:cli-slug:end -->")
+      expect(archive).toContain("<!-- workstream:old:start -->")
+      expect(archive).toContain("old prose")
+      // idempotent: a second run archives nothing more
+      execFileSync("bun", [SCRIPT, "cli-slug", base], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+      expect(readFileSync(join(dir, "specs", "archive", "workstreams.md"), "utf8")).toBe(archive)
+      expect(readFileSync(join(dir, "SPEC.md"), "utf8")).toBe(spec)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
