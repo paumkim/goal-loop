@@ -1994,6 +1994,21 @@
       ],
       "mergedAt": "2026-12-06T01:15:51Z",
       "mergedInto": "dev"
+    },
+    "coordinator-preserve-ignored-files": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator-merge-safety.test.ts,docs/parallel-work.md",
+      "branch": "wt/coordinator-preserve-ignored-files",
+      "worktree": "worktree/wt-coordinator-preserve-ignored-files",
+      "status": "done",
+      "createdAt": "2026-12-06T01:16:05Z",
+      "activityAt": "2026-12-06T01:20:58Z",
+      "activity": "submitted coordinator-preserve-ignored-files — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T01:16:05Z",
+      "submittedAt": "2026-12-06T01:20:58Z",
+      "mergedAt": "2026-12-06T01:26:51Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
