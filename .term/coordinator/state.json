@@ -2960,6 +2960,21 @@
       "submittedAt": "2026-12-06T11:32:41Z",
       "mergedAt": "2026-12-06T11:34:29Z",
       "mergedInto": "dev"
+    },
+    "foreground-stream-drop-log-errors": {
+      "agent": "build",
+      "paths": "src/agents/foreground.ts,test/agents/foreground.test.ts",
+      "branch": "wt/foreground-stream-drop-log-errors",
+      "worktree": "worktree/wt-foreground-stream-drop-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T11:47:26Z",
+      "activityAt": "2026-12-06T11:52:19Z",
+      "activity": "submitted foreground-stream-drop-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T11:47:27Z",
+      "submittedAt": "2026-12-06T11:52:19Z",
+      "mergedAt": "2026-12-06T11:54:09Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
