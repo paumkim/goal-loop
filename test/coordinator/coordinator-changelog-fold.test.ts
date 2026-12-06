@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from "node:fs"
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -90,6 +90,44 @@ describe("merge-next folds pending notes inside docs/changelog.html", () => {
     expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
     expect(git(dir, ["show", "wt/fold-no-marker:.term/changelog-pending/fold-no-marker.md"])).toContain("must-not-be-lost")
     expect(leaseStatus("fold-no-marker")).toBe("submitted")
+  })
+
+  test("a looped pending note is traced as skipped, not silently continued past", () => {
+    setup(PAGE)
+    expect(run(dir, ["claim", "loop-note", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-loop-note")
+    mkdirSync(join(wt, "src"), { recursive: true })
+    writeFileSync(join(wt, "src", "note.ts"), "export {}\n")
+    mkdirSync(join(wt, ".term", "changelog-pending"), { recursive: true })
+    // Self-symlink: `[ -f ]` follows it and reads absent, so the fold loop used to
+    // `continue` before ever reaching the symlinked-note warning.
+    symlinkSync("loop-note.md", join(wt, ".term", "changelog-pending", "loop-note.md"))
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "loop note"])
+    expect(run(wt, ["submit"]).status).toBe(0)
+    const result = run(wt, ["merge-next"])
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stderr).toContain("skipping symlinked changelog note")
+    expect(leaseStatus("loop-note")).toBe("done")
+  })
+
+  test("a looped changelog-pending directory refuses instead of silently skipping the fold", () => {
+    setup(PAGE)
+    expect(run(dir, ["claim", "loop-pending", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-loop-pending")
+    mkdirSync(join(wt, "src"), { recursive: true })
+    writeFileSync(join(wt, "src", "note.ts"), "export {}\n")
+    mkdirSync(join(wt, ".term"), { recursive: true })
+    symlinkSync("changelog-pending", join(wt, ".term", "changelog-pending"))
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "loop pending dir"])
+    expect(run(wt, ["submit"]).status).toBe(0)
+    const devBefore = git(dir, ["rev-parse", "dev"]).trim()
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("changelog-pending")
+    expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
+    expect(leaseStatus("loop-pending")).toBe("submitted")
   })
 
   test("a missing changelog file is an explicit error instead of creating a bare fragment", () => {

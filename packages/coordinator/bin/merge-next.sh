@@ -425,7 +425,7 @@ do_merge_next() {
   fi
   if [ "$gate_includes_spec" -eq 1 ]; then
     spec_note="spec-check: covered by the merged-tree gate (bun run check includes check:spec); standalone preflight skipped"
-  elif [ "${COORDINATOR_SKIP_SPEC_WRITE:-0}" != "1" ] && command -v bun >/dev/null 2>&1 && [ -f "$merge_wt/script/gate/spec-check.ts" ]; then
+  elif [ "${COORDINATOR_SKIP_SPEC_WRITE:-0}" != "1" ] && command -v bun >/dev/null 2>&1 && present_or_unknown "$merge_wt/script/gate/spec-check.ts"; then
     if (cd "$merge_wt" && bun script/gate/spec-check.ts); then
       spec_note="spec-check: counts computed at gate time on $scratch (no marker to re-count)"
     else
@@ -438,18 +438,24 @@ do_merge_next() {
   # Changelog notes live in per-slug pending files so parallel agents never race docs/changelog.html.
   # Fold them into the shared page here and delete the pending files; docs-watch restamps afterwards.
   local pending_dir="$merge_wt/.term/changelog-pending"
-  if [ "${COORDINATOR_SKIP_CHANGELOG_FOLD:-0}" != "1" ] && [ -d "$pending_dir" ]; then
+  if [ "${COORDINATOR_SKIP_CHANGELOG_FOLD:-0}" != "1" ] && present_or_unknown "$pending_dir"; then
+    if [ ! -d "$pending_dir" ]; then
+      fail "changelog pending path $pending_dir is not a readable directory; cannot fold pending notes (dev untouched)" \
+        "replace the .term/changelog-pending entry with a real directory in the branch, then re-run coordinator merge-next"
+    fi
     local changelog="$merge_wt/docs/changelog.html"
     local fold_marker="" tmp_changelog
     local p folded=0
     for p in "$pending_dir"/*.md; do
-      [ -f "$p" ] || continue
       # A pending note is agent-authored branch content. A committed symlink would make `cat`
       # read any file readable on this machine and publish its bytes into docs/changelog.html.
+      # Check -L before -f: a looped/dangling note fails -f and would otherwise be skipped
+      # silently, losing the note with no trace.
       if [ -L "$p" ]; then
         printf 'warning: skipping symlinked changelog note %s\n' "$p" >&2
         continue
       fi
+      [ -f "$p" ] || continue
       local note
       note=$(cat "$p" 2>/dev/null || true)
       [ -z "$note" ] && continue
@@ -502,7 +508,7 @@ do_merge_next() {
   # Pipeline-owned docs, no hand editing: insert a factual `behavior-change` note for this slug when
   # absent (preserving agent-authored and folded pending notes) and ensure the per-slug SPEC anchor.
   # docs-watch runs afterwards to regenerate stamps + the changelog table; committed on the scratch branch.
-  if [ "${COORDINATOR_SKIP_DOCS_AUTO:-0}" != "1" ] && command -v bun >/dev/null 2>&1 && [ -f "$merge_wt/script/gate/docs-auto.ts" ]; then
+  if [ "${COORDINATOR_SKIP_DOCS_AUTO:-0}" != "1" ] && command -v bun >/dev/null 2>&1 && present_or_unknown "$merge_wt/script/gate/docs-auto.ts"; then
     local docs_auto_out docs_auto_rc
     docs_auto_out=$(cd "$merge_wt" && bun script/gate/docs-auto.ts "$slug" "${dev_tip:-$DEV_BRANCH}" 2>&1)
     docs_auto_rc=$?
@@ -526,7 +532,7 @@ do_merge_next() {
 
   # The changelog is pipeline-owned too: regenerate it (and page stamps) on the merged tree and
   # commit the result on the scratch branch, so parallel agents never race docs/changelog.html.
-  if [ "${COORDINATOR_SKIP_DOCS_WATCH:-0}" != "1" ] && command -v bun >/dev/null 2>&1 && [ -f "$merge_wt/script/gate/docs-watch.ts" ]; then
+  if [ "${COORDINATOR_SKIP_DOCS_WATCH:-0}" != "1" ] && command -v bun >/dev/null 2>&1 && present_or_unknown "$merge_wt/script/gate/docs-watch.ts"; then
     local local_docs_out local_docs_rc
     local_docs_out=$(cd "$merge_wt" && bun script/gate/docs-watch.ts once 2>&1)
     local_docs_rc=$?
@@ -557,7 +563,7 @@ do_merge_next() {
   check_cmd=$(resolve_check_cmd "$merge_wt")
   # A repo that genuinely declares no check may skip the gate; a merged tree that
   # LOST its check script must not land silently. Fail closed before the fast-forward.
-  if [ -z "$check_cmd" ] && [ -f "$merge_wt/package.json" ]; then
+  if [ -z "$check_cmd" ] && present_or_unknown "$merge_wt/package.json"; then
     fail "merged result declares no check script; refusing to land (dev untouched)" \
       "restore scripts.check in the branch's package.json, or set COORDINATOR_CHECK_CMD explicitly"
   fi
@@ -578,8 +584,12 @@ do_merge_next() {
   # Genuine-advancement gate: compare dev's pre-merge tip with the merged tree before dev moves.
   # Every item must read yes; a NO leaves dev untouched and names the items to fix.
   local advancement_json advancement_failed
-  if [ -f "$ADVANCEMENT_BIN" ] && [ -f "$merge_wt/docs/changelog.html" ] && [ -d "$merge_wt/test" ]; then
+  if present_or_unknown "$ADVANCEMENT_BIN" && present_or_unknown "$merge_wt/docs/changelog.html" && present_or_unknown "$merge_wt/test"; then
     advancement_json=$(bash "$ADVANCEMENT_BIN" "$merge_wt" "$dev_tip" "$scratch" "$slug" "$advancement_green" 2>/dev/null || true)
+    if [ -z "$advancement_json" ]; then
+      fail "advancement checklist produced no verdict in the merged tree; refusing to land (dev untouched)" \
+        "fix $ADVANCEMENT_BIN so it prints its JSON verdict, then re-run coordinator merge-next"
+    fi
     if [ -n "$advancement_json" ]; then
       advancement_print "$advancement_json"
       advancement_append "$advancement_json"

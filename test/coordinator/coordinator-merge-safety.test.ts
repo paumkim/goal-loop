@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs"
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 
 const SCRIPT = join(import.meta.dir, "..", "..", "packages", "coordinator", "bin", "coordinator")
 
@@ -940,6 +940,110 @@ describe("merge-status / await-merge / merge-next --wait (read-only merge lock v
     expect(result.status).toBe(0)
     expect(lease("waited").status).toBe("done")
     expect(run(dir, ["merge-next", "--help"]).stdout).toContain("--wait")
+  })
+})
+
+describe("presence-unknown merge gates fail closed", () => {
+  // A relative self-symlink stays a loop (ELOOP) in every checkout: `[ -f ]`/`[ -d ]` follow
+  // it and read absent, so a gate keyed on those probes was silently skipped and the merge
+  // landed. Unknown presence must reach the gate and fail there instead.
+  const claimLoopCommitSubmit = (slug: string, rel: string, extra: Record<string, string> = {}) => {
+    expect(run(dir, ["claim", slug, "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", `wt-${slug}`)
+    for (const [extraRel, content] of Object.entries(extra)) {
+      const target = join(wt, extraRel)
+      mkdirSync(join(target, ".."), { recursive: true })
+      writeFileSync(target, content)
+    }
+    const target = join(wt, rel)
+    mkdirSync(join(target, ".."), { recursive: true })
+    rmSync(target, { force: true, recursive: true })
+    symlinkSync(basename(target), target)
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", `loop ${rel}`], "2026-11-02T10:00:00+00:00")
+    expect(run(wt, ["submit"]).status).toBe(0)
+    return wt
+  }
+
+  const devBefore = () => git(dir, ["rev-parse", "dev"]).trim()
+
+  test("a looped package.json refuses instead of skipping the check gate", () => {
+    setup("true")
+    const wt = claimLoopCommitSubmit("loop-manifest", "package.json")
+    const before = devBefore()
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("declares no check script")
+    expect(devBefore()).toBe(before)
+    expect(lease("loop-manifest")?.status).toBe("submitted")
+  })
+
+  test("a looped spec-check script runs and fails instead of being skipped as not present", () => {
+    setup("true")
+    const wt = claimLoopCommitSubmit("loop-spec", "script/gate/spec-check.ts")
+    const before = devBefore()
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("spec-check failed")
+    expect(devBefore()).toBe(before)
+    expect(lease("loop-spec")?.status).toBe("submitted")
+  })
+
+  test("a looped docs-auto script fails the merge instead of being skipped", () => {
+    setup("true")
+    const wt = claimLoopCommitSubmit("loop-docs-auto", "script/gate/docs-auto.ts")
+    const before = devBefore()
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("docs-auto failed")
+    expect(devBefore()).toBe(before)
+    expect(lease("loop-docs-auto")?.status).toBe("submitted")
+  })
+
+  test("a looped docs-watch script fails the merge instead of being skipped", () => {
+    setup("true")
+    const wt = claimLoopCommitSubmit("loop-docs-watch", "script/gate/docs-watch.ts")
+    const before = devBefore()
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("docs-watch once failed")
+    expect(devBefore()).toBe(before)
+    expect(lease("loop-docs-watch")?.status).toBe("submitted")
+  })
+
+  test("a looped changelog page still runs the advancement gate instead of skipping it", () => {
+    setup("true")
+    const wt = claimLoopCommitSubmit("loop-changelog", "docs/changelog.html", {
+      "test/new.test.ts": "test('new', () => {})\n",
+    })
+    const before = devBefore()
+    const result = run(wt, ["merge-next"])
+    expect(result.status, result.stderr).toBe(1)
+    expect(result.stderr).toContain("advancement checklist is NO")
+    expect(devBefore()).toBe(before)
+    expect(lease("loop-changelog")?.status).toBe("submitted")
+  })
+
+  test("a state stash replaced by a loop symlink during merge is a restore error, never a silent done", async () => {
+    setup("true")
+    const wt = claimCommitSubmit("loop-stash", { "landed.txt": "land\n" }, "2026-11-02T10:00:00+00:00", "landed.txt")
+    const marker = join(dir, ".term", "coordinator", ".stash-marker")
+    const merge = runAsync(["merge-next"], {
+      COORDINATOR_TEST_STATE_STASH_MARKER: marker,
+      COORDINATOR_TEST_STATE_STASH_SLEEP: "1",
+    }, wt)
+    expect(await waitFor(() => existsSync(marker), 4000)).toBe(true)
+    const stashPath = readFileSync(join(dir, ".term/coordinator/.merge-lock/state-stash"), "utf8").trim()
+    rmSync(stashPath, { force: true })
+    symlinkSync(stashPath, stashPath)
+    const merged = await merge
+    // The restore must fail loudly and keep the stash, not flip the lease done on the
+    // HEAD-reset copy (which would lose leases claimed during the merge window). The submitted
+    // record lived only in the stash, so live state cannot show it — never "done" is the pin.
+    expect(merged.status).not.toBe(0)
+    expect(merged.stderr).toContain("could not restore")
+    expect(lease("loop-stash")?.status).not.toBe("done")
+    expect(lstatSync(stashPath).isSymbolicLink()).toBe(true)
   })
 })
 
