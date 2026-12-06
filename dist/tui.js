@@ -6462,6 +6462,7 @@ var createHudView = (deps) => {
       if (!props.sessionID)
         return;
       let liveFetch = true;
+      let lastWorkPollError;
       const fetchWork = async () => {
         try {
           const client = context.client;
@@ -6481,12 +6482,19 @@ var createHudView = (deps) => {
           }, at);
           if (!liveFetch)
             return;
+          lastWorkPollError = undefined;
           if (result.work === null)
             setWork(null);
           else if (result.work)
             setWork(result.work);
           setWorkNow(Date.now());
-        } catch {}
+        } catch (error) {
+          const signature = String(error);
+          if (signature !== lastWorkPollError) {
+            lastWorkPollError = signature;
+            logUiError("work-loop poll failed", error);
+          }
+        }
       };
       fetchWork();
       const timer = setInterval(() => {

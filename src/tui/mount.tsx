@@ -195,6 +195,7 @@ export const createHudView = (deps: HudViewDeps) => {
     createEffect(() => {
       if (!props.sessionID) return
       let liveFetch = true
+      let lastWorkPollError: string | undefined
       const fetchWork = async () => {
         try {
           const client = (context as unknown as {
@@ -209,12 +210,20 @@ export const createHudView = (deps: HudViewDeps) => {
           } catch { /* fall back to no directory routing */ }
           const result = await rpc.work({ sessionID: props.sessionID }, at)
           if (!liveFetch) return
+          lastWorkPollError = undefined
           // Explicit null = not armed (clear); a missing work field must not clear a live paint.
           if (result.work === null) setWork(null)
           else if (result.work) setWork(result.work)
           setWorkNow(Date.now())
-        } catch {
-          // Keep the last paint: one dropped read must not blink the timer off.
+        } catch (error) {
+          // Keep the last paint: one dropped read must not blink the timer off. But a poll that
+          // fails every second must still leave a trace — once per distinct failure, or the
+          // host log floods at the poll cadence; a success above clears the memory.
+          const signature = String(error)
+          if (signature !== lastWorkPollError) {
+            lastWorkPollError = signature
+            logUiError("work-loop poll failed", error)
+          }
         }
       }
       void fetchWork()
