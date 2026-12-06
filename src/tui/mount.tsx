@@ -20,9 +20,9 @@ import type { GoalSnapshot, WorkLoopSnapshot } from "../core/foundation/types.ts
 import { GoalRpc } from "../runtime/rpc.ts"
 import type { GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { HudCard, hudCardRows, pinBudget, type HudCardTheme } from "./hud/card.tsx"
-import { pillModel, pinSuffix, motionDisabled, terminalPill, isRetryStuck, pillMotionNeeded, breathCrest, BREATH_PHASE_MS, achievedAckAccentColor, workIdleText, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type NeutralTheme } from "../core/ui/hud.ts"
+import { pillModel, pinSuffix, motionDisabled, terminalPill, isRetryStuck, pillMotionNeeded, breathCrest, achievedAckAccentColor, workIdleText, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type NeutralTheme } from "../core/ui/hud.ts"
 import { withIntentGlyph, intentWord, activityBadgeCells, intentAccent, intentForActivity, pillActivityIntent, type AgentIntent, type ActivityMap } from "./intent.ts"
-import { contextRowsForGoal, createHudKeyHandlers, createWorkLoopPoller, elapsedOf, logUiError } from "./app-helpers.ts"
+import { contextRowsForGoal, createBreathTimer, createHudKeyHandlers, createMountWidthReset, createWorkLoopPoller, elapsedOf, logUiError } from "./app-helpers.ts"
 
 /** The clipboard target names the mount's copy callbacks use; mirrors the composition root's own union. */
 type CopyWhat = "condition" | "reason" | "summary" | "verify" | "dossier" | "section"
@@ -52,8 +52,8 @@ export interface HudViewDeps {
 }
 
 /**
- * Owner of the ambient mount's TUI-local view state and render tree. Returns the render function the
- * composition root hands to `context.ui.slot`, the two HUD keymap layers, and the shared accessors the
+ * Owner of the ambient mount's TUI-local view state and render tree. Registers its render function
+ * on the composer-top slot, and returns it with the two HUD keymap layers and the shared accessors the
  * dialog, the completion intake and the global palette need.
  */
 export const createHudView = (deps: HudViewDeps) => {
@@ -331,16 +331,7 @@ export const createHudView = (deps: HudViewDeps) => {
       }
     }
     const animated = () => pillMotionNeeded({ ...motionFlags(), working: workingNow() })
-    createEffect(() => {
-      // The pill is always painted while showing() (it is the accordion's persistent stripe, see
-      // the mount below), so the breath advances whenever the goal is alive — open or closed.
-      if (animated() && motionOk) {
-        const timer = setInterval(() => setBreathPhase((phase) => (phase + 1) % 4), BREATH_PHASE_MS)
-        onCleanup(() => clearInterval(timer))
-        return
-      }
-      setBreathPhase(0)
-    })
+    createEffect(createBreathTimer({ animated, motionOk, setPhase: (update) => setBreathPhase(update) }))
     // The crest beat belongs to the transients, never to plain working: an evaluating / flash
     // goal flexes at the top of the breath; an armed-and-working goal does not.
     const transientNow = () => pillMotionNeeded(motionFlags())
@@ -378,9 +369,7 @@ export const createHudView = (deps: HudViewDeps) => {
     // so a composer resize while the HUD is closed goes unobserved. Without the reset, re-arming
     // paints one layout pass at the stale width (the card into the sidebar region on a shrink)
     // until the probe's first onSizeChange snaps it back. With it, re-open waits for a fresh measure.
-    createEffect(() => {
-      if (!cardFor()) setMountWidth(undefined)
-    })
+    createEffect(createMountWidthReset({ cardArmed: cardFor, reset: (value) => setMountWidth(value) }))
     // Viewport ceiling for the card: one row for the host slot above the prompt, one for the global status line;
     // the row plan drops teaching rows to fit (mirror of ClampedColumn's `height - 1`, with an 8-row floor).
     const maxCardRows = () => Math.max(8, dimensions().height - 2)
@@ -571,6 +560,9 @@ export const createHudView = (deps: HudViewDeps) => {
       ],
     }))
   }
+
+  // Claim the composer-top slot for the pill stripe and its expanding card.
+  context.ui.slot({ append: "session.composer.top", render })
 
   return {
     render,

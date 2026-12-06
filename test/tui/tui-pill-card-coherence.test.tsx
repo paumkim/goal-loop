@@ -6,15 +6,12 @@
  * row, the caret flips ▴/▾ with the state, and a second click collapses the card while the pill
  * stripe remains. Requires the solid preload (test/bunfig.toml).
  *
- * Kept pin (residual-src-read-test-pins), the only source read left in this file: the breath
- * timer's gate in `mount.tsx` (`if (animated() && motionOk)`, with no card gate) — the breath is
- * observable only through its 600ms wall-clock phase, which a frame capture cannot distinguish.
- * The `render: hud.render` slot wiring pin lives in `tui-hud-width-measure.test.tsx` (consolidated
- * there; no mount-root harness mounts the app root).
+ * The slot registration and the breath/width-reset seams are behavioral: this suite captures the
+ * `ui.slot` call `createHudView` makes, and the breath timer gate is unit-tested via
+ * `createBreathTimer` in `tui-app-error-factories.test.ts` (no card gate: it advances whenever
+ * the goal is alive).
  */
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
 import { testRender } from "@opentui/solid"
 import { createHudView, type HudViewDeps } from "../../src/tui/mount.tsx"
 import { hudGoal, hudTheme, now } from "./render-fixtures.tsx"
@@ -26,8 +23,9 @@ import { hudGoal, hudTheme, now } from "./render-fixtures.tsx"
 // the work-poll effect simply never fetches.
 const mountHud = async (overrides: Partial<HudViewDeps> = {}) => {
   const goal = hudGoal()
+  const slots: Array<{ readonly append: string; readonly render: unknown }> = []
   const hud = createHudView({
-    context: { theme: hudTheme, location: undefined, data: { session: { get: () => undefined } }, client: undefined } as unknown as HudViewDeps["context"],
+    context: { theme: hudTheme, location: undefined, data: { session: { get: () => undefined } }, client: undefined, ui: { slot: (arg: { append: string; render: unknown }) => { slots.push(arg) } } } as unknown as HudViewDeps["context"],
     entries: () => ({ [goal.sessionID]: { goal, receivedAt: now } }),
     now: () => now + 1000 * 60 * 12,
     live: () => goal,
@@ -54,7 +52,7 @@ const mountHud = async (overrides: Partial<HudViewDeps> = {}) => {
     { width: 100, height: 40 },
   )
   await setup.renderOnce()
-  return { setup, goal, hud }
+  return { setup, goal, hud, slots }
 }
 
 const captureConsoleError = () => {
@@ -80,6 +78,14 @@ const clickPill = async (setup: Awaited<ReturnType<typeof testRender>>, button?:
 }
 
 describe("the pill is the accordion's persistent stripe (behavioral, real mount)", () => {
+  test("createHudView claims the composer-top slot with its own render", async () => {
+    const { setup, hud, slots } = await mountHud()
+    expect(slots).toHaveLength(1)
+    expect(slots[0]?.append).toBe("session.composer.top")
+    expect(slots[0]?.render).toBe(hud.render)
+    await setup.renderer.destroy()
+  })
+
   test("closed: the pill paints with a collapsed caret and no card affordances", async () => {
     const { setup } = await mountHud()
     const frame = setup.captureCharFrame()
@@ -171,11 +177,3 @@ describe("pill and menu-activate faults reach the host log (behavioral, real mou
   })
 })
 
-describe("kept source pin (no behavioral equivalent — see header)", () => {
-  const tui = readFileSync(join(import.meta.dir, "../../src/tui/mount.tsx"), "utf8")
-
-  test("the breath timer no longer references the card gate — it advances whenever the goal is alive", () => {
-    expect(tui).toMatch(/if \(animated\(\) && motionOk\)/)
-    expect(/animated\(\) && !cardFor\(\)/.test(tui)).toBe(false)
-  })
-})

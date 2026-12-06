@@ -43,15 +43,13 @@ export const SRC_READ_ALLOWLIST: Readonly<Record<string, SrcReadEntry>> = {
   "test/plugin/command-separation.test.ts": { reason: "import-graph extractor over src/ surfaces (structural edges, not substring pins) plus behavioral registration capture", owner: "command-separation-source-pins" },
   "test/plugin/goal-trigger-layer-cleanup.test.ts": { reason: "kept pins only: dead dispatch fallback absence and retired wake-guard terms in docs; live injection is behavioral", owner: "command-separation-source-pins" },
   "test/plugin/judge.test.ts": { reason: "kept pins only: parentless-child type contract, retired wake-guard absence, example-config hygiene; live wiring is behavioral", owner: "judge-wiring-source-pins-behavioral" },
-  // Formally kept pins inventoried by this lint, owned by the residual migration item (7 files):
+  // Formally kept pins inventoried by this lint, owned by the residual migration item (5 files):
   // invariants with no behavioral equivalent, reason named at each entry and in the test header.
   "test/core/name-fields.test.ts": { reason: "kept pins only: plugin/tui/agent name and id literals in setup closures plus retired-identifier absence; no behavioral harness reaches those sites", owner: "residual-src-read-test-pins" },
   "test/plugin/loop-admission-contract.test.ts": { reason: "kept pins only: wiring contract — cutover harnesses stub startQueueLoop; single arm({ kernel plus registry/plan-kind wiring have no behavioral equivalent", owner: "residual-src-read-test-pins" },
   "test/runtime/headless-background.test.ts": { reason: "kept pins only: retired headless-session symbol absence from runtime/hook sources has no behavioral equivalent", owner: "residual-src-read-test-pins" },
   "test/runtime/legacy-loop-absent.test.ts": { reason: "kept pins only: retired judge-loop entry-point absence from controller/evaluator/compactor sources has no behavioral equivalent", owner: "residual-src-read-test-pins" },
   "test/tui/tui-error-surface.test.ts": { reason: "kept pins only: negative/exhaustiveness guards, the ErrorBoundary fallback slice, and the MENU_WIRING absence; all positive error-log titles are behavioral via fault-injection tests (dossier actions, notices, session cache, rpc pump, hud card, dialog body, elsewhere, history, and the extracted app-helpers factories in tui-app-error-factories.test.ts plus createHudView faults in tui-pill-card-coherence.test.tsx)", owner: "residual-src-read-test-pins" },
-  "test/tui/tui-hud-width-measure.test.tsx": { reason: "kept pins only: app.tsx render:hud.render slot wiring (no mount-root harness mounts the app root) and the mount-width disarm reset (one-frame glitch harness timing cannot distinguish); probe consumption is behavioral via the real createHudView mount", owner: "residual-src-read-test-pins" },
-  "test/tui/tui-pill-card-coherence.test.tsx": { reason: "kept pins only: breath gate in mount.tsx (observable only via its 600ms wall-clock phase); pill/card accordion geometry is behavioral via the real createHudView mount", owner: "residual-src-read-test-pins" },
 }
 
 const READ_CALL = /\b(?:readFileSync|readFile|readRepo|read|existsSync)\s*\(/

@@ -17,6 +17,8 @@ import {
   createStatusDialogCloser,
   createStatusDialogShower,
   createToaster,
+  createBreathTimer,
+  createMountWidthReset,
   createWorkLoopPoller,
   type HudLike,
   type ToastOptions,
@@ -24,6 +26,7 @@ import {
 import { TOAST_COPY_MS, TOAST_DIALOG_ERROR_MS, TOAST_ERROR_MS } from "../../src/tui/constants.ts"
 import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 import type { GoalSnapshotCacheEntry } from "../../src/core/telemetry/entries.ts"
+import { BREATH_PHASE_MS } from "../../src/core/ui/hud.ts"
 
 const captureConsoleError = () => {
   const logged: unknown[][] = []
@@ -718,5 +721,75 @@ describe("contextRowsForGoal", () => {
     const rows = contextRowsForGoal({ condition: "ship it", reason: "close" } as unknown as GoalSnapshot)
     expect(row(rows, "copy-reason")?.enabled).toBe(true)
     expect(row(rows, "copy-dossier")?.enabled).toBe(true)
+  })
+})
+
+describe("createBreathTimer", () => {
+  const harness = (overrides: { readonly animated?: boolean; readonly motionOk?: boolean } = {}) => {
+    let phase = 0
+    let tick: (() => void) | undefined
+    let startedWith: number | undefined
+    const cleaned: Array<() => void> = []
+    const stopped: unknown[] = []
+    const timer = { id: "breath-timer" }
+    const body = createBreathTimer({
+      animated: () => overrides.animated ?? true,
+      motionOk: overrides.motionOk ?? true,
+      setPhase: (update) => { phase = typeof update === "function" ? update(phase) : update },
+      startTimer: (callback, ms) => { tick = callback; startedWith = ms; return timer as unknown as ReturnType<typeof setInterval> },
+      stopTimer: (value) => { stopped.push(value) },
+      registerCleanup: (cleanup) => { cleaned.push(cleanup) },
+    })
+    return { body, get phase() { return phase }, get tick() { return tick }, get startedWith() { return startedWith }, cleaned, stopped, timer }
+  }
+
+  test("animated with motion runs the breath tick on the phase interval and cycles mod 4", () => {
+    const h = harness()
+    h.body()
+    expect(h.startedWith).toBe(BREATH_PHASE_MS)
+    expect(h.tick).toBeDefined()
+    h.tick?.()
+    expect(h.phase).toBe(1)
+    h.tick?.()
+    h.tick?.()
+    h.tick?.()
+    expect(h.phase).toBe(0)
+  })
+
+  test("the registered cleanup stops the started timer", () => {
+    const h = harness()
+    h.body()
+    expect(h.cleaned).toHaveLength(1)
+    h.cleaned[0]?.()
+    expect(h.stopped).toEqual([h.timer])
+  })
+
+  test("not animated rests the phase at 0 and starts no timer, regardless of card state", () => {
+    const h = harness({ animated: false })
+    h.body()
+    expect(h.phase).toBe(0)
+    expect(h.tick).toBeUndefined()
+    expect(h.cleaned).toHaveLength(0)
+  })
+
+  test("reduced motion rests the phase at 0 and starts no timer", () => {
+    const h = harness({ motionOk: false })
+    h.body()
+    expect(h.phase).toBe(0)
+    expect(h.tick).toBeUndefined()
+  })
+})
+
+describe("createMountWidthReset", () => {
+  test("disarmed card drops the measured width", () => {
+    const resets: Array<undefined> = []
+    createMountWidthReset({ cardArmed: () => undefined, reset: (value) => { resets.push(value) } })()
+    expect(resets).toEqual([undefined])
+  })
+
+  test("armed card keeps the measured width", () => {
+    const resets: Array<undefined> = []
+    createMountWidthReset({ cardArmed: () => "ses_1", reset: (value) => { resets.push(value) } })()
+    expect(resets).toEqual([])
   })
 })

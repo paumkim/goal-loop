@@ -502,7 +502,6 @@ export default Plugin.define({
       requestClearGoal,
       exportDossier,
     })
-    context.ui.slot({ append: "session.composer.top", render: hud.render })
     hud.registerLayers(context.keymap)
 
     // Scrolling keys and the pin toggle for the status dialog. Plain arrow keys are safe here: the
