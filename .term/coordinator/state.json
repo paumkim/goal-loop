@@ -3537,6 +3537,26 @@
       "submittedAt": "2026-12-06T19:56:56Z",
       "mergedAt": "2026-12-06T19:59:01Z",
       "mergedInto": "dev"
+    },
+    "tui-error-surface-extraction": {
+      "agent": "tinsel-alpha",
+      "paths": "src/tui/app.tsx,src/tui/app-helpers.ts,src/tui/mount.tsx,test/tui/tui-error-surface.test.ts,test/tui/tui-app-error-factories.test.ts,test/tui/tui-pill-card-coherence.test.tsx,script/gate/src-read-lint.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/tui-error-surface-extraction",
+      "worktree": "worktree/wt-tui-error-surface-extraction",
+      "status": "done",
+      "createdAt": "2026-12-06T20:02:50Z",
+      "activityAt": "2026-12-06T20:17:49Z",
+      "activity": "submitted tui-error-surface-extraction — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T20:02:50Z",
+      "submittedAt": "2026-12-06T20:17:49Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T20:17:49Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-12-06T20:19:59Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
