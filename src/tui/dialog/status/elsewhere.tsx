@@ -5,6 +5,7 @@ import { stateAccentColor, isRetryStuck } from "../../../core/ui/hud.ts"
 import { type GoalSnapshot } from "../../../core/foundation/types.ts"
 import { LABEL } from "../../../core/telemetry/history.ts"
 import { Affordance } from "../../affordance.tsx"
+import { logUiError } from "../../app-helpers.ts"
 import type { HistoryTheme } from "../../history/index.tsx"
 import { FOREIGN_ROWS_VISIBLE, foreignLiveRows } from "./helpers.ts"
 
@@ -58,8 +59,8 @@ export const ElsewhereBlock = (props: {
     try {
       if (props.onToggleExpandedOthers) return props.onToggleExpandedOthers()
       setLocalOthersExpanded((v) => !v)
-    } catch {
-      // The host detached mid-click — the fold keeps its paint, nothing to undo.
+    } catch (error) {
+      logUiError("toggle elsewhere failed", error)
     }
   }
   return (
@@ -84,7 +85,7 @@ export const ElsewhereBlock = (props: {
                 // Digits ride the keyboard twin contract: rows 1-4 (the chord cap) paint one, beyond the cap paints none — paint order is the contract.
                 const digit = () => (index() < FOREIGN_ROWS_VISIBLE ? index() + 1 : undefined)
                 return (
-                <box flexDirection="row" gap={2} onMouseUp={jump ? (event) => { if (event.button !== 0) return; event.stopPropagation(); try { jump(other.sessionID) } catch { /* the host discarded the navigation — nothing to undo */ } } : undefined} onMouseOver={jump ? () => setOthersHovered(other.sessionID) : undefined} onMouseOut={jump ? () => setOthersHovered(null) : undefined}>
+                <box flexDirection="row" gap={2} onMouseUp={jump ? (event) => { if (event.button !== 0) return; event.stopPropagation(); try { jump(other.sessionID) } catch (error) { logUiError("open elsewhere transcript failed", error) } } : undefined} onMouseOver={jump ? () => setOthersHovered(other.sessionID) : undefined} onMouseOut={jump ? () => setOthersHovered(null) : undefined}>
                   {jump && digit() !== undefined ? (
                     // The keyboard twin: while the chord route is wired, digits 1-4 in the dialog keymap jump to this row's transcript — the digit says so. Rows past the chord cap paint none.
                     <text wrapMode="none" flexShrink={0} fg={props.theme.text.faint} width={LABEL}>
