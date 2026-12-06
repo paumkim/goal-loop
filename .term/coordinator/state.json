@@ -2885,6 +2885,21 @@
       "submittedAt": "2026-12-06T10:36:38Z",
       "mergedAt": "2026-12-06T10:38:28Z",
       "mergedInto": "dev"
+    },
+    "workflow-gitignore-read-log-errors": {
+      "agent": "build",
+      "paths": "src/core/foundation/workflow.ts,test/coordinator/bootstrap.test.ts",
+      "branch": "wt/workflow-gitignore-read-log-errors",
+      "worktree": "worktree/wt-workflow-gitignore-read-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T10:44:13Z",
+      "activityAt": "2026-12-06T10:48:01Z",
+      "activity": "submitted workflow-gitignore-read-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T10:44:13Z",
+      "submittedAt": "2026-12-06T10:48:01Z",
+      "mergedAt": "2026-12-06T10:49:50Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
