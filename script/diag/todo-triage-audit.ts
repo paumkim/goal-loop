@@ -12,11 +12,16 @@ import { join } from "node:path";
 import { triageTrackedFiles } from "../../src/core/telemetry/todo-candidates.ts";
 
 const root = join(import.meta.dir, "..", "..");
-const result = triageTrackedFiles(root);
+let skippedUnreadable = 0;
+const result = triageTrackedFiles(root, (error) => {
+  skippedUnreadable++;
+  console.error(`warning: skipped unreadable tracked file: ${String(error)}`);
+});
 
 console.log(`TODO/FIXME/HACK/XXX triage (tracked text files, read-only)`);
 console.log(`marker matches before classification: ${result.beforeCount}`);
 console.log(`actionable candidates after classification: ${result.afterCount}`);
+if (skippedUnreadable) console.log(`warning: ${skippedUnreadable} tracked file(s) skipped as unreadable (see stderr)`);
 const reasons = new Map<string, number>();
 for (const item of result.rejected) reasons.set(item.reason, (reasons.get(item.reason) ?? 0) + 1);
 for (const reason of [...reasons.keys()].sort()) console.log(`  rejected ${reason}: ${reasons.get(reason)}`);
