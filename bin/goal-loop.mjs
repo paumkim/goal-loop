@@ -55,7 +55,6 @@
  * Zero dependencies; runs on any Node >=18 or Bun. ESM.
  */
 import {
-  existsSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
@@ -475,6 +474,24 @@ function removePluginText(text) {
   return { text: current, removed: true, emptyRoot, skeletonRoot };
 }
 
+/** Only ENOENT/ENOTDIR prove a path absent; ELOOP/EACCES leave its presence unknown. */
+const provesAbsence = (error) => error?.code === "ENOENT" || error?.code === "ENOTDIR";
+
+/**
+ * Detection probe: true when present or presence-unknown; false only when absence is proved.
+ * `existsSync` follows symlinks, so a looped config (ELOOP) reads as absent although a
+ * file demonstrably sits at the path — scope selection then edits a different config and
+ * install replaces the link itself instead of failing on the unreadable file.
+ */
+const presentOrUnknown = (path) => {
+  try {
+    statSync(path);
+    return true;
+  } catch (error) {
+    return !provesAbsence(error);
+  }
+};
+
 // ---------------------------------------------------------------------------
 // Scope resolution (see header for the discovery rules mirrored from v2.3.0)
 // ---------------------------------------------------------------------------
@@ -493,15 +510,15 @@ export function resolveScope(args, opts = {}) {
       join(cwd, ".opencode", "opencode.json"),
       join(cwd, ".opencode", "opencode.jsonc"),
     ];
-    for (const c of candidates) if (existsSync(c)) return { scope: "project", dir: cwd, file: c };
+    for (const c of candidates) if (presentOrUnknown(c)) return { scope: "project", dir: cwd, file: c };
     return { scope: "project", dir: cwd, file: candidates[0] };
   }
   const xdg = env.XDG_CONFIG_HOME;
   const dir = xdg && isAbsolute(xdg) ? join(xdg, "opencode") : join(home, ".config", "opencode"); // non-absolute XDG is ignored (XDG spec), never resolved against CWD
   const json = join(dir, "opencode.json");
   const jsonc = join(dir, "opencode.jsonc");
-  if (existsSync(jsonc)) return { scope: "global", dir, file: jsonc };
-  if (existsSync(json)) return { scope: "global", dir, file: json };
+  if (presentOrUnknown(jsonc)) return { scope: "global", dir, file: jsonc };
+  if (presentOrUnknown(json)) return { scope: "global", dir, file: json };
   return { scope: "global", dir, file: jsonc };
 }
 
@@ -515,8 +532,11 @@ function writeFileAtomic(file, contents) {
   let target = file;
   try {
     target = realpathSync(file); // the bytes live there; keep the user's symlink intact
-  } catch {
-    // file does not exist yet: write at the given path (parent dir is created by the caller)
+  } catch (err) {
+    // Only a proved-absent file is written at the given path (parent dir created by the
+    // caller). Any other failure (looped link) must stay loud: writing at the given path
+    // would rename over the link itself instead of editing through it.
+    if (!provesAbsence(err)) throw err;
   }
   const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
   try {
@@ -598,7 +618,7 @@ function compareBackupsChronologically(a, b) {
 export function listBackups(file) {
   const dir = dirname(resolve(file));
   const base = basename(file);
-  if (!existsSync(dir)) return [];
+  if (!presentOrUnknown(dir)) return [];
   const re = new RegExp(`^${escapeRegExp(base)}\\.${BACKUP_NAME}`);
   return readdirSync(dir)
     .filter((f) => re.test(f)) // exactly the format backupFile emits; foreign backups never match
@@ -640,7 +660,7 @@ function missingEntryOutcome(file, dryRun) {
   const out = [];
   const candidate = preInstallBackup(file);
   if (candidate) {
-    if (existsSync(file)) {
+    if (presentOrUnknown(file)) {
       if (readFileSync(file, "utf8") === readFileSync(candidate, "utf8")) {
         out.push(`not installed (${file}); config already matches the pre-install backup`);
         return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
@@ -648,7 +668,7 @@ function missingEntryOutcome(file, dryRun) {
     }
     if (!dryRun) {
       let safety = null;
-      if (existsSync(file)) safety = backupFile(file); // never clobber: keep the drifted state
+      if (presentOrUnknown(file)) safety = backupFile(file); // never clobber: keep the drifted state
       else mkdirSync(scopeDirOf(file), { recursive: true });
       copyFileSync(candidate, file); // the pre-install config, byte for byte
       out.push(`entry was missing; restored the pre-install config from ${candidate} over ${file}${safety ? ` (backup of the current state: ${safety})` : ""}; restart opencode`);
@@ -657,7 +677,7 @@ function missingEntryOutcome(file, dryRun) {
     }
     return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
   }
-  if (!existsSync(file)) out.push(`not installed (no config at ${file})`);
+  if (!presentOrUnknown(file)) out.push(`not installed (no config at ${file})`);
   else out.push(`not installed (${file}); nothing to do`);
   const baks = listBackups(file);
   if (baks.length > 0) out.push(`note: backups exist (they contain the plugin entry); --restore puts the pre-install backup back over the config`);
@@ -726,7 +746,7 @@ export function install(args, opts = {}) {
   const scope = resolveScope(args, opts);
   const { file } = scope;
   const out = [];
-  if (!existsSync(file)) {
+  if (!presentOrUnknown(file)) {
     if (!dryRun) {
       mkdirSync(scopeDirOf(file), { recursive: true });
       writeFileAtomic(file, skeleton());
@@ -817,7 +837,7 @@ function uninstallEntry(args, opts = {}) {
     const candidate = preInstallBackup(file);
     if (!candidate) return { code: 1, stdout: "", stderr: `goal-loop: no pre-install (plugin-free) backup found for ${file}\n` };
     if (!dryRun) {
-      const safety = existsSync(file) ? backupFile(file) : null; // keep a safety copy of the current state
+      const safety = presentOrUnknown(file) ? backupFile(file) : null; // keep a safety copy of the current state
       if (!safety) mkdirSync(scopeDirOf(file), { recursive: true });
       copyFileSync(candidate, file); // the pre-install config, byte for byte
       out.push(`restored ${candidate} over ${file}${safety ? ` (backup of the pre-restore state: ${safety})` : ""}`);
@@ -827,7 +847,7 @@ function uninstallEntry(args, opts = {}) {
     return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
   }
 
-  if (!existsSync(file)) return missingEntryOutcome(file, dryRun);
+  if (!presentOrUnknown(file)) return missingEntryOutcome(file, dryRun);
 
   const text = readFileSync(file, "utf8");
   const result = removePluginText(text);
@@ -919,7 +939,7 @@ function plainValue(node) {
 function readPluginState(args, opts) {
   const scope = resolveScope(args, opts);
   const empty = { scope, text: null, el: null, spec: null, ref: null, channel: null, options: {}, prefs: { ...DEFAULT_PREFS } };
-  if (!existsSync(scope.file)) return empty;
+  if (!presentOrUnknown(scope.file)) return empty;
   const text = readFileSync(scope.file, "utf8");
   const root = parseJsonc(text);
   const prop = findPluginsProperty(root);
@@ -1183,7 +1203,7 @@ export function status(args, opts = {}) {
   const out = [`scope:    ${scope.scope}`];
   let installed = false;
   let legacy = false;
-  if (existsSync(file)) {
+  if (presentOrUnknown(file)) {
     out.push(`config:   ${file}`);
     try {
       const root = parseJsonc(readFileSync(file, "utf8"));

@@ -21,6 +21,7 @@ import {
   status,
   runCli,
   probeOpencodeVersion,
+  readUpdatePrefs,
 } from "../../bin/goal-loop.mjs";
 
 function fakeHome(): string {
@@ -1176,6 +1177,77 @@ describe("pre-rename repository slug (opencode-goalv2 → goal-loop)", () => {
     const text = readFileSync(file, "utf8");
     expect(text).toContain(PLUGIN_SPEC);
     expect(text).not.toContain(OLD);
+    rmSync(home, { recursive: true, force: true });
+  });
+});
+
+/**
+ * Presence-unknown detection: `existsSync` follows symlinks, so a looped config
+ * (ELOOP) reads as absent — scope resolution skipped it for a later candidate,
+ * install treated it as missing and replaced the link itself with a skeleton,
+ * and status/uninstall reported "not installed". Only ENOENT/ENOTDIR prove
+ * absence; an unknown presence counts as present and the read fails loudly.
+ */
+describe("installer presence-unknown config probes", () => {
+  const loopedConfig = (path: string): void => {
+    mkdirSync(join(path, ".."), { recursive: true });
+    symlinkSync(path.split("/").pop() ?? "opencode.jsonc", path);
+  };
+
+  test("global scope selects a looped opencode.jsonc over a readable opencode.json", () => {
+    const home = fakeHome();
+    const dir = join(home, ".config", "opencode");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "opencode.json"), "{}");
+    const looped = join(dir, "opencode.jsonc");
+    loopedConfig(looped);
+    expect(resolveScope([], { env: envFor(home), cwd: home }).file).toBe(looped);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("project scope selects a looped opencode.json over a readable opencode.jsonc", () => {
+    const home = fakeHome();
+    const proj = join(home, "proj");
+    mkdirSync(proj, { recursive: true });
+    writeFileSync(join(proj, "opencode.jsonc"), "{}");
+    const looped = join(proj, "opencode.json");
+    loopedConfig(looped);
+    expect(resolveScope(["--project"], { env: envFor(home), cwd: proj }).file).toBe(looped);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("install fails loudly on a looped config instead of replacing the link with a skeleton", () => {
+    const home = fakeHome();
+    const dir = join(home, ".config", "opencode");
+    const looped = join(dir, "opencode.jsonc");
+    loopedConfig(looped);
+    expect(() => install([], { env: envFor(home), cwd: home })).toThrow(/ELOOP/);
+    expect(lstatSync(looped).isSymbolicLink()).toBe(true); // the link itself survives
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("uninstall fails loudly on a looped config instead of reporting not installed", () => {
+    const home = fakeHome();
+    const looped = join(home, ".config", "opencode", "opencode.jsonc");
+    loopedConfig(looped);
+    expect(() => uninstall([], { env: envFor(home), cwd: home })).toThrow(/ELOOP/);
+    expect(lstatSync(looped).isSymbolicLink()).toBe(true);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("status fails loudly on a looped config instead of reporting it missing", () => {
+    const home = fakeHome();
+    const looped = join(home, ".config", "opencode", "opencode.jsonc");
+    loopedConfig(looped);
+    expect(() => status([], { env: envFor(home), cwd: home })).toThrow(/ELOOP/);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("readUpdatePrefs fails loudly on a looped config instead of returning defaults", () => {
+    const home = fakeHome();
+    const looped = join(home, ".config", "opencode", "opencode.jsonc");
+    loopedConfig(looped);
+    expect(() => readUpdatePrefs([], { env: envFor(home), cwd: home })).toThrow(/ELOOP/);
     rmSync(home, { recursive: true, force: true });
   });
 });
