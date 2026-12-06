@@ -3216,6 +3216,21 @@
       ],
       "mergedAt": "2026-12-06T14:30:37Z",
       "mergedInto": "dev"
+    },
+    "workflow-presence-probes": {
+      "agent": "opencode",
+      "paths": "src/core/foundation/workflow.ts,test/core/workflow-presence-probes.test.ts",
+      "branch": "wt/workflow-presence-probes",
+      "worktree": "worktree/wt-workflow-presence-probes",
+      "status": "done",
+      "createdAt": "2026-12-06T14:36:08Z",
+      "activityAt": "2026-12-06T14:46:59Z",
+      "activity": "submitted workflow-presence-probes — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T14:36:08Z",
+      "submittedAt": "2026-12-06T14:46:59Z",
+      "mergedAt": "2026-12-06T14:48:54Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
