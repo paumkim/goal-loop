@@ -192,15 +192,7 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 
 const root = process.cwd();
-// Only ENOENT/ENOTDIR prove a manifest absent; a looped manifest (ELOOP) is present.
-const has = (name) => {
-  try {
-    statSync(join(root, name));
-    return true;
-  } catch (error) {
-    return error?.code !== "ENOENT" && error?.code !== "ENOTDIR";
-  }
-};
+const has = (name) => { try { statSync(join(root, name)); return true; } catch (error) { return error?.code !== "ENOENT" && error?.code !== "ENOTDIR"; } }; // looped manifest (ELOOP) counts present
 
 function detectStack() {
   if (["package.json", "tsconfig.json", "deno.json"].some(has)) return "js";
