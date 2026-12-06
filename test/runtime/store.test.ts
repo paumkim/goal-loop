@@ -82,6 +82,41 @@ describe("GoalStore.loadLiveAll with the restore directory filter", () => {
     await store.flush()
     expect(await liveIn(store, "/nowhere")).toEqual([])
   })
+
+  test("a failed scan reaches onError and still resolves [], like a missing record", async () => {
+    // A rejected scan is neither empty nor missing: folding it to [] without a trace made a
+    // transient host failure indistinguishable from "no live goals" during restore.
+    const failure = new Error("storage unavailable")
+    const storage = new MemoryStorage()
+    storage.data.set(keyFor("ses_ok"), record({ sessionID: "ses_ok" }))
+    storage.scan = async () => { throw failure }
+    const errors: unknown[] = []
+    const store = new GoalStore(storage, (error) => errors.push(error))
+    expect(await store.loadLiveAll()).toEqual([])
+    expect(errors).toEqual([failure])
+  })
+
+  test("a throwing onError hook cannot break a failed scan", async () => {
+    const storage = new MemoryStorage()
+    storage.scan = async () => { throw new Error("storage unavailable") }
+    const store = new GoalStore(storage, () => { throw new Error("hook broken") })
+    expect(await store.loadLiveAll()).toEqual([])
+  })
+
+  test("a scan torn on a later page discards earlier pages instead of reading as complete", async () => {
+    const failure = new Error("storage unavailable")
+    const storage = new MemoryStorage()
+    const errors: unknown[] = []
+    const store = new GoalStore(storage, (error) => errors.push(error))
+    let call = 0
+    storage.scan = async () => {
+      call++
+      if (call === 1) return { entries: [{ key: keyFor("ses_ok"), value: record({ sessionID: "ses_ok" }) }], next: "cursor" }
+      throw failure
+    }
+    expect(await store.loadLiveAll()).toEqual([])
+    expect(errors).toEqual([failure])
+  })
 })
 
 describe("GoalStore.load", () => {
