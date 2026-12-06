@@ -3311,6 +3311,39 @@
       "submittedAt": "2026-12-06T16:22:21Z",
       "mergedAt": "2026-12-06T16:24:22Z",
       "mergedInto": "dev"
+    },
+    "src-presence-probes": {
+      "agent": "build",
+      "paths": "src/core/coordinator/git.ts,src/core/coordinator/coordinator-wait.ts,src/core/coordinator/advancement-ledger.ts,src/core/evidence/dossier-index.ts,src/core/foundation/workflow.ts,src/core/judging/mirror.ts,src/core/telemetry/learning-log.ts,src/agents/config.ts,packages/loop/src/queue.ts,packages/loop/src/config.ts,packages/local-context/src/config.ts,packages/local-context/src/ignore.ts,test/coordinator/git.test.ts,test/core/dossier-index.test.ts,test/core/src-presence-probes.test.ts,packages/loop/test/queue.test.ts,packages/local-context/test/config-errors.test.ts,packages/local-context/test/ignore.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/src-presence-probes",
+      "worktree": "worktree/wt-src-presence-probes",
+      "status": "done",
+      "createdAt": "2026-12-06T16:31:13Z",
+      "activityAt": "2026-12-06T16:39:21Z",
+      "activity": "submitted src-presence-probes — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T16:31:13Z",
+      "submittedAt": "2026-12-06T16:39:21Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T16:39:21Z",
+      "forcedScopeFiles": [
+        "dist/tui.js",
+        "packages/loop/test/config.test.ts"
+      ],
+      "mergedAt": "2026-12-06T16:41:22Z",
+      "mergedInto": "dev"
+    },
+    "met-verdict-no-retrigger": {
+      "agent": "build",
+      "paths": "src/runtime/controller/verdict.ts,src/runtime/controller/evaluation.ts,test/runtime/controller-verdict-gate.test.ts",
+      "branch": "wt/met-verdict-no-retrigger",
+      "worktree": "worktree/wt-met-verdict-no-retrigger",
+      "status": "claimed",
+      "createdAt": "2026-12-06T16:37:33Z",
+      "activityAt": "2026-12-06T16:37:33Z",
+      "activity": "claimed met-verdict-no-retrigger — ready for work",
+      "session": "ses_db3cac614ffefeYi6VgsPvkBEy",
+      "sessionAt": "2026-12-06T16:37:34Z"
     }
   },
   "mergeLock": null,
