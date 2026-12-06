@@ -2945,6 +2945,21 @@
       "submittedAt": "2026-12-06T11:23:26Z",
       "mergedAt": "2026-12-06T11:25:16Z",
       "mergedInto": "dev"
+    },
+    "event-detail-truncated-payload": {
+      "agent": "build",
+      "paths": "packages/local-context/src/retrieval.ts,packages/local-context/test/retrieval.test.ts",
+      "branch": "wt/event-detail-truncated-payload",
+      "worktree": "worktree/wt-event-detail-truncated-payload",
+      "status": "done",
+      "createdAt": "2026-12-06T11:30:18Z",
+      "activityAt": "2026-12-06T11:32:41Z",
+      "activity": "submitted event-detail-truncated-payload — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T11:30:18Z",
+      "submittedAt": "2026-12-06T11:32:41Z",
+      "mergedAt": "2026-12-06T11:34:29Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
