@@ -3266,6 +3266,21 @@
       "submittedAt": "2026-12-06T15:33:40Z",
       "mergedAt": "2026-12-06T15:35:40Z",
       "mergedInto": "dev"
+    },
+    "local-context-presence-probes": {
+      "agent": "tinsel-alpha",
+      "paths": "packages/local-context/src/repo.ts,packages/local-context/src/daemon.ts,packages/local-context/test/",
+      "branch": "wt/local-context-presence-probes",
+      "worktree": "worktree/wt-local-context-presence-probes",
+      "status": "done",
+      "createdAt": "2026-12-06T15:41:47Z",
+      "activityAt": "2026-12-06T15:46:37Z",
+      "activity": "submitted local-context-presence-probes — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T15:41:47Z",
+      "submittedAt": "2026-12-06T15:46:37Z",
+      "mergedAt": "2026-12-06T15:48:37Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
