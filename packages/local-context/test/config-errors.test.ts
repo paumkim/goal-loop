@@ -60,6 +60,22 @@ describe("loadConfig failures", () => {
     }
   })
 
+  test("an invalid redactPatterns entry reports but keeps watchRoots and valid patterns", () => {
+    const dir = tempDir()
+    try {
+      const path = join(dir, "config.json")
+      writeFileSync(path, JSON.stringify({ watchRoots: ["/tmp/watched"], redactPatterns: ["(", "secret-\\d+"] }))
+      const errors: unknown[] = []
+      const config = loadConfig(path, (error) => errors.push(error))
+      expect(config.watchRoots).toEqual(["/tmp/watched"])
+      expect(config.redactPatterns).toHaveLength(1)
+      expect(errors).toHaveLength(1)
+      expect(String(errors[0])).toContain("Invalid regular expression")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("a valid config parses watchRoots and redactPatterns without reporting", () => {
     const dir = tempDir()
     try {
