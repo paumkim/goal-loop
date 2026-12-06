@@ -337,6 +337,34 @@ describe("learning-log core", () => {
     expect(entries).toEqual([])
   })
 
+  test("a non-missing recent-learnings read failure is reported through onError; a missing journal stays silent", async () => {
+    // Sibling readers (tail, terminal IDs) already report non-ENOENT failures; folding EISDIR to []
+    // here read as "no recent learnings" with no trace.
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-recent-err-"))
+    dirs.push(dir)
+    const reported: unknown[] = []
+    const onError = (error: unknown) => {
+      reported.push(error)
+    }
+    expect(readRecentLearnings(join(dir, "missing.jsonl"), 5, onError)).toEqual([])
+    expect(reported).toEqual([])
+
+    mkdirSync(join(dir, "learnings.jsonl"))
+    expect(readRecentLearnings(join(dir, "learnings.jsonl"), 5, onError)).toEqual([])
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("EISDIR")
+  })
+
+  test("a throwing onError hook does not break the recent-learnings read", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-recent-err-"))
+    dirs.push(dir)
+    mkdirSync(join(dir, "learnings.jsonl"))
+    const recent = readRecentLearnings(join(dir, "learnings.jsonl"), 5, () => {
+      throw new Error("hook failed")
+    })
+    expect(recent).toEqual([])
+  })
+
   test("formatRecentLearnings never splits a surrogate pair at the character budget", () => {
     const { formatRecentLearnings: fmt } = require("../../src/core/telemetry/learning-log.ts") as typeof import("../../src/core/telemetry/learning-log.ts")
     const lesson = `x${"\u{1F389}".repeat(400)}y`
