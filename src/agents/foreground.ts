@@ -225,7 +225,9 @@ export function createShellExits(): ShellExits {
  */
 export async function registerForeground(
   ctx: Plugin.Context,
-  settings: ForegroundSettings = readForegroundSettings(),
+  settings: ForegroundSettings = readForegroundSettings({
+    onError: (error) => console.warn("host config read failed; foreground opt-in may be missed", { error: String(error) }),
+  }),
 ): Promise<void> {
   if (!settings.subagentForeground && !settings.shellForeground) return
   const buffer = createSubagentTextBuffer()
