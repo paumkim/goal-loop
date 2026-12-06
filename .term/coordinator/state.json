@@ -3358,13 +3358,15 @@
       "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,test/coordinator/worktree-dir-rename.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/coordinator-shell-presence-probes",
       "worktree": "worktree/wt-coordinator-shell-presence-probes",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-06T16:48:22Z",
       "activityAt": "2026-12-06T16:51:30Z",
       "activity": "submitted coordinator-shell-presence-probes — awaiting merge",
       "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
       "sessionAt": "2026-12-06T16:48:22Z",
-      "submittedAt": "2026-12-06T16:51:30Z"
+      "submittedAt": "2026-12-06T16:51:30Z",
+      "mergedAt": "2026-12-06T16:53:54Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
