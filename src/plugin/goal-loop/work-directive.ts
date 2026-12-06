@@ -83,7 +83,7 @@ export function workStopText(sessionID: string): string {
  * context is the cycle's own working memory.
  */
 export function workRetryText(sessionID: string): string {
-  return `Work loop retry wake for session ${sessionID}: the last cycle ended after 1 minute completely idle without producing a summary report. You are autonomous now — run the cycle in this turn, no reset (this context is your working memory), no check-ins:
+  return `Work loop wake for session ${sessionID}: you are autonomous now — continue the current cycle or start the next one in this turn, no reset (this context is your working memory), no check-ins:
 ---
 ${WORK_RECAP.split("\n").slice(1).join("\n")}
 ---
