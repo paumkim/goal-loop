@@ -24,6 +24,8 @@ function harness(
     hangFirstGet?: boolean
     /** First `storage.scan` never resolves (a hung host read). */
     hangFirstScan?: boolean
+    /** `session.get` rejects, as a broken host read would. */
+    getFailing?: boolean
     probeTimeoutMs?: number
   } = {},
 ) {
@@ -35,9 +37,11 @@ function harness(
   }
   writeFileSync(statePath, JSON.stringify(state))
   const prompts: Array<{ sessionID: string; text: string }> = []
+  const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
   const stores = new Map<string, unknown>()
   let getCalls = 0
   let scanCalls = 0
+  let getFailing = opts.getFailing ?? false
   const ctx = {
     storage: {
       scan: async () => {
@@ -52,6 +56,7 @@ function harness(
     session: {
       get: async () => {
         getCalls += 1
+        if (getFailing) throw new Error("host session read down")
         if (opts.hangFirstGet && getCalls === 1) return await new Promise<never>(() => {})
         return sessionInfo
       },
@@ -63,7 +68,7 @@ function harness(
   ;(globalThis as any).setInterval = (fn: () => void) => { tick = fn; return { unref() {} } }
   const watcher = startStandbyWatcher({
     ctx: ctx as any,
-    log: { warn() {}, info() {}, debug() {}, error() {} } as any,
+    log: { warn: (message: string, fields?: Record<string, unknown>) => void warnings.push({ message, fields }), info() {}, debug() {}, error() {} } as any,
     probe: false,
     lifetime: opts.lifetime,
     coordinatorStatePath: statePath,
@@ -83,7 +88,8 @@ function harness(
     return prompts.slice(before)
   }
   const cleanup = () => { clearInterval(watcher); rmSync(dir, { recursive: true, force: true }) }
-  return { run, cleanup, stores }
+  const setGetFailing = (failing: boolean) => { getFailing = failing }
+  return { run, cleanup, stores, warnings, setGetFailing }
 }
 
 describe("merge-turn wake honors host-authoritative execution state", () => {
@@ -169,6 +175,28 @@ describe("merge-turn wake honors host-authoritative execution state", () => {
     const suite = harness({ time: { busy: 1000, idle: 2000 } })
     try {
       expect(await suite.run()).toHaveLength(1)
+    } finally { suite.cleanup() }
+  })
+
+  test("a rejecting host busy read never wakes, is reported once per failure run, and recovery re-arms the report", async () => {
+    const suite = harness({ time: { created: 1 } }, { getFailing: true })
+    try {
+      // Folding the rejection to "not busy" would wake on the first tick; fail-closed must not.
+      expect(await suite.run()).toHaveLength(0)
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.warnings).toHaveLength(1)
+      expect(suite.warnings[0]!.message).toContain("idle probe failed")
+      expect(suite.warnings[0]!.fields).toMatchObject({ sessionID: "ses_1" })
+      expect(String(suite.warnings[0]!.fields?.error)).toContain("host session read down")
+
+      suite.setGetFailing(false)
+      expect(await suite.run()).toHaveLength(1)
+      expect(suite.warnings).toHaveLength(1)
+
+      // A later failure is a new run and reports again (and still does not wake).
+      suite.setGetFailing(true)
+      expect(await suite.run()).toHaveLength(0)
+      expect(suite.warnings).toHaveLength(2)
     } finally { suite.cleanup() }
   })
 })

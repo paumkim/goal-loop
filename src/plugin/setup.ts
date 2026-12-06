@@ -514,9 +514,12 @@ export default Plugin.define({
           }
           workIdleBlockers.delete(sessionID)
           return true
-        } catch {
+        } catch (error) {
+          // Note the blocker for the RPC snapshot, then rethrow: the work watcher owns the
+          // fail-closed log line for a thrown idle probe, so swallowing it here would hide
+          // a persistently failing host read behind an unlogged "probe-error".
           noteIdleBlocker(sessionID, "probe-error")
-          return false
+          throw error
         }
       },
       send: async (sessionID, text) => {
