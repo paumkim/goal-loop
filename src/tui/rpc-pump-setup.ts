@@ -14,6 +14,7 @@
 import { pumpRpcEvent } from "../core/ui/rpc-pump.ts"
 import { parseChangedEvent, parseNotice, sameDirectory } from "../core/coordinator/wire.ts"
 import type { GoalSnapshot, Notice } from "../core/foundation/types.ts"
+import { logUiError } from "./app-helpers.ts"
 
 export interface RpcPumpDeps {
   /** Open a fresh subscription on the shared bus (routed through the caller's RPC bridge). */
@@ -52,7 +53,8 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
       if (parsed && parsed.goal && local && !sameDirectory(parsed.goal.directory, local)) return
       if (parsed) deps.put(parsed.sessionID, parsed.goal)
       if (deps.statusDialogOpen()) void deps.refreshOthers()
-    } catch {
+    } catch (error) {
+      logUiError("changed event handler failed", error)
       // A malformed event must not take the plugin's render tree down.
     }
   }
@@ -60,7 +62,8 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
     try {
       const notice = parseNotice((event as { data?: unknown } | null | undefined)?.data)
       if (notice) deps.onNotice(notice)
-    } catch {
+    } catch (error) {
+      logUiError("notice event handler failed", error)
       // Same.
     }
   }
@@ -68,7 +71,8 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
     try {
       const sessionID = (event as { data?: { sessionID?: unknown } } | null | undefined)?.data?.sessionID
       if (typeof sessionID === "string" && sessionID) deps.onTab(sessionID)
-    } catch {
+    } catch (error) {
+      logUiError("tab event handler failed", error)
       // A malformed event must not take the plugin's render tree down.
     }
   }
