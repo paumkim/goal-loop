@@ -2840,6 +2840,21 @@
       "submittedAt": "2026-12-06T10:08:45Z",
       "mergedAt": "2026-12-06T10:10:34Z",
       "mergedInto": "dev"
+    },
+    "learning-recent-read-log-errors": {
+      "agent": "build",
+      "paths": "src/core/telemetry/learning-log.ts,test/runtime/learning-log.test.ts",
+      "branch": "wt/learning-recent-read-log-errors",
+      "worktree": "worktree/wt-learning-recent-read-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T10:15:24Z",
+      "activityAt": "2026-12-06T10:16:30Z",
+      "activity": "submitted learning-recent-read-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T10:15:24Z",
+      "submittedAt": "2026-12-06T10:16:30Z",
+      "mergedAt": "2026-12-06T10:18:19Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
