@@ -143,6 +143,38 @@ describe("changed-paths shared collector", () => {
       expect(collectChangeSetPaths(dir)).toEqual([])
     })
 
+    test("a failed git status folds to no paths but is traced via onError", () => {
+      rmSync(join(dir, ".git"), { recursive: true, force: true })
+      const errors: unknown[] = []
+      // A broken/missing git reads as "no changes" to the fold, which would disarm the
+      // strict-gate notice and the invariant sweep with no trace; the trace is the point.
+      expect(collectChangedPaths(dir, { onError: (error) => errors.push(error) })).toEqual([])
+      expect(errors).toHaveLength(1)
+      expect(collectChangeSetPaths(dir, (error) => errors.push(error))).toEqual([])
+      expect(errors).toHaveLength(2)
+      // A throwing error hook is fenced off: collection still folds to no paths.
+      expect(collectChangedPaths(dir, { onError: () => { throw new Error("hook boom") } })).toEqual([])
+    })
+
+    test("merge-base probing of absent integration refs stays silent", () => {
+      // Probing refs that do not exist is the routine miss, not a failure: only the
+      // substantive reads (status, diff) are traced, so a healthy repo reports nothing.
+      const errors: unknown[] = []
+      const paths = collectChangedPaths(dir, { baseRefs: ["origin/nope", "also-nope"], onError: (error) => errors.push(error) })
+      expect(Array.isArray(paths)).toBe(true)
+      expect(errors).toEqual([])
+    })
+
+    test("createGitRun traces a failed command via onError and still returns undefined", () => {
+      rmSync(join(dir, ".git"), { recursive: true, force: true })
+      const errors: unknown[] = []
+      const run = createGitRun(dir, (error) => errors.push(error))
+      expect(run(["status", "--porcelain"])).toBeUndefined()
+      expect(errors).toHaveLength(1)
+      // A throwing error hook is fenced off: the runner still folds to undefined.
+      expect(createGitRun(dir, () => { throw new Error("hook boom") })(["status", "--porcelain"])).toBeUndefined()
+    })
+
     test("resolveIntegrationBase finds merge-base with integration refs", () => {
       const run = createGitRun(dir)
       // This fixture has one commit on dev, so dev/HEAD/origin-less merge-base is exactly HEAD —
