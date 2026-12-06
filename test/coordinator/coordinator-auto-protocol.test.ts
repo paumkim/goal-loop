@@ -79,7 +79,7 @@ describe("coordinator mechanical protocol is automatic", () => {
     expect(record.activity).toBe("submitted auto — awaiting merge")
   })
 
-  test("submit waits out a live merge instead of racing it", async () => {
+  test("submit queues immediately during a live merge instead of waiting out the lock", async () => {
     setup()
     expect(run(dir, ["claim", "auto", "--agent", "t", "--paths", "src/**"]).status).toBe(0)
     const wt = join(dir, "worktree", "wt-auto")
@@ -90,9 +90,12 @@ describe("coordinator mechanical protocol is automatic", () => {
     const holder = holdLock(3)
     // Give the peer process time to take the flock and publish its holder line.
     await new Promise((resolve) => setTimeout(resolve, 300))
+    const startedAt = Date.now()
     const result = run(wt, ["submit"])
+    // The holder sleeps 3s; a submit that waited out the lock could not return this fast.
+    expect(Date.now() - startedAt).toBeLessThan(2500)
     expect(result.status).toBe(0)
-    expect(result.stderr).toContain("waiting for the lock to clear")
+    expect(result.stderr).toContain("submitting without waiting")
     expect(lease("auto")!.status).toBe("submitted")
     await holder.exited
   })
