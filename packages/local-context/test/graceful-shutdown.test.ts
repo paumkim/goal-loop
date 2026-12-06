@@ -68,4 +68,32 @@ describe("graceful shutdown + safe recreation", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  test("a live daemon is not replaced: a second start refuses and the running socket keeps serving", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lc-daemon-"))
+    try {
+      const socketPath = join(dir, "shell.sock")
+      const dbPath = join(dir, "context.db")
+      const first = await startDaemon({ socketPath, dbPath, watchRoots: [] })
+
+      // The old behavior unlinked the live socket here and silently took over the path.
+      await expect(startDaemon({ socketPath, dbPath, watchRoots: [] })).rejects.toThrow(/already running/)
+
+      // The refused start must not have unlinked the live socket: telemetry still lands.
+      await sendLine(socketPath, JSON.stringify({ cmd: "still-live", cwd: "/tmp" }))
+      await sleep(150)
+      await first.stop()
+      expect(existsSync(socketPath)).toBe(false)
+
+      const db = new Database(dbPath)
+      expect((db.query("SELECT count(*) AS n FROM events").get() as { n: number }).n).toBe(1)
+      db.close()
+
+      // A clean stop still allows safe recreation at the same path.
+      const second = await startDaemon({ socketPath, dbPath, watchRoots: [] })
+      await second.stop()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
