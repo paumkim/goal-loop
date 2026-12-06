@@ -2024,6 +2024,19 @@
       "submittedAt": "2026-12-06T01:50:30Z",
       "mergedAt": "2026-12-06T01:55:03Z",
       "mergedInto": "dev"
+    },
+    "release-checklist-stale": {
+      "agent": "build",
+      "paths": "RELEASE-CHECKLIST.md,CONTRIBUTING.md,test/docs/release-checklist.test.ts",
+      "branch": "wt/release-checklist-stale",
+      "worktree": "worktree/wt-release-checklist-stale",
+      "status": "done",
+      "createdAt": "2026-12-06T02:04:24Z",
+      "activityAt": "2026-12-06T02:06:42Z",
+      "activity": "submitted release-checklist-stale — awaiting merge",
+      "submittedAt": "2026-12-06T02:06:42Z",
+      "mergedAt": "2026-12-06T02:08:27Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
