@@ -6,9 +6,24 @@
  * (implementing commit or current-HEAD location). This pin keeps the ledger honest:
  * only the two items that still describe HEAD may remain open, and spot-checked
  * closures must carry their evidence hashes.
+ *
+ * Closure protocol for any backlog item (the genuine-close standard this gate enforces):
+ * close the item in the same lease as its fix, and flip status to done only after
+ * (1) a red reproduction at HEAD, (2) a behavioral regression test that is red without
+ * the fix and green with it, and (3) a green full gate. Record the evidence in the item
+ * itself: the regression test locator and the implementing location are the durable
+ * anchors, because merge-next rebases can rewrite commit hashes written before landing.
+ * Honest categories matter: fixed, verified already fixed at HEAD, obsoleted by a
+ * deletion, or refuted with the refuting evidence — never "fixed" without the fix.
+ * Every done item below must therefore carry non-empty evidence with at least one
+ * resolvable anchor (a commit that is an ancestor of HEAD, or a file that exists in
+ * the tree), and no evidence may cite a commit that never landed on this history.
+ * An item whose anchors have rotted (files moved or deleted since closure) is repaired
+ * by appending a verified current-HEAD anchor, not by exempting it from this gate.
  */
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 
 const ROOT = join(import.meta.dir, "..", "..")
@@ -18,6 +33,47 @@ const ledger = JSON.parse(readFileSync(join(ROOT, "specs/archive/improvement-bac
 
 const byId = new Map(ledger.items.map((item) => [item.id, item]))
 const evidenceOf = (id: string): string => (byId.get(id)?.evidence ?? []).join("\n")
+
+const doneItems = ledger.items.filter((item) => item.status === "done")
+
+// One rev-list spawn gives every landed commit; a short hash cited in evidence is a
+// genuine anchor only as a prefix of one of these. resolveCommit distinguishes a real
+// but never-landed hash (a fake closure) from a plain English word that happens to be
+// hex-shaped, so only digit-bearing tokens of 8+ chars are put through rev-parse.
+const ancestorHashes = new Set(
+  execFileSync("git", ["rev-list", "HEAD"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean),
+)
+const isAncestorHash = (token: string): boolean =>
+  [...ancestorHashes].some((hash) => hash.startsWith(token))
+const resolveCommit = (token: string): string | null => {
+  try {
+    return execFileSync("git", ["rev-parse", "--verify", "--quiet", `${token}^{commit}`], {
+      cwd: ROOT,
+      encoding: "utf8",
+    }).trim()
+  } catch {
+    return null
+  }
+}
+
+const hashTokenPattern = /\b[0-9a-f]{7,40}\b/g
+// Slash-bearing tokens cover extensionless paths such as packages/coordinator/bin/coordinator
+// alongside the usual test/... and src/... files; only real files count, never directories.
+const filePathPattern = /[A-Za-z0-9._/-]+\/[A-Za-z0-9._/-]+/g
+const isExistingFile = (token: string): boolean => {
+  // A sentence-final period is swallowed by the token pattern; it is punctuation, not a path.
+  const path = token.replace(/[./]+$/, "")
+  try {
+    return statSync(join(ROOT, path)).isFile()
+  } catch {
+    return false
+  }
+}
+
+const hasResolvableAnchor = (evidenceText: string): boolean => {
+  if ([...evidenceText.matchAll(hashTokenPattern)].some((match) => isAncestorHash(match[0]))) return true
+  return [...evidenceText.matchAll(filePathPattern)].some((match) => isExistingFile(match[0]))
+}
 
 describe("archived improvement ledger closure audit", () => {
   test("only the two still-open findings remain open", () => {
@@ -44,5 +100,30 @@ describe("archived improvement ledger closure audit", () => {
     // Split across three later leases (free port, signal flush, poll retry).
     expect(byId.get("e2e-random-port-and-signal-flush")?.status).toBe("done")
     expect(evidenceOf("e2e-random-port-and-signal-flush")).toContain("9d1dd2ab")
+  })
+
+  test("every done item carries evidence with a resolvable anchor", () => {
+    const failures = doneItems
+      .filter((item) => {
+        const entries = (item.evidence ?? []).filter((entry) => entry.trim().length > 0)
+        return entries.length === 0 || !hasResolvableAnchor(entries.join("\n"))
+      })
+      .map((item) => item.id)
+    expect(failures).toEqual([])
+  })
+
+  test("no done evidence cites a commit that is not an ancestor of HEAD", () => {
+    const failures: string[] = []
+    for (const item of doneItems) {
+      const tokens = new Set([...evidenceOf(item.id).matchAll(hashTokenPattern)].map((match) => match[0]))
+      for (const token of tokens) {
+        // Digit-bearing 8+ tokens are hash-shaped; a digit-less word is prose, and a
+        // fingerprinted fake hash with no anchor already fails the anchor test above.
+        if (token.length < 8 || !/\d/.test(token)) continue
+        const resolved = resolveCommit(token)
+        if (resolved !== null && !ancestorHashes.has(resolved)) failures.push(`${item.id}: ${token}`)
+      }
+    }
+    expect(failures).toEqual([])
   })
 })

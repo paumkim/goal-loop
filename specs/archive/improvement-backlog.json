@@ -226,7 +226,8 @@
       "improvement": "Collapsed the dead ternary in src/core/telemetry/learning-log.ts to a single last-history sha guard; both former arms emitted the same object. Added a regression case pinning that a non-zero lastVerify code still records the terminal sha.",
       "evidence": [
         "Explore research 2026-11-22: both ternary arms return the same object when sha is truthy.",
-        "test/learning-log.test.ts:93,139,164 already assert sha on terminal entries."
+        "test/learning-log.test.ts:93,139,164 already assert sha on terminal entries.",
+        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: the collapsed guard is at src/core/telemetry/learning-log.ts (single lastSha spread, no ternary) and its regression coverage now lives at test/runtime/learning-log.test.ts; the path cited above moved during the test-folder restructure. Status unchanged."
       ],
       "dedupeKeys": [
         "dead-verify-condition",
@@ -235,7 +236,8 @@
       ],
       "related": [
         "outcome-telemetry-redundant-record-guard"
-      ]
+      ],
+      "updatedAt": "2026-12-06T05:10:57Z"
     },
     {
       "id": "outcome-telemetry-redundant-record-guard",
@@ -249,7 +251,8 @@
       "improvement": "Call normalizeReason(asString(entry.reason)) directly; add a plain-object turn_verdict with verdict=not_met and assert its reason still lands in failureThemes.",
       "evidence": [
         "Explore research 2026-11-22: loop entry filter guarantees isRecord for the whole body.",
-        "test/outcome-telemetry.test.ts covers theme/noise parsing."
+        "test/outcome-telemetry.test.ts covers theme/noise parsing.",
+        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: src/core/telemetry/outcome-telemetry.ts calls normalizeReason(asString(entry.reason)) directly with no isRecord re-check, and theme/noise coverage now lives at test/runtime/outcome-telemetry.test.ts; the path cited above moved during the test-folder restructure. Status unchanged."
       ],
       "dedupeKeys": [
         "redundant-record-guard",
@@ -258,7 +261,8 @@
       ],
       "related": [
         "learning-log-dead-verify-condition"
-      ]
+      ],
+      "updatedAt": "2026-12-06T05:10:57Z"
     },
     {
       "id": "wire-jsdoc-reattach",
@@ -271,13 +275,15 @@
       "finding": "src/core/coordinator/wire.ts:266-269 documents narrowing the goal RPC result but sits above parseListGoalOutput; the real narrow, parseGetGoalOutput (line 285), has no doc of its own.",
       "improvement": "Move that comment block directly above parseGetGoalOutput; leave the list-parser comment in place. Comments only.",
       "evidence": [
-        "Explore research 2026-11-22: doc block describes a function 16 lines below its current position."
+        "Explore research 2026-11-22: doc block describes a function 16 lines below its current position.",
+        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: in src/core/coordinator/wire.ts the narrow goal-RPC JSDoc sits directly above parseGetGoalOutput at HEAD. Status unchanged."
       ],
       "dedupeKeys": [
         "wire-jsdoc",
         "misplaced-jsdoc",
         "goal-rpc-narrow-doc"
-      ]
+      ],
+      "updatedAt": "2026-12-06T05:10:57Z"
     },
     {
       "id": "hud-doubled-jsdoc",
@@ -291,13 +297,15 @@
       "improvement": "Merge each pair into one block, keeping the budget paragraphs and the reduced-motion/glyph notes. Comments only; no exported name or signature changes.",
       "evidence": [
         "Explore research 2026-11-22: two adjacent doc blocks precede each helper.",
-        "test/tui-hud.test.tsx pins both helpers' behavior; no new assertion needed."
+        "test/tui-hud.test.tsx pins both helpers' behavior; no new assertion needed.",
+        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: src/core/ui/hud.ts carries one JSDoc block per helper at HEAD (no adjacent doubled blocks); the former test/tui-hud.test.tsx was split during the TUI test restructure. Status unchanged."
       ],
       "dedupeKeys": [
         "doubled-jsdoc",
         "hud-comment-cleanup",
         "merged-jsdoc"
-      ]
+      ],
+      "updatedAt": "2026-12-06T05:10:57Z"
     },
     {
       "id": "verdict-lenient-regex-precompile-rejected",
@@ -312,13 +320,15 @@
       "evidence": [
         "2026-11-23 benchmark: baseline 2.50 ms / 2000 calls; precompiled 2.51 ms / 2000 calls (best of 20); reverted, no commit shipped.",
         "Focused suites verdict-intake + evaluator-agent-foreign: 7 pass / 0 fail after the change; tsc --noEmit clean.",
-        "Repo precedent: Workstream CLVII precompiled foreign-verdict patterns with a real 1.9x isolated win — that case was kept; this one was not."
+        "Repo precedent: Workstream CLVII precompiled foreign-verdict patterns with a real 1.9x isolated win — that case was kept; this one was not.",
+        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: superseded at HEAD — src/core/judging/verdict.ts now compiles the lenient patterns once at module level (LENIENT_FIELD_PATTERNS and LENIENT_REASON_PATTERNS), reversing the no-change benchmark rejection recorded above. Status unchanged."
       ],
       "dedupeKeys": [
         "lenient-verdict-regex-precompile",
         "verdict-regex-benchmark",
         "regex-precompile-no-win"
-      ]
+      ],
+      "updatedAt": "2026-12-06T05:10:57Z"
     },
     {
       "id": "unify-attestation-recorders",
@@ -397,14 +407,15 @@
       "improvement": "Delete the export and its self-test, and fix the doc reference. Pure subtraction; no runtime behavior changes.",
       "evidence": [
         "Explore audit 2026-11-23 (core/runtime surface): repo-wide grep found no src/ caller.",
-        "Landed 2026-11-24 on wt/clarity-consistency-performance: export and self-test removed, doc reference fixed; full check green (157 files, 2408 tests)."
+        "Landed 2026-11-24 on wt/clarity-consistency-performance: export and self-test removed, doc reference fixed; full check green (157 files, 2408 tests).",
+        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: landed via merge b61c31a5 (wt/clarity-consistency-performance); completedConditionCount no longer appears in src/ or test/ at HEAD (only historical changelog prose mentions it). Status unchanged."
       ],
       "dedupeKeys": [
         "completed-condition-count-dead",
         "unused-export-cleanup",
         "condition-ledger-subtract"
       ],
-      "updatedAt": "2026-11-24T22:20:00Z"
+      "updatedAt": "2026-12-06T05:10:57Z"
     },
     {
       "id": "planning-placeholder-swallows-terminal-authority",
@@ -2190,14 +2201,16 @@
       "evidence": [
         "Six literal 1600 timeouts across status-dialog, history and the main TUI.",
         "Named constants such as TICK_MS already exist in the same modules.",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): single shared COPY_ACK_MS constant."
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): single shared COPY_ACK_MS constant.",
+        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: the single shared constant is COPY_ACK_MS in src/tui/constants.ts, imported by the status dialog, history, and app TUI call sites. Status unchanged."
       ],
       "dedupeKeys": [
         "copy-ack-magic-1600"
       ],
       "related": [
         "status-dialog-ack-literal"
-      ]
+      ],
+      "updatedAt": "2026-12-06T05:10:57Z"
     },
     {
       "status": "done",
@@ -2749,7 +2762,8 @@
         "scripts/build.ts: the build writes into dist before the compare.",
         "scripts/build.ts restores only when before !== undefined, then exits 1 on a missing artifact.",
         "The header promises the check never repairs the artifact.",
-        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge.",
+        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: the check now builds into a temporary directory and never writes dist first (script/gate/build.ts header), pinned by test/script/build-check-readonly.test.ts; the scripts/build.ts path cited above moved. Status unchanged."
       ],
       "dedupeKeys": [
         "build-check-mutates-dist"
@@ -2757,7 +2771,7 @@
       "related": [
         "ci-missing-node-and-untracked-dist"
       ],
-      "updatedAt": "2026-11-27T13:09:47Z"
+      "updatedAt": "2026-12-06T05:10:57Z"
     },
     {
       "status": "done",
@@ -2772,7 +2786,8 @@
       "evidence": [
         "scripts/clear-caches.ts: rmSync with recursive and force over toolchain-reported and home-relative paths.",
         "scripts/clear-caches.ts: the worktree directory name is hardcoded.",
-        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge."
+        "priority-one-backlog-fixes (2026-11-27): implemented with regression tests; full bun run check green at merge.",
+        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: implementation now at script/diag/clear-caches.ts (dry-run default, explicit apply) with safety coverage at test/script/clear-caches-safety.test.ts; the scripts/clear-caches.ts path cited above moved. Status unchanged."
       ],
       "dedupeKeys": [
         "clear-caches-destructive"
@@ -2780,7 +2795,7 @@
       "related": [
         "install-tmp-bun-leak-and-empty-home"
       ],
-      "updatedAt": "2026-11-27T13:09:47Z"
+      "updatedAt": "2026-12-06T05:10:57Z"
     },
     {
       "status": "done",
@@ -3040,11 +3055,13 @@
       "evidence": [
         "scripts/render-dialog.tsx: positiveFiniteFlag(bench, 0) under a doc that says zero skips.",
         "The benchmark branch calls process.exit without destroying the renderer.",
-        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): accept bench=0 and destroy renderer on exit."
+        "Fixed in workstream fix-rubric-29-flaws (2026-11-27): accept bench=0 and destroy renderer on exit.",
+        "Anchor refreshed 2026-12-06 by backlog-closure-evidence: script/render/render-dialog.tsx reads bench via nonNegativeFiniteFlag with 0 as the documented skip value and destroys the renderer (await setup.renderer.destroy()) before exiting the bench branch; the scripts/render-dialog.tsx path cited above moved. Status unchanged."
       ],
       "dedupeKeys": [
         "render-dialog-bench-zero"
-      ]
+      ],
+      "updatedAt": "2026-12-06T05:10:57Z"
     },
     {
       "status": "done",
