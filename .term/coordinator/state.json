@@ -3151,6 +3151,21 @@
       "submittedAt": "2026-12-06T13:55:54Z",
       "mergedAt": "2026-12-06T13:59:07Z",
       "mergedInto": "dev"
+    },
+    "local-context-watcher-rename-preference": {
+      "agent": "build",
+      "paths": "packages/local-context/src/watcher.ts,packages/local-context/test/debounce.test.ts",
+      "branch": "wt/local-context-watcher-rename-preference",
+      "worktree": "worktree/wt-local-context-watcher-rename-preference",
+      "status": "done",
+      "createdAt": "2026-12-06T14:04:43Z",
+      "activityAt": "2026-12-06T14:06:02Z",
+      "activity": "submitted local-context-watcher-rename-preference — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T14:04:43Z",
+      "submittedAt": "2026-12-06T14:06:02Z",
+      "mergedAt": "2026-12-06T14:07:54Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
