@@ -76,6 +76,15 @@ describe("src/tui.tsx user-facing error surfaces", () => {
     expect(source).toContain('logUiError("dossier action failed", error)')
   })
 
+  test("host-chrome navigation faults reach the host log (transcript click/chord, tab open)", () => {
+    // router.navigate (dialog affordance + digit chord) and tabs.open can only fail silently:
+    // there is no in-modal ack for a navigation that never happened, so the click/chord/tab
+    // must leave a host-log line instead of reading as a dead control.
+    expect(source).toContain('logUiError("view transcript failed", error)')
+    expect(source).toContain('logUiError("open transcript failed", error)')
+    expect(source).toContain('logUiError("open tab failed", error)')
+  })
+
   test("the two stack sites keep a plain user line beside a full-error log call", () => {
     const dialogCatch = source.slice(source.indexOf('showStatusDialogInner(sessionID, fallback)'), source.indexOf("const showStatusDialogInner"))
     expect(dialogCatch).toContain("logUiError(\"status dialog failed\", error)")

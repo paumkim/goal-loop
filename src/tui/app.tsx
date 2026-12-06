@@ -156,7 +156,7 @@ export default Plugin.define({
         onSignDossier: () => { const g = entries()[sessionID]?.goal; return signRecordAction(sessionID, g) },
         onSealDossier: () => { const g = entries()[sessionID]?.goal; return sealRecordAction(sessionID, g) },
         onCopyDossierSection: (_label, raw) => copyToClipboard(raw, sessionID, "section"),
-        onViewTranscript: (target) => { try { context.ui.router.navigate({ type: "session", sessionID: target }) } catch { /* the host detached — the click is chrome, not a command */ } },
+        onViewTranscript: (target) => { try { context.ui.router.navigate({ type: "session", sessionID: target }) } catch (error) { logUiError("view transcript failed", error) } },
         mono: reducedColor,
         view: () => dialogView(),
         onViewChange: (v) => setDialogView(v),
@@ -478,7 +478,7 @@ export default Plugin.define({
       put,
       statusDialogOpen, refreshOthers,
       onNotice: notices.onNotice,
-      onTab: (sessionID) => { try { context.ui.tabs.open(sessionID) } catch { /* tabs disabled or older host */ } },
+      onTab: (sessionID) => { try { context.ui.tabs.open(sessionID) } catch (error) { logUiError("open tab failed", error) } },
       catchUp: reconnectCatchUp,
     })
 
@@ -656,9 +656,7 @@ export default Plugin.define({
         openTranscript: (sessionID) => {
           try {
             context.ui.router.navigate({ type: "session", sessionID })
-          } catch {
-            // The host detached — the chord is chrome, not a command.
-          }
+          } catch (error) { logUiError("open transcript failed", error) }
         },
         foreignMoreVisible: () => foreignLiveRows(others(), statusDialogSession()).length > FOREIGN_ROWS_VISIBLE,
         toggleForeignMore: () => setForeignMoreExpanded((v) => !v),
