@@ -3,7 +3,7 @@
  * behavior; only an explicit `false` activates a wrapper. A manual `true` is never overridden.
  */
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -65,5 +65,44 @@ describe("config defaults", () => {
       subagentForeground: false,
       shellForeground: false,
     })
+  })
+  test("a non-missing host-config read failure is reported through onError and the next path still applies; a missing file stays silent", () => {
+    // A directory where the config file belongs fails readFileSync with EISDIR, not ENOENT.
+    // Folding that to "unset" silently lost an explicit `background: false` with no trace.
+    const dir = mkdtempSync(join(tmpdir(), "goal-agents-config-"))
+    dirs.push(dir)
+    const unreadable = join(dir, "opencode.jsonc")
+    mkdirSync(unreadable)
+    const fallback = fixture("opencode.json", JSON.stringify({ subagent: { background: false } }))
+    const reported: unknown[] = []
+    const onError = (error: unknown) => {
+      reported.push(error)
+    }
+    expect(readForegroundSettings({ paths: [join(dir, "missing.jsonc")], onError })).toEqual({
+      subagentForeground: false,
+      shellForeground: false,
+    })
+    expect(reported).toEqual([])
+
+    expect(readForegroundSettings({ paths: [unreadable, fallback], onError })).toEqual({
+      subagentForeground: true,
+      shellForeground: false,
+    })
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("EISDIR")
+  })
+  test("a throwing onError hook does not break the host-config read or skip the next path", () => {
+    const dir = mkdtempSync(join(tmpdir(), "goal-agents-config-"))
+    dirs.push(dir)
+    const unreadable = join(dir, "opencode.jsonc")
+    mkdirSync(unreadable)
+    const fallback = fixture("opencode.json", JSON.stringify({ shell: { background: false } }))
+    const settings = readForegroundSettings({
+      paths: [unreadable, fallback],
+      onError: () => {
+        throw new Error("hook failed")
+      },
+    })
+    expect(settings).toEqual({ subagentForeground: false, shellForeground: true })
   })
 })

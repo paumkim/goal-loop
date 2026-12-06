@@ -60,9 +60,21 @@ export function readBackgroundKey(config: Record<string, unknown>, kind: "subage
   }
   return undefined
 }
-/** Read the host config files. A key keeps the first value found; absent keys stay `undefined`. */
+/**
+ * Read the host config files. A key keeps the first value found; absent keys stay `undefined`.
+ *
+ * A missing file contributes nothing silently — the default paths are probed, so absence is the
+ * common case. Any other read failure also contributes nothing and the next path is still tried,
+ * but surfaces through `onError` first: an unreadable config otherwise reads as "unset", so an
+ * explicit `background: false` silently never activates its wrapper and nobody learns why.
+ * A throwing `onError` hook is fenced off, mirroring the store's error hook.
+ */
 export function readHostBackground(
-  options: { readonly paths?: readonly string[]; readonly home?: string } = {},
+  options: {
+    readonly paths?: readonly string[]
+    readonly home?: string
+    readonly onError?: (error: unknown) => void
+  } = {},
 ): HostBackgroundSettings {
   const paths = options.paths ?? defaultConfigPaths(options.home)
   let subagent: HostBackground
@@ -71,7 +83,14 @@ export function readHostBackground(
     let raw: string
     try {
       raw = readFileSync(path, "utf8")
-    } catch {
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+        try {
+          options.onError?.(error)
+        } catch {
+          // A throwing error hook must not break the config read or skip the next path.
+        }
+      }
       continue
     }
     const config = parseJsonc(raw)
@@ -86,7 +105,11 @@ export function resolveForegroundSettings(host: HostBackgroundSettings): Foregro
 }
 /** End-to-end read used at plugin setup. */
 export function readForegroundSettings(
-  options: { readonly paths?: readonly string[]; readonly home?: string } = {},
+  options: {
+    readonly paths?: readonly string[]
+    readonly home?: string
+    readonly onError?: (error: unknown) => void
+  } = {},
 ): ForegroundSettings {
   return resolveForegroundSettings(readHostBackground(options))
 }
