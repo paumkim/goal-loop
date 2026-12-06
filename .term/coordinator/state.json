@@ -3296,6 +3296,21 @@
       "submittedAt": "2026-12-06T16:00:12Z",
       "mergedAt": "2026-12-06T16:02:12Z",
       "mergedInto": "dev"
+    },
+    "gate-diag-presence-probes": {
+      "agent": "tinsel-alpha",
+      "paths": "script/gate/docs-auto.ts,script/gate/docs-watch.ts,script/diag/backlog-harvest.ts,script/diag/clear-caches.ts,script/diag/spec-anchors.ts,script/diag/diagnostics-summary.ts,script/diag/rearm.ts,script/diag/model-switch.ts,script/diag/tabs.ts,script/check-boundaries.mjs,script/release/e2e.ts,src/core/foundation/workflow.ts,test/script/backlog-harvest.test.ts,test/script/clear-caches-safety.test.ts,test/script/diagnostics-summary.test.ts,test/script/model-switch.test.ts,test/coordinator/docs-auto.test.ts,test/docs/docs-watch.test.ts,test/docs/docs-watch-helpers.test.ts,test/spec/spec-anchors.test.ts,test/core/maintenance-scaffold.test.ts,test/script/gate-diag-presence-probes.test.ts",
+      "branch": "wt/gate-diag-presence-probes",
+      "worktree": "worktree/wt-gate-diag-presence-probes",
+      "status": "done",
+      "createdAt": "2026-12-06T16:13:18Z",
+      "activityAt": "2026-12-06T16:22:21Z",
+      "activity": "submitted gate-diag-presence-probes — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T16:13:18Z",
+      "submittedAt": "2026-12-06T16:22:21Z",
+      "mergedAt": "2026-12-06T16:24:22Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
