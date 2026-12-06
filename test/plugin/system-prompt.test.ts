@@ -68,7 +68,7 @@ describe("the judge child's system prefix (CXXXVIII, opencode free gate)", () =>
   })
 
   test("worker sessions keep their project rules untouched", async () => {
-    const directory = repository()
+    const directory = coordinatorRepository()
     const { ctx, hooks } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {

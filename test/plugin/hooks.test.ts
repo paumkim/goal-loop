@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
 import { AGENT_MESSAGE_INTERPRETATION } from "../../src/core/prompts.ts"
-import { repository, context, evidence, waitFor } from "./helpers"
+import { repository, coordinatorRepository, context, evidence, waitFor } from "./helpers"
 
 describe("the context hook strips end-of-record notes", () => {
   const noteMessage = (text: string) => ({ role: "user", content: [{ type: "text", text }] })
@@ -291,7 +291,7 @@ describe("a terminal goal is inert in later context (LXVII)", () => {
   })
 
   test("no goal has ever been set: goal-grammar messages are dropped and nothing is injected", async () => {
-    const directory = repository()
+    const directory = coordinatorRepository()
     const { ctx, hooks } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
