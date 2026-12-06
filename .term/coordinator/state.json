@@ -3592,6 +3592,50 @@
       "submittedAt": "2026-12-06T21:12:29Z",
       "mergedAt": "2026-12-06T21:14:37Z",
       "mergedInto": "dev"
+    },
+    "coordinator-malformed-json-fail-closed": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,test/coordinator/coordinator-merge-safety.test.ts",
+      "branch": "wt/coordinator-malformed-json-fail-closed",
+      "worktree": "worktree/wt-coordinator-malformed-json-fail-closed",
+      "status": "claimed",
+      "createdAt": "2026-12-06T21:33:43Z",
+      "activityAt": "2026-12-06T21:33:43Z",
+      "activity": "claimed coordinator-malformed-json-fail-closed — ready for work",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T21:33:43Z"
+    },
+    "tui-mount-pin-seams": {
+      "agent": "build",
+      "paths": "src/tui/app.tsx,src/tui/mount.tsx,src/tui/app-helpers.ts,test/tui/tui-hud-width-measure.test.tsx,test/tui/tui-pill-card-coherence.test.tsx,test/tui/tui-app-error-factories.test.ts,script/gate/src-read-lint.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/tui-mount-pin-seams",
+      "worktree": "worktree/wt-tui-mount-pin-seams",
+      "status": "done",
+      "createdAt": "2026-12-06T22:25:20Z",
+      "activityAt": "2026-12-06T22:39:35Z",
+      "activity": "submitted tui-mount-pin-seams — awaiting merge",
+      "session": "ses_db299dc0bffe5c3JrGcnWaX6XV",
+      "sessionAt": "2026-12-06T22:25:20Z",
+      "submittedAt": "2026-12-06T22:39:35Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T22:39:35Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-12-06T22:41:47Z",
+      "mergedInto": "dev"
+    },
+    "work-loop-wake-no-reset": {
+      "agent": "ses_db2832b88ffepmOqtlPzzPBVCg",
+      "paths": "src/plugin/goal-loop/work-watcher.ts,src/plugin/goal-loop/work-directive.ts,test/plugin/work-loop.test.ts",
+      "branch": "wt/work-loop-wake-no-reset",
+      "worktree": "worktree/wt-work-loop-wake-no-reset",
+      "status": "claimed",
+      "createdAt": "2026-12-06T22:34:20Z",
+      "activityAt": "2026-12-06T22:34:20Z",
+      "activity": "claimed work-loop-wake-no-reset — ready for work",
+      "session": "ses_db2832b88ffepmOqtlPzzPBVCg",
+      "sessionAt": "2026-12-06T22:34:20Z"
     }
   },
   "mergeLock": null,
