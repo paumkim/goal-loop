@@ -4,13 +4,14 @@
  * drive the ordered re-pull used by both paths: a slow RPC that resolves fresh must survive a mirror
  * that would answer stale immediately, and the mirror is consulted only when the RPC fails.
  *
- * Formally kept pin (residual-src-read-test-pins): the app.tsx setup-closure call sites below
- * are pending app-helpers extraction, so they have no behavioral equivalent yet.
+ * The behaviors that used to live in the `app.tsx` setup closures — the storage refresher, the
+ * guarded session puller, the dialog notice refresher, and the stale-session loops — now live in
+ * factories in `src/tui/app-helpers.ts` and are tested behaviorally here.
  */
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
 import { refreshThenStorage } from "../../src/tui.tsx"
-import { mirrorMissingConvergesLive } from "../../src/tui/app-helpers.ts"
+import { createDialogNoticeRefresher, createSessionPuller, createStorageRefresher, mirrorMissingConvergesLive, pullUnprovenSessions, repullStaleSessions } from "../../src/tui/app-helpers.ts"
+import { STALE_LIVE_ENTRY_MS } from "../../src/core/ui/hud.ts"
 import { planningSnapshotId, type GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const now = 1_800_000_000_000
@@ -126,27 +127,6 @@ describe("refreshThenStorage", () => {
     }
   })
 
-  test("reconnect and the stale tick both take the ordered path", () => {
-    const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
-    // The two entry points are reconnect catch-up and the single-source stale helper. Both tick
-    // lists route through the helper instead of calling refreshThenStorage inline.
-    expect(src.match(/refreshThenStorage\(\(\) => refresh\(sessionID\), \(\) => refreshFromStorage\(sessionID\)\)/g)?.length).toBe(2)
-    expect(src).not.toMatch(/void refresh\(sessionID\)\.catch\(\(\) => \{\}\)\s*\n\s*void refreshFromStorage\(sessionID\)/)
-    expect(src).toMatch(/for \(const sessionID of staleUnprovenSessionIDs\(entries\(\), staleNow\)\) repullStale\(sessionID\)/)
-    expect(src).toMatch(/for \(const sessionID of staleRecentlyTerminalSessionIDs\(entries\(\), staleNow\)\) repullStale\(sessionID\)/)
-  })
-
-  test("a dialog refresh landing after a session switch cannot flip the new dialog's stale banner", () => {
-    const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
-    // The dialog-open refresh is async: opening session B's dialog before session A's refresh lands
-    // let A's answer paint or clear the staleness banner on B. Both the resolve and reject branches
-    // must apply only while the refreshed session is still the one on screen, and the old unguarded
-    // one-liner must not come back.
-    expect(src).toMatch(/if \(statusDialogSession\(\) === sessionID\) setDialogNoticeStale\(!fresh\)/)
-    expect(src).toMatch(/if \(statusDialogSession\(\) === sessionID\) setDialogNoticeStale\(true\)/)
-    expect(src).not.toMatch(/\.then\(\(fresh\) => setDialogNoticeStale\(!fresh\)\)/)
-  })
-
   test("a missing mirror file converges only a cached live, non-planning entry", () => {
     // The clear-in-another-process case: the server removed the mirror and the RPC is dead,
     // so the absent file is the only convergence signal left for the cached live pill.
@@ -162,31 +142,280 @@ describe("refreshThenStorage", () => {
     expect(mirrorMissingConvergesLive({ ...goal("planning"), id: planningSnapshotId("ses_race") }, false)).toBe(false)
   })
 
-  test("refreshFromStorage converges a cached live entry when the mirror file is gone", () => {
-    const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
-    // Absent file (not merely an unreadable one) plus a live cache entry routes through the
-    // normal pull intake as null, so live→cleared releases the HUD arm and pin like any clear.
-    expect(src).toMatch(/mirrorMissingConvergesLive\(entries\(\)\[sessionID\]\?\.goal, goalMirror\.has\(sessionID\)\)/)
-    expect(src).toMatch(/put\(sessionID, null, true\)/)
+})
+
+const flushMicrotasks = async (): Promise<void> => {
+  for (let i = 0; i < 10; i++) await Promise.resolve()
+}
+
+const deferredBoolean = () => {
+  let resolve!: (value: boolean) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<boolean>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+const captureConsoleError = async (run: () => Promise<boolean>): Promise<{ result: boolean; logged: unknown[][] }> => {
+  const logged: unknown[][] = []
+  const original = console.error
+  console.error = (...args: unknown[]) => { logged.push(args) }
+  try {
+    return { result: await run(), logged }
+  } finally {
+    console.error = original
+  }
+}
+
+describe("createStorageRefresher", () => {
+  test("a mirror hit puts the goal and resolves true without consulting the cached goal", async () => {
+    const mirrored = goal("from the mirror")
+    const puts: Array<[string, GoalSnapshot | null, boolean]> = []
+    let cachedGoalCalls = 0
+    const refreshFromStorage = createStorageRefresher({
+      readMirror: () => mirrored,
+      mirrorPresent: () => false,
+      cachedGoal: () => { cachedGoalCalls += 1; return undefined },
+      put: (sessionID, landed, fromPull) => { puts.push([sessionID, landed, fromPull]) },
+    })
+    expect(await refreshFromStorage("ses_a")).toBe(true)
+    expect(puts).toEqual([["ses_a", mirrored, true]])
+    expect(cachedGoalCalls).toBe(0)
   })
 
-  test("a faulting storage refresh reaches the host log instead of folding to a silent false", () => {
-    const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
-    const start = src.indexOf("const refreshFromStorage")
-    const segment = src.slice(start, src.indexOf("const live =", start))
-    // Mirror read faults already warn once inside the mirror and never throw here; what reaches
-    // this catch is a faulting intake (put/entries), which folded to `false` with no trace while
-    // both fire-and-forget callers discarded the outcome and the next tick retried the same fault.
-    expect(segment).toContain('logUiError("storage refresh failed", error)')
-    expect(segment).not.toMatch(/catch \{\s*return false/)
+  test("an absent mirror converges a cached live entry to null through the pull intake", async () => {
+    const puts: Array<[string, GoalSnapshot | null, boolean]> = []
+    const refreshFromStorage = createStorageRefresher({
+      readMirror: () => undefined,
+      mirrorPresent: () => false,
+      cachedGoal: () => goal("cached live"),
+      put: (sessionID, landed, fromPull) => { puts.push([sessionID, landed, fromPull]) },
+    })
+    expect(await refreshFromStorage("ses_a")).toBe(true)
+    expect(puts).toEqual([["ses_a", null, true]])
   })
 
-  test("a hung re-pull blocks a second one for the same session", () => {
-    const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
-    // A late answer from a stacked pull can last-write-win through put() and roll a live pill back,
-    // hiding the current agent activity. The guard must be keyed by session and cleared in finally.
-    expect(src).toMatch(/const repulling = new Set<string>\(\)/)
-    expect(src).toMatch(/if \(repulling\.has\(sessionID\)\) return/)
-    expect(src).toMatch(/\.finally\(\(\) => repulling\.delete\(sessionID\)\)/)
+  test("an absent mirror leaves a cached terminal entry alone", async () => {
+    const puts: Array<[string, GoalSnapshot | null, boolean]> = []
+    const refreshFromStorage = createStorageRefresher({
+      readMirror: () => undefined,
+      mirrorPresent: () => false,
+      cachedGoal: () => ({ ...goal("done"), status: "achieved" }),
+      put: (sessionID, landed, fromPull) => { puts.push([sessionID, landed, fromPull]) },
+    })
+    expect(await refreshFromStorage("ses_a")).toBe(false)
+    expect(puts).toEqual([])
+  })
+
+  test("a disabled mirror (mirrorPresent undefined) resolves false without consulting the cache", async () => {
+    const puts: Array<[string, GoalSnapshot | null, boolean]> = []
+    let cachedGoalCalls = 0
+    const refreshFromStorage = createStorageRefresher({
+      readMirror: () => undefined,
+      mirrorPresent: undefined,
+      cachedGoal: () => { cachedGoalCalls += 1; return goal("cached live") },
+      put: (sessionID, landed, fromPull) => { puts.push([sessionID, landed, fromPull]) },
+    })
+    expect(await refreshFromStorage("ses_a")).toBe(false)
+    expect(puts).toEqual([])
+    expect(cachedGoalCalls).toBe(0)
+  })
+
+  test("a faulting intake (put throws) logs to the host log and resolves false", async () => {
+    const refreshFromStorage = createStorageRefresher({
+      readMirror: () => goal("from the mirror"),
+      mirrorPresent: () => false,
+      cachedGoal: () => undefined,
+      put: () => { throw new Error("intake down") },
+    })
+    const { result, logged } = await captureConsoleError(() => refreshFromStorage("ses_a"))
+    expect(result).toBe(false)
+    expect(logged.some((args) => String(args[0]).includes("storage refresh failed") && args[1] instanceof Error && (args[1] as Error).message === "intake down")).toBe(true)
+  })
+
+  test("a faulting cached-goal read logs to the host log and resolves false", async () => {
+    const refreshFromStorage = createStorageRefresher({
+      readMirror: () => undefined,
+      mirrorPresent: () => false,
+      cachedGoal: () => { throw new Error("cache down") },
+      put: () => { throw new Error("put must not be reached") },
+    })
+    const { result, logged } = await captureConsoleError(() => refreshFromStorage("ses_a"))
+    expect(result).toBe(false)
+    expect(logged.some((args) => String(args[0]).includes("storage refresh failed") && args[1] instanceof Error && (args[1] as Error).message === "cache down")).toBe(true)
+  })
+})
+
+describe("createSessionPuller", () => {
+  test("pull takes the RPC answer when it resolves true and never consults storage", async () => {
+    let storageCalls = 0
+    const { pull } = createSessionPuller({
+      refresh: async () => true,
+      refreshFromStorage: async () => { storageCalls += 1; return false },
+    })
+    expect(await pull("ses_a")).toBe(true)
+    expect(storageCalls).toBe(0)
+  })
+
+  test("pull falls back to storage when the RPC pull rejects, and takes storage's result", async () => {
+    const logged: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => { logged.push(args) }
+    try {
+      const storageCalls: string[] = []
+      const { pull } = createSessionPuller({
+        refresh: () => Promise.reject(new Error("rpc down")),
+        refreshFromStorage: async (sessionID) => { storageCalls.push(sessionID); return true },
+      })
+      expect(await pull("ses_a")).toBe(true)
+      expect(storageCalls).toEqual(["ses_a"])
+    } finally {
+      console.error = original
+    }
+  })
+
+  test("pull falls back to storage when the RPC pull resolves false", async () => {
+    const storageCalls: string[] = []
+    const { pull } = createSessionPuller({
+      refresh: async () => false,
+      refreshFromStorage: async (sessionID) => { storageCalls.push(sessionID); return true },
+    })
+    expect(await pull("ses_a")).toBe(true)
+    expect(storageCalls).toEqual(["ses_a"])
+  })
+
+  test("pullGuarded blocks a second pull for a hung session, allows another session, and re-pulls after the first settles", async () => {
+    const { promise: hung, resolve: releaseHung } = deferredBoolean()
+    const refreshCalls: string[] = []
+    const { pullGuarded } = createSessionPuller({
+      refresh: (sessionID) => {
+        refreshCalls.push(sessionID)
+        return sessionID === "ses_a" && refreshCalls.filter((sid) => sid === "ses_a").length === 1 ? hung : Promise.resolve(true)
+      },
+      refreshFromStorage: async () => true,
+    })
+    pullGuarded("ses_a")
+    pullGuarded("ses_a")
+    pullGuarded("ses_b")
+    expect(refreshCalls).toEqual(["ses_a", "ses_b"])
+    releaseHung(true)
+    await flushMicrotasks()
+    pullGuarded("ses_a")
+    expect(refreshCalls).toEqual(["ses_a", "ses_b", "ses_a"])
+    await flushMicrotasks()
+  })
+
+  test("pullGuarded clears its guard even when the pull resolves false via storage", async () => {
+    const refreshCalls: string[] = []
+    const { pullGuarded } = createSessionPuller({
+      refresh: async (sessionID) => { refreshCalls.push(sessionID); return false },
+      refreshFromStorage: async () => false,
+    })
+    pullGuarded("ses_a")
+    pullGuarded("ses_a")
+    await flushMicrotasks()
+    pullGuarded("ses_a")
+    expect(refreshCalls).toEqual(["ses_a", "ses_a"])
+    await flushMicrotasks()
+  })
+})
+
+describe("createDialogNoticeRefresher", () => {
+  test("a same-session resolve true clears the notice-stale flag", async () => {
+    const pending = deferredBoolean()
+    const staleFlags: boolean[] = []
+    const refreshDialogNotice = createDialogNoticeRefresher({
+      refresh: () => pending.promise,
+      currentDialogSession: () => "ses_a",
+      setNoticeStale: (stale) => { staleFlags.push(stale) },
+    })
+    refreshDialogNotice("ses_a")
+    pending.resolve(true)
+    await flushMicrotasks()
+    expect(staleFlags).toEqual([false])
+  })
+
+  test("a same-session resolve false sets the notice-stale flag", async () => {
+    const pending = deferredBoolean()
+    const staleFlags: boolean[] = []
+    const refreshDialogNotice = createDialogNoticeRefresher({
+      refresh: () => pending.promise,
+      currentDialogSession: () => "ses_a",
+      setNoticeStale: (stale) => { staleFlags.push(stale) },
+    })
+    refreshDialogNotice("ses_a")
+    pending.resolve(false)
+    await flushMicrotasks()
+    expect(staleFlags).toEqual([true])
+  })
+
+  test("a same-session reject sets the notice-stale flag", async () => {
+    const pending = deferredBoolean()
+    const staleFlags: boolean[] = []
+    const refreshDialogNotice = createDialogNoticeRefresher({
+      refresh: () => pending.promise,
+      currentDialogSession: () => "ses_a",
+      setNoticeStale: (stale) => { staleFlags.push(stale) },
+    })
+    refreshDialogNotice("ses_a")
+    pending.reject(new Error("rpc down"))
+    await flushMicrotasks()
+    expect(staleFlags).toEqual([true])
+  })
+
+  test("a refresh landing after a session switch never flips the new dialog's banner (resolve branch)", async () => {
+    const pending = deferredBoolean()
+    const staleFlags: boolean[] = []
+    let currentSession: string | undefined = "ses_a"
+    const refreshDialogNotice = createDialogNoticeRefresher({
+      refresh: () => pending.promise,
+      currentDialogSession: () => currentSession,
+      setNoticeStale: (stale) => { staleFlags.push(stale) },
+    })
+    refreshDialogNotice("ses_a")
+    currentSession = "ses_b"
+    pending.resolve(true)
+    await flushMicrotasks()
+    expect(staleFlags).toEqual([])
+  })
+
+  test("a refresh landing after a session switch never flips the new dialog's banner (reject branch)", async () => {
+    const pending = deferredBoolean()
+    const staleFlags: boolean[] = []
+    let currentSession: string | undefined = "ses_a"
+    const refreshDialogNotice = createDialogNoticeRefresher({
+      refresh: () => pending.promise,
+      currentDialogSession: () => currentSession,
+      setNoticeStale: (stale) => { staleFlags.push(stale) },
+    })
+    refreshDialogNotice("ses_a")
+    currentSession = "ses_b"
+    pending.reject(new Error("rpc down"))
+    await flushMicrotasks()
+    expect(staleFlags).toEqual([])
+  })
+})
+
+describe("stale-session loops", () => {
+  test("repullStaleSessions re-pulls stale live, stale null, and recently-terminal entries — not fresh ones", () => {
+    const entries = {
+      ses_stale_live: { goal: goal("stale live"), receivedAt: now - STALE_LIVE_ENTRY_MS - 1 },
+      ses_stale_null: { goal: null, receivedAt: now - STALE_LIVE_ENTRY_MS - 1 },
+      ses_recent_terminal: { goal: { ...goal("done"), status: "achieved" as const }, receivedAt: now - STALE_LIVE_ENTRY_MS - 1, terminalAt: now - 1000 },
+      ses_fresh_live: { goal: goal("fresh live"), receivedAt: now },
+    }
+    const repulled: string[] = []
+    repullStaleSessions(entries, now, (sessionID) => { repulled.push(sessionID) })
+    expect(repulled).toEqual(["ses_stale_live", "ses_stale_null", "ses_recent_terminal"])
+  })
+
+  test("pullUnprovenSessions pulls fresh live and null entries (minAge 0) but not terminal ones", () => {
+    const entries = {
+      ses_fresh_live: { goal: goal("fresh live"), receivedAt: now },
+      ses_fresh_null: { goal: null, receivedAt: now },
+      ses_terminal: { goal: { ...goal("done"), status: "achieved" as const }, receivedAt: now, terminalAt: now },
+    }
+    const pulled: string[] = []
+    pullUnprovenSessions(entries, now, (sessionID) => { pulled.push(sessionID); return Promise.resolve(true) })
+    expect(pulled).toEqual(["ses_fresh_live", "ses_fresh_null"])
   })
 })
