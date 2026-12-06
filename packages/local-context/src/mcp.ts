@@ -68,6 +68,11 @@ interface JsonRpcRequest {
   readonly params?: unknown
 }
 
+/** Trace a failed read-only store read on stderr (stdout is the JSON-RPC channel): a corrupt store must not read as "no events". */
+const reportStoreReadError = (error: unknown): void => {
+  process.stderr.write(`local-context: store read failed: ${String(error)}\n`)
+}
+
 const asString = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined)
 const asPositiveInt = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? Math.floor(value) : undefined)
 
@@ -84,6 +89,7 @@ export function callTool(name: string, args: Record<string, unknown>, dbFile: st
             since: typeof args["since"] === "string" || typeof args["since"] === "number" ? (args["since"] as string | number) : undefined,
           }),
         { context_notice: "", count: 0, truncated: false, events: [] },
+        reportStoreReadError,
       )
     case "search_context": {
       const query = asString(args["query"])
@@ -99,12 +105,13 @@ export function callTool(name: string, args: Record<string, unknown>, dbFile: st
             since: typeof args["since"] === "string" || typeof args["since"] === "number" ? (args["since"] as string | number) : undefined,
           }),
         { context_notice: "", count: 0, truncated: false, events: [] },
+        reportStoreReadError,
       )
     }
     case "get_event": {
       const id = asPositiveInt(args["id"])
       if (id === undefined) return { error: "get_event requires an integer `id`." }
-      return withReadOnly(dbFile, (db) => getEventDetail(db, id), null)
+      return withReadOnly(dbFile, (db) => getEventDetail(db, id), null, reportStoreReadError)
     }
     default:
       return { error: `unknown tool: ${name}` }
