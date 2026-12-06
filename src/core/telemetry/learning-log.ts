@@ -224,8 +224,17 @@ export function appendLearningEntry(file: string | undefined, entry: LearningEnt
  * `session_outcome` entries count — an armed marker or a single verdict is not an outcome. Reads the whole
  * journal, not the bounded prompt-tail window, so older outcomes are still recognized for storage cleanup.
  * Best effort: a missing, unreadable or malformed journal contributes no IDs (fail closed — nothing is deleted).
+ *
+ * A missing journal (no learnings written yet) contributes no IDs silently. Any other read failure also
+ * contributes no IDs — callers must never throw and must never delete on its say-so — but surfaces through
+ * `onError` first: an unreadable journal otherwise reads as "no confirmed outcomes" with no trace, so
+ * journal-confirmed terminal records are never pruned and nobody learns why. A throwing `onError` hook
+ * is fenced off, mirroring the store's error hook.
  */
-export function readLoggedTerminalGoalIDs(file: string | undefined): ReadonlySet<string> {
+export function readLoggedTerminalGoalIDs(
+  file: string | undefined,
+  onError?: (error: unknown) => void,
+): ReadonlySet<string> {
   const ids = new Set<string>()
   const target = typeof file === "string" ? file.trim() : ""
   if (!target) return ids
@@ -244,8 +253,15 @@ export function readLoggedTerminalGoalIDs(file: string | undefined): ReadonlySet
       if (entry.kind !== "goal_terminal" && entry.kind !== "session_outcome") continue
       if (typeof entry.goalID === "string" && entry.goalID) ids.add(entry.goalID)
     }
-  } catch {
+  } catch (error) {
     // Fail closed: no journal read means no confirmed outcomes.
+    if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+      try {
+        onError?.(error)
+      } catch {
+        // A throwing error hook must not break the read path.
+      }
+    }
   }
   return ids
 }

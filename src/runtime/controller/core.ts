@@ -706,7 +706,7 @@ export class GoalController {
       if (!file) return undefined
       let ids = journals.get(file)
       if (!ids) {
-        ids = readLoggedTerminalGoalIDs(file)
+        ids = readLoggedTerminalGoalIDs(file, (error) => this.deps.log.warn("learning journal terminal-outcome read failed", { directory, error: errorMessage(error) }))
         journals.set(file, ids)
       }
       return ids
