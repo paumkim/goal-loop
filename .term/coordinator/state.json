@@ -2664,6 +2664,21 @@
       "submittedAt": "2026-12-06T08:10:44Z",
       "mergedAt": "2026-12-06T08:12:32Z",
       "mergedInto": "dev"
+    },
+    "local-context-config-log-errors": {
+      "agent": "build",
+      "paths": "packages/local-context/src/config.ts,packages/local-context/src/daemon.ts,packages/local-context/test/config-errors.test.ts",
+      "branch": "wt/local-context-config-log-errors",
+      "worktree": "worktree/wt-local-context-config-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T08:16:37Z",
+      "activityAt": "2026-12-06T08:20:08Z",
+      "activity": "submitted local-context-config-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T08:16:37Z",
+      "submittedAt": "2026-12-06T08:20:08Z",
+      "mergedAt": "2026-12-06T08:21:57Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
