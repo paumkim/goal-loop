@@ -85,6 +85,16 @@ const reportStoreReadError = (error: unknown): void => {
   process.stderr.write(`local-context: store read failed: ${String(error)}\n`)
 }
 
+/**
+ * Trace a failed config load on stderr, mirroring the daemon's reporter: an unreadable or
+ * malformed config drops the user's `redactPatterns` from this first redaction pass, and
+ * without a trace that reads as "no patterns configured". The installed shell hook redirects
+ * stderr to /dev/null, so this only surfaces on a manual `emit-shell` run — never in the terminal.
+ */
+const reportConfigLoadError = (error: unknown): void => {
+  process.stderr.write(`local-context: config load failed: ${String(error)}\n`)
+}
+
 const emitShell = async (args: ParsedArgs): Promise<void> => {
   const socketPath = flagString(args, "socket") ?? defaultSocketPath()
   let telemetry: unknown
@@ -109,7 +119,7 @@ const emitShell = async (args: ParsedArgs): Promise<void> => {
   }
   // Validate + normalize once; invalid events are dropped. Send the already-redacted
   // event over the local socket; the daemon re-normalizes defensively. Always exit 0.
-  const normalized = normalizeShellEvent(telemetry, loadConfig().redactPatterns ?? [])
+  const normalized = normalizeShellEvent(telemetry, loadConfig(undefined, reportConfigLoadError).redactPatterns ?? [])
   if (!normalized) return
   const wire: Record<string, unknown> = { cmd: normalized.payload["cmd"], timestamp: normalized.ts }
   if (normalized.cwd) wire["cwd"] = normalized.cwd
