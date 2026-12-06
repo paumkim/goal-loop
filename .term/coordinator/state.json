@@ -1850,12 +1850,15 @@
       "paths": "packages/loop/src/queue.ts,packages/loop/src/cli.ts,packages/loop/test/queue.test.ts",
       "branch": "wt/loop-compact-zero-keep",
       "worktree": "worktree/wt-loop-compact-zero-keep",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-05T23:52:52Z",
-      "activityAt": "2026-12-05T23:52:52Z",
-      "activity": "claimed loop-compact-zero-keep — ready for work",
+      "activityAt": "2026-12-06T00:06:18Z",
+      "activity": "submitted loop-compact-zero-keep — awaiting merge",
       "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
-      "sessionAt": "2026-12-05T23:52:52Z"
+      "sessionAt": "2026-12-05T23:52:52Z",
+      "submittedAt": "2026-12-06T00:06:18Z",
+      "mergedAt": "2026-12-06T00:09:20Z",
+      "mergedInto": "dev"
     },
     "diag-summary-codeunit-tiebreak": {
       "agent": "work-loop",
