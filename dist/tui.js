@@ -1798,6 +1798,358 @@ var TOAST_NOTICE_MS = 4000;
 var TOAST_ACTION_MS = 6000;
 var TOAST_COPY_MS = 3000;
 
+// src/core/telemetry/entries.ts
+var stripVolatile = (key, value) => key === "elapsedMs" ? undefined : value;
+var CHEAP_KEYS = [
+  "version",
+  "id",
+  "sessionID",
+  "directory",
+  "condition",
+  "status",
+  "setAt",
+  "startedAt",
+  "turns",
+  "stall",
+  "retries",
+  "checkins",
+  "evaluating",
+  "waiting",
+  "queued"
+];
+var goalsEqual = (a, b) => {
+  if (a === b)
+    return true;
+  if (!a || !b)
+    return false;
+  for (const key of CHEAP_KEYS) {
+    if (a[key] !== b[key])
+      return false;
+  }
+  if (a.history.length !== b.history.length)
+    return false;
+  return JSON.stringify(a, stripVolatile) === JSON.stringify(b, stripVolatile);
+};
+var ENTRY_CAP = 64;
+function pruneSnapshotEntries(entries, keep, cap = ENTRY_CAP) {
+  const keys = Object.keys(entries);
+  if (keys.length <= cap)
+    return entries;
+  let changed = false;
+  const out = {};
+  for (const [sessionID, entry] of Object.entries(entries)) {
+    out[sessionID] = entry;
+  }
+  const rank = (k) => {
+    const g = out[k].goal;
+    return g !== null && isLive(g.status) ? 1 : 0;
+  };
+  const sorted = keys.slice().sort((a, b) => rank(a) - rank(b) || out[a].receivedAt - out[b].receivedAt);
+  let overflow = keys.length - cap;
+  for (const k of sorted) {
+    if (overflow <= 0)
+      break;
+    if (k === keep || rank(k) === 1)
+      continue;
+    delete out[k];
+    overflow--;
+    changed = true;
+  }
+  return changed ? out : entries;
+}
+var shouldKeepPlanningPlaceholder = (previous, next, sessionID, fromPull) => isPlanningSnapshot(previous, sessionID) && fromPull && (next === null || !isLive(next.status));
+var PLANNING_PULL_GRACE_MS = 35000;
+var isStalePlanningPull = (planningAt, next, nowMs, graceMs = PLANNING_PULL_GRACE_MS) => planningAt !== undefined && nowMs - planningAt >= 0 && nowMs - planningAt < graceMs && (next === null || !isLive(next.status) || next.setAt < planningAt);
+function dropSessions(entries, ids, keep) {
+  if (ids.length === 0)
+    return entries;
+  const drop = new Set(ids);
+  const out = {};
+  let removed = false;
+  for (const [sessionID, entry] of Object.entries(entries)) {
+    if (drop.has(sessionID) && sessionID !== keep) {
+      removed = true;
+      continue;
+    }
+    out[sessionID] = entry;
+  }
+  return removed ? out : entries;
+}
+function terminalStampOf(existing, goal, now) {
+  if (goal !== null && !isLive(goal.status))
+    return existing?.terminalAt ?? now;
+  return;
+}
+function bumpReceivedAt(entries, sessionID, now) {
+  const existing = entries[sessionID];
+  if (!existing)
+    return entries;
+  return { ...entries, [sessionID]: { ...existing, receivedAt: now } };
+}
+function preserveCarriedFields(previous, next) {
+  if (next === null)
+    return next;
+  const sameRecord = previous !== null && previous !== undefined && previous.id === next.id ? previous : undefined;
+  let merged = next;
+  if (merged.contextSize === undefined) {
+    const carried = sameRecord?.contextSize;
+    if (typeof carried === "number" && Number.isFinite(carried) && carried >= 0)
+      merged = { ...merged, contextSize: carried };
+  }
+  if (merged.spend === undefined) {
+    const carried = sameRecord?.spend;
+    if (carried)
+      merged = { ...merged, spend: carried };
+  }
+  return merged;
+}
+var applySnapshot = (entries, sessionID, goal, nowMs, keep, cap = ENTRY_CAP) => {
+  const existing = entries[sessionID];
+  if (existing && goalsEqual(existing.goal, goal))
+    return pruneSnapshotEntries(bumpReceivedAt(entries, sessionID, nowMs), keep, cap);
+  const next = { ...entries, [sessionID]: { goal, receivedAt: nowMs, terminalAt: terminalStampOf(existing, goal, nowMs) } };
+  return pruneSnapshotEntries(next, keep, cap);
+};
+
+// src/tui/intent.ts
+var AGENT_ICONS = {
+  thinking: { nerd: "\uDB81\uDEA9", ascii: "*", label: "Thinking" },
+  reading: { nerd: "\uDB80\uDE1E", ascii: "?", label: "Reading" },
+  writing: { nerd: "\uDB80\uDFEB", ascii: "~", label: "Editing" },
+  executing: { nerd: "\uF489", ascii: "$", label: "Running" },
+  web: { nerd: "\uDB81\uDD9F", ascii: "@", label: "Fetching" },
+  memory: { nerd: "\uDB80\uDEDA", ascii: "#", label: "Context" },
+  waiting: { nerd: "\uDB80\uDFE4", ascii: "!", label: "Approval" },
+  done: { nerd: "\uDB80\uDD2C", ascii: "+", label: "Done" },
+  error: { nerd: "\uDB80\uDD56", ascii: "x", label: "Failed" },
+  delegating: { nerd: "\uF0C0", ascii: "&", label: "Delegating" }
+};
+var READ = /read|grep|find|ls|cat|glob|inspect/;
+var WRITE = /write|edit|patch|replace|create|delete/;
+var EXEC = /bash|exec|run|shell|test|build/;
+var WEB = /web|search|fetch|curl|http|scrape/;
+var MEMORY = /memory|rag|embed|compact|history/;
+var DELEGATE = /task|subagent|delegate|spawn|agent/;
+var resolveToolIntent = (toolName) => {
+  const name = typeof toolName === "string" ? toolName.toLowerCase() : "";
+  if (DELEGATE.test(name))
+    return "delegating";
+  if (READ.test(name))
+    return "reading";
+  if (WRITE.test(name))
+    return "writing";
+  if (EXEC.test(name))
+    return "executing";
+  if (WEB.test(name))
+    return "web";
+  if (MEMORY.test(name))
+    return "memory";
+  return "thinking";
+};
+var intentGlyph = (intent, ascii = false) => (AGENT_ICONS[intent] ?? AGENT_ICONS.thinking)[ascii ? "ascii" : "nerd"];
+var withIntentGlyph = (text, intent, ascii = false) => ({
+  glyph: intentGlyph(intent, ascii),
+  rest: text.slice(1)
+});
+var intentWord = (intent) => (AGENT_ICONS[intent] ?? AGENT_ICONS.thinking).label.toLowerCase();
+var activityBadgeCells = (intent) => cellWidth(` ${intentWord(intent)} `);
+var intentAccent = (intent) => {
+  switch (intent) {
+    case "reading":
+    case "web":
+    case "delegating":
+      return "info";
+    case "writing":
+    case "executing":
+    case "waiting":
+      return "warning";
+    case "done":
+      return "success";
+    case "error":
+      return "error";
+    default:
+      return "muted";
+  }
+};
+var NO_ACTIVITY = { calls: {}, notice: undefined };
+var applyIntentSignal = (map, signal) => {
+  const current = map[signal.sessionID] ?? NO_ACTIVITY;
+  let next;
+  switch (signal.type) {
+    case "tool-input":
+      next = { calls: { ...current.calls, [signal.callID]: resolveToolIntent(signal.name) }, notice: undefined };
+      break;
+    case "tool-progress":
+      next = signal.callID in current.calls ? current : { calls: { ...current.calls, [signal.callID]: "executing" }, notice: current.notice };
+      break;
+    case "tool-success": {
+      if (!(signal.callID in current.calls)) {
+        next = current;
+        break;
+      }
+      const calls = { ...current.calls };
+      delete calls[signal.callID];
+      next = { calls, notice: current.notice };
+      break;
+    }
+    case "tool-failed": {
+      const calls = { ...current.calls };
+      delete calls[signal.callID];
+      next = { calls, notice: "error" };
+      break;
+    }
+    case "permission-asked":
+      next = { calls: current.calls, notice: "waiting" };
+      break;
+    case "permission-replied":
+      next = current.notice === "waiting" ? { calls: current.calls, notice: undefined } : current;
+      break;
+    case "execution-started":
+      next = { calls: {}, notice: "thinking" };
+      break;
+    case "execution-succeeded":
+      next = { calls: {}, notice: "done" };
+      break;
+    case "execution-failed":
+      next = { calls: {}, notice: "error" };
+      break;
+    case "execution-interrupted":
+      next = NO_ACTIVITY;
+      break;
+  }
+  if (next === current)
+    return map;
+  if (next.notice === undefined && Object.keys(next.calls).length === 0) {
+    if (!(signal.sessionID in map))
+      return map;
+    const pruned = { ...map };
+    delete pruned[signal.sessionID];
+    return pruned;
+  }
+  return { ...map, [signal.sessionID]: next };
+};
+var intentForActivity = (activity) => {
+  if (!activity)
+    return;
+  if (activity.notice)
+    return activity.notice;
+  const ids = Object.keys(activity.calls);
+  const newest = ids[ids.length - 1];
+  return newest === undefined ? undefined : activity.calls[newest];
+};
+var pillActivityIntent = (live, snapshot) => snapshot !== undefined && waitingOnSubagents(snapshot) ? "delegating" : live;
+var INTENT_TTL_MS = 4000;
+var fadeNotice = (map, sessionID) => {
+  const current = map[sessionID];
+  if (current === undefined || current.notice === undefined)
+    return map;
+  if (Object.keys(current.calls).length === 0) {
+    const pruned = { ...map };
+    delete pruned[sessionID];
+    return pruned;
+  }
+  return { ...map, [sessionID]: { calls: current.calls, notice: undefined } };
+};
+var pruneActivityMapToKnownSessions = (map, knownSessions) => {
+  let pruned;
+  for (const sessionID of Object.keys(map)) {
+    if (sessionID in knownSessions)
+      continue;
+    pruned ??= { ...map };
+    delete pruned[sessionID];
+  }
+  return pruned ?? map;
+};
+var NOTICE_SIGNALS = new Set([
+  "permission-asked",
+  "execution-started",
+  "execution-succeeded",
+  "execution-failed",
+  "tool-failed"
+]);
+
+// src/tui/app-helpers.ts
+var createTimerBookkeeping = () => {
+  const intentTimers = new Map;
+  const terminalTimers = new Set;
+  const toolEventDisposers = [];
+  let statusCopiedTimer;
+  let clockTimer;
+  const cancelIntentTimer = (sessionID) => {
+    const pending = intentTimers.get(sessionID);
+    if (pending !== undefined)
+      clearTimeout(pending);
+    intentTimers.delete(sessionID);
+  };
+  return {
+    noteIntent: (sessionID, ms, onExpire) => {
+      cancelIntentTimer(sessionID);
+      intentTimers.set(sessionID, setTimeout(() => {
+        intentTimers.delete(sessionID);
+        onExpire();
+      }, ms));
+    },
+    clearIntent: cancelIntentTimer,
+    noteTerminal: (ms, onExpire) => {
+      const timer = setTimeout(() => {
+        terminalTimers.delete(timer);
+        onExpire();
+      }, ms);
+      terminalTimers.add(timer);
+    },
+    noteStatusCopy: (ms, onExpire) => {
+      if (statusCopiedTimer)
+        clearTimeout(statusCopiedTimer);
+      statusCopiedTimer = setTimeout(onExpire, ms);
+    },
+    trackDisposers: (...disposers) => {
+      toolEventDisposers.push(...disposers);
+    },
+    startClock: (tick, ms) => {
+      if (clockTimer)
+        clearInterval(clockTimer);
+      clockTimer = setInterval(tick, ms);
+    },
+    dispose: () => {
+      if (clockTimer)
+        clearInterval(clockTimer);
+      for (const dispose of toolEventDisposers)
+        dispose();
+      for (const pending of intentTimers.values())
+        clearTimeout(pending);
+      intentTimers.clear();
+      if (statusCopiedTimer)
+        clearTimeout(statusCopiedTimer);
+      for (const pending of terminalTimers)
+        clearTimeout(pending);
+      terminalTimers.clear();
+    }
+  };
+};
+var logUiError = (where, error) => {
+  try {
+    console.error(`goal-loop: ${where}`, error);
+  } catch {}
+};
+var refreshThenStorage = async (refresh, refreshFromStorage) => {
+  try {
+    if (await refresh())
+      return true;
+  } catch {}
+  try {
+    return await refreshFromStorage();
+  } catch {
+    return false;
+  }
+};
+var mirrorMissingConvergesLive = (cached, mirrorFilePresent) => cached != null && isLive(cached.status) && !mirrorFilePresent && !isPlanningSnapshot(cached, cached.sessionID);
+var elapsedOf = (g, receivedAt, nowMs) => g.status === "active" ? g.elapsedMs + Math.max(0, nowMs - (receivedAt ?? nowMs)) : g.elapsedMs;
+var expireEntriesAndSweepActivity = (deps) => {
+  const nextEntries = dropSessions(deps.entries, expiredTerminalSessionIDs(deps.entries, deps.nowMs, deps.keepSessionID), deps.keepSessionID);
+  deps.setEntries(() => nextEntries);
+  deps.setActivity((previous) => pruneActivityMapToKnownSessions(previous, nextEntries));
+};
+
 // src/tui/history/index.tsx
 var verdictRowKey = (entry, index) => `${entry.at}:${index}`;
 var WHY_LIMIT = 3;
@@ -1828,7 +2180,9 @@ var WhyLedger = (props) => {
       if (timer)
         clearTimeout(timer);
       timer = setTimeout(() => setCopied(null), COPY_ACK_MS);
-    } catch {}
+    } catch (error) {
+      logUiError("history copy reason failed", error);
+    }
   };
   onCleanup(() => {
     if (timer)
@@ -1938,7 +2292,9 @@ var VerdictTrail = (props) => {
       if (copiedTimer)
         clearTimeout(copiedTimer);
       copiedTimer = setTimeout(() => setCopiedTurn(null), COPY_ACK_MS);
-    } catch {}
+    } catch (error) {
+      logUiError("history trail copy failed", error);
+    }
   };
   const copyHint = (entry) => entry.reason.trim().length > 0;
   return _$createComponent(Show, {
@@ -3978,7 +4334,9 @@ var HudButton = (props) => {
       event.stopPropagation();
       try {
         props.onPress();
-      } catch {}
+      } catch (error) {
+        logUiError("hud button failed", error);
+      }
     });
     _$setProp10(_el$5, "wrapMode", "none");
     _$insert10(_el$5, () => `[${props.label}]`);
@@ -4023,7 +4381,9 @@ var HudMenuRow = (props) => {
       event.stopPropagation();
       try {
         props.onPress();
-      } catch {}
+      } catch (error) {
+        logUiError("hud menu row failed", error);
+      }
     });
     _$setProp10(_el$7, "wrapMode", "none");
     _$setProp10(_el$7, "flexShrink", 0);
@@ -4075,13 +4435,17 @@ var HudCard = (props) => {
   const copyCondition = () => {
     try {
       props.onCopyCondition(g().condition);
-    } catch {}
+    } catch (error) {
+      logUiError("hud copy condition failed", error);
+    }
   };
   const menuAction = (run) => () => {
     run();
     try {
       props.onCloseMenu?.();
-    } catch {}
+    } catch (error) {
+      logUiError("hud menu collapse failed", error);
+    }
   };
   return (() => {
     var _el$9 = _$createElement10("box"), _el$0 = _$createElement10("box"), _el$1 = _$createElement10("text"), _el$10 = _$createElement10("box"), _el$11 = _$createElement10("text"), _el$13 = _$createElement10("text"), _el$14 = _$createElement10("box"), _el$15 = _$createElement10("text"), _el$17 = _$createElement10("text"), _el$18 = _$createElement10("text"), _el$19 = _$createElement10("box"), _el$20 = _$createElement10("box");
@@ -4101,7 +4465,9 @@ var HudCard = (props) => {
       if (event.button === 2) {
         try {
           props.onToggleContext?.();
-        } catch {}
+        } catch (error) {
+          logUiError("hud context toggle failed", error);
+        }
       }
     });
     _$insertNode9(_el$0, _el$1);
@@ -5922,358 +6288,6 @@ var GoalRpc = Rpc.define({
     }
   }
 });
-
-// src/tui/intent.ts
-var AGENT_ICONS = {
-  thinking: { nerd: "\uDB81\uDEA9", ascii: "*", label: "Thinking" },
-  reading: { nerd: "\uDB80\uDE1E", ascii: "?", label: "Reading" },
-  writing: { nerd: "\uDB80\uDFEB", ascii: "~", label: "Editing" },
-  executing: { nerd: "\uF489", ascii: "$", label: "Running" },
-  web: { nerd: "\uDB81\uDD9F", ascii: "@", label: "Fetching" },
-  memory: { nerd: "\uDB80\uDEDA", ascii: "#", label: "Context" },
-  waiting: { nerd: "\uDB80\uDFE4", ascii: "!", label: "Approval" },
-  done: { nerd: "\uDB80\uDD2C", ascii: "+", label: "Done" },
-  error: { nerd: "\uDB80\uDD56", ascii: "x", label: "Failed" },
-  delegating: { nerd: "\uF0C0", ascii: "&", label: "Delegating" }
-};
-var READ = /read|grep|find|ls|cat|glob|inspect/;
-var WRITE = /write|edit|patch|replace|create|delete/;
-var EXEC = /bash|exec|run|shell|test|build/;
-var WEB = /web|search|fetch|curl|http|scrape/;
-var MEMORY = /memory|rag|embed|compact|history/;
-var DELEGATE = /task|subagent|delegate|spawn|agent/;
-var resolveToolIntent = (toolName) => {
-  const name = typeof toolName === "string" ? toolName.toLowerCase() : "";
-  if (DELEGATE.test(name))
-    return "delegating";
-  if (READ.test(name))
-    return "reading";
-  if (WRITE.test(name))
-    return "writing";
-  if (EXEC.test(name))
-    return "executing";
-  if (WEB.test(name))
-    return "web";
-  if (MEMORY.test(name))
-    return "memory";
-  return "thinking";
-};
-var intentGlyph = (intent, ascii = false) => (AGENT_ICONS[intent] ?? AGENT_ICONS.thinking)[ascii ? "ascii" : "nerd"];
-var withIntentGlyph = (text, intent, ascii = false) => ({
-  glyph: intentGlyph(intent, ascii),
-  rest: text.slice(1)
-});
-var intentWord = (intent) => (AGENT_ICONS[intent] ?? AGENT_ICONS.thinking).label.toLowerCase();
-var activityBadgeCells = (intent) => cellWidth(` ${intentWord(intent)} `);
-var intentAccent = (intent) => {
-  switch (intent) {
-    case "reading":
-    case "web":
-    case "delegating":
-      return "info";
-    case "writing":
-    case "executing":
-    case "waiting":
-      return "warning";
-    case "done":
-      return "success";
-    case "error":
-      return "error";
-    default:
-      return "muted";
-  }
-};
-var NO_ACTIVITY = { calls: {}, notice: undefined };
-var applyIntentSignal = (map, signal) => {
-  const current = map[signal.sessionID] ?? NO_ACTIVITY;
-  let next;
-  switch (signal.type) {
-    case "tool-input":
-      next = { calls: { ...current.calls, [signal.callID]: resolveToolIntent(signal.name) }, notice: undefined };
-      break;
-    case "tool-progress":
-      next = signal.callID in current.calls ? current : { calls: { ...current.calls, [signal.callID]: "executing" }, notice: current.notice };
-      break;
-    case "tool-success": {
-      if (!(signal.callID in current.calls)) {
-        next = current;
-        break;
-      }
-      const calls = { ...current.calls };
-      delete calls[signal.callID];
-      next = { calls, notice: current.notice };
-      break;
-    }
-    case "tool-failed": {
-      const calls = { ...current.calls };
-      delete calls[signal.callID];
-      next = { calls, notice: "error" };
-      break;
-    }
-    case "permission-asked":
-      next = { calls: current.calls, notice: "waiting" };
-      break;
-    case "permission-replied":
-      next = current.notice === "waiting" ? { calls: current.calls, notice: undefined } : current;
-      break;
-    case "execution-started":
-      next = { calls: {}, notice: "thinking" };
-      break;
-    case "execution-succeeded":
-      next = { calls: {}, notice: "done" };
-      break;
-    case "execution-failed":
-      next = { calls: {}, notice: "error" };
-      break;
-    case "execution-interrupted":
-      next = NO_ACTIVITY;
-      break;
-  }
-  if (next === current)
-    return map;
-  if (next.notice === undefined && Object.keys(next.calls).length === 0) {
-    if (!(signal.sessionID in map))
-      return map;
-    const pruned = { ...map };
-    delete pruned[signal.sessionID];
-    return pruned;
-  }
-  return { ...map, [signal.sessionID]: next };
-};
-var intentForActivity = (activity) => {
-  if (!activity)
-    return;
-  if (activity.notice)
-    return activity.notice;
-  const ids = Object.keys(activity.calls);
-  const newest = ids[ids.length - 1];
-  return newest === undefined ? undefined : activity.calls[newest];
-};
-var pillActivityIntent = (live, snapshot) => snapshot !== undefined && waitingOnSubagents(snapshot) ? "delegating" : live;
-var INTENT_TTL_MS = 4000;
-var fadeNotice = (map, sessionID) => {
-  const current = map[sessionID];
-  if (current === undefined || current.notice === undefined)
-    return map;
-  if (Object.keys(current.calls).length === 0) {
-    const pruned = { ...map };
-    delete pruned[sessionID];
-    return pruned;
-  }
-  return { ...map, [sessionID]: { calls: current.calls, notice: undefined } };
-};
-var pruneActivityMapToKnownSessions = (map, knownSessions) => {
-  let pruned;
-  for (const sessionID of Object.keys(map)) {
-    if (sessionID in knownSessions)
-      continue;
-    pruned ??= { ...map };
-    delete pruned[sessionID];
-  }
-  return pruned ?? map;
-};
-var NOTICE_SIGNALS = new Set([
-  "permission-asked",
-  "execution-started",
-  "execution-succeeded",
-  "execution-failed",
-  "tool-failed"
-]);
-
-// src/core/telemetry/entries.ts
-var stripVolatile = (key, value) => key === "elapsedMs" ? undefined : value;
-var CHEAP_KEYS = [
-  "version",
-  "id",
-  "sessionID",
-  "directory",
-  "condition",
-  "status",
-  "setAt",
-  "startedAt",
-  "turns",
-  "stall",
-  "retries",
-  "checkins",
-  "evaluating",
-  "waiting",
-  "queued"
-];
-var goalsEqual = (a, b) => {
-  if (a === b)
-    return true;
-  if (!a || !b)
-    return false;
-  for (const key of CHEAP_KEYS) {
-    if (a[key] !== b[key])
-      return false;
-  }
-  if (a.history.length !== b.history.length)
-    return false;
-  return JSON.stringify(a, stripVolatile) === JSON.stringify(b, stripVolatile);
-};
-var ENTRY_CAP = 64;
-function pruneSnapshotEntries(entries, keep, cap = ENTRY_CAP) {
-  const keys = Object.keys(entries);
-  if (keys.length <= cap)
-    return entries;
-  let changed = false;
-  const out = {};
-  for (const [sessionID, entry] of Object.entries(entries)) {
-    out[sessionID] = entry;
-  }
-  const rank = (k) => {
-    const g = out[k].goal;
-    return g !== null && isLive(g.status) ? 1 : 0;
-  };
-  const sorted = keys.slice().sort((a, b) => rank(a) - rank(b) || out[a].receivedAt - out[b].receivedAt);
-  let overflow = keys.length - cap;
-  for (const k of sorted) {
-    if (overflow <= 0)
-      break;
-    if (k === keep || rank(k) === 1)
-      continue;
-    delete out[k];
-    overflow--;
-    changed = true;
-  }
-  return changed ? out : entries;
-}
-var shouldKeepPlanningPlaceholder = (previous, next, sessionID, fromPull) => isPlanningSnapshot(previous, sessionID) && fromPull && (next === null || !isLive(next.status));
-var PLANNING_PULL_GRACE_MS = 35000;
-var isStalePlanningPull = (planningAt, next, nowMs, graceMs = PLANNING_PULL_GRACE_MS) => planningAt !== undefined && nowMs - planningAt >= 0 && nowMs - planningAt < graceMs && (next === null || !isLive(next.status) || next.setAt < planningAt);
-function dropSessions(entries, ids, keep) {
-  if (ids.length === 0)
-    return entries;
-  const drop = new Set(ids);
-  const out = {};
-  let removed = false;
-  for (const [sessionID, entry] of Object.entries(entries)) {
-    if (drop.has(sessionID) && sessionID !== keep) {
-      removed = true;
-      continue;
-    }
-    out[sessionID] = entry;
-  }
-  return removed ? out : entries;
-}
-function terminalStampOf(existing, goal, now) {
-  if (goal !== null && !isLive(goal.status))
-    return existing?.terminalAt ?? now;
-  return;
-}
-function bumpReceivedAt(entries, sessionID, now) {
-  const existing = entries[sessionID];
-  if (!existing)
-    return entries;
-  return { ...entries, [sessionID]: { ...existing, receivedAt: now } };
-}
-function preserveCarriedFields(previous, next) {
-  if (next === null)
-    return next;
-  const sameRecord = previous !== null && previous !== undefined && previous.id === next.id ? previous : undefined;
-  let merged = next;
-  if (merged.contextSize === undefined) {
-    const carried = sameRecord?.contextSize;
-    if (typeof carried === "number" && Number.isFinite(carried) && carried >= 0)
-      merged = { ...merged, contextSize: carried };
-  }
-  if (merged.spend === undefined) {
-    const carried = sameRecord?.spend;
-    if (carried)
-      merged = { ...merged, spend: carried };
-  }
-  return merged;
-}
-var applySnapshot = (entries, sessionID, goal, nowMs, keep, cap = ENTRY_CAP) => {
-  const existing = entries[sessionID];
-  if (existing && goalsEqual(existing.goal, goal))
-    return pruneSnapshotEntries(bumpReceivedAt(entries, sessionID, nowMs), keep, cap);
-  const next = { ...entries, [sessionID]: { goal, receivedAt: nowMs, terminalAt: terminalStampOf(existing, goal, nowMs) } };
-  return pruneSnapshotEntries(next, keep, cap);
-};
-
-// src/tui/app-helpers.ts
-var createTimerBookkeeping = () => {
-  const intentTimers = new Map;
-  const terminalTimers = new Set;
-  const toolEventDisposers = [];
-  let statusCopiedTimer;
-  let clockTimer;
-  const cancelIntentTimer = (sessionID) => {
-    const pending = intentTimers.get(sessionID);
-    if (pending !== undefined)
-      clearTimeout(pending);
-    intentTimers.delete(sessionID);
-  };
-  return {
-    noteIntent: (sessionID, ms, onExpire) => {
-      cancelIntentTimer(sessionID);
-      intentTimers.set(sessionID, setTimeout(() => {
-        intentTimers.delete(sessionID);
-        onExpire();
-      }, ms));
-    },
-    clearIntent: cancelIntentTimer,
-    noteTerminal: (ms, onExpire) => {
-      const timer = setTimeout(() => {
-        terminalTimers.delete(timer);
-        onExpire();
-      }, ms);
-      terminalTimers.add(timer);
-    },
-    noteStatusCopy: (ms, onExpire) => {
-      if (statusCopiedTimer)
-        clearTimeout(statusCopiedTimer);
-      statusCopiedTimer = setTimeout(onExpire, ms);
-    },
-    trackDisposers: (...disposers) => {
-      toolEventDisposers.push(...disposers);
-    },
-    startClock: (tick, ms) => {
-      if (clockTimer)
-        clearInterval(clockTimer);
-      clockTimer = setInterval(tick, ms);
-    },
-    dispose: () => {
-      if (clockTimer)
-        clearInterval(clockTimer);
-      for (const dispose of toolEventDisposers)
-        dispose();
-      for (const pending of intentTimers.values())
-        clearTimeout(pending);
-      intentTimers.clear();
-      if (statusCopiedTimer)
-        clearTimeout(statusCopiedTimer);
-      for (const pending of terminalTimers)
-        clearTimeout(pending);
-      terminalTimers.clear();
-    }
-  };
-};
-var logUiError = (where, error) => {
-  try {
-    console.error(`goal-loop: ${where}`, error);
-  } catch {}
-};
-var refreshThenStorage = async (refresh, refreshFromStorage) => {
-  try {
-    if (await refresh())
-      return true;
-  } catch {}
-  try {
-    return await refreshFromStorage();
-  } catch {
-    return false;
-  }
-};
-var mirrorMissingConvergesLive = (cached, mirrorFilePresent) => cached != null && isLive(cached.status) && !mirrorFilePresent && !isPlanningSnapshot(cached, cached.sessionID);
-var elapsedOf = (g, receivedAt, nowMs) => g.status === "active" ? g.elapsedMs + Math.max(0, nowMs - (receivedAt ?? nowMs)) : g.elapsedMs;
-var expireEntriesAndSweepActivity = (deps) => {
-  const nextEntries = dropSessions(deps.entries, expiredTerminalSessionIDs(deps.entries, deps.nowMs, deps.keepSessionID), deps.keepSessionID);
-  deps.setEntries(() => nextEntries);
-  deps.setActivity((previous) => pruneActivityMapToKnownSessions(previous, nextEntries));
-};
 
 // src/tui/mount.tsx
 import { createElement as _$createElement11, setProp as _$setProp11, insert as _$insert11, memo as _$memo10, createComponent as _$createComponent7, insertNode as _$insertNode10, effect as _$effect11, createTextNode as _$createTextNode9, use as _$use2 } from "@opentui/solid";

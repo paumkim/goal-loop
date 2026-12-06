@@ -120,3 +120,28 @@ describe("src/tui/mount.tsx HUD keymap handlers", () => {
     expect(mount).toContain("hasDossier: Boolean(goal)")
   })
 })
+
+describe("src/tui presentational copy/button handlers", () => {
+  const strip = (raw: string) => raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
+
+  test("HUD card button, menu-row, copy, collapse and context-toggle faults reach the host log", () => {
+    const card = strip(readFileSync(new URL("../../src/tui/hud/card.tsx", import.meta.url), "utf8"))
+    // Every catch in the card guards a host callback (button/menu press, condition copy,
+    // menu collapse, context toggle): the panel must survive it, and the fault must log.
+    expect(card).not.toMatch(/catch \{\s*\}/)
+    expect(card).toContain('logUiError("hud button failed", error)')
+    expect(card).toContain('logUiError("hud menu row failed", error)')
+    expect(card).toContain('logUiError("hud copy condition failed", error)')
+    expect(card).toContain('logUiError("hud menu collapse failed", error)')
+    expect(card).toContain('logUiError("hud context toggle failed", error)')
+    expect(card.match(/logUiError\(/g) ?? []).toHaveLength(5)
+  })
+
+  test("history reason-copy faults reach the host log (ledger and trail)", () => {
+    const history = strip(readFileSync(new URL("../../src/tui/history/index.tsx", import.meta.url), "utf8"))
+    expect(history).not.toMatch(/catch \{\s*\}/)
+    expect(history).toContain('logUiError("history copy reason failed", error)')
+    expect(history).toContain('logUiError("history trail copy failed", error)')
+    expect(history.match(/logUiError\(/g) ?? []).toHaveLength(2)
+  })
+})

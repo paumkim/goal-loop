@@ -29,6 +29,7 @@ import { LABEL, lastVerdict, turnsSinceVerdict, verdictEntryGlyph, contextMeter,
 import { isRetryStuck, remediationFor, PIN_PREFIX, borderAccentColor, fixAccentColor, stateAccentColor, verdictEntryAccentColor, evaluatorHint, motionDisabled, activityWord, flowBadge, contextMenuRows, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type ContextMenuRow } from "../../core/ui/hud.ts"
 import type { GoalSnapshot } from "../../core/foundation/types.ts"
 import { Affordance } from "../affordance.tsx"
+import { logUiError } from "../app-helpers.ts"
 
 /** Structural subset of the host theme the card paints with; anything ColorInput-typed fits. Extra tokens degrade to sensible defaults. */
 export interface HudCardTheme {
@@ -258,8 +259,9 @@ const HudButton = (props: { theme: HudCardTheme; label: string; mono?: boolean; 
         event.stopPropagation()
         try {
           props.onPress()
-        } catch {
-          // A button callback must never take the panel down.
+        } catch (error) {
+          // A button callback must never take the panel down — but the fault still logs.
+          logUiError("hud button failed", error)
         }
       }}
     >
@@ -293,8 +295,9 @@ const HudMenuRow = (props: { theme: HudCardTheme; gutter: string; text: string; 
         event.stopPropagation()
         try {
           props.onPress()
-        } catch {
-          // A menu action must never take the panel down.
+        } catch (error) {
+          // A menu action must never take the panel down — but the fault still logs.
+          logUiError("hud menu row failed", error)
         }
       }}
     >
@@ -383,16 +386,18 @@ export const HudCard = (props: {
   const copyCondition = () => {
     try {
       props.onCopyCondition(g().condition)
-    } catch {
-      // Best-effort.
+    } catch (error) {
+      // Best-effort copy; the fault still reaches the host log.
+      logUiError("hud copy condition failed", error)
     }
   }
   const menuAction = (run: () => void) => () => {
     run()
     try {
       props.onCloseMenu?.()
-    } catch {
-      // Collapse best-effort.
+    } catch (error) {
+      // Collapse best-effort; the fault still reaches the host log.
+      logUiError("hud menu collapse failed", error)
     }
   }
   // Left-accent grammar (the opencode v2 composer's own shape): a 1-cell hanging bar in the state
@@ -416,8 +421,9 @@ export const HudCard = (props: {
         if (event.button === 2) {
           try {
             props.onToggleContext?.()
-          } catch {
-            // Never take the panel down.
+          } catch (error) {
+            // Never take the panel down — but the fault still logs.
+            logUiError("hud context toggle failed", error)
           }
         }
       }}

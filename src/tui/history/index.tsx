@@ -13,6 +13,7 @@ import { verdictEntryAccentColor, motionDisabled } from "../../core/ui/hud.ts"
 import type { GoalSnapshot, VerdictEntry } from "../../core/foundation/types.ts"
 import { Affordance } from "../affordance.tsx"
 import { COPY_ACK_MS } from "../constants.ts"
+import { logUiError } from "../app-helpers.ts"
 
 /**
  * Stable identity for a verdict row's hover/copy state. Two verdicts can share a `at` timestamp, so
@@ -84,8 +85,9 @@ const WhyLedger = (props: {
       setCopied(key)
       if (timer) clearTimeout(timer)
       timer = setTimeout(() => setCopied(null), COPY_ACK_MS)
-    } catch {
-      // Best-effort.
+    } catch (error) {
+      // Best-effort copy; the fault still reaches the host log.
+      logUiError("history copy reason failed", error)
     }
   }
   onCleanup(() => {
@@ -151,8 +153,9 @@ const VerdictTrail = (props: { theme: HistoryTheme; history: readonly VerdictEnt
       setCopiedTurn(entry.turn)
       if (copiedTimer) clearTimeout(copiedTimer)
       copiedTimer = setTimeout(() => setCopiedTurn(null), COPY_ACK_MS)
-    } catch {
-      // Best-effort.
+    } catch (error) {
+      // Best-effort copy; the fault still reaches the host log.
+      logUiError("history trail copy failed", error)
     }
   }
   const copyHint = (entry: VerdictEntry): boolean => entry.reason.trim().length > 0
