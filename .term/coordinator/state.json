@@ -2089,6 +2089,19 @@
       "submittedAt": "2026-12-06T02:49:18Z",
       "mergedAt": "2026-12-06T02:51:03Z",
       "mergedInto": "dev"
+    },
+    "tui-chrome-nav-log-errors": {
+      "agent": "build",
+      "paths": "src/tui/app.tsx,test/tui/tui-error-surface.test.ts,dist/tui.js",
+      "branch": "wt/tui-chrome-nav-log-errors",
+      "worktree": "worktree/wt-tui-chrome-nav-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T02:56:08Z",
+      "activityAt": "2026-12-06T02:56:49Z",
+      "activity": "submitted tui-chrome-nav-log-errors — awaiting merge",
+      "submittedAt": "2026-12-06T02:56:49Z",
+      "mergedAt": "2026-12-06T03:02:54Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
