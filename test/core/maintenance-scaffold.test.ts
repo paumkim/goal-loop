@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ensureMaintenanceScaffold, ensureStartupScaffold } from "../../src/core/foundation/bootstrap.ts"
@@ -110,6 +110,33 @@ describe("this repo's committed scaffold wiring", () => {
     expect(second).toBe(first)
     expect(second.split(MAINTENANCE_START_MARKER).length - 1).toBe(1)
     expect(second.split(MAINTENANCE_END_MARKER).length - 1).toBe(1)
+  })
+
+  test("leaves an existing but unreadable AGENTS.md unchanged", () => {
+    const root = gitRepo()
+    const agentsPath = join(root, "AGENTS.md")
+    const original = "# Project rules\n\nKeep it small.\n"
+    writeFileSync(agentsPath, original)
+    chmodSync(agentsPath, 0o200)
+    try {
+      let readable = true
+      try {
+        readFileSync(agentsPath, "utf8")
+      } catch {
+        readable = false
+      }
+      // Root ignores file modes, so the unreadable fault cannot be staged there.
+      if (!readable) {
+        const result = ensureMaintenanceScaffold(root)
+        expect(result.created).not.toContain("AGENTS.md")
+        expect(result.existing).toContain("AGENTS.md")
+        expect(result.notes.some((note) => note.includes("could not be read"))).toBe(true)
+        chmodSync(agentsPath, 0o600)
+        expect(readFileSync(agentsPath, "utf8")).toBe(original)
+      }
+    } finally {
+      chmodSync(agentsPath, 0o600)
+    }
   })
 
   test("adds a scripts.check:boundaries starter and never clobbers one or the conventional check", () => {

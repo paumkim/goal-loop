@@ -280,7 +280,9 @@ export function appendGitignoreRules(projectRoot: string, wanted: readonly strin
     try {
       content = readFileSync(gitignorePath, "utf8")
     } catch {
-      content = ""
+      // Existing but unreadable: appending from an empty read would rewrite the file with
+      // only the wanted rules and drop every existing line. Leave it unchanged.
+      return { created: false, added: [], existed }
     }
   }
   const lines = content.split("\n").map((line) => line.trim())
@@ -529,16 +531,22 @@ export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaff
   const checkCommand = packageCheckScript(projectRoot) ? "npm run check" : "node script/check-boundaries.mjs"
   const agentsPath = join(projectRoot, "AGENTS.md")
   let agents = ""
+  let agentsUnreadable = false
   if (existsSync(agentsPath)) {
     try {
       agents = readFileSync(agentsPath, "utf8")
     } catch {
-      agents = ""
+      // Existing but unreadable: treating it as empty would rewrite AGENTS.md with only
+      // the pointer block and destroy its contents. Leave it unchanged instead.
+      agentsUnreadable = true
     }
   }
   const hasStart = agents.includes(MAINTENANCE_START_MARKER)
   const hasEnd = agents.includes(MAINTENANCE_END_MARKER)
-  if (hasStart && hasEnd) {
+  if (agentsUnreadable) {
+    existing.push("AGENTS.md")
+    notes.push("AGENTS.md: could not be read, left unchanged")
+  } else if (hasStart && hasEnd) {
     existing.push("AGENTS.md")
   } else {
     // A lone marker is an unbalanced block: drop the orphan before appending a fresh, balanced one.
