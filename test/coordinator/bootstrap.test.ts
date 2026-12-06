@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -20,6 +20,14 @@ function scratch(): string {
   const dir = mkdtempSync(join(tmpdir(), "goal-bootstrap-"))
   process.on("exit", () => rmSync(dir, { recursive: true }))
   return dir
+}
+
+/**
+ * A self-referential symlink: stat/read fail with ELOOP (never ENOENT) on any uid.
+ * `existsSync` reads it as absent — unknown presence must never count as proved absence.
+ */
+function loopSymlink(path: string): void {
+  symlinkSync(path, path)
 }
 
 /** A plain git repository that does not ship the coordinator package. */
@@ -48,6 +56,15 @@ describe("resolveCoordinatorBin", () => {
     mkdirSync(join(root, "src/core"), { recursive: true })
     expect(pluginRootFromMeta(join(root, "src/core"))).toBe(root)
     expect(pluginRootFromMeta(join(root, "src"))).toBe(root)
+  })
+  test("a presence-unknown coordinator binary still resolves instead of walking past its root", () => {
+    const root = scratch()
+    mkdirSync(join(root, "packages/coordinator/bin"), { recursive: true })
+    loopSymlink(join(root, "packages/coordinator/bin/coordinator"))
+    const metaDir = join(root, "src/core")
+    mkdirSync(metaDir, { recursive: true })
+    expect(resolveCoordinatorBin(root, undefined)).toBe(join(root, "packages/coordinator/bin/coordinator"))
+    expect(pluginRootFromMeta(metaDir)).toBe(root)
   })
 })
 
@@ -261,6 +278,16 @@ describe("ensureStartupScaffold", () => {
     expect(result.created).toContain(".term/goal-loop")
     expect(() => readFileSync(join(root, "SPEC.md"), "utf8")).toThrow()
     expect(() => readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).toThrow()
+  })
+  test("a presence-unknown .git still gets the git scaffold instead of runtime-only setup", () => {
+    const root = scratch()
+    loopSymlink(join(root, ".git"))
+    const result = ensureStartupScaffold({ projectRoot: root })
+    // existsSync(.git) is false for a loop, which silently degraded to runtime-only and
+    // skipped every workflow doc the git scaffold exists to seed.
+    expect(result.created).toContain("SPEC.md")
+    expect(result.notes.join(" ")).not.toContain("runtime-only")
+    expect(result.notes.join(" ")).not.toContain("not a git repository")
   })
   test("fills gaps in an existing setup without overwriting", () => {
     const root = plainRepo()

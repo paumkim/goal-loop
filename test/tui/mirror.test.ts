@@ -6,7 +6,7 @@
  * mirror's contract and prove it closes the verdict -> pill loop end to end without the RPC or the bus.
  */
 import { describe, expect, test, beforeEach, afterEach } from "bun:test"
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync, readFileSync, existsSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createGoalMirror } from "../../src/core/judging/mirror.ts"
@@ -100,6 +100,16 @@ describe("createGoalMirror", () => {
     writeFileSync(join(dir, "ses_m.json"), "{ not json", "utf8")
     expect(mirror.has("ses_m")).toBe(true)
     expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined()
+  })
+
+  test("has() counts a presence-unknown mirror file as present, never as a clear", () => {
+    const mirror = createGoalMirror(dir)
+    const mirrorPath = join(dir, "ses_m.json")
+    // A self-referential symlink: stat fails with ELOOP on any uid. existsSync reports it
+    // absent (and never throws, so the old catch-to-present fallback was dead code), which
+    // made the TUI clear a live pill during the RPC-dead storm the mirror exists for.
+    symlinkSync(mirrorPath, mirrorPath)
+    expect(mirror.has("ses_m")).toBe(true)
   })
 
   test("a malformed mirror file is dropped, never cached", () => {

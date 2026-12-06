@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync } from "node:fs"
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -66,6 +66,20 @@ const lease = (slug: string) =>
   JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8")).leases[slug]
 
 const fileOnDev = (path: string) => spawnSync("git", ["-C", dir, "show", `dev:${path}`], { encoding: "utf8" })
+
+describe("coordinator state initialization", () => {
+  test("ensure_state never replaces a presence-unknown state file with an empty registry", () => {
+    setup("true")
+    const statePath = join(dir, ".term/coordinator/state.json")
+    rmSync(statePath)
+    // A self-referential symlink: `[ -f ]`/`[ -e ]` follow it, fail with ELOOP, and read as
+    // "no state file yet" — so the first-initialization path mv-installed an empty
+    // {"leases":{}} over the entry, orphaning any leases the real target held. Works on any uid.
+    symlinkSync(statePath, statePath)
+    run(dir, ["status"])
+    expect(lstatSync(statePath).isSymbolicLink()).toBe(true)
+  })
+})
 
 describe("coordinator merge-next", () => {
   test("a repo with no package.json claims and merges with the gate skipped", () => {

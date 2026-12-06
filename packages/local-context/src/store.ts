@@ -5,7 +5,7 @@
  * use read-only mode. Unknown/corrupt stores are recreated safely.
  */
 import { Database } from "bun:sqlite"
-import { existsSync, mkdirSync, rmSync } from "node:fs"
+import { mkdirSync, rmSync, statSync } from "node:fs"
 import { dirname } from "node:path"
 import type { ContextEvent } from "./events.ts"
 import { PAYLOAD_STORE_MAX_CHARS, truncateChars } from "./limits.ts"
@@ -110,7 +110,17 @@ function observeReadError(onError: ((error: unknown) => void) | undefined, error
  * unreadable store otherwise reads as "no events yet" with no trace.
  */
 export function openDatabaseReadOnly(path: string, onError?: (error: unknown) => void): Database | null {
-  if (path !== ":memory:" && !existsSync(path)) return null
+  if (path !== ":memory:") {
+    try {
+      statSync(path)
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code
+      // Only a proved-absent store is the silent "does not exist yet" case. Presence-unknown
+      // (ELOOP/EACCES) falls through so the open below fails through `onError`; `existsSync`
+      // conflated the two and skipped the trace entirely.
+      if (code === "ENOENT" || code === "ENOTDIR") return null
+    }
+  }
   try {
     const db = new Database(path, { readonly: true })
     db.exec("PRAGMA busy_timeout = 5000;")

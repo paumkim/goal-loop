@@ -258,10 +258,7 @@ const provesAbsence = (error: unknown): boolean => {
   return code === "ENOENT" || code === "ENOTDIR"
 }
 
-/**
- * Tri-state presence probe for the scaffold writes below, which promise "never overwrite":
- * `existsSync` also reports false for ELOOP/EACCES/EMFILE, so unknown must read as present.
- */
+/** Tri-state probe for the "never overwrite" scaffold writes below: unknown presence reads as present. */
 const pathPresence = (path: string): "present" | "absent" | "unknown" => {
   try {
     statSync(path)
@@ -390,10 +387,11 @@ export function ensureGoalRuntimeLayout(projectRoot: string, learningPath?: stri
  * because the plugin started in it.
  */
 function hasCoordinatorMarker(projectRoot: string): boolean {
+  // Unknown presence counts as a marker: the layout it unlocks only creates missing files.
   return (
-    existsSync(join(projectRoot, ".term", "coordinator", "config.json")) ||
-    existsSync(join(projectRoot, ".term", "coordinator", "state.json")) ||
-    existsSync(join(projectRoot, "packages", "coordinator", "bin", "coordinator"))
+    pathPresence(join(projectRoot, ".term", "coordinator", "config.json")) !== "absent" ||
+    pathPresence(join(projectRoot, ".term", "coordinator", "state.json")) !== "absent" ||
+    pathPresence(join(projectRoot, "packages", "coordinator", "bin", "coordinator")) !== "absent"
   )
 }
 
@@ -444,8 +442,10 @@ function ensureGitBranch(projectRoot: string, branch: string): boolean {
   try {
     const common = readFileSync(join(gitDir, "commondir"), "utf8").trim()
     if (common) refsRoot = resolve(gitDir, common)
-  } catch {
-    // No commondir: an ordinary checkout already resolves to the right root.
+  } catch (error) {
+    // Only a proved-absent commondir is the ordinary checkout. An unreadable one means the
+    // shared refs root is unknown, so writing here would strand a ref nobody can see.
+    if (!provesAbsence(error)) return false
   }
   const refPath = join(refsRoot, "refs", "heads", ...branch.split("/"))
   mkdirSync(dirname(refPath), { recursive: true })
@@ -627,7 +627,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
   const existing: string[] = []
   const notes: string[] = []
   try {
-    if (!existsSync(join(projectRoot, ".git"))) {
+    if (pathPresence(join(projectRoot, ".git")) === "absent") {
       return { created: [], existing: [], notes: ["not a git repository"] }
     }
     // Seed (or fill gaps in) the coordinator layout only for a repository that already

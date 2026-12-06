@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { branchExists, coordinatorRoot, currentBranch, detectCoordinator, findRepository, headSha, resolveCommitPolicy, resolveProjectRoot } from "../../src/core/coordinator/git.ts"
@@ -9,6 +9,15 @@ function scratch(): string {
   const dir = mkdtempSync(join(tmpdir(), "goal-git-"))
   process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
   return dir
+}
+
+/**
+ * A self-referential symlink: stat/read fail with ELOOP (never ENOENT) on any uid, unlike
+ * chmod fixtures which root bypasses. `existsSync` reads it as absent — the exact
+ * misclassification these tests pin: unknown presence is not proved absence.
+ */
+function loopSymlink(path: string): void {
+  symlinkSync(path, path)
 }
 
 /** A repository with the given branches and a HEAD pointing at `head`. */
@@ -42,6 +51,14 @@ describe("findRepository", () => {
     writeFileSync(join(worktree, ".git"), `gitdir: ${real}\n`)
     expect(findRepository(worktree)?.gitDir).toBe(real)
   })
+  test("a presence-unknown .git anchors at its own directory instead of walking to the parent repository", () => {
+    const parent = repo(["main"], "main")
+    const child = join(parent, "sub")
+    mkdirSync(child, { recursive: true })
+    loopSymlink(join(child, ".git"))
+    // Anchoring in the parent would make scaffold/learning writers land in the wrong repository.
+    expect(findRepository(child)?.root).toBe(child)
+  })
 })
 
 describe("coordinatorRoot", () => {
@@ -61,6 +78,16 @@ describe("coordinatorRoot", () => {
     // The naive root is the worktree — the exact mistake that stranded a parked merge-turn wake.
     expect(found?.root).toBe(worktree)
     expect(coordinatorRoot(found!)).toBe(root)
+  })
+  test("a presence-unknown main .git still resolves a linked worktree to the main checkout", () => {
+    const main = scratch()
+    loopSymlink(join(main, ".git"))
+    const gitDir = join(scratch(), "worktrees", "lease")
+    mkdirSync(gitDir, { recursive: true })
+    writeFileSync(join(gitDir, "commondir"), `${join(main, ".git")}\n`)
+    // existsSync(main/.git) is false for a loop; falling back reads the worktree's committed
+    // snapshot and a parked worker is never woken for its merge turn.
+    expect(coordinatorRoot({ root: join(main, "worktree"), gitDir })).toBe(main)
   })
   test("a pointer without a commondir falls back to the repository root", () => {
     const root = scratch()
@@ -130,6 +157,18 @@ describe("branchExists", () => {
     expect(branchExists(join(root, ".git"), "a/b")).toBe(true)
     expect(branchExists(join(root, ".git"), "a")).toBe(false)
   })
+  test("a presence-unknown loose ref counts as existing, so no caller re-creates it", () => {
+    const root = repo([], "main")
+    loopSymlink(join(root, ".git", "refs", "heads", "dev"))
+    // Reporting absent here made ensureGitBranch re-create the branch: its `wx` write then
+    // threw EEXIST into the startup catch and aborted the rest of the scaffold pass.
+    expect(branchExists(join(root, ".git"), "dev")).toBe(true)
+  })
+  test("a presence-unknown packed-refs counts as possibly holding the branch", () => {
+    const root = repo([], "main")
+    loopSymlink(join(root, ".git", "packed-refs"))
+    expect(branchExists(join(root, ".git"), "dev")).toBe(true)
+  })
 })
 
 describe("resolveCommitPolicy", () => {
@@ -198,6 +237,18 @@ describe("resolveCommitPolicy", () => {
     expect(detectCoordinator(root)?.devBranch).toBe("dev")
     expect(dirname(root)).not.toBe(root)
   })
+  test("presence-unknown coordinator markers still detect a coordinator repo, traced via onError", () => {
+    const root = repo(["dev"], "dev")
+    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
+    loopSymlink(join(root, ".term/coordinator/config.json"))
+    loopSymlink(join(root, ".term/coordinator/state.json"))
+    const errors: unknown[] = []
+    const detected = detectCoordinator(root, undefined, (error) => errors.push(error))
+    // existsSync reads both looped markers as absent and downgraded the repo to direct-commit
+    // mode, bypassing the wt/submit flow the markers prove this repo uses.
+    expect(detected?.worktreeDir).toBe("worktree")
+    expect(errors).toHaveLength(1)
+  })
   test("a malformed coordinator config is traced via onError and detection falls back to defaults", () => {
     const root = repo(["dev"], "dev")
     mkdirSync(join(root, ".term/coordinator"), { recursive: true })
@@ -245,6 +296,17 @@ describe("resolveCommitPolicy", () => {
     expect(policy.mode).toBe("coordinator")
     expect(policy.worktreeDir).toBe("worktree")
     expect(errors).toHaveLength(1)
+  })
+  test("a presence-unknown .git does not silently switch the commit rule off or retarget it at the parent repo", () => {
+    const parent = repo(["main"], "main")
+    const child = join(parent, "sub")
+    mkdirSync(child, { recursive: true })
+    loopSymlink(join(child, ".git"))
+    const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, child)
+    // Walking to the parent retargeted at its `main`; treating the loop as no-repo switched
+    // the rule off entirely. Unknown presence keeps this directory's own repository.
+    expect(policy.required).toBe(true)
+    expect(policy.branch).toBe("dev")
   })
   test("coordinator: false disables coordinator mode even with markers", () => {
     const root = repo(["dev", "main"], "dev")

@@ -148,11 +148,13 @@ need_jq() {
 
 ensure_state() {
   mkdir -p "$DATA_DIR"
-  if [ ! -f "$STATE_FILE" ]; then
+  # `-e`/`-f` follow symlinks and miss a looped (ELOOP) or dangling state link, reading it as
+  # absent; pair with `-L` or the install below mv-replaces an existing registry entry.
+  if [ ! -e "$STATE_FILE" ] && [ ! -L "$STATE_FILE" ]; then
     # The existence check and the install must be one critical section: two first-time callers otherwise
     # both observe a missing file and the second mv clobbers a lease written between the two checks.
     state_lock
-    if [ ! -f "$STATE_FILE" ]; then
+    if [ ! -e "$STATE_FILE" ] && [ ! -L "$STATE_FILE" ]; then
       local tmp
       tmp=$(mktemp "$DATA_DIR/.state.XXXXXX") || { state_unlock; printf 'error: mktemp failed\n' >&2; exit 1; }
       printf '{"version":1,"leases":{},"mergeLock":null}\n' > "$tmp" || {
