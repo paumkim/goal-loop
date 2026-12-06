@@ -429,7 +429,7 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     }
   })
 
-  test("harness children share one session.create helper; the arm-time plan folds into the owner", () => {
+  test("harness child wiring invariants with no behavioral equivalent stay pinned in source", () => {
     const root = join(import.meta.dir, "..", "..")
     const read = (path: string) => readFileSync(join(root, path), "utf8")
     const host = read("src/plugin/setup.ts")
@@ -439,29 +439,22 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     const events = read("src/runtime/events.ts")
     const stripComments = (src: string) => src.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n")
     const code = stripComments(harness) + stripComments(hooks) + stripComments(child) + stripComments(host)
-    // One session.create in the shared helper; the evaluator and the arm-time planner are both parented
-    // to the goal owner. A future regression to a parentless evaluator child fails this pin.
-    expect(code.match(/session\.create\(/g) ?? []).toHaveLength(1)
-    expect(code.match(/parentID: sessionID/g) ?? []).toHaveLength(2)
-    // Every harness child creator carries a parent: if a future change drops one, the count drifts and the
-    // evaluator becomes a top-level session that no longer shows in the terminal's subagents view.
-    expect(harness.match(/spawnHostChild\(\{/g) ?? []).toHaveLength(2)
-    expect(harness.match(/parentID:/g) ?? []).toHaveLength(2)
+    // Behavioral coverage owns the live paths, so they are not re-pinned as source text here: the judge
+    // end-to-end test asserts one created child parented to the worker with no synthetic report, the
+    // planner end-to-end test asserts the arm plan and verdict share that one parented child with no
+    // resume/delivery prompt opts, the spawnHostChild unit tests assert the create shape, owner-cache
+    // reuse and internal registration, and harness-idle-wake asserts a child report alone spawns no judge.
     // The shared creator requires a parent at compile time and has no conditional / parentless branch, so a
     // standalone judge child cannot be introduced by omitting the field.
     expect(child).toContain("parentID: string")
     expect(child).not.toContain("parentID?: string")
     expect(child).not.toMatch(/\.\.\.\(parentID \?/)
-    expect(child).toContain("session.create({ location: host.location, parentID,")
     expect(code).not.toContain("judgeChildBySession")
     expect(code.slice(code.indexOf("const planGoal =")).includes("cache: evaluatorChildBySession")).toBe(true)
     // Both children are dropped from model-bound context by id, not only by agent metadata.
     expect(code).toContain("background().internalAgentOf(id) !== undefined")
     expect(code).toContain("return !hadGoal || (live && fresh)")
-    // The digest still excludes harness-child reports so the judge scores fresh work, not the child's own words.
-    expect(harness).toContain("!isPluginReport(message) && !isInternalChildReport(message)")
-    expect(code).toContain("cache.set(sessionID, id)")
-    expect(code).toContain("cache.get(sessionID)")
+    // Digest exclusion of harness-child reports is behavioral (harness-idle-wake, fresh-evidence test).
     expect(code).toContain("evaluatorChildBySession.clear()")
     expect(code).not.toContain("judgeChildBySession.clear()")
     // Every harness child registers its id + agent identity once, centrally in the shared child helper, so a
@@ -475,15 +468,9 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     expect(events).toContain("session.text.delta")
     expect(events).not.toContain("internalAgent === EVALUATOR_AGENT_ID")
     expect(code).toContain("evaluatorContext(sessionID, signal)")
-    const judgeBody = code.slice(code.indexOf("const spawnEvaluator ="), code.indexOf("const evaluatorContext ="))
-    expect(judgeBody).not.toContain("session.synthetic")
-    expect(judgeBody).not.toContain("Goal Achieved.")
-    // A verdict never removes the child: it persists and stays navigable. The one removal site is the
-    // shared helper's failed/aborted cache drop, so an abandoned child does not orphan in the host list.
-    expect(judgeBody).not.toContain("session.remove")
-    expect(code.match(/session\.remove/g) ?? []).toHaveLength(1)
-    expect(code.match(/delivery: "queue"/g) ?? []).toHaveLength(0)
-    expect(code.match(/resume: false/g) ?? []).toHaveLength(0)
+    // No-synthetic / no-remove / no-resume-or-delivery on the judge path is behavioral: the judge
+    // end-to-end test records zero synthetic reports and the spawnHostChild unit tests pin removal to
+    // the failed/aborted cache drop (a successful verdict keeps its child).
     expect(code).toContain("isSubagentReport(m.metadata, EVALUATOR_AGENT_ID)")
     expect(code).toContain("isSubagentReport(m.metadata, PLAN_COMPLETION_KIND)")
     // One arm() in the shared command kernel distils the raw /goal body; that one text is both the kickoff
