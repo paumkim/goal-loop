@@ -181,7 +181,7 @@ describe("verification gate (verifier, not transcriber)", () => {
     await h.turn(1)
     expect(h.controller.get(SID)!.status).toBe("active")
     expect(h.controller.get(SID)!.verdict).toBe("not_met")
-    expect(h.controller.get(SID)!.reason).toMatch(/timed out/i)
+    expect(h.controller.get(SID)!.reason).toMatch(/inactivity timeout/i)
   })
 
   test("a verifier error is a failure, not a pass", async () => {
@@ -217,10 +217,16 @@ describe("verification gate (verifier, not transcriber)", () => {
 })
 
 describe("verification gate config", () => {
-  test("defaults: no verifyCommand, timeout 600_000", () => {
+  test("defaults: no verifyCommand, silence window 900_000 (native chunkTimeout)", () => {
     const config = resolveConfig({})
     expect(config.evaluator.verifyCommand).toBe("")
-    expect(config.evaluator.verifyTimeoutMs).toBe(600_000)
+    expect(config.evaluator.verifyTimeoutMs).toBe(900_000)
+  })
+
+  test("timeoutMs 0 is honored, not floored: the window can be disabled", () => {
+    const config = resolveConfig({ evaluator: { verifyCommand: "bun run check", verifyTimeoutMs: 0 } })
+    expect(config.evaluator.verifyTimeoutMs).toBe(0)
+    expect(config.evaluator.timeoutMs).toBe(0)
   })
 
   test("plugin options are honored", () => {
@@ -400,7 +406,7 @@ test("matrix: timeout/error in a required check is recorded and downgrades met",
   const check = record.history.at(-1)!.verification!.checks[0]!
   expect(check.timedOut).toBe(true)
   expect(check.pass).toBe(false)
-  expect(check.reason).toMatch(/timed out/i)
+  expect(check.reason).toMatch(/inactivity timeout/i)
 })
 
 test("matrix: broad goal with only generic legacy check is treated as unscoped required verification (deterministic coverage, rubric-independent)", async () => {

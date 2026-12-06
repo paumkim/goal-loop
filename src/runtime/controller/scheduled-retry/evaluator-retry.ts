@@ -25,7 +25,7 @@ export function evaluationFailed(host: EvalHost, record: GoalRecord, runtime: Ru
     return
   }
   if (host.deps.config.maxRetries > 0 && record.retries >= host.deps.config.maxRetries) {
-    const reason = `Goal failed after ${record.retries} consecutive evaluator failures (last: ${truncate(errorMessage(error), 120)}). Lower evaluator.timeoutMs, check provider connectivity, or raise maxRetries.`
+    const reason = `Goal failed after ${record.retries} consecutive evaluator failures (last: ${truncate(errorMessage(error), 120)}). Check provider connectivity, or raise maxRetries.`
     record.failureLabel = "evaluator retries exhausted"
     void host.settleTerminal(record, "failed", { kind: "failed", level: "error", title: "Goal failed", reason })
     return

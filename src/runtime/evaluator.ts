@@ -169,8 +169,8 @@ export class Evaluator implements EvaluatorPort {
     const port = this.deps.sessionModel
     if (!this.config.inheritModel || !port) return undefined
     try {
-      // The host lookup is bounded by the same budget as the generation it precedes: an inherited model
-      // must never hang the evaluation with no timeout and no diagnostic (the catch below degrades instead).
+      // The host lookup rides the same native wait as the generation it precedes (caller abort only,
+      // unless an explicit timeoutMs ceiling is set): a failure degrades below instead of hard-failing.
       const current = await this.underBudget((s) => port(sessionID, s), signal, "model resolution")
       if (!current) this.log.warn("inherited evaluator model: parent session has no active model")
       return current
@@ -194,18 +194,21 @@ export class Evaluator implements EvaluatorPort {
   }
 
   /**
-   * Runs one generation under its own abort budget, and — because the SDK cannot be trusted to honour the
-   * signal on a slow response — races it against the budget so the evaluator always converges. Escalating
-   * attempts each get a fresh budget instead of sharing one, so a slow first attempt cannot starve, hang, or
-   * empty-out the repair attempts. An abort caused by the budget is re-labelled a named
-   * `EvaluationTimeoutError`; an abort caused by the caller (user interrupt / session change) propagates.
+   * Runs one generation the way a native OpenCode agent session runs: the reused evaluator child's own
+   * terminal event ends the wait, and only the caller's abort (user interrupt / session change) can cut it
+   * off — the host provider layer already bounds silence (header/chunk timeouts) and reports it as an
+   * execution failure. A positive `evaluator.timeoutMs` opts back into a per-attempt wall-clock ceiling,
+   * raced at the app layer because the SDK cannot be trusted to honour the signal on a slow response;
+   * escalating attempts each get a fresh ceiling instead of sharing one, so a slow first attempt cannot
+   * starve or empty-out the repair attempts. A ceiling abort is re-labelled a named
+   * `EvaluationTimeoutError`; a caller abort propagates as an abort.
    */
   private async underBudget<T>(run: (signal: AbortSignal) => Promise<T>, caller: AbortSignal, scope: string): Promise<T> {
     const timeoutMs = this.config.timeoutMs
+    const budget = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined
     const describe = () => `evaluator timed out after ${Math.round(timeoutMs / 1_000)}s (${scope})`
     if (caller.aborted) throw new EvaluationError(`evaluation aborted before the ${scope} completed`)
-    const budget = AbortSignal.timeout(timeoutMs)
-    const signal = AbortSignal.any([caller, budget])
+    const signal = budget ? AbortSignal.any([caller, budget]) : caller
     return await new Promise<T>((resolve, reject) => {
       let settled = false
       const settle = (fn: () => void) => {
@@ -222,9 +225,9 @@ export class Evaluator implements EvaluatorPort {
       run(signal).then(
         (value) => settle(() => resolve(value)),
         (error) => settle(() => {
-          // A rejection that lands at/after the budget fired is the timeout, whatever shape the SDK throws
+          // A rejection that lands at/after the ceiling fired is the timeout, whatever shape the SDK throws
           // (an AbortError, or an empty-text resolution turned into an error upstream). Name it as one.
-          if (budget.aborted && !caller.aborted) reject(new EvaluationTimeoutError(describe()))
+          if (budget?.aborted && !caller.aborted) reject(new EvaluationTimeoutError(describe()))
           else reject(error)
         }),
       )

@@ -97,9 +97,9 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 | `evaluator.mode` | `auto` | `session` / `independent` / `auto`; the per-turn verdict is always the worker's native `evaluator` subagent child, and the opt-in `consensus: 2` second vote is governed by `consensus` and uses `evaluator.model` |
 | `evaluator.maxTranscriptChars` | `20000` | Max transcript digest characters for evaluation |
 | `evaluator.maxOutputTokens` | `4096` | Max token budget for evaluator verdict |
-| `evaluator.timeoutMs` | `120000` | Evaluation call timeout in milliseconds |
+| `evaluator.timeoutMs` | `0` | Per-generation wall-clock ceiling for judge generations; `0` (default) waits on the judge child's terminal event like a native agent session — only your interrupt ends the wait |
 | `evaluator.verifyCommand` | `""` | Command that must exit 0 before `met` is accepted (e.g. `bun run check`) |
-| `evaluator.verifyTimeoutMs` | `600000` | Wall-clock budget in ms for verification command execution |
+| `evaluator.verifyTimeoutMs` | `900000` | Silence window in ms for verification runs: killed only after this long with no output, so a long progressing run is never cut off; `0` disables |
 | `evaluator.verifyProfile` | `default` | Verification profile: `default` or `broad` |
 | `evaluator.verifyConcurrency` | `2` | Max concurrent verification check commands |
 | `evaluator.verifyChecks` | `[]` | Profile-aware verification matrix checks |

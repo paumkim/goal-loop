@@ -1,7 +1,7 @@
 /**
  * The verification gate's shell runner (`createVerifier`). The controller's `met` gate is only as
  * trustworthy as this port: it must report the real exit code and output, and it must honor its own
- * budget. These tests pin the spawn semantics directly, because a timeout that does not converge is
+ * silence window. These tests pin the spawn semantics directly, because a timeout that does not converge is
  * indistinguishable from a hang at the evaluator's layer.
  */
 import { describe, expect, test } from "bun:test"
@@ -30,6 +30,25 @@ describe("verification gate: the shell runner", () => {
     const run = await verifier.verify({ command: "sleep 3; echo late", cwd: "/tmp", timeoutMs: 200, signal: live() })
     expect(run.timedOut).toBe(true)
     expect(Date.now() - started).toBeLessThan(1_500)
+  })
+  test("the window is a silence window, not a wall clock: steady output keeps a long run alive", async () => {
+    // Total runtime (~1s) exceeds the 400ms window several times over, but no gap between chunks does:
+    // a progressing command must not be cut off mid-run the way a fixed wall clock cut it.
+    const run = await verifier.verify({
+      command: "for i in 1 2 3 4 5; do echo tick$i; sleep 0.2; done; echo done",
+      cwd: "/tmp",
+      timeoutMs: 400,
+      signal: live(),
+    })
+    expect(run.code).toBe(0)
+    expect(run.timedOut).toBe(false)
+    expect(run.output).toContain("done")
+  })
+  test("timeoutMs 0 disables the window and waits for exit", async () => {
+    const run = await verifier.verify({ command: "sleep 0.3; echo late", cwd: "/tmp", timeoutMs: 0, signal: live() })
+    expect(run.code).toBe(0)
+    expect(run.timedOut).toBe(false)
+    expect(run.output).toContain("late")
   })
   test("a signal already aborted at the spawn kills the command instead of running it to completion", async () => {
     // An already-aborted signal never fires its listener, so arming only the listener ran the command anyway.

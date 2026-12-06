@@ -80,7 +80,7 @@ export interface VerifyResult {
   /** Process exit code; null when the process could not be spawned or was killed. */
   readonly code: number | null
   readonly output: string
-  /** True when the run hit `timeoutMs` and was killed. */
+  /** True when the run was killed after `timeoutMs` with no output (the silence window). */
   readonly timedOut: boolean
 }
 

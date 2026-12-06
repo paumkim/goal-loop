@@ -300,7 +300,7 @@ export interface GoalRecord {
     readonly command: string
     /** Exit code; null when the process never returned one (spawn error or timeout). */
     readonly code: number | null
-    /** True when the gate killed the command at evaluator.verifyTimeoutMs. */
+    /** True when the gate killed the command after evaluator.verifyTimeoutMs with no output. */
     readonly timedOut?: boolean
     /** Last lines of combined output, display-safe, capped at the tail. Absent when the command produced no output. */
     readonly tail?: string
