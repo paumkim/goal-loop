@@ -48,6 +48,14 @@ afterEach(() => {
   if (dir) rmSync(dir, { recursive: true, force: true })
 })
 
+/** Loop a worktree's git index: rev-parse still succeeds, but git status fails (ELOOP). */
+const loopGitIndex = (wt: string) => {
+  const gitDir = execFileSync("git", ["-C", wt, "rev-parse", "--absolute-git-dir"], { encoding: "utf8" }).trim()
+  const index = join(gitDir, "index")
+  rmSync(index)
+  symlinkSync(index, index)
+}
+
 /** Claim, write files in the wt worktree, commit, submit. Returns the worktree path. */
 const claimCommitSubmit = (slug: string, files: Record<string, string>, date: string, paths = ".") => {
   expect(run(dir, ["claim", slug, "--agent", "t", "--paths", paths]).status).toBe(0)
@@ -103,6 +111,20 @@ describe("never destroy uncommitted work (requirement 1)", () => {
     const result = run(wt, ["merge-next"])
     expect(result.status).toBe(1)
     expect(readFileSync(join(wt, "still-here.txt"), "utf8")).toBe("bytes\n")
+  })
+
+  test("merge-next leaves the worktree in place when its uncommitted work cannot be inspected", () => {
+    setup("true")
+    const wt = claimCommitSubmit("status-blind", { "committed.txt": "in\n" }, "2026-11-02T10:00:00+00:00")
+    writeFileSync(join(wt, "loose.txt"), "precious\n")
+    loopGitIndex(wt)
+    const result = run(wt, ["merge-next"])
+    expect(result.stderr).toContain("could not inspect")
+    // Committed work still lands, but removal without a status check would destroy
+    // loose.txt with no saved ref — the worktree is left untouched instead.
+    expect(result.status).toBe(0)
+    expect(readFileSync(join(dir, "committed.txt"), "utf8")).toBe("in\n")
+    expect(readFileSync(join(wt, "loose.txt"), "utf8")).toBe("precious\n")
   })
 
   test("gitignored files in the lease worktree are preserved before a forced removal", () => {
@@ -307,6 +329,26 @@ describe("lease-scoped paths, enforced at submit (requirement 3)", () => {
     expect(submit.stderr).toContain("commit them before submit")
     expect(submit.stderr).toContain("submit --force")
     expect(lease("dirty-guard").status).toBe("claimed")
+  })
+
+  test("submit refuses when git status fails instead of reading the worktree as clean", () => {
+    setup("true")
+    const claim = run(dir, ["claim", "blind-submit", "--agent", "t", "--paths", "."])
+    expect(claim.status).toBe(0)
+    const wt = join(dir, "worktree", "wt-blind-submit")
+    writeFileSync(join(wt, "committed.txt"), "in\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "c"], "2026-11-02T10:00:00+00:00")
+    loopGitIndex(wt)
+    const submit = run(wt, ["submit"])
+    expect(submit.status).toBe(1)
+    expect(submit.stderr).toContain("could not inspect uncommitted work")
+    expect(lease("blind-submit").status).toBe("claimed")
+
+    const forced = run(wt, ["submit", "--force"])
+    expect(forced.status).toBe(0)
+    expect(forced.stderr).toContain("could not inspect uncommitted work")
+    expect(lease("blind-submit").status).toBe("submitted")
   })
 
   test("submit --force leaves uncommitted files behind and lands only committed work", () => {
