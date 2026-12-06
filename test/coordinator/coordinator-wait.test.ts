@@ -210,6 +210,68 @@ describe("coordinator standby", () => {
     }
   })
 
+  test("a non-missing coordinator state read failure is reported through onError; a missing file stays silent", async () => {
+    // Malformed JSON and an unreadable state file (a directory where the file belongs fails with
+    // EISDIR, not ENOENT) both fold to "no turn yet" — but must leave a trace, or a parked session
+    // is never woken for its merge turn and nobody learns why.
+    const dir = await mkdtemp(join(tmpdir(), "coordinator-wait-"))
+    try {
+      const path = join(dir, "state.json")
+      const reported: unknown[] = []
+      const onError = (error: unknown) => {
+        reported.push(error)
+      }
+      expect(await readCoordinatorState(path, onError)).toBeUndefined()
+      expect(reported).toEqual([])
+
+      await writeFile(path, "not json")
+      expect(await readCoordinatorState(path, onError)).toBeUndefined()
+      expect(reported).toHaveLength(1)
+      expect(String(reported[0])).toContain("SyntaxError")
+
+      await rm(path)
+      await mkdir(path)
+      expect(await readCoordinatorState(path, onError)).toBeUndefined()
+      expect(reported).toHaveLength(2)
+      expect(String(reported[1])).toContain("EISDIR")
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("an unreadable on-disk merge-lock holder is reported and still yields no recorded holder", async () => {
+    // The holder folds to "no merge running" like an absent lock, so a failure there must surface:
+    // silently, it could wake a session into a merge that is actually in progress.
+    const dir = await mkdtemp(join(tmpdir(), "coordinator-wait-"))
+    try {
+      const path = join(dir, "state.json")
+      await writeFile(path, JSON.stringify(state()))
+      await mkdir(join(dir, ".merge-lock", "holder"), { recursive: true })
+      const reported: unknown[] = []
+      const locked = (await readCoordinatorState(path, (error) => reported.push(error)))!
+      expect(locked.mergeLock).toBeNull()
+      expect(reported).toHaveLength(1)
+      expect(String(reported[0])).toContain("EISDIR")
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a throwing onError hook does not break a failed coordinator state read", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "coordinator-wait-"))
+    try {
+      const path = join(dir, "state.json")
+      await writeFile(path, "not json")
+      expect(
+        await readCoordinatorState(path, () => {
+          throw new Error("hook failed")
+        }),
+      ).toBeUndefined()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   test("a live on-disk merge lock defers the merge turn even when state.json mergeLock is null", async () => {
     const dir = await mkdtemp(join(tmpdir(), "coordinator-wait-"))
     try {
