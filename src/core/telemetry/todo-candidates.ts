@@ -144,8 +144,18 @@ export function classifyTodoCandidates(files: readonly ScannedTextFile[]): TodoT
  * Collect tracked, text-shaped files from a git working tree. Binary files (NUL bytes) and
  * unreadable paths are skipped. Marker-shaped paths such as `mktemp` templates are handled by
  * the classifier, not here, so the audit keeps an honest before-count.
+ *
+ * A skipped unreadable tracked file surfaces through `onError` first, wrapped with its tracked
+ * path (a bare fs error need not name the file): silently, an unreadable or deleted tracked file
+ * reads as "no markers", so the audit and backlog harvest undercount with no trace. Unlike a
+ * journal/config read, there is no silent
+ * missing case here — every path came from `git ls-files`, so a missing one is a worktree anomaly
+ * worth reporting. A throwing `onError` hook is fenced off, mirroring the store's error hook.
  */
-export function collectTrackedTextFiles(root: string): readonly ScannedTextFile[] {
+export function collectTrackedTextFiles(
+  root: string,
+  onError?: (error: unknown) => void,
+): readonly ScannedTextFile[] {
   const raw = execFileSync("git", ["ls-files", "-z"], {
     cwd: root,
     encoding: "utf8",
@@ -159,7 +169,17 @@ export function collectTrackedTextFiles(root: string): readonly ScannedTextFile[
     let bytes: Buffer
     try {
       bytes = readFileSync(join(root, tracked))
-    } catch {
+    } catch (error) {
+      try {
+        onError?.(
+          new Error(
+            `failed to read tracked file ${path}: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
+          ),
+        )
+      } catch {
+        // A throwing error hook must not break the collect.
+      }
       continue
     }
     if (bytes.includes(0)) continue
@@ -169,6 +189,9 @@ export function collectTrackedTextFiles(root: string): readonly ScannedTextFile[
 }
 
 /** Convenience for the audit script: collect then classify. */
-export function triageTrackedFiles(root: string): TodoTriageResult {
-  return classifyTodoCandidates(collectTrackedTextFiles(root))
+export function triageTrackedFiles(
+  root: string,
+  onError?: (error: unknown) => void,
+): TodoTriageResult {
+  return classifyTodoCandidates(collectTrackedTextFiles(root, onError))
 }

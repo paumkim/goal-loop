@@ -129,8 +129,13 @@ export function ledgerPath(root: string): string {
  * Harvest tracked markers under root into the ledger at path.
  * Without apply, nothing is written and `added` reports what --apply would add.
  */
-export function harvest(root: string, path: string, apply: boolean): { added: number; candidates: number } {
-  const { candidates } = triageTrackedFiles(root)
+export function harvest(
+  root: string,
+  path: string,
+  apply: boolean,
+  onError?: (error: unknown) => void,
+): { added: number; candidates: number } {
+  const { candidates } = triageTrackedFiles(root, onError)
   const current = loadLedger(path)
   const result = upsertItems(current, candidates)
   if (apply && result.added > 0) saveLedger(path, result.ledger)
@@ -142,7 +147,9 @@ if (import.meta.main) {
   const apply = process.argv.includes("--apply")
   const path = ledgerPath(root)
   try {
-    const { added, candidates } = harvest(root, path, apply)
+    const { added, candidates } = harvest(root, path, apply, (error) => {
+      console.error(`warning: skipped unreadable tracked file: ${String(error)}`)
+    })
     console.log(`backlog harvest: ${candidates} actionable marker(s), ${added} new item(s)`)
     console.log(apply ? `wrote ${path}` : `dry run — re-run with --apply to write ${path}`)
   } catch (error) {
