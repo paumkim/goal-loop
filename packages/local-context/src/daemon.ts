@@ -20,8 +20,9 @@ export interface DaemonOptions {
   readonly dbPath?: string
   readonly extraPatterns?: readonly RegExp[]
   readonly debounceMs?: number
-  /** Reports a failed event insert. The event is dropped (capture stays one-way and non-blocking), so
-   * this callback is the only trace that context was lost. Defaults to a stderr line. */
+  /** Reports a failed config load or event insert. Both fall back silently by design (defaults, or a
+   * dropped event; capture stays one-way and non-blocking), so this callback is the only trace that
+   * config or context was lost. Defaults to a stderr line. */
   readonly onError?: (error: unknown) => void
 }
 
@@ -70,7 +71,18 @@ const socketHasListener = (path: string): Promise<boolean> =>
 export async function startDaemon(options: DaemonOptions = {}): Promise<RunningDaemon> {
   const socketPath = options.socketPath ?? defaultSocketPath()
   const dbPath = options.dbPath ?? defaultDbPath()
-  const config = loadConfig()
+  // One reporter for every silent-by-design fallback below: a rejected insert drops that event, and
+  // an unreadable/malformed config drops watchRoots + redactPatterns — both must leave a trace, or a
+  // full disk (or a typo'd config) reads as a healthy daemon that simply stopped seeing/capturing work.
+  const reportFailure = (what: string, error: unknown): void => {
+    try {
+      if (options.onError) options.onError(error)
+      else process.stderr.write(`local-context: ${what} failed: ${String(error)}\n`)
+    } catch {
+      // Reporting runs in a catch; a throwing reporter must not take capture or startup down.
+    }
+  }
+  const config = loadConfig(undefined, (error) => reportFailure("config load", error))
   const extraPatterns = [...(config.redactPatterns ?? []), ...(options.extraPatterns ?? [])]
   const watchRoots = (options.watchRoots && options.watchRoots.length > 0 ? options.watchRoots : config.watchRoots ?? []).map((r) => resolve(r))
 
@@ -90,20 +102,11 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
 
   let acceptedCount = 0
 
-  // The one async writer: capture tasks only ever call store.enqueue. A rejected insert drops that
-  // event by design, but it must leave a trace — otherwise a full disk reads as a healthy daemon
-  // that simply stopped seeing work.
-  const reportInsertError = (error: unknown): void => {
-    try {
-      if (options.onError) options.onError(error)
-      else process.stderr.write(`local-context: event insert failed: ${String(error)}\n`)
-    } catch {
-      // Reporting runs in the writer's catch; a throwing reporter must not take capture down.
-    }
-  }
+  // The one async writer: capture tasks only ever call store.enqueue; a rejected insert drops that
+  // event by design and reports through `reportFailure` above.
   const accept = (event: ContextEvent): void => {
     acceptedCount += 1
-    void store.enqueue(scrubEvent(event, extraPatterns)).catch(reportInsertError)
+    void store.enqueue(scrubEvent(event, extraPatterns)).catch((error) => reportFailure("event insert", error))
   }
 
   const handleLine = (line: string): void => {
