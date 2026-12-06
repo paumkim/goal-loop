@@ -7,13 +7,14 @@
  * controller's executing flag, the host's own busy/idle stamps, and the live background
  * tracker (running shells and subagents). After a session armed by `work` has been
  * *completely* idle for a full minute — no execution, no tool calls, no subagents — the
- * watcher wakes it exactly once:
- *   - a summary report was captured since the last wake (the cycle turn finished and
- *     reported): re-run the `work` trigger text (`workStartText`: legacy cleanup, cold
- *     reset, then the next cycle from the recap);
- *   - no report was captured: a retry wake (`workRetryText`) that runs the cycle in the
- *     still-carried context without resetting, so a lost/empty turn is retried instead of
- *     silently ending the loop.
+ * watcher wakes it exactly once, by whether the turn genuinely finished:
+ *   - a completion report was captured since the last wake (a succeeded terminal turn whose own
+ *     turn produced text): re-run the `work` trigger text (`workStartText`: cold reset, then the
+ *     next cycle from the recap);
+ *   - no report (the turn stalled, failed, was interrupted, or re-captured only an older turn's
+ *     text): a retry wake (`workRetryText`) that continues in the still-carried context without
+ *     resetting, so a stalled turn is retried instead of silently ending the loop or wiping its
+ *     working memory.
  * `stop` disarms.
  *
  * Armed state is persisted to plugin storage (`work/v1/<sessionID>`), mirroring goal and

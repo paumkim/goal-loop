@@ -103,7 +103,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     }
   }
 
-  test("report produced + 1 minute idle re-runs the work trigger (reset path)", async () => {
+  test("genuine completion report + 1 minute idle re-runs the work trigger (reset path)", async () => {
     const h = harness()
     h.watcher.arm("ses_1")
     h.watcher.noteReport("ses_1")
@@ -129,7 +129,8 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await h.watcher.tick()
     expect(h.sent).toHaveLength(1)
     expect(h.sent[0]!.text).toContain("retry wake")
-    expect(h.sent[0]!.text).toContain("without producing a summary report")
+    expect(h.sent[0]!.text).toContain("without a genuine completion report")
+    expect(h.sent[0]!.text).toContain("no reset")
     expect(h.sent[0]!.text).not.toContain("goal_reset_context")
   })
 
@@ -173,7 +174,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await h.watcher.tick() // ses_2 reaches its own full idle minute (retry: it never reported)
     expect(h.sent).toHaveLength(2)
     expect(h.sent[1]!.sessionID).toBe("ses_2")
-    expect(h.sent[1]!.text.startsWith("Work loop retry wake")).toBe(true)
+    expect(h.sent[1]!.text.startsWith("Work loop retry wake for session ses_2")).toBe(true)
     expect(h.sent[1]!.text).toContain("autonomous now")
     expect(h.sent[1]!.text).not.toContain("goal_reset_context")
   })
@@ -441,7 +442,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     h.advance(WORK_IDLE_MS)
     await h.watcher.tick()
     expect(h.sent).toHaveLength(2)
-    expect(h.sent[1]!.text.startsWith("Work loop retry wake")).toBe(true)
+    expect(h.sent[1]!.text.startsWith("Work loop retry wake for session ses_1")).toBe(true)
     expect(h.sent[1]!.text).toContain("autonomous now")
     expect(h.sent[1]!.text).not.toContain("goal_reset_context")
   })

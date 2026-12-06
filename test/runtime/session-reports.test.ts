@@ -153,6 +153,26 @@ describe("session report helpers", () => {
     expect(extractSessionReportText([])).toBeUndefined()
   })
 
+  test("a stalled turn does not re-capture an older turn's text", () => {
+    // The newest turn (after the synthetic wake) ended with a tool-only message: it produced no
+    // report, and the previous turn's summary must not be reported as this turn's completion.
+    expect(extractSessionReportText([
+      { type: "user", text: "run the cycle" },
+      assistant([{ type: "text", text: "previous turn report" }]),
+      { type: "synthetic", text: "work loop wake" },
+      assistant([{ type: "tool", name: "bash" }]),
+    ])).toBeUndefined()
+  })
+
+  test("text in the newest turn is a report even when an older turn also had text", () => {
+    expect(extractSessionReportText([
+      { type: "user", text: "first" },
+      assistant([{ type: "text", text: "old report" }]),
+      { type: "synthetic", text: "wake" },
+      assistant([{ type: "text", text: "new report" }]),
+    ])).toBe("new report")
+  })
+
   test("the report cap keeps the beginning and the end within the budget", () => {
     const text = `START ${"x".repeat(500)} END`
     const capped = extractSessionReportText([assistant([{ type: "text", text }])], 40)!

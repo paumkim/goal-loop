@@ -37,11 +37,19 @@ const textOf = (part: unknown) =>
     ? (part as { text: string }).text
     : ""
 
-/** The newest assistant message with actual text wins; a later tool-only message is not a report. */
+/**
+ * The newest assistant message with actual text wins; a later tool-only message is not a report.
+ * Only the newest turn counts: a user or synthetic message opens a turn, so when the scan reaches
+ * one without finding text, the turn ended without a report instead of restarting an older turn's
+ * text. A stalled turn would otherwise re-capture the previous turn's summary and read as done.
+ */
 export function extractSessionReportText(messages: readonly unknown[], maxChars = SESSION_REPORT_MAX_CHARS): string | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
-    if (!message || typeof message !== "object" || (message as { type?: unknown }).type !== "assistant") continue
+    if (!message || typeof message !== "object") continue
+    const type = (message as { type?: unknown }).type
+    if (type === "user" || type === "synthetic") return undefined
+    if (type !== "assistant") continue
     const content = (message as { content?: unknown }).content
     if (!Array.isArray(content)) continue
     const parts = content.map(textOf).filter((part) => part.trim() !== "")
