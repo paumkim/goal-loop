@@ -3251,6 +3251,21 @@
       ],
       "mergedAt": "2026-12-06T15:10:49Z",
       "mergedInto": "dev"
+    },
+    "merge-gate-presence-probes": {
+      "agent": "tinsel-alpha",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,packages/coordinator/bin/advancement-checklist,test/coordinator/coordinator-merge-safety.test.ts,test/coordinator/coordinator-changelog-fold.test.ts,packages/coordinator/test/advancement-checklist.test.ts",
+      "branch": "wt/merge-gate-presence-probes",
+      "worktree": "worktree/wt-merge-gate-presence-probes",
+      "status": "done",
+      "createdAt": "2026-12-06T15:23:45Z",
+      "activityAt": "2026-12-06T15:33:40Z",
+      "activity": "submitted merge-gate-presence-probes — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T15:23:45Z",
+      "submittedAt": "2026-12-06T15:33:40Z",
+      "mergedAt": "2026-12-06T15:35:40Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
