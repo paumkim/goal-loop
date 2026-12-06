@@ -3412,6 +3412,21 @@
       "submittedAt": "2026-12-06T17:25:34Z",
       "mergedAt": "2026-12-06T17:27:34Z",
       "mergedInto": "dev"
+    },
+    "src-read-test-pins-migration": {
+      "agent": "build",
+      "paths": "test/plugin/judge.test.ts,test/plugin/command-separation.test.ts,test/plugin/goal-trigger-layer-cleanup.test.ts,test/plugin/loop-admission-contract.test.ts,test/plugin/hooks.test.ts,test/plugin/planner.test.ts,test/core/harness-idle-wake.test.ts,test/docs/backlog-closed-items.test.ts,test/script,script/gate,package.json,docs/improvement-backlog.json,SPEC.md,docs/changelog.html",
+      "branch": "wt/src-read-test-pins-migration",
+      "worktree": "worktree/wt-src-read-test-pins-migration",
+      "status": "done",
+      "createdAt": "2026-12-06T17:55:41Z",
+      "activityAt": "2026-12-06T17:58:16Z",
+      "activity": "submitted src-read-test-pins-migration — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T17:55:41Z",
+      "submittedAt": "2026-12-06T17:58:16Z",
+      "mergedAt": "2026-12-06T18:00:19Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
