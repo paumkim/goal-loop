@@ -2442,6 +2442,21 @@
       "submittedAt": "2026-12-06T06:07:10Z",
       "mergedAt": "2026-12-06T06:08:57Z",
       "mergedInto": "dev"
+    },
+    "advancement-ledger-log-errors": {
+      "agent": "build",
+      "paths": "src/core/coordinator/advancement-ledger.ts,src/plugin/hooks/standby.ts,test/coordinator/merge-wake-failed-checks.test.ts",
+      "branch": "wt/advancement-ledger-log-errors",
+      "worktree": "worktree/wt-advancement-ledger-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T06:13:02Z",
+      "activityAt": "2026-12-06T06:16:58Z",
+      "activity": "submitted advancement-ledger-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T06:13:03Z",
+      "submittedAt": "2026-12-06T06:16:58Z",
+      "mergedAt": "2026-12-06T06:18:47Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
