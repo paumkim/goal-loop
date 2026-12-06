@@ -81,6 +81,61 @@ describe("coordinator state initialization", () => {
   })
 })
 
+describe("presence-unknown coordinator shell paths fail loudly instead of reading as absent", () => {
+  // A self-referential symlink: `[ -f ]` follows it, fails with ELOOP, and reads absent —
+  // so a gate keyed on `[ -f ... ]` alone silently defaults, skips, or reports empty.
+  const loopAt = (path: string) => {
+    rmSync(path, { force: true, recursive: true })
+    symlinkSync(path, path)
+  }
+
+  test("a looped config warns that defaults are in use instead of silently defaulting", () => {
+    setup("true")
+    loopAt(join(dir, ".term/coordinator/config.json"))
+    const result = run(dir, ["status", "--json"])
+    expect(result.status).toBe(0)
+    expect(result.stderr).toContain("coordinator config")
+    expect(result.stderr).toContain("present but unreadable")
+    expect(result.stderr).toContain("using defaults")
+    expect(JSON.parse(result.stdout).leases).toEqual({})
+  })
+
+  test("a looped advancement ledger is an error, not 'no checklist records yet'", () => {
+    setup("true")
+    loopAt(join(dir, ".term/coordinator/advancement.jsonl"))
+    const plain = run(dir, ["checklist"])
+    expect(plain.status).toBe(1)
+    expect(plain.stderr).toContain("advancement ledger")
+    expect(plain.stderr).toContain("present but unreadable")
+    const json = run(dir, ["checklist", "--json"])
+    expect(json.status).toBe(1)
+    expect(json.stdout.trim()).not.toBe("[]")
+  })
+
+  test("a present-but-unreadable package.json warns on claim instead of skipping the install silently", () => {
+    setup("true")
+    loopAt(join(dir, "package.json"))
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "loop manifest"], "2026-11-02T10:00:00+00:00")
+    const claim = run(dir, ["claim", "loop-inst", "--agent", "t", "--paths", "."])
+    expect(claim.status).toBe(0)
+    expect(claim.stderr).toContain("bun install failed in")
+  })
+
+  test("doctor fails on a looped spec-check instead of reporting it not found and skipping", () => {
+    setup("true")
+    const specCheck = join(dir, "script/gate/spec-check.ts")
+    mkdirSync(join(specCheck, ".."), { recursive: true })
+    symlinkSync(specCheck, specCheck)
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "loop spec-check"], "2026-11-02T10:00:00+00:00")
+    const doc = run(dir, ["doctor", "--json"])
+    expect(doc.status).toBe(1)
+    const parsed = JSON.parse(doc.stdout)
+    expect(parsed.checks.some((c: { name: string; level: string }) => c.name === "spec-counts" && c.level === "fail")).toBe(true)
+  })
+})
+
 describe("coordinator merge-next", () => {
   test("a repo with no package.json claims and merges with the gate skipped", () => {
     setupNoManifest()

@@ -68,6 +68,11 @@ read_config() {
   WORKTREE_DIR="worktree"
   CHECK_COMMAND=""
   SHARED_PATHS="$SHARED_PATHS_DEFAULT"
+  # A present-but-unreadable config (looped/dangling link) fails `[ -f ]` and would
+  # silently select every default — name it, so the defaults are never mistaken for config.
+  if present_or_unknown "$CONFIG_FILE" && [ ! -f "$CONFIG_FILE" ]; then
+    printf 'warning: coordinator config %s is present but unreadable (looped or dangling link); using defaults (devBranch=%s, worktreeDir=%s, sharedPaths=%s)\n' "$CONFIG_FILE" "$DEV_BRANCH" "$WORKTREE_DIR" "$SHARED_PATHS" >&2
+  fi
   if [ -f "$CONFIG_FILE" ]; then
     if command -v jq >/dev/null 2>&1; then
       DEV_BRANCH=$(jq -r '.devBranch // "dev"' "$CONFIG_FILE" 2>/dev/null || printf 'dev')
@@ -611,8 +616,10 @@ ensure_node_modules() {
     return 0
   fi
   # A repo without a manifest has nothing to install. Skip silently — bun install
-  # there always fails and the warning is pure noise for manifest-free repos.
-  if [ -f "$wt/package.json" ] && command -v bun >/dev/null 2>&1; then
+  # there always fails and the warning is pure noise for manifest-free repos. A
+  # present-but-unreadable manifest (looped/dangling link) is not manifest-free:
+  # attempt the install so its failure warns instead of handing over a bare worktree.
+  if present_or_unknown "$wt/package.json" && command -v bun >/dev/null 2>&1; then
     (cd "$wt" && bun install --frozen-lockfile >/dev/null 2>&1) || (cd "$wt" && bun install >/dev/null 2>&1) || \
       printf 'warning: bun install failed in %s; run it before merging\n' "$wt" >&2
   fi
@@ -1547,6 +1554,12 @@ do_checklist() {
     esac
   done
   if [ ! -f "$ADVANCEMENT_LEDGER" ]; then
+    # `[ -f ]` reads a looped/dangling ledger as absent; that is corruption, not an
+    # empty history — fail instead of reporting "no checklist records yet" (or []).
+    if present_or_unknown "$ADVANCEMENT_LEDGER"; then
+      printf 'error: advancement ledger %s is present but unreadable (looped or dangling link)\n' "$ADVANCEMENT_LEDGER" >&2
+      return 1
+    fi
     [ "$json" -eq 1 ] && printf '[]\n' || printf 'advancement: no checklist records yet\n'
     return 0
   fi
@@ -1893,7 +1906,7 @@ do_doctor() {
   # (~50s on a large tree); --quick skips only this probe, every structural check still runs.
   if [ "$quick" -eq 1 ]; then
     say_warn "spec-counts-skipped" "quick mode: spec-check probe skipped (run without --quick for the full health check)"
-  elif [ -f "$MAIN_ROOT/script/gate/spec-check.ts" ] && command -v bun >/dev/null 2>&1; then
+  elif present_or_unknown "$MAIN_ROOT/script/gate/spec-check.ts" && command -v bun >/dev/null 2>&1; then
     if (cd "$MAIN_ROOT" && bun script/gate/spec-check.ts >/dev/null 2>&1); then
       say_ok "spec-counts" "spec-check counts compute green at gate time"
     else
@@ -1951,6 +1964,13 @@ do_migrate_worktree_dir() {
   done
   if [ "$target" = "$legacy" ]; then
     printf 'error: coordinator still selects legacy "%s"; set worktreeDir to "worktree" first\n' "$legacy" >&2
+    return 1
+  fi
+  # The config rewrite at the end is part of the migration: a present-but-unreadable
+  # config (looped/dangling link) fails `[ -f ]` there and would be skipped silently
+  # after the move. Refuse before anything moves instead of printing success over it.
+  if present_or_unknown "$CONFIG_FILE" && [ ! -f "$CONFIG_FILE" ]; then
+    printf 'error: coordinator config %s is present but unreadable (looped or dangling link); migration aborted before moving anything — replace it with a readable file\n' "$CONFIG_FILE" >&2
     return 1
   fi
   local src="$MAIN_ROOT/$legacy" dst="$MAIN_ROOT/$target"
