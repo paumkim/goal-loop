@@ -10,6 +10,7 @@ import { join } from "node:path"
 
 const readme = readFileSync(join(import.meta.dir, "..", "README.md"), "utf8")
 const mergeNextLine = readme.split("\n").find((line) => line.startsWith("merge-next:")) ?? ""
+const mergeNextEnvLine = readme.split("\n").find((line) => line.startsWith("merge-next env:")) ?? ""
 
 describe("coordinator README merge-next contract", () => {
   test("does not describe merge-next as landing the oldest submitted lease by default", () => {
@@ -23,5 +24,19 @@ describe("coordinator README merge-next contract", () => {
 
   test("states the FIFO-head precondition the command enforces", () => {
     expect(mergeNextLine).toContain("FIFO head")
+  })
+
+  test("documents every merge-next env switch the shell actually consumes", () => {
+    expect(mergeNextEnvLine).toContain("COORDINATOR_SKIP_SPEC_WRITE")
+    expect(mergeNextEnvLine).toContain("COORDINATOR_SKIP_DOCS_WATCH")
+    expect(mergeNextEnvLine).toContain("COORDINATOR_CHECK_CMD")
+    expect(mergeNextEnvLine).toContain("CHECK_COMMAND")
+  })
+
+  test("states the fail-closed deletion rule for load-bearing merged-tree files", () => {
+    expect(mergeNextEnvLine).toContain("script/gate/spec-check.ts")
+    expect(mergeNextEnvLine).toContain("script/gate/docs-watch.ts")
+    expect(mergeNextEnvLine).toContain("package.json")
+    expect(mergeNextEnvLine).toContain("fails closed")
   })
 })

@@ -23,28 +23,38 @@
 # closures reached them, including from phases called by do_merge_next and from trap
 # handlers firing inside those phases. fail() exits 1 after cleanup, as before.
 release_merge_lock() {
-  restore_state_stash
-  if [ -f "$STATE_FILE" ] && command -v jq >/dev/null 2>&1; then
-    (
-      exec 8<>"$DATA_DIR/.state.lock" 2>/dev/null || exit 0
-      if command -v flock >/dev/null 2>&1; then flock 8 || exit 0; fi
-      local _tmp
-      _tmp=$(mktemp "$DATA_DIR/.state.XXXXXX" 2>/dev/null) || exit 0
-      if jq '.mergeLock = null' "$STATE_FILE" > "$_tmp" 2>/dev/null; then
-        chmod 644 "$_tmp" 2>/dev/null || true
-        mv "$_tmp" "$STATE_FILE"
-      else
-        rm -f "$_tmp"
-      fi
-    )
+  # A failed restore must not read as a clean release: the stashed live state (and the
+  # pointer to it) is kept, the error is surfaced, and the holder/state evidence is left
+  # in place for reclaim/recovery — while the flock itself is still released below so an
+  # EXIT/TERM trap can never deadlock the next merge. Success keeps the old cleanup.
+  local _restore_rc=0
+  if ! restore_state_stash; then
+    _restore_rc=1
+    printf 'error: could not restore live coordinator state on merge release; stash kept at %s — live state.json was NOT restored, so leases claimed during the merge may be missing from it; recover the stash before trusting state\n' "$STATE_STASH" >&2
   fi
-  : > "$lock_file" 2>/dev/null || true
-  rm -f "$lock_dir/holder" 2>/dev/null || true
+  if [ "$_restore_rc" -eq 0 ]; then
+    if [ -f "$STATE_FILE" ] && command -v jq >/dev/null 2>&1; then
+      (
+        exec 8<>"$DATA_DIR/.state.lock" 2>/dev/null || exit 0
+        if command -v flock >/dev/null 2>&1; then flock 8 || exit 0; fi
+        local _tmp
+        _tmp=$(mktemp "$DATA_DIR/.state.XXXXXX" 2>/dev/null) || exit 0
+        if jq '.mergeLock = null' "$STATE_FILE" > "$_tmp" 2>/dev/null; then
+          chmod 644 "$_tmp" 2>/dev/null || true
+          mv "$_tmp" "$STATE_FILE"
+        else
+          rm -f "$_tmp"
+        fi
+      )
+    fi
+    : > "$lock_file" 2>/dev/null || true
+    rm -f "$lock_dir/holder" 2>/dev/null || true
+  fi
   rmdir "$lock_dir" 2>/dev/null || true
   if command -v flock >/dev/null 2>&1; then flock -u 9 2>/dev/null || true; fi
   { exec 9>&-; } 2>/dev/null || true
   trap - EXIT
-  return 0
+  return "$_restore_rc"
 }
 # fail(): leave dev untouched, clean up the scratch machinery, print recovery. $1=message, $2=recovery hint (optional)
 fail() {
@@ -373,6 +383,12 @@ merge_next_docs_fold() {
         "fix the branch so 'bun test' is green in the merged tree, then re-run coordinator merge-next"
     fi
   fi
+  # A branch that deleted the probe the dev tip carries must not land as a silent skip:
+  # only repos that never had script/gate/spec-check.ts (non-repo fixtures) skip here.
+  if [ "$gate_includes_spec" -eq 0 ] && [ "${COORDINATOR_SKIP_SPEC_WRITE:-0}" != "1" ] && [ -n "$dev_tip" ] && ! present_or_unknown "$merge_wt/script/gate/spec-check.ts" && committed_tree_has "$dev_tip" "script/gate/spec-check.ts"; then
+    fail "merged tree lost script/gate/spec-check.ts (present at the dev tip); refusing to skip the spec count probe silently (dev untouched)" \
+      "restore script/gate/spec-check.ts in the branch, or set COORDINATOR_SKIP_SPEC_WRITE=1 to skip the probe deliberately"
+  fi
   printf '%s\n' "$spec_note"
 
   # Changelog notes live in per-slug pending files so parallel agents never race docs/changelog.html.
@@ -493,6 +509,12 @@ merge_next_docs_fold() {
         "fix docs freshness in the branch (bun script/gate/docs-watch.ts once and commit), then re-run coordinator merge-next"
     fi
   fi
+  # Same deletion guard as the spec probe: a branch that deleted docs-watch.ts must not
+  # land with regeneration silently skipped; repos that never carried it still skip.
+  if [ "${COORDINATOR_SKIP_DOCS_WATCH:-0}" != "1" ] && [ -n "$dev_tip" ] && ! present_or_unknown "$merge_wt/script/gate/docs-watch.ts" && committed_tree_has "$dev_tip" "script/gate/docs-watch.ts"; then
+    fail "merged tree lost script/gate/docs-watch.ts (present at the dev tip); refusing to skip docs regeneration silently (dev untouched)" \
+      "restore script/gate/docs-watch.ts in the branch, or set COORDINATOR_SKIP_DOCS_WATCH=1 to skip regeneration deliberately"
+  fi
 }
 
 # Merged-tree gate phase of do_merge_next: resolve and run the target repo's check
@@ -509,7 +531,9 @@ merge_next_gate() {
   check_cmd=$(resolve_check_cmd "$merge_wt")
   # A repo that genuinely declares no check may skip the gate; a merged tree that
   # LOST its check script must not land silently. Fail closed before the fast-forward.
-  if [ -z "$check_cmd" ] && present_or_unknown "$merge_wt/package.json"; then
+  # Losing the manifest itself counts: package.json present at the dev tip but absent
+  # in the merged tree is a deletion, not a repo that never declared a check.
+  if [ -z "$check_cmd" ] && { present_or_unknown "$merge_wt/package.json" || { [ -n "$dev_tip" ] && committed_tree_has "$dev_tip" "package.json"; }; }; then
     fail "merged result declares no check script; refusing to land (dev untouched)" \
       "restore scripts.check in the branch's package.json, or set COORDINATOR_CHECK_CMD explicitly"
   fi
@@ -565,8 +589,9 @@ merge_next_land() {
     printf 'discard: coordinator merge-abort %s\n' "$slug"
     # keep the lease submitted and the scratch branch; the caller finishes with merge-done
     safe_remove_worktree "$merge_wt" "${scratch}" "review" || true
+    # Propagate a failed state restore: a review that lost its restore must not exit 0.
     release_merge_lock
-    return 0
+    return $?
   fi
 
   # Re-verify the main checkout before moving dev (it must be on dev and tracked-clean).
@@ -612,8 +637,12 @@ merge_next_land() {
     printf 'error: could not finish lease %s; it stays submitted for retry\n' "$slug" >&2
     exit 1
   fi
-  release_merge_lock
+  # finish already restored the stash, so a failure here is a second, distinct fault;
+  # release_merge_lock has printed it, and the exit status must carry it past "merged".
+  local _release_rc=0
+  release_merge_lock || _release_rc=$?
   printf 'merged into %s\n' "$DEV_BRANCH"
+  return "$_release_rc"
 }
 
 do_merge_next() {
