@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Q } from "../src/queue.ts";
@@ -164,6 +164,18 @@ describe("queue event log", () => {
     expect(Q.markActive(p, a.id, 3, "w2")).toBe(false);
     expect(Q.count(p, "active")).toBe(1);
   });
+
+  test("a writer that times out leaves the live holder's lock in place", () => {
+    const p = join(tmp(), "queue.jsonl");
+    const lockPath = `${p}.lock`;
+    writeFileSync(lockPath, ""); // a live writer's fresh lock
+    // Acquisition waits out the default 5s window, then proceeds unlocked by design.
+    expect(Q.addGoal(p, "g", 1).added).toBe(true);
+    // Cleaning up a lock this caller never opened would let a third writer into the section while
+    // the holder is still running.
+    expect(existsSync(lockPath)).toBe(true);
+    rmSync(lockPath, { force: true });
+  }, 15_000);
 
   test("stop drops pending goals, marks the queue stopped, and reset clears the marker", () => {
     const p = join(tmp(), "queue.jsonl");

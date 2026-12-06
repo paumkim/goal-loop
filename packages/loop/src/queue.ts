@@ -104,10 +104,13 @@ function withLock<T>(path: string, fn: () => T, timeoutMs = 5_000): T {
   try {
     return fn();
   } finally {
+    // Only a caller that opened the lock owns the file. The timeout path proceeds unlocked by
+    // design, so it must not unlink the live holder's lock: doing so would let a third writer into
+    // the critical section while the holder is still running.
     if (fd !== undefined) {
       try { closeSync(fd); } catch { /* already closed */ }
+      try { unlinkSync(lockPath); } catch { /* already gone */ }
     }
-    try { unlinkSync(lockPath); } catch { /* already gone */ }
   }
 }
 
