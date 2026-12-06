@@ -2317,6 +2317,33 @@
       "submittedAt": "2026-12-06T05:03:03Z",
       "mergedAt": "2026-12-06T05:04:49Z",
       "mergedInto": "dev"
+    },
+    "backlog-closure-evidence": {
+      "agent": "opencode",
+      "paths": "test/docs/backlog-closed-items.test.ts,specs/archive/improvement-backlog.json,SPEC.md,docs/changelog.html",
+      "branch": "wt/backlog-closure-evidence",
+      "worktree": "worktree/wt-backlog-closure-evidence",
+      "status": "claimed",
+      "createdAt": "2026-12-06T05:07:50Z",
+      "activityAt": "2026-12-06T05:07:50Z",
+      "activity": "claimed backlog-closure-evidence — ready for work",
+      "session": "ses_db641aa31ffetr7g2EeOgwGYZo",
+      "sessionAt": "2026-12-06T05:07:50Z"
+    },
+    "standby-idle-probe-log-errors": {
+      "agent": "build",
+      "paths": "src/plugin/hooks/standby.ts,test/coordinator/coordinator-wake-recovery.test.ts",
+      "branch": "wt/standby-idle-probe-log-errors",
+      "worktree": "worktree/wt-standby-idle-probe-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T05:09:40Z",
+      "activityAt": "2026-12-06T05:12:38Z",
+      "activity": "submitted standby-idle-probe-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T05:09:40Z",
+      "submittedAt": "2026-12-06T05:12:38Z",
+      "mergedAt": "2026-12-06T05:14:26Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
