@@ -2037,6 +2037,19 @@
       "submittedAt": "2026-12-06T02:06:42Z",
       "mergedAt": "2026-12-06T02:08:27Z",
       "mergedInto": "dev"
+    },
+    "hud-keymap-log-errors": {
+      "agent": "build",
+      "paths": "src/tui/mount.tsx,test/tui/tui-error-surface.test.ts,dist/tui.js",
+      "branch": "wt/hud-keymap-log-errors",
+      "worktree": "worktree/wt-hud-keymap-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T02:14:20Z",
+      "activityAt": "2026-12-06T02:16:57Z",
+      "activity": "submitted hud-keymap-log-errors — awaiting merge",
+      "submittedAt": "2026-12-06T02:16:57Z",
+      "mergedAt": "2026-12-06T02:18:41Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
