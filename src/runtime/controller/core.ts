@@ -1,17 +1,11 @@
-import { classifyChangeRisk, collectChangeSetPaths, formatStrictGateNotice, STRICT_GATE_NOTICE_TITLE } from "../../core/coordinator/change-risk.ts"
-import { errorMessage, isNotFoundError, type Classified } from "../../core/errors/index.ts"
-import { diffUsage, formatDuration, formatStatus, outcomeStory, statusLabel, truncate } from "../../core/ui/format.ts"
-import { parseGoalCommand } from "../../core/parse.ts"
-import * as Prompt from "../../core/prompts.ts"
+import { errorMessage, type Classified } from "../../core/errors/index.ts"
+import { truncate } from "../../core/ui/format.ts"
 import {
-  EMPTY_USAGE, MAX_IN_MEMORY_TERMINAL_GOAL_ENTRIES,
-  isLive,
   type CommitPolicy,
   type FailureInfo,
   type GoalRecord,
   type GoalSnapshot,
   type GoalStatus,
-  planningSnapshotId,
   type Notice,
   type NoticeKind,
   type NoticeLevel, type PauseCause, // may not become its own line: docs cite controller.ts:68 for the epoch field
@@ -19,9 +13,6 @@ import {
   type VerdictEntry,
 } from "../../core/foundation/types.ts"
 import type { BackgroundWork, Delivery, PromptAttachments } from "../ports.ts"
-import { readLoggedTerminalGoalIDs } from "../../core/telemetry/learning-log.ts"
-import { sameDirectory } from "../store.ts"
-import { CONTINUE_RETRY_MS } from "./loop.ts"
 import type { ControllerDeps, InterruptReason, Runtime } from "./state.ts"
 import type { ControllerHost } from "./host.ts"
 import * as Records from "./records.ts"
@@ -30,6 +21,10 @@ import * as Learning from "./learning.ts"
 import * as Evaluation from "./evaluation.ts"
 import * as Events from "./events.ts"
 import * as ScheduledRetry from "./scheduled-retry/index.ts"
+import * as Commands from "./commands.ts"
+import * as Lifecycle from "./lifecycle.ts"
+import * as SessionLocation from "./session-location.ts"
+import * as Transitions from "./transitions.ts"
 
 /**
  * The /goal state machine. Event-driven, one record per session:
@@ -44,7 +39,7 @@ import * as ScheduledRetry from "./scheduled-retry/index.ts"
  * prompts, the goal is cleared or replaced), stale evaluations and timers drop their results instead of racing.
  *
  * This class is the facade. Cohesive method groups live in sibling modules (records/events/evaluation/
- * persistence/learning) as free functions over narrow host interfaces; each surviving method below delegates
+ * persistence/learning/commands/lifecycle/transitions/session-location) as free functions over narrow host interfaces; each surviving method below delegates
  * to one of them, so the prototype keeps every entry point while the state machine stays readable.
  */
 export class GoalController {
@@ -87,6 +82,8 @@ export class GoalController {
       explicitMoves: this.explicitMoves,
       lastCommit: this.lastCommit,
       pendingFinalReports: this.pendingFinalReports,
+      pendingUsage: this.pendingUsage,
+      pendingPrunes: this.pendingPrunes,
       isDisposed: () => this.disposed,
       isDraining: () => this.draining,
       directoryFor: (sessionID) => this.directoryFor(sessionID),
@@ -95,9 +92,13 @@ export class GoalController {
       snapshot: (sessionID, spend, contextSize, contextLimit) => this.snapshot(sessionID, spend, contextSize, contextLimit),
       bestEffort: (read, scope, extra) => this.bestEffort(read, scope, extra),
       contextSize: (sessionID) => this.contextSize(sessionID),
+      spend: (sessionID) => this.spend(sessionID),
+      liveRecordsVisibleHere: () => this.liveRecordsVisibleHere(),
       contextLimit: (sessionID) => this.contextLimit(sessionID),
       runtime: (sessionID) => this.runtime(sessionID),
       invalidate: (runtime, keepPending) => this.invalidate(runtime, keepPending),
+      reset: (sessionID) => this.reset(sessionID),
+      resumePendingEvaluations: () => this.resumePendingEvaluations(),
       clearDeferred: (runtime, record) => this.clearDeferred(runtime, record),
       commit: (record) => this.commit(record),
       emit: (record) => this.emit(record),
@@ -109,6 +110,11 @@ export class GoalController {
       finishEvaluating: (runtime, owner) => this.finishEvaluating(runtime, owner),
       recentLearningsForPrompt: (record) => this.recentLearningsForPrompt(record),
       writeLearningTurnVerdict: (record, entry) => this.writeLearningTurnVerdict(record, entry),
+      writeLearningGoalArmed: (record) => this.writeLearningGoalArmed(record),
+      writeLearningGoalTerminal: (record) => this.writeLearningGoalTerminal(record),
+      learningLogFile: (directory) => this.learningLogFile(directory),
+      newId: () => this.newId(),
+      finish: (record, status, reason) => this.finish(record, status, reason),
       settleTerminal: (record, status, input) => this.settleTerminal(record, status, input),
       pause: (record, reason, cause) => this.pause(record, reason, cause),
       continueWith: (record, input) => this.continueWith(record, input),
@@ -116,6 +122,9 @@ export class GoalController {
       defer: (record, runtime, work, tools) => this.defer(record, runtime, work, tools),
       resolveBackgroundAndEvaluate: (record, runtime, epoch, tools) => this.resolveBackgroundAndEvaluate(record, runtime, epoch, tools),
       handleFailure: (record, runtime, failure, providerDetail) => this.handleFailure(record, runtime, failure, providerDetail),
+      armCheckin: (record, runtime, previous) => this.armCheckin(record, runtime, previous),
+      logStaleDrop: (record, runtime, epoch, phase) => this.logStaleDrop(record, runtime, epoch, phase),
+      scheduleBusyRetry: (record, runtime) => this.scheduleBusyRetry(record, runtime),
     }
   }
 
@@ -382,357 +391,54 @@ export class GoalController {
 
   // ---------------------------------------------------------------- session location
 
-  /**
-   * Reconcile a session's directory from a host event. Idempotent: an event reporting the directory we already
-   * have changes nothing — no write, no snapshot, no log. On a real change the goal (live or terminal) travels
-   * with the session: the persisted record's `directory` is updated, the verify cache is dropped (a new
-   * checkout has a new HEAD), and one `changed` snapshot carries the new location.
-   */
   noteSessionDirectory(sessionID: string, directory: string, reason: "event" | "move" = "event", seq?: number): void {
-    if (!directory) return
-    const lastSeq = this.directorySeq.get(sessionID)
-    // Stale by host ordering: a replay or a late event must not drag the goal back to the old checkout.
-    if (seq !== undefined && lastSeq !== undefined && seq <= lastSeq) return
-    // Without a sequence to compare, an explicit move is authoritative over later generic reports.
-    if (seq === undefined && reason === "event" && this.explicitMoves.has(sessionID)) return
-    const from = this.directoryFor(sessionID)
-    if (sameDirectory(from, directory)) {
-      if (seq !== undefined) this.directorySeq.set(sessionID, seq)
-      if (reason === "move") this.explicitMoves.add(sessionID)
-      return
-    }
-    if (seq !== undefined) this.directorySeq.set(sessionID, seq)
-    if (reason === "move") this.explicitMoves.add(sessionID)
-    this.directories.set(sessionID, directory)
-    if (this.deps.commitFor) this.commitPolicies.set(sessionID, this.deps.commitFor(directory))
-    const runtime = this.runtimes.get(sessionID)
-    if (runtime) {
-      // Drop cached verification results and invalidate any evaluation in flight: its HEAD/commit-rule evidence
-      // belongs to the old checkout and must not land after the move. Abort it and publish the off state now;
-      // the persisted pendingEvaluation stays for restart recovery.
-      runtime.verifyCache = undefined
-      if (runtime.evaluating) {
-        runtime.abort?.abort()
-        runtime.abort = undefined
-        runtime.evaluating = false
-        runtime.evaluatingOwner = undefined
-        const live = this.goals.get(sessionID)
-        if (live) this.emit(live)
-      }
-      runtime.epoch++
-    }
-    const record = this.goals.get(sessionID)
-    if (record) {
-      record.directory = directory
-      void this.commit(record).catch((error) => this.deps.log.warn("goal move record write failed", { sessionID, error: errorMessage(error) }))
-    }
-    this.deps.log.info(
-      reason === "move" ? "goal followed session to a new directory" : "goal directory reconciled from session event",
-      { sessionID, from, to: directory, ...(seq !== undefined ? { seq } : {}), ...(record ? { status: record.status } : {}) },
-    )
+    SessionLocation.noteSessionDirectory(this.host(), sessionID, directory, reason, seq)
   }
 
   /** The explicit `session.moved` path; the generic event reconciliation covers hosts that report moves otherwise. */
   onSessionMoved(sessionID: string, directory: string, seq?: number): void {
-    this.noteSessionDirectory(sessionID, directory, "move", seq)
+    SessionLocation.onSessionMoved(this.host(), sessionID, directory, seq)
   }
 
   // ---------------------------------------------------------------- commands
 
   /** Entry point for `/goal <args>`. */
   async command(input: { sessionID: string; text: string; delivery: Delivery; planned?: boolean; condition?: string; provenance?: string } & PromptAttachments): Promise<void> {
-    const parsed = parseGoalCommand(input.text, this.deps.config.maxConditionChars)
-    switch (parsed.type) {
-      case "status":
-        return this.status(input.sessionID)
-      case "clear":
-        this.clear(input.sessionID)
-        return
-      case "invalid":
-        this.notify(input.sessionID, "error", "error", "Goal not set", parsed.message)
-        return
-      case "set":
-        return this.set({ ...input, condition: input.condition ?? parsed.condition, ...(input.planned ? { planned: true } : {}) })
-    }
-  }
-
-  /**
-   * Create, persist and announce a goal record. Shared only by the command path (`set()`), which then asks the
-   * host to admit a synthetic directive message. Returns the record.
-   */
-  private async arm(input: { sessionID: string; condition: string }): Promise<GoalRecord> {
-    const { sessionID, condition } = input
-    // A new /goal supersedes any final-report directive left by a previous terminal verdict.
-    this.pendingFinalReports.delete(sessionID)
-    const previous = this.live(sessionID)
-    if (previous) this.finish(previous, "cleared", "Replaced by a new goal.")
-    const now = this.deps.clock.now()
-    const measured = await this.bestEffort(this.deps.session.usage(sessionID), "usage", { sessionID })
-    const baseline = measured ?? EMPTY_USAGE
-    const record: GoalRecord = {
-      version: 1,
-      id: this.newId(),
-      sessionID,
-      directory: this.directoryFor(sessionID),
-      condition,
-      status: "active",
-      setAt: now,
-      startedAt: now,
-      turns: 0,
-      stall: 0,
-      retries: 0,
-      checkins: 0,
-      baseline,
-      history: [],
-    }
-    this.goals.set(sessionID, record)
-    this.reset(sessionID)
-    const armRuntime = this.runtimes.get(sessionID)
-    if (armRuntime && measured) armRuntime.turnUsage = measured
-    // Await the initial write: a crash between arm() returning and the record landing would silently un-set the goal.
-    await this.commit(record)
-    if (record.status === "active") this.writeLearningGoalArmed(record)
-    this.surfaceChangeRiskStrictGate(sessionID, this.directoryFor(sessionID))
-    this.notify(sessionID, "set", "info", previous ? "Goal replaced" : "Goal set", condition)
-    return record
+    return Commands.command(this.host(), input)
   }
 
   async set(input: { sessionID: string; condition: string; delivery: Delivery; planned?: boolean; provenance?: string } & PromptAttachments): Promise<void> {
-    const { sessionID, condition } = input
-    const record = await this.arm({ sessionID, condition })
-    try {
-      await this.deps.session.prompt({
-        sessionID,
-        // One text for both channels: the directive carries the armed condition, and the requester's own words
-        // ride only as a leading provenance line. No synthetic raw-body kickoff can compete with the condition.
-        text: [
-          input.provenance,
-          Prompt.directive(condition, this.commitForSession(sessionID), input.planned === true),
-        ].filter(Boolean).join("\n"),
-        delivery: input.delivery,
-        ...(input.files?.length ? { files: input.files } : {}),
-        ...(input.agents?.length ? { agents: input.agents } : {}),
-        ...(input.skills?.length ? { skills: input.skills } : {}),
-      })
-    } catch (error) {
-      if (this.goals.get(sessionID) === record) this.finish(record, "failed", `Could not start the goal: ${errorMessage(error)}`)
-      throw error
-    }
+    return Commands.set(this.host(), input)
   }
 
-  /**
-   * Paint a transient goal bar while the arm-time planner distils the raw `/goal` body. The controller has no
-   * record yet (arming happens after planning), so this snapshot is emitted straight to the ports and never
-   * stored: the real `arm()` commit immediately replaces it with the authoritative condition.
-   */
   showPlanning(sessionID: string, condition: string): void {
-    const now = this.deps.clock.now()
-    // A /goal arm runs this planner before arm() creates the new record. If the session already has a
-    // waiting goal, its idle check-in is still armed: clear it so it cannot fire into the parent while
-    // the planner is working. endPlanning() restores it if no replacement was armed.
-    const runtime = this.runtimes.get(sessionID)
-    if (runtime) {
-      runtime.planning = true
-      if (runtime.timer !== undefined) {
-        this.deps.clock.clearTimeout(runtime.timer)
-        runtime.timer = undefined
-      }
-    }
-    const snapshot: GoalSnapshot = {
-      version: 1,
-      id: planningSnapshotId(sessionID),
-      sessionID,
-      directory: this.directoryFor(sessionID),
-      condition,
-      status: "active",
-      setAt: now,
-      startedAt: now,
-      turns: 0,
-      stall: 0,
-      retries: 0,
-      checkins: 0,
-      baseline: EMPTY_USAGE,
-      history: [],
-      elapsedMs: 0,
-      evaluating: false,
-      waiting: false,
-      queued: true,
-    }
-    this.deps.emitter.changed(sessionID, snapshot)
+    Commands.showPlanning(this.host(), sessionID, condition)
   }
 
-  /**
-   * The arm-time planner finished, failed or was aborted: lift the check-in suppression set by showPlanning().
-   * A successful arm resets the runtime, so this only restores a wait that was left live by a failed plan.
-   */
   endPlanning(sessionID: string): void {
-    const runtime = this.runtimes.get(sessionID)
-    if (!runtime || runtime.planning !== true) return
-    runtime.planning = false
-    const record = this.goals.get(sessionID)
-    if (!record || record.status !== "active") return
-    if (runtime.deferredSince === undefined && record.waitingSince === undefined) return
-    runtime.lastCheckinAt = this.deps.clock.now()
-    this.armCheckin(record, runtime, { subagents: 0, shells: 0 })
+    Commands.endPlanning(this.host(), sessionID)
   }
 
-  /** User-visible notice for a present-but-invalid loop count suffix. Stated, never guessed; the default applies. */
   noteInvalidLoopCount(sessionID: string, invalidCount: string): void {
-    // Printable ASCII only, capped with an ellipsis, before echoing the suffix into a notice.
-    let shown = ""
-    for (const ch of invalidCount) {
-      const code = ch.charCodeAt(0)
-      if (shown.length >= 32) { shown += "..."; break }
-      shown += code >= 32 && code <= 126 ? ch : "?"
-    }
-    const reason =
-      shown === "" ? "nothing was provided after `/loop-` or `/loop=`" : `"${shown}" is not a valid loop count (an integer from 1 to 1000)`
-    this.notify(sessionID, "set", "warning", "Loop count ignored", `${reason}; using the default limit of ${this.deps.config.maxLoops}.`)
+    Commands.noteInvalidLoopCount(this.host(), sessionID, invalidCount)
   }
 
-  /** Report an objective that exceeds the configured condition limit. Called before the directive is rewritten; nothing is armed and the prompt is left untouched. */
   noteConditionTooLong(sessionID: string, length: number, limit: number): void {
-    this.notify(sessionID, "error", "error", "Loop not set", `Goal condition is ${length} characters; the limit is ${limit}.`)
+    Commands.noteConditionTooLong(this.host(), sessionID, length, limit)
   }
 
   clear(sessionID: string): boolean {
-    // A one-shot final-report directive can still be armed after a terminal verdict, when
-    // `live()` is already empty. Drop it before the early return so /goal clear cannot leave it
-    // to fire on the next model turn about a finished goal.
-    this.pendingFinalReports.delete(sessionID)
-    const record = this.live(sessionID)
-    if (!record) {
-      this.notify(sessionID, "cleared", "info", "No goal set", "There is no active goal in this session.")
-      return false
-    }
-    this.finish(record, "cleared")
-    this.notify(sessionID, "cleared", "info", "Goal cleared", record.condition)
-    return true
+    return Commands.clear(this.host(), sessionID)
   }
 
   async status(sessionID: string): Promise<void> {
-    const record = this.goals.get(sessionID)
-    if (!record) {
-      this.notify(sessionID, "status", "info", "No goal set", "Set one with /goal <condition>.")
-      return
-    }
-    const spend = await this.spend(sessionID)
-    const text = formatStatus(record, this.deps.clock.now(), spend)
-    const title = isLive(record.status) ? `Goal ${statusLabel(record.status)}` : record.status === "achieved" ? "No goal set \u00B7 last goal achieved" : "No goal set"
-    this.notify(sessionID, "status", "info", title, text)
-  }
-
-  /**
-   * Best-effort change-risk classification for the session's working directory. When the change set
-   * touches high-risk sensitive surfaces (deps, auth, migrations, CI/release, data paths), surface a
-   * strict-gate notice so stricter gates/review are explicit before landing.
-   */
-  private surfaceChangeRiskStrictGate(sessionID: string, directory: string): void {
-    try {
-      const paths = collectChangeSetPaths(directory, (error) => this.deps.log.warn("change-risk git read failed; change set may be incomplete", { sessionID, error: errorMessage(error) }))
-      if (paths.length === 0) return
-      const assessment = classifyChangeRisk(paths)
-      if (!assessment.highRisk) return
-      this.notify(sessionID, "set", "warning", STRICT_GATE_NOTICE_TITLE, formatStrictGateNotice(assessment))
-      this.deps.log.info("change-risk strict gate surfaced", {
-        sessionID,
-        tier: assessment.tier,
-        surfaces: [...assessment.surfaces],
-        files: paths.length,
-      })
-    } catch (error) {
-      this.deps.log.warn("change-risk classification failed", { sessionID, error: errorMessage(error) })
-    }
+    return Commands.status(this.host(), sessionID)
   }
 
   // ---------------------------------------------------------------- lifecycle
 
-  /**
-   * Adopts one live record from storage into memory, resetting turn count and spend baseline. The record's
-   * `startedAt` is kept: it is the goal's original arm stamp and the TUI pill's time-tracking anchor.
-   * Returns true when the record was adopted. Used by the bulk restore only.
-   */
-  private async adoptRestored(record: GoalRecord): Promise<boolean> {
-    if (this.goals.has(record.sessionID)) return true
-    let usage: UsageSnapshot | undefined
-    let notFound = false
-    try {
-      usage = await this.deps.session.usage(record.sessionID)
-    } catch (error) {
-      if (isNotFoundError(error)) notFound = true
-      else this.deps.log.warn("restore kept goal after transient usage failure", { sessionID: record.sessionID, error: errorMessage(error) })
-    }
-    if (notFound) {
-      // Definitive not-found only: the session no longer exists, drop the stale goal.
-      void this.deps.store.remove(record.sessionID)
-      return false
-    }
-    // A legacy record missing `history` would throw on the first `record.history.push(...)` in evaluate().
-    // Normalize on adoption instead.
-    if (!Array.isArray(record.history)) record.history = []
-    // A live goal that has already been evaluated owns its turn counter. Preserve the counter whenever an
-    // active goal has verdict history; only a genuinely fresh goal keeps the Claude-Code-parity reset.
-    const evaluated = Array.isArray(record.history) && record.history.length > 0
-    const resuming = record.status === "active" && (record.pendingEvaluation !== undefined || evaluated)
-    Object.assign(record, {
-      ...(resuming ? {} : { turns: 0, stall: 0, retries: 0, checkins: 0 }),
-      baseline: usage ?? record.baseline ?? EMPTY_USAGE,
-    })
-    this.goals.set(record.sessionID, record)
-    // Create the runtime up front so tool events that arrive before the first execution-end are counted.
-    const runtime = this.runtime(record.sessionID)
-    // Revive the persisted deferral so a restart/plugin reload mid-wait paints `waiting` again.
-    if (record.waitingSince !== undefined) {
-      runtime.deferredSince = record.waitingSince
-      // Seed the dedupe cache so the first post-reload heartbeat pushes the flip to `active` immediately.
-      runtime.waitingPaint = true
-    }
-    // Adoption normalizes in memory only; no commit here. Writing the stored record on a read/adopt path is
-    // what zeroed turns/baseline for other processes sharing the storage.
-    return true
-  }
-
-  /**
-   * Restores live goals after a restart, resetting turn count and spend baseline (Claude Code parity). The
-   * goal's original `startedAt` is kept so the elapsed timer tracks from first arm across restores.
-   * Adopt-only by design: a restore never asks the host to compact.
-   */
   async restore(options: { readonly resume?: boolean } = {}): Promise<number> {
-    // Restore-time hygiene: prune terminal records past the explicit age/count cap before adopting live ones,
-    // and delete any terminal record whose outcome is confirmed in the learning journal.
-    const journals = new Map<string, ReadonlySet<string>>()
-    const loggedTerminalIDsFor = (directory: string): ReadonlySet<string> | undefined => {
-      const file = this.learningLogFile(directory)
-      if (!file) return undefined
-      let ids = journals.get(file)
-      if (!ids) {
-        ids = readLoggedTerminalGoalIDs(file, (error) => this.deps.log.warn("learning journal terminal-outcome read failed", { directory, error: errorMessage(error) }))
-        journals.set(file, ids)
-      }
-      return ids
-    }
-    const prune = await this.deps.store.pruneAllDirectories(this.deps.clock.now(), loggedTerminalIDsFor).catch((error) => {
-      this.deps.log.warn("terminal goal record prune failed", { error: errorMessage(error) })
-      return undefined
-    })
-    if (prune && prune.scanned > 0)
-      this.deps.log.info("terminal goal records at plugin storage", {
-        scanned: prune.scanned,
-        pruned: prune.pruned,
-        kept: prune.scanned - prune.pruned,
-        droppedAged: prune.droppedAged,
-        droppedBeyondCap: prune.droppedBeyondCap,
-        droppedLogged: prune.droppedLogged,
-        unstampedKept: prune.unstampedKept,
-        ...(prune.readOnly ? { readOnly: true } : {}),
-        directories: prune.directories,
-      })
-    const records = await this.liveRecordsVisibleHere()
-    await Promise.all(records.map((record) => this.adoptRestored(record)))
-    if (this.goals.size) this.deps.log.info("restored goals", { count: this.goals.size })
-    // Probe servers adopt live records read-only; they must never start real evaluations from a marker.
-    if (options.resume !== false) this.resumePendingEvaluations()
-    return this.goals.size
+    return Lifecycle.restore(this.host(), options)
   }
 
   /**
@@ -785,36 +491,7 @@ export class GoalController {
   }
 
   private async sweepDeferred(): Promise<void> {
-    for (const [sessionID, runtime] of this.runtimes) {
-      if (this.disposed) return
-      if (runtime.deferredSince === undefined) continue
-      if (runtime.evaluating || this.running.has(sessionID)) continue
-      const record = this.goals.get(sessionID)
-      if (!record || record.status !== "active") continue
-      const epoch = ++runtime.epoch
-      const work = await this.deps.background.busy(sessionID).catch((error): BackgroundWork | undefined => {
-        this.deps.log.warn("goal busy check failed; will retry", { sessionID, error: errorMessage(error) })
-        return undefined
-      })
-      if (this.stale(record, runtime, epoch)) {
-        this.logStaleDrop(record, runtime, epoch, "background drain busy check")
-        continue
-      }
-      if (!work) {
-        this.scheduleBusyRetry(record, runtime)
-        continue
-      }
-      runtime.busyRetries = undefined
-      if (work.subagents + work.shells > 0) continue
-      const carried = runtime.carriedToolCalls
-      runtime.carriedToolCalls = 0
-      this.clearDeferred(runtime, record)
-      try {
-        await this.evaluate(record, runtime, epoch, carried, true)
-      } catch (error) {
-        this.deps.log.error("background drain evaluation failed", { error: errorMessage(error) })
-      }
-    }
+    return Lifecycle.sweepDeferred(this.host())
   }
 
   /** Shared in-flight background-drain sweep; see onBackgroundDrained(). */
@@ -823,184 +500,23 @@ export class GoalController {
   // ---------------------------------------------------------------- transitions
 
   private async continueWith(record: GoalRecord, input: { text: string; description: string; turn: number }) {
-    const runtime = this.runtime(record.sessionID)
-    // No steer of any kind may land in the parent while the arm-time planner owns the window.
-    if (runtime.planning === true) return
-    // Every completion event after this dispatch belongs to the execution the steer starts; a succeeded delivered
-    // before its started is a straggler from the previous turn. Marked before the dispatch (not after) so a user
-    // turn started during the dispatch wins the flag via onExecutionStarted and its succeeded is evaluated.
-    runtime.awaitingExecution = true
-    runtime.continuationTools = runtime.toolCalls
-    runtime.dropStragglerSucceeded = false
-    if (this.goals.get(record.sessionID) === record) this.emit(record)
-    try {
-      await this.deps.session.synthetic({
-        sessionID: record.sessionID,
-        text: input.text,
-        description: input.description,
-        metadata: { source: Prompt.MARKER, goal: record.id, turn: input.turn },
-        delivery: "steer",
-        // Explicit `resume: true`: the kickoff must wake the session. Omitting it left the arm's fate to the
-        // host default, and the goal could park with the pill reading "active" — indistinguishable from stuck.
-        resume: true,
-      })
-      // The owed steer is admitted; no restart recovery is needed for this turn any more.
-      if (record.pendingEvaluation?.phase === "continue") {
-        delete record.pendingEvaluation
-        void this.commit(record)
-      }
-    } catch (error) {
-      // A synthetic steer that fails to land must not stop the goal: drop the queued/dispatched flag and retry.
-      // onUserPrompt/clear/isDisposed all call invalidate(runtime), which clears runtime.timer.
-      runtime.awaitingExecution = false
-      runtime.continuationTools = undefined
-      if (this.goals.get(record.sessionID) === record) this.emit(record)
-      if (this.goals.get(record.sessionID) === record && record.status === "active") {
-        this.notify(record.sessionID, "retry", "warning", "Goal still active", `Could not continue (${truncate(errorMessage(error), 160)}); retrying in ${formatDuration(CONTINUE_RETRY_MS)}.`)
-        this.schedule(runtime, CONTINUE_RETRY_MS, () => {
-          if (this.goals.get(record.sessionID) !== record || record.status !== "active") return
-          void this.continueWith(record, input).catch((e) => this.deps.log.error("continuation retry failed", { error: errorMessage(e) }))
-        })
-      }
-    }
+    return Transitions.continueWith(this.host(), record, input)
   }
 
-  /**
-   * One terminal settle for every terminal path: persist the status, then announce it with a single outcome
-   * story. `reason` is stored on the record and echoed in the notice body (falling back to the condition).
-   */
   private settleTerminal(
     record: GoalRecord,
     status: Exclude<GoalStatus, "active" | "paused">,
     input: { kind: NoticeKind; level: NoticeLevel; title: string; reason?: string; iterations?: number },
   ): Promise<void> {
-    const saved = this.finish(record, status, input.reason)
-    // Arm the single post-verdict final report. The host folds the judge child's completion into the owner's
-    // inbox and wakes it; without a directive that wake spends a turn acknowledging the verdict.
-    this.pendingFinalReports.set(record.sessionID, {
-      status,
-      reason: input.reason || record.condition,
-      ...(input.iterations !== undefined ? { iterations: input.iterations } : {}),
-    })
-    const story = outcomeStory({
-      turns: record.turns,
-      elapsedMs: (record.endedAt ?? this.deps.clock.now()) - record.startedAt,
-      ...(input.iterations !== undefined ? { iterations: input.iterations } : {}),
-    })
-    this.notify(record.sessionID, input.kind, input.level, input.title, `${story} · ${input.reason || record.condition}`)
-    return saved
+    return Transitions.settleTerminal(this.host(), record, status, input)
   }
 
-  /**
-   * Persists the paused record before returning; the returned promise resolves once the durable write lands.
-   */
   private pause(record: GoalRecord, reason: string, cause: PauseCause): Promise<void> {
-    const runtime = this.runtime(record.sessionID)
-    this.invalidate(runtime)
-    this.clearDeferred(runtime, record)
-    record.status = "paused"
-    record.reason = reason
-    record.pauseCause = cause
-    const saved = this.commit(record)
-    const atCap = this.deps.config.maxTurns > 0 && record.turns >= this.deps.config.maxTurns
-    this.notify(
-      record.sessionID,
-      "paused",
-      "warning",
-      "Goal paused",
-      atCap
-        ? `${reason} It stays paused at the turn cap until you /goal clear or set a new goal; a message will not extend the cap.`
-        : `${reason} Send a message to resume, or /goal clear.`,
-    )
-    return saved
+    return Transitions.pause(this.host(), record, reason, cause)
   }
 
-  /**
-   * Persists the terminal status before returning; the returned promise resolves once the durable write lands.
-   */
   private finish(record: GoalRecord, status: Exclude<GoalStatus, "active" | "paused">, reason?: string): Promise<void> {
-    // Absence, not explicit undefined: the host rejects explicit-undefined keys in any RPC payload.
-    delete record.pauseCause
-    const runtime = this.runtimes.get(record.sessionID)
-    if (runtime) {
-      this.invalidate(runtime)
-      this.clearDeferred(runtime, record)
-    }
-    record.status = status
-    if (reason) record.reason = reason
-    record.endedAt = this.deps.clock.now()
-    this.writeLearningGoalTerminal(record)
-    // Bound the in-memory map before committing: the just-finished record is the newest, so it is never evicted here.
-    this.evictTerminalGoalsBeyondRetention()
-    const saved = this.commit(record)
-    // Opportunistic storage hygiene: once the just-finished record is durable, prune terminal records across
-    // every directory at plugin storage under the same per-directory age/count caps the restore path applies.
-    // Fire-and-forget: the finish path never waits on the prune (the returned promise is exactly `saved`).
-    const prune = saved.then(() => this.deps.store.pruneAllDirectories(this.deps.clock.now()))
-    const settle = prune.then((report) => {
-      if (report.scanned > 0)
-        this.deps.log.info("terminal goal records at plugin storage", {
-          scanned: report.scanned,
-          pruned: report.pruned,
-          kept: report.scanned - report.pruned,
-          droppedAged: report.droppedAged,
-          droppedBeyondCap: report.droppedBeyondCap,
-          droppedLogged: report.droppedLogged,
-          unstampedKept: report.unstampedKept,
-          ...(report.readOnly ? { readOnly: true } : {}),
-          directories: report.directories,
-        })
-    }).catch((error) => this.deps.log.warn("terminal goal record prune failed", { sessionID: record.sessionID, error: errorMessage(error) }))
-    this.pendingPrunes.add(settle)
-    void settle.finally(() => this.pendingPrunes.delete(settle))
-    const usageSnapshot = this.deps.session
-      .usage(record.sessionID)
-      .then((usage) => {
-        if (this.goals.get(record.sessionID) !== record) return
-        if (!usage) {
-          this.deps.log.warn("final spend snapshot unavailable", { sessionID: record.sessionID })
-          return
-        }
-        record.final = usage
-        // Route the final snapshot through commit so the no-op cache mirrors the stored record exactly.
-        void this.commit(record)
-        // The commit-path `changed` event carries no spend (a usage() call per event is not affordable on the
-        // hot path), and terminal goals are never re-pulled by the TUI's stale-chrome guard. Emit one more
-        // snapshot with the settled spend so an open card/dialog shows the final figure immediately.
-        const figures = this.runtimes.get(record.sessionID)?.figures
-        this.deps.emitter.changed(
-          record.sessionID,
-          this.snapshot(record.sessionID, diffUsage(usage, record.baseline), figures?.contextSize, figures?.contextLimit),
-        )
-      })
-      .catch((error) => this.deps.log.warn("final spend snapshot failed", { sessionID: record.sessionID, error: errorMessage(error) }))
-      .finally(() => this.pendingUsage.delete(usageSnapshot))
-    this.pendingUsage.add(usageSnapshot)
-    return saved
+    return Transitions.finish(this.host(), record, status, reason)
   }
 
-  /**
-   * Bounds the in-memory map for very long plugin-lifetimes: once more than
-   * {@link MAX_IN_MEMORY_TERMINAL_GOAL_ENTRIES} terminal records accumulate, the oldest (by `endedAt`,
-   * falling back to `startedAt`) are dropped from `goals`. Live records are never dropped, whatever the cap.
-   */
-  private evictTerminalGoalsBeyondRetention(): void {
-    const terminals: Array<{ sessionID: string; at: number }> = []
-    for (const record of this.goals.values()) {
-      if (isLive(record.status)) continue
-      const at = typeof record.endedAt === "number" && Number.isFinite(record.endedAt)
-        ? record.endedAt
-        : typeof record.startedAt === "number" && Number.isFinite(record.startedAt)
-          ? record.startedAt
-          : 0
-      terminals.push({ sessionID: record.sessionID, at })
-    }
-    if (terminals.length <= MAX_IN_MEMORY_TERMINAL_GOAL_ENTRIES) return
-    terminals.sort((a, b) => a.at - b.at)
-    const victims = terminals.slice(0, terminals.length - MAX_IN_MEMORY_TERMINAL_GOAL_ENTRIES)
-    for (const { sessionID } of victims) {
-      this.goals.delete(sessionID)
-      this.lastCommit.delete(sessionID)
-    }
-  }
 }

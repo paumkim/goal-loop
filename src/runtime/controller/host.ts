@@ -27,6 +27,8 @@ export interface ControllerHost {
   readonly explicitMoves: Set<string>
   readonly lastCommit: Map<string, string>
   readonly pendingFinalReports: Map<string, { status: string; reason: string; iterations?: number }>
+  readonly pendingUsage: Set<Promise<void>>
+  readonly pendingPrunes: Set<Promise<void>>
   isDisposed(): boolean
   isDraining(): boolean
   // records
@@ -37,6 +39,8 @@ export interface ControllerHost {
   bestEffort<T>(read: Promise<T>, scope: string, extra?: Record<string, unknown>): Promise<T | undefined>
   contextSize(sessionID: string): Promise<number | undefined>
   contextLimit(sessionID: string): Promise<number | undefined>
+  spend(sessionID: string): Promise<UsageSnapshot | undefined>
+  liveRecordsVisibleHere(): Promise<GoalRecord[]>
   // persistence
   runtime(sessionID: string): Runtime
   invalidate(runtime: Runtime, keepPending?: boolean): void
@@ -49,10 +53,17 @@ export interface ControllerHost {
   scheduleVerdictRecovery(runtime: Runtime, ms: number, callback: () => void): void
   startEvaluating(runtime: Runtime): object
   finishEvaluating(runtime: Runtime, owner: object): void
+  reset(sessionID: string): void
+  resumePendingEvaluations(): void
   // learning
   recentLearningsForPrompt(record: GoalRecord): string | undefined
   writeLearningTurnVerdict(record: GoalRecord, entry: VerdictEntry): void
-  // terminal transitions that stay on the facade
+  writeLearningGoalArmed(record: GoalRecord): void
+  writeLearningGoalTerminal(record: GoalRecord): void
+  learningLogFile(directory: string | undefined): string | undefined
+  // commands / lifecycle
+  newId(): string
+  finish(record: GoalRecord, status: Exclude<GoalStatus, "active" | "paused">, reason?: string): Promise<void>
   settleTerminal(
     record: GoalRecord,
     status: Exclude<GoalStatus, "active" | "paused">,
@@ -65,4 +76,7 @@ export interface ControllerHost {
   defer(record: GoalRecord, runtime: Runtime, work: BackgroundWork, tools: number): void
   resolveBackgroundAndEvaluate(record: GoalRecord, runtime: Runtime, epoch: number, tools: number): Promise<void>
   handleFailure(record: GoalRecord, runtime: Runtime, failure: Classified, providerDetail?: string): void
+  armCheckin(record: GoalRecord, runtime: Runtime, previous: BackgroundWork): void
+  logStaleDrop(record: GoalRecord, runtime: Runtime, epoch: number, phase: string): void
+  scheduleBusyRetry(record: GoalRecord, runtime: Runtime): void
 }

@@ -13,10 +13,9 @@ import { join } from "node:path"
 const ROOT = join(import.meta.dir, "..", "..")
 /** Any new source file must stay at or below this many lines. */
 const CAP = 700
-/** Tracked debt: split further, then delete the entry. Sizes are wc -l at the time of recording. */
-const DEBT: Record<string, number> = {
-  "src/runtime/controller/core.ts": 1005,
-}
+/** Tracked debt: split further, then delete the entry. Sizes are wc -l at the time of recording.
+ * `core.ts` (1005 lines) split under the cap in controller-facade-extraction, so the table is empty. */
+const DEBT: Record<string, number> = {}
 
 const walk = (rel: string, out: string[] = []): string[] => {
   for (const name of readdirSync(join(ROOT, rel))) {
