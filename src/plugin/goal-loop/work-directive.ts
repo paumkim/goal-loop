@@ -38,11 +38,13 @@ export const WORK_AUTOMATION_NAME = "Work Loop"
  * because the agent passes it verbatim; the post-reset turn reads it as the whole carried
  * context, so NEXT carries the careful-agent cycle in distilled form (the verbatim cycle
  * text does not fit the cap, which is why no automation carried it anymore either).
+ * Selection is batched per theme/subsystem, never the smallest slice: the watcher re-wakes
+ * every idle minute, so one tiny item per wake turns a single audit into dozens of leases.
  */
 export const WORK_RECAP = [
-  "STATE: work loop armed — autonomous mode; context reset on purpose.",
-  "NEXT: own one full cycle now, no asking: inspect tree/instructions/tests/specs/backlog/history, confirm clean+green baseline, pick the smallest safe high-value improvement (skip satisfied/churn/speculative), claim → fix → regression test → land via coordinator, report verified facts distinguished from assumptions. Nothing safe: say so briefly (≤3 lines) with evidence; never manufacture churn.",
-  "WAKE: watcher re-triggers automatically after 1 minute completely idle after your final report (none → retry). Typing `stop` disarms.",
+  "STATE: work loop armed — autonomous mode; reset on purpose.",
+  "NEXT: own one full cycle now, no asking: inspect backlog/history, specs, tests, tree/instructions; confirm clean+green baseline; claim ONE batched lease per theme/subsystem — all related items/sites (behavior fixes first, pure logging last), never a lone tiny slice if siblings remain. Fix → regression test → land via coordinator; report verified facts vs assumptions. Nothing safe: ≤3 lines, evidence; never manufacture churn.",
+  "WAKE: watcher re-triggers after 1 minute completely idle post-report (none → retry). Typing `stop` disarms.",
 ].join("\n")
 
 /**
