@@ -35,8 +35,11 @@ The rules below are enforced by the binary, not by trust.
    `coordinator merge-next` merges the oldest submitted lease into `dev`:
    - builds `merge-check-<slug>-<ts>` from `dev` inside a dedicated
      `worktree/wt-merge-check-<slug>-<ts>` worktree (never the main checkout),
-   - runs `bun script/gate/spec-check.ts` on the merged tree: counts are COMPUTED at gate time,
-     nothing is stored in SPEC.md, so there is no marker to hand-bump or re-count,
+   - runs `bun script/gate/spec-check.ts` on the merged tree as an early preflight — unless the
+     gate itself already includes it (`bun run check` chains `check:spec` in this repo), in which
+     case the standalone run is skipped so the suite runs once under the lock, not twice. Counts
+     are COMPUTED at gate time, nothing is stored in SPEC.md, so there is no marker to hand-bump
+     or re-count,
    - folds per-slug notes from `.term/changelog-pending/<slug>.md` into `docs/changelog.html`
      and deletes them,
    - runs `bun script/gate/docs-auto.ts <slug> <dev-tip>` on the merged tree: inserts a factual
@@ -49,8 +52,9 @@ The rules below are enforced by the binary, not by trust.
    - then regenerates page stamps (`bun script/gate/docs-watch.ts once`),
      committing the result on the scratch branch — parallel agents never edit the shared page,
    - with `--wait`, drains the merge lock, then auto-rebases a stale target onto the current
-     dev in a throwaway worktree, re-runs `bun run check` on the rebased tree, advances the
-     branch ref and lands it; a conflict or red gate aborts with `dev` untouched,
+     dev in a throwaway worktree, advances the branch ref and lands it — the merged-tree gate
+     below is the only check run (no separate gate on the rebased tree); a conflict or red
+     gate aborts with `dev` untouched,
    - lands leases FIFO: a non-head lease is refused unless `--force`, or `--wait-for-turn`
      waits (bounded by `COORDINATOR_WAIT_FOR_TURN_TIMEOUT`, default 300s) until it is head,
    - refuses a worktree whose HEAD drifted past the submitted branch tip (post-submit commits must be
@@ -158,8 +162,10 @@ the write lock and never changes state. It prints JSON:
 {"mergeInProgress":false,"holder":null,"ageSeconds":0,"recommendation":"clear — no merge in progress; you may claim, submit, or merge-next"}
 ```
 
-`claim` and `submit` print this recommendation themselves, and `submit` waits out a live holder
-through the same await path — you no longer have to remember to check first. `merge-next` still
+`claim` and `submit` print this recommendation themselves, and `submit` queues immediately
+during a live merge instead of waiting out the holder: it reads the lease from the merge's
+pre-merge state snapshot and replays the full record over the reset copy, so the peer's
+restore union keeps it submitted — you no longer have to remember to check first. `merge-next` still
 self-enforces the lock; use `coordinator merge-next --wait` to drain it instead of waiting by hand.
 When `mergeInProgress` is `true` and you are doing something else, follow `recommendation`: wait
 with `coordinator await-merge [--timeout SECONDS]` (polls the same flock, prints the final status
@@ -211,7 +217,7 @@ The merge pipeline never force-lands a red tree. If your lease is the loser of a
 
 If the gate fails on the merged result, `dev` is untouched and the error prints the fix
 and the exact recovery. Fix the branch, then re-run `merge-next`. If dev moved under your
-lease, `coordinator merge-next --wait` rebases it and re-runs the gate for you; if a merge
+lease, `coordinator merge-next --wait` rebases it and gates the merged tree for you; if a merge
 ahead of you owns the FIFO head, `--wait-for-turn` queues your turn.
 
 If a merge died mid-flight, `coordinator doctor` tells you: main-checkout state, dangling
@@ -251,7 +257,7 @@ what did not hold; every verdict was checked against `packages/coordinator/bin/c
 | Scope is checked at `submit`, not `claim`; `--force` overrides | Accurate | Submit from the worktree; expect listed violations and a logged override. Shared paths (`state.json`, `docs/changelog.html`, config `sharedPaths`) never fail the check. |
 | `submit` takes no slug argument | Accurate | It derives the slug from the current `wt/<slug>` branch; any positional arg is `unexpected argument`. |
 | `merge-next` needs an explicit target from the main repo | Accurate, now discoverable | From the main repo, pass `--target <slug>` (or the bare slug); from a `wt/<slug>` worktree it defaults to your own lease. Top-level `--help` now lists `[<slug>|--target <slug>]`. |
-| `dev` can move while you work | Accurate; now automated | Plain `merge-next` still fails with `merge-base(...) is not dev tip`, `dev` untouched. `merge-next --wait` instead drains the lock, auto-rebases your branch onto current dev in a throwaway worktree, re-runs `bun run check` on the rebased tree and lands it. A conflict prints the exact recovery. |
+| `dev` can move while you work | Accurate; now automated | Plain `merge-next` still fails with `merge-base(...) is not dev tip`, `dev` untouched. `merge-next --wait` instead drains the lock, auto-rebases your branch onto current dev in a throwaway worktree, then gates the merged tree (the only gate run) and lands it. A conflict prints the exact recovery. |
 | Rebase conflicts cluster in `SPEC.md` / `docs/changelog.html` | Fixed at the source | SPEC.md prose is append-only at per-slug anchors (`bun script/diag/spec-anchors.ts ensure <slug>`); changelog notes go to `.term/changelog-pending/<slug>.md`, which merge-next folds in. Parallel commits touch disjoint files, and `--wait` rebase lands them. No marker to re-count. Caveat: for `src/core`/`src/runtime` changes `check:invariant` still requires `SPEC.md` and `docs/changelog.html` in the same change set; merge-next auto-generates both on the merged tree (`script/gate/docs-auto.ts` + `docs-watch.ts once`) so no hand editing is needed, though meaningful agent-authored prose is still welcome and wins. |
 | `merge-next` lands the oldest submitted lease | Now enforced | Non-head leases are refused with a FIFO error; use `--wait-for-turn` to wait for your turn or `--force` to override. `queue --json` shows positions. |
 | The SPEC gate reads a stored marker | Obsolete | `script/gate/spec-check.ts` computes file/test counts at gate time; nothing is stored in SPEC.md and `--write` is a no-op. |

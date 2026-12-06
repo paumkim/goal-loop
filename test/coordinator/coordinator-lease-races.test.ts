@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 
@@ -271,10 +271,50 @@ describe("coordinator lease race fixes", () => {
     const out = `${result.stderr}${result.stdout}`
     expect(result.status).toBe(0)
     expect(out).toContain("auto-rebas")
-    expect(out).toContain("gate green on the rebased tree")
+    expect(out).toContain("advanced to")
+    expect(out).not.toContain("gate green on the rebased tree")
     expect(git(dir, ["show", "dev:a.txt"]).trim()).toBe("a")
     expect(git(dir, ["show", "dev:b.txt"]).trim()).toBe("b")
     expect(lease("b").status).toBe("done")
+  })
+
+  test("a stale --wait landing runs the gate exactly once (merged tree only, no rebased-tree re-check)", () => {
+    setup("true")
+    // Counting gate: every `bun run check` appends one line to a counter outside the
+    // fixture repo (an untracked counter inside it would dirty the main checkout mid-merge).
+    const counter = join(tmpdir(), `coordinator-gate-count-${process.pid}.txt`)
+    rmSync(counter, { force: true })
+    mkdirSync(join(dir, "script", "gate"), { recursive: true })
+    writeFileSync(
+      join(dir, "script", "gate", "count-check.ts"),
+      `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(counter)}, "x\\n");\n`,
+    )
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", scripts: { check: "bun script/gate/count-check.ts" } }) + "\n")
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "counting gate"])
+    const gateRuns = () => existsSync(counter) ? readFileSync(counter, "utf8").split("\n").filter(Boolean).length : 0
+
+    expect(run(dir, ["claim", "a", "--agent", "t", "--paths", "a.txt"]).status).toBe(0)
+    expect(run(dir, ["claim", "b", "--agent", "t", "--paths", "b.txt"]).status).toBe(0)
+    const wtA = join(dir, "worktree", "wt-a")
+    const wtB = join(dir, "worktree", "wt-b")
+    writeFileSync(join(wtA, "a.txt"), "a\n")
+    git(wtA, ["add", "-A"])
+    git(wtA, ["commit", "-q", "-m", "a"], "2026-11-02T10:00:00+00:00")
+    expect(run(wtA, ["submit"]).status).toBe(0)
+    expect(run(wtA, ["merge-next"]).status).toBe(0) // dev advances under b; gate ran once for a
+    expect(gateRuns()).toBe(1)
+
+    writeFileSync(join(wtB, "b.txt"), "b\n")
+    git(wtB, ["add", "-A"])
+    git(wtB, ["commit", "-q", "-m", "b"], "2026-11-02T10:01:00+00:00")
+    expect(run(wtB, ["submit"]).status).toBe(0)
+    // b is stale, so --wait auto-rebases it. The merged-tree gate is the only check:
+    // a rebased-tree re-check would make this delta 2.
+    expect(run(wtB, ["merge-next", "--wait"]).status).toBe(0)
+    expect(gateRuns()).toBe(2)
+    expect(lease("b").status).toBe("done")
+    rmSync(counter, { force: true })
   })
 
   test("a rebase conflict under --wait aborts with dev untouched", () => {

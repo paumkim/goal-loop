@@ -343,7 +343,7 @@ process.exit(0);
     expect(lease("count-flow").status).toBe("done")
   })
 
-  test("a red suite in the merged tree aborts before the gate; dev untouched; lease stays submitted", () => {
+  test("a red suite in the merged tree aborts the merge; dev untouched; lease stays submitted", () => {
     setup("bun script/gate/spec-check.ts")
     specFixture({ files: 2, tests: -1 })
     git(dir, ["add", "-A"])
@@ -352,9 +352,38 @@ process.exit(0);
     const devBefore = git(dir, ["rev-parse", "dev"]).trim()
     const result = run(wtRed, ["merge-next"])
     expect(result.status).toBe(1)
-    expect(result.stderr).toContain("spec-check failed")
+    // The fixture's check script IS spec-check, so the merged-tree gate reports it.
+    expect(result.stderr).toContain("merged result fails the check")
     expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
     expect(lease("count-red").status).toBe("submitted")
+  })
+
+  test("when bun run check already includes check:spec, the standalone preflight does not run the suite twice", () => {
+    setup("true")
+    // Counter lives outside the fixture repo so gate appends cannot dirty the main checkout.
+    const counter = join(tmpdir(), `coordinator-spec-count-${process.pid}.txt`)
+    rmSync(counter, { force: true })
+    mkdirSync(join(dir, "script", "gate"), { recursive: true })
+    writeFileSync(
+      join(dir, "script", "gate", "spec-check.ts"),
+      `#!/usr/bin/env bun\nimport { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(counter)}, "x\\n");\nprocess.stdout.write("spec-check: counts computed at gate time");\n`,
+    )
+    // Mirror the real repo: scripts.check chains into check:spec, whose script is spec-check.ts.
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "fixture", scripts: { check: "bun run check:spec", "check:spec": "bun script/gate/spec-check.ts" } }) + "\n",
+    )
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "spec dedupe fixture"])
+    const wt = claimCommitSubmit("spec-dedupe", { "src/new.ts": "export {}\n" }, "2026-11-02T10:00:00+00:00", "src/**,package.json,script/**")
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("covered by the merged-tree gate")
+    // Exactly one spec-check run, from the merged-tree gate's check:spec step.
+    const runs = existsSync(counter) ? readFileSync(counter, "utf8").split("\n").filter(Boolean).length : 0
+    expect(runs).toBe(1)
+    expect(lease("spec-dedupe").status).toBe("done")
+    rmSync(counter, { force: true })
   })
 })
 
@@ -758,6 +787,44 @@ describe("a concurrent claim cannot be lost to merge-next's state snapshot", () 
     // The snapshot must not clobber a lease that was written after it. Before the fix, the
     // unlocked `git restore` overwrote the concurrent claim with HEAD and it vanished from state.
     expect(lease("concurrent-claim")?.status).toBe("claimed")
+  })
+
+  test("a submit made during the stash window queues without waiting and survives the restore as a full record", async () => {
+    setup("true")
+    const wt = claimCommitSubmit("race-target", { "raced.txt": "land\n" }, "2026-11-02T10:00:00+00:00", "raced.txt")
+    // Second lease claimed and committed, but deliberately not submitted yet.
+    expect(run(dir, ["claim", "concurrent-submit", "--agent", "other", "--paths", "other.txt"]).status).toBe(0)
+    const wtOther = join(dir, "worktree", "wt-concurrent-submit")
+    writeFileSync(join(wtOther, "other.txt"), "other\n")
+    git(wtOther, ["add", "-A"])
+    git(wtOther, ["commit", "-q", "-m", "other work"], "2026-11-02T10:01:00+00:00")
+    const marker = join(dir, ".term", "coordinator", ".stash-marker")
+
+    const merge = runAsync(["merge-next"], {
+      COORDINATOR_TEST_STATE_STASH_MARKER: marker,
+      COORDINATOR_TEST_STATE_STASH_SLEEP: "2",
+    }, wt)
+
+    // Merge-next has snapshotted live state and paused before the HEAD restore.
+    expect(await waitFor(() => existsSync(marker), 4000)).toBe(true)
+
+    // Submit must queue now (reading the snapshot), not wait out the peer's merge.
+    const submitted = run(wtOther, ["submit"])
+    expect(submitted.status).toBe(0)
+    expect(submitted.stderr).toContain("submitting without waiting")
+
+    const merged = await merge
+    expect(merged.status).toBe(0)
+    expect(lease("race-target")?.status).toBe("done")
+
+    // The replayed record must be complete, not a partial {status, submittedAt} shell:
+    // claimed fields (agent, paths, branch) come from the pre-merge snapshot.
+    const record = lease("concurrent-submit")
+    expect(record?.status).toBe("submitted")
+    expect(record?.agent).toBe("other")
+    expect(record?.paths).toBe("other.txt")
+    expect(record?.branch).toBe("wt/concurrent-submit")
+    expect(typeof record?.submittedAt).toBe("string")
   })
 })
 
