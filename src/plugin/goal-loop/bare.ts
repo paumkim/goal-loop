@@ -13,11 +13,14 @@ export interface BareLoopDeps {
   readonly lifetime: AbortController
   readonly emit: EmitterPort
   readonly controller: GoalController
+  /** Update check; defaults to the CLI `update`. Tests inject a stub to drive the notice behaviorally. */
+  readonly runUpdate?: typeof cliUpdate
 }
 
 /** Bare `/loop` = deferred update check; the timer set is returned so setup teardown can clear it. */
 export function createBareLoopHandler(deps: BareLoopDeps) {
   const { ctx, config, probe, lifetime, emit, controller } = deps
+  const runUpdate = deps.runUpdate ?? cliUpdate
   // `plugins[].options.update` is the one source of truth, already parsed into `config.update` alongside
   // every other option. The check never blocks prompt admission: it is deferred to the next macrotask,
   // so a fast plugin disposal aborts it before any network request leaves the machine. An immediate
@@ -38,7 +41,7 @@ export function createBareLoopHandler(deps: BareLoopDeps) {
       if (lifetime.signal.aborted) return
       void (async () => {
         try {
-          const result = await cliUpdate([], { env: process.env, cwd: ctx.location.directory })
+          const result = await runUpdate([], { env: process.env, cwd: ctx.location.directory })
           const text = (result.stdout || result.stderr).trim() || "Update check produced no output."
           if (!lifetime.signal.aborted) emit.notice({
             sessionID,

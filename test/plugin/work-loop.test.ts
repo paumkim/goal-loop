@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
 import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
-import { WORK_RECAP, handleWorkDirective } from "../../src/plugin/goal-loop/work-directive.ts"
-import { createWorkLoopWatcher, WORK_IDLE_MS } from "../../src/plugin/goal-loop/work-watcher.ts"
+import { MARKER } from "../../src/core/prompts.ts"
+import { WORK_RECAP, handleWorkDirective, workStartText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { workIdleText } from "../../src/core/ui/hud.ts"
 import { repository, context } from "./helpers"
 
@@ -471,22 +471,85 @@ describe("workIdleText (the jump-row idle timer text)", () => {
   })
 })
 
-// Formally kept pin (residual-src-read-test-pins): setup.ts interval glue has no tick seam,
-// so the synthetic-resume steer and durable-storage wiring below have no behavioral equivalent.
-describe("work watcher wiring in setup", () => {
-  test("the wake is a synthetic resume steer, not a plain prompt", () => {
-    const src = readFileSync(new URL("../../src/plugin/setup.ts", import.meta.url), "utf8")
-    // A plain steer prompt into an idle session leaves admission to the host default and can park
-    // (the controller kickoff documents this failure); the wake must resume explicitly.
-    expect(src).toMatch(/ctx\.session\.synthetic\(\{[\s\S]*?"work loop wake"[\s\S]*?resume: true/)
-    expect(src).not.toMatch(/ctx\.session\.prompt\(\{ sessionID, text, delivery: "steer" \}/)
+describe("createSetupWorkWatcher (setup composition: probe gating, durable storage, wake steer)", () => {
+  type SyntheticInput = Parameters<SetupWorkWatcherDeps["synthetic"]>[0]
+
+  const fakeStorage = () => {
+    const map = new Map<string, unknown>()
+    return {
+      map,
+      get: async (key: string) => map.get(key),
+      set: async (key: string, value: unknown) => {
+        map.set(key, value)
+      },
+      remove: async (key: string) => {
+        map.delete(key)
+      },
+      scan: async (options: { prefix: string; after?: string; limit?: number }) => ({
+        entries: [...map.entries()]
+          .filter(([key]) => key.startsWith(options.prefix) && (options.after === undefined || key > options.after))
+          .sort(([a], [b]) => (a < b ? -1 : 1))
+          .slice(0, options.limit ?? 200)
+          .map(([key, value]) => ({ key, value })),
+      }),
+    }
+  }
+  const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+  const flushUntil = async (ready: () => boolean): Promise<void> => {
+    for (let attempt = 0; attempt < 100 && !ready(); attempt++) await flush()
+  }
+  const seedRecord = { version: 1, sessionID: "ses_1", reportSeen: true, armedAtMs: 999_000 }
+  const harness = (probe: boolean, storage: ReturnType<typeof fakeStorage>) => {
+    let now = 1_000_000
+    const sent: SyntheticInput[] = []
+    const watcher = createSetupWorkWatcher({
+      probe,
+      storage,
+      now: () => now,
+      isIdle: async () => true,
+      synthetic: async (input) => {
+        sent.push(input)
+      },
+    })
+    return {
+      watcher,
+      sent,
+      advance: (ms: number) => {
+        now += ms
+      },
+    }
+  }
+
+  test("probe mode stays memory-only: the persisted arm is never hydrated, touched, or woken", async () => {
+    const storage = fakeStorage()
+    storage.map.set("work/v1/ses_1", { ...seedRecord })
+    const h = harness(true, storage)
+    for (let attempt = 0; attempt < 5; attempt++) await flush()
+    expect(h.watcher.snapshot("ses_1")).toBeUndefined()
+    h.advance(WORK_IDLE_MS * 2)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(0)
+    expect(storage.map.get("work/v1/ses_1")).toEqual(seedRecord)
+    expect([...storage.map.keys()]).toEqual(["work/v1/ses_1"])
   })
 
-  test("the watcher is wired to durable plugin storage and rehydrated on setup", () => {
-    const src = readFileSync(new URL("../../src/plugin/setup.ts", import.meta.url), "utf8")
-    // Probe stays memory-only (read-only storage); live instances persist and restore the arm.
-    expect(src).toContain("storage: probe ? undefined : ctx.storage")
-    expect(src).toContain("void workWatcher.hydrate()")
+  test("live mode hydrates on creation and wakes once as a synthetic resume steer", async () => {
+    const storage = fakeStorage()
+    storage.map.set("work/v1/ses_1", { ...seedRecord })
+    const h = harness(false, storage)
+    // The factory hydrates itself: no explicit hydrate() call reaches the snapshot.
+    await flushUntil(() => h.watcher.snapshot("ses_1") !== undefined)
+    expect(h.watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: true })
+    await h.watcher.tick() // first idle observation stamps the idle clock
+    h.advance(WORK_IDLE_MS)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(1)
+    expect(h.sent[0]!.sessionID).toBe("ses_1")
+    expect(h.sent[0]!.description).toBe("work loop wake")
+    expect(h.sent[0]!.delivery).toBe("steer")
+    expect(h.sent[0]!.resume).toBe(true)
+    expect(h.sent[0]!.metadata?.source).toBe(MARKER)
+    expect(h.sent[0]!.text).toBe(workStartText("ses_1", { legacyCleanup: false }))
   })
 })
 
