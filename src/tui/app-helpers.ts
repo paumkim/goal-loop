@@ -7,6 +7,21 @@ import { isLive, isPlanningSnapshot, type GoalSnapshot } from "../core/foundatio
 import { dropSessions, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { expiredTerminalSessionIDs, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs } from "../core/ui/hud.ts"
 import { pruneActivityMapToKnownSessions, type ActivityMap } from "./intent.ts"
+import { createSignal } from "solid-js"
+
+/**
+ * The dialog find-open signal's single production owner. The dialog reports its local find-bar state
+ * upward through `setFindOpen` (its `onFindOpenChange`), and the keymap layer reads `findOpen` so
+ * single-letter/digit chords yield to typing while the query owns the keyboard. The app resets the
+ * signal through `resetFindOpen` at every exit from the dialog — the programmatic close, the host
+ * dialog's own `onClose`, and plugin teardown — so chords re-arm at once and a reopened dialog never
+ * inherits a stale find-open from a previous one.
+ */
+export const createFindOpenState = () => {
+  const [findOpen, setFindOpen] = createSignal(false)
+  const resetFindOpen = (): void => { setFindOpen(false) }
+  return { findOpen, setFindOpen, resetFindOpen }
+}
 
 /**
  * Setup-scope timer and disposer bookkeeping: one owner for the per-session intent fades, the terminal

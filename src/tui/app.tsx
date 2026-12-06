@@ -30,7 +30,7 @@ import { GoalRpc } from "../runtime/rpc.ts"
 import { dialogStatusCommands } from "../core/ui/dialog-keys.ts"
 import { parseListGoalOutput } from "../core/coordinator/wire.ts"
 import { applyIntentSignal, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type IntentSignal, type ActivityMap } from "./intent.ts"
-import { createTimerBookkeeping, logUiError, elapsedOf, expireEntriesAndSweepActivity, createStorageRefresher, createSessionPuller, createDialogNoticeRefresher, repullStaleSessions, pullUnprovenSessions } from "./app-helpers.ts"
+import { createTimerBookkeeping, createFindOpenState, logUiError, elapsedOf, expireEntriesAndSweepActivity, createStorageRefresher, createSessionPuller, createDialogNoticeRefresher, repullStaleSessions, pullUnprovenSessions } from "./app-helpers.ts"
 import { createHudView } from "./mount.tsx"
 import { createSessionCache } from "./session-cache.ts"
 import { createNotices } from "./notices.ts"
@@ -127,9 +127,7 @@ export default Plugin.define({
     const [dialogView, setDialogView] = createSignal<"overview" | "ledger" | "dossier">("overview")
     /** Set when the dialog's live get-RPC rejects; the body renders a faint "snapshot unavailable" line so stale chrome can never pass as fresh. */
     const [dialogNoticeStale, setDialogNoticeStale] = createSignal(false)
-    // The dossier's find bar owns single-key chords while open. The dialog reports its local state here;
-    // the keymap factory reads this signal, and closing the dialog resets it so chords re-arm at once.
-    const [statusFindOpen, setStatusFindOpen] = createSignal(false)
+    const { findOpen: statusFindOpen, setFindOpen: setStatusFindOpen, resetFindOpen } = createFindOpenState()
     const [scrollRef, setScrollRef] = createSignal<ScrollBoxRenderable | undefined>(undefined)
     const statusBody = (sessionID: string, fallback: string) => {
       const entry = () => entries()[sessionID]
@@ -183,7 +181,7 @@ export default Plugin.define({
       } catch (error) { logUiError("close status dialog failed", error) }
       setStatusDialogOpen(false)
       setStatusDialogSession(undefined)
-      setStatusFindOpen(false)
+      resetFindOpen()
       setScrollRef(undefined)
     }
     const showStatusDialog = (sessionID: string, fallback: string) => {
@@ -276,7 +274,7 @@ export default Plugin.define({
         () => {
           setStatusDialogOpen(false)
           setStatusDialogSession(undefined)
-          setStatusFindOpen(false)
+          resetFindOpen()
           setScrollRef(undefined)
         },
       )
@@ -691,7 +689,7 @@ export default Plugin.define({
       setFlashing(new Set<string>())
       setStatusDialogOpen(false)
       setStatusDialogSession(undefined)
-      setStatusFindOpen(false)
+      resetFindOpen()
       setScrollRef(undefined)
     }
   },
