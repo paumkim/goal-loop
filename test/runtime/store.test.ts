@@ -95,6 +95,35 @@ describe("GoalStore.load", () => {
     await store.flush()
     expect((await store.load("ses_ok"))?.sessionID).toBe("ses_ok")
   })
+
+  test("a failed read reaches onError and still resolves undefined, like a missing record", async () => {
+    // A rejected storage get is neither missing nor malformed: folding it to undefined without a
+    // trace made a transient host failure indistinguishable from "no such goal" during restore.
+    const failure = new Error("storage unavailable")
+    const storage = new MemoryStorage()
+    storage.get = async () => { throw failure }
+    const errors: unknown[] = []
+    const store = new GoalStore(storage, (error) => errors.push(error))
+    expect(await store.load("ses_1")).toBeUndefined()
+    expect(errors).toEqual([failure])
+  })
+
+  test("a throwing onError hook cannot break a failed read", async () => {
+    const storage = new MemoryStorage()
+    storage.get = async () => { throw new Error("storage unavailable") }
+    const store = new GoalStore(storage, () => { throw new Error("hook broken") })
+    expect(await store.load("ses_1")).toBeUndefined()
+  })
+
+  test("missing and malformed values are not reported as read failures", async () => {
+    const storage = new MemoryStorage()
+    const errors: unknown[] = []
+    const store = new GoalStore(storage, (error) => errors.push(error))
+    storage.data.set(keyFor("ses_broken"), { nope: true })
+    expect(await store.load("ses_none")).toBeUndefined()
+    expect(await store.load("ses_broken")).toBeUndefined()
+    expect(errors).toEqual([])
+  })
 })
 
 describe("GoalStore probe mode (read-only)", () => {
