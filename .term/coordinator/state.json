@@ -2383,12 +2383,32 @@
       "paths": "script/diag/backlog-harvest.ts,src/core/telemetry/todo-candidates.ts,test/script/backlog-harvest.test.ts,docs/improvement-backlog.json,docs/changelog.html,SPEC.md",
       "branch": "wt/backlog-harvest-apply",
       "worktree": "worktree/wt-backlog-harvest-apply",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-06T05:30:43Z",
-      "activityAt": "2026-12-06T05:30:43Z",
-      "activity": "claimed backlog-harvest-apply — ready for work",
+      "activityAt": "2026-12-06T05:36:40Z",
+      "activity": "submitted backlog-harvest-apply — awaiting merge",
       "session": "ses_db62cb90cffeJX5B7Rub2y2tS2",
-      "sessionAt": "2026-12-06T05:30:43Z"
+      "sessionAt": "2026-12-06T05:30:43Z",
+      "submittedAt": "2026-12-06T05:36:40Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T05:36:40Z",
+      "forcedScopeFiles": [
+        "script/README.md"
+      ],
+      "mergedAt": "2026-12-06T05:41:03Z",
+      "mergedInto": "dev"
+    },
+    "live-records-scan-log-errors": {
+      "agent": "build",
+      "paths": "src/runtime/store.ts,test/runtime/store.test.ts",
+      "branch": "wt/live-records-scan-log-errors",
+      "worktree": "worktree/wt-live-records-scan-log-errors",
+      "status": "claimed",
+      "createdAt": "2026-12-06T05:39:11Z",
+      "activityAt": "2026-12-06T05:39:11Z",
+      "activity": "claimed live-records-scan-log-errors — ready for work",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T05:39:11Z"
     }
   },
   "mergeLock": null,
