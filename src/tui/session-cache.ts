@@ -11,6 +11,7 @@ import type { Setter } from "solid-js"
 import { isLive, isPlanningSnapshot, type GoalSnapshot } from "../core/foundation/types.ts"
 import { preserveCarriedFields, applySnapshot, goalsEqual, shouldKeepPlanningPlaceholder, isStalePlanningPull, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { makeGoalRefresh } from "../core/ui/repull.ts"
+import { logUiError } from "./app-helpers.ts"
 
 export interface SessionCacheDeps {
   /** Fetch a session's current snapshot from the server (routed by the caller's `at()` lookup). May reject. */
@@ -78,7 +79,8 @@ export const createSessionCache = (deps: SessionCacheDeps) => {
       } else if (goal && isLive(goal.status)) {
         dropTerminal(sessionID)
       }
-    } catch {
+    } catch (error) {
+      logUiError("snapshot ack probe failed", error)
       // The acknowledgment is chrome; a failed probe must not break snapshot intake.
     }
     // Keep the live bar painted: a null/stale re-pull must not replace the placeholder in the cache

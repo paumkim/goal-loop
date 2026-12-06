@@ -13,6 +13,7 @@ import { goalGlyph } from "../core/ui/format.ts"
 import { motionDisabled } from "../core/ui/hud.ts"
 import type { Notice } from "../core/foundation/types.ts"
 import { TOAST_NOTICE_MS, TOAST_WARNING_MS } from "./constants.ts"
+import { logUiError } from "./app-helpers.ts"
 
 // A judge-reply failure arrives as kind "error" (the hooks emitter), not as a terminal verdict. Without it
 // here, that notice was dropped for every session except the current one — the exact failure a worker needs
@@ -57,7 +58,8 @@ export const createNotices = (deps: NoticesDeps) => {
   const onNotice = (notice: Notice) => {
     try {
       onNoticeInner(notice)
-    } catch {
+    } catch (error) {
+      logUiError("notice handler failed", error)
       deps.safeToast({ title: "goal plugin notice handler failed", message: "see logs", variant: "error", duration: TOAST_WARNING_MS })
     }
   }

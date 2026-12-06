@@ -192,6 +192,18 @@ describe("src/tui presentational copy/button handlers", () => {
     expect(body.match(/logUiError\(/g) ?? []).toHaveLength(11)
   })
 
+  test("notice-handler and snapshot ack-probe faults reach the host log", () => {
+    // The notice handler's toast says "see logs", so its catch must actually log; the snapshot
+    // cache's completion-ack probe must not swallow a fault either — intake continues either way.
+    const notices = strip(readFileSync(new URL("../../src/tui/notices.ts", import.meta.url), "utf8"))
+    const onNotice = notices.slice(notices.indexOf("const onNotice ="), notices.indexOf("const onNoticeInner"))
+    expect(onNotice).toContain('logUiError("notice handler failed", error)')
+    const cache = strip(readFileSync(new URL("../../src/tui/session-cache.ts", import.meta.url), "utf8"))
+    expect(cache).not.toContain("catch {")
+    expect(cache).toContain('logUiError("snapshot ack probe failed", error)')
+    expect(cache.match(/logUiError\(/g) ?? []).toHaveLength(1)
+  })
+
   test("history reason-copy faults reach the host log (ledger and trail)", () => {
     const history = strip(readFileSync(new URL("../../src/tui/history/index.tsx", import.meta.url), "utf8"))
     expect(history).not.toMatch(/catch \{\s*\}/)
