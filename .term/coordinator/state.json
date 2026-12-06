@@ -2855,6 +2855,21 @@
       "submittedAt": "2026-12-06T10:16:30Z",
       "mergedAt": "2026-12-06T10:18:19Z",
       "mergedInto": "dev"
+    },
+    "todo-collect-read-log-errors": {
+      "agent": "build",
+      "paths": "src/core/telemetry/todo-candidates.ts,test/core/todo-candidates-collect.test.ts,script/diag/todo-triage-audit.ts,script/diag/backlog-harvest.ts",
+      "branch": "wt/todo-collect-read-log-errors",
+      "worktree": "worktree/wt-todo-collect-read-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T10:23:04Z",
+      "activityAt": "2026-12-06T10:25:52Z",
+      "activity": "submitted todo-collect-read-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T10:23:04Z",
+      "submittedAt": "2026-12-06T10:25:52Z",
+      "mergedAt": "2026-12-06T10:27:41Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
