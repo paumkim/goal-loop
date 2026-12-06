@@ -59,6 +59,30 @@ describe("redactSecrets", () => {
     expect(redactSecrets("hello", compileExtraPatterns(["("]))).toBe("hello")
   })
 
+  test("an invalid extra pattern is dropped but reports through onError", () => {
+    // A dropped user pattern silently removes the redaction the user asked for, so the
+    // failure must leave a trace even though the valid patterns still compile.
+    const errors: unknown[] = []
+    const compiled = compileExtraPatterns(["(", "MYCORP-[A-Z0-9]+"], (error) => errors.push(error))
+    expect(compiled).toHaveLength(1)
+    expect(errors).toHaveLength(1)
+    expect(String(errors[0])).toContain("Invalid regular expression")
+  })
+
+  test("valid extra patterns compile without reporting", () => {
+    const errors: unknown[] = []
+    expect(compileExtraPatterns(["MYCORP-[A-Z0-9]+"], (error) => errors.push(error))).toHaveLength(1)
+    expect(errors).toEqual([])
+  })
+
+  test("a throwing onError hook cannot break pattern compilation", () => {
+    const compiled = compileExtraPatterns(["(", "MYCORP-[A-Z0-9]+"], () => {
+      throw new Error("reporter exploded")
+    })
+    expect(compiled).toHaveLength(1)
+    expect(redactSecrets("value MYCORP-SECRET9", compiled)).not.toContain("MYCORP-SECRET9")
+  })
+
   test("leaves ordinary text alone", () => {
     expect(redactSecrets("git commit -m 'fix bug'")).toBe("git commit -m 'fix bug'")
     expect(redactSecrets("ls -la /tmp")).toBe("ls -la /tmp")

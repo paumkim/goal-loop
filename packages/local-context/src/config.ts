@@ -46,7 +46,7 @@ export function loadConfig(path: string = configPath(), onError?: (error: unknow
     const redactSources = Array.isArray(configRecord["redactPatterns"])
       ? configRecord["redactPatterns"].filter((v): v is string => typeof v === "string" && v !== "")
       : []
-    return { watchRoots, redactPatterns: compileExtraPatterns(redactSources) }
+    return { watchRoots, redactPatterns: compileExtraPatterns(redactSources, reportLoadError) }
   } catch (error) {
     reportLoadError(error)
     return {}

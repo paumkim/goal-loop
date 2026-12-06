@@ -111,14 +111,24 @@ export function redactDeep(value: unknown, extraPatterns: readonly RegExp[] = []
   return value
 }
 
-/** Compile user-configured regex sources; invalid patterns are dropped, never thrown. */
-export function compileExtraPatterns(sources: readonly string[]): RegExp[] {
+/**
+ * Compile user-configured regex sources; invalid patterns are dropped, never thrown.
+ * A dropped pattern surfaces through `onError` first: without that trace the user's
+ * redaction silently vanishes and capture is stored with the secrets they asked to
+ * scrub. A throwing `onError` hook is fenced off, mirroring `loadConfig`.
+ */
+export function compileExtraPatterns(sources: readonly string[], onError?: (error: unknown) => void): RegExp[] {
   const out: RegExp[] = []
   for (const source of sources) {
     try {
       out.push(new RegExp(source, "gi"))
-    } catch {
+    } catch (error) {
       // An invalid user pattern must not take capture down.
+      try {
+        onError?.(error)
+      } catch {
+        // A throwing error hook must not break pattern compilation.
+      }
     }
   }
   return out
