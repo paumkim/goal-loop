@@ -225,8 +225,17 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         // Surface the new session as a real tab in the TUI strip. Best-effort: a failed emit must not fail the tool.
         try {
           emitTab(info.id)
-        } catch {
+        } catch (error) {
           // The RPC bus may be unavailable (headless, tabs disabled); the session still exists.
+          // Warn first, fenced (mirroring inheritedSessionModel below): async emit rejections
+          // already warn through setup's `quiet` sink, but a synchronous throw reaches only
+          // this catch — silently, the tab never opens in the TUI while the result below
+          // still claims it does. One emit per tool call, so no dedupe is needed.
+          try {
+            log.warn("tab_new tab emit failed; session created but not announced in the TUI", { sessionID: info.id, error: String(error) })
+          } catch {
+            // The fallback below is the contract; logging is best-effort.
+          }
         }
         return { content: `Created tab "${title}" (${info.id}). It opens in the TUI; attach from another terminal with: opencode --session ${info.id}` }
       },
