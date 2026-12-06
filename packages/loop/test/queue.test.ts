@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Q } from "../src/queue.ts";
@@ -28,6 +28,15 @@ describe("queue event log", () => {
     const p = join(tmp(), "queue.jsonl");
     expect(Q.load(p)).toEqual([]);
     expect(Q.nextQueued(p)).toBeUndefined();
+  });
+
+  test("an unreadable queue file surfaces the read failure instead of reading as empty", () => {
+    const p = join(tmp(), "queue.jsonl");
+    // A directory where the queue file should be: the read fails with EISDIR, not ENOENT.
+    mkdirSync(p, { recursive: true });
+    expect(() => Q.load(p)).toThrow(`loop queue: could not read queue at ${p}:`);
+    expect(() => Q.count(p, "queued")).toThrow(`loop queue: could not read queue at ${p}:`);
+    expect(() => Q.nextQueued(p)).toThrow(`loop queue: could not read queue at ${p}:`);
   });
 
   test("last event per id wins", () => {
