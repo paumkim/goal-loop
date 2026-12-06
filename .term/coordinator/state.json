@@ -3106,6 +3106,21 @@
       "submittedAt": "2026-12-06T13:15:51Z",
       "mergedAt": "2026-12-06T13:17:41Z",
       "mergedInto": "dev"
+    },
+    "fetch-work-log-errors": {
+      "agent": "build",
+      "paths": "src/tui/mount.tsx,test/tui/tui-error-surface.test.ts,dist/tui.js",
+      "branch": "wt/fetch-work-log-errors",
+      "worktree": "worktree/wt-fetch-work-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T13:19:59Z",
+      "activityAt": "2026-12-06T13:22:23Z",
+      "activity": "submitted fetch-work-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T13:19:59Z",
+      "submittedAt": "2026-12-06T13:22:23Z",
+      "mergedAt": "2026-12-06T13:24:13Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
