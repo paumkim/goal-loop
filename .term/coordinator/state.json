@@ -3166,6 +3166,33 @@
       "submittedAt": "2026-12-06T14:06:02Z",
       "mergedAt": "2026-12-06T14:07:54Z",
       "mergedInto": "dev"
+    },
+    "merge-next-wait-visibility": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/merge-next.sh,test/coordinator/coordinator-lease-races.test.ts",
+      "branch": "wt/merge-next-wait-visibility",
+      "worktree": "worktree/wt-merge-next-wait-visibility",
+      "status": "done",
+      "createdAt": "2026-12-06T14:11:33Z",
+      "activityAt": "2026-12-06T14:16:03Z",
+      "activity": "submitted merge-next-wait-visibility — awaiting merge",
+      "session": "ses_db488f9bfffegmCeyTaeOP6sNd",
+      "sessionAt": "2026-12-06T14:11:33Z",
+      "submittedAt": "2026-12-06T14:16:03Z",
+      "mergedAt": "2026-12-06T14:17:58Z",
+      "mergedInto": "dev"
+    },
+    "harness-observer-stream-log-errors": {
+      "agent": "build",
+      "paths": "src/plugin/harness/index.ts,test/plugin/judge.test.ts,test/plugin/planner.test.ts",
+      "branch": "wt/harness-observer-stream-log-errors",
+      "worktree": "worktree/wt-harness-observer-stream-log-errors",
+      "status": "claimed",
+      "createdAt": "2026-12-06T14:16:28Z",
+      "activityAt": "2026-12-06T14:16:28Z",
+      "activity": "claimed harness-observer-stream-log-errors — ready for work",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T14:16:28Z"
     }
   },
   "mergeLock": null,
