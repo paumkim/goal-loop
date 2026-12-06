@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -163,6 +163,23 @@ describe("legacy fallback and migration", () => {
     expect(JSON.parse(readFileSync(join(dir, ".term/coordinator/config.json"), "utf8")).worktreeDir).toBe("worktree")
     expect(state().leases["migrated"].worktree).toBe("worktree/wt-migrated")
     expect(git(dir, ["worktree", "list", "--porcelain"])).toContain(`worktree ${join(dir, "worktree", "wt-migrated")}`)
+  })
+
+  test("migrate-worktree-dir aborts before moving anything when the config is present but unreadable", () => {
+    setup()
+    seedWorktree("migrated", "worktrees/wt-migrated", "done")
+    // A self-referential symlink: `[ -f ]` reads it absent, so the config rewrite was
+    // silently skipped after the move — success printed over a config still pointing
+    // at the legacy dir. The migration must refuse before touching the tree.
+    const configPath = join(dir, ".term/coordinator/config.json")
+    rmSync(configPath)
+    symlinkSync(configPath, configPath)
+    const result = run(dir, ["migrate-worktree-dir"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("present but unreadable")
+    expect(result.stdout).not.toContain("migrated worktree dir")
+    expect(existsSync(join(dir, "worktrees", "wt-migrated"))).toBe(true)
+    expect(state().leases["migrated"].worktree).toBe("worktrees/wt-migrated")
   })
 
   test("migration into an existing destination needs no GNU-only mv -t (BSD mv has none)", () => {
