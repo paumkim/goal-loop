@@ -2115,6 +2115,19 @@
       "submittedAt": "2026-12-06T03:10:12Z",
       "mergedAt": "2026-12-06T03:11:57Z",
       "mergedInto": "dev"
+    },
+    "dialog-body-log-errors": {
+      "agent": "build",
+      "paths": "src/tui/app.tsx,src/tui/dialog/status/body.tsx,test/tui/tui-error-surface.test.ts,dist/tui.js",
+      "branch": "wt/dialog-body-log-errors",
+      "worktree": "worktree/wt-dialog-body-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T03:17:16Z",
+      "activityAt": "2026-12-06T03:18:29Z",
+      "activity": "submitted dialog-body-log-errors — awaiting merge",
+      "submittedAt": "2026-12-06T03:18:29Z",
+      "mergedAt": "2026-12-06T03:20:14Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
