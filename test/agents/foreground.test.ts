@@ -1,5 +1,8 @@
 /** The opt-in foreground wrappers: default is a no-op; opt-in restores v1 task/shell behavior. */
 import { describe, expect, test } from "bun:test"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import {
   FOREGROUND_TIMEOUT_MS,
   applyForeground,
@@ -201,6 +204,98 @@ describe("foreground wrappers", () => {
     expect(exits).toEqual(["sh1"])
     expect((result.output as Record<string, unknown>).output).toBe("final output")
     expect((result.metadata as Record<string, unknown>).status).toBe("completed")
+  })
+  test("a failed default shell output read warns but still returns the inline output", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "goal-foreground-shell-"))
+    const missingPath = join(dir, "missing.log")
+    try {
+      const { editor, tools } = editorWith({
+        shell: tool("shell", async () => ({
+          output: { shellID: "sh1", output: "partial", outputPath: missingPath },
+          metadata: { status: "running" },
+        })),
+      })
+      applyForeground(
+        editor,
+        { subagentForeground: false, shellForeground: true },
+        { subagent: { wait: async () => {}, latestText: () => undefined }, shell: noShell },
+      )
+      const warnings: string[] = []
+      const originalWarn = console.warn
+      console.warn = (...args: unknown[]) => void warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "))
+      try {
+        const result = await tools.shell!.execute({ command: "make" }, {})
+        expect((result.output as Record<string, unknown>).output).toBe("partial")
+        expect((result.metadata as Record<string, unknown>).status).toBe("completed")
+      } finally {
+        console.warn = originalWarn
+      }
+      // The partial inline text must not pass as the full streamed output with no trace.
+      expect(warnings.some((line) => line.includes("foreground shell output read failed"))).toBe(true)
+      expect(warnings.some((line) => line.includes(missingPath))).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+  test("a successful default shell output read returns the file text silently", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "goal-foreground-shell-"))
+    const outputPath = join(dir, "sh1.log")
+    writeFileSync(outputPath, "streamed final output")
+    try {
+      const { editor, tools } = editorWith({
+        shell: tool("shell", async () => ({
+          output: { shellID: "sh1", output: "partial", outputPath },
+          metadata: { status: "running" },
+        })),
+      })
+      applyForeground(
+        editor,
+        { subagentForeground: false, shellForeground: true },
+        { subagent: { wait: async () => {}, latestText: () => undefined }, shell: noShell },
+      )
+      const warnings: string[] = []
+      const originalWarn = console.warn
+      console.warn = (...args: unknown[]) => void warnings.push(args.map(String).join(" "))
+      try {
+        const result = await tools.shell!.execute({ command: "make" }, {})
+        expect((result.output as Record<string, unknown>).output).toBe("streamed final output")
+      } finally {
+        console.warn = originalWarn
+      }
+      expect(warnings).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+  test("a throwing logger does not block the inline fallback when the output read fails", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "goal-foreground-shell-"))
+    const missingPath = join(dir, "missing.log")
+    try {
+      const { editor, tools } = editorWith({
+        shell: tool("shell", async () => ({
+          output: { shellID: "sh1", output: "partial", outputPath: missingPath },
+          metadata: { status: "running" },
+        })),
+      })
+      applyForeground(
+        editor,
+        { subagentForeground: false, shellForeground: true },
+        { subagent: { wait: async () => {}, latestText: () => undefined }, shell: noShell },
+      )
+      const originalWarn = console.warn
+      console.warn = () => {
+        throw new Error("logger failed")
+      }
+      try {
+        const result = await tools.shell!.execute({ command: "make" }, {})
+        expect((result.output as Record<string, unknown>).output).toBe("partial")
+        expect((result.metadata as Record<string, unknown>).status).toBe("completed")
+      } finally {
+        console.warn = originalWarn
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
   test("shell wrapper covers the bash alias", () => {
     const { editor, updates } = editorWith({ bash: tool("bash", async () => ({})) })
