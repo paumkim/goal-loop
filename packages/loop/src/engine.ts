@@ -192,7 +192,16 @@ export class Engine {
   private parentLiveness(): Liveness {
     try {
       return this.api.sessionExists(this.cfg.parent) ? "alive" : "dead";
-    } catch {
+    } catch (error) {
+      // Fail closed as "unknown" (never dispatch, never read as death), but trace it: the
+      // heartbeat discards the decision, so a persistently broken session.list would otherwise
+      // stall the queue as a silent "worker existence unknown" wait every beat. Fenced, like
+      // the planner warn above, so a throwing logger cannot break the fail-closed path.
+      try {
+        console.warn("loop worker liveness probe failed; dispatch paused until it succeeds", { error: error instanceof Error ? error.message : String(error) });
+      } catch {
+        // Logging is best-effort: a throwing logger must not break the fail-closed path.
+      }
       return "unknown";
     }
   }
