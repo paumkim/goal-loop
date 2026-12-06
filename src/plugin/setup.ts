@@ -27,7 +27,7 @@ import { systemClock, type EmitterPort, type Logger, type SessionPort } from "..
 import { GoalStore } from "../runtime/store.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { registerAgents } from "./agents.ts"
-import { queueStatus, startQueueLoop, stopQueueLoop } from "./goal-loop/queue-adapter.ts"
+import { queueStatus, startQueueLoop, stopQueueLoop, type QueueStartInput, type QueueStartResult } from "./goal-loop/queue-adapter.ts"
 import { createWorkLoopWatcher, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createBareLoopHandler, registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
@@ -455,6 +455,15 @@ export default Plugin.define({
 
     const { handleBareLoop, updateTimers } = createBareLoopHandler({ ctx, config, probe, lifetime, emit, controller })
 
+    // Tick failures used to vanish inside the adapter: a persistently broken heartbeat tick stalled
+    // the queue loop with no trace in the plugin log. Both admission paths start through this
+    // wrapper so the reporter's session is the loop owner and the line lands in the file sink too.
+    const startQueueLoopWithTickReport = (input: QueueStartInput): QueueStartResult =>
+      startQueueLoop({
+        ...input,
+        onTickError: input.onTickError ?? ((sessionID, error) => log.warn("goal queue loop tick failed", { sessionID, error: String(error) })),
+      })
+
     await registerCommands({
       ctx,
       config,
@@ -465,7 +474,7 @@ export default Plugin.define({
       arm,
       resetPending,
       handleBareLoop,
-      startQueueLoop,
+      startQueueLoop: startQueueLoopWithTickReport,
       stopQueueLoop,
       queueStatus,
     })
@@ -545,7 +554,7 @@ export default Plugin.define({
       background,
       agentIdFor,
       handleBareLoop,
-      startQueueLoop,
+      startQueueLoop: startQueueLoopWithTickReport,
       stopQueueLoop,
       resetPending,
       resetTrimSessions,

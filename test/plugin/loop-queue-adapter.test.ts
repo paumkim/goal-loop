@@ -37,6 +37,20 @@ class FakeAPI implements OpenCode {
 
 const tmp = () => mkdtempSync(join(tmpdir(), "loop-adapter-"))
 
+/** An OpenCode API whose parent prompt throws while `failing()` holds; child (planner) prompts always land. */
+const flagApi = (failing: () => boolean) => {
+  const prompts: { session: string; text: string; delivery: string }[] = []
+  const api: OpenCode = {
+    createChild: () => ({ id: "ses_child" }),
+    prompt(session: string, text: string, delivery: "queue" | "steer") {
+      if (failing() && session === "ses_parent") throw new Error("transport down")
+      prompts.push({ session, text, delivery })
+    },
+    sessionExists: () => true,
+  }
+  return { api, prompts }
+}
+
 beforeEach(() => resetQueueLoopsForTests())
 
 describe("queue loop adapter", () => {
@@ -175,5 +189,85 @@ describe("queue loop adapter", () => {
     const q = join(cwd, ".term/loop/queue.jsonl")
     expect(Q.count(q, "active")).toBe(1)
     expect(loadConfigFromDir(join(cwd, ".term/loop")).parent).toBe("ses_parent")
+  })
+
+  test("a failed tick is reported once per failure run, loses no goal, and recovery re-arms the report", () => {
+    const cwd = tmp()
+    let failing = false
+    const { api } = flagApi(() => failing)
+    const { id } = startQueueLoop({ sessionID: "ses_parent", objective: "first", cwd, api, heartbeatMs: 0 })
+    const q = join(cwd, ".term/loop/queue.jsonl")
+    Q.markDone(q, id, Date.now(), "done")
+    Q.addGoal(q, "second", Date.now())
+
+    const reports: { sessionID: string; error: unknown }[] = []
+    const onTickError = (sessionID: string, error: unknown): void => {
+      reports.push({ sessionID, error })
+    }
+    failing = true
+    expect(tickQueueLoop("ses_parent", api, onTickError)).toBeUndefined()
+    expect(tickQueueLoop("ses_parent", api, onTickError)).toBeUndefined()
+    expect(reports).toHaveLength(1)
+    expect(reports[0]!.sessionID).toBe("ses_parent")
+    expect(String(reports[0]!.error)).toContain("transport down")
+    // The failed dispatch rolled back: the goal is still queued for the next beat.
+    expect(Q.count(q, "queued")).toBe(1)
+
+    failing = false
+    expect(tickQueueLoop("ses_parent", api, onTickError)?.action).toBe("work")
+    expect(reports).toHaveLength(1)
+
+    // A later failure is a new run and reports again.
+    Q.markDone(q, Q.activeGoal(q)!.id, Date.now(), "done")
+    Q.addGoal(q, "third", Date.now())
+    failing = true
+    expect(tickQueueLoop("ses_parent", api, onTickError)).toBeUndefined()
+    expect(reports).toHaveLength(2)
+  })
+
+  test("the scheduled heartbeat reports tick failures through the reporter given at start", async () => {
+    const cwd = tmp()
+    let failing = false
+    const { api, prompts } = flagApi(() => failing)
+    const reports: { sessionID: string; error: unknown }[] = []
+    const onTickError = (sessionID: string, error: unknown): void => {
+      reports.push({ sessionID, error })
+    }
+    const { id } = startQueueLoop({ sessionID: "ses_parent", objective: "first", cwd, api, heartbeatMs: 10, onTickError })
+    const q = join(cwd, ".term/loop/queue.jsonl")
+    Q.markDone(q, id, Date.now(), "done")
+    Q.addGoal(q, "second", Date.now())
+
+    failing = true
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(reports).toHaveLength(1)
+    expect(reports[0]!.sessionID).toBe("ses_parent")
+    expect(String(reports[0]!.error)).toContain("transport down")
+    expect(Q.count(q, "queued")).toBe(1)
+
+    failing = false
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    expect(prompts.some((p) => p.session === "ses_parent" && p.text.includes("second"))).toBe(true)
+    resetQueueLoopsForTests()
+  })
+
+  test("a throwing tick reporter does not break the tick or lose the goal", () => {
+    const cwd = tmp()
+    let failing = false
+    const { api } = flagApi(() => failing)
+    const { id } = startQueueLoop({ sessionID: "ses_parent", objective: "first", cwd, api, heartbeatMs: 0 })
+    const q = join(cwd, ".term/loop/queue.jsonl")
+    Q.markDone(q, id, Date.now(), "done")
+    Q.addGoal(q, "second", Date.now())
+
+    failing = true
+    const exploded = (): never => {
+      throw new Error("reporter exploded")
+    }
+    expect(tickQueueLoop("ses_parent", api, exploded)).toBeUndefined()
+    expect(Q.count(q, "queued")).toBe(1)
+
+    failing = false
+    expect(tickQueueLoop("ses_parent", api)?.action).toBe("work")
   })
 })
