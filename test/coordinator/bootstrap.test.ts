@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -116,6 +116,29 @@ describe("appendGitignoreRules", () => {
     const again = appendGitignoreRules(root, ["worktree/", ".term/goal-loop/", "node_modules"])
     expect(again.added).toEqual([])
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(content)
+  })
+  test("leaves an existing but unreadable .gitignore unchanged", () => {
+    const root = scratch()
+    const gitignorePath = join(root, ".gitignore")
+    const original = "node_modules\ncustom-rule\n"
+    writeFileSync(gitignorePath, original)
+    chmodSync(gitignorePath, 0o200)
+    try {
+      let readable = true
+      try {
+        readFileSync(gitignorePath, "utf8")
+      } catch {
+        readable = false
+      }
+      // Root ignores file modes, so the unreadable fault cannot be staged there.
+      if (!readable) {
+        expect(appendGitignoreRules(root, ["worktree/"])).toEqual({ created: false, added: [], existed: true })
+        chmodSync(gitignorePath, 0o600)
+        expect(readFileSync(gitignorePath, "utf8")).toBe(original)
+      }
+    } finally {
+      chmodSync(gitignorePath, 0o600)
+    }
   })
   test("creates .gitignore when missing", () => {
     const root = scratch()
