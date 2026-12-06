@@ -96,7 +96,8 @@ export function readHostBackground(
     try {
       raw = readFileSync(path, "utf8")
     } catch (error) {
-      if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+      const code = (error as { code?: unknown } | null)?.code
+      if (code !== "ENOENT" && code !== "ENOTDIR") {
         try {
           options.onError?.(error)
         } catch {

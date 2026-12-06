@@ -87,6 +87,13 @@ describe("loop config", () => {
     expect(() => loadConfigFromDir(dir)).toThrow(`loop: no config at ${join(dir, "config.json")}. Run: loop init --parent <session-id>`);
   });
 
+  test("a config path under a regular file proves absence (ENOTDIR) and reports no config", () => {
+    const dir = mkdtempSync(join(tmpdir(), "loop-cfg-"));
+    const fileAsDir = join(dir, "not-a-dir");
+    writeFileSync(fileAsDir, "");
+    expect(() => loadConfigFromDir(fileAsDir)).toThrow(`loop: no config at ${join(fileAsDir, "config.json")}. Run: loop init --parent <session-id>`);
+  });
+
   test("a malformed config reports the read failure, not a missing config", () => {
     const dir = mkdtempSync(join(tmpdir(), "loop-cfg-"));
     writeFileSync(join(dir, "config.json"), "{ not json");

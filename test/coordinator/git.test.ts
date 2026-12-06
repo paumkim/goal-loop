@@ -89,6 +89,26 @@ describe("coordinatorRoot", () => {
     // snapshot and a parked worker is never woken for its merge turn.
     expect(coordinatorRoot({ root: join(main, "worktree"), gitDir })).toBe(main)
   })
+  test("a looped commondir in a worktrees/<name> gitdir still resolves to the main checkout", () => {
+    const root = repo(["dev"], "dev")
+    const gitDir = join(root, ".git", "worktrees", "lease")
+    mkdirSync(gitDir, { recursive: true })
+    loopSymlink(join(gitDir, "commondir"))
+    writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/dev\n")
+    // Reading commondir fails with ELOOP; falling back to the worktree root anchors
+    // coordinator state in the worktree's committed snapshot instead of the main checkout.
+    // The linked-worktree layout (<main>/.git/worktrees/<name>) derives the common dir.
+    expect(coordinatorRoot({ root: join(root, "worktree"), gitDir })).toBe(root)
+    expect(branchExists(gitDir, "dev")).toBe(true)
+    expect(headSha(gitDir)).toBe("0".repeat(40))
+  })
+  test("a looped commondir outside the worktrees layout does not invent a main checkout", () => {
+    const root = scratch()
+    const gitDir = join(scratch(), "custom-git")
+    mkdirSync(gitDir, { recursive: true })
+    loopSymlink(join(gitDir, "commondir"))
+    expect(coordinatorRoot({ root, gitDir })).toBe(root)
+  })
   test("a pointer without a commondir falls back to the repository root", () => {
     const root = scratch()
     const real = join(root, "elsewhere", "git")

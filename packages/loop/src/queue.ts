@@ -47,7 +47,8 @@ function readRaw(path: string): string {
     // in its place, a permission error) must surface instead of reading as "no goals": callers
     // would otherwise dispatch on a phantom-empty queue, report zeroed status, and never learn
     // why. Corrupt lines inside a readable file still skip in `load` below.
-    if ((error as { code?: unknown } | null)?.code === "ENOENT") return "";
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === "ENOENT" || code === "ENOTDIR") return "";
     throw new Error(`loop queue: could not read queue at ${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
 }
@@ -82,25 +83,40 @@ function sleepMs(ms: number): void {
 }
 
 /** Run `fn` holding an exclusive lock on the queue. Cross-process safe via an atomic `open(..., "wx")`.
- *  On timeout the caller proceeds unlocked rather than deadlocking; the lock is reclaimed if a crashed
- *  writer left it behind. */
+ *  On timeout against a genuinely held lock the caller proceeds unlocked rather than deadlocking;
+ *  the lock is reclaimed if a crashed writer left it behind. Only `EEXIST` from the exclusive open
+ *  is contention: any other failure to create the lock (unwritable or looped lock path, a queue
+ *  directory that cannot be created) fails loudly instead of silently running unlocked, where two
+ *  writers could both dispatch the same goal. */
 function withLock<T>(path: string, fn: () => T, timeoutMs = 5_000): T {
   const lockPath = `${path}.lock`;
   const start = Date.now();
   let fd: number | undefined;
+  const lockFailure = (error: unknown): Error =>
+    new Error(`loop queue: could not acquire lock at ${lockPath}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   for (;;) {
     try {
       mkdirSync(dirname(path), { recursive: true });
+    } catch (error) {
+      throw lockFailure(error);
+    }
+    try {
       fd = openSync(lockPath, "wx");
       break;
-    } catch {
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== "EEXIST") throw lockFailure(error);
       try {
         if (Date.now() - statSync(lockPath).mtimeMs > 15_000) {
           unlinkSync(lockPath); // stale lock from a crashed writer
           continue;
         }
-      } catch {
-        /* released between stat and unlink */
+      } catch (holderError) {
+        // ENOENT/ENOTDIR: released between the failed open and this stat; retry at once.
+        // Anything else (ELOOP/EACCES on the lock) leaves the holder unknown, and proceeding
+        // unlocked after the timeout would break the mutual exclusion this lock exists for.
+        const holderCode = (holderError as { code?: unknown } | null)?.code;
+        if (holderCode === "ENOENT" || holderCode === "ENOTDIR") continue;
+        throw lockFailure(holderError);
       }
       if (Date.now() - start >= timeoutMs) break;
       sleepMs(2);

@@ -33,7 +33,8 @@ export function loadConfig(path: string = configPath(), onError?: (error: unknow
   try {
     raw = readFileSync(path, "utf8")
   } catch (error) {
-    if ((error as { code?: unknown } | null)?.code !== "ENOENT") reportLoadError(error)
+    const code = (error as { code?: unknown } | null)?.code
+    if (code !== "ENOENT" && code !== "ENOTDIR") reportLoadError(error)
     return {}
   }
   try {

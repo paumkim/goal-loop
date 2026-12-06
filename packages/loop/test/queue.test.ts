@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Q } from "../src/queue.ts";
@@ -38,6 +38,22 @@ describe("queue event log", () => {
     expect(() => Q.count(p, "queued")).toThrow(`loop queue: could not read queue at ${p}:`);
     expect(() => Q.nextQueued(p)).toThrow(`loop queue: could not read queue at ${p}:`);
   });
+
+  test("a queue under a regular file proves absence (ENOTDIR) and loads empty", () => {
+    const dir = tmp();
+    const fileAsDir = join(dir, "not-a-dir");
+    writeFileSync(fileAsDir, "");
+    expect(Q.load(join(fileAsDir, "queue.jsonl"))).toEqual([]);
+  });
+
+  test("a looped lock file fails loudly instead of proceeding unlocked after the timeout", () => {
+    const p = join(tmp(), "queue.jsonl");
+    const lockPath = `${p}.lock`;
+    symlinkSync(lockPath, lockPath); // stat fails with ELOOP on any uid
+    expect(() => Q.addGoal(p, "g", 1)).toThrow(`loop queue: could not acquire lock at ${lockPath}:`);
+    expect(lstatSync(lockPath).isSymbolicLink()).toBe(true);
+    expect(existsSync(p)).toBe(false);
+  }, 15_000);
 
   test("last event per id wins", () => {
     const p = join(tmp(), "queue.jsonl");

@@ -222,7 +222,8 @@ export function withStandbyActivity(background: BackgroundPort, isStandby: (sess
  * A throwing `onError` hook is fenced off, mirroring the store's error hook.
  */
 function reportReadFailure(error: unknown, onError?: (error: unknown) => void): void {
-  if ((error as { code?: unknown } | null)?.code === "ENOENT") return
+  const code = (error as { code?: unknown } | null)?.code
+  if (code === "ENOENT" || code === "ENOTDIR") return
   try {
     onError?.(error)
   } catch {

@@ -13,7 +13,7 @@
  * mode to direct commits, or re-creating a branch that may already exist.
  */
 import { readFileSync, statSync } from "node:fs"
-import { dirname, isAbsolute, join, resolve } from "node:path"
+import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import type { CommitPolicy, CommitRequest } from "../foundation/types.ts"
 import { isWindowsDrivePathOnPosix } from "./wire.ts"
 
@@ -63,19 +63,35 @@ export function findRepository(start: string): Repository | undefined {
  * without a `commondir` is an ordinary checkout and already resolves to the right root.
  */
 export function coordinatorRoot(repository: Repository): string {
-  try {
-    // Read commondir directly rather than existsSync-gating it: ENOENT is the ordinary
-    // checkout and falls through the same catch, while a presence-unknown commondir must
-    // not be mistaken for one that proved there is no main checkout to resolve to.
-    const common = readFileSync(join(repository.gitDir, "commondir"), "utf8").trim()
-    if (common) {
-      const root = dirname(resolve(repository.gitDir, common))
-      if (presentOrUnknown(join(root, ".git"))) return root
-    }
-  } catch {
-    // No readable commondir: fall through to the repository's own root.
+  // Read commondir directly rather than existsSync-gating it: ENOENT is the ordinary
+  // checkout, while a presence-unknown commondir must not be mistaken for one that
+  // proved there is no main checkout to resolve to (see `commonDir`).
+  const common = commonDir(repository.gitDir)
+  if (common) {
+    const root = dirname(common)
+    if (presentOrUnknown(join(root, ".git"))) return root
   }
   return repository.root
+}
+
+/**
+ * The shared git directory named by `gitDir`'s `commondir` file, or undefined when the
+ * file proves absent (ordinary checkout) or is empty. A commondir that cannot be read
+ * (ELOOP/EACCES) is unknown, never proved absent: in the linked-worktree layout git
+ * always writes `../..` into `<main>/.git/worktrees/<name>/commondir`, so the common
+ * dir is derivable from the shape alone and refs/state still resolve to the main
+ * checkout. Any other shape invents nothing and reports no common dir, as before.
+ */
+function commonDir(gitDir: string): string | undefined {
+  try {
+    const common = readFileSync(join(gitDir, "commondir"), "utf8").trim()
+    if (!common) return undefined
+    return isAbsolute(common) ? common : resolve(gitDir, common)
+  } catch (error) {
+    if (provesAbsence(error)) return undefined
+    if (basename(dirname(gitDir)) !== "worktrees") return undefined
+    return resolve(gitDir, "../..")
+  }
 }
 
 /**
@@ -165,11 +181,8 @@ export function branchExists(gitDir: string, branch: string): boolean {
  */
 function refDirs(gitDir: string): string[] {
   const dirs = [gitDir]
-  const common = read(join(gitDir, "commondir"))
-  if (common) {
-    const target = common.trim()
-    if (target) dirs.push(isAbsolute(target) ? target : resolve(gitDir, target))
-  }
+  const common = commonDir(gitDir)
+  if (common) dirs.push(common)
   return dirs
 }
 
@@ -283,9 +296,10 @@ export function detectCoordinator(root: string, pluginBin?: string, onError?: (e
     // Config unreadable or malformed: detection still holds on markers alone, but the
     // fallback defaults (`dev` branch / `worktree` dir) must not pass silently — a custom
     // devBranch or worktreeDir in that config would be lost with no trace. A missing config
-    // (ENOENT, detection came from state plus a bin) is the ordinary marker-only case and
-    // stays silent. A throwing `onError` hook is fenced off, mirroring the store's error hook.
-    if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+    // (ENOENT/ENOTDIR, detection came from state plus a bin) is the ordinary marker-only
+    // case and stays silent. A throwing `onError` hook is fenced off, mirroring the store's error hook.
+    const code = (error as { code?: unknown } | null)?.code
+    if (code !== "ENOENT" && code !== "ENOTDIR") {
       try {
         onError?.(error)
       } catch {
