@@ -14,6 +14,7 @@ import { join, isAbsolute } from "node:path";
 import {
   PLUGIN_PACKAGE,
   PLUGIN_SPEC,
+  addPluginText,
   resolveScope,
   install,
   uninstall,
@@ -1134,6 +1135,47 @@ describe("pre-rename repository slug (opencode-goalv2 → goal-loop)", () => {
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("installed: yes (pre-rename");
     expect(r.stdout).toContain("goal-loop install");
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("addPluginText treats a pre-rename entry as already installed instead of stacking", () => {
+    const text = `{\n  "plugins": [\n    "${OLD}"\n  ]\n}\n`;
+    const r = addPluginText(text);
+    expect(r.already).toBe(true);
+    expect(r.text).toBe(text);
+  });
+
+  test("uninstall after migrating a legacy-only skeleton does not resurrect the legacy entry", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(
+      home,
+      "opencode.jsonc",
+      `{\n  "$schema": "https://opencode.ai/config.json",\n  "plugins": [\n    "${OLD}"\n  ]\n}\n`,
+    );
+    install([], { env: envFor(home), cwd: home }); // migrates; its backup holds the legacy entry
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("(only install's skeleton remained)");
+    // The legacy-containing backup is not plugin-free, so nothing qualifies as the
+    // pre-install original: the skeleton is deleted, never overwritten with it.
+    expect(existsSync(file)).toBe(false);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("uninstall --restore refuses a legacy-only backup as not plugin-free", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(
+      home,
+      "opencode.jsonc",
+      `{\n  "$schema": "https://opencode.ai/config.json",\n  "plugins": [\n    "${OLD}"\n  ]\n}\n`,
+    );
+    install([], { env: envFor(home), cwd: home });
+    const r = uninstall(["--restore"], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("no pre-install (plugin-free) backup");
+    const text = readFileSync(file, "utf8");
+    expect(text).toContain(PLUGIN_SPEC);
+    expect(text).not.toContain(OLD);
     rmSync(home, { recursive: true, force: true });
   });
 });
