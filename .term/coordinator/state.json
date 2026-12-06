@@ -2412,6 +2412,21 @@
       "submittedAt": "2026-12-06T05:42:26Z",
       "mergedAt": "2026-12-06T05:47:12Z",
       "mergedInto": "dev"
+    },
+    "session-reports-scan-log-errors": {
+      "agent": "build",
+      "paths": "src/plugin/hooks/tools.ts,src/plugin/setup.ts,test/runtime/session-reports.test.ts",
+      "branch": "wt/session-reports-scan-log-errors",
+      "worktree": "worktree/wt-session-reports-scan-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T05:51:45Z",
+      "activityAt": "2026-12-06T05:55:32Z",
+      "activity": "submitted session-reports-scan-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T05:51:45Z",
+      "submittedAt": "2026-12-06T05:55:32Z",
+      "mergedAt": "2026-12-06T05:57:20Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
