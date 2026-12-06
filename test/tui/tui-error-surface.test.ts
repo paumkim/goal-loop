@@ -131,6 +131,18 @@ describe("src/tui/mount.tsx HUD keymap handlers", () => {
     expect(mount).toContain('logUiError("hud pill mouse-up failed", error)')
   })
 
+  test("work-loop poll logs a fault once per distinct failure instead of swallowing it silently", () => {
+    const start = mount.indexOf("const fetchWork")
+    const poll = mount.slice(start, mount.indexOf("const timer = setInterval", start))
+    // The poll runs every second and keeps the last paint on failure, so a dead RPC bridge
+    // retried silently forever; an identical repeat must not flood the host log either.
+    expect(poll).toContain("} catch (error) {")
+    expect(poll).toContain("signature !== lastWorkPollError")
+    expect(poll).toContain('logUiError("work-loop poll failed", error)')
+    // A successful read clears the memory so a later, identical failure warns again.
+    expect(poll).toContain("lastWorkPollError = undefined")
+  })
+
   test("context rows derive straight from the goal — no always-true wiring guard", () => {
     // This mount wires copy and dossier unconditionally, so threading a constant
     // MENU_WIRING through contextRowsFor only re-checks a branch that can never be
