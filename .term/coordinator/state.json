@@ -3187,12 +3187,15 @@
       "paths": "src/plugin/harness/index.ts,test/plugin/judge.test.ts,test/plugin/planner.test.ts",
       "branch": "wt/harness-observer-stream-log-errors",
       "worktree": "worktree/wt-harness-observer-stream-log-errors",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-06T14:16:28Z",
-      "activityAt": "2026-12-06T14:16:28Z",
-      "activity": "claimed harness-observer-stream-log-errors — ready for work",
+      "activityAt": "2026-12-06T14:20:06Z",
+      "activity": "submitted harness-observer-stream-log-errors — awaiting merge",
       "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
-      "sessionAt": "2026-12-06T14:16:28Z"
+      "sessionAt": "2026-12-06T14:16:28Z",
+      "submittedAt": "2026-12-06T14:20:06Z",
+      "mergedAt": "2026-12-06T14:22:01Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
