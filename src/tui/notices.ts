@@ -88,15 +88,19 @@ export const createNotices = (deps: NoticesDeps) => {
     if (important)
       try {
         // Best-effort like the toast: a host-side notify failure (renderer gone, OS notification
-        // refused, attention subsystem detached) must never surface as an unhandled rejection.
+        // refused, attention subsystem detached) must never surface as an unhandled rejection —
+        // and must not vanish either: this notify is the only signal that reaches a blurred,
+        // away user for an achieved/failed goal, so a silent failure reads as "no sound ever
+        // came" with no trace in the host log. Log it (fenced inside logUiError) and move on;
+        // the toast already landed.
         void deps.notify({
           title: `OpenCode \u00B7 ${notice.title}`,
           message: notice.message,
           notification: { when: "blurred" },
           sound: { name: notice.kind === "achieved" ? "done" : "error", when: "blurred" },
-        }).catch(() => {})
-      } catch {
-        // Attention is best-effort; the toast already landed.
+        }).catch((error) => logUiError("notice attention notify failed", error))
+      } catch (error) {
+        logUiError("notice attention notify failed", error)
       }
   }
   return { trail: noticeTrail, sessionLabel, onNotice }
