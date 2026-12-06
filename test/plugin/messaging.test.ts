@@ -3,6 +3,7 @@ import plugin from "../../index.ts"
 import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
 import { isMergeTurnWakeText, mergeTurnWakeText } from "../../src/core/coordinator/coordinator-wait.ts"
 import { isMessageWake, repository, context } from "./helpers"
+import { setupMessaging } from "../../src/plugin/hooks/messaging.ts"
 
 describe("agent-to-agent messaging (enabled with the plugin)", () => {
   const toolContext = (sessionID: string) => ({
@@ -443,6 +444,42 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     } finally {
       await dispose()
     }
+  })
+
+  test("a failed session lookup is warned, and the caller still falls back to its own address", async () => {
+    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    const messaging = setupMessaging({
+      ctx: {
+        storage: {
+          get: async () => undefined,
+          set: async () => {},
+          remove: async () => {},
+          scan: async () => ({ entries: [] }),
+        },
+        session: {
+          get: async () => {
+            throw new Error("host session lookup down")
+          },
+        },
+      } as any,
+      log: {
+        info: () => {},
+        warn: (message: string, fields?: Record<string, unknown>) => {
+          warnings.push({ message, fields })
+        },
+        error: () => {},
+      },
+      probe: false,
+      lifetime: new AbortController(),
+      emit: { changed: () => {}, notice: () => {} },
+      sessionModel: async () => undefined,
+      spawnEvaluator: async () => {
+        throw new Error("not used")
+      },
+    } as any)
+    // The fallback is the point: a lookup failure must not break the send, only name itself in the log.
+    expect(await messaging.agentIdFor("ses_worker")).toBe("ses_worker")
+    expect(warnings).toEqual([{ message: "goal agent session lookup failed", fields: { sessionID: "ses_worker", error: "Error: host session lookup down" } }])
   })
 
   test("probe mode stores no message and wakes no parent", async () => {

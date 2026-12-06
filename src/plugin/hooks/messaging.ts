@@ -89,7 +89,12 @@ export function setupMessaging(deps: MessagingDeps) {
       .catch((error) => log.warn("goal standby restore failed", { error: String(error) }))
   }
   const agentIdFor = async (sessionID: string): Promise<string> => {
-    const info = await ctx.session.get({ sessionID }).catch(() => undefined) as { parentID?: unknown } | undefined
+    // A failed lookup falls back to the session's own address below, so a send still lands — but
+    // silently addressing mail to the child instead of its parent is a misdelivery nobody can see.
+    const info = await ctx.session.get({ sessionID }).catch((error) => {
+      log.warn("goal agent session lookup failed", { sessionID, error: String(error) })
+      return undefined
+    }) as { parentID?: unknown } | undefined
     const parent = info?.parentID
     return typeof parent === "string" && parent !== "" && parent !== sessionID ? parent : sessionID
   }
