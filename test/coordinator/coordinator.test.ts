@@ -174,6 +174,73 @@ describe("git status failure is unknown, never clean", () => {
     // Removal is refused while status is blind, never forced blind: the bytes survive.
     expect(readFileSync(join(wt, "half-done.ts"), "utf8")).toBe("export const half = 1\n")
   })
+
+  test("doctor warns instead of staying silent when a live lease's dirtiness is unknown", () => {
+    setup("true")
+    expect(run(dir, ["claim", "blind-doctor", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-blind-doctor")
+    writeFileSync(join(wt, "loose.txt"), "loose\n")
+    loopGitIndex(wt)
+    const doc = run(dir, ["doctor", "--json", "--quick"])
+    expect(doc.status).toBe(0)
+    const parsed = JSON.parse(doc.stdout)
+    expect(parsed.checks.some((c: { name: string; level: string; message: string }) =>
+      c.name === "live-lease-dirty" && c.level === "warn" && c.message.includes("unknown"))).toBe(true)
+  })
+})
+
+describe("worktree path present but not a directory is unknown, never absent", () => {
+  // Replace the worktree path with a regular file: present, but not a directory.
+  // (A symlink component is refused earlier by contained_worktree_rel; a regular
+  // file passes containment and reaches the `[ -d ]` decision gates.)
+  const fileWorktreePath = (wt: string) => {
+    rmSync(wt, { recursive: true, force: true })
+    writeFileSync(wt, "not a directory\n")
+  }
+
+  test("release blocks on an uninspectable worktree path and forced release leaves it in place", () => {
+    setup("true")
+    expect(run(dir, ["claim", "loop-release", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-loop-release")
+    writeFileSync(join(wt, "half-done.ts"), "export const half = 1\n")
+    fileWorktreePath(wt)
+    const refused = run(dir, ["release", "loop-release"])
+    expect(refused.status).toBe(1)
+    expect(refused.stderr).toContain("unknown")
+    expect(lease("loop-release").status).toBe("claimed")
+
+    const forced = run(dir, ["release", "loop-release", "--force"])
+    expect(forced.status).toBe(0)
+    expect(forced.stderr).toContain("present but not a directory")
+    expect(forced.stderr).toContain("could not remove worktree")
+    expect(lease("loop-release").status).toBe("done")
+    // Removal refuses a present-but-not-directory path instead of silently returning
+    // success: the path itself is left untouched.
+    expect(readFileSync(wt, "utf8")).toBe("not a directory\n")
+  })
+
+  test("doctor fails distinctly on a live lease whose worktree path is present but not a directory", () => {
+    setup("true")
+    expect(run(dir, ["claim", "file-doctor", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-file-doctor")
+    fileWorktreePath(wt)
+    const doc = run(dir, ["doctor", "--json", "--quick"])
+    expect(doc.status).toBe(1)
+    const parsed = JSON.parse(doc.stdout)
+    expect(parsed.checks.some((c: { name: string; level: string; message: string }) =>
+      c.name === "live-lease-worktree" && c.level === "fail" && c.message.includes("present but not a directory"))).toBe(true)
+  })
+
+  test("doctor fails on an orphaned merge-lock path that is present but not a directory", () => {
+    setup("true")
+    const lockDir = join(dir, ".term", "coordinator", ".merge-lock")
+    rmSync(lockDir, { recursive: true, force: true })
+    symlinkSync(lockDir, lockDir)
+    const doc = run(dir, ["doctor", "--json", "--quick"])
+    expect(doc.status).toBe(1)
+    const parsed = JSON.parse(doc.stdout)
+    expect(parsed.checks.some((c: { name: string; level: string }) => c.name === "merge-lock-orphan" && c.level === "fail")).toBe(true)
+  })
 })
 
 describe("coordinator merge-next", () => {
