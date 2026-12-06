@@ -2487,6 +2487,33 @@
       "submittedAt": "2026-12-06T06:40:42Z",
       "mergedAt": "2026-12-06T06:42:29Z",
       "mergedInto": "dev"
+    },
+    "native-timeout-flow": {
+      "agent": "tinsel-alpha",
+      "paths": "src/runtime/evaluator.ts,src/plugin/setup.ts,src/core/foundation/config.ts,src/runtime/controller/verify.ts,src/runtime/ports.ts,test/runtime/evaluator.test.ts,test/runtime/verifier.test.ts,test/runtime/verify.test.ts,test/core/config-defaults.test.ts,docs/config.html,README.md,SPEC.md",
+      "branch": "wt/native-timeout-flow",
+      "worktree": "worktree/wt-native-timeout-flow",
+      "status": "claimed",
+      "createdAt": "2026-12-06T06:45:10Z",
+      "activityAt": "2026-12-06T06:45:10Z",
+      "activity": "claimed native-timeout-flow — ready for work",
+      "session": "ses_db5f26d49ffegCT1evZjd3dBsB",
+      "sessionAt": "2026-12-06T06:45:10Z"
+    },
+    "host-config-log-errors": {
+      "agent": "build",
+      "paths": "src/agents/config.ts,src/agents/foreground.ts,test/agents/config.test.ts",
+      "branch": "wt/host-config-log-errors",
+      "worktree": "worktree/wt-host-config-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T06:48:08Z",
+      "activityAt": "2026-12-06T06:52:01Z",
+      "activity": "submitted host-config-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T06:48:09Z",
+      "submittedAt": "2026-12-06T06:52:01Z",
+      "mergedAt": "2026-12-06T06:53:49Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
