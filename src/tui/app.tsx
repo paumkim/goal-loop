@@ -25,12 +25,12 @@ import type { GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { createGoalMirror } from "../core/judging/mirror.ts"
 import { createDossierActions } from "./actions.ts"
 import { registerGlobalKeymap } from "./keymap.ts"
-import { COPY_ACK_MS, TOAST_COPY_MS, TOAST_DIALOG_ERROR_MS, TOAST_ERROR_MS } from "./constants.ts"
+import { COPY_ACK_MS } from "./constants.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
 import { dialogStatusCommands } from "../core/ui/dialog-keys.ts"
 import { parseListGoalOutput } from "../core/coordinator/wire.ts"
 import { applyIntentSignal, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type IntentSignal, type ActivityMap } from "./intent.ts"
-import { createTimerBookkeeping, createFindOpenState, logUiError, elapsedOf, expireEntriesAndSweepActivity, createStorageRefresher, createSessionPuller, createDialogNoticeRefresher, repullStaleSessions, pullUnprovenSessions } from "./app-helpers.ts"
+import { createTimerBookkeeping, createFindOpenState, logUiError, elapsedOf, expireEntriesAndSweepActivity, createStorageRefresher, createSessionPuller, createDialogNoticeRefresher, repullStaleSessions, pullUnprovenSessions, createToaster, createClipboardCopier, createClearGoalRequester, createDashboardOpener, createStatusDialogCloser, createStatusDialogShower, createHostOpeners, createCompletionReleaser, createDossierActionRunner } from "./app-helpers.ts"
 import { createHudView } from "./mount.tsx"
 import { createSessionCache } from "./session-cache.ts"
 import { createNotices } from "./notices.ts"
@@ -129,6 +129,10 @@ export default Plugin.define({
     const [dialogNoticeStale, setDialogNoticeStale] = createSignal(false)
     const { findOpen: statusFindOpen, setFindOpen: setStatusFindOpen, resetFindOpen } = createFindOpenState()
     const [scrollRef, setScrollRef] = createSignal<ScrollBoxRenderable | undefined>(undefined)
+    const { openViewTranscript, openTranscript, openTab } = createHostOpeners({
+      navigateToSession: (sessionID) => context.ui.router.navigate({ type: "session", sessionID }),
+      openTab: (sessionID) => context.ui.tabs.open(sessionID),
+    })
     const statusBody = (sessionID: string, fallback: string) => {
       const entry = () => entries()[sessionID]
       const goal = () => entry()?.goal ?? undefined
@@ -154,7 +158,7 @@ export default Plugin.define({
         onSignDossier: () => { const g = entries()[sessionID]?.goal; return signRecordAction(sessionID, g) },
         onSealDossier: () => { const g = entries()[sessionID]?.goal; return sealRecordAction(sessionID, g) },
         onCopyDossierSection: (_label, raw) => copyToClipboard(raw, sessionID, "section"),
-        onViewTranscript: (target) => { try { context.ui.router.navigate({ type: "session", sessionID: target }) } catch (error) { logUiError("view transcript failed", error) } },
+        onViewTranscript: openViewTranscript,
         mono: reducedColor,
         view: () => dialogView(),
         onViewChange: (v) => setDialogView(v),
@@ -168,34 +172,17 @@ export default Plugin.define({
       }
       return <StatusDialogBody {...bodyProps} onFindOpenChange={setStatusFindOpen} />
     }
-    /**
-     * Closes the detail dialog the same way the Esc key does: `ui.dialog.clear()` tears down the
-     * active dialog (host modal mode off, backdrop gone, the dialog's onClose runs — which also
-     * resets the plugin's dialog-open flag and scroll ref). The mouse click on the header's
-     * `esc` label calls this directly; the flag resets here too so the keymap layer disarms even
-     * if the host never fires onClose for a programmatically cleared dialog.
-     */
-    const closeStatusDialog = () => {
-      try {
-        context.ui.dialog.clear()
-      } catch (error) { logUiError("close status dialog failed", error) }
-      setStatusDialogOpen(false)
-      setStatusDialogSession(undefined)
-      resetFindOpen()
-      setScrollRef(undefined)
-    }
-    const showStatusDialog = (sessionID: string, fallback: string) => {
-      try {
-        showStatusDialogInner(sessionID, fallback)
-      } catch (error) {
-        logUiError("status dialog failed", error)
-        try {
-          context.ui.toast.show({ title: "goal plugin error (dialog)", message: userFacingError(error), variant: "error", duration: TOAST_DIALOG_ERROR_MS })
-        } catch {
-          // Even the error toast must not take the plugin down.
-        }
-      }
-    }
+    const closeStatusDialog = createStatusDialogCloser({
+      clearDialog: () => context.ui.dialog.clear(),
+      setOpen: (open) => setStatusDialogOpen(open),
+      setSession: (sessionID) => setStatusDialogSession(sessionID),
+      resetFindOpen,
+      clearScrollRef: (value) => setScrollRef(value),
+    })
+    const showStatusDialog = createStatusDialogShower({
+      showInner: (sessionID, fallback) => showStatusDialogInner(sessionID, fallback),
+      showToast: (options) => context.ui.toast.show(options),
+    })
     const showStatusDialogInner = (sessionID: string, fallback: string) => {
       setScrollRef(undefined)
       setStatusEscHovered(false)
@@ -314,14 +301,7 @@ export default Plugin.define({
     // The check-flash window after a goal lands `achieved`: per session, self-terminating, setup-scope
     // like the ack registry. A view acknowledgment riding the breath's crest — never state, never stored.
     const [flashing, setFlashing] = createSignal<ReadonlySet<string>>(new Set())
-    const releaseCompletion = (sessionID: string) => {
-      try {
-        if (hud.getHudSession() === sessionID) hud.setHudSession(undefined)
-        hud.setContextOpen(false)
-        hud.setContextIndex(0)
-        hud.dropPin(sessionID)
-      } catch (error) { logUiError("hud completion release failed", error) }
-    }
+    const releaseCompletion = createCompletionReleaser({ hud: () => hud })
     const noteTerminal = (sessionID: string, goal: GoalSnapshot) => {
       const ack = { goal, at: Date.now() }
       setTerminalAcks((previous) => ({ ...previous, [sessionID]: ack }))
@@ -418,28 +398,7 @@ export default Plugin.define({
       }
     }
 
-    const safeToast = (options: { title: string; message: string; variant?: "info" | "success" | "warning" | "error"; sessionID?: string; duration?: number }) => {
-      try {
-        context.ui.toast.show({ ...options, variant: options.variant ?? "info" })
-      } catch {
-        // Never let a toast failure take the plugin down with it.
-      }
-    }
-    /**
-     * One home for a failed-action toast: the full error goes to the host log (stack included), the
-     * toast body carries only plain-language text with the operation in its title. `detail` adds the
-     * target (a directory or file name) without dumping the thrown raw system message.
-     */
-    const toastError = (title: string, error: unknown, sessionID?: string, detail?: string) => {
-      logUiError(title, error)
-      safeToast({
-        title,
-        message: detail ? `${detail}: ${userFacingError(error)}` : userFacingError(error),
-        variant: "error",
-        duration: TOAST_ERROR_MS,
-        sessionID,
-      })
-    }
+    const { safeToast, toastError } = createToaster({ showToast: (options) => context.ui.toast.show(options) })
     // Notice delivery: the dialog's persistent trail, the toast/attention fan-out, and session labels.
     // The RPC list subscription and dialog opener are injected by this root.
     const notices = createNotices({
@@ -466,7 +425,7 @@ export default Plugin.define({
       put,
       statusDialogOpen, refreshOthers,
       onNotice: notices.onNotice,
-      onTab: (sessionID) => { try { context.ui.tabs.open(sessionID) } catch (error) { logUiError("open tab failed", error) } },
+      onTab: openTab,
       catchUp: reconnectCatchUp,
     })
 
@@ -501,32 +460,11 @@ export default Plugin.define({
       setStatusCopied(true)
       timers.noteStatusCopy(COPY_ACK_MS, () => setStatusCopied(false))
     }
-    type CopyWhat = "condition" | "reason" | "summary" | "verify" | "dossier" | "section"
-    const copyLabel: Readonly<Record<CopyWhat, { title: string; message: string }>> = {
-      condition: { title: "condition copied", message: "goal condition is on the clipboard" },
-      reason: { title: "reason copied", message: "the evaluator's reason is on the clipboard" },
-      summary: { title: "summary copied", message: "the summary is on the clipboard" },
-      verify: { title: "verify tail copied", message: "the verifier output tail is on the clipboard" },
-      dossier: { title: "dossier copied", message: "the goal dossier markdown is on the clipboard" },
-      section: { title: "section copied", message: "the quoted dossier section is on the clipboard" },
-    }
-    const copyToClipboard = (text: string, sessionID: string | undefined, what: CopyWhat = "condition"): boolean => {
-      try {
-        const ok = context.renderer.copyToClipboardOSC52(text)
-        const label = copyLabel[what]
-        safeToast({
-          title: ok ? label.title : "copy unavailable",
-          message: ok ? label.message : "the terminal refused OSC52 clipboard access",
-          variant: ok ? "success" : "warning",
-          duration: TOAST_COPY_MS,
-          sessionID,
-        })
-        return ok
-      } catch (error) {
-        toastError("copy failed", error, sessionID)
-        return false
-      }
-    }
+    const copyToClipboard = createClipboardCopier({
+      copyOSC52: (text) => context.renderer.copyToClipboardOSC52(text),
+      safeToast,
+      toastError,
+    })
     const { exportDossier, verifyRecordAction, reachRecordAction, signRecordAction, attestSealedDossierAction, reviewRecordAction, sealRecordAction, dossierIndexAction } = createDossierActions({
       copyToClipboard: (report) => {
         try {
@@ -539,43 +477,12 @@ export default Plugin.define({
       toastError,
       directory: context.location?.directory,
     })
-    // The HUD's clear affordances are one stray hover-click away from erasing an armed goal and its
-    // history (the dialog's [clear goal], the card footer button, the danger row in the context menu,
-    // and the palette command). Every clear path funnels through the host's native confirm dialog;
-    // it fails closed — when the host dialog is unavailable or dismissed, nothing is cleared. The
-    // message names what is actually lost so the decision is informed, not reflexive.
-    const requestClearGoal = (sessionID: string | undefined) => {
-      if (!sessionID) return
-      try {
-        const message = "Clear the armed goal and its history? This cannot be undone."
-        void context.ui.dialog
-          .confirm({ title: "Clear goal", message, label: { confirm: "clear goal", cancel: "keep" } })
-          .then((ok) => {
-            if (ok !== true) return
-            // A confirmed wipe must never fail silently: report the rejection with the same
-            // grammar as a failed copy, so the user learns the goal is still armed.
-            const clearFailed = (error: unknown) =>
-              toastError("clear failed", error, sessionID)
-            try {
-              void rpc.clear({ sessionID }, at(sessionID)).catch(clearFailed)
-            } catch (error) {
-              clearFailed(error)
-            }
-          })
-          .catch((error) => logUiError("clear confirmation failed", error))
-      } catch (error) {
-        // Fail closed: no confirmation, no clear — but the fault still logs.
-        logUiError("clear confirmation failed", error)
-      }
-    }
-    const openDashboard = (sessionID: string | undefined) => {
-      if (!sessionID) return
-      try {
-        const g = entries()[sessionID]?.goal
-        // showStatusDialog disarms the card at the choke point; nothing to reset here.
-        showStatusDialog(sessionID, g?.condition ?? "goal")
-      } catch (error) { logUiError("open dashboard failed", error) }
-    }
+    const requestClearGoal = createClearGoalRequester({
+      confirm: (options) => context.ui.dialog.confirm(options),
+      clear: (sessionID) => rpc.clear({ sessionID }, at(sessionID)),
+      toastError,
+    })
+    const openDashboard = createDashboardOpener({ entries, showStatusDialog })
     // The ambient mount: the persistent pill stripe and its expanding HUD card, with their TUI-local
     // view state (pin registry, armed card session, context menu, breath). It renders through
     // `context.ui.slot` and owns the two HUD keymap layers; the dialog and completion intake read its
@@ -625,11 +532,7 @@ export default Plugin.define({
           return sessionID ? entries()[sessionID]?.goal?.reason : undefined
         },
         transcriptFor: (row) => foreignLiveRows(others(), statusDialogSession())[row - 1]?.sessionID,
-        openTranscript: (sessionID) => {
-          try {
-            context.ui.router.navigate({ type: "session", sessionID })
-          } catch (error) { logUiError("open transcript failed", error) }
-        },
+        openTranscript,
         foreignMoreVisible: () => foreignLiveRows(others(), statusDialogSession()).length > FOREIGN_ROWS_VISIBLE,
         toggleForeignMore: () => setForeignMoreExpanded((v) => !v),
         toggleView: () => setDialogView((v) => (v === "overview" ? "ledger" : v === "ledger" ? "dossier" : "overview")),
@@ -649,15 +552,7 @@ export default Plugin.define({
       if (sessionID) void rpc.status({ sessionID }, at(sessionID)).catch((error) => logUiError("status request failed", error))
     }
 
-    // The dossier palette commands all resolve the same live/queued goal and swallow every failure;
-    // only the terminal action differs. Keep that lookup-and-ignore posture in one place.
-    const runDossierAction = (action: (sessionID: string | undefined, goal: GoalSnapshot | null | undefined) => unknown): void => {
-      try {
-        const sessionID = currentSession()
-        const goal = live(sessionID) ?? entries()[sessionID ?? ""]?.goal
-        action(sessionID, goal)
-      } catch (error) { logUiError("dossier action failed", error) }
-    }
+    const runDossierAction = createDossierActionRunner({ currentSession, live, entries })
 
     registerGlobalKeymap({
       addLayer: (factory) => context.keymap.layer(factory),

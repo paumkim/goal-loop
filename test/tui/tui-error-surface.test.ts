@@ -1,16 +1,31 @@
 /**
- * Kept pins only: negative/exhaustiveness guards plus app/mount setup-closure sites pending extraction.
+ * Kept pins only: negative/exhaustiveness guards, the ErrorBoundary fallback slice, and the
+ * MENU_WIRING absence — the sites with no behavioral equivalent.
+ *
  * A formatter unit test proves the helper is correct; this file proves the TUI has not reintroduced a
  * raw stack or the copy-pasted `error instanceof Error ? error : error` tautology at any toast/fallback
- * site, and that the setup closures in `app.tsx`/`mount.tsx` (toaster/copier/clear/closer/openers/
- * releaser/work-poll/key-handlers/ErrorBoundary — extraction is a next lease) still log their faults.
+ * site (the stripped source now includes `app-helpers.ts`, where the extracted factories live), and
+ * that no catch in the counted files swallows a fault silently. Negative absence is file-wide: a new
+ * site bypassing the formatter has no enumerating harness, so behavioral tests (which cover known
+ * sites) cannot replace it.
  *
- * Injectable-surface error logging is behavioral via fault-injection tests, which replaced the positive
- * title pins that used to live here: dossier actions (`dossier-goal-dir.test.tsx`), notices
+ * Every positive title pin that used to live here is behavioral now. Injectable surfaces are
+ * fault-injected where they were born: dossier actions (`dossier-goal-dir.test.tsx`), notices
  * (`notice-attention-log-errors.test.ts`), the session cache (`session-cache-ensure.test.ts`), the RPC
  * pump (`rpc-pump-setup.test.ts`), the HUD card (`tui-render-card-menu.test.tsx`), the dialog body
  * (`status-dialog-failure.test.tsx`), elsewhere (`tui-render-elsewhere.test.tsx`) and history
- * (`tui-render-history.test.tsx`) — each faults a real callback and asserts the exact log title.
+ * (`tui-render-history.test.tsx`). The `app.tsx`/`mount.tsx` setup closures were extracted verbatim
+ * into `app-helpers.ts` factories (toaster/copier/clear/closer/openers/releaser/runner/shower,
+ * work-poll/key-handlers/context-rows) and are fault-injected in `tui-app-error-factories.test.ts`;
+ * the mount's own toggle/pill/menu-activate faults are covered against the real `createHudView` in
+ * `tui-pill-card-coherence.test.tsx`. The former app aggregates (`toastError>=12`,
+ * `userFacingError>=4`) retired with that extraction: the calls moved to the helpers (actions.ts
+ * alone is ~10), and per-title behavioral tests replace the counting.
+ *
+ * The ErrorBoundary fallback stays a pin because no harness mounts the app root / dialog render
+ * throw, and extracting its JSX for a test would be disproportionate. The MENU_WIRING absence stays
+ * because an always-true wiring guard is unobservable behaviorally — every render test would pass
+ * with it present, which is exactly the dead branch the absence forbids.
  *
  * Formally kept pin (residual-src-read-test-pins).
  */
@@ -19,7 +34,8 @@ import { readFileSync } from "node:fs"
 
 const rawSource =
   readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8") +
-  readFileSync(new URL("../../src/tui/actions.ts", import.meta.url), "utf8")
+  readFileSync(new URL("../../src/tui/actions.ts", import.meta.url), "utf8") +
+  readFileSync(new URL("../../src/tui/app-helpers.ts", import.meta.url), "utf8")
 // Comments must not be able to satisfy a source-level assertion.
 const source = rawSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
 
@@ -32,41 +48,7 @@ describe("src/tui.tsx user-facing error surfaces", () => {
     expect(source).not.toMatch(/String\(error instanceof Error \? error : error\)/)
   })
 
-  test("routes every failed-action toast and both stack sites through the shared formatter", () => {
-    expect(source).toContain('from "./error.ts"')
-    // 12 action toasts go through toastError; the dialog catch and the render fallback call the
-    // formatter directly (one call is inside toastError itself, one in a doc comment).
-    const toastCalls = source.match(/toastError\(/g)?.length ?? 0
-    expect(toastCalls).toBeGreaterThanOrEqual(12)
-    const formatterCalls = source.match(/userFacingError\(/g)?.length ?? 0
-    expect(formatterCalls).toBeGreaterThanOrEqual(4)
-    // The toastError helper is the one site not covered by an individual toast assertion.
-    // Pin its body directly: losing the formatter in either ternary arm must not slip through
-    // the aggregate count (which has one call of slack).
-    const start = source.indexOf("const toastError =")
-    const toastError = source.slice(start, source.indexOf("\n    }\n", start))
-    expect(toastError).toContain("logUiError(title, error)")
-    expect(toastError).toMatch(/detail \? `\$\{detail\}: \$\{userFacingError\(error\)\}` : userFacingError\(error\)/)
-  })
-
-  test("logs the full error where stacks used to be shown to the user", () => {
-    // The dialog catch and the ErrorBoundary fallback must keep the stack in the host log even though
-    // the user only sees the plain line. One shared logger keeps that contract in one place.
-    expect(source).toContain("logUiError(")
-  })
-
-  test("every individual failed-action path is routed, not just counted in aggregate", () => {
-    // Copy and clear are app.tsx setup-closure sites pending extraction (next lease), so their
-    // titles stay pinned here. The dossier titles (export/verify/reach/sign/attest/review/seal/index)
-    // moved to `createDossierActions` in actions.ts and are fault-injected behaviorally in
-    // dossier-goal-dir.test.tsx — every actions.ts site, attest's three included.
-    const titles = [
-      "copy failed",
-      "clear failed",
-    ]
-    for (const title of titles) {
-      expect(source, `${title} is still a raw safeToast`).toMatch(new RegExp(`toastError\\("${title}", error`))
-    }
+  test("no failed-action toast bypasses toastError's plain-text routing", () => {
     // The one remaining "failed" safeToast is the notice-handler catch, whose body is
     // the fixed plain string "see logs" — an intentional error surface, not a raw error dump.
     expect(source).not.toMatch(/safeToast\(\{ title: "(?!goal plugin notice handler failed)[^"]*failed"/)
@@ -74,88 +56,39 @@ describe("src/tui.tsx user-facing error surfaces", () => {
 
   test("no empty catch swallows a fault silently", () => {
     expect(source).not.toContain("catch {}")
-    // releaseCompletion (dead signal cleanup) and runDossierAction (palette lookup):
-    // the swallow stays, the fault still reaches the host log.
-    expect(source).toContain('logUiError("hud completion release failed", error)')
-    expect(source).toContain('logUiError("dossier action failed", error)')
   })
 
-  test("host-chrome navigation faults reach the host log (transcript click/chord, tab open)", () => {
-    // router.navigate (dialog affordance + digit chord) and tabs.open can only fail silently:
-    // there is no in-modal ack for a navigation that never happened, so the click/chord/tab
-    // must leave a host-log line instead of reading as a dead control.
-    expect(source).toContain('logUiError("view transcript failed", error)')
-    expect(source).toContain('logUiError("open transcript failed", error)')
-    expect(source).toContain('logUiError("open tab failed", error)')
-  })
-
-  test("dialog close and clear-confirmation faults reach the host log", () => {
-    // dialog.clear() and dialog.confirm() stay best-effort/fail-closed — flags reset, nothing
-    // cleared — but a click that does nothing and leaves no line reads as a dead control.
-    expect(source).toContain('logUiError("close status dialog failed", error)')
-    expect(source.match(/logUiError\("clear confirmation failed", error\)/g) ?? []).toHaveLength(2)
-  })
-
-  test("opening the dashboard logs a fault from the entries read", () => {
-    // showStatusDialog logs and toasts its own faults; the entries() read in openDashboard
-    // runs before it, so a dead signal there must not swallow the click without a line.
-    expect(source).toContain('logUiError("open dashboard failed", error)')
-  })
-
-  test("the two stack sites keep a plain user line beside a full-error log call", () => {
-    const dialogCatch = source.slice(source.indexOf('showStatusDialogInner(sessionID, fallback)'), source.indexOf("const showStatusDialogInner"))
-    expect(dialogCatch).toContain("logUiError(\"status dialog failed\", error)")
-    expect(dialogCatch).toContain("userFacingError(error)")
-
+  test("the ErrorBoundary fallback keeps a plain user line beside a full-error log call", () => {
+    // The dialog catch that shared this test moved to `createStatusDialogShower` and is
+    // fault-injected in tui-app-error-factories.test.ts; the render fallback JSX stays in
+    // app.tsx (no app-root harness mounts a dialog render throw), so its slice stays pinned.
     const fallback = source.slice(source.indexOf("<ErrorBoundary"), source.indexOf("</ErrorBoundary>"))
-    expect(fallback).toContain("logUiError(\"dialog render failed\", error)")
+    expect(fallback).toContain('logUiError("dialog render failed", error)')
     expect(fallback).toContain("{userFacingError(error)}")
   })
 })
 
-describe("src/tui/mount.tsx HUD keymap handlers", () => {
+describe("src/tui/mount.tsx HUD surface", () => {
   const mountRaw = readFileSync(new URL("../../src/tui/mount.tsx", import.meta.url), "utf8")
   const mount = mountRaw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
 
-  test("keymap runs log a fault instead of swallowing it silently", () => {
-    const layer = mount.slice(mount.indexOf("const registerLayers"))
-    expect(layer).not.toContain("catch {}")
-    // dismiss + menu-up + menu-down: a dead signal or bad transition leaves a host-log line.
-    expect(layer.match(/logUiError\("hud key handler failed", error\)/g) ?? []).toHaveLength(3)
-  })
-
-  test("menu activation logs a fault instead of swallowing it silently", () => {
-    const activate = mount.slice(mount.indexOf("const activateContextMenu"), mount.indexOf("const render ="))
-    expect(activate).toContain('logUiError("hud menu activation failed", error)')
-  })
-
-  test("toggle and pill mouse-up log faults instead of swallowing them silently", () => {
+  // The key-handler, work-poll, toggle/pill and menu-activation log titles are behavioral now
+  // (createHudKeyHandlers/createWorkLoopPoller in tui-app-error-factories.test.ts, the real
+  // createHudView faults in tui-pill-card-coherence.test.tsx); what stays is the guard that no
+  // catch in the mount may swallow a fault silently anywhere in the file.
+  test("no empty catch swallows a fault silently", () => {
     expect(mount).not.toContain("catch {}")
-    expect(mount).toContain('logUiError("hud toggle failed", error)')
-    expect(mount).toContain('logUiError("hud pill mouse-up failed", error)')
-  })
-
-  test("work-loop poll logs a fault once per distinct failure instead of swallowing it silently", () => {
-    const start = mount.indexOf("const fetchWork")
-    const poll = mount.slice(start, mount.indexOf("const timer = setInterval", start))
-    // The poll runs every second and keeps the last paint on failure, so a dead RPC bridge
-    // retried silently forever; an identical repeat must not flood the host log either.
-    expect(poll).toContain("} catch (error) {")
-    expect(poll).toContain("signature !== lastWorkPollError")
-    expect(poll).toContain('logUiError("work-loop poll failed", error)')
-    // A successful read clears the memory so a later, identical failure warns again.
-    expect(poll).toContain("lastWorkPollError = undefined")
   })
 
   test("context rows derive straight from the goal — no always-true wiring guard", () => {
     // This mount wires copy and dossier unconditionally, so threading a constant
     // MENU_WIRING through contextRowsFor only re-checks a branch that can never be
-    // false. The rows must come from the goal data alone (the render tests in
-    // tui-render-card-menu.test.tsx pin that those rows then paint and fire).
+    // false. The rows must come from the goal data alone (contextRowsForGoal is
+    // unit-tested in tui-app-error-factories.test.ts; the render tests in
+    // tui-render-card-menu.test.tsx pin that those rows then paint and fire). The
+    // hasReason/hasDossier derivation itself moved to the helper with that test.
     expect(mount).not.toContain("MENU_WIRING")
     expect(mount).not.toContain("wiring.copy")
-    expect(mount).toContain("hasReason: Boolean(goal?.reason)")
-    expect(mount).toContain("hasDossier: Boolean(goal)")
   })
 })
 

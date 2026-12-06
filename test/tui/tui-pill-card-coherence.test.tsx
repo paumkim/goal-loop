@@ -24,7 +24,7 @@ import { hudGoal, hudTheme, now } from "./render-fixtures.tsx"
 // top={-(1 + cardRows())}), so blank rows above the parent lift the mount origin down the frame —
 // in the test root the card would clip above row 0. The stub context tolerates the absent client:
 // the work-poll effect simply never fetches.
-const mountHud = async () => {
+const mountHud = async (overrides: Partial<HudViewDeps> = {}) => {
   const goal = hudGoal()
   const hud = createHudView({
     context: { theme: hudTheme, location: undefined, data: { session: { get: () => undefined } }, client: undefined } as unknown as HudViewDeps["context"],
@@ -40,6 +40,7 @@ const mountHud = async () => {
     copyToClipboard: () => true,
     requestClearGoal: () => {},
     exportDossier: () => {},
+    ...overrides,
   })
   const setup = await testRender(
     () => (
@@ -53,16 +54,28 @@ const mountHud = async () => {
     { width: 100, height: 40 },
   )
   await setup.renderOnce()
-  return { setup, goal }
+  return { setup, goal, hud }
+}
+
+const captureConsoleError = () => {
+  const logged: unknown[][] = []
+  const original = console.error
+  console.error = (...args: unknown[]) => { logged.push(args) }
+  return {
+    logged,
+    restore: () => { console.error = original },
+    countFor: (text: string) => logged.filter((args) => String(args[0]).includes(text)).length,
+  }
 }
 
 const pillRowOf = (frame: string): number =>
   frame.split("\n").findIndex((row) => row.includes("▴") || row.includes("▾"))
 
-const clickPill = async (setup: Awaited<ReturnType<typeof testRender>>): Promise<void> => {
+const clickPill = async (setup: Awaited<ReturnType<typeof testRender>>, button?: 0 | 1 | 2): Promise<void> => {
   const y = pillRowOf(setup.captureCharFrame())
   expect(y).toBeGreaterThanOrEqual(0)
-  await setup.mockMouse.click(2, y)
+  if (button === undefined) await setup.mockMouse.click(2, y)
+  else await setup.mockMouse.click(2, y, button)
   await setup.renderOnce()
 }
 
@@ -99,6 +112,62 @@ describe("the pill is the accordion's persistent stripe (behavioral, real mount)
     expect(closed).toContain("goal active")
     expect(closed).not.toContain("[details]")
     await setup.renderer.destroy()
+  })
+})
+
+describe("pill and menu-activate faults reach the host log (behavioral, real mount)", () => {
+  test("a throwing statusDialogOpen on left pill click logs hud toggle failed, not the pill outer catch", async () => {
+    const captured = captureConsoleError()
+    let setup: Awaited<ReturnType<typeof testRender>> | undefined
+    try {
+      const mounted = await mountHud({ statusDialogOpen: () => { throw new Error("dialog state gone") } })
+      setup = mounted.setup
+      await clickPill(mounted.setup)
+    } finally {
+      captured.restore()
+    }
+    expect(captured.countFor("goal-loop: hud toggle failed")).toBe(1)
+    expect(captured.countFor("hud pill mouse-up failed")).toBe(0)
+    await setup?.renderer.destroy()
+  })
+
+  test("a throwing openDashboard on right pill click logs hud pill mouse-up failed", async () => {
+    const captured = captureConsoleError()
+    let setup: Awaited<ReturnType<typeof testRender>> | undefined
+    try {
+      const mounted = await mountHud({ openDashboard: () => { throw new Error("dashboard gone") } })
+      setup = mounted.setup
+      await clickPill(mounted.setup, 2)
+    } finally {
+      captured.restore()
+    }
+    expect(captured.countFor("goal-loop: hud pill mouse-up failed")).toBe(1)
+    expect(captured.countFor("hud toggle failed")).toBe(0)
+    await setup?.renderer.destroy()
+  })
+
+  test("the menu-activate command logs hud menu activation failed when the entries read throws", async () => {
+    const captured = captureConsoleError()
+    let setup: Awaited<ReturnType<typeof testRender>> | undefined
+    try {
+      const failure = new Error("entries gone")
+      const mounted = await mountHud({ entries: () => { throw failure } })
+      setup = mounted.setup
+      const layers: Array<() => { commands?: Array<{ id?: string; run?: () => void }> }> = []
+      const fakeKeymap = {
+        layer: (factory: () => { commands?: Array<{ id?: string; run?: () => void }> }) => { layers.push(factory); return factory },
+      }
+      mounted.hud.registerLayers(fakeKeymap as unknown as HudViewDeps["context"]["keymap"])
+      mounted.hud.setHudSession(mounted.goal.sessionID)
+      const activate = layers.flatMap((factory) => factory().commands ?? []).find((command) => command.id === "goal.hud.menu-activate")
+      expect(activate).toBeDefined()
+      activate?.run?.()
+      expect(captured.countFor("goal-loop: hud menu activation failed")).toBe(1)
+      expect(captured.logged.some((args) => args[1] === failure)).toBe(true)
+    } finally {
+      captured.restore()
+    }
+    await setup?.renderer.destroy()
   })
 })
 

@@ -5,7 +5,9 @@
  */
 import { isLive, isPlanningSnapshot, type GoalSnapshot } from "../core/foundation/types.ts"
 import { dropSessions, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
-import { expiredTerminalSessionIDs, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs } from "../core/ui/hud.ts"
+import { contextMenuRows, expiredTerminalSessionIDs, nextMenuIndex, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs } from "../core/ui/hud.ts"
+import { TOAST_COPY_MS, TOAST_DIALOG_ERROR_MS, TOAST_ERROR_MS } from "./constants.ts"
+import { userFacingError } from "./error.ts"
 import { pruneActivityMapToKnownSessions, type ActivityMap } from "./intent.ts"
 import { createSignal } from "solid-js"
 
@@ -254,3 +256,326 @@ export const expireEntriesAndSweepActivity = (deps: {
   deps.setEntries(() => nextEntries)
   deps.setActivity((previous) => pruneActivityMapToKnownSessions(previous, nextEntries))
 }
+
+/** The one toast shape every TUI error surface paints through; the host's `ui.toast.show` sink is injected per factory. */
+export interface ToastOptions {
+  readonly title: string
+  readonly message: string
+  readonly variant?: "info" | "success" | "warning" | "error"
+  readonly sessionID?: string
+  readonly duration?: number
+}
+
+/**
+ * The toast pair every `app.tsx` setup closure shared: `safeToast` never lets a toast failure take
+ * the plugin down, and `toastError` is the one home for a failed-action toast — the full error goes
+ * to the host log (stack included), the toast body carries only plain-language text with the
+ * operation in its title. `detail` adds the target (a directory or file name) without dumping the
+ * thrown raw system message.
+ */
+export const createToaster = (deps: {
+  readonly showToast: (options: ToastOptions) => void
+}): {
+  readonly safeToast: (options: ToastOptions) => void
+  readonly toastError: (title: string, error: unknown, sessionID?: string, detail?: string) => void
+} => {
+  const safeToast = (options: ToastOptions): void => {
+    try {
+      deps.showToast({ ...options, variant: options.variant ?? "info" })
+    } catch {
+      // Never let a toast failure take the plugin down with it.
+    }
+  }
+  const toastError = (title: string, error: unknown, sessionID?: string, detail?: string): void => {
+    logUiError(title, error)
+    safeToast({
+      title,
+      message: detail ? `${detail}: ${userFacingError(error)}` : userFacingError(error),
+      variant: "error",
+      duration: TOAST_ERROR_MS,
+      sessionID,
+    })
+  }
+  return { safeToast, toastError }
+}
+
+/** The clipboard target names the copy affordances use, from the one-line condition to a quoted dossier section. */
+export type CopyWhat = "condition" | "reason" | "summary" | "verify" | "dossier" | "section"
+
+/**
+ * OSC52 copy with its three outcomes kept distinct: copied (the label's success toast), refused
+ * by the terminal (`false` — a warning, not an error: nothing threw), and thrown (a failed-action
+ * error toast through `toastError`). The label table lives with the copier because the toast copy
+ * is the copier's contract, not the caller's.
+ */
+export const createClipboardCopier = (deps: {
+  readonly copyOSC52: (text: string) => boolean
+  readonly safeToast: (options: ToastOptions) => void
+  readonly toastError: (title: string, error: unknown, sessionID?: string, detail?: string) => void
+}): ((text: string, sessionID: string | undefined, what?: CopyWhat) => boolean) => {
+  const copyLabel: Readonly<Record<CopyWhat, { title: string; message: string }>> = {
+    condition: { title: "condition copied", message: "goal condition is on the clipboard" },
+    reason: { title: "reason copied", message: "the evaluator's reason is on the clipboard" },
+    summary: { title: "summary copied", message: "the summary is on the clipboard" },
+    verify: { title: "verify tail copied", message: "the verifier output tail is on the clipboard" },
+    dossier: { title: "dossier copied", message: "the goal dossier markdown is on the clipboard" },
+    section: { title: "section copied", message: "the quoted dossier section is on the clipboard" },
+  }
+  return (text: string, sessionID: string | undefined, what: CopyWhat = "condition"): boolean => {
+    try {
+      const ok = deps.copyOSC52(text)
+      const label = copyLabel[what]
+      deps.safeToast({
+        title: ok ? label.title : "copy unavailable",
+        message: ok ? label.message : "the terminal refused OSC52 clipboard access",
+        variant: ok ? "success" : "warning",
+        duration: TOAST_COPY_MS,
+        sessionID,
+      })
+      return ok
+    } catch (error) {
+      deps.toastError("copy failed", error, sessionID)
+      return false
+    }
+  }
+}
+
+/**
+ * The one road to clearing an armed goal: every clear affordance (the dialog, the card footer,
+ * the menu danger row, the palette command) funnels through the host's native confirm dialog,
+ * which fails closed — when the dialog is unavailable or dismissed, nothing is cleared. The
+ * message names what is actually lost so the decision is informed, not reflexive. A confirmed
+ * wipe must never fail silently either: a rejected (or synchronously thrown) clear reports with
+ * the same grammar as a failed copy, so the user learns the goal is still armed.
+ */
+export const createClearGoalRequester = (deps: {
+  readonly confirm: (options: { title: string; message: string; label: { confirm: string; cancel: string } }) => Promise<boolean | undefined>
+  readonly clear: (sessionID: string) => Promise<unknown>
+  readonly toastError: (title: string, error: unknown, sessionID?: string, detail?: string) => void
+}): ((sessionID: string | undefined) => void) => (sessionID: string | undefined): void => {
+  if (!sessionID) return
+  try {
+    const message = "Clear the armed goal and its history? This cannot be undone."
+    void deps.confirm({ title: "Clear goal", message, label: { confirm: "clear goal", cancel: "keep" } })
+      .then((ok) => {
+        if (ok !== true) return
+        const clearFailed = (error: unknown) =>
+          deps.toastError("clear failed", error, sessionID)
+        try {
+          void deps.clear(sessionID).catch(clearFailed)
+        } catch (error) {
+          clearFailed(error)
+        }
+      })
+      .catch((error) => logUiError("clear confirmation failed", error))
+  } catch (error) {
+    // Fail closed: no confirmation, no clear — but the fault still logs.
+    logUiError("clear confirmation failed", error)
+  }
+}
+
+/**
+ * The dashboard opener reads the cached goal for its fallback line before delegating; a dead
+ * entries signal there must not swallow the click without a log line (the dialog itself logs
+ * and toasts its own faults once open).
+ */
+export const createDashboardOpener = (deps: {
+  readonly entries: () => Readonly<Record<string, GoalSnapshotCacheEntry>>
+  readonly showStatusDialog: (sessionID: string, fallback: string) => void
+}): ((sessionID: string | undefined) => void) => (sessionID: string | undefined): void => {
+  if (!sessionID) return
+  try {
+    const g = deps.entries()[sessionID]?.goal
+    // showStatusDialog disarms the card at the choke point; nothing to reset here.
+    deps.showStatusDialog(sessionID, g?.condition ?? "goal")
+  } catch (error) { logUiError("open dashboard failed", error) }
+}
+
+/**
+ * Closes the detail dialog the same way the Esc key does: `clearDialog` tears down the active
+ * dialog (host modal mode off, backdrop gone, the dialog's onClose runs — which also resets the
+ * plugin's dialog-open flag and scroll ref). The flag resets here too so the keymap layer disarms
+ * even if the host never fires onClose for a programmatically cleared dialog — and the resets run
+ * even when the teardown itself throws, so a dead host dialog cannot strand the layer armed.
+ */
+export const createStatusDialogCloser = (deps: {
+  readonly clearDialog: () => void
+  readonly setOpen: (open: boolean) => void
+  readonly setSession: (sessionID: string | undefined) => void
+  readonly resetFindOpen: () => void
+  readonly clearScrollRef: (value: undefined) => void
+}): (() => void) => (): void => {
+  try {
+    deps.clearDialog()
+  } catch (error) { logUiError("close status dialog failed", error) }
+  deps.setOpen(false)
+  deps.setSession(undefined)
+  deps.resetFindOpen()
+  deps.clearScrollRef(undefined)
+}
+
+/**
+ * Host-chrome navigation faults can only fail silently: there is no in-modal ack for a navigation
+ * that never happened, so each opener logs its fault instead of reading as a dead control. The
+ * two transcript doors (the dialog affordance and the digit chord) share the router thunk but
+ * keep their distinct titles.
+ */
+export const createHostOpeners = (deps: {
+  readonly navigateToSession: (sessionID: string) => void
+  readonly openTab: (sessionID: string) => void
+}): {
+  readonly openViewTranscript: (sessionID: string) => void
+  readonly openTranscript: (sessionID: string) => void
+  readonly openTab: (sessionID: string) => void
+} => ({
+  openViewTranscript: (sessionID: string): void => {
+    try { deps.navigateToSession(sessionID) } catch (error) { logUiError("view transcript failed", error) }
+  },
+  openTranscript: (sessionID: string): void => {
+    try { deps.navigateToSession(sessionID) } catch (error) { logUiError("open transcript failed", error) }
+  },
+  openTab: (sessionID: string): void => {
+    try { deps.openTab(sessionID) } catch (error) { logUiError("open tab failed", error) }
+  },
+})
+
+/** The HUD accessors the completion release drives; structural so the factory never names the mount's return type. */
+export interface HudLike {
+  readonly getHudSession: () => string | undefined
+  readonly setHudSession: (sessionID: string | undefined) => void
+  readonly setContextOpen: (open: boolean) => void
+  readonly setContextIndex: (index: number) => void
+  readonly dropPin: (sessionID: string | undefined) => void
+}
+
+/**
+ * The completion moment's chrome release: when a goal goes live→terminal, disarm the card session
+ * (only if this session still owns it), collapse the menu, and drop its pin — a finished goal must
+ * not leave armed chrome behind. The `hud` dep is a lazy thunk because the completion intake is
+ * wired before the HUD view exists; the factory must not call it at creation. A fault still logs:
+ * the swallow stays (dead signal cleanup), but it is never silent.
+ */
+export const createCompletionReleaser = (deps: {
+  readonly hud: () => HudLike
+}): ((sessionID: string) => void) => (sessionID: string): void => {
+  try {
+    if (deps.hud().getHudSession() === sessionID) deps.hud().setHudSession(undefined)
+    deps.hud().setContextOpen(false)
+    deps.hud().setContextIndex(0)
+    deps.hud().dropPin(sessionID)
+  } catch (error) { logUiError("hud completion release failed", error) }
+}
+
+/**
+ * The dossier palette commands all resolve the same live/queued goal and swallow every failure;
+ * only the terminal action differs. Keep that lookup-and-ignore posture in one place.
+ */
+export const createDossierActionRunner = (deps: {
+  readonly currentSession: () => string | undefined
+  readonly live: (sessionID: string | undefined) => GoalSnapshot | undefined
+  readonly entries: () => Readonly<Record<string, GoalSnapshotCacheEntry>>
+}): ((action: (sessionID: string | undefined, goal: GoalSnapshot | null | undefined) => unknown) => void) =>
+  (action: (sessionID: string | undefined, goal: GoalSnapshot | null | undefined) => unknown): void => {
+    try {
+      const sessionID = deps.currentSession()
+      const goal = deps.live(sessionID) ?? deps.entries()[sessionID ?? ""]?.goal
+      action(sessionID, goal)
+    } catch (error) { logUiError("dossier action failed", error) }
+  }
+
+/**
+ * Opens the status dialog behind a guard: the full error goes to the host log, the user gets a
+ * plain-language error toast, and even that toast failing must not take the plugin down. The
+ * `showInner` dep is a thunk because the inner dialog is defined after the guarded opener in
+ * the composition root; it is called only once setup has finished.
+ */
+export const createStatusDialogShower = (deps: {
+  readonly showInner: (sessionID: string, fallback: string) => void
+  readonly showToast: (options: ToastOptions) => void
+}): ((sessionID: string, fallback: string) => void) => (sessionID: string, fallback: string): void => {
+  try {
+    deps.showInner(sessionID, fallback)
+  } catch (error) {
+    logUiError("status dialog failed", error)
+    try {
+      deps.showToast({ title: "goal plugin error (dialog)", message: userFacingError(error), variant: "error", duration: TOAST_DIALOG_ERROR_MS })
+    } catch {
+      // Even the error toast must not take the plugin down.
+    }
+  }
+}
+
+/**
+ * The one-second work-loop poll, with its dedup memory: a failed read keeps the last paint, but
+ * a poll that fails every second must still leave a trace — once per distinct failure, or the
+ * host log floods at the poll cadence; a successful read clears the memory so a later, identical
+ * failure warns again. The asymmetry is the contract: a rejection logs regardless of whether the
+ * mount is still current (the failure is real either way), while a resolution landing after the
+ * mount moved on applies nothing and clears nothing. An `undefined` result is the caller's
+ * "no RPC here" early exit and is a complete no-op.
+ */
+export const createWorkLoopPoller = <Result>(deps: {
+  readonly readWork: () => Promise<Result | undefined>
+  readonly isCurrent: () => boolean
+  readonly applyResult: (result: Result) => void
+  readonly markTick: () => void
+}): (() => Promise<void>) => {
+  let lastWorkPollError: string | undefined
+  return async (): Promise<void> => {
+    try {
+      const result = await deps.readWork()
+      if (result === undefined) return
+      if (!deps.isCurrent()) return
+      lastWorkPollError = undefined
+      deps.applyResult(result)
+      deps.markTick()
+    } catch (error) {
+      const signature = String(error)
+      if (signature !== lastWorkPollError) {
+        lastWorkPollError = signature
+        logUiError("work-loop poll failed", error)
+      }
+    }
+  }
+}
+
+/**
+ * The three HUD keymap runs, each behind the same guard: Esc dismiss collapses the context menu
+ * first and disarms the card second; ↑/↓ step the menu selection over the same rows the mouse
+ * paints. A dead signal there must log instead of swallowing the key event silently.
+ */
+export const createHudKeyHandlers = (deps: {
+  readonly contextOpen: () => boolean
+  readonly setContextOpen: (open: boolean) => void
+  readonly setContextIndex: (update: number | ((previous: number) => number)) => void
+  readonly getHudSession: () => string | undefined
+  readonly setHudSession: (sessionID: string | undefined) => void
+  readonly contextRowsFor: (sessionID: string | undefined) => readonly { readonly enabled: boolean }[]
+}): {
+  readonly dismiss: () => void
+  readonly menuUp: () => void
+  readonly menuDown: () => void
+} => ({
+  dismiss: (): void => {
+    try {
+      if (deps.contextOpen()) { deps.setContextOpen(false); deps.setContextIndex(0) } else { deps.setHudSession(undefined) }
+    } catch (error) { logUiError("hud key handler failed", error) }
+  },
+  menuUp: (): void => {
+    try { deps.setContextIndex((v) => nextMenuIndex(v, -1, deps.contextRowsFor(deps.getHudSession()))) } catch (error) { logUiError("hud key handler failed", error) }
+  },
+  menuDown: (): void => {
+    try { deps.setContextIndex((v) => nextMenuIndex(v, 1, deps.contextRowsFor(deps.getHudSession()))) } catch (error) { logUiError("hud key handler failed", error) }
+  },
+})
+
+/**
+ * The context-menu rows for one goal: the reason row needs the evaluator's reason on the record,
+ * the dossier rows need a record at all. The mount wires copy and dossier unconditionally, so the
+ * rows derive from the goal data alone — there is no wiring half to recheck here.
+ */
+export const contextRowsForGoal = (goal: GoalSnapshot | null | undefined): ReturnType<typeof contextMenuRows> =>
+  contextMenuRows({
+    hasReason: Boolean(goal?.reason),
+    hasDossier: Boolean(goal),
+  })
