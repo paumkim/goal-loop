@@ -2323,12 +2323,15 @@
       "paths": "test/docs/backlog-closed-items.test.ts,specs/archive/improvement-backlog.json,SPEC.md,docs/changelog.html",
       "branch": "wt/backlog-closure-evidence",
       "worktree": "worktree/wt-backlog-closure-evidence",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-06T05:07:50Z",
-      "activityAt": "2026-12-06T05:07:50Z",
-      "activity": "claimed backlog-closure-evidence — ready for work",
+      "activityAt": "2026-12-06T05:15:28Z",
+      "activity": "submitted backlog-closure-evidence — awaiting merge",
       "session": "ses_db641aa31ffetr7g2EeOgwGYZo",
-      "sessionAt": "2026-12-06T05:07:50Z"
+      "sessionAt": "2026-12-06T05:07:50Z",
+      "submittedAt": "2026-12-06T05:15:28Z",
+      "mergedAt": "2026-12-06T05:17:15Z",
+      "mergedInto": "dev"
     },
     "standby-idle-probe-log-errors": {
       "agent": "build",
