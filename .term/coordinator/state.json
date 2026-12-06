@@ -2403,12 +2403,15 @@
       "paths": "src/runtime/store.ts,test/runtime/store.test.ts",
       "branch": "wt/live-records-scan-log-errors",
       "worktree": "worktree/wt-live-records-scan-log-errors",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-06T05:39:11Z",
-      "activityAt": "2026-12-06T05:39:11Z",
-      "activity": "claimed live-records-scan-log-errors — ready for work",
+      "activityAt": "2026-12-06T05:42:26Z",
+      "activity": "submitted live-records-scan-log-errors — awaiting merge",
       "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
-      "sessionAt": "2026-12-06T05:39:11Z"
+      "sessionAt": "2026-12-06T05:39:11Z",
+      "submittedAt": "2026-12-06T05:42:26Z",
+      "mergedAt": "2026-12-06T05:47:12Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
