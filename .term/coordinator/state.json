@@ -2197,6 +2197,33 @@
       "submittedAt": "2026-12-06T03:58:19Z",
       "mergedAt": "2026-12-06T04:00:05Z",
       "mergedInto": "dev"
+    },
+    "session-get-log-errors": {
+      "agent": "build",
+      "paths": "src/plugin/hooks/messaging.ts,test/plugin/messaging.test.ts",
+      "branch": "wt/session-get-log-errors",
+      "worktree": "worktree/wt-session-get-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T04:05:23Z",
+      "activityAt": "2026-12-06T04:06:20Z",
+      "activity": "submitted session-get-log-errors — awaiting merge",
+      "session": "ses_db6784293ffek8SJzJpt7GleVw",
+      "sessionAt": "2026-12-06T04:06:16Z",
+      "submittedAt": "2026-12-06T04:06:20Z",
+      "mergedAt": "2026-12-06T04:08:05Z",
+      "mergedInto": "dev"
+    },
+    "close-closed-backlogs": {
+      "agent": "build",
+      "paths": "specs/archive/improvement-backlog.json,SPEC.md,docs/changelog.html",
+      "branch": "wt/close-closed-backlogs",
+      "worktree": "worktree/wt-close-closed-backlogs",
+      "status": "claimed",
+      "createdAt": "2026-12-06T04:06:55Z",
+      "activityAt": "2026-12-06T04:06:55Z",
+      "activity": "claimed close-closed-backlogs — ready for work",
+      "session": "ses_db6784293ffek8SJzJpt7GleVw",
+      "sessionAt": "2026-12-06T04:06:55Z"
     }
   },
   "mergeLock": null,
