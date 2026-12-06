@@ -471,6 +471,8 @@ describe("workIdleText (the jump-row idle timer text)", () => {
   })
 })
 
+// Formally kept pin (residual-src-read-test-pins): setup.ts interval glue has no tick seam,
+// so the synthetic-resume steer and durable-storage wiring below have no behavioral equivalent.
 describe("work watcher wiring in setup", () => {
   test("the wake is a synthetic resume steer, not a plain prompt", () => {
     const src = readFileSync(new URL("../../src/plugin/setup.ts", import.meta.url), "utf8")

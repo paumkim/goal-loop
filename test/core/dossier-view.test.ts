@@ -43,14 +43,9 @@ describe("fenceRun — one shared detector for outline and view", () => {
     expect(fenceRun("``")).toBeUndefined()
   })
 
-  test("both consumers import the shared helper instead of defining their own", async () => {
-    const { readFile } = await import("node:fs/promises")
-    for (const file of ["dossier-outline.ts", "dossier-view.ts"]) {
-      const source = await readFile(new URL(`../../src/core/evidence/${file}`, import.meta.url), "utf8")
-      expect(source).toContain('import { fenceRun } from "./dossier.ts"')
-      expect(source).not.toContain("const fenceRun =")
-    }
-  })
+  // Shared-helper coverage is behavioral now: the view side is the dossierLines fence tests
+  // below, and the outline side is pinned by dossier-outline.test.ts ("a shorter backtick
+  // run inside a longer fence is payload — the fence does not close early").
 })
 
 describe("dossierLines — the structural contract", () => {

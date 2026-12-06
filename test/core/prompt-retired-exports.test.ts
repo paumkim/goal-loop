@@ -1,21 +1,16 @@
 /**
  * The prompt surface used to export a whole second contract for the judge-driven loop: loop
  * continuation/re-anchor blocks, next-goal planners, their NO_GAP / LOOP_COMPLETE sentinels and two
- * context summarisers. Only the /goal and evaluation contracts remain. These pins check both the
- * facade files (source text) and the actual runtime export tables, then exercise the surviving
+ * context summarisers. Only the /goal and evaluation contracts remain. These pins check the
+ * actual runtime export tables, then exercise the surviving
  * `directive()` and `historyBlock()` shapes so the gate is not satisfied by an empty module.
  */
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
 import * as Facade from "../../src/core/prompts.ts"
 import * as Index from "../../src/core/prompts/index.ts"
 import { directive } from "../../src/core/prompts.ts"
 import { historyBlock } from "../../src/core/prompts/shared.ts"
 import type { CommitPolicy } from "../../src/core/foundation/types.ts"
-
-const ROOT = join(import.meta.dir, "..", "..")
-const read = (path: string): string => readFileSync(join(ROOT, path), "utf8")
 
 const RETIRED_BUILDERS = [
   "summarizeInSession",
@@ -34,16 +29,6 @@ const RETIRED_BUILDERS = [
 const COMMIT: CommitPolicy = { required: false, branch: "dev", reason: "test" }
 
 describe("retired prompt builders are not exported", () => {
-  test("neither prompts.ts nor prompts/index.ts re-exports a retired builder", () => {
-    for (const path of ["src/core/prompts.ts", "src/core/prompts/index.ts"]) {
-      const source = read(path)
-      expect(source.length, `${path} must be readable`).toBeGreaterThan(100)
-      for (const name of RETIRED_BUILDERS) {
-        expect(new RegExp(`\\b${name}\\b`).test(source), `${path} still mentions ${name}`).toBe(false)
-      }
-    }
-  })
-
   test("the runtime export tables expose no retired builder", () => {
     for (const [label, table] of [["prompts.ts", Facade], ["prompts/index.ts", Index]] as const) {
       const exported = Object.keys(table)

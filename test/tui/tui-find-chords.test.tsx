@@ -2,6 +2,9 @@
  * Host wiring for the dossier find bar: the dialog reports its local find-open signal upward, the TUI
  * feeds that signal to the keymap factory, and single-letter/digit chords yield to typing while the
  * query owns the keyboard. Mounts the real dialog body and clicks the real find row; no mocked dialog.
+ *
+ * Formally kept pin (residual-src-read-test-pins): the app.tsx glue below has no TUI host
+ * harness that mounts the app root, so the signal wiring has no behavioral equivalent.
  */
 import { describe, expect, test } from "bun:test"
 import { createSignal } from "solid-js"

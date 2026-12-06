@@ -2,6 +2,10 @@
  * Source-level regression guard for the TUI's user-facing error surfaces. A formatter unit test proves
  * the helper is correct; this test proves the TUI actually uses it and has not reintroduced a raw stack
  * or the copy-pasted `error instanceof Error ? error : error` tautology at any toast/fallback site.
+ *
+ * Formally kept pin (residual-src-read-test-pins): the `logUiError` sites below are
+ * setup-closure call sites with no host harness to fault each callback, so no behavioral
+ * equivalent exists.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"

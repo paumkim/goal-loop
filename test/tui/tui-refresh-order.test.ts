@@ -3,6 +3,9 @@
  * stale snapshot land last and roll the chrome back on reconnect and every stale tick. These tests
  * drive the ordered re-pull used by both paths: a slow RPC that resolves fresh must survive a mirror
  * that would answer stale immediately, and the mirror is consulted only when the RPC fails.
+ *
+ * Formally kept pin (residual-src-read-test-pins): the app.tsx setup-closure call sites below
+ * are pending app-helpers extraction, so they have no behavioral equivalent yet.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"

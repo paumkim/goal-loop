@@ -118,14 +118,18 @@ describe("archived improvement ledger closure audit", () => {
       "merge-next-land-extract",
       "merge-next-lock-fail-extract",
     ])
-    // Landed together in src-read-test-pins-migration; their residual inventoried pins are
-    // owned by residual-src-read-test-pins in the live backlog.
+    // Landed together in src-read-test-pins-migration; residual-src-read-test-pins then closed
+    // the residual set in the live backlog (migrated pins behavioral or deleted, remainder formally kept).
     expectDoneChildren("test-source-grep-pins", [
       "judge-wiring-source-pins-behavioral",
       "command-separation-source-pins",
       "src-read-test-lint",
     ])
-    expect(liveById.get("residual-src-read-test-pins")?.status).toBe("open")
+    const residual = liveById.get("residual-src-read-test-pins")
+    expect(residual?.status).toBe("done")
+    const residualEvidence = (residual?.evidence ?? []).join("\n")
+    expect(residualEvidence.trim().length).toBeGreaterThan(0)
+    expect(hasResolvableAnchor(residualEvidence)).toBe(true)
   })
 
   test("ids are unique and every status is open or done", () => {

@@ -43,25 +43,19 @@ export const SRC_READ_ALLOWLIST: Readonly<Record<string, SrcReadEntry>> = {
   "test/plugin/command-separation.test.ts": { reason: "import-graph extractor over src/ surfaces (structural edges, not substring pins) plus behavioral registration capture", owner: "command-separation-source-pins" },
   "test/plugin/goal-trigger-layer-cleanup.test.ts": { reason: "kept pins only: dead dispatch fallback absence and retired wake-guard terms in docs; live injection is behavioral", owner: "command-separation-source-pins" },
   "test/plugin/judge.test.ts": { reason: "kept pins only: parentless-child type contract, retired wake-guard absence, example-config hygiene; live wiring is behavioral", owner: "judge-wiring-source-pins-behavioral" },
-  // Pre-existing source pins inventoried by this lint, owned by the residual migration item:
-  // migrate each to behavioral coverage (or a formally kept pin) when next touched.
-  "test/coordinator/worktree-dir-rename.test.ts": { reason: "pins worktreeDir/worktree path literals in git.ts and workflow.ts text", owner: "residual-src-read-test-pins" },
-  "test/core/dossier-view.test.ts": { reason: "pins that both dossier consumers import the shared fenceRun helper instead of defining their own", owner: "residual-src-read-test-pins" },
-  "test/core/index-error-surface.test.ts": { reason: "pins user-facing error wording in the goal-loop bare handler source", owner: "residual-src-read-test-pins" },
-  "test/core/name-fields.test.ts": { reason: "pins plugin/tui/agent name and id literals across setup, app, mirror, registry and harness sources", owner: "residual-src-read-test-pins" },
-  "test/core/prompt-retired-exports.test.ts": { reason: "pins retired prompt builders absent from facade sources (export tables also asserted behaviorally)", owner: "residual-src-read-test-pins" },
-  "test/plugin/loop-admission-contract.test.ts": { reason: "wiring contract pins: queue-loop admission paths, single arm({ in the shared kernel, Evaluator-only registry, plan completion-kind tag", owner: "residual-src-read-test-pins" },
-  "test/plugin/work-loop.test.ts": { reason: "pins work-watcher wiring in setup.ts (synthetic resume steer, durable storage handoff)", owner: "residual-src-read-test-pins" },
-  "test/runtime/headless-background.test.ts": { reason: "pins retired headless-session symbols absent from runtime/hook sources (tracker also asserted behaviorally)", owner: "residual-src-read-test-pins" },
-  "test/runtime/hot-reload.test.ts": { reason: "pins the single canPublish disposal predicate and its three guards in controller core source", owner: "residual-src-read-test-pins" },
-  "test/runtime/legacy-loop-absent.test.ts": { reason: "pins retired judge-loop entry points absent from controller/evaluator/compactor sources", owner: "residual-src-read-test-pins" },
-  "test/runtime/verify-indentation.test.ts": { reason: "pins verify.ts indentation shapes in source text", owner: "residual-src-read-test-pins" },
-  "test/tui/loop-chrome-absent.test.tsx": { reason: "pins retired loop chrome absent from hud.ts source (render itself asserted behaviorally)", owner: "residual-src-read-test-pins" },
-  "test/tui/tui-error-surface.test.ts": { reason: "pins user-facing error surfaces and HUD keymap wiring in tui sources", owner: "residual-src-read-test-pins" },
-  "test/tui/tui-find-chords.test.tsx": { reason: "pins find-chord wiring in tui app source", owner: "residual-src-read-test-pins" },
-  "test/tui/tui-hud-width-measure.test.tsx": { reason: "pins HUD width-measure wiring in mount/app sources", owner: "residual-src-read-test-pins" },
-  "test/tui/tui-pill-card-coherence.test.tsx": { reason: "pins pill/card coherence wiring in mount/app sources", owner: "residual-src-read-test-pins" },
-  "test/tui/tui-refresh-order.test.ts": { reason: "pins refresh ordering and convergence wiring in tui app source", owner: "residual-src-read-test-pins" },
+  // Formally kept pins inventoried by this lint, owned by the residual migration item (11 files):
+  // invariants with no behavioral equivalent, reason named at each entry and in the test header.
+  "test/core/index-error-surface.test.ts": { reason: "kept pins only: bare-handler user-facing error wording; cliUpdate is hard-imported with no injection seam, so the notice cannot be driven behaviorally", owner: "residual-src-read-test-pins" },
+  "test/core/name-fields.test.ts": { reason: "kept pins only: plugin/tui/agent name and id literals in setup closures plus retired-identifier absence; no behavioral harness reaches those sites", owner: "residual-src-read-test-pins" },
+  "test/plugin/loop-admission-contract.test.ts": { reason: "kept pins only: wiring contract — cutover harnesses stub startQueueLoop; single arm({ kernel plus registry/plan-kind wiring have no behavioral equivalent", owner: "residual-src-read-test-pins" },
+  "test/plugin/work-loop.test.ts": { reason: "kept pins only: setup.ts interval glue (synthetic resume steer, durable storage handoff); no tick seam in setup to drive it behaviorally", owner: "residual-src-read-test-pins" },
+  "test/runtime/headless-background.test.ts": { reason: "kept pins only: retired headless-session symbol absence from runtime/hook sources has no behavioral equivalent", owner: "residual-src-read-test-pins" },
+  "test/runtime/legacy-loop-absent.test.ts": { reason: "kept pins only: retired judge-loop entry-point absence from controller/evaluator/compactor sources has no behavioral equivalent", owner: "residual-src-read-test-pins" },
+  "test/tui/tui-error-surface.test.ts": { reason: "kept pins only: setup-closure logUiError sites and error surfaces in tui sources; no host harness faults each callback", owner: "residual-src-read-test-pins" },
+  "test/tui/tui-find-chords.test.tsx": { reason: "kept pins only: app.tsx find-signal glue; no TUI host harness mounts the app root", owner: "residual-src-read-test-pins" },
+  "test/tui/tui-hud-width-measure.test.tsx": { reason: "kept pins only: mount consumption of the HUD width probe in mount/app sources; no mount-root harness", owner: "residual-src-read-test-pins" },
+  "test/tui/tui-pill-card-coherence.test.tsx": { reason: "kept pins only: mount wiring for pill/card coherence; compose() in the test is a test-side mirror and no mount-root harness exists", owner: "residual-src-read-test-pins" },
+  "test/tui/tui-refresh-order.test.ts": { reason: "kept pins only: app.tsx setup-closure refresh call sites pending app-helpers extraction; no host harness reaches them", owner: "residual-src-read-test-pins" },
 }
 
 const READ_CALL = /\b(?:readFileSync|readFile|readRepo|read|existsSync)\s*\(/

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-06T18:11:23.000Z",
+  "updatedAt": "2026-12-06T18:29:33.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -263,7 +263,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "residual-src-read-test-pins",
       "title": "Migrate residual src-reading test pins inventoried by the src-read lint",
       "category": "tests",
@@ -273,7 +273,8 @@
       "finding": "17 test files still read src/ as text to assert on source semantics: worktree-dir naming literals, dossier fenceRun import shape, bare-handler error wording, plugin/tui/agent name literals, retired-symbol absence pins (prompts, headless, legacy loop), loop-admission wiring contract, work-watcher setup wiring, canPublish count, verify.ts indentation, loop chrome absence, and tui error-surface/chord/width/pill/refresh wiring. script/gate/src-read-lint.ts inventories each with a reason; the lint forbids new unlisted readers but does not migrate these.",
       "improvement": "Migrate each inventoried file to behavioral coverage (render/interaction harnesses, exported-function tests, import-graph checks where structure is the invariant) or formally keep the pin with a written no-behavioral-equivalent reason, deleting its script/gate/src-read-lint.ts allowlist entry in the same change. Retired-symbol absence pins are the keep-or-graph decision, not behavioral candidates.",
       "evidence": [
-        "Inventoried 2026-12-06 by src-read-test-pins-migration: script/gate/src-read-lint.ts allowlist entries owned by this id (17 files)."
+        "Inventoried 2026-12-06 by src-read-test-pins-migration: script/gate/src-read-lint.ts allowlist entries owned by this id (17 files).",
+        "Closed by residual-src-read-test-pins (2026-12-06): migrated to behavioral coverage — test/core/prompt-retired-exports.test.ts (runtime export-table test kept, source-text test deleted), test/coordinator/worktree-dir-rename.test.ts (bin/.term/.gitignore/docs assertions kept, src/ literals deleted), test/core/dossier-view.test.ts (shared fenceRun outline behavior already covered by test/core/dossier-outline.test.ts shorter-backtick-run test; view fence tests kept), test/tui/loop-chrome-absent.test.tsx (HUD export-table + render tests kept, hud.ts source lines deleted), test/runtime/hot-reload.test.ts (disposed-controller test expanded via controller-harness changes capture: noteSessionDirectory commit/emit and status notify assert no write/change/notice after dispose; mutation-checked red when canPublish returns true). Deleted test/runtime/verify-indentation.test.ts entirely (formatting-only pins; verifyMet behaviorally covered elsewhere). Formally kept pins (11, reasons named in script/gate/src-read-lint.ts and each test header): test/runtime/headless-background.test.ts and test/runtime/legacy-loop-absent.test.ts (retired-symbol absence), test/core/name-fields.test.ts (name/id literals in setup closures + retired-identifier absence), test/core/index-error-surface.test.ts (bare-handler wording; cliUpdate hard-imported, no injection seam), test/plugin/work-loop.test.ts (setup.ts interval glue, no tick seam), test/plugin/loop-admission-contract.test.ts (wiring contract: cutover harnesses stub startQueueLoop; single arm({ kernel + registry/plan-kind wiring), test/tui/tui-error-surface.test.ts (setup-closure logUiError sites, no host harness), test/tui/tui-find-chords.test.tsx (app.tsx glue, no TUI host harness), test/tui/tui-hud-width-measure.test.tsx (mount consumption, no mount-root harness), test/tui/tui-pill-card-coherence.test.tsx (mount wiring, compose() is test-side mirror), test/tui/tui-refresh-order.test.ts (app.tsx setup-closure call sites pending app-helpers extraction). Named follow-up unlocks: TUI mount/app harness, bare.ts injectable-update seam, setup-tick seam. Anchor: script/gate/src-read-lint.ts (20 inventoried files after migration: 9 gate/import-graph/other-owner entries + 11 kept residual pins)."
       ],
       "dedupeKeys": [
         "residual-src-read-test-pins",

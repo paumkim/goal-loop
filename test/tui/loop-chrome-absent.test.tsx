@@ -6,15 +6,12 @@
  * still has exactly its five surviving rows.
  */
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
 import { testRender } from "@opentui/solid"
 import { RGBA } from "@opentui/core"
 import { StatusDialogBody } from "../../src/status-dialog.tsx"
 import * as Hud from "../../src/core/ui/hud.ts"
 import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
-const ROOT = join(import.meta.dir, "..", "..")
 const now = 1_800_000_000_000
 const baseline = { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
 
@@ -90,10 +87,6 @@ describe("HUD helper surface after loop-chrome removal", () => {
     for (const name of ["isCompactHot", "compactMarker", "landingSuffix"]) {
       expect(exported, `hud exports ${name}`).not.toContain(name)
     }
-    const source = readFileSync(join(ROOT, "src", "core", "ui", "hud.ts"), "utf8")
-    expect(source).not.toContain("isCompactHot")
-    expect(source).not.toContain("compactMarker")
-    expect(source).not.toContain("landingSuffix")
   })
 
   test("contextMenuRows still returns exactly the five plain-goal rows", () => {

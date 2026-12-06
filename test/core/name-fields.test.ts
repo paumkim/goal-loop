@@ -10,6 +10,9 @@
  * Deliberate legacy names are NOT asserted away: `OPENCODE_GOAL_*` env vars, the `opencode-goal` bin
  * alias, `PLUGIN_PACKAGE = "opencode-goalv2"` and the pre-rename GitHub repo slug are the
  * back-compat surface.
+ *
+ * Formally kept pin (residual-src-read-test-pins): the name/id literals below live in setup
+ * closures, and retired-identifier absence is an invariant no behavioral test can red.
  */
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync, statSync } from "node:fs"
