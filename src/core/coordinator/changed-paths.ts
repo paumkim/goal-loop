@@ -9,8 +9,6 @@ interface CollectChangedPathsOptions {
   readonly baseRefs?: readonly string[]
   /** Explicit diff base (e.g. a CI push range); takes precedence over the integration merge-base. */
   readonly base?: string
-  /** Return [] on any failure instead of throwing. */
-  readonly bestEffort?: boolean
 }
 
 /** Integration refs consulted (in order) to find the merge-base for committed changes. */
@@ -156,28 +154,18 @@ export function resolveIntegrationBase(
  * not reachable from the merge-base with an integration ref.
  */
 export function collectChangedPaths(cwd = process.cwd(), options: CollectChangedPathsOptions = {}): string[] {
-  const run = (): string[] => {
-    const git = createGitRun(cwd)
-    const paths: string[] = []
-    const statusArgs = ["status", "--porcelain"]
-    if (options.untrackedFiles === "all") statusArgs.push("--untracked-files=all")
-    const porcelain = git(statusArgs)
-    if (porcelain) paths.push(...pathsOf(porcelain.split("\n"), "porcelain"))
-    const base = options.base ?? resolveIntegrationBase(git, options.baseRefs ?? DEFAULT_INTEGRATION_BASE_REFS)
-    if (base) {
-      const committed = git(["diff", "--name-only", "--diff-filter=ACMRD", `${base}..HEAD`])
-      // An explicit base that git cannot resolve must not silently turn the gate into a no-op.
-      if (committed === undefined && options.base) throw new Error(`invalid change-set base: ${base}`)
-      if (committed?.trim()) paths.push(...pathsOf(committed.split("\n"), "name-only"))
-    }
-    return [...new Set(paths)].sort()
+  const git = createGitRun(cwd)
+  const paths: string[] = []
+  const statusArgs = ["status", "--porcelain"]
+  if (options.untrackedFiles === "all") statusArgs.push("--untracked-files=all")
+  const porcelain = git(statusArgs)
+  if (porcelain) paths.push(...pathsOf(porcelain.split("\n"), "porcelain"))
+  const base = options.base ?? resolveIntegrationBase(git, options.baseRefs ?? DEFAULT_INTEGRATION_BASE_REFS)
+  if (base) {
+    const committed = git(["diff", "--name-only", "--diff-filter=ACMRD", `${base}..HEAD`])
+    // An explicit base that git cannot resolve must not silently turn the gate into a no-op.
+    if (committed === undefined && options.base) throw new Error(`invalid change-set base: ${base}`)
+    if (committed?.trim()) paths.push(...pathsOf(committed.split("\n"), "name-only"))
   }
-  if (options.bestEffort) {
-    try {
-      return run()
-    } catch {
-      return []
-    }
-  }
-  return run()
+  return [...new Set(paths)].sort()
 }
