@@ -129,12 +129,6 @@ export class GoalStore {
     return found
   }
 
-  /** Live goals owned by `directory`, for restore after a restart or plugin reload. */
-  async loadLive(directory: string): Promise<GoalRecord[]> {
-    const all = await this.loadLiveAll()
-    return all.filter((record) => sameDirectory(record.directory, directory))
-  }
-
   /** Resolves once every queued write has settled. */
   async flush(): Promise<void> {
     // A write enqueued while we await is not in the snapshot, so drain until no chains remain.
