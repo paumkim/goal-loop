@@ -2218,12 +2218,28 @@
       "paths": "specs/archive/improvement-backlog.json,SPEC.md,docs/changelog.html",
       "branch": "wt/close-closed-backlogs",
       "worktree": "worktree/wt-close-closed-backlogs",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-06T04:06:55Z",
-      "activityAt": "2026-12-06T04:06:55Z",
-      "activity": "claimed close-closed-backlogs — ready for work",
+      "activityAt": "2026-12-06T04:12:08Z",
+      "activity": "submitted close-closed-backlogs — awaiting merge",
       "session": "ses_db6784293ffek8SJzJpt7GleVw",
-      "sessionAt": "2026-12-06T04:06:55Z"
+      "sessionAt": "2026-12-06T04:06:55Z",
+      "submittedAt": "2026-12-06T04:12:08Z",
+      "mergedAt": "2026-12-06T04:16:56Z",
+      "mergedInto": "dev"
+    },
+    "planner-model-lookup-log-errors": {
+      "agent": "build",
+      "paths": "src/plugin/harness/index.ts,test/plugin/planner.test.ts",
+      "branch": "wt/planner-model-lookup-log-errors",
+      "worktree": "worktree/wt-planner-model-lookup-log-errors",
+      "status": "submitted",
+      "createdAt": "2026-12-06T04:13:20Z",
+      "activityAt": "2026-12-06T04:14:26Z",
+      "activity": "submitted planner-model-lookup-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T04:13:20Z",
+      "submittedAt": "2026-12-06T04:14:26Z"
     }
   },
   "mergeLock": null,
