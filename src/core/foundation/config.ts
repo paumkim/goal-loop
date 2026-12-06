@@ -29,10 +29,11 @@ export interface GoalConfig {
     readonly inheritModel: boolean
     readonly maxTranscriptChars: number
     readonly maxOutputTokens: number
+    /** Per-generation wall-clock ceiling for auxiliary judge generations (model lookup, transcript read, consensus second vote). `0` (default) is the native OpenCode agent-session flow: wait for the reused evaluator child's terminal event and let only the caller's abort (user interrupt / session teardown) end the wait — the host provider layer owns silence detection (header/chunk timeouts). A positive value is an opt-in hard cap. */
     readonly timeoutMs: number
     /** When set, a `met` verdict is not accepted until this command exits 0 (the verifier, not the transcriber). Empty disables. Env OPENCODE_GOAL_VERIFY_COMMAND. Backward-compatible single-check alias. */
     readonly verifyCommand: string
-    /** Wall-clock budget for one verification run. */
+    /** Silence window for one verification run, in ms: the command is killed only after this long with no output (the native provider `chunkTimeout` semantics), so total runtime is unbounded while it keeps producing output. `0` disables the window and waits for exit. Env OPENCODE_GOAL_VERIFY_TIMEOUT_MS. */
     readonly verifyTimeoutMs: number
     /** Profile-aware verification matrix: required command checks run on candidate met verdicts. Legacy `verifyCommand` is synthesized when no explicit checks are provided. */
     readonly verifyChecks: readonly VerifyCheckConfig[]
@@ -75,8 +76,10 @@ export interface GoalConfig {
 export const DEFAULTS = {
   maxTranscriptChars: 20_000,
   maxOutputTokens: 4_096,
-  timeoutMs: 120_000,
-  verifyTimeoutMs: 600_000,
+  // 0 = native session flow (terminal-event wait, caller abort only); no fixed judge budget by default.
+  timeoutMs: 0,
+  // Native provider chunkTimeout default: 15 min of silence, not a 10 min wall clock.
+  verifyTimeoutMs: 900_000,
   verifyProfile: "default",
   verifyConcurrency: 2,
   consensus: 1,
@@ -201,7 +204,7 @@ function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number): VerifyChe
     }
     const when = v.when === "broad" ? "broad" : "always"
     const required = v.required === false ? false : true
-    const timeoutMs = int(v.timeoutMs, fallbackTimeoutMs, 1_000)
+    const timeoutMs = int(v.timeoutMs, fallbackTimeoutMs, 0)
     const label = typeof v.label === "string" && v.label.trim() ? v.label.trim() : undefined
     const evidence = v.evidence === "artifact" || v.evidence === "either" ? (v.evidence as "artifact" | "either") : "command"
     const artifactPatterns = Array.isArray(v.artifactPatterns)
@@ -224,7 +227,7 @@ function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number): VerifyChe
 
 function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<Record<string, string | undefined>>) {
   const verifyCommand = str(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_COMMAND, evaluator.verifyCommand), "")
-  const verifyTimeoutMs = int(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_TIMEOUT_MS, evaluator.verifyTimeoutMs), DEFAULTS.verifyTimeoutMs, 1_000)
+  const verifyTimeoutMs = int(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_TIMEOUT_MS, evaluator.verifyTimeoutMs), DEFAULTS.verifyTimeoutMs, 0)
   const verifyProfile = str(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_PROFILE, evaluator.verifyProfile), DEFAULTS.verifyProfile)
   const verifyConcurrency = int(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_CONCURRENCY, evaluator.verifyConcurrency), DEFAULTS.verifyConcurrency, 1, 8)
   const explicit = parseVerifyChecks(evaluator.verifyChecks, verifyTimeoutMs)
@@ -275,7 +278,7 @@ export function resolveConfig(
       inheritModel,
       maxTranscriptChars: int(evaluator.maxTranscriptChars, DEFAULTS.maxTranscriptChars, 4_000),
       maxOutputTokens: int(evaluator.maxOutputTokens, DEFAULTS.maxOutputTokens, 256),
-      timeoutMs: int(evaluator.timeoutMs, DEFAULTS.timeoutMs, 5_000),
+      timeoutMs: int(evaluator.timeoutMs, DEFAULTS.timeoutMs, 0),
       verifyCommand: verify.verifyCommand,
       verifyTimeoutMs: verify.verifyTimeoutMs,
       verifyChecks: verify.verifyChecks,

@@ -360,8 +360,10 @@ async function gatherVerifyEvidence(host: VerifyHost, args: {
         pendingByKey.set(key, pending)
         let ev: VerifyCheckEvidence
         try {
-          const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), matrixAbort.signal])
-          const run = await verifier!.verify({ command: def.command, cwd: host.directoryFor(sessionID), timeoutMs, signal })
+          // No wall-clock signal here: like a native agent session, the run ends on exit or caller abort
+          // (matrixAbort = invalidate/user interrupt). `timeoutMs` is handed to the verifier as its
+          // silence window — output keeps resetting it, so a long progressing command is never cut off.
+          const run = await verifier!.verify({ command: def.command, cwd: host.directoryFor(sessionID), timeoutMs, signal: matrixAbort.signal })
           const cleaned = run.output ? stripControls(run.output).trim() : ""
           const tail = cleaned ? cleaned.split("\n").slice(-12).join("\n").slice(-1200) : undefined
           const pass = run.code === 0 && !run.timedOut
@@ -389,7 +391,7 @@ async function gatherVerifyEvidence(host: VerifyHost, args: {
               reason: !item.inScope
                 ? "unscoped for this goal/profile"
                 : run.timedOut
-                  ? `timed out after ${formatDuration(timeoutMs)}`
+                  ? `no output for ${formatDuration(timeoutMs)} (inactivity timeout)`
                   : `exit ${run.code ?? "unknown"}`,
               nextAction: `Satisfy required verification check ${def.id} (${def.type}) with a fresh scoped command: run ${JSON.stringify(def.command)} at current HEAD and fix failures until exit 0.`,
             }),

@@ -159,7 +159,10 @@ export function createVerifier() {
           for (;;) {
             const { done, value } = await reader.read()
             if (done) break
-            if (value) append(value)
+            if (value) {
+              append(value)
+              armSilenceTimer()
+            }
           }
         } catch {
           // stream closed by kill
@@ -188,10 +191,20 @@ export function createVerifier() {
           }
         }
       }
-      const timer = setTimeout(() => {
-        timedOut = true
-        killTree()
-      }, timeoutMs)
+      // Silence window, not a wall clock — the native provider chunkTimeout semantics transplanted to a
+      // process stream: every output chunk re-arms the window, so total runtime is unbounded while the
+      // command keeps progressing and only a command that has gone quiet for `timeoutMs` is killed.
+      // `timeoutMs: 0` disables the window and waits for exit (caller abort only, like session.wait).
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const armSilenceTimer = () => {
+        if (timeoutMs <= 0) return
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+          timedOut = true
+          killTree()
+        }, timeoutMs)
+      }
+      armSilenceTimer()
       const onAbort = () => killTree()
       // Only arm on a live signal: an already-aborted signal never fires its listener, so a cancel that landed
       // between the controller's signal and this spawn would otherwise have run the command to completion.
@@ -201,7 +214,7 @@ export function createVerifier() {
         const [code] = await Promise.all([child.exited, read(child.stdout), read(child.stderr)])
         return { code, output, timedOut }
       } finally {
-        clearTimeout(timer)
+        if (timer !== undefined) clearTimeout(timer)
         signal.removeEventListener("abort", onAbort)
       }
     },

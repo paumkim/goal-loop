@@ -392,6 +392,13 @@ describe("Evaluator.evaluate — slow / hanging provider (per-attempt budget + a
     expect(result.verdict).toBe("met")
   })
 
+  test("timeoutMs 0 is the native flow: a slow second vote is waited out, not cut off by a wall clock", async () => {
+    const { fake } = deps({ nativeVerdict: nativeMet(), modelGenerate: () => delay(300, verdictJson("met", "slow but valid")) })
+    const evaluator = new Evaluator(fake, slowConfig(0), COMMIT, silentLog)
+    const result = await evaluator.evaluate(request())
+    expect(result.verdict).toBe("met")
+  })
+
   test("each escalating second-vote attempt gets its own budget — a slow garbage first attempt does not starve the repair", async () => {
     let n = 0
     const { fake } = deps({
