@@ -2141,6 +2141,19 @@
       "submittedAt": "2026-12-06T03:26:35Z",
       "mergedAt": "2026-12-06T03:28:20Z",
       "mergedInto": "dev"
+    },
+    "rpc-pump-log-errors": {
+      "agent": "build",
+      "paths": "src/tui/rpc-pump-setup.ts,test/tui/tui-error-surface.test.ts,dist/tui.js",
+      "branch": "wt/rpc-pump-log-errors",
+      "worktree": "worktree/wt-rpc-pump-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T03:33:33Z",
+      "activityAt": "2026-12-06T03:34:18Z",
+      "activity": "submitted rpc-pump-log-errors — awaiting merge",
+      "submittedAt": "2026-12-06T03:34:18Z",
+      "mergedAt": "2026-12-06T03:36:03Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
