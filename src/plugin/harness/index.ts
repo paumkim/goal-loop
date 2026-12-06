@@ -288,18 +288,18 @@ export function createHarness(deps: HarnessDeps) {
       // <background-result> message before building the digest and the summaryReported signal, so a
       // drain re-evaluation cannot score the child's report as this turn's finished work.
       const judgeContext = async () => withoutSubagentReports(await evaluatorContext(sessionID, signal))
-      const digest = (ctx: readonly unknown[]) =>
-        renderParentSummary(ctx, { maxChars: EVALUATION_SUMMARY_CHARS, since: currentTurnStart(ctx) })
-      let ctx = await judgeContext()
-      let since = currentTurnStart(ctx)
-      let summary = digest(ctx)
+      const digest = (messages: readonly unknown[]) =>
+        renderParentSummary(messages, { maxChars: EVALUATION_SUMMARY_CHARS, since: currentTurnStart(messages) })
+      let messages = await judgeContext()
+      let since = currentTurnStart(messages)
+      let summary = digest(messages)
       if (!summary.trim()) {
         // The worker's reply can still be landing at turn end. Give it a bounded window and re-read so the judge
         // scores the turn's real output instead of an empty summary.
         await settle(EVALUATION_SETTLE_MS, signal)
-        ctx = await judgeContext()
-        since = currentTurnStart(ctx)
-        summary = digest(ctx)
+        messages = await judgeContext()
+        since = currentTurnStart(messages)
+        summary = digest(messages)
       }
       // The earliest point where the whole request is visible: condition, fresh evidence (the finished turn's
       // digest), active-session state, and whether the goal owner is still running and has written its report.
@@ -313,9 +313,9 @@ export function createHarness(deps: HarnessDeps) {
         // Supplied by the evaluate trigger: at gate time `onExecutionSucceeded` has already cleared
         // `running`, so re-reading ownerActive() here always reported idle and made this backoff dead code.
         parentActive: ownerInFlight,
-        // `ctx` already has injected child reports blanked, so an idle parent's wake turn cannot satisfy
+        // `messages` already has injected child reports blanked, so an idle parent's wake turn cannot satisfy
         // this signal with a delegated worker's summary.
-        summaryReported: hasParentReport(ctx, since),
+        summaryReported: hasParentReport(messages, since),
       })
       if (abstention) return { verdict: "not_met" as const, reason: ABSTENTION_REASON[abstention], abstain: abstention }
       const planScope = planScopeFor(armedPlanScopes.get(sessionID), condition)
