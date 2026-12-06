@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { EventStore, openDatabaseReadOnly, withReadOnly, recentEvents } from "../src/store.ts"
@@ -49,6 +49,23 @@ describe("withReadOnly failures", () => {
       const errors: unknown[] = []
       const value = withReadOnly(dir, () => "ran", "empty", (error) => errors.push(error))
       expect(value).toBe("empty")
+      expect(errors).toHaveLength(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a presence-unknown store path folds to empty but reports through onError, unlike a missing one", () => {
+    const dir = tempDir()
+    try {
+      // A self-referential symlink: stat fails with ELOOP on any uid. existsSync reads it as
+      // absent, so the silent-missing path swallowed an existing-but-unopenable store with
+      // no trace — retrieval read as "no events yet" exactly like the corrupt case above.
+      const path = join(dir, "context.db")
+      symlinkSync(path, path)
+      const errors: unknown[] = []
+      const value = withReadOnly(path, (db) => recentEvents(db, { limit: 5 }), [], (error) => errors.push(error))
+      expect(value).toEqual([])
       expect(errors).toHaveLength(1)
     } finally {
       rmSync(dir, { recursive: true, force: true })

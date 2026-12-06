@@ -12,7 +12,7 @@
  * the user's condition text), a no-op disable flag, and reads that drop malformed or foreign records.
  * The RPC and event paths remain primary; the mirror only ever backstops them.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseGoalSnapshot, sameDirectory } from "../coordinator/wire.ts"
@@ -130,10 +130,14 @@ export const createGoalMirror = (dir: string = join(tmpdir(), "goal-loop-mirror"
 
   const has = (sessionID: string): boolean => {
     try {
-      return existsSync(fileFor(dir, sessionID))
-    } catch {
-      // Unknown presence must not be read as a clear; the caller keeps its cached entry.
+      statSync(fileFor(dir, sessionID))
       return true
+    } catch (error) {
+      // Only ENOENT/ENOTDIR prove absence. Unknown presence (ELOOP/EACCES) must not be read
+      // as a clear; the caller keeps its cached entry. `existsSync` cannot say this: it
+      // never throws and reports every stat failure as plain absent.
+      const code = (error as NodeJS.ErrnoException | undefined)?.code
+      return code !== "ENOENT" && code !== "ENOTDIR"
     }
   }
 

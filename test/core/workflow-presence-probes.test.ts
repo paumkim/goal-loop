@@ -99,6 +99,34 @@ describe("workflow scaffold presence probes", () => {
     expect(existsSync(join(root, "worktree"))).toBe(true)
   })
 
+  test("a presence-unknown coordinator marker seeds the layout instead of skipping it silently", () => {
+    const root = gitRepo()
+    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
+    loopSymlink(join(root, ".term/coordinator/config.json"))
+    const result = ensureStartupScaffold({ projectRoot: root })
+    // existsSync reads the looped config as no marker, so the layout (and its state.json)
+    // was skipped with no trace although a marker path demonstrably exists.
+    expect(result.created).toContain(".term/coordinator/state.json")
+    expect(result.existing).toContain(".term/coordinator/config.json")
+    expect(lstatSync(join(root, ".term/coordinator/config.json")).isSymbolicLink()).toBe(true)
+  })
+
+  test("an unreadable commondir does not create a stray dev ref in a worktree git dir", () => {
+    const root = gitRepo()
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+    mkdirSync(join(root, ".git/refs/heads"), { recursive: true })
+    writeFileSync(join(root, ".git", "refs", "heads", "main"), `${"0".repeat(40)}\n`)
+    mkdirSync(join(root, "packages/coordinator/bin"), { recursive: true })
+    writeFileSync(join(root, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
+    loopSymlink(join(root, ".git", "commondir"))
+    const result = ensureStartupScaffold({ projectRoot: root })
+    // The commondir read failed for a reason other than absence: falling back to this
+    // gitDir wrote a dev ref where a linked worktree's shared refs never look, while
+    // reporting the branch created. No known-safe refs root means no write.
+    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
+    expect(result.notes.some((note) => note.includes("created dev branch"))).toBe(false)
+  })
+
   test("genuinely absent scaffold files are still created", () => {
     const root = gitRepo()
     const result = ensureMaintenanceScaffold(root)

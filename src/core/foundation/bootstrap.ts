@@ -8,9 +8,20 @@
  * are never overwritten, and failures are swallowed so plugin setup/goal arming cannot crash.
  */
 import { spawnSync } from "node:child_process"
-import { existsSync } from "node:fs"
+import { statSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { ensureGitRepoStartup, ensureRuntimeOnlyStartup, type WorkflowLayoutResult } from "./workflow.ts"
+
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown, which counts as present here. */
+const presentOrUnknown = (path: string): boolean => {
+  try {
+    statSync(path)
+    return true
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code
+    return code !== "ENOENT" && code !== "ENOTDIR"
+  }
+}
 
 /**
  * The plugin root from the directory the plugin module lives in.
@@ -21,7 +32,7 @@ import { ensureGitRepoStartup, ensureRuntimeOnlyStartup, type WorkflowLayoutResu
 export function pluginRootFromMeta(metaDir: string): string {
   let dir = resolve(metaDir)
   for (let i = 0; i < 5; i++) {
-    if (existsSync(join(dir, "packages", "coordinator", "bin", "coordinator"))) return dir
+    if (presentOrUnknown(join(dir, "packages", "coordinator", "bin", "coordinator"))) return dir
     const parent = dirname(dir)
     if (parent === dir) break
     dir = parent
@@ -39,7 +50,7 @@ export function resolveCoordinatorBin(pluginRoot: string | undefined, projectRoo
   if (pluginRoot) candidates.push(join(pluginRoot, "packages", "coordinator", "bin", "coordinator"))
   if (projectRoot) candidates.push(join(projectRoot, "packages", "coordinator", "bin", "coordinator"))
   for (const candidate of candidates) {
-    if (existsSync(candidate)) return resolve(candidate)
+    if (presentOrUnknown(candidate)) return resolve(candidate)
   }
   return undefined
 }
@@ -71,7 +82,9 @@ interface StartupScaffoldOptions {
 export function ensureStartupScaffold(options: StartupScaffoldOptions): WorkflowLayoutResult {
   const { projectRoot, learningPath } = options
   try {
-    if (!existsSync(join(projectRoot, ".git"))) {
+    // A presence-unknown `.git` (ELOOP/EACCES) still takes the git path: every write below
+    // is tri-state/`wx`-guarded, while runtime-only would skip the whole workflow scaffold.
+    if (!presentOrUnknown(join(projectRoot, ".git"))) {
       return ensureRuntimeOnlyStartup({ projectRoot, learningPath })
     }
     return ensureGitRepoStartup({ projectRoot, learningPath })

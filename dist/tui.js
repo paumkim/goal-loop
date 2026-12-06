@@ -5051,7 +5051,7 @@ var scrollbarTrackOptions = (theme, mono) => {
 };
 
 // src/core/judging/mirror.ts
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync as writeFileSync2 } from "fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync as writeFileSync2 } from "fs";
 import { tmpdir } from "os";
 import { join as join2 } from "path";
 
@@ -5279,16 +5279,18 @@ var createGoalMirror = (dir = join2(tmpdir(), "goal-loop-mirror")) => {
   };
   const has = (sessionID) => {
     try {
-      return existsSync(fileFor(dir, sessionID));
-    } catch {
+      statSync(fileFor(dir, sessionID));
       return true;
+    } catch (error) {
+      const code = error?.code;
+      return code !== "ENOENT" && code !== "ENOTDIR";
     }
   };
   return { write, remove, read, has };
 };
 
 // src/tui/actions.ts
-import { readFileSync as readFileSync2, readdirSync as readdirSync2, statSync } from "fs";
+import { readFileSync as readFileSync2, readdirSync as readdirSync2, statSync as statSync2 } from "fs";
 import { join as join4 } from "path";
 
 // src/core/evidence/dossier-review.ts
@@ -5784,7 +5786,7 @@ function createDossierActions(deps) {
       try {
         candidates = sealedDossierCandidates(readdirSync2(directory), (name) => {
           try {
-            return statSync(join4(directory, name)).mtimeMs;
+            return statSync2(join4(directory, name)).mtimeMs;
           } catch {
             return 0;
           }

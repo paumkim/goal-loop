@@ -6,13 +6,32 @@
  * commands, so it reads the repository's own files: `.git` for the repository, `HEAD` for the checked out branch,
  * `refs/heads` and `packed-refs` for the branches that exist.
  *
- * Everything here is best effort. A file that cannot be read is treated as absent, because a repository the
- * plugin cannot inspect is a repository it must not make promises about.
+ * Everything here is best effort. A file whose contents cannot be read is treated as absent, because a repository the
+ * plugin cannot inspect is a repository it must not make promises about. Presence is different: a path that cannot
+ * be statted (ELOOP, EACCES) is unknown, never proved absent — `existsSync` conflates the two — so an unknown
+ * `.git`, marker, or ref counts as present rather than anchoring in a parent repository, downgrading coordinator
+ * mode to direct commits, or re-creating a branch that may already exist.
  */
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { readFileSync, statSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import type { CommitPolicy, CommitRequest } from "../foundation/types.ts"
 import { isWindowsDrivePathOnPosix } from "./wire.ts"
+
+/** Only ENOENT/ENOTDIR prove a path absent; ELOOP/EACCES/EMFILE leave its presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
+/** Detection probe: true when present or presence-unknown; false only when absence is proved. */
+const presentOrUnknown = (path: string): boolean => {
+  try {
+    statSync(path)
+    return true
+  } catch (error) {
+    return !provesAbsence(error)
+  }
+}
 
 export interface Repository {
   /** The directory that holds the repository. */
@@ -45,11 +64,13 @@ export function findRepository(start: string): Repository | undefined {
  */
 export function coordinatorRoot(repository: Repository): string {
   try {
-    const commonFile = join(repository.gitDir, "commondir")
-    if (existsSync(commonFile)) {
-      const common = resolve(repository.gitDir, readFileSync(commonFile, "utf8").trim())
-      const root = dirname(common)
-      if (existsSync(join(root, ".git"))) return root
+    // Read commondir directly rather than existsSync-gating it: ENOENT is the ordinary
+    // checkout and falls through the same catch, while a presence-unknown commondir must
+    // not be mistaken for one that proved there is no main checkout to resolve to.
+    const common = readFileSync(join(repository.gitDir, "commondir"), "utf8").trim()
+    if (common) {
+      const root = dirname(resolve(repository.gitDir, common))
+      if (presentOrUnknown(join(root, ".git"))) return root
     }
   } catch {
     // No readable commondir: fall through to the repository's own root.
@@ -78,7 +99,7 @@ export function resolveProjectRoot(directory: string): string {
 
 function repositoryAt(dir: string): Repository | undefined {
   const marker = join(dir, ".git")
-  if (!existsSync(marker)) return undefined
+  if (!presentOrUnknown(marker)) return undefined
   try {
     if (statSync(marker).isDirectory()) return { root: dir, gitDir: marker }
     // A worktree or a submodule: `.git` is a file that points at the real git directory.
@@ -87,9 +108,12 @@ function repositoryAt(dir: string): Repository | undefined {
     const target = match?.[1]?.trim()
     if (!target) return undefined
     const gitDir = isAbsolute(target) ? target : resolve(dir, target)
-    return existsSync(gitDir) ? { root: dir, gitDir } : undefined
+    return presentOrUnknown(gitDir) ? { root: dir, gitDir } : undefined
   } catch {
-    return undefined
+    // The marker is present or presence-unknown but its contents cannot be read (ELOOP):
+    // anchor here anyway. Walking up would silently re-anchor every repo-scoped writer in
+    // the parent repository — or switch the commit rule off when there is no parent.
+    return { root: dir, gitDir: marker }
   }
 }
 
@@ -110,11 +134,19 @@ export function branchExists(gitDir: string, branch: string): boolean {
     const loose = join(dir, "refs", "heads", branch)
     try {
       if (statSync(loose).isFile()) return true
-    } catch {
-      // Absent or unreadable — fall through to packed-refs, as with other best-effort reads.
+    } catch (error) {
+      // Absence-proven falls through to packed-refs. Unknown presence (ELOOP/EACCES) may be
+      // the branch itself: reporting it present stops callers re-creating the branch — the
+      // scaffold's `wx` write would throw EEXIST and abort the rest of its pass.
+      if (!provesAbsence(error)) return true
     }
-    const packed = read(join(dir, "packed-refs"))
-    if (!packed) continue
+    const packedPath = join(dir, "packed-refs")
+    const packed = read(packedPath)
+    if (!packed) {
+      // Same unknown-presence rule: an unstatable packed-refs might be holding this branch.
+      if (presentOrUnknown(packedPath)) return true
+      continue
+    }
     for (const line of packed.split("\n")) {
       const trimmed = line.trim()
       if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("^")) continue
@@ -232,10 +264,12 @@ export function detectCoordinator(root: string, pluginBin?: string, onError?: (e
   const configPath = join(root, ".term", "coordinator", "config.json")
   const statePath = join(root, ".term", "coordinator", "state.json")
   const projectBin = join(root, "packages", "coordinator", "bin", "coordinator")
-  const hasConfig = existsSync(configPath)
-  const hasState = existsSync(statePath)
-  const hasProjectBin = existsSync(projectBin)
-  const binExists = hasProjectBin || (pluginBin ? existsSync(pluginBin) : false)
+  // Unknown presence counts as present: a looped/unreadable marker is still a marker, and
+  // reading all of them as absent silently downgraded a coordinator repo to direct-commit mode.
+  const hasConfig = presentOrUnknown(configPath)
+  const hasState = presentOrUnknown(statePath)
+  const hasProjectBin = presentOrUnknown(projectBin)
+  const binExists = hasProjectBin || (pluginBin ? presentOrUnknown(pluginBin) : false)
   const detected = (hasConfig && hasState) || (binExists && (hasConfig || hasState))
   if (!detected) return undefined
   let devBranch: string | undefined
@@ -261,7 +295,7 @@ export function detectCoordinator(root: string, pluginBin?: string, onError?: (e
   }
   let coordinatorBin: string | undefined
   if (hasProjectBin) coordinatorBin = projectBin
-  else if (pluginBin && existsSync(pluginBin)) coordinatorBin = pluginBin
+  else if (pluginBin && presentOrUnknown(pluginBin)) coordinatorBin = pluginBin
   // No absolute bin anywhere: detection still holds on the json markers, but the policy carries no bin path.
   return { ...(coordinatorBin ? { coordinatorBin } : {}), worktreeDir, ...(devBranch ? { devBranch } : {}) }
 }
