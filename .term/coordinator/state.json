@@ -2700,6 +2700,26 @@
       ],
       "mergedAt": "2026-12-06T08:33:54Z",
       "mergedInto": "dev"
+    },
+    "workflow-unreadable-preserve": {
+      "agent": "build",
+      "paths": "src/core/foundation/workflow.ts,test/core/maintenance-scaffold.test.ts,test/coordinator/bootstrap.test.ts",
+      "branch": "wt/workflow-unreadable-preserve",
+      "worktree": "worktree/wt-workflow-unreadable-preserve",
+      "status": "done",
+      "createdAt": "2026-12-06T08:39:27Z",
+      "activityAt": "2026-12-06T08:42:33Z",
+      "activity": "submitted workflow-unreadable-preserve — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T08:39:27Z",
+      "submittedAt": "2026-12-06T08:42:33Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T08:42:33Z",
+      "forcedScopeFiles": [
+        "SPEC.md"
+      ],
+      "mergedAt": "2026-12-06T08:44:21Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
