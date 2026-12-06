@@ -3,6 +3,7 @@ import plugin from "../../index.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
 import { PLAN_COMPLETION_KIND } from "../../src/core/judging/planner.ts"
 import { spawnHostChild } from "../../src/plugin/host-child.ts"
+import { createHarness } from "../../src/harness.ts"
 import { repository, context, judgeVerdict, evidence, waitFor } from "./helpers"
 
 describe("judge and planner child prompts must wake their own execution (CXLII P0)", () => {
@@ -461,6 +462,75 @@ describe("a short /goal body still parks the parent while the planner synthesize
       } finally {
         await dispose?.()
       }
+    } finally {
+      if (previousEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = previousEnv
+    }
+  })
+})
+
+describe("planner model lookup failure", () => {
+  const plannerHarness = (sessionGet: () => Promise<unknown>) => {
+    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    const notices: Array<{ message?: unknown }> = []
+    const planning: Array<{ action: string; sessionID: string }> = []
+    const harness = createHarness({
+      ctx: { location: { directory: "/tmp" }, session: { get: sessionGet } },
+      log: {
+        info: () => {},
+        warn: (message: string, fields?: Record<string, unknown>) => { warnings.push({ message, fields }) },
+        error: () => {},
+      },
+      lifetime: new AbortController(),
+      probe: false,
+      nestedHeadless: false,
+      controller: () => ({
+        showPlanning: (sessionID: string) => { planning.push({ action: "show", sessionID }) },
+        endPlanning: (sessionID: string) => { planning.push({ action: "end", sessionID }) },
+      }) as any,
+      background: () => ({ noteInternal: () => {}, internalAgentOf: () => undefined }),
+      emit: () => ({ notice: (notice: { message?: unknown }) => { notices.push(notice) } }) as any,
+      noteInternal: () => {},
+      asEvaluatorError: (value: unknown) => new Error(String(value)),
+      settle: async () => {},
+      planScopeFor: () => undefined,
+      EVALUATION_SUMMARY_CHARS: 4000,
+      EVALUATION_SETTLE_MS: 0,
+      sleep: async () => {},
+    } as any)
+    return { harness, warnings, notices, planning }
+  }
+
+  test("a failed lookup is warned and named as a lookup failure, and planning still falls back", async () => {
+    const previousEnv = process.env.NODE_ENV
+    process.env.NODE_ENV = "production" // planGoal deliberately skips under bun test; this pin needs the real path.
+    try {
+      const { harness, warnings, notices, planning } = plannerHarness(async () => { throw new Error("host session lookup down") })
+      // The fallback is the point: a lookup failure must not break the arm, only name itself truthfully.
+      expect(await harness.planGoal("ses_1", "raw goal body")).toBeUndefined()
+      expect(warnings).toEqual([{ message: "goal planner model lookup failed", fields: { sessionID: "ses_1", error: "Error: host session lookup down" } }])
+      expect(notices).toHaveLength(1)
+      expect(String(notices[0]?.message)).toContain("model lookup failed")
+      expect(String(notices[0]?.message)).not.toContain("no active model")
+      expect(planning).toEqual([
+        { action: "show", sessionID: "ses_1" },
+        { action: "end", sessionID: "ses_1" },
+      ])
+    } finally {
+      if (previousEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = previousEnv
+    }
+  })
+
+  test("a session with no model keeps the no-active-model notice and no warning", async () => {
+    const previousEnv = process.env.NODE_ENV
+    process.env.NODE_ENV = "production"
+    try {
+      const { harness, warnings, notices } = plannerHarness(async () => ({}))
+      expect(await harness.planGoal("ses_1", "raw goal body")).toBeUndefined()
+      expect(warnings).toEqual([])
+      expect(notices).toHaveLength(1)
+      expect(String(notices[0]?.message)).toContain("no active model")
     } finally {
       if (previousEnv === undefined) delete process.env.NODE_ENV
       else process.env.NODE_ENV = previousEnv
