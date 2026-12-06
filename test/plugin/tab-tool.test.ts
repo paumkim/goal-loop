@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
+import { registerTools } from "../../src/plugin/hooks/tools.ts"
 import { repository, context } from "./helpers"
 
 describe("tab_new (instant in-process tab)", () => {
@@ -110,6 +111,78 @@ describe("tab_new (instant in-process tab)", () => {
         console.warn = originalWarn
       }
     })
+  })
+
+  /** Register tools directly against a fake context so `emitTab` itself can be made to throw. */
+  const withDirectTool = async (
+    deps: { readonly emitTab: (sessionID: string) => void; readonly warn?: (message: string, fields?: Record<string, unknown>) => void },
+    fn: (tool: any) => Promise<void>,
+  ) => {
+    const tools: any[] = []
+    const fakeLog = {
+      warn: deps.warn ?? (() => {}),
+      info: () => {},
+      error: () => {},
+      debug: () => {},
+    }
+    await registerTools({
+      ctx: {
+        location: { directory: "/work/project" },
+        session: {
+          create: async () => ({ id: "ses_created_1" }),
+          get: async () => ({}),
+          prompt: async () => {},
+        },
+        tool: { transform: async (register: (editor: any) => void) => register({ add: (tool: any) => tools.push(tool) }) },
+      } as any,
+      log: fakeLog as any,
+      probe: false,
+      coordinatorStatePath: undefined,
+      session: {} as any,
+      messaging: {} as any,
+      agentIdFor: async () => "",
+      replyViaJudge: async () => false,
+      deliverMessageWake: async () => undefined,
+      pendingMessageWakes: new Map(),
+      resetPending: new Map(),
+      recapMaxLines: 0,
+      recapMaxChars: 0,
+      emitTab: deps.emitTab,
+    })
+    const tool = tools.find((candidate: any) => candidate.name === "tab_new")
+    expect(tool).toBeDefined()
+    await fn(tool)
+  }
+
+  test("a synchronous tab emit failure warns but does not fail the created tab", async () => {
+    const warnings: string[] = []
+    await withDirectTool(
+      {
+        emitTab: () => { throw new Error("bus gone") },
+        warn: (message, fields) => warnings.push(`${message} ${JSON.stringify(fields)}`),
+      },
+      async (tool) => {
+        const result = await tool.execute({ title: "Still created" }, toolContext("ses_agent"))
+        expect(result.content).toContain("ses_created_1")
+      },
+    )
+    // Async emit rejections already warn through setup's `quiet` sink; a synchronous throw
+    // reaches only this catch, so without the warn the tab silently never opens in the TUI
+    // while the result still claims it does.
+    expect(warnings.some((line) => line.includes("tab_new tab emit failed") && line.includes("ses_created_1") && line.includes("bus gone"))).toBe(true)
+  })
+
+  test("a throwing logger does not fail tab creation when the tab emit throws", async () => {
+    await withDirectTool(
+      {
+        emitTab: () => { throw new Error("bus gone") },
+        warn: () => { throw new Error("logger failed") },
+      },
+      async (tool) => {
+        const result = await tool.execute({ title: "Still created" }, toolContext("ses_agent"))
+        expect(result.content).toContain("ses_created_1")
+      },
+    )
   })
 
   test("no prompt means no prompt call", async () => {
