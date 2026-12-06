@@ -1915,12 +1915,27 @@
       "paths": "src/runtime/store.ts,test/runtime/store.test.ts,test/runtime/session-directory.test.ts",
       "branch": "wt/store-load-live-tests-only",
       "worktree": "worktree/wt-store-load-live-tests-only",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-06T00:21:33Z",
-      "activityAt": "2026-12-06T00:21:33Z",
-      "activity": "claimed store-load-live-tests-only — ready for work",
+      "activityAt": "2026-12-06T00:22:52Z",
+      "activity": "submitted store-load-live-tests-only — awaiting merge",
       "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
-      "sessionAt": "2026-12-06T00:21:33Z"
+      "sessionAt": "2026-12-06T00:21:33Z",
+      "submittedAt": "2026-12-06T00:22:52Z",
+      "mergedAt": "2026-12-06T00:32:11Z",
+      "mergedInto": "dev"
+    },
+    "spec-auto-archive": {
+      "agent": "build",
+      "paths": "script/diag/spec-anchors.ts,script/gate/docs-auto.ts,test/spec/spec-anchors.test.ts,test/coordinator/docs-auto.test.ts,test/spec/spec-role-split.test.ts,SPEC.md,docs/changelog.html,specs/archive/workstreams.md,specs/README.md,CONTRIBUTING.md,script/README.md,docs/parallel-work.md,AGENTS.md",
+      "branch": "wt/spec-auto-archive",
+      "worktree": "worktree/wt-spec-auto-archive",
+      "status": "claimed",
+      "createdAt": "2026-12-06T00:30:40Z",
+      "activityAt": "2026-12-06T00:30:40Z",
+      "activity": "claimed spec-auto-archive — ready for work",
+      "session": "ses_db73fb820ffeZWBEcSKLR2gqKZ",
+      "sessionAt": "2026-12-06T00:30:40Z"
     }
   },
   "mergeLock": null,
