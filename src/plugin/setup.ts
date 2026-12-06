@@ -371,6 +371,7 @@ export default Plugin.define({
 
     await registerTools({
       ctx,
+      log,
       probe,
       coordinatorStatePath,
       session,
