@@ -2182,6 +2182,21 @@
       "submittedAt": "2026-12-06T03:50:11Z",
       "mergedAt": "2026-12-06T03:51:56Z",
       "mergedInto": "dev"
+    },
+    "work-wake-claim-log-errors": {
+      "agent": "build",
+      "paths": "src/plugin/goal-loop/work-watcher.ts,test/plugin/work-loop.test.ts",
+      "branch": "wt/work-wake-claim-log-errors",
+      "worktree": "worktree/wt-work-wake-claim-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T03:56:46Z",
+      "activityAt": "2026-12-06T03:58:19Z",
+      "activity": "submitted work-wake-claim-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T03:56:46Z",
+      "submittedAt": "2026-12-06T03:58:19Z",
+      "mergedAt": "2026-12-06T04:00:05Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
