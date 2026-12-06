@@ -3427,6 +3427,21 @@
       "submittedAt": "2026-12-06T17:58:16Z",
       "mergedAt": "2026-12-06T18:00:19Z",
       "mergedInto": "dev"
+    },
+    "merge-next-extractions": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/merge-next.sh,docs/improvement-backlog.json,test/docs/backlog-closed-items.test.ts,test/coordinator,SPEC.md,docs/changelog.html,packages/coordinator/test,packages/coordinator/README.md",
+      "branch": "wt/merge-next-extractions",
+      "worktree": "worktree/wt-merge-next-extractions",
+      "status": "done",
+      "createdAt": "2026-12-06T18:04:08Z",
+      "activityAt": "2026-12-06T18:18:40Z",
+      "activity": "submitted merge-next-extractions — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T18:04:08Z",
+      "submittedAt": "2026-12-06T18:18:40Z",
+      "mergedAt": "2026-12-06T18:20:43Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
