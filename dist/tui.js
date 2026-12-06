@@ -2135,7 +2135,9 @@ var refreshThenStorage = async (refresh, refreshFromStorage) => {
   try {
     if (await refresh())
       return true;
-  } catch {}
+  } catch (error) {
+    logUiError("refresh-then-storage pull failed", error);
+  }
   try {
     return await refreshFromStorage();
   } catch {

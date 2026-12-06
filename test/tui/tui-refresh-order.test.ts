@@ -75,6 +75,54 @@ describe("refreshThenStorage", () => {
     expect(ok).toBe(false)
   })
 
+  test("a rejected RPC pull is logged before the mirror backstops it", async () => {
+    const logged: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => { logged.push(args) }
+    try {
+      const ok = await refreshThenStorage(
+        () => Promise.reject(new Error("rpc down")),
+        async () => true,
+      )
+      // Both fire-and-forget callers discard the boolean, so the log is the only trace when
+      // the RPC bridge is wedged and every stale tick re-pulls into the same rejection.
+      expect(ok).toBe(true)
+      expect(logged.some((args) => String(args[0]).includes("refresh-then-storage") && args[1] instanceof Error && (args[1] as Error).message === "rpc down")).toBe(true)
+    } finally {
+      console.error = original
+    }
+  })
+
+  test("a resolved-false (malformed) RPC pull does not log — only rejections do", async () => {
+    const logged: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => { logged.push(args) }
+    try {
+      const ok = await refreshThenStorage(
+        () => Promise.resolve(false),
+        async () => true,
+      )
+      expect(ok).toBe(true)
+      expect(logged).toEqual([])
+    } finally {
+      console.error = original
+    }
+  })
+
+  test("a throwing error logger does not break the mirror fallback", async () => {
+    const original = console.error
+    console.error = () => { throw new Error("console gone") }
+    try {
+      const ok = await refreshThenStorage(
+        () => Promise.reject(new Error("rpc down")),
+        async () => true,
+      )
+      expect(ok).toBe(true)
+    } finally {
+      console.error = original
+    }
+  })
+
   test("reconnect and the stale tick both take the ordered path", () => {
     const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
     // The two entry points are reconnect catch-up and the single-source stale helper. Both tick
