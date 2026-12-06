@@ -501,7 +501,7 @@ function insertScriptEntry(text: string, key: string, value: string): string {
  * `check` name is left alone: the starter exits 0 until wired, so it must not masquerade as the real
  * project check.
  */
-function ensurePackageCheckScript(projectRoot: string): "added" | "present" | "missing" {
+function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added" | "present" | "missing" | "failed" {
   const path = join(projectRoot, "package.json")
   if (!existsSync(path)) return "missing"
   try {
@@ -514,8 +514,13 @@ function ensurePackageCheckScript(projectRoot: string): "added" | "present" | "m
     if (!verify.scripts || typeof verify.scripts[BOUNDARY_CHECK_SCRIPT_KEY] !== "string") return "missing"
     writeFileSync(path, updated, "utf8")
     return "added"
-  } catch {
-    return "missing"
+  } catch (error) {
+    // A missing package.json is the ordinary no-package case above and stays silent. Any other
+    // failure (unreadable, malformed, or a failed write) leaves the file unchanged and a trace in
+    // `notes` — logged once per startup as "startup scaffold" — instead of silently skipping the
+    // boundary script the scaffold just pointed AGENTS.md at.
+    notes.push(`package.json: could not be read or updated (${String(error)}), scripts.check:boundaries not added`)
+    return "failed"
   }
 }
 
@@ -569,11 +574,11 @@ export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaff
     }
   }
 
-  const checkState = ensurePackageCheckScript(projectRoot)
+  const checkState = ensurePackageCheckScript(projectRoot, notes)
   if (checkState === "added") {
     created.push("package.json")
     notes.push("package.json: added scripts.check:boundaries")
-  } else if (checkState === "present") {
+  } else if (checkState === "present" || checkState === "failed") {
     existing.push("package.json")
   }
   return { created, existing, notes }

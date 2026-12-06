@@ -179,6 +179,30 @@ describe("this repo's committed scaffold wiring", () => {
     expect(after).toBe(`{\n    "name": "x",\n    "scripts": {\n        "check:boundaries": "node script/check-boundaries.mjs"\n    }\n}\n`)
   })
 
+  test("a malformed package.json leaves a trace in notes and is preserved unchanged", () => {
+    const root = gitRepo()
+    writeFileSync(join(root, "package.json"), "{ not json")
+    const result = ensureMaintenanceScaffold(root)
+    expect(result.notes.some((note) => note.includes("package.json") && note.includes("could not be read or updated"))).toBe(true)
+    expect(result.created).not.toContain("package.json")
+    expect(readFileSync(join(root, "package.json"), "utf8")).toBe("{ not json")
+  })
+
+  test("an unreadable package.json leaves a trace in notes", () => {
+    const root = gitRepo()
+    // A directory where the package file should be: the read fails with EISDIR, not ENOENT.
+    mkdirSync(join(root, "package.json"), { recursive: true })
+    const result = ensureMaintenanceScaffold(root)
+    expect(result.notes.some((note) => note.includes("package.json") && note.includes("could not be read or updated"))).toBe(true)
+    expect(result.created).not.toContain("package.json")
+  })
+
+  test("a missing package.json stays silent (the ordinary no-package case)", () => {
+    const root = gitRepo()
+    const result = ensureMaintenanceScaffold(root)
+    expect(result.notes.some((note) => note.includes("package.json"))).toBe(false)
+  })
+
   test("the boundary starter no-ops cleanly when it cannot infer a stack", () => {
     const root = scratch()
     ensureMaintenanceScaffold(root)
