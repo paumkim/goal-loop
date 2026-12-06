@@ -217,7 +217,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         if (probe) return { content: "tab_new is unavailable in probe (read-only) mode; no tab was created." }
         // Root cause of a new tab landing on a fixed default model: session.create was called without `model`,
         // so the host applied its global default instead of the calling session's current model. Inherit it.
-        const model = await inheritedSessionModel(ctx, toolContext?.sessionID)
+        const model = await inheritedSessionModel(ctx, toolContext?.sessionID, log)
         // In-process host call: `parentID: null` forces a top-level tab rather than a subagent child.
         const info = await ctx.session.create({ title, location: { directory: ctx.location.directory }, parentID: null, ...(model ? { model } : {}) })
         const prompt = typeof (input as { prompt?: unknown }).prompt === "string" ? (input as { prompt: string }).prompt : ""
@@ -235,14 +235,21 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
 }
 
 /** The calling session's current model in `session.create` shape, or undefined when it has none / can't be read. */
-async function inheritedSessionModel(ctx: Plugin.Context, sessionID: string | undefined) {
+async function inheritedSessionModel(ctx: Plugin.Context, sessionID: string | undefined, log: Logger) {
   if (!sessionID) return undefined
   try {
     const current = (await ctx.session.get({ sessionID })).model
     if (!current) return undefined
     return { id: current.id, providerID: current.providerID, ...(current.variant ? { variant: current.variant } : {}) }
-  } catch {
+  } catch (error) {
     // A missing caller or host read failure must not block tab creation; fall back to the host default model.
+    // Warn first, fenced: silently recreates the wrong-model bug this inheritance exists to fix, and a
+    // throwing logger must not turn the fallback into a tab-creation failure.
+    try {
+      log.warn("tab_new inherited model read failed; using host default", { sessionID, error: String(error) })
+    } catch {
+      // The fallback below is the contract; logging is best-effort.
+    }
     return undefined
   }
 }

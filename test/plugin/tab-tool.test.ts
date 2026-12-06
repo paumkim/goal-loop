@@ -78,10 +78,37 @@ describe("tab_new (instant in-process tab)", () => {
   test("a model read failure does not block tab creation", async () => {
     await withTool(async (tool, { ctx, calls }) => {
       ;(ctx.session as any).get = async () => { throw new Error("unknown session") }
-      const result = await tool.execute({ title: "Still created" }, toolContext("ses_agent"))
-      expect(calls.creates).toHaveLength(1)
-      expect("model" in calls.creates[0]).toBe(false)
-      expect(result.content).toContain("ses_created_1")
+      // The plugin logger is console-backed (setup.ts createLogger), so capture warn around the call.
+      const warnings: string[] = []
+      const originalWarn = console.warn
+      console.warn = (...args: unknown[]) => void warnings.push(args.map((arg) => typeof arg === "string" ? arg : JSON.stringify(arg)).join(" "))
+      try {
+        const result = await tool.execute({ title: "Still created" }, toolContext("ses_agent"))
+        expect(calls.creates).toHaveLength(1)
+        expect("model" in calls.creates[0]).toBe(false)
+        expect(result.content).toContain("ses_created_1")
+      } finally {
+        console.warn = originalWarn
+      }
+      // Falling back to the host default silently would recreate the wrong-model bug; it must warn.
+      expect(warnings.some((line) => line.includes("tab_new inherited model read failed"))).toBe(true)
+      expect(warnings.some((line) => line.includes("ses_agent") && line.includes("unknown session"))).toBe(true)
+    })
+  })
+
+  test("a throwing logger does not block tab creation when the model read fails", async () => {
+    await withTool(async (tool, { ctx, calls }) => {
+      ;(ctx.session as any).get = async () => { throw new Error("unknown session") }
+      const originalWarn = console.warn
+      console.warn = () => { throw new Error("logger failed") }
+      try {
+        const result = await tool.execute({ title: "Still created" }, toolContext("ses_agent"))
+        expect(calls.creates).toHaveLength(1)
+        expect("model" in calls.creates[0]).toBe(false)
+        expect(result.content).toContain("ses_created_1")
+      } finally {
+        console.warn = originalWarn
+      }
     })
   })
 
