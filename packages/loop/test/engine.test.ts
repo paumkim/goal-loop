@@ -43,6 +43,18 @@ function setup(overrides: Partial<Config> = {}) {
   return { cfg, api, engine, advance: (ms: number) => (clock += ms), path: engine.queuePath };
 }
 
+function withCapturedWarns(run: () => void): string[] {
+  const warnings: string[] = [];
+  const originalWarn = console.warn;
+  console.warn = (...args: unknown[]) => void warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "));
+  try {
+    run();
+  } finally {
+    console.warn = originalWarn;
+  }
+  return warnings;
+}
+
 describe("engine tick", () => {
   test("empty queue spawns planner, does not dispatch work", () => {
     const { engine, api } = setup();
@@ -117,6 +129,42 @@ describe("engine tick", () => {
     expect(["idle", "spawn-planner"]).toContain(d.action);
     expect(Q.count(engine.queuePath, "queued")).toBe(0);
     expect(Q.count(engine.queuePath, "planner")).toBe(0);
+  });
+
+  test("planner create failure warns and names the failure in the decision reason", () => {
+    const { engine, api } = setup();
+    engine.add("g1");
+    api.failCreate = true;
+    let decision!: ReturnType<Engine["tick"]>;
+    const warnings = withCapturedWarns(() => { decision = engine.tick(); });
+    // Still non-fatal (the worker is fed), but no longer silent: the heartbeat discards reasons,
+    // so the warn is the trace there, and the reason carries it to CLI/start callers.
+    expect(decision.action).toBe("work");
+    expect(decision.reason).toContain("planner failed: createChild failed");
+    expect(warnings.some((line) => line.includes("loop planner") && line.includes("createChild failed"))).toBe(true);
+  });
+
+  test("planner prompt failure on an empty queue warns instead of reading as plain idle", () => {
+    const { engine, api } = setup();
+    api.failPrompt = true;
+    let decision!: ReturnType<Engine["tick"]>;
+    const warnings = withCapturedWarns(() => { decision = engine.tick(); });
+    expect(decision.action).toBe("idle");
+    expect(decision.reason).toContain("planner failed: prompt failed");
+    expect(warnings.some((line) => line.includes("loop planner") && line.includes("prompt failed"))).toBe(true);
+  });
+
+  test("a throwing planner-failure logger does not break the non-fatal planner path", () => {
+    const { engine, api } = setup();
+    engine.add("g1");
+    api.failCreate = true;
+    const originalWarn = console.warn;
+    console.warn = () => { throw new Error("logger failed"); };
+    try {
+      expect(engine.tick().action).toBe("work");
+    } finally {
+      console.warn = originalWarn;
+    }
   });
 
   test("a dispatch prompt failure rolls the goal back to queued (recoverable)", () => {

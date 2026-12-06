@@ -29,6 +29,13 @@ export interface Decision {
  *  never silently read as "worker dead" (which would stop dispatch forever). */
 type Liveness = "alive" | "dead" | "unknown";
 
+type PlannerOutcome = { spawned: boolean; failure?: string };
+
+/** Decision-reason suffix for a planner stocking attempt: spawned, failed (with the error), or not attempted. */
+function plannerSuffix(planner: PlannerOutcome): string {
+  return planner.spawned ? "; planner spawned" : planner.failure ? `; planner failed: ${planner.failure}` : "";
+}
+
 export class Engine {
   constructor(public cfg: Config, public api: OpenCode, public now: () => number = Date.now) {}
 
@@ -64,8 +71,8 @@ export class Engine {
     // Live active goal = worker busy. Never double-dispatch. Stocking the planner while busy keeps the
     // next goals ready; a planner failure here is non-fatal and never blocks the worker.
     if (active && parent !== "dead") {
-      const spawned = this.stockPlanner(p, t, completed);
-      return { action: "wait", reason: `active ${active.id}; worker ${parent}${spawned ? "; planner spawned" : ""}${suffix}` };
+      const planner = this.stockPlanner(p, t, completed);
+      return { action: "wait", reason: `active ${active.id}; worker ${parent}${plannerSuffix(planner)}${suffix}` };
     }
 
     // Dead worker: nothing to dispatch to. Goals stay queued for a later live tick.
@@ -79,10 +86,10 @@ export class Engine {
 
     const next = Q.nextQueued(p);
     if (!next) {
-      const spawned = this.stockPlanner(p, t, completed);
-      return spawned
+      const planner = this.stockPlanner(p, t, completed);
+      return planner.spawned
         ? { action: "spawn-planner", reason: `waiting on planner${suffix}` }
-        : { action: "idle", reason: `no queued goal${suffix}` };
+        : { action: "idle", reason: `no queued goal${plannerSuffix(planner)}${suffix}` };
     }
 
     // Dispatch BEFORE any planner work and BEFORE returning: a planner failure can never starve the
@@ -103,8 +110,8 @@ export class Engine {
       throw error;
     }
     // Stock the planner after the worker is fed. Non-fatal.
-    const spawned = this.stockPlanner(p, t, completed);
-    return { action: "work", goal: next, reason: `dispatched ${next.id}${spawned ? "; planner spawned" : ""}${suffix}` };
+    const planner = this.stockPlanner(p, t, completed);
+    return { action: "work", goal: next, reason: `dispatched ${next.id}${plannerSuffix(planner)}${suffix}` };
   }
 
   // Called by the worker at the end of a goal. Marks done, then immediately
@@ -150,11 +157,13 @@ export class Engine {
     };
   }
 
-  /** Stock the planner when the queue is low. Best-effort: a create/prompt failure is swallowed so a
-   *  broken planner link can never block or crash dispatch. Returns whether a planner child was spawned. */
-  private stockPlanner(p: string, t: number, completed: number): boolean {
-    if (Q.count(p, "queued") >= this.cfg.minQueue) return false;
-    if (t - Q.lastPlan(p) < this.cfg.planCooldownMs) return false;
+  /** Stock the planner when the queue is low. Best-effort: a create/prompt failure never blocks or
+   *  crashes dispatch, but it is traced — a fenced warn for heartbeat callers (which discard the
+   *  decision) and the failure text in the outcome for CLI/start callers (which print the reason).
+   *  Swallowing it silently read as plain "no queued goal"/"waiting" while the queue starved. */
+  private stockPlanner(p: string, t: number, completed: number): PlannerOutcome {
+    if (Q.count(p, "queued") >= this.cfg.minQueue) return { spawned: false };
+    if (t - Q.lastPlan(p) < this.cfg.planCooldownMs) return { spawned: false };
     try {
       const child = this.api.createChild(this.cfg.parent, this.cfg.plannerAgent);
       this.api.prompt(
@@ -168,9 +177,15 @@ export class Engine {
         "steer",
       );
       Q.notePlan(p, t);
-      return true;
-    } catch {
-      return false;
+      return { spawned: true };
+    } catch (error) {
+      const failure = error instanceof Error ? error.message : String(error);
+      try {
+        console.warn("loop planner spawn failed; queue will not be restocked until it succeeds", { error: failure });
+      } catch {
+        // Logging is best-effort: a throwing logger must not break the non-fatal planner path.
+      }
+      return { spawned: false, failure };
     }
   }
 
