@@ -6925,7 +6925,9 @@ var createSessionCache = (deps) => {
       } else if (goal && isLive(goal.status)) {
         dropTerminal(sessionID);
       }
-    } catch {}
+    } catch (error) {
+      logUiError("snapshot ack probe failed", error);
+    }
     if (planningInFlight)
       return;
     const mergedGoal = preserveCarriedFields(entries()[sessionID]?.goal, goal);
@@ -6974,7 +6976,8 @@ var createNotices = (deps) => {
   const onNotice = (notice) => {
     try {
       onNoticeInner(notice);
-    } catch {
+    } catch (error) {
+      logUiError("notice handler failed", error);
       deps.safeToast({ title: "goal plugin notice handler failed", message: "see logs", variant: "error", duration: TOAST_WARNING_MS });
     }
   };
