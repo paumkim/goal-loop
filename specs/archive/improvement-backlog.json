@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-29T18:39:14Z",
+  "updatedAt": "2026-12-06T04:11:51Z",
   "description": "Persistent prioritized improvement backlog for goal-loop autonomous improvement loops. Items are de-duplicated by id and dedupeKeys; planners should select the highest-priority unblocked open item not already satisfied by completed conditions/history. Optional `todoFeed.enabled` opts a read-only, de-duplicated TODO/FIXME/HACK/XXX candidate feed into the planner hint; it defaults to off.",
   "todoFeed": {
     "enabled": false
@@ -600,7 +600,7 @@
       "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "coordinator-detection-in-worktree-root",
       "title": "resolveCommitPolicy detects the coordinator at the worktree root, not the main checkout",
       "category": "correctness",
@@ -612,17 +612,19 @@
       "evidence": [
         "src/core/coordinator/git.ts resolveCommitPolicy: const detected = detectCoordinator(repository.root, coordinatorBin).",
         "src/core/coordinator/git.ts coordinatorRoot documents that coordinator state lives at the main checkout.",
-        "src/index.ts resolves coordinator state through the main-root helper."
+        "src/index.ts resolves coordinator state through the main-root helper.",
+        "Closed in 7f1f4927 (fix(core): detect coordinator policy from the main checkout in worktrees). At HEAD src/core/coordinator/git.ts:192 resolveCommitPolicy calls detectCoordinator(coordinatorRoot(repository), coordinatorBin), reading config from the main checkout instead of the worktree root; coordinatorRoot() is at :46."
       ],
       "dedupeKeys": [
         "detect-coordinator-wrong-root"
       ],
       "related": [
         "coordinator-submit-status-scoped-to-cwd"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "branch-exists-matches-directory",
       "title": "branchExists treats a ref directory as an existing branch",
       "category": "correctness",
@@ -632,14 +634,16 @@
       "finding": "src/core/coordinator/git.ts branchExists uses existsSync on refs/heads/<branch>. Git stores branch names with slashes as nested directories, so when only refs/heads/a/b exists, existsSync(refs/heads/a) is true and the function reports that branch a exists.",
       "improvement": "Use statSync and require isFile() for the loose-ref probe, keeping the packed-refs scan unchanged. Add a test with a nested branch name.",
       "evidence": [
-        "src/core/coordinator/git.ts branchExists: if (existsSync(join(dir, refs, heads, branch))) return true."
+        "src/core/coordinator/git.ts branchExists: if (existsSync(join(dir, refs, heads, branch))) return true.",
+        "Implemented in 53344898 fix(git): require loose ref to be a file in branchExists and merged via wt/branch-exists-matches-directory (ee0659f9); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "branch-exists-directory-false-positive"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "format-value-throws-on-nested-bigint",
       "title": "formatValue can throw despite its never-throws contract",
       "category": "correctness",
@@ -650,14 +654,16 @@
       "improvement": "Wrap the stringify in a try/catch and fall back to String(value), or pass a replacer that maps BigInt to string and tracks seen objects. Add tests for nested bigint and a circular object.",
       "evidence": [
         "src/core/errors/index.ts formatValue doc: so the helper never throws while building an error.",
-        "src/core/errors/index.ts formatValue body calls JSON.stringify without a guard."
+        "src/core/errors/index.ts formatValue body calls JSON.stringify without a guard.",
+        "Implemented in c1516831 fix(errors): make formatValue never throw on unserializable values and merged via wt/format-value-throws-on-nested-bigint (22bda9e4); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "format-value-throws"
       ],
       "related": [
         "classify-failure-empty-message"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -751,7 +757,7 @@
       "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "workflow-seeds-coordinator-everywhere",
       "title": "ensureGitRepoStartup seeds coordinator state into every git repository",
       "category": "correctness",
@@ -762,17 +768,19 @@
       "improvement": "Seed coordinator layout only when a coordinator marker already exists (config.json, state.json, or the coordinator binary under packages/coordinator/bin), or when an explicit option requests it. Add a test asserting a plain repo gets no .term/coordinator after startup.",
       "evidence": [
         "src/core/foundation/workflow.ts ensureGitRepoStartup: const coord = ensureCoordinatorWorkplaceLayout(projectRoot), unconditional after the .git check.",
-        "src/core/coordinator/git.ts detectCoordinator keys on the files that function creates."
+        "src/core/coordinator/git.ts detectCoordinator keys on the files that function creates.",
+        "Closed in 49dcdee7 (workflow-coordinator-marker-guard). At HEAD src/core/foundation/workflow.ts:581-589 ensureGitRepoStartup seeds the coordinator layout only when hasCoordinatorMarker(projectRoot) is true, so a plain repo gets no .term/coordinator."
       ],
       "dedupeKeys": [
         "coordinator-autoseed-plain-repo"
       ],
       "related": [
         "coordinator-detection-in-worktree-root"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "improvement-backlog-double-validation",
       "title": "inspectImprovementBacklog re-validates a value parse already rejected",
       "category": "cleanup",
@@ -783,14 +791,16 @@
       "improvement": "Drop the second call and the validation field, keeping parseImprovementBacklog as the gate. Update the controller caller and the test that reads inspection.validation.",
       "evidence": [
         "src/core/telemetry/improvement-backlog.ts inspectImprovementBacklog calls parse then validate.",
-        "src/runtime/controller.ts guards on inspected.validation.ok after a parse that already threw."
+        "src/runtime/controller.ts guards on inspected.validation.ok after a parse that already threw.",
+        "Obsoleted: the second validation was removed in 1fb715de and the whole improvement-backlog subsystem was then deleted in c4abec39 (audit-cuts); src/core/telemetry/improvement-backlog.ts no longer exists, so there is no inspectImprovementBacklog left to re-validate."
       ],
       "dedupeKeys": [
         "backlog-double-validation"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "improvement-backlog-locale-tiebreak",
       "title": "Backlog selection breaks ties with a locale-sensitive comparison",
       "category": "correctness",
@@ -800,14 +810,16 @@
       "finding": "src/core/telemetry/improvement-backlog.ts selectNextBacklogItem uses localeCompare on ids as the final tiebreak. ICU collation varies by locale and platform, so two machines can select different items when priority, impact and risk are equal, which makes planner behaviour non-reproducible even though the doc promises a stable id order.",
       "improvement": "Compare code units directly (a < b ? -1 : a > b ? 1 : 0) or pass an explicit locale. Same fix applies to the FIFO ordering in src/core/coordinator/coordinator-wait.ts.",
       "evidence": [
-        "src/core/telemetry/improvement-backlog.ts selectNextBacklogItem: return a.id.localeCompare(b.id)."
+        "src/core/telemetry/improvement-backlog.ts selectNextBacklogItem: return a.id.localeCompare(b.id).",
+        "Implemented in dfbca36c fix(backlog): break id ties by byte order instead of locale collation and merged via wt/improvement-backlog-locale-tiebreak (173f13e2); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "locale-dependent-tiebreak"
       ],
       "related": [
         "coordinator-wait-fifo-locale-order"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -853,7 +865,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "dossier-attest-sha-dedupe-spelling",
       "title": "Attestation dedupes on sha spelling, so one commit becomes two rows",
       "category": "correctness",
@@ -863,17 +875,19 @@
       "finding": "src/core/evidence/dossier-attest.ts keys its seen set on the raw sha string. A short seven-character sha and the full forty-character sha of the same commit are different keys, so the same commit is listed twice and probed twice, inflating the unique and sealedClean counts.",
       "improvement": "Normalize shas to lowercase full form before the seen check, or dedupe on the probe result identity. Add a test with short and full shas of one commit.",
       "evidence": [
-        "src/core/evidence/dossier-attest.ts: seen.has(row.sha) on raw strings."
+        "src/core/evidence/dossier-attest.ts: seen.has(row.sha) on raw strings.",
+        "Implemented in 43586c24 dossier-attest-sha-dedupe-spelling: dedupe appendix rows across sha spellings and merged via wt/dossier-attest-sha-dedupe-spelling (2f76040c); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "attest-sha-normalization"
       ],
       "related": [
         "dossier-short-sha-doc-drift"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "dossier-short-sha-doc-drift",
       "title": "shortSha truncates non-hex strings although the doc says it prints them whole",
       "category": "docs",
@@ -883,17 +897,19 @@
       "finding": "src/core/evidence/dossier.ts shortSha documents that non-hex shas print whole, but the body slices any string longer than seven characters without testing for hex, so long non-hex identifiers are truncated mid-name.",
       "improvement": "Gate the slice on a hex test (/^[0-9a-f]{8,}$/i) and return the input otherwise. Add a test with a long non-hex label.",
       "evidence": [
-        "src/core/evidence/dossier.ts shortSha: flat.length > 7 ? flat.slice(0, 7) : flat, with a doc claiming a hex test."
+        "src/core/evidence/dossier.ts shortSha: flat.length > 7 ? flat.slice(0, 7) : flat, with a doc claiming a hex test.",
+        "Implemented in ef0a940f fix(dossier): abbreviate only hex shas in shortSha; print non-hex labels whole and merged via wt/dossier-short-sha-doc-drift (491aecbe); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "short-sha-doc-code-drift"
       ],
       "related": [
         "dossier-attest-sha-dedupe-spelling"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "dossier-attest-crlf-not-normalized",
       "title": "The attestation parser keeps carriage returns that sibling parsers strip",
       "category": "correctness",
@@ -903,11 +919,13 @@
       "finding": "src/core/evidence/dossier-attest.ts splits markdown on a bare newline, while dossier-view and dossier-outline first normalize CRLF. On a CRLF file, heading prefixes and gap detection see a trailing carriage return, so a heading match or a gap check can fail even though the content is identical.",
       "improvement": "Normalize CRLF before splitting, matching the sibling parsers. Add a CRLF fixture to the attestation test.",
       "evidence": [
-        "src/core/evidence/dossier-attest.ts splits on the literal newline; dossier-view and dossier-outline normalize CRLF first."
+        "src/core/evidence/dossier-attest.ts splits on the literal newline; dossier-view and dossier-outline normalize CRLF first.",
+        "Implemented in d809f5e5 (lease dossier-attest-cr-normalize). At HEAD src/core/evidence/dossier-attest.ts:113 normalizes /\\r\\n?/g to \\n before splitting, matching the sibling dossier parsers; CRLF and CR-only fixtures are pinned in test/core/dossier-attest.test.ts."
       ],
       "dedupeKeys": [
         "attest-crlf-normalization"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -928,7 +946,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "format-wrap-lines-ignores-newlines",
       "title": "wrapLines treats a multi-line message as one line and accepts NaN widths",
       "category": "correctness",
@@ -939,14 +957,16 @@
       "improvement": "Split on any whitespace run so embedded newlines start a new row, and guard with Number.isFinite(width) before flooring. Add tests with a newline, a tab and a NaN width.",
       "evidence": [
         "src/core/ui/format.ts wrapLines splits on a space only.",
-        "src/core/ui/format.ts wrapLines floors and clamps the width without a finite check."
+        "src/core/ui/format.ts wrapLines floors and clamps the width without a finite check.",
+        "Implemented in a270966a fix(format): count newlines, wrap on any whitespace, guard non-finite width in wrapLines and merged via wt/format-wrap-lines-ignores-newlines (87f80d46); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "wrap-lines-newline-height"
       ],
       "related": [
         "elide-marker-overflows-hard-cap"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -971,7 +991,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "outcome-telemetry-lower-median",
       "title": "Time-to-green median is a lower median for even-sized samples",
       "category": "correctness",
@@ -981,14 +1001,16 @@
       "finding": "src/core/telemetry/outcome-telemetry.ts computes the median by flooring half the length and indexing. For an even number of durations that returns the lower of the two middle values, which is not the statistical median the telemetry block presents.",
       "improvement": "Average the two middle values for even lengths, or document the field as a lower median and name it accordingly. Add a test with four durations.",
       "evidence": [
-        "src/core/telemetry/outcome-telemetry.ts median helper indexes with Math.floor(length / 2)."
+        "src/core/telemetry/outcome-telemetry.ts median helper indexes with Math.floor(length / 2).",
+        "Implemented in 0654d000 fix(telemetry): compute true median for even-sized time-to-green samples and merged via wt/outcome-telemetry-lower-median (489bf5c3); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "time-to-green-lower-median"
       ],
       "related": [
         "outcome-telemetry-memo-keys-raw-reason"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -1033,7 +1055,7 @@
       "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "learning-log-repeats-history-lookup",
       "title": "Terminal learning entry reads the last history sha twice",
       "category": "cleanup",
@@ -1043,14 +1065,16 @@
       "finding": "src/core/telemetry/learning-log.ts calls record.history.at(-1) twice in one spread, once for the guard and once for the value. The duplicated lookup is harmless but obscures the single-guard intent and invites drift.",
       "improvement": "Bind const sha = record.history.at(-1)?.sha once and spread from it. No behaviour change.",
       "evidence": [
-        "src/core/telemetry/learning-log.ts: history.at(-1)?.sha tested and then read again in the same expression."
+        "src/core/telemetry/learning-log.ts: history.at(-1)?.sha tested and then read again in the same expression.",
+        "Implemented in c593fa0e fix: read terminal history sha once and merged via wt/learning-log-repeats-history-lookup (fc49aef7); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "learning-log-double-sha-lookup"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "hud-terminal-pill-turn-count",
       "title": "The terminal pill counts turns differently from the live pill",
       "category": "correctness",
@@ -1061,17 +1085,19 @@
       "improvement": "Use currentTurnCount in terminalPill as well. Add a test where the verdict count exceeds turns and assert both pills agree.",
       "evidence": [
         "src/core/ui/hud.ts pillModel: const count = currentTurnCount(goal).",
-        "src/core/ui/hud.ts terminalPill: goal.turns used directly."
+        "src/core/ui/hud.ts terminalPill: goal.turns used directly.",
+        "Implemented in 49ba2125 fix(hud): use authoritative turn count in terminal acknowledgment pill and merged via wt/hud-terminal-pill-turn-count (4c1109c1); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "terminal-pill-turn-count"
       ],
       "related": [
         "attestation-final-tally-no-singular"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "verify-matrix-has-typed-scoped",
       "title": "hasTypedScoped does not test what its name says",
       "category": "correctness",
@@ -1082,14 +1108,16 @@
       "improvement": "Redefine the predicate to test for at least one typed check, or rename it to describe the legacy-only case and add a separate typed predicate. Add cases for a custom-only matrix and a mixed matrix.",
       "evidence": [
         "src/core/evidence/verify-matrix.ts: hasTypedScoped = some(type !== custom or id !== verify-command).",
-        "The same file separately filters typed checks for the coverage warning."
+        "The same file separately filters typed checks for the coverage warning.",
+        "Implemented in 1996e8b8 verify-matrix-has-typed-scoped: rename hasTypedScoped to hasNonLegacyCheck and pin custom-only coverage reasons and merged via wt/verify-matrix-has-typed-scoped (149e9d14); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "typed-scoped-predicate"
       ],
       "related": [
         "verify-matrix-required-types-unused"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -1114,7 +1142,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "sanitize-nested-tag-bound",
       "title": "Reasoning-tag stripping is not nesting-aware",
       "category": "correctness",
@@ -1125,14 +1153,16 @@
       "improvement": "Document the nesting limitation explicitly, or count depth in a hand-written scanner. Add a nested-tag fixture asserting the stripped result.",
       "evidence": [
         "src/core/ui/sanitize.ts PAIRED_RE uses a non-greedy body between open and close tags.",
-        "src/core/ui/sanitize.ts MAX_PASSES bounds repeat passes at eight."
+        "src/core/ui/sanitize.ts MAX_PASSES bounds repeat passes at eight.",
+        "Implemented in fc5427bc sanitize-nested-tag-bound: depth-aware paired reasoning-tag removal keeps visible text around nested blocks and merged via wt/sanitize-nested-tag-bound (a4a91f43); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "sanitize-nesting-depth"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "changed-paths-best-effort-dead",
       "title": "The bestEffort option on changed-path collection cannot change behavior",
       "category": "cleanup",
@@ -1144,14 +1174,16 @@
       "evidence": [
         "src/core/coordinator/changed-paths.ts createGitRun catches per-command errors and returns undefined.",
         "src/core/coordinator/changed-paths.ts collectChangedPaths branches on options.bestEffort around a call that cannot throw.",
-        "src/core/coordinator/change-risk.ts passes bestEffort true."
+        "src/core/coordinator/change-risk.ts passes bestEffort true.",
+        "Implemented in 61de5400 changed-paths-best-effort-dead: delete the dead bestEffort option from collectChangedPaths and merged via wt/changed-paths-best-effort-dead (d71f1a68); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "best-effort-no-op"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "config-duplicate-explicit-verify-ids",
       "title": "parseVerifyChecks pushes duplicate explicit ids that are later dropped",
       "category": "correctness",
@@ -1162,14 +1194,16 @@
       "improvement": "Route explicit ids through the same used-id guard: skip and report, or suffix the duplicate, instead of pushing it. Extend the config test with two explicit checks sharing an id.",
       "evidence": [
         "src/core/foundation/config.ts parseVerifyChecks: usedIds guards generated ids only.",
-        "The comment claims collisions never cost an otherwise-valid required check."
+        "The comment claims collisions never cost an otherwise-valid required check.",
+        "Implemented in 09f399f3 fix(config): suffix duplicate explicit verify-check ids instead of dropping checks and merged via wt/config-duplicate-explicit-verify-ids (8df95fc9); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "verify-checks-duplicate-ids"
       ],
       "related": [
         "verify-matrix-has-typed-scoped"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -1194,7 +1228,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "dossier-export-duplicated-retry-loop",
       "title": "Five exporters copy the same exclusive-create retry loop",
       "category": "refactor",
@@ -1205,14 +1239,16 @@
       "improvement": "Extract one writeExclusive(dir, nameFor, content) helper into a shared core module and call it from all five sites, keeping every generated filename byte-identical. Assert the emitted names in the existing per-exporter tests.",
       "evidence": [
         "src/core/evidence/dossier-export.ts: existsSync loop with an EEXIST continue.",
-        "The same loop appears in dossier-index.ts, dossier-review.ts, dossier-seal.ts and spend-ledger.ts."
+        "The same loop appears in dossier-index.ts, dossier-review.ts, dossier-seal.ts and spend-ledger.ts.",
+        "Closed by the shared writer in 2324131d et seq. At HEAD src/core/evidence/dossier.ts:93 exports the one uniquePath O_EXCL retry writer; dossier-export.ts:49, dossier-review.ts:199, dossier-index.ts:241 and dossier-seal.ts:190 all call it with only their name builder differing. The fifth cited site (spend-ledger) no longer exists."
       ],
       "dedupeKeys": [
         "exclusive-write-duplication"
       ],
       "related": [
         "dossier-fence-run-duplicate"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -1276,7 +1312,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "errors-quota-pattern-duplicated",
       "title": "Two free-usage error patterns repeat the same alternation",
       "category": "cleanup",
@@ -1286,14 +1322,16 @@
       "finding": "src/core/errors/index.ts defines QUOTA_CODE and FREE_USAGE_ERROR as separate patterns that share the same free-usage alternation. Both were edited in the same change, so a new provider error string must be added twice or one branch will miss it.",
       "improvement": "Build one pattern and compose the second from it, keeping the exported names. Add a case for a newly added provider phrase.",
       "evidence": [
-        "src/core/errors/index.ts QUOTA_CODE and FREE_USAGE_ERROR both encode free-usage phrases."
+        "src/core/errors/index.ts QUOTA_CODE and FREE_USAGE_ERROR both encode free-usage phrases.",
+        "Closed in 2324131d (refactor(core): clear remaining core cleanup findings). At HEAD src/core/provider/classify.ts:53-55 builds FREE_USAGE_CODE once ('Compact free-usage code shared by the structured-code and prose-error patterns') and composes QUOTA_CODE from it, keeping both exported names."
       ],
       "dedupeKeys": [
         "quota-pattern-duplication"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "verify-concurrency-clamp-duplicated",
       "title": "The verify concurrency clamp is written out twice",
       "category": "cleanup",
@@ -1304,14 +1342,16 @@
       "improvement": "Clamp once at config load and read the value directly, or bind one local const in the controller. Add a test asserting a configured value of 99 executes at most eight checks concurrently.",
       "evidence": [
         "src/runtime/controller.ts applies Math.max(1, Math.min(8, Math.floor(...))) at two sites.",
-        "src/core/foundation/config.ts already clamps verifyConcurrency to the same range."
+        "src/core/foundation/config.ts already clamps verifyConcurrency to the same range.",
+        "Closed in 1fb715de. At HEAD the clamp is one helper, clampedVerifyConcurrency at src/runtime/controller/loop.ts:8 (Math.max(1, Math.min(8, ...))), called at every site (src/runtime/controller/verify.ts:143,178,347,500); the config loader also clamps verifyConcurrency into 1..8 (src/core/foundation/config.ts:229)."
       ],
       "dedupeKeys": [
         "verify-concurrency-clamp"
       ],
       "related": [
         "verify-matrix-has-typed-scoped"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -1337,7 +1377,7 @@
       "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "instruction-tags-duplicated",
       "title": "The instruction-tag list and the transcript regex encode the same tag set",
       "category": "cleanup",
@@ -1348,11 +1388,13 @@
       "improvement": "Export one tag list plus a derived regex from src/core/prompts.ts and import it in transcript.ts. Add a test that a newly added tag is recognized by both.",
       "evidence": [
         "src/core/prompts.ts defines INSTRUCTION_TAGS.",
-        "src/core/judging/transcript.ts defines its own alternation of the same tags."
+        "src/core/judging/transcript.ts defines its own alternation of the same tags.",
+        "Closed in 2324131d. At HEAD there is one tag list, INSTRUCTION_TAGS at src/core/prompts/mirror.ts:138, and src/core/judging/transcript.ts:5 imports it and derives its regex from it at :12 (INSTRUCTION_TAGS.map(...).join('|'))."
       ],
       "dedupeKeys": [
         "instruction-tag-single-source"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -1377,7 +1419,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "failure-signature-stale-comment",
       "title": "The failure-signature comment describes a memo that lives elsewhere",
       "category": "docs",
@@ -1388,14 +1430,16 @@
       "improvement": "Replace the paragraph with one line pointing at the shared memo in format.ts. Comments only.",
       "evidence": [
         "src/core/judging/failure-signature.ts normalize is an alias for normalizeConditionText.",
-        "The comment above it describes a local bounded memo."
+        "The comment above it describes a local bounded memo.",
+        "Closed in 2324131d. At HEAD src/core/judging/failure-signature.ts:33 is the one-line pointer '`normalize` is just an alias for `normalizeConditionText`; its bounded memo lives in format.ts.', replacing the stale paragraph. Comments only, as proposed."
       ],
       "dedupeKeys": [
         "failure-signature-comment"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "dialog-keys-doc-double-counts",
       "title": "The dialog keymap doc double-counts the view chord",
       "category": "docs",
@@ -1405,11 +1449,13 @@
       "finding": "src/core/ui/dialog-keys.ts documents ten core commands plus four digits, m and t as sixteen, then adds plus the view chord and arrives at seventeen. The view chord is t, already counted, so the arithmetic in the doc is wrong.",
       "improvement": "State the count once, without the extra plus clause. Comments only.",
       "evidence": [
-        "src/core/ui/dialog-keys.ts doc: ten core commands, sixteen with both wired plus the view chord."
+        "src/core/ui/dialog-keys.ts doc: ten core commands, sixteen with both wired plus the view chord.",
+        "Implemented in 261c59fa (dialog-keys-doc-count). At HEAD src/core/ui/dialog-keys.ts:101 states the count once — ten core commands, sixteen with every wired extra, the t view chord 'none of them counted twice' — with both totals pinned by test/tui/dialog-keys.test.ts."
       ],
       "dedupeKeys": [
         "dialog-key-count-doc"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -1460,7 +1506,7 @@
       "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "record-reason-explicit-undefined",
       "title": "An empty verdict reason leaves an explicit undefined key on the record",
       "category": "cleanup",
@@ -1471,11 +1517,13 @@
       "improvement": "Assign only when a reason exists; otherwise delete record.reason. Add a test asserting the key is absent after an empty-reason verdict.",
       "evidence": [
         "src/runtime/controller.ts: record.reason = result.reason || undefined.",
-        "Other paths in the same file use delete record.reason specifically to avoid an explicit undefined."
+        "Other paths in the same file use delete record.reason specifically to avoid an explicit undefined.",
+        "Implemented in cc463970 fix(runtime): remove reason key instead of setting it to undefined on empty verdict and merged via wt/record-reason-explicit-undefined (ce80f5dc); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "explicit-undefined-reason-key"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -1520,7 +1568,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "store-load-live-tests-only",
       "title": "store.loadLive has no production caller",
       "category": "cleanup",
@@ -1530,11 +1578,13 @@
       "finding": "src/runtime/store.ts loadLive is referenced only by tests. It is a plausible test seam, but it is exported surface that production never exercises, so its behavior can drift from the paths the controller actually uses.",
       "improvement": "Confirm whether it is a planned API; otherwise inline the test setup helper and delete the export. If it stays, document it as a test seam.",
       "evidence": [
-        "src/runtime/store.ts loadLive has test references only."
+        "src/runtime/store.ts loadLive has test references only.",
+        "Implemented in a9596830 store-load-live-tests-only: delete the test-only GoalStore.loadLive directory read and merged via wt/store-load-live-tests-only (9b8abf72); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "load-live-test-only"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -1722,7 +1772,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "host-child-orphan-sessions",
       "title": "Dropped child sessions are never deleted on the host",
       "category": "correctness",
@@ -1733,17 +1783,19 @@
       "improvement": "Best-effort delete the abandoned child session when dropping it from the cache, or document that reaping is the host responsibility and add a bounded reuse policy. Add a test that a failed generation leaves no cached id and attempts a delete.",
       "evidence": [
         "src/plugin/host-child.ts: cache.delete when failure or aborted.",
-        "No session.delete call anywhere in src/."
+        "No session.delete call anywhere in src/.",
+        "Implemented in 24fb58e0 host-child-orphan-sessions-fix: remove abandoned child session when dropping it from cache and merged via wt/host-child-orphan-sessions-fix (b005bbd6); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "orphan-child-sessions"
       ],
       "related": [
         "index-unbounded-maps"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "index-unbounded-maps",
       "title": "Session-keyed maps grow without eviction",
       "category": "correctness",
@@ -1755,17 +1807,19 @@
       "evidence": [
         "src/index.ts lastSessionReport is written but never deleted by session id.",
         "src/index.ts pendingMessageWakes is deleted only on success or exhaustion.",
-        "src/harness.ts seenBackgroundResults is never pruned."
+        "src/harness.ts seenBackgroundResults is never pruned.",
+        "Closed by the session-deleted prune work (leases session-maps-prune-on-delete, setup-maps-prune-on-delete). At HEAD src/plugin/hooks/events.ts:47 dispatches session.deleted to onSessionDeleted and src/plugin/setup.ts:593-602 deletes seenBackgroundResults, the reset marks, workIdleBlockers and pendingMessageWakes entries for that session; TUI activity is pruned by pruneActivityMapToKnownSessions (src/tui/intent.ts:252, wired in src/tui/app-helpers.ts:146)."
       ],
       "dedupeKeys": [
         "unbounded-session-maps"
       ],
       "related": [
         "host-child-orphan-sessions"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "standby-tick-ignores-teardown",
       "title": "A standby tick can act after dispose",
       "category": "concurrency",
@@ -1776,14 +1830,16 @@
       "improvement": "Return early when lifetime.signal is aborted at the top of the tick body and re-check between the awaits. Add a test that disposes during a slow tick and asserts no prompt is sent.",
       "evidence": [
         "src/index.ts standby tick body has no lifetime signal check.",
-        "src/index.ts dispose aborts the lifetime and disposes the controller."
+        "src/index.ts dispose aborts the lifetime and disposes the controller.",
+        "Implemented in a90436bc standby-tick-ignores-teardown: torn-down standby ticks no longer deliver wakes and merged via wt/standby-tick-ignores-teardown (d215a36e); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "standby-tick-post-dispose"
       ],
       "related": [
         "standby-watcher-no-reentrancy"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -1805,7 +1861,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "harness-ctx-shadowing",
       "title": "nativeVerdict shadows the host context name",
       "category": "cleanup",
@@ -1816,14 +1872,16 @@
       "improvement": "Rename the local to messages. Add nothing else; typecheck covers it.",
       "evidence": [
         "src/harness.ts nativeVerdict: const digest = (ctx) => ... and let ctx = await evaluatorContext(...).",
-        "deps.ctx is the host context used elsewhere in the file."
+        "deps.ctx is the host context used elsewhere in the file.",
+        "Implemented in 97b42869 harness-ctx-shadowing: rename nativeVerdict's messages local from ctx to messages and merged via wt/harness-ctx-shadowing (2ec3a3bd); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "native-verdict-ctx-shadow"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "hooks-evaluator-system-trim-failopen",
       "title": "The evaluator system trim can empty the system array",
       "category": "correctness",
@@ -1833,14 +1891,16 @@
       "finding": "src/plugin/host-hooks.ts removes every system entry whose text does not contain the evaluator identity sentence. If a future host shape carries the role elsewhere, every entry is removed and the judge request goes out with an empty system array, losing the output contract instead of failing loudly.",
       "improvement": "If no entry matches the identity marker, keep the original array rather than emptying it. Add a test with a system array that lacks the marker.",
       "evidence": [
-        "src/plugin/host-hooks.ts: entries without the marker are spliced out unconditionally."
+        "src/plugin/host-hooks.ts: entries without the marker are spliced out unconditionally.",
+        "Implemented in 62fb9ca3 fix(hooks): keep judge system prefix when no identity marker matches and merged via wt/hooks-evaluator-system-trim-failopen (2ca4ed81); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "evaluator-system-trim-failopen"
       ],
       "related": [
         "planner-observe-subscription-leak"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -1916,7 +1976,7 @@
       "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "dialog-notice-stale-session",
       "title": "A stale refresh flips the staleness banner on whichever dialog is open",
       "category": "concurrency",
@@ -1927,14 +1987,16 @@
       "improvement": "Capture a generation counter or compare statusDialogSession() with the refreshed session inside the then callback and drop the update when they differ. Add a test that resolves an old refresh after a dialog switch.",
       "evidence": [
         "src/tui.tsx: void refresh(sessionID).then((fresh) => setDialogNoticeStale(!fresh)).catch(...).",
-        "statusDialogSession is available but not consulted in the callback."
+        "statusDialogSession is available but not consulted in the callback.",
+        "Implemented in 309ffbde dialog-notice-stale-session: a late dialog refresh no longer flips another session's stale banner and merged via wt/dialog-notice-stale-session (2801c7ff); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "dialog-notice-wrong-session"
       ],
       "related": [
         "refresh-and-storage-refresh-race"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -1982,7 +2044,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "intent-timers-and-activity-leak",
       "title": "Intent timers survive interruption and the activity map never evicts",
       "category": "correctness",
@@ -1993,17 +2055,19 @@
       "improvement": "Clear the pending timer when handling execution-interrupted, and prune activity entries for sessions no longer in entries during the tick. Add a test that interruption cancels the timer and that a dropped session leaves no activity entry.",
       "evidence": [
         "src/tui.tsx: execution-interrupted sets NO_ACTIVITY without clearing intentTimers.",
-        "src/tui.tsx: the activity map has set and delete on signals but no sweep on expiry."
+        "src/tui.tsx: the activity map has set and delete on signals but no sweep on expiry.",
+        "Implemented in 1b9837a8 intent-timers-and-activity-leak: prune empty activity entries and cancel pending fade timer on interruption and merged via wt/intent-timers-and-activity-leak (91f56c9a); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "intent-timer-activity-leak"
       ],
       "related": [
         "tui-setup-complexity"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "tui-history-shared-ack-timer",
       "title": "One acknowledgment timer serves both the attestation and the tally copy",
       "category": "correctness",
@@ -2013,14 +2077,16 @@
       "finding": "src/tui-history.tsx uses one quoteTimer for the attestation copy acknowledgment and the tally copy acknowledgment. Copying one and then copying the other within the acknowledgment window clears the first indicator early, so the first row looks like the copy was undone.",
       "improvement": "Track the two acknowledgments with separate timers, or key a single pending acknowledgment by kind. Add a render test that copies both within the window.",
       "evidence": [
-        "src/tui-history.tsx: one quoteTimer cleared and re-armed by ackQuote for both states."
+        "src/tui-history.tsx: one quoteTimer cleared and re-armed by ackQuote for both states.",
+        "Closed at HEAD: src/tui/history/index.tsx keeps the two acknowledgments on separate timers — `timer` clears the reason-copy ack (:87) and `copiedTimer` clears the trail-copy ack (:155) — so copying both within the window no longer clears the first indicator early."
       ],
       "dedupeKeys": [
         "shared-quote-ack-timer"
       ],
       "related": [
         "copy-ack-timeout-literal"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -2044,7 +2110,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "copy-flash-false-positive",
       "title": "The footer flashes copied even when the clipboard write failed",
       "category": "correctness",
@@ -2055,17 +2121,19 @@
       "improvement": "Have copyToClipboard return a boolean and flash only on success. Add a test with a clipboard that refuses.",
       "evidence": [
         "src/tui.tsx dialog footer onCopy: copyToClipboard then flashStatusCopied with no result check.",
-        "src/core/ui/dialog-keys.ts copy handler follows the same pattern."
+        "src/core/ui/dialog-keys.ts copy handler follows the same pattern.",
+        "Implemented in c23719bf (fix(tui): flash the copied ack only after a successful clipboard write). At HEAD src/tui/app.tsx:536 copyToClipboard returns boolean and :268 flashes only on success (`if (copyToClipboard(...)) flashStatusCopied()`)."
       ],
       "dedupeKeys": [
         "copy-flash-on-failure"
       ],
       "related": [
         "tui-history-shared-ack-timer"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "hud-card-footer-tier-measure",
       "title": "The roomy footer tier measures the wide button set",
       "category": "correctness",
@@ -2075,17 +2143,19 @@
       "finding": "src/hud-card.tsx dialogFooterTier measures the roomy tier with the same noun-label button width as the wide tier. At widths where wide fails but the short hint with compact labels would fit, the tier falls through to compact and the footer loses labels it could have kept.",
       "improvement": "Measure the roomy tier with the compact button set (or rename the tiers so the intent matches the measurement). Add a width sweep test across the tier boundaries.",
       "evidence": [
-        "src/hud-card.tsx: wide and roomy both call buttons(true)."
+        "src/hud-card.tsx: wide and roomy both call buttons(true).",
+        "Resolved by redesign with the intent documented at HEAD: dialogFooterTier (src/tui/hud/card.tsx:193-200) measures the wide tier (full hint + noun labels) and the roomy tier (short hint + noun labels) with the label set actually painted at each tier, and the tier contract is spelled out at :203-212 (compact labels are the separate below-roomy fallback). Pinned by test/tui/tui-hud-footer.test.ts width-sweep cases (:48-55)."
       ],
       "dedupeKeys": [
         "footer-tier-measurement"
       ],
       "related": [
         "tui-toast-duration-literals"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "keymap-empty-catch-blocks",
       "title": "Twenty-one key handlers discard every exception silently",
       "category": "correctness",
@@ -2096,14 +2166,16 @@
       "improvement": "Route the handlers through one error-boundary helper that logs once through the UI logger and shows a transient notice. Add a test that a throwing handler logs rather than disappearing.",
       "evidence": [
         "src/tui/keymap.ts: empty catch blocks around handler bodies.",
-        "src/core/ui/dialog-keys.ts: the same posture across its command table."
+        "src/core/ui/dialog-keys.ts: the same posture across its command table.",
+        "Implemented in 299e7ba6 keymap-empty-catch-blocks: log key-handler failures in safeRun instead of dropping them silently and merged via wt/keymap-empty-catch-blocks (e11a8ce6); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "keymap-swallowed-exceptions"
       ],
       "related": [
         "dialog-single-letterbinds-hijack-input"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -2128,7 +2200,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "status-dialog-ack-literal",
       "title": "The status dialog repeats a bare 2400 ms acknowledgment timeout",
       "category": "cleanup",
@@ -2138,17 +2210,19 @@
       "finding": "src/status-dialog.tsx writes the same 2400 ms timeout into four separate setTimeout calls for acknowledgment state, with no named constant, while the file already imports named timing constants.",
       "improvement": "Introduce one ACK_MS constant for this dialog and use it four times. No behavior change.",
       "evidence": [
-        "src/status-dialog.tsx: four setTimeout calls with the literal 2400."
+        "src/status-dialog.tsx: four setTimeout calls with the literal 2400.",
+        "Closed at HEAD: the status dialog (src/tui/dialog/status/body.tsx) routes every acknowledgment timeout through COPY_ACK_MS / SWEEP_ACK_MS (:182, :188, :298-359) from src/tui/constants.ts:7,10; the only bare 2400 left in src/tui is the SWEEP_ACK_MS definition itself. The cited src/status-dialog.tsx monolith no longer exists in that form."
       ],
       "dedupeKeys": [
         "status-dialog-ack-magic-2400"
       ],
       "related": [
         "copy-ack-timeout-literal"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "tui-toast-duration-literals",
       "title": "Toast durations are bare literals in four places",
       "category": "cleanup",
@@ -2158,17 +2232,19 @@
       "finding": "src/tui.tsx passes 30000, 8000 and two differently spelled 3000/4000 durations to toasts, while other timings in the same file use named constants. The mixed spelling of the same magnitudes makes drift likely.",
       "improvement": "Name each toast duration next to the existing timing constants and use them at the four sites. No behavior change.",
       "evidence": [
-        "src/tui.tsx: four toast calls with bare millisecond literals."
+        "src/tui.tsx: four toast calls with bare millisecond literals.",
+        "Closed at HEAD: toast durations are named TOAST_*_MS constants in src/tui/constants.ts and used at the call sites (src/tui/app.tsx:195,447,544; src/tui/actions.ts:45,61,79,97,123+; src/tui/notices.ts:63,86). No behavior change, as proposed."
       ],
       "dedupeKeys": [
         "toast-duration-literals"
       ],
       "related": [
         "copy-ack-timeout-literal"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "tui-context-rows-wires-guard",
       "title": "contextRowsFor guards actions the mount always wires",
       "category": "cleanup",
@@ -2178,14 +2254,16 @@
       "finding": "src/tui.tsx contextRowsFor passes its wiring terms through an unknown-typed helper and re-checks them at render time, although the mount wires every action unconditionally. The guard adds a branch that can never be false and hides the real data dependency.",
       "improvement": "Pass booleans from the mount and delete the runtime guard. Add a render test that the context rows appear when wired.",
       "evidence": [
-        "src/tui.tsx contextRowsFor: wires(fn: unknown) checks around each action."
+        "src/tui.tsx contextRowsFor: wires(fn: unknown) checks around each action.",
+        "Implemented in 7b10561f tui-context-rows-wires-guard: derive HUD menu rows from goal data, drop always-true wiring guard and merged via wt/tui-context-rows-wires-guard (54e22ef3); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "context-rows-overdefensive-guard"
       ],
       "related": [
         "keymap-empty-catch-blocks"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -2209,7 +2287,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "verdict-color-aliases-duplicated",
       "title": "verdictColor and colorFor are the same one-line function",
       "category": "refactor",
@@ -2220,14 +2298,16 @@
       "improvement": "Call verdictEntryAccentColor directly at the three render sites and delete both aliases. No behavior change.",
       "evidence": [
         "src/hud-card.tsx defines verdictColor as a one-line pass-through.",
-        "src/tui-history.tsx defines colorFor with the same body."
+        "src/tui-history.tsx defines colorFor with the same body.",
+        "Closed at HEAD: neither verdictColor nor colorFor exists anywhere in src/ or test/; render sites call verdictEntryAccentColor directly. No behavior change, as proposed."
       ],
       "dedupeKeys": [
         "verdict-color-alias-duplication"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "tui-setup-complexity",
       "title": "The TUI setup function owns over a thousand lines of state",
       "category": "refactor",
@@ -2238,7 +2318,8 @@
       "improvement": "Move timer and disposer bookkeeping, the entries cache and the refresh orchestration into the existing factory modules (tui-actions, tui-keymap and a new refresh module) instead of adding more inline state. Behavior-preserving; render tests cover the surfaces.",
       "evidence": [
         "src/tui.tsx setup runs from its declaration past the dialog and pill wiring.",
-        "The file already extracted host-child, harness, hooks, tui-actions and tui-keymap as the intended homes."
+        "The file already extracted host-child, harness, hooks, tui-actions and tui-keymap as the intended homes.",
+        "Implemented in 98ad5d1c (refactor: split TUI setup and coordinator merge phases — tui-actions.ts/tui-keymap.ts extracted from src/tui.tsx) and carried through the folder reorganization (4135ff38 status-dialog folder + app helpers; entries cache in src/tui/session-cache.ts, timers in src/tui/intent.ts, refresh orchestration in src/tui/app-helpers.ts). The ~1270-line src/tui.tsx setup monolith is gone; src/tui/mount.tsx and src/tui/app.tsx are 590/719-line files composed over those factory modules."
       ],
       "dedupeKeys": [
         "tui-setup-hot-spot"
@@ -2246,10 +2327,11 @@
       "related": [
         "refresh-and-storage-refresh-race",
         "intent-timers-and-activity-leak"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "mirror-remove-blocks-convergence",
       "title": "A cleared mirror plus a dead RPC leaves the pill stuck",
       "category": "correctness",
@@ -2260,14 +2342,16 @@
       "improvement": "Treat a missing mirror for a cached live entry as a staleness signal rather than silence, and let the normal expiry path drop the entry. Add a test where the mirror is removed and the RPC rejects.",
       "evidence": [
         "src/tui.tsx refreshFromStorage returns false when the mirror read yields nothing.",
-        "The entries expiry path keys on a terminal record that never arrives in this case."
+        "The entries expiry path keys on a terminal record that never arrives in this case.",
+        "Implemented in c89b4a75 mirror-remove-blocks-convergence: converge cached live entry when mirror file is absent and merged via wt/mirror-remove-blocks-convergence (08196b82); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "mirror-removed-no-convergence"
       ],
       "related": [
         "refresh-and-storage-refresh-race"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -2362,7 +2446,7 @@
       "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "schedule-update-without-project-scope",
       "title": "The background update check always reads the global scope",
       "category": "correctness",
@@ -2373,14 +2457,16 @@
       "improvement": "Pass the scope that matches the installation, or let the CLI detect it from the config that loaded the plugin. Add a test with a project-scoped config asserting no not-installed message.",
       "evidence": [
         "src/index.ts scheduleUpdateCheck: cliUpdate([], { env, cwd }).",
-        "bin/goal-loop.mjs resolveScope defaults to the global scope when no flag is passed."
+        "bin/goal-loop.mjs resolveScope defaults to the global scope when no flag is passed.",
+        "Implemented in 92f971d9 (update-project-scope-fallback). At HEAD bin/goal-loop.mjs:1104-1112 falls back to the project config in cwd when the bare-/loop check passes no scope (never overriding an explicit --global/--project), and src/plugin/goal-loop/bare.ts passes cwd: ctx.location.directory to cliUpdate, so a project-installed plugin is no longer reported not-installed from the global scope."
       ],
       "dedupeKeys": [
         "update-check-global-scope"
       ],
       "related": [
         "channel-check-mutates-config"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -2406,7 +2492,7 @@
       "updatedAt": "2026-11-27T14:06:39Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "resolve-latest-ref-source-label",
       "title": "The update check can report latest release while reading main",
       "category": "correctness",
@@ -2416,17 +2502,19 @@
       "finding": "bin/goal-loop.mjs resolveLatestRef sets the source label to latest release before falling back to the package manifest on main, and never updates it on that fallback. When no release exists the status line claims the version came from the latest release although it came from main.",
       "improvement": "Set the source label at each successful fallback. Add a test where tags and releases are empty and the manifest resolves.",
       "evidence": [
-        "bin/goal-loop.mjs resolveLatestRef: source assigned latest release, then the main manifest fallback resolves the version without reassigning source."
+        "bin/goal-loop.mjs resolveLatestRef: source assigned latest release, then the main manifest fallback resolves the version without reassigning source.",
+        "Implemented in add44c6a fix(updates): report main manifest as source when no tag or release exists and merged via wt/resolve-latest-ref-source-label (b091ae98); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "update-source-label"
       ],
       "related": [
         "compare-semver-prerelease-equal"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "legacy-migration-drops-options",
       "title": "Migrating a legacy plugin entry discards its options",
       "category": "correctness",
@@ -2437,14 +2525,16 @@
       "improvement": "Carry the legacy options object into the new entry, and treat the bare legacy package name as a migration case rather than an existing install. Add tests for the string form and the object-with-options form.",
       "evidence": [
         "bin/goal-loop.mjs: migrating ? removePluginText(text).text : text, then addPluginText inserts a bare string.",
-        "matchesPluginEntry includes the legacy package name, so the bare form returns already installed."
+        "matchesPluginEntry includes the legacy package name, so the bare form returns already installed.",
+        "Implemented in 3ff8ecf9 fix(cli): preserve options and migrate bare name during legacy install and merged via wt/legacy-migration-drops-options (4ed9fc6d); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "legacy-migration-options-loss"
       ],
       "related": [
         "list-backups-path-slice"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -2469,7 +2559,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "docs-changelog-duplicate-footer",
       "title": "The changelog page has two footers and content after the closing html tag",
       "category": "docs",
@@ -2481,7 +2571,8 @@
       "evidence": [
         "docs/changelog.html: two footer elements with stamps 2026-11-27 and 2026-11-25.",
         "scripts/docs-watch.ts restampPages replaces only the first stamp match (no global flag).",
-        "One prose line after the closing html tag is not inside a comment."
+        "One prose line after the closing html tag is not inside a comment.",
+        "Implemented in 7aefa32b docs: gate page structure and clean changelog trailing markup and merged via wt/docs-changelog-duplicate-footer (5df9b255); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "changelog-duplicate-footer"
@@ -2489,7 +2580,8 @@
       "related": [
         "changelog-append-outside-html",
         "docs-license-link-404"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -2513,7 +2605,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "install-tmp-bun-leak-and-empty-home",
       "title": "The installer leaks its rewrite temp file and writes to the root without HOME",
       "category": "safety",
@@ -2524,14 +2616,16 @@
       "improvement": "Extend the trap to remove both temp files, and fail early with a clear message when HOME is empty and no explicit bin directory was supplied. Add a shell test that runs the rewrite path under a signal.",
       "evidence": [
         "install.sh trap removes only $TMP while the rewrite writes $TMP.bun.",
-        "install.sh BIN_DIR defaults to $HOME/.local/bin with no empty-HOME check."
+        "install.sh BIN_DIR defaults to $HOME/.local/bin with no empty-HOME check.",
+        "Implemented in 05204499 fix(install): clean both temp files and reject empty HOME and merged via wt/install-tmp-bun-leak-and-empty-home (a8f1e67e); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "installer-temp-and-home"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "ci-missing-node-and-untracked-dist",
       "title": "CI never runs the Node CLI and cannot see untracked dist files",
       "category": "ci",
@@ -2543,17 +2637,19 @@
       "evidence": [
         ".github/workflows/check.yml: setup-bun only, with a git diff dist check.",
         "tsconfig.json include lists ts, src, test and scripts; the bin type declaration is outside it.",
-        "bin/goal-loop.mjs declares a node shebang and install.sh prefers node."
+        "bin/goal-loop.mjs declares a node shebang and install.sh prefers node.",
+        "Implemented in 39034264 ci: exercise CLI under Node and reject untracked dist files and merged via wt/ci-missing-node-and-untracked-dist (a68b2e6c); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "ci-node-and-dist-untracked"
       ],
       "related": [
         "test-coverage-gaps-entrypoints"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "release-checklist-stale",
       "title": "The release checklist mixes three historical package names",
       "category": "docs",
@@ -2563,11 +2659,13 @@
       "finding": "RELEASE-CHECKLIST.md is kept verbatim from an earlier product name and references an old binary name, an old npm scope and an old repository tag. The header explains the rename, but a maintainer following the steps literally would use wrong paths and package names.",
       "improvement": "Either freeze the file with an explicit do-not-follow banner for current releases, or rewrite the steps for the current names. Add a note pointing at the current release procedure.",
       "evidence": [
-        "RELEASE-CHECKLIST.md: title and steps reference the previous product name, binary and npm scope."
+        "RELEASE-CHECKLIST.md: title and steps reference the previous product name, binary and npm scope.",
+        "Implemented in 2f5f2526 release-checklist-stale: put current release procedure first, freeze 1.1.0 steps as history and merged via wt/release-checklist-stale (b4fa870c); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "release-checklist-naming"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -2685,7 +2783,7 @@
       "updatedAt": "2026-11-27T13:09:47Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "coordinator-readme-merge-next-contract",
       "title": "The coordinator README contradicts the merge-next requirement for a target",
       "category": "docs",
@@ -2696,17 +2794,19 @@
       "improvement": "State the explicit-target or lease-worktree requirement in the README, or select the FIFO head when invoked from the main root. Add a docs test only if the wording is generated.",
       "evidence": [
         "packages/coordinator/README.md: oldest submitted lease wording.",
-        "packages/coordinator/bin/coordinator do_merge_next exits 1 with a must-target message."
+        "packages/coordinator/bin/coordinator do_merge_next exits 1 with a must-target message.",
+        "Implemented in 8def376b coordinator-readme-merge-next-contract: state the explicit-target and FIFO-head merge-next rule in the README and merged via wt/coordinator-readme-merge-next-contract (68e0eda2); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "merge-next-readme-contract"
       ],
       "related": [
         "merge-next-complexity"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "merge-holder-stale-dynamic-scope",
       "title": "merge_holder_stale reads the lock directory from the caller scope",
       "category": "concurrency",
@@ -2717,7 +2817,8 @@
       "improvement": "Pass the directory as an explicit argument, or resolve the lock path inside the function from the data directory. Add a coordinator test that calls it from a different scope.",
       "evidence": [
         "packages/coordinator/bin/coordinator merge_holder_stale: reads the holder path from an undeclared variable.",
-        "The only caller is acquire_merge_lock, which declares that local."
+        "The only caller is acquire_merge_lock, which declares that local.",
+        "Closed in be03944c (refactor(tools): clear coordinator and prompter duplication). At HEAD merge_holder_stale in packages/coordinator/bin/coordinator takes the directory explicitly (`local lock_dir=\"$1\"` at :311) instead of reading a caller-scope variable."
       ],
       "dedupeKeys": [
         "merge-holder-dynamic-scope"
@@ -2725,10 +2826,11 @@
       "related": [
         "merge-holder-field-sed-injection",
         "merge-lock-window-literals"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "merge-holder-field-sed-injection",
       "title": "merge_holder_field interpolates its key into a sed expression",
       "category": "safety",
@@ -2738,14 +2840,16 @@
       "finding": "packages/coordinator/bin/coordinator merge_holder_field builds a sed substitution from the field name argument without escaping it. A key containing a slash or a regex metacharacter produces an invalid or over-broad expression, and the holder parse then returns the wrong value.",
       "improvement": "Match the key literally, for example with awk comparing the prefix before the equals sign. Add a test with a metacharacter key.",
       "evidence": [
-        "packages/coordinator/bin/coordinator merge_holder_field: sed expression built from the raw second argument."
+        "packages/coordinator/bin/coordinator merge_holder_field: sed expression built from the raw second argument.",
+        "Implemented in 91faea5b fix(coordinator): match merge holder key literally in merge_holder_field and merged via wt/merge-holder-field-sed-injection (d9d033f5); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "merge-holder-sed-key"
       ],
       "related": [
         "merge-holder-stale-dynamic-scope"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -2769,7 +2873,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "queue-json-string-interpolation",
       "title": "queue --json is assembled by string interpolation",
       "category": "correctness",
@@ -2779,17 +2883,19 @@
       "finding": "packages/coordinator/bin/coordinator do_queue builds its JSON payload by concatenating quoted values. Any quote, backslash or control character in an agent name, branch or slug produces invalid JSON, so machine consumers of the queue endpoint fail on exactly the leases that are hardest to diagnose.",
       "improvement": "Build each record with jq and assemble the array with jq as well, keeping the field order. Add a test with a quote and a tab in the agent name.",
       "evidence": [
-        "packages/coordinator/bin/coordinator do_queue: body string concatenating escaped quotes around shell values."
+        "packages/coordinator/bin/coordinator do_queue: body string concatenating escaped quotes around shell values.",
+        "Implemented in 2a451b0e fix(coordinator): frame queue --json rows as JSON, not @tsv and merged via wt/queue-json-string-interpolation (4196dd27); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "queue-json-interpolation"
       ],
       "related": [
         "doctor-json-tsv-framing"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "doctor-json-tsv-framing",
       "title": "doctor --json frames checks with tabs and newlines",
       "category": "correctness",
@@ -2799,17 +2905,19 @@
       "finding": "packages/coordinator/bin/coordinator do_doctor accumulates checks as tab-separated lines and splits them back apart, so any message containing a tab or a newline shifts the fields and produces a check entry with the wrong name or level. Git error text routinely contains both.",
       "improvement": "Emit one JSON object per check through jq and combine the records, or replace both delimiter characters before framing. Add a test whose message contains a tab and a newline.",
       "evidence": [
-        "packages/coordinator/bin/coordinator do_doctor: tab and newline framing converted back with a split."
+        "packages/coordinator/bin/coordinator do_doctor: tab and newline framing converted back with a split.",
+        "Implemented in 73a6e961 fix(coordinator): frame doctor JSON checks per record and merged via wt/doctor-json-tsv-framing (b7fc9bb3); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "doctor-json-tsv"
       ],
       "related": [
         "queue-json-string-interpolation"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "merge-done-abort-prefix-and-lock",
       "title": "merge-done and merge-abort mishandle the lease prefix and leave state behind",
       "category": "concurrency",
@@ -2821,14 +2929,16 @@
       "evidence": [
         "packages/coordinator/bin/coordinator merge-done and merge-abort take the raw slug.",
         "merge-done breaks after the first ancestor scratch branch.",
-        "merge-abort does not touch the recorded merge lock."
+        "merge-abort does not touch the recorded merge lock.",
+        "Implemented in e14a4593 merge-done/abort: wt/ slug, clear all scratch, clear stale lock and merged via wt/merge-done-abort-prefix-and-lock (4c2b40a3); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "merge-done-abort-cleanup"
       ],
       "related": [
         "doctor-empty-worktree-and-orphan-lock"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -2853,7 +2963,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "spec-anchors-inverted-region",
       "title": "Inverted spec region markers suppress every anchor diagnostic",
       "category": "correctness",
@@ -2864,17 +2974,19 @@
       "improvement": "Return immediately after recording the inversion, and validate the slug and region bounds in appendAnchor before writing. Add tests for inverted markers and for an anchor request outside the region.",
       "evidence": [
         "scripts/spec-anchors.ts: pushes the inverted-marker problem, then slices with the start and end unchanged.",
-        "scripts/spec-anchors.ts appendAnchor searches the whole spec for the markers."
+        "scripts/spec-anchors.ts appendAnchor searches the whole spec for the markers.",
+        "Implemented in d6eed984 fix(spec-anchors): scope append to the writable region and fail fast on inversion and merged via wt/spec-anchors-inverted-region (b722cbff); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "spec-anchor-inverted-region"
       ],
       "related": [
         "invariant-sweep-narrow-scope"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "invariant-sweep-narrow-scope",
       "title": "The invariant sweep only watches two directories",
       "category": "correctness",
@@ -2885,17 +2997,19 @@
       "improvement": "Expand the behavior prefixes to the shipped entrypoints (index, hooks, tui files, bin, coordinator) or classify behavior paths by extension and directory with an explicit allowlist of documentation-only paths. Add tests asserting each newly covered path trips the gate.",
       "evidence": [
         "scripts/invariant-sweep.ts BEHAVIOR_PREFIXES lists src/core/ and src/runtime/ only.",
-        "Shipped behavior also lives in src/index.ts, src/plugin/host-hooks.ts, src/tui*.tsx and the coordinator binary."
+        "Shipped behavior also lives in src/index.ts, src/plugin/host-hooks.ts, src/tui*.tsx and the coordinator binary.",
+        "Implemented in 6f7c6c60 invariant-sweep-narrow-scope: flag all shipped source and bin surfaces as behavior changes and merged via wt/invariant-sweep-narrow-scope (3479e881); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "invariant-sweep-scope"
       ],
       "related": [
         "spec-anchor-inverted-region"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "coordinator-bench-always-ok",
       "title": "The coordinator benchmark reports ok even when commands fail",
       "category": "correctness",
@@ -2905,11 +3019,13 @@
       "finding": "scripts/coordinator-bench.ts records each command exit status and then sets ok to true unconditionally, so a benchmark run whose commands all failed still reports success and exits zero. The status map it collects is never consulted.",
       "improvement": "Derive ok from the recorded statuses and set the process exit code accordingly. Add a test with a failing stub command.",
       "evidence": [
-        "scripts/coordinator-bench.ts: statuses recorded, then ok = true with no inspection."
+        "scripts/coordinator-bench.ts: statuses recorded, then ok = true with no inspection.",
+        "Implemented in b7a718bb fix(diag): make coordinator-bench ok and exit code reflect command status and merged via wt/coordinator-bench-always-ok (747e8483); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "coordinator-bench-exit-status"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -2931,7 +3047,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "e2e-random-port-and-signal-flush",
       "title": "The e2e harness picks a random port, truncates logs on signals and aborts on a transient poll error",
       "category": "correctness",
@@ -2943,14 +3059,16 @@
       "evidence": [
         "scripts/e2e.ts: port = 4700 + random offset.",
         "Signal handlers call log.end and process.exit immediately.",
-        "The poll awaits goal.get with no catch."
+        "The poll awaits goal.get with no catch.",
+        "All three parts landed under their own leases: 9d1dd2ab (e2e-os-free-port — findFreePort asks the OS for a free loopback port, script/release/e2e.ts:36), 4ad1d3cb (e2e-signal-log-flush — exitAfterFlush bounds the log flush before exit on SIGINT/SIGTERM, e2e.ts:98-113), eac6dd5f (e2e-poll-transient-retry — pollWithRetry treats goal-poll failures as retryable within a bounded budget, e2e.ts:194-200)."
       ],
       "dedupeKeys": [
         "e2e-port-signal-poll"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "coordinator-gnu-mv-portability",
       "title": "The coordinator uses GNU-only mv and splits filenames on whitespace",
       "category": "correctness",
@@ -2961,17 +3079,19 @@
       "improvement": "Use a POSIX loop that moves one path at a time, and read lists with a newline-delimited while loop. Add a shell lint step to CI.",
       "evidence": [
         "packages/coordinator/bin/coordinator do_migrate_worktree_dir: mv -t.",
-        "Several for loops iterate unquoted command substitutions."
+        "Several for loops iterate unquoted command substitutions.",
+        "Implemented in d2501bbc coordinator-gnu-mv-portability: move legacy worktree entries with plain mv, no GNU mv -t and merged via wt/coordinator-gnu-mv-portability (7032e0b9); closed by the close-closed-backlogs audit of 2026-12-06 — the fix lease landed but never updated this archived ledger's status, verified against current HEAD."
       ],
       "dedupeKeys": [
         "coordinator-portability"
       ],
       "related": [
         "path-in-scopes-glob-expansion"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "spec-marker-wording-stale",
       "title": "Docs still describe a stored SPEC marker that no longer exists",
       "category": "docs",
@@ -2982,14 +3102,16 @@
       "improvement": "Replace the marker wording with spec-check gate wording in the coordinator README and in the affected backlog entry. Comments and prose only.",
       "evidence": [
         "packages/coordinator/README.md: SPEC marker wording.",
-        "scripts/spec-check.ts: counts are computed at gate time and SPEC.md is untouched; --write is a no-op."
+        "scripts/spec-check.ts: counts are computed at gate time and SPEC.md is untouched; --write is a no-op.",
+        "Closed at HEAD: packages/coordinator/README.md contains no 'SPEC marker' wording — it says 'spec-check preflight' and 'spec-check gate' (:10, :12) — and this ledger's description carries no marker wording either. The same disposition (wording corrected) is recorded at docs/audits/over-engineering-checklist.md:607."
       ],
       "dedupeKeys": [
         "spec-marker-wording"
       ],
       "related": [
         "wiring-audit-doc-stale-counts"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -3037,7 +3159,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "is-internal-child-report-test-only",
       "title": "isInternalChildReport is exported only for a source-text assertion",
       "category": "cleanup",
@@ -3048,7 +3170,8 @@
       "improvement": "Keep the predicate private and cover it through the behavioral digest test (a child report excluded from the judge prompt). Delete the return field once the source-grep pin is replaced.",
       "evidence": [
         "src/harness.ts: return object includes isInternalChildReport.",
-        "test/plugin.test.ts:2069 is the only external reference and asserts the name as source text."
+        "test/plugin.test.ts:2069 is the only external reference and asserts the name as source text.",
+        "Closed at HEAD: isInternalChildReport is a module-private local const (src/plugin/harness/index.ts:86) and is absent from the createHarness return object (:487), so no exported surface exists solely for the source-text pin. The remaining source-grep-pin coverage itself is tracked by test-source-grep-pins, which stays open."
       ],
       "dedupeKeys": [
         "internal-child-report-export"
@@ -3056,10 +3179,11 @@
       "related": [
         "test-source-grep-pins",
         "harness-shared-child-no-serialization"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "mega-test-files",
       "title": "Four test files exceed 2.5k lines and mix unrelated suites",
       "category": "refactor",
@@ -3070,7 +3194,8 @@
       "improvement": "Split each mega-file by surface (harness, hooks, verdict, planner, dialog, keymap) into sibling test modules, reusing the existing per-file context helpers. Behavior-preserving; the test runner already discovers files independently.",
       "evidence": [
         "wc -l: plugin.test.ts 3229, loop.test.ts 3151, controller.test.ts 2855, tui-render.test.tsx 2694.",
-        "The four files are a third of the 38372-line test tree."
+        "The four files are a third of the 38372-line test tree.",
+        "Closed by d8a84e96 (refactor: split runtime, core and TUI test monoliths) and the per-surface splits that followed. At HEAD the largest test file is test/release/cli-installer.test.ts at 1139 lines; the four cited >2.5k monoliths (test/plugin.test.ts, test/loop.test.ts, test/controller.test.ts, test/tui-render.test.tsx) no longer exist in that form."
       ],
       "dedupeKeys": [
         "mega-test-files"
@@ -3079,7 +3204,8 @@
         "tui-setup-complexity",
         "verify-met-complexity",
         "test-source-grep-pins"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
       "status": "done",
@@ -3129,7 +3255,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "hud-orphaned-arm-doc-block",
       "title": "The hudArmEnabled doc block is separated from its function",
       "category": "docs",
@@ -3139,17 +3265,19 @@
       "finding": "src/core/ui/hud.ts places the doc block for hudArmEnabled immediately before the compactMarkerFg doc and function, so the arm rule is documented on top of the compaction-marker export and hudArmEnabled appears undocumented. A reader of the generated docs or the source attributes the arming rule to the wrong symbol.",
       "improvement": "Move the hudArmEnabled doc block down to sit directly above hudArmEnabled. Comments only.",
       "evidence": [
-        "src/core/ui/hud.ts: the hudArmEnabled doc text is followed by the compactMarkerFg doc and const before hudArmEnabled is declared."
+        "src/core/ui/hud.ts: the hudArmEnabled doc text is followed by the compactMarkerFg doc and const before hudArmEnabled is declared.",
+        "Closed at HEAD: src/core/ui/hud.ts:132-138 now places the hudArmEnabled doc block ('May the HUD card arm right now? ...') directly above the hudArmEnabled function at :138, after the 35166054 folder reorganization. Comments only, as proposed."
       ],
       "dedupeKeys": [
         "hud-orphaned-arm-doc"
       ],
       "related": [
         "failure-signature-stale-comment"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "normalize-condition-single-use-alias",
       "title": "normalizeCondition is a one-call alias for normalizeReason",
       "category": "cleanup",
@@ -3160,14 +3288,16 @@
       "improvement": "Call normalizeReason directly at the single call site and delete normalizeCondition. No behavior change.",
       "evidence": [
         "src/core/telemetry/outcome-telemetry.ts:91-93 normalizeCondition forwards to normalizeReason.",
-        "src/core/telemetry/outcome-telemetry.ts:154 is the only call site."
+        "src/core/telemetry/outcome-telemetry.ts:154 is the only call site.",
+        "Closed at HEAD: no normalizeCondition alias remains anywhere in src/ (only normalizeConditionText, src/core/ui/format.ts:53); the outcome-telemetry learning-entry fold calls the shared normalizer directly. Behavior-preserving deletion, as proposed."
       ],
       "dedupeKeys": [
         "normalize-condition-alias"
       ],
       "related": [
         "outcome-telemetry-memo-keys-raw-reason"
-      ]
+      ],
+      "updatedAt": "2026-12-06T04:11:51Z"
     }
   ]
 }
