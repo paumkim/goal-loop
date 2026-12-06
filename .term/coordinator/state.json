@@ -2154,6 +2154,19 @@
       "submittedAt": "2026-12-06T03:34:18Z",
       "mergedAt": "2026-12-06T03:36:03Z",
       "mergedInto": "dev"
+    },
+    "store-load-log-errors": {
+      "agent": "build",
+      "paths": "src/runtime/store.ts,test/runtime/store.test.ts,src/plugin/setup.ts,dist/tui.js",
+      "branch": "wt/store-load-log-errors",
+      "worktree": "worktree/wt-store-load-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T03:41:57Z",
+      "activityAt": "2026-12-06T03:42:44Z",
+      "activity": "submitted store-load-log-errors — awaiting merge",
+      "submittedAt": "2026-12-06T03:42:44Z",
+      "mergedAt": "2026-12-06T03:44:28Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
