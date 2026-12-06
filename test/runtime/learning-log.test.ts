@@ -201,6 +201,35 @@ describe("learning-log core", () => {
     expect([...ids].sort()).toEqual(["done", "session"])
   })
 
+  test("a non-missing terminal-ids read failure is reported through onError; a missing journal stays silent", async () => {
+    // A directory where the journal file belongs fails readFileSync with EISDIR, not ENOENT. Folding
+    // that to an empty set silently read as "no confirmed outcomes", so restore-time pruning kept
+    // journal-confirmed terminal records forever with no trace.
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-ids-err-"))
+    dirs.push(dir)
+    const reported: unknown[] = []
+    const onError = (error: unknown) => {
+      reported.push(error)
+    }
+    expect(readLoggedTerminalGoalIDs(join(dir, "missing.jsonl"), onError).size).toBe(0)
+    expect(reported).toEqual([])
+
+    mkdirSync(join(dir, "learnings.jsonl"))
+    expect(readLoggedTerminalGoalIDs(join(dir, "learnings.jsonl"), onError).size).toBe(0)
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("EISDIR")
+  })
+
+  test("a throwing onError hook does not break the terminal-ids read", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-ids-err-"))
+    dirs.push(dir)
+    mkdirSync(join(dir, "learnings.jsonl"))
+    const ids = readLoggedTerminalGoalIDs(join(dir, "learnings.jsonl"), () => {
+      throw new Error("hook failed")
+    })
+    expect(ids.size).toBe(0)
+  })
+
   test("buildSessionOutcomeLearningEntry captures session-level outcome and lesson", () => {
     const record = baseRecord({
       status: "achieved",
