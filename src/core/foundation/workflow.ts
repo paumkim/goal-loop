@@ -380,12 +380,18 @@ function ensureCoordinatorWorkplaceLayout(projectRoot: string): { created: strin
 }
 
 /** `devBranch` from `.term/coordinator/config.json`, defaulting to `dev`. */
-function coordinatorDevBranch(projectRoot: string): string {
+function coordinatorDevBranch(projectRoot: string, notes: string[]): string {
   try {
     const config = JSON.parse(readFileSync(join(projectRoot, ".term", "coordinator", "config.json"), "utf8"))
     if (typeof config.devBranch === "string" && config.devBranch.trim()) return config.devBranch.trim()
-  } catch {
-    // Missing or unreadable config: fall back to the seeded default.
+  } catch (error) {
+    // A missing config is the ordinary plain-repo case and stays silent. Any other failure
+    // (unreadable or malformed) still falls back to the seeded default, but leaves a trace in
+    // `notes` — logged once per startup as "startup scaffold" — instead of silently creating
+    // `dev` when the configured branch may have been something else.
+    if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+      notes.push(`.term/coordinator/config.json: could not be read (${String(error)}), using "dev" branch`)
+    }
   }
   return "dev"
 }
@@ -598,7 +604,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
 
     // The coordinator workflow expects a `dev` integration branch. Create it at current HEAD when missing;
     // never switch branches, rename `main`, or move an existing ref. No commits yet -> nothing to point at.
-    const devBranch = coordinatorDevBranch(projectRoot)
+    const devBranch = coordinatorDevBranch(projectRoot, notes)
     if (ensureGitBranch(projectRoot, devBranch)) {
       created.push(`.git/refs/heads/${devBranch}`)
       notes.push(`git: created ${devBranch} branch at HEAD`)
