@@ -3367,6 +3367,33 @@
       "submittedAt": "2026-12-06T16:51:30Z",
       "mergedAt": "2026-12-06T16:53:54Z",
       "mergedInto": "dev"
+    },
+    "decompose-open-backlog-items": {
+      "agent": "build",
+      "paths": "specs/archive/improvement-backlog.json,docs/improvement-backlog.json,test/docs/backlog-closed-items.test.ts",
+      "branch": "wt/decompose-open-backlog-items",
+      "worktree": "worktree/wt-decompose-open-backlog-items",
+      "status": "done",
+      "createdAt": "2026-12-06T17:00:48Z",
+      "activityAt": "2026-12-06T17:03:56Z",
+      "activity": "submitted decompose-open-backlog-items — awaiting merge",
+      "session": "ses_db3b77019ffeFMzDjK9s5S9uVT",
+      "sessionAt": "2026-12-06T17:00:48Z",
+      "submittedAt": "2026-12-06T17:03:56Z",
+      "mergedAt": "2026-12-06T17:05:57Z",
+      "mergedInto": "dev"
+    },
+    "coordinator-git-status-failure-reads-clean": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,test/coordinator/coordinator-merge-safety.test.ts,test/coordinator/coordinator.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/coordinator-git-status-failure-reads-clean",
+      "worktree": "worktree/wt-coordinator-git-status-failure-reads-clean",
+      "status": "claimed",
+      "createdAt": "2026-12-06T17:05:50Z",
+      "activityAt": "2026-12-06T17:05:50Z",
+      "activity": "claimed coordinator-git-status-failure-reads-clean — ready for work",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T17:05:50Z"
     }
   },
   "mergeLock": null,
