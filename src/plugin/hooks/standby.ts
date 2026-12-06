@@ -85,21 +85,20 @@ function stamp(value: unknown): number | undefined {
  * Host-authoritative busy check shared with the work-loop watcher: `Session.Info.time` stamps
  * the start of the most recent execution (`busy`) and the end of the last completed one
  * (`idle`); `busy` later than `idle` (or no `idle`) means an execution is still in flight.
- * A missing read falls back to "not busy" so callers' in-memory probes still decide.
+ * An absent `session.get` or a missing `busy` stamp falls back to "not busy" so callers'
+ * in-memory probes still decide on hosts without this record. A rejecting read propagates:
+ * folding it to "not busy" here would bypass callers' fail-closed probe handling and could
+ * wake a session the host actually has in flight, with no log line anywhere.
  */
 export async function hostSessionBusy(ctx: Plugin.Context, sessionID: string): Promise<boolean> {
-  try {
-    const get = (ctx.session as { get?: unknown }).get
-    if (typeof get !== "function") return false
-    const info = await (get as (arg: { sessionID: string }) => Promise<unknown>).call(ctx.session, { sessionID })
-    const time = (info as { time?: { busy?: unknown; idle?: unknown } } | undefined)?.time
-    const busy = stamp(time?.busy)
-    if (busy === undefined) return false
-    const idle = stamp(time?.idle)
-    return idle === undefined || busy > idle
-  } catch {
-    return false
-  }
+  const get = (ctx.session as { get?: unknown }).get
+  if (typeof get !== "function") return false
+  const info = await (get as (arg: { sessionID: string }) => Promise<unknown>).call(ctx.session, { sessionID })
+  const time = (info as { time?: { busy?: unknown; idle?: unknown } } | undefined)?.time
+  const busy = stamp(time?.busy)
+  if (busy === undefined) return false
+  const idle = stamp(time?.idle)
+  return idle === undefined || busy > idle
 }
 
 export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof setInterval> {
@@ -143,10 +142,10 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
    * than `idle` (or no `idle` at all). The in-memory signals below are per plugin instance and go
    * blank whenever the host reloads the plugin mid-run (every reload logs `loading plugin`), so a
    * busy merging session looked idle to a fresh tracker and was steered another copy of the merge
-   * directive. The host's own record survives every reload. This check is purely additive: it can
-   * only suppress a wake when the host positively reports an execution in flight; a missing read
-   * (`session.get` absent, a read error, or no `busy` stamp) falls back to the in-memory probes
-   * below, so behavior never regresses on hosts without this record.
+   * directive. The host's own record survives every reload. An absent record (`session.get`
+   * absent or no `busy` stamp) falls back to the in-memory probes below, so behavior never
+   * regresses on hosts without this record; a rejecting read instead fails closed in `isIdle`
+   * (no wake, one deduped warning) and retries next tick, rather than falling back as "not busy".
    */
   const hostBusy = (sessionID: string): Promise<boolean> => hostSessionBusy(ctx, sessionID)
   /** String() of the last reported idle-probe failure per session; an identical repeat stays silent until a probe succeeds. */
