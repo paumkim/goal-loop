@@ -344,8 +344,9 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
   const arr = prop.value;
   if (arr.type !== "array") throw new CliError(`"plugins" is not an array; not touching it`);
   // Any pin from this repo counts as installed — the standalone CLI's baked version can lag
-  // an updated config, and a second entry would load the plugin twice.
-  if (arr.elements.some((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el))) return { text, already: true };
+  // an updated config, and a second entry would load the plugin twice. The pre-rename slug
+  // counts too: GitHub redirects it to the same plugin, so stacking would still double-load.
+  if (arr.elements.some((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el) || isLegacyRepoEntry(el))) return { text, already: true };
   if (arr.elements.length === 0) {
     const inner = text.slice(arr.start + 1, arr.end - 1);
     const kept = inner.trim();
@@ -612,7 +613,7 @@ function backupPluginFree(bak) {
     const prop = findPluginsProperty(root);
     if (!prop) return true; // parsed, no plugins key at all
     if (prop.value.type !== "array") return null; // unverifiable, never auto-restore
-    return !prop.value.elements.some((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el));
+    return !prop.value.elements.some((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el) || isLegacyRepoEntry(el));
   } catch {
     return null; // unparseable backup — never restore from it
   }
@@ -948,7 +949,7 @@ function findGoalLoopNode(text) {
   const root = parseJsonc(text);
   const prop = findPluginsProperty(root);
   return prop?.value?.type === "array"
-    ? prop.value.elements.find((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el)) ?? null
+    ? prop.value.elements.find((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el) || isLegacyRepoEntry(el)) ?? null
     : null;
 }
 
