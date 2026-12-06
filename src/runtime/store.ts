@@ -134,15 +134,25 @@ export class GoalStore {
     return { scanned, pruned: pruned.length, droppedAged, droppedBeyondCap, droppedLogged, unstampedKept, readOnly: false, directories: byDirectory.size }
   }
 
-  /** Every live goal in the store, regardless of directory. Callers apply their own visibility rule. */
+  /**
+   * Every live goal in the store, regardless of directory. Callers apply their own visibility rule.
+   * A failed scan folds to [] like load()'s failed read — but surfaces through onError first, and a
+   * scan torn mid-pagination discards the pages already read: a partial listing must not read as
+   * the complete restore set.
+   */
   async loadLiveAll(): Promise<GoalRecord[]> {
     const found: GoalRecord[] = []
     let after: string | undefined
-    do {
-      const page = await this.storage.scan({ prefix: PREFIX, limit: 200, ...(after ? { after } : {}) })
-      for (const entry of page.entries) if (isRecord(entry.value) && isLive(entry.value.status)) found.push(entry.value)
-      after = page.next
-    } while (after)
+    try {
+      do {
+        const page = await this.storage.scan({ prefix: PREFIX, limit: 200, ...(after ? { after } : {}) })
+        for (const entry of page.entries) if (isRecord(entry.value) && isLive(entry.value.status)) found.push(entry.value)
+        after = page.next
+      } while (after)
+    } catch (error) {
+      this.observeError(error)
+      return []
+    }
     return found
   }
 
