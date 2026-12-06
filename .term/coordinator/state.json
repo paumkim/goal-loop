@@ -2539,6 +2539,21 @@
       "submittedAt": "2026-12-06T07:02:10Z",
       "mergedAt": "2026-12-06T07:03:58Z",
       "mergedInto": "dev"
+    },
+    "coordinator-state-log-errors": {
+      "agent": "build",
+      "paths": "src/core/coordinator/coordinator-wait.ts,src/plugin/hooks/standby.ts,test/coordinator/coordinator-wait.test.ts",
+      "branch": "wt/coordinator-state-log-errors",
+      "worktree": "worktree/wt-coordinator-state-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T07:08:07Z",
+      "activityAt": "2026-12-06T07:11:11Z",
+      "activity": "submitted coordinator-state-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T07:08:07Z",
+      "submittedAt": "2026-12-06T07:11:11Z",
+      "mergedAt": "2026-12-06T07:13:00Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
