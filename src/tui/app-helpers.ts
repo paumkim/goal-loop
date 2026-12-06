@@ -5,11 +5,11 @@
  */
 import { isLive, isPlanningSnapshot, type GoalSnapshot } from "../core/foundation/types.ts"
 import { dropSessions, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
-import { contextMenuRows, expiredTerminalSessionIDs, nextMenuIndex, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs } from "../core/ui/hud.ts"
+import { BREATH_PHASE_MS, contextMenuRows, expiredTerminalSessionIDs, nextMenuIndex, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs } from "../core/ui/hud.ts"
 import { TOAST_COPY_MS, TOAST_DIALOG_ERROR_MS, TOAST_ERROR_MS } from "./constants.ts"
 import { userFacingError } from "./error.ts"
 import { pruneActivityMapToKnownSessions, type ActivityMap } from "./intent.ts"
-import { createSignal } from "solid-js"
+import { createSignal, onCleanup } from "solid-js"
 
 /**
  * The dialog find-open signal's single production owner. The dialog reports its local find-bar state
@@ -579,3 +579,36 @@ export const contextRowsForGoal = (goal: GoalSnapshot | null | undefined): Retur
     hasReason: Boolean(goal?.reason),
     hasDossier: Boolean(goal),
   })
+/**
+ * The pill breath's timer effect body: while the goal is alive (`animated`, motion allowed) the
+ * phase advances on the breath tick and the interval dies with the effect; otherwise the phase
+ * rests at 0. The pill is always painted while showing, so the gate is exactly animated+motion —
+ * no card gate belongs here: open or closed, an alive goal breathes.
+ */
+export const createBreathTimer = (deps: {
+  readonly animated: () => boolean
+  readonly motionOk: boolean
+  readonly setPhase: (update: number | ((phase: number) => number)) => void
+  readonly startTimer?: (tick: () => void, ms: number) => ReturnType<typeof setInterval>
+  readonly stopTimer?: (timer: ReturnType<typeof setInterval>) => void
+  readonly registerCleanup?: (cleanup: () => void) => void
+}): (() => void) => () => {
+  if (deps.animated() && deps.motionOk) {
+    const startTimer = deps.startTimer ?? ((tick, ms) => setInterval(tick, ms))
+    const stopTimer = deps.stopTimer ?? ((timer) => clearInterval(timer))
+    const timer = startTimer(() => deps.setPhase((phase) => (phase + 1) % 4), BREATH_PHASE_MS)
+    ;(deps.registerCleanup ?? onCleanup)(() => stopTimer(timer))
+    return
+  }
+  deps.setPhase(0)
+}
+/**
+ * The measured mount width's disarm reset: when the card is not armed, drop the measured width
+ * so re-arming waits for a fresh probe instead of painting one pass at the stale width.
+ */
+export const createMountWidthReset = (deps: {
+  readonly cardArmed: () => unknown
+  readonly reset: (value: undefined) => void
+}): (() => void) => () => {
+  if (!deps.cardArmed()) deps.reset(undefined)
+}

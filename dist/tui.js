@@ -873,7 +873,7 @@ function userFacingError(error, maxLength = USER_ERROR_MAX_LENGTH) {
 
 // src/tui/dialog/status/body.tsx
 import { createElement as _$createElement9, setProp as _$setProp9, insert as _$insert9, effect as _$effect9, insertNode as _$insertNode8, createComponent as _$createComponent5, createTextNode as _$createTextNode7, memo as _$memo8 } from "@opentui/solid";
-import { For as For4, Show as Show4, createEffect, createMemo, createSignal as createSignal4, onCleanup as onCleanup2, untrack } from "solid-js";
+import { For as For4, Show as Show4, createEffect, createMemo, createSignal as createSignal4, onCleanup as onCleanup3, untrack } from "solid-js";
 
 // src/core/ui/find.ts
 var FOLD_MEMO_LIMIT = 8192;
@@ -1759,7 +1759,7 @@ function sealAckSegment(seal, ascii) {
 // src/tui/history/index.tsx
 import { createElement as _$createElement2, setProp as _$setProp2, insert as _$insert2, effect as _$effect2, createComponent as _$createComponent, insertNode as _$insertNode, memo as _$memo2, createTextNode as _$createTextNode } from "@opentui/solid";
 import { TextAttributes as TextAttributes2 } from "@opentui/core";
-import { For, Show, createSignal as createSignal2, onCleanup } from "solid-js";
+import { For, Show, createSignal as createSignal2, onCleanup as onCleanup2 } from "solid-js";
 
 // src/tui/affordance.tsx
 import { createElement as _$createElement, setProp as _$setProp, memo as _$memo, insert as _$insert, effect as _$effect } from "@opentui/solid";
@@ -2069,7 +2069,7 @@ var NOTICE_SIGNALS = new Set([
 ]);
 
 // src/tui/app-helpers.ts
-import { createSignal } from "solid-js";
+import { createSignal, onCleanup } from "solid-js";
 var createFindOpenState = () => {
   const [findOpen, setFindOpen] = createSignal(false);
   const resetFindOpen = () => {
@@ -2399,6 +2399,20 @@ var contextRowsForGoal = (goal) => contextMenuRows({
   hasReason: Boolean(goal?.reason),
   hasDossier: Boolean(goal)
 });
+var createBreathTimer = (deps) => () => {
+  if (deps.animated() && deps.motionOk) {
+    const startTimer = deps.startTimer ?? ((tick, ms) => setInterval(tick, ms));
+    const stopTimer = deps.stopTimer ?? ((timer) => clearInterval(timer));
+    const timer = startTimer(() => deps.setPhase((phase) => (phase + 1) % 4), BREATH_PHASE_MS);
+    (deps.registerCleanup ?? onCleanup)(() => stopTimer(timer));
+    return;
+  }
+  deps.setPhase(0);
+};
+var createMountWidthReset = (deps) => () => {
+  if (!deps.cardArmed())
+    deps.reset(undefined);
+};
 
 // src/tui/history/index.tsx
 var verdictRowKey = (entry, index) => `${entry.at}:${index}`;
@@ -2434,7 +2448,7 @@ var WhyLedger = (props) => {
       logUiError("history copy reason failed", error);
     }
   };
-  onCleanup(() => {
+  onCleanup2(() => {
     if (timer)
       clearTimeout(timer);
   });
@@ -2528,7 +2542,7 @@ var VerdictTrail = (props) => {
   const total = () => trail().total + dropped();
   const [copiedTurn, setCopiedTurn] = createSignal2(null);
   let copiedTimer;
-  onCleanup(() => {
+  onCleanup2(() => {
     if (copiedTimer)
       clearTimeout(copiedTimer);
   });
@@ -3274,7 +3288,7 @@ var StatusDialogBody = (props) => {
   const [findRef, setFindRef] = createSignal4(undefined);
   const findQueryNow = () => findOpen() ? findQuery() : "";
   createEffect(() => props.onFindOpenChange?.(findOpen()));
-  onCleanup2(() => {
+  onCleanup3(() => {
     if (findOpen())
       props.onFindOpenChange?.(false);
   });
@@ -3346,7 +3360,7 @@ var StatusDialogBody = (props) => {
       clearTimeout(failedTimer);
     failedTimer = setTimeout(() => setFailed(null), COPY_ACK_MS);
   };
-  onCleanup2(() => {
+  onCleanup3(() => {
     if (copiedTimer)
       clearTimeout(copiedTimer);
     if (failedTimer)
@@ -3354,28 +3368,28 @@ var StatusDialogBody = (props) => {
   });
   const [verifyAck, setVerifyAck] = createSignal4(null);
   let verifyTimer;
-  onCleanup2(() => {
+  onCleanup3(() => {
     if (verifyTimer)
       clearTimeout(verifyTimer);
   });
   const verifySuffix = () => verifyAck() ?? "";
   const [reachAck, setReachAck] = createSignal4(null);
   let reachTimer;
-  onCleanup2(() => {
+  onCleanup3(() => {
     if (reachTimer)
       clearTimeout(reachTimer);
   });
   const reachSuffix = () => reachAck() ?? "";
   const [signAck, setSignAck] = createSignal4(null);
   let signTimer;
-  onCleanup2(() => {
+  onCleanup3(() => {
     if (signTimer)
       clearTimeout(signTimer);
   });
   const signSuffix = () => signAck() ?? "";
   const [sealAck, setSealAck] = createSignal4(null);
   let sealTimer;
-  onCleanup2(() => {
+  onCleanup3(() => {
     if (sealTimer)
       clearTimeout(sealTimer);
   });
@@ -6596,7 +6610,7 @@ var GoalRpc = Rpc.define({
 import { createElement as _$createElement11, setProp as _$setProp11, insert as _$insert11, memo as _$memo10, createComponent as _$createComponent7, insertNode as _$insertNode10, effect as _$effect11, createTextNode as _$createTextNode9, use as _$use2 } from "@opentui/solid";
 import { TextAttributes as TextAttributes8 } from "@opentui/core";
 import { useTerminalDimensions as useTerminalDimensions2 } from "@opentui/solid";
-import { createMemo as createMemo2, createSignal as createSignal6, createEffect as createEffect2, onCleanup as onCleanup3, Show as Show6, ErrorBoundary } from "solid-js";
+import { createMemo as createMemo2, createSignal as createSignal6, createEffect as createEffect2, onCleanup as onCleanup4, Show as Show6, ErrorBoundary } from "solid-js";
 var createHudView = (deps) => {
   const {
     context,
@@ -6760,7 +6774,7 @@ var createHudView = (deps) => {
         setWorkNow(Date.now());
         fetchWork();
       }, 1000);
-      onCleanup3(() => {
+      onCleanup4(() => {
         liveFetch = false;
         clearInterval(timer);
       });
@@ -6854,14 +6868,11 @@ var createHudView = (deps) => {
       ...motionFlags(),
       working: workingNow()
     });
-    createEffect2(() => {
-      if (animated() && motionOk) {
-        const timer = setInterval(() => setBreathPhase((phase) => (phase + 1) % 4), BREATH_PHASE_MS);
-        onCleanup3(() => clearInterval(timer));
-        return;
-      }
-      setBreathPhase(0);
-    });
+    createEffect2(createBreathTimer({
+      animated,
+      motionOk,
+      setPhase: (update) => setBreathPhase(update)
+    }));
     const transientNow = () => pillMotionNeeded(motionFlags());
     const pillAttrs = () => {
       const hoverBold = hovered() ? TextAttributes8.BOLD : 0;
@@ -6889,10 +6900,10 @@ var createHudView = (deps) => {
       const g = showing();
       return g && getHudSession() === props.sessionID ? g : undefined;
     };
-    createEffect2(() => {
-      if (!cardFor())
-        setMountWidth(undefined);
-    });
+    createEffect2(createMountWidthReset({
+      cardArmed: cardFor,
+      reset: (value) => setMountWidth(value)
+    }));
     const maxCardRows = () => Math.max(8, dimensions().height - 2);
     const maxBodyRows = () => Math.max(8, maxCardRows() - 1);
     const cardRows = () => {
@@ -7139,6 +7150,10 @@ var createHudView = (deps) => {
       }]
     }));
   };
+  context.ui.slot({
+    append: "session.composer.top",
+    render
+  });
   return {
     render,
     registerLayers,
@@ -7952,10 +7967,6 @@ var app_default = Plugin.define({
       copyToClipboard,
       requestClearGoal,
       exportDossier
-    });
-    context.ui.slot({
-      append: "session.composer.top",
-      render: hud.render
     });
     hud.registerLayers(context.keymap);
     context.keymap.layer(() => ({

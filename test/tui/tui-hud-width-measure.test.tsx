@@ -8,15 +8,10 @@
  * paints at the parent's measured width, never the terminal's. Requires the solid preload
  * (test/bunfig.toml) for the render tests.
  *
- * Kept pins (residual-src-read-test-pins), the only source reads left in this file:
- * (a) `render: hud.render` in `app.tsx` — no mount-root harness mounts the app root, so the slot
- * wiring has no behavioral equivalent (consolidated here from both mount suites); (b) the
- * disarm-reset effect in `mount.tsx` — it prevents a one-frame glitch at a stale width, which
- * harness frame timing cannot distinguish.
+ * The slot registration is behavioral here (the `ui.slot` capture), and the disarm-reset seam
+ * is unit-tested via `createMountWidthReset` in `tui-app-error-factories.test.ts`.
  */
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
 import { testRender } from "@opentui/solid"
 import { createHudView, type HudViewDeps } from "../../src/tui/mount.tsx"
 import { hudGoal, hudTheme, now } from "./render-fixtures.tsx"
@@ -68,8 +63,9 @@ describe("an absolute left=0 right=0 box (the card's mount-width probe)", () => 
 // the work-poll effect simply never fetches.
 const mountHudInNarrowParent = async () => {
   const goal = hudGoal()
+  const slots: Array<{ readonly append: string; readonly render: unknown }> = []
   const hud = createHudView({
-    context: { theme: hudTheme, location: undefined, data: { session: { get: () => undefined } }, client: undefined } as unknown as HudViewDeps["context"],
+    context: { theme: hudTheme, location: undefined, data: { session: { get: () => undefined } }, client: undefined, ui: { slot: (arg: { append: string; render: unknown }) => { slots.push(arg) } } } as unknown as HudViewDeps["context"],
     entries: () => ({ [goal.sessionID]: { goal, receivedAt: now } }),
     now: () => now + 1000 * 60 * 12,
     live: () => goal,
@@ -95,7 +91,7 @@ const mountHudInNarrowParent = async () => {
     { width: 100, height: 40 },
   )
   await setup.renderOnce()
-  return { setup, goal }
+  return { setup, goal, hud, slots }
 }
 
 const clickPill = async (setup: Awaited<ReturnType<typeof testRender>>): Promise<void> => {
@@ -124,15 +120,12 @@ describe("the card paints at its mount's measured width, not the terminal's (beh
   })
 })
 
-describe("kept source pins (no behavioral equivalent — see header)", () => {
-  const tui = readFileSync(join(import.meta.dir, "../../src/tui/mount.tsx"), "utf8")
-
-  test("the composition root mounts the extracted pill view", () => {
-    const root = readFileSync(join(import.meta.dir, "../../src/tui/app.tsx"), "utf8")
-    expect(root).toContain("render: hud.render")
-  })
-
-  test("the disarm path resets the measured width so re-arming waits for a fresh measure", () => {
-    expect(tui).toMatch(/createEffect\(\(\) => \{\s*\n\s*if \(!cardFor\(\)\) setMountWidth\(undefined\)/)
+describe("slot registration (behavioral)", () => {
+  test("createHudView claims the composer-top slot with its own render", async () => {
+    const { setup, hud, slots } = await mountHudInNarrowParent()
+    expect(slots).toHaveLength(1)
+    expect(slots[0]?.append).toBe("session.composer.top")
+    expect(slots[0]?.render).toBe(hud.render)
+    await setup.renderer.destroy()
   })
 })
