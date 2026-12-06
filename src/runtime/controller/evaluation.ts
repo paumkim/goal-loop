@@ -418,6 +418,7 @@ export async function dispatchPostVerdict(
         sessionID,
         goalID: record.id,
         condition: record.condition,
+        onError: (error) => host.deps.log.warn("failure diagnostic artifact write failed", { sessionID, turn, error: errorMessage(error) }),
       })
       const rotation = strategyForRepeat(detected)
       host.deps.log.warn("repeated failure signature escalated", { sessionID, turn, count: detected.count, kind: detected.kind, signature: detected.signature, strategy: rotation.strategy, ...(diagnostic ? { diagnostic } : {}) })

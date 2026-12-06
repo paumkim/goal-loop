@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { normalizeConditionText } from "../../src/core/ui/format.ts"
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises"
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import {
@@ -441,6 +441,53 @@ describe("repeated failure diagnostic artifacts", () => {
     // Repeating the same session/signature returns the same path — the steer cites a stable artifact.
     expect(write("same gap", 15, 15, 1_700_000_000_000)).toBe(first)
     expect(await readdir(diagDir)).toHaveLength(2)
+  })
+
+  test("a failed diagnostic artifact write is reported through onError and still returns undefined", async () => {
+    // A regular file where the project directory belongs makes the diagnostics mkdir fail (ENOTDIR):
+    // the escalation evidence is lost, so the failure must surface instead of folding silently to
+    // undefined while the caller points the user at an artifact that was never written.
+    const dir = await mkdtemp(join(tmpdir(), "goal-loop-diag-fail-"))
+    dirs.push(dir)
+    const fileAsDirectory = join(dir, "not-a-directory")
+    await writeFile(fileAsDirectory, "x")
+    const info = notMet("same missing evidence")
+    const detected = detectRepeatedFailureSignature([info, info], info, 3)!
+    const reported: unknown[] = []
+    const persisted = persistFailureDiagnosticArtifact({
+      directory: fileAsDirectory,
+      detected,
+      escalationReason: failureEscalationReason(detected),
+      info,
+      sessionID: "ses_diag_fail",
+      onError: (error) => {
+        reported.push(error)
+      },
+    })
+    expect(persisted).toBeUndefined()
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("ENOTDIR")
+  })
+
+  test("a throwing onError hook does not break a failed diagnostic artifact write", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-loop-diag-hook-"))
+    dirs.push(dir)
+    const fileAsDirectory = join(dir, "not-a-directory")
+    await writeFile(fileAsDirectory, "x")
+    const info = notMet("same missing evidence")
+    const detected = detectRepeatedFailureSignature([info, info], info, 3)!
+    expect(
+      persistFailureDiagnosticArtifact({
+        directory: fileAsDirectory,
+        detected,
+        escalationReason: failureEscalationReason(detected),
+        info,
+        sessionID: "ses_diag_hook",
+        onError: () => {
+          throw new Error("hook failed")
+        },
+      }),
+    ).toBeUndefined()
   })
 })
 

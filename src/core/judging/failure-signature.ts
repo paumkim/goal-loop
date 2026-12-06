@@ -357,13 +357,22 @@ export function persistFailureDiagnosticArtifact(input: {
   sessionID?: string
   goalID?: string
   condition?: string
+  onError?: (error: unknown) => void
 }): string | undefined {
   // Avoid creating literal "C:" directories on POSIX when tests pass Windows-style fixture paths.
   if (isWindowsDrivePathOnPosix(input.directory)) return undefined
   try {
     const artifact = buildRepeatedFailureDiagnosticArtifact({ ...input, directory: input.directory })
     return writeFailureDiagnosticArtifact(input.directory, artifact)
-  } catch {
+  } catch (error) {
+    // A failed write still folds to undefined, but surfaces through `onError` first: silently, the
+    // escalation evidence is lost on exactly the turns it exists for, and the caller still points
+    // the user at a diagnostic artifact that was never written. A throwing hook is fenced off.
+    try {
+      input.onError?.(error)
+    } catch {
+      // A throwing error hook must not break the escalation path.
+    }
     return undefined
   }
 }
