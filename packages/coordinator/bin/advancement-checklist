@@ -107,23 +107,38 @@ cleancode_out=""
 hygiene_script="$repo/.agents/skills/clean-code-habits/scripts/code-hygiene.sh"
 source_pattern='\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|rb|php|cs|c|h|cpp|swift|sh|sql)$'
 
+# -e/-f follow symlinks: a looped or dangling link reads absent although the path exists in
+# the new tree. Deleted paths (absent entirely) are excluded; present-but-unreadable counts.
+present_or_unknown() { [ -e "$1" ] || [ -L "$1" ]; }
+
 is_source_file() {
   local f="$1" base="${1##*/}"
   if printf '%s' "$f" | grep -Eq "$source_pattern"; then return 0; fi
   case "$base" in *.*) return 1 ;; esac # has a non-source extension
+  # Extensionless and present-but-unreadable (loop/dangling): cannot prove it is not a script.
+  if present_or_unknown "$repo/$f" && [ ! -f "$repo/$f" ]; then return 0; fi
   [ -f "$repo/$f" ] && head -n1 "$repo/$f" | grep -q '^#!' # extensionless script with a shebang
 }
 
 changed_source=()
 while IFS= read -r f; do
   [ -n "$f" ] || continue
-  if [ -f "$repo/$f" ] && is_source_file "$f"; then
+  if present_or_unknown "$repo/$f" && is_source_file "$f"; then
     changed_source+=("$repo/$f")
   fi
 done <<< "$changed_files"
 
+# A touched source path that is not a readable file (looped/dangling symlink) cannot prove
+# clean code, whatever the hygiene script does with the path. Deleted paths never reach here.
+unreadable_source=""
 if [ "${#changed_source[@]}" -gt 0 ]; then
-  if [ ! -f "$hygiene_script" ]; then
+  for src in "${changed_source[@]}"; do
+    [ -f "$src" ] || unreadable_source="$src"
+  done
+  if [ -n "$unreadable_source" ]; then
+    cleancode=no
+    cleancode_detail="touched source path $unreadable_source is not a readable file in the merged tree (looped or dangling symlink); clean code cannot be proved"
+  elif [ ! -f "$hygiene_script" ]; then
     cleancode=no
     cleancode_detail="clean-code hygiene script not found at .agents/skills/clean-code-habits/scripts/code-hygiene.sh in merged tree"
   elif cleancode_out=$( (cd "$repo" && bash "$hygiene_script" "${changed_source[@]}") 2>&1 ); then

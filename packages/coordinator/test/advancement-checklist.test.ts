@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -119,6 +119,37 @@ describe("merge-next advancement gate", () => {
     expect(git(dir, "ls-tree", "-r", "--name-only", "dev", "--", "test/new.test.ts")).toBe("")
     const ledger = readFileSync(join(dir, ".term/coordinator/advancement.jsonl"), "utf8")
     expect(JSON.parse(ledger.trim()).verdict).toBe("no")
+  })
+
+  test("a looped advancement checklist produces no verdict and refuses instead of landing", () => {
+    const dir = mergeFixture()
+    const wt = submitLease(dir, "loop-adv-bin", {
+      "docs/changelog.html": "<!-- behavior-change: loop-adv-bin — advances the fixture. -->\n",
+      "test/new.test.ts": "test('new', () => {})\n",
+    })
+    // Run a copied coordinator whose sibling advancement-checklist is a self-loop: the gate
+    // triggers (changelog + test present) but the checklist yields no JSON at all. Empty
+    // verdict must fail closed, not fall through to the fast-forward.
+    const copyBin = mkdtempSync(join(tmpdir(), "adv-copybin-"))
+    const srcBin = join(import.meta.dir, "..", "bin")
+    for (const name of ["coordinator", "merge-next.sh", "opencode-sessions.sh"]) {
+      writeFileSync(join(copyBin, name), readFileSync(join(srcBin, name)))
+    }
+    chmodSync(join(copyBin, "coordinator"), 0o755)
+    symlinkSync("advancement-checklist", join(copyBin, "advancement-checklist"))
+    const devBefore = git(dir, "rev-parse", "dev")
+    try {
+      const result = spawnSync(join(copyBin, "coordinator"), ["merge-next"], {
+        cwd: wt, encoding: "utf8", env: { ...env, COORDINATOR_CHECK_CMD: "true" },
+      })
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain("produced no verdict")
+      expect(git(dir, "rev-parse", "dev")).toBe(devBefore)
+      const state = JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
+      expect(state.leases["loop-adv-bin"].status).toBe("submitted")
+    } finally {
+      rmSync(copyBin, { recursive: true, force: true })
+    }
   })
 })
 
@@ -241,6 +272,21 @@ describe("advancement-checklist", () => {
     const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
     expect(okMap(rec).declared).toBe("yes")
     expect(rec.verdict).toBe("yes")
+  })
+
+  test("a looped touched source file cannot prove clean code", () => {
+    const { dir, old } = fixture()
+    writeFileSync(join(dir, "docs", "changelog.html"), "<!-- behavior-change: my-lease — advances X. -->\n")
+    writeFileSync(join(dir, "test", "new.test.ts"), "test('new', () => {})\n")
+    mkdirSync(join(dir, "src"), { recursive: true })
+    // Self-symlink: `[ -f ]` reads it absent, so the looped source was excluded from
+    // changed_source and cleancode stayed yes over no readable source at all.
+    symlinkSync("loop.ts", join(dir, "src", "loop.ts"))
+    git(dir, "add", "-A")
+    git(dir, "commit", "-qm", "loop source")
+    const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
+    expect(rec.verdict).toBe("no")
+    expect(okMap(rec).cleancode).toBe("no")
   })
 
   test("a failed declaration points at docs/changelog.html and the line to edit", () => {

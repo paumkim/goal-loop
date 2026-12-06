@@ -37,6 +37,12 @@ find_main_root() {
   fi
 }
 
+# Presence probe for merge gates: only "absent" when neither -e nor -L matches. `-e`/`-f`/`-d`
+# follow symlinks, so a looped (ELOOP) or dangling link reads absent although a path
+# demonstrably exists — a gate keyed on those probes alone is silently skipped for such a
+# path. Unknown presence must reach the gate and fail there, never skip it.
+present_or_unknown() { [ -e "$1" ] || [ -L "$1" ]; }
+
 MAIN_ROOT=$(find_main_root)
 ROOT=$(find_root)
 DATA_DIR="$MAIN_ROOT/.term/coordinator"
@@ -130,7 +136,7 @@ resolve_check_cmd() {
   # `bun run check` is the default only when bun exists and the target repo
   # actually declares a check script in its manifest.
   command -v bun >/dev/null 2>&1 || return 0
-  [ -f "$repo/package.json" ] || return 0
+  present_or_unknown "$repo/package.json" || return 0
   if command -v jq >/dev/null 2>&1; then
     [ -n "$(jq -r '.scripts.check // empty' "$repo/package.json" 2>/dev/null)" ] && printf 'bun run check\n'
   else
@@ -1286,7 +1292,9 @@ do_release() {
 # duration and restored afterwards — on success, failure, or review stop.
 STATE_STASH=""
 restore_state_stash() {
-  if [ -n "$STATE_STASH" ] && [ -f "$STATE_STASH" ]; then
+  # Present-or-unknown: a stash swapped for a loop/dangling link mid-merge must attempt the
+  # restore and fail loudly, not read as "nothing stashed" and flip the lease done on HEAD.
+  if [ -n "$STATE_STASH" ] && present_or_unknown "$STATE_STASH"; then
     state_lock
     local tmp head_tmp
     tmp=$(mktemp "$DATA_DIR/.state.XXXXXX") || { state_unlock; printf 'error: mktemp failed\n' >&2; return 1; }
