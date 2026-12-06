@@ -2009,6 +2009,21 @@
       "submittedAt": "2026-12-06T01:20:58Z",
       "mergedAt": "2026-12-06T01:26:51Z",
       "mergedInto": "dev"
+    },
+    "workflow-coordinator-marker-guard": {
+      "agent": "build",
+      "paths": "src/core/foundation/workflow.ts,src/core/foundation/bootstrap.ts,test/coordinator/bootstrap.test.ts,test/plugin/setup.test.ts,test/plugin/hooks.test.ts,test/plugin/system-prompt.test.ts,docs/core.html,docs/index.html,SPEC.md,docs/changelog.html",
+      "branch": "wt/workflow-coordinator-marker-guard",
+      "worktree": "worktree/wt-workflow-coordinator-marker-guard",
+      "status": "done",
+      "createdAt": "2026-12-06T01:47:49Z",
+      "activityAt": "2026-12-06T01:50:30Z",
+      "activity": "submitted workflow-coordinator-marker-guard — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T01:47:49Z",
+      "submittedAt": "2026-12-06T01:50:30Z",
+      "mergedAt": "2026-12-06T01:55:03Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
