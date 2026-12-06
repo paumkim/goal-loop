@@ -2900,6 +2900,21 @@
       "submittedAt": "2026-12-06T10:48:01Z",
       "mergedAt": "2026-12-06T10:49:50Z",
       "mergedInto": "dev"
+    },
+    "coordinator-detect-config-log-errors": {
+      "agent": "build",
+      "paths": "src/core/coordinator/git.ts,src/plugin/setup.ts,test/coordinator/git.test.ts",
+      "branch": "wt/coordinator-detect-config-log-errors",
+      "worktree": "worktree/wt-coordinator-detect-config-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T10:57:55Z",
+      "activityAt": "2026-12-06T11:00:39Z",
+      "activity": "submitted coordinator-detect-config-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T10:57:55Z",
+      "submittedAt": "2026-12-06T11:00:39Z",
+      "mergedAt": "2026-12-06T11:02:28Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
