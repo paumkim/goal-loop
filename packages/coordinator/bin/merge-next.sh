@@ -342,9 +342,17 @@ do_merge_next() {
           "discard the post-submit commits (git -C $wt_abs reset --hard $branch) then re-run coordinator merge-next; a submitted lease cannot be re-submitted — to land different work, release + re-claim a fresh lease"
       fi
     fi
-    loose=$(git -C "$wt_abs" status --porcelain 2>/dev/null | grep -v ' \.term/coordinator/state\.json$' | grep -c . || true)
-    if [ "${loose:-0}" != "0" ]; then
-      printf 'drift: worktree %s has %s uncommitted change(s); they are preserved as a saved ref (never merged)\n' "$wt_rel" "$loose" >&2
+    # A failed status must not read as "no drift": name it, then let the merge
+    # proceed on the submitted branch tip (preservation stays fail-closed in
+    # safe_remove_worktree when the lease worktree is cleaned up).
+    local loose_raw
+    if loose_raw=$(git -C "$wt_abs" status --porcelain 2>/dev/null); then
+      loose=$(printf '%s\n' "$loose_raw" | grep -v ' \.term/coordinator/state\.json$' | grep -c . || true)
+      if [ "${loose:-0}" != "0" ]; then
+        printf 'drift: worktree %s has %s uncommitted change(s); they are preserved as a saved ref (never merged)\n' "$wt_rel" "$loose" >&2
+      fi
+    else
+      printf 'drift: could not inspect uncommitted work in %s (git status failed); merge proceeds on the submitted branch tip\n' "$wt_rel" >&2
     fi
   fi
 

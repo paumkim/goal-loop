@@ -136,6 +136,46 @@ describe("presence-unknown coordinator shell paths fail loudly instead of readin
   })
 })
 
+describe("git status failure is unknown, never clean", () => {
+  // Looping the worktree git index: rev-parse still succeeds, git status fails (ELOOP).
+  const loopGitIndex = (wt: string) => {
+    const gitDir = execFileSync("git", ["-C", wt, "rev-parse", "--absolute-git-dir"], { encoding: "utf8" }).trim()
+    const index = join(gitDir, "index")
+    rmSync(index)
+    symlinkSync(index, index)
+  }
+
+  test("status --json reports uncommitted null when git status fails", () => {
+    setup("true")
+    expect(run(dir, ["claim", "blind-status", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-blind-status")
+    writeFileSync(join(wt, "loose.txt"), "loose\n")
+    loopGitIndex(wt)
+    const result = run(dir, ["status", "--json"])
+    expect(result.status).toBe(0)
+    expect(JSON.parse(result.stdout).leases["blind-status"].uncommitted).toBe(null)
+  })
+
+  test("release refuses an uninspectable worktree without --force and leaves it in place with it", () => {
+    setup("true")
+    expect(run(dir, ["claim", "blind-release", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-blind-release")
+    writeFileSync(join(wt, "half-done.ts"), "export const half = 1\n")
+    loopGitIndex(wt)
+    const refused = run(dir, ["release", "blind-release"])
+    expect(refused.status).toBe(1)
+    expect(lease("blind-release").status).toBe("claimed")
+    expect(existsSync(wt)).toBe(true)
+
+    const forced = run(dir, ["release", "blind-release", "--force"])
+    expect(forced.status).toBe(0)
+    expect(forced.stderr).toContain("could not inspect")
+    expect(lease("blind-release").status).toBe("done")
+    // Removal is refused while status is blind, never forced blind: the bytes survive.
+    expect(readFileSync(join(wt, "half-done.ts"), "utf8")).toBe("export const half = 1\n")
+  })
+})
+
 describe("coordinator merge-next", () => {
   test("a repo with no package.json claims and merges with the gate skipped", () => {
     setupNoManifest()

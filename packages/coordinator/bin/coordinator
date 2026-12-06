@@ -525,12 +525,14 @@ path_in_scopes() {
 }
 
 # dirty_count <abs-worktree-path> — porcelain count, excluding the sanctioned
-# state.json dirt. Prints a number, or "x" when the path is not a worktree.
+# state.json dirt. Prints a number, or "x" when the path is not a worktree or
+# its status cannot be read (unknown is never reported as clean).
 dirty_count() {
-  local wt="$1"
+  local wt="$1" out
   [ -d "$wt" ] || { printf 'x\n'; return; }
   git -C "$wt" rev-parse --is-inside-work-tree >/dev/null 2>&1 || { printf 'x\n'; return; }
-  git -C "$wt" status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null | wc -l | tr -d ' '
+  out=$(git -C "$wt" status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null) || { printf 'x\n'; return; }
+  printf '%s\n' "$out" | grep -c . || true
 }
 
 # Stash the non-exempt dirt of a worktree into a named ref so the bytes survive
@@ -575,12 +577,22 @@ safe_remove_worktree() {
   local wt="$1" slug="$2" reason="${3:-cleanup}" preserve_ignored="${4:-0}"
   [ -d "$wt" ] || return 0
   local dirty include_ignored=0 ignored=0
-  dirty=$(git -C "$wt" status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null || true)
+  # A failed status is not a clean worktree: reading it as "no dirt" here would
+  # force-remove uncommitted bytes with no saved ref. Refuse and leave it in place.
+  dirty=$(git -C "$wt" status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null) || {
+    printf 'error: could not inspect uncommitted work in %s (git status failed); leaving the worktree in place\n' "$wt" >&2
+    return 1
+  }
   if [ "$preserve_ignored" = "1" ]; then
     # Plain status hides gitignored files that `worktree remove --force` would delete.
     # Count them (excluding node_modules), so a worktree whose only dirt is ignored is
     # still stashed before removal.
-    ignored=$(git -C "$wt" status --porcelain --ignored -- . ':(exclude).term/coordinator/state.json' ':(exclude)node_modules' 2>/dev/null | grep -c '^!!' || true)
+    local ignored_raw
+    ignored_raw=$(git -C "$wt" status --porcelain --ignored -- . ':(exclude).term/coordinator/state.json' ':(exclude)node_modules' 2>/dev/null) || {
+      printf 'error: could not inspect uncommitted work in %s (git status failed); leaving the worktree in place\n' "$wt" >&2
+      return 1
+    }
+    ignored=$(printf '%s\n' "$ignored_raw" | grep -c '^!!' || true)
     [ "${ignored:-0}" -gt 0 ] && include_ignored=1
   fi
   if [ -n "$dirty" ] || [ "$include_ignored" = "1" ]; then
@@ -1096,10 +1108,20 @@ do_submit() {
   # Uncommitted files never travel in the merge: merge-next preserves them in refs/coordinator/saved/<slug>-<ts>
   # but never merges them. A clean "submitted" would hide work the agent believes landed. Fail loudly and tell
   # the agent to commit; --force is the explicit acknowledgement the loose work is intentionally left behind.
-  local uncommitted
+  local uncommitted="" uncommitted_raw=""
   # ROOT is the worktree top level even when invoked from a nested directory. Scoping the
   # pathspec to the caller's cwd would miss uncommitted work elsewhere in the worktree.
-  uncommitted=$(git -C "$ROOT" status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null | wc -l | tr -d ' ')
+  # A failed status is not a clean tree: refuse rather than submit as if nothing were loose.
+  if ! uncommitted_raw=$(git -C "$ROOT" status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null); then
+    if [ "$force" -ne 1 ]; then
+      printf 'error: could not inspect uncommitted work in %s (git status failed); refusing to submit as clean\n' "$ROOT" >&2
+      printf '  fix git status, or re-run with submit --force to submit committed work without inspecting loose files\n' >&2
+      exit 1
+    fi
+    printf 'warning: submit --force: could not inspect uncommitted work in %s (git status failed); loose files, if any, will NOT be merged\n' "$ROOT" >&2
+  else
+    uncommitted=$(printf '%s\n' "$uncommitted_raw" | grep -c . || true)
+  fi
   if [ "${uncommitted:-0}" != "0" ]; then
     if [ "$force" -ne 1 ]; then
       printf 'error: worktree has %s uncommitted file(s); they will NOT be merged\n' "$uncommitted" >&2
@@ -1251,15 +1273,22 @@ do_release() {
     [ -z "$ahead" ] && ahead=0
   fi
 
-  local dirty_n=0
+  local dirty_n=0 dirty_desc
   if [ -d "$wt_abs" ]; then
-    dirty_n=$(git -C "$wt_abs" status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null | wc -l | tr -d ' ')
-    [ -z "$dirty_n" ] && dirty_n=0
+    # dirty_count reads a failed git status as "x" (unknown), which blocks a
+    # non-force release exactly like known dirt — never as a clean 0.
+    dirty_n=$(dirty_count "$wt_abs")
+    [ -z "$dirty_n" ] && dirty_n=x
+  fi
+  if [ "$dirty_n" = "x" ]; then
+    dirty_desc="uncommitted state unknown (worktree could not be inspected)"
+  else
+    dirty_desc="$dirty_n uncommitted file(s)"
   fi
 
   if [ "$ahead" != "0" ] || [ "$dirty_n" != "0" ]; then
     if [ "$force" -ne 1 ]; then
-      printf 'error: lease %s holds unsubmitted work (%s commit(s) ahead of %s, %s uncommitted file(s)); submit it, or release --force to abandon it deliberately\n' "$slug" "$ahead" "$against" "$dirty_n" >&2
+      printf 'error: lease %s holds unsubmitted work (%s commit(s) ahead of %s, %s); submit it, or release --force to abandon it deliberately\n' "$slug" "$ahead" "$against" "$dirty_desc" >&2
       printf '  nothing is deleted either way: a branch with commits stays and uncommitted bytes go to refs/coordinator/saved/\n' >&2
       release_release_lock
       exit 1
