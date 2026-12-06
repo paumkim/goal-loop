@@ -226,10 +226,10 @@ const guidance = {
 };
 
 const stack = detectStack();
-console.log("check-boundaries: detected stack: " + stack);
-console.log(guidance[stack]);
-console.log("Boundary rule: app -> features -> shared; cross-feature imports only through index.ts.");
-console.log("This is a starter: wire the real tool above, then replace this no-op.");
+process.stdout.write("check-boundaries: detected stack: " + stack + "\\n");
+process.stdout.write(guidance[stack] + "\\n");
+process.stdout.write("Boundary rule: app -> features -> shared; cross-feature imports only through index.ts.\\n");
+process.stdout.write("This is a starter: wire the real tool above, then replace this no-op.\\n");
 
 // TODO: run the real boundary check and exit non-zero on a violation.
 process.exit(0);
