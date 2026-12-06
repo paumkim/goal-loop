@@ -2272,6 +2272,34 @@
       "submittedAt": "2026-12-06T04:34:10Z",
       "mergedAt": "2026-12-06T04:35:56Z",
       "mergedInto": "dev"
+    },
+    "local-context-daemon-insert-log-errors": {
+      "agent": "build",
+      "paths": "packages/local-context/src/daemon.ts,packages/local-context/test/daemon-store-errors.test.ts",
+      "branch": "wt/local-context-daemon-insert-log-errors",
+      "worktree": "worktree/wt-local-context-daemon-insert-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T04:41:53Z",
+      "activityAt": "2026-12-06T04:44:52Z",
+      "activity": "submitted local-context-daemon-insert-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T04:41:53Z",
+      "submittedAt": "2026-12-06T04:44:52Z",
+      "mergedAt": "2026-12-06T04:51:37Z",
+      "mergedInto": "dev"
+    },
+    "merge-next-file-split": {
+      "agent": "orchestrator",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,package.json,test/release/package-integrity.test.ts",
+      "branch": "wt/merge-next-file-split",
+      "worktree": "worktree/wt-merge-next-file-split",
+      "status": "submitted",
+      "createdAt": "2026-12-06T04:45:44Z",
+      "activityAt": "2026-12-06T04:48:58Z",
+      "activity": "submitted merge-next-file-split — awaiting merge",
+      "session": "ses_db65985b5ffeK0ohdSahsUuRxQ",
+      "sessionAt": "2026-12-06T04:45:44Z",
+      "submittedAt": "2026-12-06T04:48:58Z"
     }
   },
   "mergeLock": null,
