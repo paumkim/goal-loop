@@ -108,4 +108,15 @@ describe("src/tui/mount.tsx HUD keymap handlers", () => {
     expect(mount).toContain('logUiError("hud toggle failed", error)')
     expect(mount).toContain('logUiError("hud pill mouse-up failed", error)')
   })
+
+  test("context rows derive straight from the goal — no always-true wiring guard", () => {
+    // This mount wires copy and dossier unconditionally, so threading a constant
+    // MENU_WIRING through contextRowsFor only re-checks a branch that can never be
+    // false. The rows must come from the goal data alone (the render tests in
+    // tui-render-card-menu.test.tsx pin that those rows then paint and fire).
+    expect(mount).not.toContain("MENU_WIRING")
+    expect(mount).not.toContain("wiring.copy")
+    expect(mount).toContain("hasReason: Boolean(goal?.reason)")
+    expect(mount).toContain("hasDossier: Boolean(goal)")
+  })
 })

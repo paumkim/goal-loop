@@ -108,17 +108,15 @@ export const createHudView = (deps: HudViewDeps) => {
   // The keyboard arm of the open menu: ↑/↓ move a selection index over the same five rows the mouse paints (disabled rows are skipped — the inert-row contract), enter activates, esc collapses the menu before the card. Reset to the first row on every open.
   const [contextIndex, setContextIndex] = createSignal(0)
   // One row source for both arms: the painted rows (menuRows on the card) and the up/down/Enter rows
-  // are this same function's output. Its predicates mirror the mouse grammar the card used to compute
-  // on its own — data AND the host's action wiring — so a row can never be clickable but Enter-dead (or
-  // the reverse). This mount wires both actions unconditionally, so the wiring half is two explicit
-  // booleans passed in from here, not a defensive recheck of functions that are always defined.
-  const MENU_WIRING = { copy: true, dossier: true } as const
-  const contextRowsFor = (sessionID: string | undefined, wiring: typeof MENU_WIRING) => {
+  // are this same function's output, so a row can never be clickable but Enter-dead (or the reverse).
+  // This mount wires the copy and dossier actions unconditionally, so the rows derive from the goal
+  // data alone — there is no wiring half to recheck here.
+  const contextRowsFor = (sessionID: string | undefined) => {
     try {
       const goal = sessionID ? entries()[sessionID]?.goal : undefined
       return contextMenuRows({
-        hasReason: Boolean(goal?.reason) && wiring.copy,
-        hasDossier: Boolean(goal) && wiring.copy && wiring.dossier,
+        hasReason: Boolean(goal?.reason),
+        hasDossier: Boolean(goal),
       })
     } catch {
       return contextMenuRows({ hasReason: false, hasDossier: false })
@@ -128,7 +126,7 @@ export const createHudView = (deps: HudViewDeps) => {
     try {
       if (!sessionID) return
       const goal = entries()[sessionID]?.goal
-      const rows = contextRowsFor(sessionID, MENU_WIRING)
+      const rows = contextRowsFor(sessionID)
       const row = rows[contextIndex()] ?? rows[0]
       if (!row || !row.enabled) return
       switch (row.id) {
@@ -492,7 +490,7 @@ export const createHudView = (deps: HudViewDeps) => {
                 maxRows={maxBodyRows()}
                 onToggleContext={() => setContextOpen((v) => { const next = !v; if (next) setContextIndex(0); return next })}
                 menuSelected={() => contextIndex()}
-                menuRows={() => contextRowsFor(getHudSession(), MENU_WIRING)}
+                menuRows={() => contextRowsFor(getHudSession())}
                 onCloseMenu={() => { setContextOpen(false); setContextIndex(0) }}
                 onCopyReason={(reason) => copyToClipboard(reason, props.sessionID, "reason")}
                 onCopyDossier={() => { const g = entries()[props.sessionID]?.goal; if (g) copyToClipboard(buildLoopDossier(g, Date.now()), props.sessionID, "dossier") }}
@@ -555,7 +553,7 @@ export const createHudView = (deps: HudViewDeps) => {
           group: "Goal",
           bind: "up",
           enabled: () => contextOpen(),
-          run: () => { try { setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession(), MENU_WIRING))) } catch (error) { logUiError("hud key handler failed", error) } },
+          run: () => { try { setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession()))) } catch (error) { logUiError("hud key handler failed", error) } },
         },
         {
           id: "goal.hud.menu-down",
@@ -563,7 +561,7 @@ export const createHudView = (deps: HudViewDeps) => {
           group: "Goal",
           bind: "down",
           enabled: () => contextOpen(),
-          run: () => { try { setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession(), MENU_WIRING))) } catch (error) { logUiError("hud key handler failed", error) } },
+          run: () => { try { setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession()))) } catch (error) { logUiError("hud key handler failed", error) } },
         },
         {
           id: "goal.hud.menu-activate",

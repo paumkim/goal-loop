@@ -6326,16 +6326,12 @@ var createHudView = (deps) => {
   const [getHudSession, setHudSession] = createSignal5(undefined);
   const [contextOpen, setContextOpen] = createSignal5(false);
   const [contextIndex, setContextIndex] = createSignal5(0);
-  const MENU_WIRING = {
-    copy: true,
-    dossier: true
-  };
-  const contextRowsFor = (sessionID, wiring) => {
+  const contextRowsFor = (sessionID) => {
     try {
       const goal = sessionID ? entries()[sessionID]?.goal : undefined;
       return contextMenuRows({
-        hasReason: Boolean(goal?.reason) && wiring.copy,
-        hasDossier: Boolean(goal) && wiring.copy && wiring.dossier
+        hasReason: Boolean(goal?.reason),
+        hasDossier: Boolean(goal)
       });
     } catch {
       return contextMenuRows({
@@ -6349,7 +6345,7 @@ var createHudView = (deps) => {
       if (!sessionID)
         return;
       const goal = entries()[sessionID]?.goal;
-      const rows = contextRowsFor(sessionID, MENU_WIRING);
+      const rows = contextRowsFor(sessionID);
       const row = rows[contextIndex()] ?? rows[0];
       if (!row || !row.enabled)
         return;
@@ -6730,7 +6726,7 @@ var createHudView = (deps) => {
                         return next;
                       }),
                       menuSelected: () => contextIndex(),
-                      menuRows: () => contextRowsFor(getHudSession(), MENU_WIRING),
+                      menuRows: () => contextRowsFor(getHudSession()),
                       onCloseMenu: () => {
                         setContextOpen(false);
                         setContextIndex(0);
@@ -6819,7 +6815,7 @@ var createHudView = (deps) => {
         enabled: () => contextOpen(),
         run: () => {
           try {
-            setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession(), MENU_WIRING)));
+            setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession())));
           } catch (error) {
             logUiError("hud key handler failed", error);
           }
@@ -6832,7 +6828,7 @@ var createHudView = (deps) => {
         enabled: () => contextOpen(),
         run: () => {
           try {
-            setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession(), MENU_WIRING)));
+            setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession())));
           } catch (error) {
             logUiError("hud key handler failed", error);
           }
