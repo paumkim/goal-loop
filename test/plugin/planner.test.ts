@@ -42,6 +42,7 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
       // so no terminal event arrives and the verdict only survives via the external timeout — this pin fails there.
       expect("resume" in judgeCalls[0]).toBe(false)
       expect(judgeCalls[0].resume).toBeUndefined()
+      expect("delivery" in judgeCalls[0]).toBe(false)
     } finally {
       await dispose?.()
     }
@@ -125,6 +126,7 @@ describe("judge and planner child prompts must wake their own execution (CXLII P
         // Same P0 pin as the judge: no resume opt-out may suppress the planner child's execution.
         expect("resume" in plannerCall).toBe(false)
         expect(plannerCall.resume).toBeUndefined()
+        expect("delivery" in plannerCall).toBe(false)
         // The planner shares the parented evaluator child: the harness consumes the plan from this child's own
         // event stream to arm the goal; the folded completion turn is dropped by the wake guard.
         await waitFor(() => childCalls.length >= 2)
@@ -336,10 +338,12 @@ describe("a planning generation cannot overlap another generation on the shared 
     const active = new Set<string>()
     const prompts: string[] = []
     const runs: any[] = []
+    const created: any[] = []
+    const noted: Array<[string, string]> = []
     const host: any = {
       location: { directory: "/tmp" },
       session: {
-        create: async () => ({ id: "ses_child" }),
+        create: async (input: any) => { created.push(input); return { id: "ses_child" } },
         prompt: async (input: any) => { prompts.push(input.text) },
       },
     }
@@ -347,7 +351,7 @@ describe("a planning generation cannot overlap another generation on the shared 
       host,
       cache,
       active,
-      noteInternal: () => {},
+      noteInternal: (id: string, agentID: string) => { noted.push([id, agentID]) },
       sessionID: "ses_owner",
       agentID: "evaluator",
       title: "Evaluator",
@@ -370,6 +374,13 @@ describe("a planning generation cannot overlap another generation on the shared 
     expect(prompts).toEqual(["plan generation", "verdict generation"])
     runs[1]!.finish("the verdict")
     expect((await second).text).toBe("the verdict")
+    // One created child serves both generations: the first generation's create is cached by owner and
+    // the second reuses it (no second session.create), parented to the owner in the host's location.
+    expect(created).toHaveLength(1)
+    expect(created[0]).toMatchObject({ location: { directory: "/tmp" }, parentID: "ses_owner", agent: "evaluator", title: "Evaluator" })
+    expect(cache.get("ses_owner")).toBe("ses_child")
+    // Each generation registers the reused child under the default agent identity (no internalAgent override).
+    expect(noted).toEqual([["ses_child", "evaluator"], ["ses_child", "evaluator"]])
   })
 
   test("a failed generation removes its abandoned child session, a successful one keeps it", async () => {
