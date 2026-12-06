@@ -279,6 +279,35 @@ describe("learning-log core", () => {
     expect(readLearningEntriesTail(join(dir, "missing.jsonl"))).toEqual([])
   })
 
+  test("a non-missing tail-read failure is reported through onError; a missing journal stays silent", async () => {
+    // A directory where the journal file belongs fails stat/read with EISDIR, not ENOENT. Folding that
+    // to [] silently read as "no learnings" and stripped the evaluator prompt of its lessons with no
+    // trace, while writes to the same journal already warn.
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-tail-err-"))
+    dirs.push(dir)
+    const reported: unknown[] = []
+    const onError = (error: unknown) => {
+      reported.push(error)
+    }
+    expect(readLearningEntriesTail(join(dir, "missing.jsonl"), undefined, onError)).toEqual([])
+    expect(reported).toEqual([])
+
+    mkdirSync(join(dir, "learnings.jsonl"))
+    expect(readLearningEntriesTail(join(dir, "learnings.jsonl"), undefined, onError)).toEqual([])
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("EISDIR")
+  })
+
+  test("a throwing onError hook does not break the tail read", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-tail-err-"))
+    dirs.push(dir)
+    mkdirSync(join(dir, "learnings.jsonl"))
+    const entries = readLearningEntriesTail(join(dir, "learnings.jsonl"), undefined, () => {
+      throw new Error("hook failed")
+    })
+    expect(entries).toEqual([])
+  })
+
   test("formatRecentLearnings never splits a surrogate pair at the character budget", () => {
     const { formatRecentLearnings: fmt } = require("../../src/core/telemetry/learning-log.ts") as typeof import("../../src/core/telemetry/learning-log.ts")
     const lesson = `x${"\u{1F389}".repeat(400)}y`

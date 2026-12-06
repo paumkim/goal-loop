@@ -321,8 +321,18 @@ const LEARNING_TAIL_MAX_BYTES = 256 * 1024
  * Best-effort read of learning entries from the tail of a JSONL journal without loading the whole file.
  * Only complete lines are parsed: a partial first line (the byte window starts mid-line) and a partial trailing line
  * (a concurrent append) are dropped. Small files fall back to a plain full read. Never throws.
+ *
+ * A missing journal (no learnings written yet) yields no entries silently. Any other read failure also
+ * yields no entries — callers must never throw — but surfaces through `onError` first: an unreadable
+ * journal must not read as "no learnings", or the evaluator prompt loses its lessons with no trace while
+ * writes to the same journal already warn. A throwing `onError` hook is fenced off, mirroring the store's
+ * error hook.
  */
-export function readLearningEntriesTail(file: string | undefined, maxBytes = LEARNING_TAIL_MAX_BYTES): LearningEntry[] {
+export function readLearningEntriesTail(
+  file: string | undefined,
+  maxBytes = LEARNING_TAIL_MAX_BYTES,
+  onError?: (error: unknown) => void,
+): LearningEntry[] {
   const target = typeof file === "string" ? file.trim() : ""
   if (!target || maxBytes <= 0) return []
   try {
@@ -341,7 +351,14 @@ export function readLearningEntriesTail(file: string | undefined, maxBytes = LEA
     } finally {
       closeSync(fd)
     }
-  } catch {
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+      try {
+        onError?.(error)
+      } catch {
+        // A throwing error hook must not break the read path.
+      }
+    }
     return []
   }
 }
