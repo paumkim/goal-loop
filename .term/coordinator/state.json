@@ -2102,6 +2102,19 @@
       "submittedAt": "2026-12-06T02:56:49Z",
       "mergedAt": "2026-12-06T03:02:54Z",
       "mergedInto": "dev"
+    },
+    "dialog-chrome-log-errors": {
+      "agent": "build",
+      "paths": "src/tui/app.tsx,src/tui/dialog/status/elsewhere.tsx,src/tui/dialog/status/body.tsx,test/tui/tui-error-surface.test.ts,dist/tui.js",
+      "branch": "wt/dialog-chrome-log-errors",
+      "worktree": "worktree/wt-dialog-chrome-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T03:09:03Z",
+      "activityAt": "2026-12-06T03:10:12Z",
+      "activity": "submitted dialog-chrome-log-errors — awaiting merge",
+      "submittedAt": "2026-12-06T03:10:12Z",
+      "mergedAt": "2026-12-06T03:11:57Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
