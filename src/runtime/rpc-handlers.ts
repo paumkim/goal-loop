@@ -34,17 +34,41 @@ export function createRpcHandlers(deps: {
   workStatus?: (sessionID: string) => WorkLoopSnapshot | null | undefined | Promise<WorkLoopSnapshot | null | undefined>
 }) {
   const { controller, log } = deps
-  const warn = (what: string, error: unknown) => log.warn(`goal rpc ${what} failed`, { error: errorMessage(error) })
+  // Fenced: every handler here is total, so a throwing logger must never turn a benign
+  // fallback into a thrown error on its way out.
+  const warn = (what: string, error: unknown): void => {
+    try {
+      log.warn(`goal rpc ${what} failed`, { error: errorMessage(error) })
+    } catch {
+      // The fallback this warning accompanies is the contract; the log line is not.
+    }
+  }
 
   const get = async (input: unknown): Promise<{ goal: GoalSnapshot | null }> => {
     try {
       const sessionID = sessionIDOf(input)
       // Reads never adopt: peekSnapshot reads storage fresh (or memory) and writes nothing.
-      const spend = await controller.spend(sessionID).catch(() => undefined)
+      // Each read keeps its benign fallback, but warns first: folding a failure to
+      // undefined/null in silence made a broken read indistinguishable from a missing goal.
+      const spend = await controller.spend(sessionID).catch((error) => {
+        warn("get spend", error)
+        return undefined
+      })
       // Optional so lightweight implementations of the controller surface keep working.
-      const contextSize = await controller.contextSize?.(sessionID).catch(() => undefined)
-      const contextLimit = await controller.contextLimit?.(sessionID).catch(() => undefined)
-      return { goal: await controller.peekSnapshot(sessionID, spend, contextSize, contextLimit).catch(() => null) }
+      const contextSize = await controller.contextSize?.(sessionID).catch((error) => {
+        warn("get contextSize", error)
+        return undefined
+      })
+      const contextLimit = await controller.contextLimit?.(sessionID).catch((error) => {
+        warn("get contextLimit", error)
+        return undefined
+      })
+      return {
+        goal: await controller.peekSnapshot(sessionID, spend, contextSize, contextLimit).catch((error) => {
+          warn("get peek", error)
+          return null
+        }),
+      }
     } catch (error) {
       warn("get", error)
       return { goal: null }

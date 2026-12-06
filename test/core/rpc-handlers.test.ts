@@ -236,3 +236,71 @@ describe("contextLimit over RPC", () => {
     expect(out.goal?.contextLimit).toBeUndefined()
   })
 })
+
+describe("get failure logging", () => {
+  const capturingLog = () => {
+    const warnings: Array<{ message: string; extra?: Record<string, unknown> }> = []
+    return {
+      warnings,
+      log: {
+        info() {},
+        warn(message: string, extra?: Record<string, unknown>) { warnings.push({ message, extra }) },
+        error() {},
+      },
+    }
+  }
+
+  test("a failed spend read is warned and still yields the snapshot without spend", async () => {
+    const { warnings, log } = capturingLog()
+    const s = stub({ restored: true })
+    s.explode.spend = true
+    const out = await createRpcHandlers({ controller: s, log }).get({ sessionID: "ses_test" })
+    expect(out.goal?.sessionID).toBe("ses_test")
+    expect(warnings).toEqual([{ message: "goal rpc get spend failed", extra: { error: "usage down" } }])
+  })
+
+  test("failed context reads are warned individually and still yield the snapshot", async () => {
+    const { warnings, log } = capturingLog()
+    const failing: Stub = {
+      ...stub({ restored: true }),
+      contextSize: async () => { throw new Error("context read exploded") },
+      contextLimit: async () => { throw new Error("catalog read exploded") },
+    }
+    const out = await createRpcHandlers({ controller: failing, log }).get({ sessionID: "ses_test" })
+    expect(out.goal?.sessionID).toBe("ses_test")
+    expect(warnings.map((w) => w.message)).toEqual([
+      "goal rpc get contextSize failed",
+      "goal rpc get contextLimit failed",
+    ])
+  })
+
+  test("a failed peek is warned and still folds to goal: null", async () => {
+    const { warnings, log } = capturingLog()
+    const s = stub()
+    s.explode.peekSnapshot = true
+    const out = await createRpcHandlers({ controller: s, log }).get({ sessionID: "ses_test" })
+    expect(out).toEqual({ goal: null })
+    expect(warnings).toEqual([{ message: "goal rpc get peek failed", extra: { error: "peek exploded" } }])
+  })
+
+  test("a successful get warns about nothing", async () => {
+    const { warnings, log } = capturingLog()
+    const s = stub({ restored: true })
+    await createRpcHandlers({ controller: s, log }).get({ sessionID: "ses_test" })
+    expect(warnings).toEqual([])
+  })
+
+  test("a throwing warn logger cannot break the fallbacks", async () => {
+    const throwingLog = {
+      info() {},
+      warn() { throw new Error("logger broken") },
+      error() {},
+    }
+    const spendDown = stub({ restored: true })
+    spendDown.explode.spend = true
+    expect((await createRpcHandlers({ controller: spendDown, log: throwingLog }).get({ sessionID: "ses_test" })).goal?.sessionID).toBe("ses_test")
+    const peekDown = stub()
+    peekDown.explode.peekSnapshot = true
+    expect(await createRpcHandlers({ controller: peekDown, log: throwingLog }).get({ sessionID: "ses_test" })).toEqual({ goal: null })
+  })
+})
