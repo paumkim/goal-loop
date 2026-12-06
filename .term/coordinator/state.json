@@ -2569,6 +2569,21 @@
       "submittedAt": "2026-12-06T07:25:27Z",
       "mergedAt": "2026-12-06T07:27:16Z",
       "mergedInto": "dev"
+    },
+    "tab-model-log-errors": {
+      "agent": "build",
+      "paths": "src/plugin/hooks/tools.ts,test/plugin/tab-tool.test.ts",
+      "branch": "wt/tab-model-log-errors",
+      "worktree": "worktree/wt-tab-model-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T07:29:09Z",
+      "activityAt": "2026-12-06T07:32:36Z",
+      "activity": "submitted tab-model-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T07:29:09Z",
+      "submittedAt": "2026-12-06T07:32:36Z",
+      "mergedAt": "2026-12-06T07:34:25Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
