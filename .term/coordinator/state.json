@@ -2780,6 +2780,21 @@
       "submittedAt": "2026-12-06T09:24:13Z",
       "mergedAt": "2026-12-06T09:26:02Z",
       "mergedInto": "dev"
+    },
+    "coordinator-config-read-log-errors": {
+      "agent": "build",
+      "paths": "src/core/foundation/workflow.ts,test/coordinator/bootstrap.test.ts",
+      "branch": "wt/coordinator-config-read-log-errors",
+      "worktree": "worktree/wt-coordinator-config-read-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T09:31:53Z",
+      "activityAt": "2026-12-06T09:36:54Z",
+      "activity": "submitted coordinator-config-read-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T09:31:53Z",
+      "submittedAt": "2026-12-06T09:36:54Z",
+      "mergedAt": "2026-12-06T09:38:43Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
