@@ -43,7 +43,7 @@ export const SRC_READ_ALLOWLIST: Readonly<Record<string, SrcReadEntry>> = {
   "test/plugin/command-separation.test.ts": { reason: "import-graph extractor over src/ surfaces (structural edges, not substring pins) plus behavioral registration capture", owner: "command-separation-source-pins" },
   "test/plugin/goal-trigger-layer-cleanup.test.ts": { reason: "kept pins only: dead dispatch fallback absence and retired wake-guard terms in docs; live injection is behavioral", owner: "command-separation-source-pins" },
   "test/plugin/judge.test.ts": { reason: "kept pins only: parentless-child type contract, retired wake-guard absence, example-config hygiene; live wiring is behavioral", owner: "judge-wiring-source-pins-behavioral" },
-  // Formally kept pins inventoried by this lint, owned by the residual migration item (9 files):
+  // Formally kept pins inventoried by this lint, owned by the residual migration item (8 files):
   // invariants with no behavioral equivalent, reason named at each entry and in the test header.
   "test/core/name-fields.test.ts": { reason: "kept pins only: plugin/tui/agent name and id literals in setup closures plus retired-identifier absence; no behavioral harness reaches those sites", owner: "residual-src-read-test-pins" },
   "test/plugin/loop-admission-contract.test.ts": { reason: "kept pins only: wiring contract — cutover harnesses stub startQueueLoop; single arm({ kernel plus registry/plan-kind wiring have no behavioral equivalent", owner: "residual-src-read-test-pins" },
@@ -53,7 +53,6 @@ export const SRC_READ_ALLOWLIST: Readonly<Record<string, SrcReadEntry>> = {
   "test/tui/tui-find-chords.test.tsx": { reason: "kept pins only: app.tsx find-signal glue; no TUI host harness mounts the app root", owner: "residual-src-read-test-pins" },
   "test/tui/tui-hud-width-measure.test.tsx": { reason: "kept pins only: mount consumption of the HUD width probe in mount/app sources; no mount-root harness", owner: "residual-src-read-test-pins" },
   "test/tui/tui-pill-card-coherence.test.tsx": { reason: "kept pins only: mount wiring for pill/card coherence; compose() in the test is a test-side mirror and no mount-root harness exists", owner: "residual-src-read-test-pins" },
-  "test/tui/tui-refresh-order.test.ts": { reason: "kept pins only: app.tsx setup-closure refresh call sites pending app-helpers extraction; no host harness reaches them", owner: "residual-src-read-test-pins" },
 }
 
 const READ_CALL = /\b(?:readFileSync|readFile|readRepo|read|existsSync)\s*\(/

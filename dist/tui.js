@@ -2145,6 +2145,55 @@ var refreshThenStorage = async (refresh, refreshFromStorage) => {
   }
 };
 var mirrorMissingConvergesLive = (cached, mirrorFilePresent) => cached != null && isLive(cached.status) && !mirrorFilePresent && !isPlanningSnapshot(cached, cached.sessionID);
+var createStorageRefresher = (deps) => async (sessionID) => {
+  const logError = deps.logError ?? logUiError;
+  try {
+    const goal = deps.readMirror(sessionID);
+    if (goal !== undefined) {
+      deps.put(sessionID, goal, true);
+      return true;
+    }
+    const mirrorPresent = deps.mirrorPresent;
+    if (mirrorPresent && mirrorMissingConvergesLive(deps.cachedGoal(sessionID), mirrorPresent(sessionID))) {
+      deps.put(sessionID, null, true);
+      return true;
+    }
+    return false;
+  } catch (error) {
+    logError("storage refresh failed", error);
+    return false;
+  }
+};
+var createSessionPuller = (deps) => {
+  const pull = (sessionID) => refreshThenStorage(() => deps.refresh(sessionID), () => deps.refreshFromStorage(sessionID));
+  const repulling = new Set;
+  const pullGuarded = (sessionID) => {
+    if (repulling.has(sessionID))
+      return;
+    repulling.add(sessionID);
+    pull(sessionID).finally(() => repulling.delete(sessionID));
+  };
+  return { pull, pullGuarded };
+};
+var createDialogNoticeRefresher = (deps) => (sessionID) => {
+  deps.refresh(sessionID).then((fresh) => {
+    if (deps.currentDialogSession() === sessionID)
+      deps.setNoticeStale(!fresh);
+  }).catch(() => {
+    if (deps.currentDialogSession() === sessionID)
+      deps.setNoticeStale(true);
+  });
+};
+var repullStaleSessions = (entries, nowMs, repull) => {
+  for (const sid of staleUnprovenSessionIDs(entries, nowMs))
+    repull(sid);
+  for (const sid of staleRecentlyTerminalSessionIDs(entries, nowMs))
+    repull(sid);
+};
+var pullUnprovenSessions = (entries, nowMs, pull) => {
+  for (const sid of staleUnprovenSessionIDs(entries, nowMs, 0))
+    pull(sid);
+};
 var elapsedOf = (g, receivedAt, nowMs) => g.status === "active" ? g.elapsedMs + Math.max(0, nowMs - (receivedAt ?? nowMs)) : g.elapsedMs;
 var expireEntriesAndSweepActivity = (deps) => {
   const nextEntries = dropSessions(deps.entries, expiredTerminalSessionIDs(deps.entries, deps.nowMs, deps.keepSessionID), deps.keepSessionID);
@@ -7398,13 +7447,7 @@ var app_default = Plugin.define({
       hud.setHudSession(undefined);
       setDialogNoticeStale(false);
       setDialogOthersStale(false);
-      refresh(sessionID).then((fresh) => {
-        if (statusDialogSession() === sessionID)
-          setDialogNoticeStale(!fresh);
-      }).catch(() => {
-        if (statusDialogSession() === sessionID)
-          setDialogNoticeStale(true);
-      });
+      refreshDialogNotice(sessionID);
       refreshOthers();
       context.ui.dialog.show(() => _$createComponent8(ErrorBoundary2, {
         fallback: (error) => {
@@ -7616,23 +7659,24 @@ var app_default = Plugin.define({
       refreshFromStorage: (sessionID) => refreshFromStorage(sessionID)
     });
     const goalMirror = process.env.OPENCODE_GOAL_MIRROR === "0" ? undefined : createGoalMirror();
-    const refreshFromStorage = async (sessionID) => {
-      try {
-        const goal = goalMirror?.read(sessionID, context.location?.directory);
-        if (goal !== undefined) {
-          put(sessionID, goal, true);
-          return true;
-        }
-        if (goalMirror && mirrorMissingConvergesLive(entries()[sessionID]?.goal, goalMirror.has(sessionID))) {
-          put(sessionID, null, true);
-          return true;
-        }
-        return false;
-      } catch (error) {
-        logUiError("storage refresh failed", error);
-        return false;
-      }
-    };
+    const refreshFromStorage = createStorageRefresher({
+      readMirror: (sessionID) => goalMirror?.read(sessionID, context.location?.directory),
+      mirrorPresent: goalMirror ? (sessionID) => goalMirror.has(sessionID) : undefined,
+      cachedGoal: (sessionID) => entries()[sessionID]?.goal,
+      put
+    });
+    const {
+      pull,
+      pullGuarded: repullStale
+    } = createSessionPuller({
+      refresh,
+      refreshFromStorage
+    });
+    const refreshDialogNotice = createDialogNoticeRefresher({
+      refresh,
+      currentDialogSession: statusDialogSession,
+      setNoticeStale: setDialogNoticeStale
+    });
     const live = (sessionID) => {
       try {
         if (!sessionID)
@@ -7678,9 +7722,7 @@ var app_default = Plugin.define({
       sessionTitle: (sessionID) => context.data.session.get(sessionID)?.title
     });
     const reconnectCatchUp = () => {
-      for (const sessionID of staleUnprovenSessionIDs(entries(), Date.now(), 0)) {
-        refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID));
-      }
+      pullUnprovenSessions(entries(), Date.now(), pull);
       if (statusDialogOpen())
         refreshOthers();
     };
@@ -7702,21 +7744,11 @@ var app_default = Plugin.define({
       },
       catchUp: reconnectCatchUp
     });
-    const repulling = new Set;
-    const repullStale = (sessionID) => {
-      if (repulling.has(sessionID))
-        return;
-      repulling.add(sessionID);
-      refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID)).finally(() => repulling.delete(sessionID));
-    };
     timers.startClock(() => {
       if (Object.values(entries()).some((entry) => entry.goal?.status === "active"))
         setNow(Date.now());
       const staleNow = Date.now();
-      for (const sessionID of staleUnprovenSessionIDs(entries(), staleNow))
-        repullStale(sessionID);
-      for (const sessionID of staleRecentlyTerminalSessionIDs(entries(), staleNow))
-        repullStale(sessionID);
+      repullStaleSessions(entries(), staleNow, repullStale);
       expireEntriesAndSweepActivity({
         entries: entries(),
         nowMs: staleNow,

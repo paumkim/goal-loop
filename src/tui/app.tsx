@@ -20,7 +20,7 @@ import { userFacingError } from "./error.ts"
 import { StatusDialogBody, foreignLiveRows, FOREIGN_ROWS_VISIBLE } from "./dialog/status.tsx"
 import { DialogFooter, type HudCardTheme } from "./hud/card.tsx"
 import { scrollbarTrackOptions, type HostScrollbarTheme } from "../core/ui/scrollbar.ts"
-import { motionDisabled, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs, TERMINAL_ACK_MS, ACK_FLASH_MS } from "../core/ui/hud.ts"
+import { motionDisabled, TERMINAL_ACK_MS, ACK_FLASH_MS } from "../core/ui/hud.ts"
 import type { GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { createGoalMirror } from "../core/judging/mirror.ts"
 import { createDossierActions } from "./actions.ts"
@@ -30,12 +30,12 @@ import { GoalRpc } from "../runtime/rpc.ts"
 import { dialogStatusCommands } from "../core/ui/dialog-keys.ts"
 import { parseListGoalOutput } from "../core/coordinator/wire.ts"
 import { applyIntentSignal, INTENT_TTL_MS, fadeNotice, NOTICE_SIGNALS, type IntentSignal, type ActivityMap } from "./intent.ts"
-import { createTimerBookkeeping, logUiError, refreshThenStorage, mirrorMissingConvergesLive, elapsedOf, expireEntriesAndSweepActivity } from "./app-helpers.ts"
+import { createTimerBookkeeping, logUiError, elapsedOf, expireEntriesAndSweepActivity, createStorageRefresher, createSessionPuller, createDialogNoticeRefresher, repullStaleSessions, pullUnprovenSessions } from "./app-helpers.ts"
 import { createHudView } from "./mount.tsx"
 import { createSessionCache } from "./session-cache.ts"
 import { createNotices } from "./notices.ts"
 import { createRpcPump } from "./rpc-pump-setup.ts"
-export { refreshThenStorage }
+export { refreshThenStorage } from "./app-helpers.ts"
 
 type Entry = GoalSnapshotCacheEntry
 
@@ -209,9 +209,9 @@ export default Plugin.define({
       hud.setHudSession(undefined)
       setDialogNoticeStale(false)
       setDialogOthersStale(false)
-      // Pull a fresh snapshot (with spend) so the dialog renders current data; the notice text stays the fallback. A rejected or
-      // unparseable RPC says so via the stale flag — but only while this session still owns the dialog, never a switched-to one.
-      void refresh(sessionID).then((fresh) => { if (statusDialogSession() === sessionID) setDialogNoticeStale(!fresh) }).catch(() => { if (statusDialogSession() === sessionID) setDialogNoticeStale(true) })
+      // Pull a fresh snapshot (with spend) so the dialog renders current data; the notice text stays the fallback.
+      // The stale flag lands only while this session still owns the dialog (see createDialogNoticeRefresher).
+      refreshDialogNotice(sessionID)
       void refreshOthers()
       // Set the flag after show() so the onClose of a dialog replaced by this call cannot flip it back off.
       context.ui.dialog.show(
@@ -387,28 +387,18 @@ export default Plugin.define({
     // here, where the read lives, so no mirror bytes (the user's condition text) are consumed when disabled.
     const goalMirror = process.env.OPENCODE_GOAL_MIRROR === "0" ? undefined : createGoalMirror()
 
-    /**
-     * Convergence fallback for a dead RPC + dropped `changed`: read the mirror file the server writes on
-     * every `changed` emission instead of the wedged RPC bridge. Used only where a re-pull is due (15s
-     * stale-chrome tick, pump reconnect, first view whose pull failed); failures keep the cached entry —
-     * except a genuinely absent mirror (unlinked on clear) converges a cached live entry to null (see
-     * `mirrorMissingConvergesLive`); a wrong convergence self-heals on the next pull. Directory-scoped
-     * like the `changed` intake; disabled with the flag above (false, never a stale read).
-     */
-    const refreshFromStorage = async (sessionID: string): Promise<boolean> => {
-      try {
-        const goal = goalMirror?.read(sessionID, context.location?.directory)
-        if (goal !== undefined) { put(sessionID, goal, true); return true }
-        if (goalMirror && mirrorMissingConvergesLive(entries()[sessionID]?.goal, goalMirror.has(sessionID))) { put(sessionID, null, true); return true }
-        return false
-      } catch (error) {
-        // Mirror read faults warn once inside the mirror and never throw here; what lands in
-        // this catch is a faulting intake (put/entries). Both callers discard the boolean, so
-        // without this line the stale tick would retry the same fault with no trace.
-        logUiError("storage refresh failed", error)
-        return false
-      }
-    }
+    // Storage fallback for a dead RPC + dropped `changed` (see `createStorageRefresher` in
+    // app-helpers.ts): directory-scoped like the `changed` intake; disabled with the flag above.
+    const refreshFromStorage = createStorageRefresher({
+      readMirror: (sessionID) => goalMirror?.read(sessionID, context.location?.directory),
+      mirrorPresent: goalMirror ? (sessionID) => goalMirror.has(sessionID) : undefined,
+      cachedGoal: (sessionID) => entries()[sessionID]?.goal,
+      put,
+    })
+    const { pull, pullGuarded: repullStale } = createSessionPuller({ refresh, refreshFromStorage })
+    // Defined here, after `refresh`, because the factory captures it eagerly; `showStatusDialogInner`
+    // above only runs after setup, so referencing it there is safe.
+    const refreshDialogNotice = createDialogNoticeRefresher({ refresh, currentDialogSession: statusDialogSession, setNoticeStale: setDialogNoticeStale })
 
     const live = (sessionID: string | undefined) => {
       try {
@@ -467,9 +457,7 @@ export default Plugin.define({
     const reconnectCatchUp = () => {
       // A reconnect may have swallowed events; re-read the server's truth for every cached live/null entry.
       // Bounded by the entries cache (ENTRY_CAP) and runs at most once per reconnect.
-      for (const sessionID of staleUnprovenSessionIDs(entries(), Date.now(), 0)) {
-        void refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID))
-      }
+      pullUnprovenSessions(entries(), Date.now(), pull)
       if (statusDialogOpen()) void refreshOthers()
     }
     // Reconnecting pumps for the `changed` and `notice` streams: they survive a dropped shared connection
@@ -484,18 +472,6 @@ export default Plugin.define({
       catchUp: reconnectCatchUp,
     })
 
-    // One re-pull per session at a time. The 15s stale-chrome tick must not stack a second pull on a
-    // hung first one: a late answer from the older pull can last-write-win through put() and roll a
-    // live pill back to stale chrome, hiding the current agent activity. The guard is local to this
-    // mount and cleared in finally so a rejected pull never black-holes a session forever.
-    const repulling = new Set<string>()
-    const repullStale = (sessionID: string): void => {
-      if (repulling.has(sessionID)) return
-      repulling.add(sessionID)
-      void refreshThenStorage(() => refresh(sessionID), () => refreshFromStorage(sessionID))
-        .finally(() => repulling.delete(sessionID))
-    }
-
     // Minute-resolution clock, ticking only while some goal is active.
     timers.startClock(() => {
       if (Object.values(entries()).some((entry) => entry.goal?.status === "active")) setNow(Date.now())
@@ -507,8 +483,7 @@ export default Plugin.define({
       // get the same treatment inside RECENT_TERMINAL_WINDOW_MS: a record cleared in another process
       // right after the goal went terminal re-arms the intake instead of painting phantom chrome forever.
       const staleNow = Date.now()
-      for (const sessionID of staleUnprovenSessionIDs(entries(), staleNow)) repullStale(sessionID)
-      for (const sessionID of staleRecentlyTerminalSessionIDs(entries(), staleNow)) repullStale(sessionID)
+      repullStaleSessions(entries(), staleNow, repullStale)
       // Expiry: a terminal record whose re-pull window has lapsed leaves the cache outright — palette
       // predicates, pill memos and every `entries()[sid]?.goal` consumer stop seeing the finished record
       // instead of staying enabled (or armed) on it forever. The session an open dialog renders is kept.

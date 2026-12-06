@@ -5,7 +5,7 @@
  */
 import { isLive, isPlanningSnapshot, type GoalSnapshot } from "../core/foundation/types.ts"
 import { dropSessions, type GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
-import { expiredTerminalSessionIDs } from "../core/ui/hud.ts"
+import { expiredTerminalSessionIDs, staleUnprovenSessionIDs, staleRecentlyTerminalSessionIDs } from "../core/ui/hud.ts"
 import { pruneActivityMapToKnownSessions, type ActivityMap } from "./intent.ts"
 
 /**
@@ -114,6 +114,97 @@ export const refreshThenStorage = async (refresh: () => Promise<boolean>, refres
  */
 export const mirrorMissingConvergesLive = (cached: GoalSnapshot | null | undefined, mirrorFilePresent: boolean): boolean =>
   cached != null && isLive(cached.status) && !mirrorFilePresent && !isPlanningSnapshot(cached, cached.sessionID)
+
+/**
+ * The storage fallback for a re-pull: read the mirror the server writes on every `changed`
+ * emission instead of the wedged RPC bridge. Used only where a re-pull is due (15s stale-chrome
+ * tick, pump reconnect, first view whose pull failed); a genuinely absent mirror (unlinked on
+ * clear) converges a cached live entry to null (see `mirrorMissingConvergesLive`) through the
+ * normal pull intake, so live→cleared releases the HUD arm and pin like any clear — a wrong
+ * convergence self-heals on the next pull. Resolves false when there is nothing to converge.
+ */
+export const createStorageRefresher = (deps: {
+  readonly readMirror: (sessionID: string) => GoalSnapshot | undefined
+  readonly mirrorPresent: ((sessionID: string) => boolean) | undefined
+  readonly cachedGoal: (sessionID: string) => GoalSnapshot | null | undefined
+  readonly put: (sessionID: string, goal: GoalSnapshot | null, fromPull: boolean) => void
+  readonly logError?: (where: string, error: unknown) => void
+}): ((sessionID: string) => Promise<boolean>) => async (sessionID: string): Promise<boolean> => {
+  const logError = deps.logError ?? logUiError
+  try {
+    const goal = deps.readMirror(sessionID)
+    if (goal !== undefined) { deps.put(sessionID, goal, true); return true }
+    const mirrorPresent = deps.mirrorPresent
+    if (mirrorPresent && mirrorMissingConvergesLive(deps.cachedGoal(sessionID), mirrorPresent(sessionID))) { deps.put(sessionID, null, true); return true }
+    return false
+  } catch (error) {
+    // Mirror read faults warn once inside the mirror and never throw here; what lands in
+    // this catch is a faulting intake (put/entries). Both callers discard the boolean, so
+    // without this line the stale tick would retry the same fault with no trace.
+    logError("storage refresh failed", error)
+    return false
+  }
+}
+
+/**
+ * The ordered re-pull with its one-at-a-time guard: `pull` is `refreshThenStorage` over the
+ * caller's RPC pull and storage fallback, and `pullGuarded` refuses to stack a second pull on
+ * a hung first one for the same session.
+ */
+export const createSessionPuller = (deps: {
+  readonly refresh: (sessionID: string) => Promise<boolean>
+  readonly refreshFromStorage: (sessionID: string) => Promise<boolean>
+}): {
+  readonly pull: (sessionID: string) => Promise<boolean>
+  readonly pullGuarded: (sessionID: string) => void
+} => {
+  const pull = (sessionID: string): Promise<boolean> =>
+    refreshThenStorage(() => deps.refresh(sessionID), () => deps.refreshFromStorage(sessionID))
+  // One re-pull per session at a time. The 15s stale-chrome tick must not stack a second pull on a
+  // hung first one: a late answer from the older pull can last-write-win through put() and roll a
+  // live pill back to stale chrome, hiding the current agent activity. The guard is local to this
+  // mount and cleared in finally so a rejected pull never black-holes a session forever.
+  const repulling = new Set<string>()
+  const pullGuarded = (sessionID: string): void => {
+    if (repulling.has(sessionID)) return
+    repulling.add(sessionID)
+    void pull(sessionID).finally(() => repulling.delete(sessionID))
+  }
+  return { pull, pullGuarded }
+}
+
+/**
+ * A dialog-open refresh's landing: flag the dialog's notice stale when the fresh pull failed —
+ * but only while the refreshed session still owns the dialog. The refresh is async, so without
+ * this guard an answer landing after a session switch would paint or clear the staleness banner
+ * on the newly opened dialog.
+ */
+export const createDialogNoticeRefresher = (deps: {
+  readonly refresh: (sessionID: string) => Promise<boolean>
+  readonly currentDialogSession: () => string | undefined
+  readonly setNoticeStale: (stale: boolean) => void
+}): ((sessionID: string) => void) => (sessionID: string): void => {
+  void deps.refresh(sessionID).then((fresh) => { if (deps.currentDialogSession() === sessionID) deps.setNoticeStale(!fresh) }).catch(() => { if (deps.currentDialogSession() === sessionID) deps.setNoticeStale(true) })
+}
+
+/** Re-pull every stale-unproven session, then every stale recently-terminal one (the tick's two loops, unproven first). */
+export const repullStaleSessions = (
+  entries: Readonly<Record<string, GoalSnapshotCacheEntry>>,
+  nowMs: number,
+  repull: (sessionID: string) => void,
+): void => {
+  for (const sid of staleUnprovenSessionIDs(entries, nowMs)) repull(sid)
+  for (const sid of staleRecentlyTerminalSessionIDs(entries, nowMs)) repull(sid)
+}
+
+/** Re-pull every unproven session regardless of age (`minAgeMs` 0) — the reconnect catch-up loop. */
+export const pullUnprovenSessions = (
+  entries: Readonly<Record<string, GoalSnapshotCacheEntry>>,
+  nowMs: number,
+  pull: (sessionID: string) => Promise<boolean>,
+): void => {
+  for (const sid of staleUnprovenSessionIDs(entries, nowMs, 0)) void pull(sid)
+}
 
 /** Elapsed wall time for display: the record's elapsed plus the idle time since the snapshot arrived (live goals only). */
 export const elapsedOf = (g: GoalSnapshot, receivedAt: number | undefined, nowMs: number) =>
