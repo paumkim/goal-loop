@@ -6,6 +6,9 @@
  *
  * The behavioral cutover itself is covered by loop-queue-cutover / loop-raw-queue-cutover; this file
  * pins the wiring contract that those harnesses stub out.
+ *
+ * Formally kept pin (residual-src-read-test-pins): the cutover harnesses stub `startQueueLoop`,
+ * and the single `arm({` kernel plus registry/plan-kind wiring have no behavioral equivalent.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"

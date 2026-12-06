@@ -3,6 +3,9 @@
  * sessions of its own. Source-text pins catch a reintroduced parser or registry even when no current test
  * exercises it; prototype and behavior pins catch a method that survived under a different call site.
  * The separate nested-headless guard is a different concern and is deliberately not covered here.
+ *
+ * Formally kept pin (residual-src-read-test-pins): retired-symbol absence has no behavioral
+ * equivalent — a reintroduced declaration no current test exercises must still red.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"

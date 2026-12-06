@@ -6,6 +6,9 @@
  * silently zeroing the card in the host — and the wiring that consumes it: the probe branch of
  * `src/tui.tsx`, the reset on disarm, the mount-width anchor, and the card's own width prop.
  * Requires the solid preload (test/bunfig.toml) for the render test; the wiring test is pure source scan.
+ *
+ * Formally kept pin (residual-src-read-test-pins): mount consumption of the probe has no
+ * mount-root harness, so the wiring below has no behavioral equivalent.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"

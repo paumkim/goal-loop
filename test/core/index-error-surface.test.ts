@@ -6,6 +6,10 @@
  * The implementation lives in src/plugin/goal-loop/bare.ts (the loop's own folder); the registration
  * facade src/plugin/commands.ts and src/index.ts are only re-exports. Pin the implementation, not a
  * facade's doc comment, so a regression in the real notice cannot pass CI.
+ *
+ * Formally kept pin (residual-src-read-test-pins): the bare-handler wording is pinned here
+ * because `cliUpdate` is hard-imported with no injection seam, so the failure notice cannot
+ * be driven behaviorally.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"

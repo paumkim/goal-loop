@@ -8,6 +8,9 @@
  * src/tui.tsx via source contract, and (b) the painted outcome of the accordion geometry via a
  * headless render of the real HudCard and the real pill model. Requires the solid preload
  * (test/bunfig.toml) for part (b).
+ *
+ * Formally kept pin (residual-src-read-test-pins): the mount wiring below is pinned in source
+ * because `compose()` in this test is a test-side mirror and no mount-root harness exists.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"

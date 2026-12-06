@@ -5,6 +5,9 @@
  * compaction, so none of those dead entry points may come back. Source-text pins catch a reintroduced
  * declaration/call even when no current test exercises it; prototype pins catch a method that survived
  * under a different call site.
+ *
+ * Formally kept pin (residual-src-read-test-pins): retired-symbol absence has no behavioral
+ * equivalent — a reintroduced entry point no current test exercises must still red.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
