@@ -2242,6 +2242,21 @@
       "submittedAt": "2026-12-06T04:14:26Z",
       "mergedAt": "2026-12-06T04:18:42Z",
       "mergedInto": "dev"
+    },
+    "host-child-remove-log-errors": {
+      "agent": "build",
+      "paths": "src/plugin/host-child.ts,src/plugin/harness/index.ts,test/plugin/planner.test.ts",
+      "branch": "wt/host-child-remove-log-errors",
+      "worktree": "worktree/wt-host-child-remove-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T04:23:27Z",
+      "activityAt": "2026-12-06T04:24:36Z",
+      "activity": "submitted host-child-remove-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T04:23:27Z",
+      "submittedAt": "2026-12-06T04:24:36Z",
+      "mergedAt": "2026-12-06T04:26:22Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
