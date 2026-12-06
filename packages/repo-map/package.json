@@ -1,0 +1,14 @@
+{
+  "name": "repo-map",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Live structural repo map and whole-file context packer for coding agents: zero indexes, zero stale embeddings.",
+  "bin": {
+    "repo-map": "./bin/repo-map.mjs"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test test"
+  }
+}

@@ -1,0 +1,63 @@
+import { describe, expect, test } from "bun:test"
+import { buildImportGraph, extractImportSpecifiers, resolveImport } from "../src/imports.ts"
+import { makeRepo } from "./helpers.ts"
+
+describe("extractImportSpecifiers", () => {
+  test("collects static, re-export, require and dynamic imports", () => {
+    const content = [
+      'import { a } from "./a"',
+      'export { b } from "../b"',
+      'const c = require("./c")',
+      'const d = await import("./d")',
+      'import "side-effect.css"',
+    ].join("\n")
+    expect(extractImportSpecifiers("typescript", content).sort()).toEqual(["./a", "./c", "./d", "../b", "side-effect.css"].sort())
+  })
+
+  test("collects Python from/import modules", () => {
+    const content = ["from pkg.mod import thing", "import os, json as j"].join("\n")
+    expect(extractImportSpecifiers("python", content).sort()).toEqual(["json", "os", "pkg.mod"])
+  })
+
+  test("returns nothing for unsupported languages", () => {
+    expect(extractImportSpecifiers("rust", "use crate::x;")).toEqual([])
+  })
+})
+
+describe("resolveImport", () => {
+  const known = new Set(["src/a.ts", "src/b.ts", "src/lib/index.ts", "pkg/mod.py"])
+
+  test("resolves relative specifiers with extensions and index files", () => {
+    expect(resolveImport("src/main.ts", "./a", known)).toBe("src/a.ts")
+    expect(resolveImport("src/main.ts", "./lib", known)).toBe("src/lib/index.ts")
+  })
+
+  test("resolves dotted Python modules", () => {
+    expect(resolveImport("main.py", "pkg.mod", known)).toBe("pkg/mod.py")
+  })
+
+  test("returns null for external packages", () => {
+    expect(resolveImport("src/main.ts", "react", known)).toBeNull()
+  })
+})
+
+describe("buildImportGraph", () => {
+  test("maps repo files to their resolved dependencies", () => {
+    const fixture = makeRepo({
+      "src/a.ts": "export const a = 1\n",
+      "src/b.ts": 'import { a } from "./a"\nexport const b = a\n',
+      "src/c.ts": 'import { b } from "./b"\n',
+    })
+    try {
+      const graph = buildImportGraph(fixture.root, [
+        { path: "src/a.ts", language: "typescript", bytes: 18 },
+        { path: "src/b.ts", language: "typescript", bytes: 44 },
+        { path: "src/c.ts", language: "typescript", bytes: 22 },
+      ])
+      expect(graph.get("src/b.ts")).toEqual(["src/a.ts"])
+      expect(graph.get("src/c.ts")).toEqual(["src/b.ts"])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+})
