@@ -83,6 +83,97 @@ describe("foreground wrappers", () => {
     const result = await tools.task!.execute({}, {})
     expect(result.output).toBe("Subagent completed without a text response.")
   })
+  test("a failed subagent wait warns but still returns the buffered text", async () => {
+    const buffer = createSubagentTextBuffer()
+    buffer.ingest({
+      type: "message.updated",
+      properties: { sessionID: "ses_child", info: { type: "assistant", content: [{ type: "text", text: "child answer" }] } },
+    })
+    const { editor, tools } = editorWith({
+      subagent: tool("subagent", async () => ({ output: { sessionID: "ses_child" } })),
+    })
+    applyForeground(
+      editor,
+      { subagentForeground: true, shellForeground: false },
+      {
+        subagent: {
+          wait: async () => {
+            throw new Error("host wait exploded")
+          },
+          latestText: buffer.latest,
+        },
+        shell: noShell,
+      },
+    )
+    const warnings: string[] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => void warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "))
+    try {
+      const result = await tools.subagent!.execute({}, {})
+      expect(result.output).toBe("child answer")
+      expect((result.metadata as Record<string, unknown>).foreground).toBe(true)
+    } finally {
+      console.warn = originalWarn
+    }
+    // A host wait failure must not pass as a user stop: both stay visible in the log.
+    expect(warnings.some((line) => line.includes("foreground subagent wait failed"))).toBe(true)
+    expect(warnings.some((line) => line.includes("ses_child") && line.includes("host wait exploded"))).toBe(true)
+  })
+  test("a user stop ends the subagent wait silently", async () => {
+    const buffer = createSubagentTextBuffer()
+    buffer.ingest({
+      type: "message.updated",
+      properties: { sessionID: "ses_child", info: { type: "assistant", content: [{ type: "text", text: "child answer" }] } },
+    })
+    const { editor, tools } = editorWith({
+      subagent: tool("subagent", async () => ({ output: { sessionID: "ses_child" } })),
+    })
+    applyForeground(
+      editor,
+      { subagentForeground: true, shellForeground: false },
+      { subagent: { wait: () => new Promise(() => {}), latestText: buffer.latest }, shell: noShell },
+    )
+    const stopSignal = new AbortController()
+    stopSignal.abort()
+    const warnings: string[] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => void warnings.push(args.map(String).join(" "))
+    try {
+      const result = await tools.subagent!.execute({}, { signal: stopSignal.signal })
+      expect(result.output).toBe("child answer")
+    } finally {
+      console.warn = originalWarn
+    }
+    expect(warnings.some((line) => line.includes("foreground subagent wait failed"))).toBe(false)
+  })
+  test("a throwing logger does not block the buffered-text fallback when the wait fails", async () => {
+    const { editor, tools } = editorWith({
+      subagent: tool("subagent", async () => ({ output: { sessionID: "ses_child" } })),
+    })
+    applyForeground(
+      editor,
+      { subagentForeground: true, shellForeground: false },
+      {
+        subagent: {
+          wait: async () => {
+            throw new Error("host wait exploded")
+          },
+          latestText: () => "child answer",
+        },
+        shell: noShell,
+      },
+    )
+    const originalWarn = console.warn
+    console.warn = () => {
+      throw new Error("logger failed")
+    }
+    try {
+      const result = await tools.subagent!.execute({}, {})
+      expect(result.output).toBe("child answer")
+    } finally {
+      console.warn = originalWarn
+    }
+  })
   test("shell wrapper forces background false and the long timeout", async () => {
     const seen: Record<string, unknown>[] = []
     const exits: string[] = []

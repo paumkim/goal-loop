@@ -114,8 +114,18 @@ export function wrapSubagentExecute(original: ToolExecute, deps: SubagentWaitDep
     if (!sessionID) return result
     try {
       await waitUnlessAborted(() => deps.wait(sessionID), context?.signal)
-    } catch {
+    } catch (error) {
       // A user stop ends the wait; the buffered text (if any) is still returned.
+      // Any other wait failure must not look like that stop: warn (fenced, matching the
+      // console.warn posture of registerForeground below) so a host wait error is diagnosable
+      // instead of silently returning buffered or placeholder text.
+      if (!context?.signal?.aborted) {
+        try {
+          console.warn("foreground subagent wait failed; returning buffered text", { sessionID, error: String(error) })
+        } catch {
+          // The buffered-text fallback below is the contract; logging is best-effort.
+        }
+      }
     }
     const final = deps.latestText(sessionID)
     return {
