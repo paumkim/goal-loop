@@ -7025,8 +7025,10 @@ var createNotices = (deps) => {
           message: notice.message,
           notification: { when: "blurred" },
           sound: { name: notice.kind === "achieved" ? "done" : "error", when: "blurred" }
-        }).catch(() => {});
-      } catch {}
+        }).catch((error) => logUiError("notice attention notify failed", error));
+      } catch (error) {
+        logUiError("notice attention notify failed", error);
+      }
   };
   return { trail: noticeTrail, sessionLabel, onNotice };
 };
