@@ -68,6 +68,46 @@ describe("queue event log", () => {
     expect(Q.count(p, "planner")).toBe(1);
   });
 
+  test("compact with a zero cap keeps no done goals, not all of them", () => {
+    const p = join(tmp(), "queue.jsonl");
+    for (let i = 0; i < 3; i++) {
+      Q.addGoal(p, `g${i}`, i);
+      const id = Q.goalId(`g${i}`);
+      Q.markActive(p, id, 10 + i, "w");
+      Q.markDone(p, id, 20 + i, "ok");
+    }
+    const r = Q.compact(p, 0);
+    // `slice(-0)` is `slice(0)`: without an explicit zero case the cap kept every done goal.
+    expect(r.removed).toBe(3);
+    expect(Q.count(p, "done")).toBe(0);
+    expect(Q.load(p)).toEqual([]);
+  });
+
+  test("compact clamps a negative cap to zero instead of keeping all but N", () => {
+    const p = join(tmp(), "queue.jsonl");
+    for (let i = 0; i < 3; i++) {
+      Q.addGoal(p, `g${i}`, i);
+      const id = Q.goalId(`g${i}`);
+      Q.markActive(p, id, 10 + i, "w");
+      Q.markDone(p, id, 20 + i, "ok");
+    }
+    const r = Q.compact(p, -2);
+    expect(r.removed).toBe(3);
+    expect(Q.count(p, "done")).toBe(0);
+  });
+
+  test("compact keeps a non-finite cap unbounded so a malformed value cannot wipe history", () => {
+    const p = join(tmp(), "queue.jsonl");
+    for (let i = 0; i < 2; i++) {
+      Q.addGoal(p, `g${i}`, i);
+      const id = Q.goalId(`g${i}`);
+      Q.markActive(p, id, 10 + i, "w");
+      Q.markDone(p, id, 20 + i, "ok");
+    }
+    expect(Q.compact(p, Number.NaN).removed).toBe(0);
+    expect(Q.count(p, "done")).toBe(2);
+  });
+
   test("drop lets the same goal be re-added", () => {
     const p = join(tmp(), "queue.jsonl");
     const a = Q.addGoal(p, "g", 1);
