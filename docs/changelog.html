@@ -240,6 +240,8 @@
 <!-- behavior-change: installer-presence-probes — automated merge-next note for installer-presence-probes: 2 tracked files changed; commits: installer-presence-probes: only ENOENT/ENOTDIR prove installer config absence; looped configs fail loudly instead of being skipped or replaced; changed paths: bin/goal-loop.mjs, test/release/cli-installer.test.ts; no manual docs editing required -->
 <!-- behavior-change: gate-diag-presence-probes — automated merge-next note for gate-diag-presence-probes: 14 tracked files changed; commits: gate-diag-presence-probes: keep workflow.ts under the 700-line ratchet by inlining the template probe; gate-diag-presence-probes: only ENOENT/ENOTDIR prove gate/diag path absence; looped paths fail loudly instead of being skipped, replaced, or verified clean; changed paths: script/check-boundaries.mjs, script/diag/backlog-harvest.ts, script/diag/clear-caches.ts, script/diag/diagnostics-summary.ts, script/diag/model-switch.ts, +9 more; no manual docs editing required -->
 <!-- changes:start -->
+<tr><td><code>2026-12-06 10:20 UTC</code></td><td>gate-diag-presence-probes: keep workflow.ts under the 700-line ratchet by inlining the template probe</td><td>commit</td></tr>
+<tr><td><code>2026-12-06 10:18 UTC</code></td><td>gate-diag-presence-probes: only ENOENT/ENOTDIR prove gate/diag path absence; looped paths fail loudly instead of being skipped, replaced, or verified clean</td><td>commit</td></tr>
 <tr><td><code>2026-12-06 09:08 UTC</code></td><td>detection-presence-probes: unknown presence counts as present in repo, marker, and ref detection; mirror/store probes traced; state init never clobbers a looped link</td><td>commit</td></tr>
 <tr><td><code>2026-12-06 08:46 UTC</code></td><td>workflow-presence-probes: only ENOENT/ENOTDIR prove scaffold absence; unknown presence is never overwritten</td><td>commit</td></tr>
 <tr><td><code>2026-12-06 08:20 UTC</code></td><td>harness-observer-stream-log-errors: warn once per distinct stream drop in judge and planner observers</td><td>commit</td></tr>
@@ -268,8 +270,6 @@
 <tr><td><code>2026-12-06 01:45 UTC</code></td><td>mirror-read-log-errors: warn on failed mirror read and remove</td><td>commit</td></tr>
 <tr><td><code>2026-12-06 01:37 UTC</code></td><td>foreground-wait-log-errors: warn on failed subagent wait</td><td>commit</td></tr>
 <tr><td><code>2026-12-06 01:30 UTC</code></td><td>tab-model-log-errors: warn on inherited model read failure</td><td>commit</td></tr>
-<tr><td><code>2026-12-06 01:23 UTC</code></td><td>failure-artifact-log-errors: report failed diagnostic artifact writes</td><td>commit</td></tr>
-<tr><td><code>2026-12-06 01:09 UTC</code></td><td>coordinator-state-log-errors: report failed coordinator state reads</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
