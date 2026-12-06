@@ -3442,6 +3442,26 @@
       "submittedAt": "2026-12-06T18:18:40Z",
       "mergedAt": "2026-12-06T18:20:43Z",
       "mergedInto": "dev"
+    },
+    "residual-src-read-test-pins": {
+      "agent": "tinsel-alpha",
+      "paths": "test/core/prompt-retired-exports.test.ts,test/runtime/verify-indentation.test.ts,test/coordinator/worktree-dir-rename.test.ts,test/core/dossier-view.test.ts,test/plugin/loop-admission-contract.test.ts,test/runtime/hot-reload.test.ts,test/tui/loop-chrome-absent.test.tsx,test/runtime/headless-background.test.ts,test/runtime/legacy-loop-absent.test.ts,test/core/name-fields.test.ts,test/core/index-error-surface.test.ts,test/plugin/work-loop.test.ts,test/tui/tui-error-surface.test.ts,test/tui/tui-find-chords.test.tsx,test/tui/tui-hud-width-measure.test.tsx,test/tui/tui-pill-card-coherence.test.tsx,test/tui/tui-refresh-order.test.ts,script/gate/src-read-lint.ts,docs/improvement-backlog.json,test/docs/backlog-closed-items.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/residual-src-read-test-pins",
+      "worktree": "worktree/wt-residual-src-read-test-pins",
+      "status": "done",
+      "createdAt": "2026-12-06T18:26:31Z",
+      "activityAt": "2026-12-06T18:33:45Z",
+      "activity": "submitted residual-src-read-test-pins — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T18:26:31Z",
+      "submittedAt": "2026-12-06T18:33:45Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T18:33:45Z",
+      "forcedScopeFiles": [
+        "test/runtime/verify-met.test.ts"
+      ],
+      "mergedAt": "2026-12-06T18:35:48Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
