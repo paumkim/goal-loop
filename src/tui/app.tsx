@@ -401,7 +401,11 @@ export default Plugin.define({
         if (goal !== undefined) { put(sessionID, goal, true); return true }
         if (goalMirror && mirrorMissingConvergesLive(entries()[sessionID]?.goal, goalMirror.has(sessionID))) { put(sessionID, null, true); return true }
         return false
-      } catch {
+      } catch (error) {
+        // Mirror read faults warn once inside the mirror and never throw here; what lands in
+        // this catch is a faulting intake (put/entries). Both callers discard the boolean, so
+        // without this line the stale tick would retry the same fault with no trace.
+        logUiError("storage refresh failed", error)
         return false
       }
     }
