@@ -3040,6 +3040,21 @@
       "submittedAt": "2026-12-06T12:40:02Z",
       "mergedAt": "2026-12-06T12:41:51Z",
       "mergedInto": "dev"
+    },
+    "tab-emit-log-errors": {
+      "agent": "build",
+      "paths": "src/plugin/hooks/tools.ts,test/plugin/tab-tool.test.ts",
+      "branch": "wt/tab-emit-log-errors",
+      "worktree": "worktree/wt-tab-emit-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T12:47:53Z",
+      "activityAt": "2026-12-06T12:50:21Z",
+      "activity": "submitted tab-emit-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T12:47:53Z",
+      "submittedAt": "2026-12-06T12:50:21Z",
+      "mergedAt": "2026-12-06T12:52:10Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
