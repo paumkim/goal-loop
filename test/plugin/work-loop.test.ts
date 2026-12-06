@@ -386,6 +386,43 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sends).toBe(2)
   })
 
+  test("a claim persist that times out is warned, and the wake still sends", async () => {
+    let now = 1_000_000
+    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      probeTimeoutMs: 20,
+      log: {
+        warn: (message, fields) => {
+          warnings.push({ message, fields })
+        },
+      },
+      storage: {
+        get: async () => undefined,
+        // Writes never settle: persist's own warn fires only once a write settles, so the
+        // bounded claim at the wake call site is the only surface that can name this failure.
+        set: async () => {
+          await new Promise<void>(() => {})
+        },
+        remove: async () => {},
+        scan: async () => ({ entries: [] }),
+      },
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // the claim races the hung write and times out; the send still proceeds
+    expect(sent).toHaveLength(1)
+    expect(warnings).toEqual([{ message: "goal work-loop wake claim persist failed", fields: { sessionID: "ses_1", error: "Error: timed out after 20ms" } }])
+  })
+
   test("after a wake, the next idle minute without a new report retries instead of resetting again", async () => {
     const h = harness()
     h.watcher.arm("ses_1")

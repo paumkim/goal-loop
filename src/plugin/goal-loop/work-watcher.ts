@@ -220,7 +220,13 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         const owedIdleSince = state.idleSince
         state.reportSeen = false
         state.idleSince = undefined
-        await bounded(saveState(sessionID, state)).catch(() => {})
+        // persist() already warns when a write settles as failed; this bound is the only surface
+        // for a write that never settles, where the claim silently lapsing would let a second
+        // instance send the same wake. The send still proceeds: the in-memory claim prevents a
+        // same-instance duplicate, and a wedged store must not wedge the wake itself.
+        await bounded(saveState(sessionID, state)).catch((error) => {
+          deps.log?.warn("goal work-loop wake claim persist failed", { sessionID, error: String(error) })
+        })
         try {
           await bounded(deps.send(sessionID, text))
         } catch (error) {
