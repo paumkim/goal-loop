@@ -201,6 +201,30 @@ describe("ensureStartupScaffold", () => {
     ensureStartupScaffold({ projectRoot: root })
     expect(readFileSync(join(root, ".git", "refs", "heads", "dev"), "utf8").trim()).toBe("b".repeat(40))
   })
+  test("a malformed coordinator config leaves a trace in notes and still defaults to dev", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+    writeFileSync(join(root, ".git", "refs", "heads", "main"), `${"a".repeat(40)}\n`)
+    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".term/coordinator/config.json"), "{ not json")
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(result.notes.some((n) => n.includes(".term/coordinator/config.json") && n.includes("could not be read"))).toBe(true)
+    expect(readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).toBe("{ not json")
+    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(true)
+  })
+  test("an unreadable coordinator config leaves a trace in notes", () => {
+    const root = plainRepo()
+    // A directory where the config file should be: the read fails with EISDIR, not ENOENT.
+    mkdirSync(join(root, ".term/coordinator/config.json"), { recursive: true })
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(result.notes.some((n) => n.includes(".term/coordinator/config.json") && n.includes("could not be read"))).toBe(true)
+  })
+  test("a missing coordinator config stays silent (the ordinary plain-repo case)", () => {
+    const root = plainRepo()
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(result.notes.some((n) => n.includes(".term/coordinator/config.json"))).toBe(false)
+  })
   test("a repository with no commits yet creates no dev branch", () => {
     const root = plainRepo() // empty `.git`, no HEAD target, no refs
     ensureStartupScaffold({ projectRoot: root })
