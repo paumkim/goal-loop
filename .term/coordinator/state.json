@@ -3281,6 +3281,21 @@
       "submittedAt": "2026-12-06T15:46:37Z",
       "mergedAt": "2026-12-06T15:48:37Z",
       "mergedInto": "dev"
+    },
+    "installer-presence-probes": {
+      "agent": "tinsel-alpha",
+      "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts",
+      "branch": "wt/installer-presence-probes",
+      "worktree": "worktree/wt-installer-presence-probes",
+      "status": "done",
+      "createdAt": "2026-12-06T15:53:45Z",
+      "activityAt": "2026-12-06T16:00:12Z",
+      "activity": "submitted installer-presence-probes — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T15:53:45Z",
+      "submittedAt": "2026-12-06T16:00:12Z",
+      "mergedAt": "2026-12-06T16:02:12Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
