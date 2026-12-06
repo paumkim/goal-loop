@@ -2720,6 +2720,21 @@
       ],
       "mergedAt": "2026-12-06T08:44:21Z",
       "mergedInto": "dev"
+    },
+    "local-context-readonly-log-errors": {
+      "agent": "build",
+      "paths": "packages/local-context/src/store.ts,packages/local-context/src/cli.ts,packages/local-context/src/mcp.ts,packages/local-context/test/readonly-errors.test.ts",
+      "branch": "wt/local-context-readonly-log-errors",
+      "worktree": "worktree/wt-local-context-readonly-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T08:49:34Z",
+      "activityAt": "2026-12-06T08:53:29Z",
+      "activity": "submitted local-context-readonly-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T08:49:34Z",
+      "submittedAt": "2026-12-06T08:53:29Z",
+      "mergedAt": "2026-12-06T08:55:18Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
