@@ -2257,6 +2257,21 @@
       "submittedAt": "2026-12-06T04:24:36Z",
       "mergedAt": "2026-12-06T04:26:22Z",
       "mergedInto": "dev"
+    },
+    "judge-pin-behavioral-slice": {
+      "agent": "build",
+      "paths": "test/plugin/judge.test.ts,test/plugin/planner.test.ts",
+      "branch": "wt/judge-pin-behavioral-slice",
+      "worktree": "worktree/wt-judge-pin-behavioral-slice",
+      "status": "done",
+      "createdAt": "2026-12-06T04:31:32Z",
+      "activityAt": "2026-12-06T04:34:10Z",
+      "activity": "submitted judge-pin-behavioral-slice — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T04:31:32Z",
+      "submittedAt": "2026-12-06T04:34:10Z",
+      "mergedAt": "2026-12-06T04:35:56Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
