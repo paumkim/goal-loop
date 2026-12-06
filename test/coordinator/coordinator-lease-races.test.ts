@@ -375,6 +375,43 @@ describe("coordinator lease race fixes", () => {
     expect(lease("new").status).toBe("done")
   })
 
+  test("--wait queues behind a peer merge instead of reporting its lease missing from the reset live state", async () => {
+    setup("true")
+    claimCommitSubmit("old", { "old.txt": "o\n" }, "2026-11-02T10:00:00+00:00", "old.txt")
+    claimCommitSubmit("target", { "target.txt": "t\n" }, "2026-11-02T10:01:00+00:00", "target.txt")
+
+    // Model a peer merge mid-flight: the live state file is the reset committed copy
+    // (no target lease), the pre-merge snapshot stash has both leases submitted, and
+    // the merge lock is held by a short-lived peer that restores live state on release.
+    const statePath = join(dir, ".term/coordinator/state.json")
+    const snapshot = JSON.parse(readFileSync(statePath, "utf8"))
+    snapshot.leases.old.submittedAt = "2026-11-02T10:00:00Z"
+    snapshot.leases.target.submittedAt = "2026-11-02T10:01:00Z"
+    const stashPath = join(dir, ".term/coordinator/.state-stash.testpeer")
+    writeFileSync(stashPath, JSON.stringify(snapshot) + "\n")
+    const live = JSON.parse(JSON.stringify(snapshot))
+    delete live.leases.target
+    writeFileSync(statePath, JSON.stringify(live) + "\n")
+
+    const lockDir = join(dir, ".term/coordinator/.merge-lock")
+    mkdirSync(lockDir, { recursive: true })
+    const peer = Bun.spawn(
+      ["bash", "-c", `sleep 0.3; cp ${JSON.stringify(stashPath)} ${JSON.stringify(statePath)}; rm -rf ${JSON.stringify(lockDir)}`],
+      { stdout: "ignore", stderr: "ignore" },
+    )
+    writeFileSync(join(lockDir, "holder"), `slug=old branch=wt/old pid=${peer.pid} started=2026-11-02T10:00:00Z\n`)
+    writeFileSync(join(lockDir, "state-stash"), stashPath + "\n")
+
+    const result = run(dir, ["merge-next", "--wait", "--target", "target"], { COORDINATOR_WAIT_FOR_TURN_TIMEOUT: "2" })
+    await peer.exited
+    const out = `${result.stderr}${result.stdout}`
+    expect(out).not.toContain("no lease for target")
+    expect(out).toContain("timed out")
+    expect(out).toContain("FIFO head")
+    expect(result.status).toBe(1)
+    expect(lease("target").status).toBe("submitted")
+  })
+
   test("a crafted lease worktree path cannot reach outside the repository", () => {
     setup("true")
     expect(run(dir, ["claim", "alpha", "--agent", "t", "--paths", "alpha.txt"]).status).toBe(0)

@@ -76,7 +76,7 @@ do_merge_next() {
     slug="$caller_slug"
     if [ -z "$slug" ]; then
       local any_submitted
-      any_submitted=$(jq -r '[.leases | to_entries[] | select(.value.status=="submitted") | .key] | .[0] // empty' "$STATE_FILE" 2>/dev/null || true)
+      any_submitted=$(jq -r '[.leases | to_entries[] | select(.value.status=="submitted") | .key] | .[0] // empty' "$(merge_state_snapshot)" 2>/dev/null || true)
       if [ -n "$any_submitted" ]; then
         printf 'error: merge-next must target a lease explicitly; run from your wt/<slug> worktree or pass --target <slug> (submitted: %s)\n' "$any_submitted" >&2
       else
@@ -86,9 +86,19 @@ do_merge_next() {
     fi
   fi
 
+  # --wait / --wait-for-turn drain any peer merge before validating or reading the
+  # FIFO head: while a merge runs, the live state file is reset to the committed
+  # copy and a lease submitted after it started exists only in the pre-merge
+  # snapshot, so reading live state first reports a queued lease as missing
+  # ("no lease for") and the caller retries by hand. Pre-lock lease reads below
+  # use that snapshot; the authoritative re-read happens inside the lock.
+  if [ "$wait" -eq 1 ] || [ "$wait_for_turn" -eq 1 ]; then
+    do_await_merge || exit 1
+  fi
+
   # Validate target lease (re-read inside lock below as well) and ownership.
   local lease_status
-  lease_status=$(lease_field "$slug" status)
+  lease_status=$(lease_field "$slug" status "" "$(merge_state_snapshot)")
   if [ -z "$lease_status" ]; then
     printf 'error: no lease for %s\n' "$slug" >&2
     exit 1
@@ -110,7 +120,7 @@ do_merge_next() {
   # what forces everyone behind it to rebase; refuse unless --force, or wait with --wait-for-turn.
   fifo_head() {
     jq -r '[ .leases | to_entries[] | select(.value.status=="submitted") ]
-           | sort_by(.value.submittedAt // .value.createdAt // "") | .[0].key // empty' "$STATE_FILE" 2>/dev/null || true
+           | sort_by(.value.submittedAt // .value.createdAt // "") | .[0].key // empty' "$(merge_state_snapshot)" 2>/dev/null || true
   }
   local head
   head=$(fifo_head)
@@ -138,14 +148,12 @@ do_merge_next() {
     fi
   fi
 
-  branch=$(lease_field "$slug" branch "wt/$slug")
+  branch=$(lease_field "$slug" branch "wt/$slug" "$(merge_state_snapshot)")
 
-  # --wait drains the existing merge lock first (and implies --wait-for-turn), then (at the stale-base
-  # guard below) auto-rebases a stale target onto current dev and the merged-tree gate then validates what lands. The lock is still
-  # acquired below under the same flock.
-  if [ "$wait" -eq 1 ]; then
-    do_await_merge || exit 1
-  fi
+  # (--wait already drained the peer merge lock above; at the stale-base guard
+  # below it auto-rebases a stale target onto current dev and the merged-tree
+  # gate then validates what lands. The lock is still acquired below under the
+  # same flock.)
 
   # acquire serial lock: flock (when available) plus a mkdir lock dir for visibility
   local lock_dir="$DATA_DIR/.merge-lock"
