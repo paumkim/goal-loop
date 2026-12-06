@@ -47,10 +47,15 @@ export function loadConfigFromDir(dir: string): Config {
   let raw: Partial<Config>;
   try {
     raw = JSON.parse(readFileSync(path, "utf8")) as Partial<Config>;
-  } catch {
-    throw new Error(`loop: no config at ${path}. Run: loop init --parent <session-id>`);
+  } catch (error) {
+    // Only a genuinely absent file is "no config". A malformed or unreadable file must surface its
+    // own failure instead of sending the user to `loop init`, which would overwrite the real config.
+    if ((error as { code?: unknown } | null)?.code === "ENOENT") {
+      throw new Error(`loop: no config at ${path}. Run: loop init --parent <session-id>`);
+    }
+    throw new Error(`loop: could not read config at ${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
-  if (!raw.parent || typeof raw.parent !== "string") {
+  if (!raw || typeof raw !== "object" || !raw.parent || typeof raw.parent !== "string") {
     throw new Error(`loop: config at ${path} has no parent session id`);
   }
   return {
