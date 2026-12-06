@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-06T17:01:55.000Z",
+  "updatedAt": "2026-12-06T17:49:08.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -185,7 +185,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "judge-wiring-source-pins-behavioral",
       "title": "Replace judge harness-wiring source pins with behavioral tests",
       "category": "tests",
@@ -197,7 +197,8 @@
       "evidence": [
         "test/plugin/judge.test.ts harness child wiring source pin reads five src files",
         "test/plugin/planner.test.ts spawnHostChild unit tests are the behavioral pattern to extend",
-        "src/plugin/host-child.ts shared child creator"
+        "src/plugin/host-child.ts shared child creator",
+        "Implemented in src-read-test-pins-migration (2026-12-06): each pin assertion audited against behavioral coverage; new mutation-checked behavioral tests added (PLAN synthetic report stripped in hooks context test, evaluatorContext internal-id digest filter in harness-idle-wake, spawnHostChild internalAgent override in planner, dispose clears evaluatorChildBySession in judge). Pin shrunk to the three assertions with no behavioral equivalent, each commented with its reason: parentless-child type contract, retired wake-guard absence in events, subagent_depth absence in the example config."
       ],
       "dedupeKeys": [
         "judge-wiring-source-pins-behavioral",
@@ -208,7 +209,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "command-separation-source-pins",
       "title": "Replace command separation source-text pins with an import-graph check",
       "category": "tests",
@@ -219,7 +220,8 @@
       "improvement": "Replace the text pins with a structural import-graph check (parse import specifiers per file, immune to comments/formatting) enforced in the same test or a script/gate diag: goal and goal-loop surfaces never import each other, parsers stay behind the src/core/parse.ts facade, the shared arm kernel is the only caller of arm(). Keep the behavioral facade-identity assertions and the folder-existence test, which are not source-text pins.",
       "evidence": [
         "test/plugin/command-separation.test.ts read() pins over src/plugin/goal, src/plugin/goal-loop and src/core/parse files",
-        "test/plugin/goal-trigger-layer-cleanup.test.ts reads harness and shared command sources as text"
+        "test/plugin/goal-trigger-layer-cleanup.test.ts reads harness and shared command sources as text",
+        "Implemented in src-read-test-pins-migration (2026-12-06): command-separation.test.ts now asserts goal/goal-loop separation on a structural import graph (comment-stripped specifier resolution, mutation-checked: a real cross-import reds, a comment-only mention stays green) and registers commands behaviorally (captured editor names goal/loop/reset-context). goal-trigger-layer-cleanup keeps only the dead dispatch-fallback absence and docs pins, with reasons; live dispatch injection is covered by the /goal end-to-end tests."
       ],
       "dedupeKeys": [
         "command-separation-source-pins",
@@ -230,7 +232,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "src-read-test-lint",
       "title": "Lint forbidding new readFileSync of src/ in tests, with inventoried allowlist",
       "category": "tests",
@@ -241,7 +243,8 @@
       "improvement": "Add a gate/diag lint in the script/gate presence-probe style plus a pinning test: inventory every current test file that readFileSyncs a path under src/, classify each (data/scaffold read = allowed, source-text assertion = allowlisted only while its migration item is open), and fail on any new unlisted src/ read. The allowlist carries a reason and an owning backlog id per file; shrink it as the two sibling items land.",
       "evidence": [
         "test/release/ci-workflow.test.ts parses Bun.YAML at HEAD (the workflow half of the parent finding is already fixed)",
-        "test/docs/docs-coverage.test.ts reads src/core/foundation/config.ts as text and belongs in the inventory"
+        "test/docs/docs-coverage.test.ts reads src/core/foundation/config.ts as text and belongs in the inventory",
+        "Implemented in src-read-test-pins-migration (2026-12-06): script/gate/src-read-lint.ts inventories every test file reading src/ as text (26 files at landing) with a reason and owning backlog id per entry, fails on any new unlisted reader or stale entry, wired into bun run check as check:src-reads. Detector shapes pinned by test/script/src-read-lint.test.ts, including a real-tree exact-match test. Residual source pins are owned by residual-src-read-test-pins."
       ],
       "dedupeKeys": [
         "src-read-test-lint",
@@ -249,6 +252,29 @@
       ],
       "related": [
         "test-source-grep-pins"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "residual-src-read-test-pins",
+      "title": "Migrate residual src-reading test pins inventoried by the src-read lint",
+      "category": "tests",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "17 test files still read src/ as text to assert on source semantics: worktree-dir naming literals, dossier fenceRun import shape, bare-handler error wording, plugin/tui/agent name literals, retired-symbol absence pins (prompts, headless, legacy loop), loop-admission wiring contract, work-watcher setup wiring, canPublish count, verify.ts indentation, loop chrome absence, and tui error-surface/chord/width/pill/refresh wiring. script/gate/src-read-lint.ts inventories each with a reason; the lint forbids new unlisted readers but does not migrate these.",
+      "improvement": "Migrate each inventoried file to behavioral coverage (render/interaction harnesses, exported-function tests, import-graph checks where structure is the invariant) or formally keep the pin with a written no-behavioral-equivalent reason, deleting its script/gate/src-read-lint.ts allowlist entry in the same change. Retired-symbol absence pins are the keep-or-graph decision, not behavioral candidates.",
+      "evidence": [
+        "Inventoried 2026-12-06 by src-read-test-pins-migration: script/gate/src-read-lint.ts allowlist entries owned by this id (17 files)."
+      ],
+      "dedupeKeys": [
+        "residual-src-read-test-pins",
+        "residual-src-read-pins-inventory"
+      ],
+      "related": [
+        "src-read-test-lint",
+        "judge-wiring-source-pins-behavioral",
+        "command-separation-source-pins"
       ]
     }
   ]

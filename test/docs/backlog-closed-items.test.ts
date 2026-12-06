@@ -7,7 +7,10 @@
  * lease (2026-12-06) then split the last two open findings — merge-next-complexity
  * and test-source-grep-pins — into lease-sized items in the live backlog
  * (docs/improvement-backlog.json), closing both parents here with decomposition
- * evidence and leaving zero open items in this frozen ledger. This pin keeps the
+ * evidence and leaving zero open items in this frozen ledger. The
+ * test-source-grep-pins children then landed done in src-read-test-pins-migration
+ * (2026-12-06) with closure evidence; the merge-next children remain open.
+ * This pin keeps the
  * ledger honest, and spot-checked closures must carry their evidence hashes.
  *
  * Closure protocol for any backlog item (the genuine-close standard this gate enforces):
@@ -85,9 +88,9 @@ describe("archived improvement ledger closure audit", () => {
     expect(ledger.items.filter((item) => item.status === "done")).toHaveLength(147)
   })
 
-  test("decomposed parents point at open lease-sized items in the live backlog", () => {
+  test("decomposed parents point at their lease-sized items in the live backlog", () => {
     const live = JSON.parse(readFileSync(join(ROOT, "docs/improvement-backlog.json"), "utf8")) as {
-      items: Array<{ id: string; status: string; related?: string[] }>
+      items: Array<{ id: string; status: string; related?: string[]; evidence?: string[] }>
     }
     const liveById = new Map(live.items.map((item) => [item.id, item]))
     const expectOpenChildren = (parent: string, children: string[]) => {
@@ -95,6 +98,19 @@ describe("archived improvement ledger closure audit", () => {
       for (const child of children) {
         expect(liveById.get(child)?.status, child).toBe("open")
         expect(liveById.get(child)?.related).toContain(parent)
+      }
+    }
+    const expectDoneChildren = (parent: string, children: string[]) => {
+      expect(byId.get(parent)?.status).toBe("done")
+      for (const child of children) {
+        const item = liveById.get(child)
+        expect(item?.status, child).toBe("done")
+        expect(item?.related).toContain(parent)
+        // Closure protocol: a done child carries evidence with a resolvable anchor (an
+        // existing file or a landed commit), never a bare status flip.
+        const evidence = (item?.evidence ?? []).join("\n")
+        expect(evidence.trim().length, child).toBeGreaterThan(0)
+        expect(hasResolvableAnchor(evidence), child).toBe(true)
       }
     }
     expectOpenChildren("merge-next-complexity", [
@@ -107,11 +123,14 @@ describe("archived improvement ledger closure audit", () => {
       "merge-next-land-extract",
       "merge-next-lock-fail-extract",
     ])
-    expectOpenChildren("test-source-grep-pins", [
+    // Landed together in src-read-test-pins-migration; their residual inventoried pins are
+    // owned by residual-src-read-test-pins in the live backlog.
+    expectDoneChildren("test-source-grep-pins", [
       "judge-wiring-source-pins-behavioral",
       "command-separation-source-pins",
       "src-read-test-lint",
     ])
+    expect(liveById.get("residual-src-read-test-pins")?.status).toBe("open")
   })
 
   test("ids are unique and every status is open or done", () => {

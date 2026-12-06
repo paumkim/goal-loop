@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
+import { PLAN_COMPLETION_KIND } from "../../src/agents/planner.ts"
 import { AGENT_MESSAGE_INTERPRETATION } from "../../src/core/prompts.ts"
 import { repository, coordinatorRepository, context, evidence, waitFor } from "./helpers"
 
@@ -139,6 +140,31 @@ describe("the context hook drops the evaluator's own self-echo (CXV use-and-forg
       await hooks.context!(event)
       // The verdict came from the judge's event stream; the report the host admits on wake is stripped, and the
       // trailing-user repair must not re-add it (CXLI position inversion).
+      expect(event.messages).toEqual([steer])
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("a host-delivered arm-time plan completion report never reaches the worker's model request", async () => {
+    const directory = repository()
+    const { ctx, hooks } = context(directory)
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const steer = message("the user's own line")
+      const report = {
+        role: "user",
+        type: "synthetic",
+        metadata: { source: "subagent", childID: "ses_plan", agent: PLAN_COMPLETION_KIND, state: "completed" },
+        content: [{ type: "text", text: '<subagent sessionID="ses_plan" state="completed" description="plan">{"condition":"x"}</subagent>' }],
+      }
+      const event = {
+        sessionID: "ses_1", agent: "build", model: {}, system: [] as any[],
+        messages: [steer, report], tools: {}, options: {},
+      }
+      await hooks.context!(event)
+      // The plan rides the arm-time child's own event stream; a synthetic completion report admitted on
+      // wake would teach the worker a raw plan as if it were a user instruction.
       expect(event.messages).toEqual([steer])
     } finally {
       await dispose?.()

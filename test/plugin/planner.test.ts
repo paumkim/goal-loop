@@ -383,6 +383,42 @@ describe("a planning generation cannot overlap another generation on the shared 
     expect(noted).toEqual([["ses_child", "evaluator"], ["ses_child", "evaluator"]])
   })
 
+  test("an internalAgent override registers the child under the completion kind, not the agent identity", async () => {
+    const cache = new Map<string, string>()
+    const active = new Set<string>()
+    const runs: any[] = []
+    const noted: Array<[string, string]> = []
+    const host: any = {
+      location: { directory: "/tmp" },
+      session: {
+        create: async () => ({ id: "ses_child" }),
+        prompt: async () => {},
+      },
+    }
+    const spawned = spawnHostChild({
+      host,
+      cache,
+      active,
+      noteInternal: (id: string, agentID: string) => { noted.push([id, agentID]) },
+      internalAgent: PLAN_COMPLETION_KIND,
+      sessionID: "ses_owner",
+      agentID: "evaluator",
+      title: "Evaluator",
+      model: { providerID: "provider", id: "model" },
+      parentID: "ses_owner",
+      text: "plan generation",
+      signal: new AbortController().signal,
+      observe: (run: any) => { runs.push(run) },
+      promptRejected: () => {},
+    })
+    await waitFor(() => runs.length === 1)
+    runs[0]!.finish("the distilled condition")
+    await spawned
+    // The arm-time plan child shares the evaluator child session but registers under the plan
+    // completion kind, so evaluator-completion suppression never swallows the first work turn.
+    expect(noted).toEqual([["ses_child", PLAN_COMPLETION_KIND]])
+  })
+
   test("a failed generation removes its abandoned child session, a successful one keeps it", async () => {
     const cache = new Map<string, string>()
     const active = new Set<string>()
