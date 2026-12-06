@@ -150,15 +150,23 @@ export function getEventDetail(db: Database, id: number): ContextEventDetail | n
   const event = getEvent(db, id)
   if (!event) return null
   let raw: unknown = null
+  let unparseable = false
   try {
     raw = redactDeep(JSON.parse(event.payload))
   } catch {
-    raw = null
+    // An empty payload is the ordinary no-raw case; anything else that does not parse was cut
+    // mid-string by the store's write-time cap (or is corrupt). It must not fold to a silent
+    // null that reads as a JSON-null payload with truncated=false.
+    unparseable = event.payload !== ""
   }
   const serializedRaw = JSON.stringify(raw ?? null)
-  const rawTruncated = serializedRaw.length > RAW_RETURN_MAX_CHARS
+  const rawTruncated = unparseable || serializedRaw.length > RAW_RETURN_MAX_CHARS
   let rawOut: unknown = raw
-  if (rawTruncated) {
+  if (unparseable) {
+    // Degrade like the serialized cap below: redacted, truncated stored text (already redacted
+    // at ingest; redactSecrets again so a corrupt/hand-written row cannot leak either).
+    rawOut = truncateChars(redactSecrets(event.payload), RAW_RETURN_MAX_CHARS)
+  } else if (rawTruncated) {
     // Cap serialized raw output; keep it valid JSON by degrading to a truncated string.
     rawOut = truncateChars(serializedRaw, RAW_RETURN_MAX_CHARS)
   }

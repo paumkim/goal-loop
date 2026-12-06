@@ -118,6 +118,36 @@ describe("getEventDetail", () => {
     expect(getEventDetail(db, 42)).toBeNull()
     db.close()
   })
+
+  test("a payload truncated at write time degrades to redacted truncated text, not silent null", () => {
+    const db = memDb()
+    const insert = db.prepare("INSERT INTO events (ts, source, kind, repo, cwd, payload, summary) VALUES (1, 'shell', 'command', '/r', '/r', ?, 's')")
+    // The store caps payload JSON at PAYLOAD_STORE_MAX_CHARS mid-string, so a large event's
+    // stored payload is unterminated JSON. It used to parse-fail to raw=null with
+    // truncated=false — indistinguishable from a JSON-null payload, with all raw content lost.
+    insert.run(`{"cmd":"x","token":"hunter2-secret-value","big":"${"z".repeat(10_000)}`)
+    const detail = getEventDetail(db, 1)!
+    expect(detail.raw_available).toBe(true)
+    expect(detail.raw_truncated).toBe(true)
+    expect(detail.truncated).toBe(true)
+    expect(typeof detail.raw).toBe("string")
+    expect(detail.raw as string).toContain('"cmd":"x"')
+    // The text fallback is redacted like every other retrieval output.
+    expect(detail.raw as string).not.toContain("hunter2-secret-value")
+    expect(Buffer.byteLength(JSON.stringify(detail))).toBeLessThanOrEqual(16384)
+    db.close()
+  })
+
+  test("an empty payload stays raw=null and untruncated", () => {
+    const db = memDb()
+    const insert = db.prepare("INSERT INTO events (ts, source, kind, repo, cwd, payload, summary) VALUES (1, 'shell', 'command', '/r', '/r', '', 's')")
+    insert.run()
+    const detail = getEventDetail(db, 1)!
+    expect(detail.raw_available).toBe(false)
+    expect(detail.raw).toBeNull()
+    expect(detail.raw_truncated).toBe(false)
+    db.close()
+  })
 })
 
 describe("context size measurement", () => {
