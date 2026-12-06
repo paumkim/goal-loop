@@ -559,12 +559,22 @@ export async function checkin(host: EvalHost, record: GoalRecord, runtime: Runti
     return
   }
   const epoch = runtime.epoch
-  const work = await background.busy(record.sessionID).catch(() => previous)
+  const work = await background.busy(record.sessionID).catch((error): BackgroundWork | undefined => {
+    host.deps.log.warn("goal busy check failed; will retry", { sessionID: record.sessionID, error: errorMessage(error) })
+    return undefined
+  })
   if (host.stale(record, runtime, epoch)) return
   // A /goal planning window can open while the busy check is in flight. Re-check before dispatching.
   if (host.runtimes.get(record.sessionID)?.planning === true) {
     runtime.lastCheckinAt = clock.now()
     armCheckin(host, record, runtime, previous)
+    return
+  }
+  // Unknown work is not the previous snapshot: dispatching a check-in on stale counts would tell the
+  // parent work is still running (or stopped) unverified, and burn one of the capped check-ins. Retry
+  // through the same bounded busy-retry path every other busy probe uses instead.
+  if (!work) {
+    scheduleBusyRetry(host, record, runtime)
     return
   }
   record.checkins++

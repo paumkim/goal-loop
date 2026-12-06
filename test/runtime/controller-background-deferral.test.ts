@@ -247,4 +247,41 @@ describe("GoalController", () => {
     expect(h.controller.get(SID)?.status).toBe("active")
   })
 
+  test("a check-in whose busy check fails is logged and retried instead of dispatching with stale counts", async () => {
+    // The check-in busy probe was the one busy() call site that folded a rejection to its previous
+    // snapshot silently: the parent got a check-in claiming that (possibly drained) work was still
+    // running, and the failure left no trace. Unknown must retry like every other busy probe.
+    const warns: Array<{ message: string; extra?: unknown }> = []
+    const log = {
+      info() {},
+      warn(message: string, extra?: unknown) {
+        warns.push({ message, extra })
+      },
+      error() {},
+    }
+    h = harness({ log })
+    await h.set()
+    h.setWork({ subagents: 1, shells: 0 })
+    await h.turn() // deferred on the subagent; the first check-in is armed for 30 minutes out
+
+    h.setBusyError(new Error("busy check failed"))
+    await h.clock.advance(30 * 60_000) // the check-in fires and its busy probe rejects
+
+    expect(h.calls.synthetic).toHaveLength(0)
+    expect(h.notices.some((n) => n.kind === "checkin")).toBeFalse()
+    expect(h.controller.get(SID)?.checkins).toBe(0)
+    expect(warns.some((e) => e.message === "goal busy check failed; will retry" && JSON.stringify(e.extra).includes("busy check failed"))).toBeTrue()
+    expect(h.clock.pending).toBe(1) // the bounded busy retry is armed, not a dispatched check-in
+
+    // Recovery: the retry re-reads the still-running work and re-arms a real check-in.
+    h.setBusyError(undefined)
+    await h.clock.advance(15_000)
+    expect(h.calls.synthetic).toHaveLength(0)
+    expect(h.clock.pending).toBe(1)
+    await h.clock.advance(30 * 60_000)
+    expect(h.calls.synthetic).toHaveLength(1)
+    expect(h.calls.synthetic[0].text).toContain("1 subagent")
+    expect(h.controller.get(SID)?.checkins).toBe(1)
+  })
+
 })
