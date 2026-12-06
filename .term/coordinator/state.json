@@ -3462,6 +3462,21 @@
       ],
       "mergedAt": "2026-12-06T18:35:48Z",
       "mergedInto": "dev"
+    },
+    "plugin-kept-pin-seams": {
+      "agent": "tinsel-alpha",
+      "paths": "src/plugin/goal-loop/bare.ts,src/plugin/goal-loop/work-watcher.ts,src/plugin/setup.ts,test/core/index-error-surface.test.ts,test/plugin/work-loop.test.ts,script/gate/src-read-lint.ts,docs/improvement-backlog.json,SPEC.md,docs/changelog.html,test/docs/backlog-closed-items.test.ts",
+      "branch": "wt/plugin-kept-pin-seams",
+      "worktree": "worktree/wt-plugin-kept-pin-seams",
+      "status": "done",
+      "createdAt": "2026-12-06T18:47:07Z",
+      "activityAt": "2026-12-06T18:55:27Z",
+      "activity": "submitted plugin-kept-pin-seams — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T18:47:07Z",
+      "submittedAt": "2026-12-06T18:55:27Z",
+      "mergedAt": "2026-12-06T18:57:30Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
