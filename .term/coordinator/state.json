@@ -2634,6 +2634,21 @@
       "submittedAt": "2026-12-06T07:55:28Z",
       "mergedAt": "2026-12-06T07:57:16Z",
       "mergedInto": "dev"
+    },
+    "host-config-parse-log-errors": {
+      "agent": "build",
+      "paths": "src/agents/config.ts,test/agents/config.test.ts",
+      "branch": "wt/host-config-parse-log-errors",
+      "worktree": "worktree/wt-host-config-parse-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T07:59:54Z",
+      "activityAt": "2026-12-06T08:02:58Z",
+      "activity": "submitted host-config-parse-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T07:59:54Z",
+      "submittedAt": "2026-12-06T08:02:58Z",
+      "mergedAt": "2026-12-06T08:04:46Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
