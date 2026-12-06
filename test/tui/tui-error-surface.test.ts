@@ -68,6 +68,14 @@ describe("src/tui.tsx user-facing error surfaces", () => {
     expect(source).not.toMatch(/safeToast\(\{ title: "(?!goal plugin notice handler failed)[^"]*failed"/)
   })
 
+  test("no empty catch swallows a fault silently", () => {
+    expect(source).not.toContain("catch {}")
+    // releaseCompletion (dead signal cleanup) and runDossierAction (palette lookup):
+    // the swallow stays, the fault still reaches the host log.
+    expect(source).toContain('logUiError("hud completion release failed", error)')
+    expect(source).toContain('logUiError("dossier action failed", error)')
+  })
+
   test("the two stack sites keep a plain user line beside a full-error log call", () => {
     const dialogCatch = source.slice(source.indexOf('showStatusDialogInner(sessionID, fallback)'), source.indexOf("const showStatusDialogInner"))
     expect(dialogCatch).toContain("logUiError(\"status dialog failed\", error)")
@@ -93,5 +101,11 @@ describe("src/tui/mount.tsx HUD keymap handlers", () => {
   test("menu activation logs a fault instead of swallowing it silently", () => {
     const activate = mount.slice(mount.indexOf("const activateContextMenu"), mount.indexOf("const render ="))
     expect(activate).toContain('logUiError("hud menu activation failed", error)')
+  })
+
+  test("toggle and pill mouse-up log faults instead of swallowing them silently", () => {
+    expect(mount).not.toContain("catch {}")
+    expect(mount).toContain('logUiError("hud toggle failed", error)')
+    expect(mount).toContain('logUiError("hud pill mouse-up failed", error)')
   })
 })
