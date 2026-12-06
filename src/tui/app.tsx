@@ -656,10 +656,7 @@ export default Plugin.define({
         openTranscript: (sessionID) => {
           try {
             context.ui.router.navigate({ type: "session", sessionID })
-          } catch (error) {
-            // The host detached — the chord is chrome, not a command, but the fault still logs.
-            logUiError("open transcript failed", error)
-          }
+          } catch (error) { logUiError("open transcript failed", error) }
         },
         foreignMoreVisible: () => foreignLiveRows(others(), statusDialogSession()).length > FOREIGN_ROWS_VISIBLE,
         toggleForeignMore: () => setForeignMoreExpanded((v) => !v),
