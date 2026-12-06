@@ -5,7 +5,7 @@
  * use read-only mode. Unknown/corrupt stores are recreated safely.
  */
 import { Database } from "bun:sqlite"
-import { mkdirSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, rmSync } from "node:fs"
 import { dirname } from "node:path"
 import type { ContextEvent } from "./events.ts"
 import { PAYLOAD_STORE_MAX_CHARS, truncateChars } from "./limits.ts"
@@ -94,27 +94,46 @@ export function openDatabase(path: string): Database {
   return db
 }
 
+/** Fenced error-hook call: a throwing hook must never break a retrieval read, mirroring `loadConfig`. */
+function observeReadError(onError: ((error: unknown) => void) | undefined, error: unknown): void {
+  try {
+    onError?.(error)
+  } catch {
+    // A throwing error hook must not break the read path.
+  }
+}
+
 /**
  * Open read-only for retrieval. Returns null when the store does not exist yet
- * (empty result sets, not an error).
+ * (empty result sets, not an error). A store that exists but cannot be opened
+ * also returns null, but surfaces through `onError` first: a corrupt or
+ * unreadable store otherwise reads as "no events yet" with no trace.
  */
-export function openDatabaseReadOnly(path: string): Database | null {
+export function openDatabaseReadOnly(path: string, onError?: (error: unknown) => void): Database | null {
+  if (path !== ":memory:" && !existsSync(path)) return null
   try {
     const db = new Database(path, { readonly: true })
     db.exec("PRAGMA busy_timeout = 5000;")
     return db
-  } catch {
+  } catch (error) {
+    observeReadError(onError, error)
     return null
   }
 }
 
-/** Retrieval-only open with an empty fallback; never creates or mutates the store. */
-export function withReadOnly<T>(path: string, fn: (db: Database) => T, empty: T): T {
-  const db = openDatabaseReadOnly(path)
+/**
+ * Retrieval-only open with an empty fallback; never creates or mutates the store.
+ * A missing store folds to `empty` silently; a failed query (e.g. a corrupt file,
+ * which SQLite opens lazily and only rejects on read) also folds to `empty` but
+ * surfaces through `onError` first, mirroring `loadConfig`.
+ */
+export function withReadOnly<T>(path: string, fn: (db: Database) => T, empty: T, onError?: (error: unknown) => void): T {
+  const db = openDatabaseReadOnly(path, onError)
   if (!db) return empty
   try {
     return fn(db)
-  } catch {
+  } catch (error) {
+    observeReadError(onError, error)
     return empty
   } finally {
     db.close()

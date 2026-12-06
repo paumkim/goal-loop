@@ -80,6 +80,11 @@ const printJson = (value: unknown): void => {
   process.stdout.write(`${JSON.stringify(value)}\n`)
 }
 
+/** Trace a failed read-only store read on stderr (stdout stays pure JSON): a corrupt store must not read as "no events". */
+const reportStoreReadError = (error: unknown): void => {
+  process.stderr.write(`local-context: store read failed: ${String(error)}\n`)
+}
+
 const emitShell = async (args: ParsedArgs): Promise<void> => {
   const socketPath = flagString(args, "socket") ?? defaultSocketPath()
   let telemetry: unknown
@@ -193,6 +198,7 @@ export async function main(argv: readonly string[]): Promise<number> {
               since: flagString(args, "since"),
             }),
           { context_notice: "", count: 0, truncated: false, events: [] },
+          reportStoreReadError,
         ),
       )
       return 0
@@ -216,6 +222,7 @@ export async function main(argv: readonly string[]): Promise<number> {
               since: flagString(args, "since"),
             }),
           { context_notice: "", count: 0, truncated: false, events: [] },
+          reportStoreReadError,
         ),
       )
       return 0
@@ -228,7 +235,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         return 2
       }
       const db = flagString(args, "db") ?? defaultDbPath()
-      printJson(withReadOnly(db, (handle) => getEventDetail(handle, id), null))
+      printJson(withReadOnly(db, (handle) => getEventDetail(handle, id), null, reportStoreReadError))
       return 0
     }
     case "mcp":
@@ -243,7 +250,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     case "status": {
       const db = flagString(args, "db") ?? defaultDbPath()
       const socketPath = flagString(args, "socket") ?? defaultSocketPath()
-      const count = withReadOnly(db, (handle) => (handle.query("SELECT count(*) AS n FROM events").get() as { n: number }).n, 0)
+      const count = withReadOnly(db, (handle) => (handle.query("SELECT count(*) AS n FROM events").get() as { n: number }).n, 0, reportStoreReadError)
       printJson({ name: "local-context", version: VERSION, db, socket: socketPath, events: count })
       return 0
     }
