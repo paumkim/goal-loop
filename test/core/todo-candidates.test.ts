@@ -86,4 +86,133 @@ describe("classifyTodoCandidates", () => {
     expect(result.beforeCount).toBe(1)
     expect(result.candidates).toEqual([])
   })
+
+  test("rejects markers inside a multi-line template literal as template-literal", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/scaffold.ts", [
+        "export function glossaryTemplate(): string {",
+        "  return `# GLOSSARY",
+        "",
+        "<!-- TODO (empty project): replace the examples above with real terms. -->",
+        "<!-- TODO: append new concepts here as they appear in this project. -->",
+        "`",
+        "}",
+        "export function boundaryCheckTemplate(): string {",
+        "  return `",
+        "// TODO: run the real boundary check and exit on violations.",
+        "`",
+        "}",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(3)
+    expect(result.candidates).toEqual([])
+    expect(result.rejected).toEqual([
+      { path: "src/core/scaffold.ts", line: 4, reason: "template-literal" },
+      { path: "src/core/scaffold.ts", line: 5, reason: "template-literal" },
+      { path: "src/core/scaffold.ts", line: 10, reason: "template-literal" },
+    ])
+  })
+
+  test("keeps genuine markers before and after a template literal as candidates", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/scaffold.ts", [
+        "// TODO: genuine task before the template block here",
+        "export const seededText = `",
+        "<!-- TODO: append new concepts here as they appear in this project. -->",
+        "`",
+        "// TODO: genuine task after the template block here",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(3)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([1, 5])
+    expect(result.rejected).toEqual([{ path: "src/core/scaffold.ts", line: 3, reason: "template-literal" }])
+  })
+
+  test("keeps interpolation code markers genuine but rejects nested template markers", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/scaffold.ts", [
+        "export const seededText = `",
+        "${{",
+        "  detail: 1,",
+        "  // TODO: genuine interpolation task inside the expression",
+        "}.detail}",
+        "${`",
+        "<!-- TODO: nested template content is still string data here -->",
+        "`}",
+        "`",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(2)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([4])
+    expect(result.rejected).toEqual([{ path: "src/core/scaffold.ts", line: 7, reason: "template-literal" }])
+  })
+
+  test("an escaped backtick does not close the template literal", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/scaffold.ts", [
+        "export const seededText = `",
+        "escaped \\` still template content here",
+        "// TODO: still inside the template after the escape",
+        "`",
+        "// TODO: genuine task after the escaped template ends",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(2)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([5])
+    expect(result.rejected).toEqual([{ path: "src/core/scaffold.ts", line: 3, reason: "template-literal" }])
+  })
+
+  test("a backtick in a comment or a double-quoted string does not open a template literal", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "// a stray ` backtick in a line comment here",
+        "export const label = \"a ` backtick in a double-quoted string\"",
+        "// TODO: genuine task after comment and string backticks",
+        "/* a stray ` backtick in a block comment here */",
+        "// TODO: another genuine task after the block comment",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(2)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([3, 5])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("a regex containing a quote does not poison following lines", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "  const tab = text.match(/\\n(\\t+)\"/)",
+        "  // TODO: genuine task after the regex with a quote",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(1)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("does not track template literals outside JS/TS files", () => {
+    const result = classifyTodoCandidates([
+      file("docs/notes.md", [
+        "# Notes",
+        "",
+        "```",
+        "<!-- TODO: genuine markdown task after a fence here -->",
+        "still inside the fence per markdown rules",
+        "```",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(1)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([4])
+    expect(result.rejected).toEqual([])
+  })
+
+  test("counts a glossary marker before exclusion but emits no candidate or rejection for it", () => {
+    // Counting precedes the path exclusion in the direct classifier, so an excluded file
+    // contributes to the raw count only; the collect path never reads it at all.
+    const result = classifyTodoCandidates([
+      file("GLOSSARY.md", "<!-- TODO: append new concepts here as they appear in this project. -->"),
+    ])
+    expect(result.beforeCount).toBe(1)
+    expect(result.candidates).toEqual([])
+    expect(result.rejected).toEqual([])
+  })
 })
