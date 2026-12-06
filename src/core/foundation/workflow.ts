@@ -272,16 +272,19 @@ function ensureFile(path: string, rel: string, content: string, created: string[
 }
 
 /** Append missing gitignore lines (exact trimmed-line match). Never removes existing lines. */
-export function appendGitignoreRules(projectRoot: string, wanted: readonly string[]): { created: boolean; added: string[]; existed: boolean } {
+export function appendGitignoreRules(projectRoot: string, wanted: readonly string[], notes?: string[]): { created: boolean; added: string[]; existed: boolean } {
   const gitignorePath = join(projectRoot, ".gitignore")
   const existed = existsSync(gitignorePath)
   let content = ""
   if (existed) {
     try {
       content = readFileSync(gitignorePath, "utf8")
-    } catch {
+    } catch (error) {
       // Existing but unreadable: appending from an empty read would rewrite the file with
-      // only the wanted rules and drop every existing line. Leave it unchanged.
+      // only the wanted rules and drop every existing line. Leave it unchanged — and trace
+      // it in `notes` like the other scaffold reads, or the missing rules (and the
+      // untracked runtime files they would have covered) leave no sign anything failed.
+      notes?.push(`.gitignore: could not be read (${String(error)}), left unchanged`)
       return { created: false, added: [], existed }
     }
   }
@@ -633,7 +636,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
       notes.push(`maintenance scaffold error: ${String(error)}`)
     }
 
-    const gi = appendGitignoreRules(projectRoot, RUNTIME_GITIGNORE_RULES)
+    const gi = appendGitignoreRules(projectRoot, RUNTIME_GITIGNORE_RULES, notes)
     if (gi.added.length > 0) {
       created.push(".gitignore")
       notes.push(`gitignore: added ${gi.added.join(", ")}`)

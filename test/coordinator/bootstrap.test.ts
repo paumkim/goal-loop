@@ -142,9 +142,24 @@ describe("appendGitignoreRules", () => {
   })
   test("creates .gitignore when missing", () => {
     const root = scratch()
-    const result = appendGitignoreRules(root, ["worktree/"])
+    const notes: string[] = []
+    const result = appendGitignoreRules(root, ["worktree/"], notes)
     expect(result.created).toBe(true)
+    // A missing .gitignore is the ordinary first-run case: created, never traced as a failure.
+    expect(notes).toEqual([])
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain("worktree/")
+  })
+  test("an unreadable .gitignore is left unchanged and traced in notes", () => {
+    const root = scratch()
+    // A directory where the file should be: the read fails with EISDIR even where root ignores modes.
+    mkdirSync(join(root, ".gitignore"))
+    const notes: string[] = []
+    const result = appendGitignoreRules(root, ["worktree/"], notes)
+    expect(result).toEqual({ created: false, added: [], existed: true })
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toContain(".gitignore")
+    expect(notes[0]).toContain("could not be read")
+    expect(notes[0]).toContain("left unchanged")
   })
 })
 
@@ -219,6 +234,15 @@ describe("ensureStartupScaffold", () => {
     mkdirSync(join(root, ".term/coordinator/config.json"), { recursive: true })
     const result = ensureStartupScaffold({ projectRoot: root })
     expect(result.notes.some((n) => n.includes(".term/coordinator/config.json") && n.includes("could not be read"))).toBe(true)
+  })
+  test("an unreadable .gitignore leaves a trace in startup notes and stays unchanged", () => {
+    const root = plainRepo()
+    // A directory where the file should be: the read fails with EISDIR even where root ignores modes.
+    mkdirSync(join(root, ".gitignore"))
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(result.notes.some((n) => n.includes(".gitignore") && n.includes("could not be read") && n.includes("left unchanged"))).toBe(true)
+    expect(result.existing).toContain(".gitignore")
+    expect(result.created).not.toContain(".gitignore")
   })
   test("a missing coordinator config stays silent (the ordinary plain-repo case)", () => {
     const root = plainRepo()
