@@ -198,6 +198,62 @@ describe("elsewhere block (other sessions holding live goals)", () => {
     expect(absent).not.toContain("elsewhere")
   })
 
+  const captureConsoleError = () => {
+    const logged: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => { logged.push(args) }
+    return {
+      logged,
+      restore: () => { console.error = original },
+      countFor: (text: string) => logged.filter((args) => String(args[0]).includes(text)).length,
+    }
+  }
+
+  test("a throwing fold toggle logs toggle elsewhere failed instead of a dead click", async () => {
+    const captured = captureConsoleError()
+    const six = [
+      ...foreign,
+      snapshotGoal({ sessionID: "ses_4444444444", id: "goal_f4", condition: "map the snapshot states" }),
+      snapshotGoal({ sessionID: "ses_5555555555", id: "goal_f5", condition: "harden the 80 column floor" }),
+      snapshotGoal({ sessionID: "ses_6666666666", id: "goal_f6", condition: "wheel pin on the dialog" }),
+      snapshotGoal({ sessionID: "ses_7777777777", id: "goal_f7", condition: "fold affordance coverage" }),
+    ]
+    const [expanded] = createSignal(false)
+    const setup = await testRender(() => (
+      <StatusDialogBody goal={snapshotGoal()} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} others={six} sessionLabel={sessionLabel} expandedOthers={() => expanded()} onToggleExpandedOthers={() => { throw new Error("fold host gone") }} />
+    ), { width: 112, height: 44 })
+    try {
+      await setup.renderOnce()
+      const foldAt = findIn(setup.captureCharFrame(), "+2 more")
+      expect(foldAt).toBeDefined()
+      await setup.mockMouse.click(foldAt!.x + 1, foldAt!.y)
+      await setup.renderOnce()
+    } finally {
+      await setup.renderer.destroy()
+      captured.restore()
+    }
+    expect(captured.countFor("goal-loop: toggle elsewhere failed")).toBe(1)
+    expect(captured.logged.some((args) => args[1] instanceof Error && (args[1] as Error).message === "fold host gone")).toBe(true)
+  })
+
+  test("a throwing transcript jump logs open elsewhere transcript failed", async () => {
+    const captured = captureConsoleError()
+    const setup = await testRender(() => (
+      <StatusDialogBody goal={snapshotGoal()} fallback="fb" theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} others={foreign} sessionLabel={sessionLabel} onViewTranscript={() => { throw new Error("router gone") }} />), { width: 112, height: 44 })
+    try {
+      await setup.renderOnce()
+      const at = findIn(setup.captureCharFrame(), "brisk-falcon")
+      expect(at).toBeDefined()
+      await setup.mockMouse.click(at!.x + 2, at!.y)
+      await setup.renderOnce()
+    } finally {
+      await setup.renderer.destroy()
+      captured.restore()
+    }
+    expect(captured.countFor("goal-loop: open elsewhere transcript failed")).toBe(1)
+    expect(captured.logged.some((args) => args[1] instanceof Error && (args[1] as Error).message === "router gone")).toBe(true)
+  })
+
   test("pile-up: elsewhere columns align across rows with mixed session/state widths", async () => {
     const many = [
       snapshotGoal({ sessionID: "ses_a", id: "goal_a", condition: "alpha goal condition text" }),

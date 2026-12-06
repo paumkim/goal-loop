@@ -20,6 +20,29 @@ const drain = async () => {
   for (let i = 0; i < 20; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0))
 }
 
+const captureConsoleError = () => {
+  const logged: unknown[][] = []
+  const original = console.error
+  console.error = (...args: unknown[]) => { logged.push(args) }
+  return {
+    logged,
+    restore: () => { console.error = original },
+    countFor: (text: string) => logged.filter((args) => String(args[0]).includes(text)).length,
+  }
+}
+
+const baseDeps = (overrides: Partial<Parameters<typeof createRpcPump>[0]> = {}): Parameters<typeof createRpcPump>[0] => ({
+  subscribe: () => parked(),
+  directory: () => undefined,
+  put: () => {},
+  statusDialogOpen: () => false,
+  refreshOthers: () => {},
+  onNotice: () => {},
+  onTab: () => {},
+  catchUp: () => {},
+  ...overrides,
+})
+
 describe("createRpcPump tab stream", () => {
   test("a tab event opens the session and malformed events are ignored", async () => {
     const opened: string[] = []
@@ -78,6 +101,82 @@ describe("createRpcPump tab stream", () => {
     } finally {
       pump.abort()
       console.error = original
+    }
+  })
+})
+
+describe("createRpcPump event-handler failures", () => {
+  test("a throwing put on a changed event logs changed event handler failed and the pump survives", async () => {
+    const captured = captureConsoleError()
+    // A null goal is the cleared wire shape: parseChangedEvent narrows it without a full snapshot,
+    // and the handler still reaches put — the injectable seam for the changed handler.
+    const pump = createRpcPump(baseDeps({
+      subscribe: (name) => (name === "changed" ? scripted([{ data: { sessionID: "ses_changed", goal: null } }]) : parked()),
+      put: () => { throw new Error("intake exploded") },
+    }))
+    try {
+      await drain()
+      expect(captured.countFor("goal-loop: changed event handler failed")).toBe(1)
+      expect(captured.logged.some((args) => args[1] instanceof Error && (args[1] as Error).message === "intake exploded")).toBe(true)
+    } finally {
+      pump.abort()
+      captured.restore()
+    }
+  })
+
+  test("a throwing onNotice on a notice event logs notice event handler failed", async () => {
+    const captured = captureConsoleError()
+    const notice = { sessionID: "ses_notice", kind: "achieved", level: "success", title: "Goal achieved", message: "condition met" }
+    const pump = createRpcPump(baseDeps({
+      subscribe: (name) => (name === "notice" ? scripted([{ data: notice }]) : parked()),
+      onNotice: () => { throw new Error("notice sink gone") },
+    }))
+    try {
+      await drain()
+      expect(captured.countFor("goal-loop: notice event handler failed")).toBe(1)
+      expect(captured.logged.some((args) => args[1] instanceof Error && (args[1] as Error).message === "notice sink gone")).toBe(true)
+    } finally {
+      pump.abort()
+      captured.restore()
+    }
+  })
+
+  test("a throwing onTab on a tab event logs tab event handler failed", async () => {
+    const captured = captureConsoleError()
+    const pump = createRpcPump(baseDeps({
+      subscribe: (name) => (name === "tab" ? scripted([{ data: { sessionID: "ses_tab_throws" } }]) : parked()),
+      onTab: () => { throw new Error("tab strip gone") },
+    }))
+    try {
+      await drain()
+      expect(captured.countFor("goal-loop: tab event handler failed")).toBe(1)
+      expect(captured.logged.some((args) => args[1] instanceof Error && (args[1] as Error).message === "tab strip gone")).toBe(true)
+    } finally {
+      pump.abort()
+      captured.restore()
+    }
+  })
+
+  test("a dropped stream on every pump (changed, notice, tab) is traced through the shared pumpLog sink", async () => {
+    const captured = captureConsoleError()
+    const failingFor = (stream: string): AsyncIterable<unknown> => ({
+      [Symbol.asyncIterator]() {
+        return {
+          async next(): Promise<IteratorResult<unknown>> { throw new Error(`${stream} bus gone`) },
+        }
+      },
+    })
+    const pump = createRpcPump(baseDeps({
+      subscribe: (name) => failingFor(name),
+    }))
+    try {
+      await drain()
+      for (const stream of ["changed", "notice", "tab"]) {
+        expect(captured.logged.some((args) => String(args[0]).includes("goal-loop: rpc event stream dropped") && JSON.stringify(args[1]).includes(`"${stream}"`) && JSON.stringify(args[1]).includes(`${stream} bus gone`))).toBe(true)
+      }
+    } finally {
+      pump.abort()
+      captured.restore()
     }
   })
 })

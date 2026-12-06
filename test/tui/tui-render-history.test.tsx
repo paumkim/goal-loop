@@ -227,3 +227,69 @@ describe("verdict trail as a control (mouse — the why ledger copies reasons)",
     await setup.renderer.destroy()
   })
 })
+
+describe("history copy faults reach the host log", () => {
+  const captureConsoleError = () => {
+    const logged: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => { logged.push(args) }
+    return {
+      logged,
+      restore: () => { console.error = original },
+      countFor: (text: string) => logged.filter((args) => String(args[0]).includes(text)).length,
+    }
+  }
+
+  const faultGoal = (): GoalSnapshot => snapshotGoal({
+    history: [
+      { turn: 1, verdict: "not_met", reason: "api shape still wrong", at: now - 1000 * 60 * 60 },
+      { turn: 2, verdict: "met", reason: "refactor landed green", at: now - 1000 * 60 * 30 },
+      { turn: 3, verdict: "met", reason: "the full acceptance suite passes", at: now - 1000 * 60 * 10 },
+    ],
+  })
+
+  const throwingRender = (onCopyReason: (reason: string) => void) =>
+    testRender(() => <HistoryBlock goal={faultGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} nowMs={() => now} onCopyReason={onCopyReason} />, { width: 112, height: 40 })
+
+  test("a throwing why-row copy logs history copy reason failed and paints no copied ack", async () => {
+    const captured = captureConsoleError()
+    const setup = await throwingRender(() => { throw new Error("clipboard blocked") })
+    try {
+      await setup.renderOnce()
+      const at = findIn(setup.captureCharFrame(), "refactor landed green")
+      expect(at).toBeDefined()
+      await setup.mockMouse.click(at!.x + 4, at!.y)
+      await setup.renderOnce()
+    } finally {
+      const frame = setup.captureCharFrame()
+      await setup.renderer.destroy()
+      captured.restore()
+      expect(frame).not.toContain("✓ copied")
+    }
+    expect(captured.countFor("goal-loop: history copy reason failed")).toBe(1)
+    expect(captured.logged.some((args) => args[1] instanceof Error && (args[1] as Error).message === "clipboard blocked")).toBe(true)
+  })
+
+  test("a throwing trail-dot copy logs history trail copy failed and paints no copied ack", async () => {
+    const captured = captureConsoleError()
+    const setup = await throwingRender(() => { throw new Error("clipboard blocked") })
+    try {
+      await setup.renderOnce()
+      const frame = setup.captureCharFrame()
+      const lines = frame.split("\n")
+      const trailY = lines.findIndex((line) => line.includes("trail"))
+      expect(trailY).toBeGreaterThanOrEqual(0)
+      const trailLine = lines[trailY]!
+      const glyphAt = Math.min(...["✓", "✗", "⊘"].map((glyph) => trailLine.indexOf(glyph)).filter((index) => index >= 0))
+      expect(Number.isFinite(glyphAt)).toBe(true)
+      await setup.mockMouse.click(glyphAt, trailY)
+      await setup.renderOnce()
+    } finally {
+      const frame = setup.captureCharFrame()
+      await setup.renderer.destroy()
+      captured.restore()
+      expect(frame).not.toContain("✓ copied")
+    }
+    expect(captured.countFor("goal-loop: history trail copy failed")).toBe(1)
+  })
+})
