@@ -536,12 +536,12 @@ describe("a short /goal body still parks the parent while the planner synthesize
 })
 
 describe("planner model lookup failure", () => {
-  const plannerHarness = (sessionGet: () => Promise<unknown>) => {
+  const plannerHarness = (sessionGet: () => Promise<unknown>, host?: { create?: unknown; prompt?: unknown; event?: unknown }) => {
     const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
     const notices: Array<{ message?: unknown }> = []
     const planning: Array<{ action: string; sessionID: string }> = []
     const harness = createHarness({
-      ctx: { location: { directory: "/tmp" }, session: { get: sessionGet } },
+      ctx: { location: { directory: "/tmp" }, session: { get: sessionGet, create: host?.create, prompt: host?.prompt }, event: host?.event },
       log: {
         info: () => {},
         warn: (message: string, fields?: Record<string, unknown>) => { warnings.push({ message, fields }) },
@@ -597,6 +597,41 @@ describe("planner model lookup failure", () => {
       expect(warnings).toEqual([])
       expect(notices).toHaveLength(1)
       expect(String(notices[0]?.message)).toContain("no active model")
+    } finally {
+      if (previousEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = previousEnv
+    }
+  })
+
+  test("a throwing planner event stream warns once per distinct failure and still settles", async () => {
+    const previousEnv = process.env.NODE_ENV
+    process.env.NODE_ENV = "production" // planGoal deliberately skips under bun test; this pin needs the real path.
+    try {
+      let subscribers = 0
+      const { harness, warnings } = plannerHarness(
+        async () => ({ model: { providerID: "provider", id: "model" } }),
+        {
+          create: async () => ({ id: "ses_planner_child" }),
+          prompt: async () => {},
+          event: {
+            subscribe: async function* () {
+              subscribers++
+              if (subscribers === 1) {
+                yield { type: "session.execution.started", data: { sessionID: "ses_planner_child" } }
+                throw new Error("planner stream down")
+              }
+              if (subscribers === 2) throw new Error("planner stream down")
+              yield { type: "session.text.delta", data: { sessionID: "ses_planner_child", delta: "the distilled condition\nSCOPE: trivial" } }
+              yield { type: "session.execution.succeeded", data: { sessionID: "ses_planner_child" } }
+            },
+          },
+        },
+      )
+      const planned = await harness.planGoal("ses_planner_stream", "raw goal body pasted by a user")
+      expect(planned?.text).toBe("the distilled condition")
+      expect(subscribers).toBe(3)
+      // The dead bus retries on a timer; an identical repeat must warn once, not flood the host log.
+      expect(warnings).toEqual([{ message: "planner event stream dropped; re-subscribing", fields: { sessionID: "ses_planner_child", error: "Error: planner stream down" } }])
     } finally {
       if (previousEnv === undefined) delete process.env.NODE_ENV
       else process.env.NODE_ENV = previousEnv

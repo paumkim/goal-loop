@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import plugin from "../../index.ts"
+import { createHarness } from "../../src/harness.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../../src/core/judging/evaluator-agent.ts"
 import { repository, context, judgeVerdict, evidence, waitFor } from "./helpers"
 
@@ -695,5 +696,62 @@ describe("the harness judge prompt carries a clean evidence contract (CXXXII)", 
     } finally {
       await dispose()
     }
+  })
+})
+
+describe("a throwing judge event stream warns once per distinct failure and still settles", () => {
+  test("the verdict observer logs a dead bus once and re-subscribes until the verdict lands", async () => {
+    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    let subscribers = 0
+    const harness = createHarness({
+      ctx: {
+        location: { directory: "/tmp" },
+        session: {
+          create: async () => ({ id: "ses_judge_stream_child" }),
+          prompt: async () => {},
+        },
+        event: {
+          subscribe: async function* () {
+            subscribers++
+            if (subscribers === 1) {
+              yield { type: "session.execution.started", data: { sessionID: "ses_judge_stream_child" } }
+              throw new Error("judge stream down")
+            }
+            if (subscribers === 2) throw new Error("judge stream down")
+            yield { type: "session.text.delta", data: { sessionID: "ses_judge_stream_child", delta: judgeVerdict({ reason: "recovered after stream drop" }) } }
+            yield { type: "session.execution.succeeded", data: { sessionID: "ses_judge_stream_child" } }
+          },
+        },
+      },
+      log: {
+        info: () => {},
+        warn: (message: string, fields?: Record<string, unknown>) => { warnings.push({ message, fields }) },
+        error: () => {},
+      },
+      lifetime: new AbortController(),
+      probe: false,
+      nestedHeadless: false,
+      controller: () => ({}),
+      background: () => ({ noteInternal: () => {}, internalAgentOf: () => undefined }),
+      emit: () => ({ notice: () => {} }),
+      noteInternal: () => {},
+      asEvaluatorError: (value: unknown) => new Error(String(value)),
+      settle: async () => {},
+      planScopeFor: () => undefined,
+      EVALUATION_SUMMARY_CHARS: 4000,
+      EVALUATION_SETTLE_MS: 0,
+      sleep: async () => {},
+    } as any)
+    const result = await harness.spawnEvaluator(
+      "ses_judge_stream",
+      { providerID: "provider", id: "model" },
+      "judge prompt",
+      new AbortController().signal,
+      "the parser is correct",
+    )
+    expect(result.text).toContain("recovered after stream drop")
+    expect(subscribers).toBe(3)
+    // The dead bus retries every 500ms; an identical repeat must warn once, not flood the host log.
+    expect(warnings).toEqual([{ message: "evaluator event stream dropped; re-subscribing", fields: { sessionID: "ses_judge_stream_child", error: "Error: judge stream down" } }])
   })
 })
