@@ -3196,6 +3196,26 @@
       "submittedAt": "2026-12-06T14:20:06Z",
       "mergedAt": "2026-12-06T14:22:01Z",
       "mergedInto": "dev"
+    },
+    "watcher-stat-delete-classification-packages-local-context-test-watcher-stat-classification-test-ts": {
+      "agent": "opencode",
+      "paths": "packages/local-context/src/watcher.ts",
+      "branch": "wt/watcher-stat-delete-classification-packages-local-context-test-watcher-stat-classification-test-ts",
+      "worktree": "worktree/wt-watcher-stat-delete-classification-packages-local-context-test-watcher-stat-classification-test-ts",
+      "status": "done",
+      "createdAt": "2026-12-06T14:27:08Z",
+      "activityAt": "2026-12-06T14:28:41Z",
+      "activity": "submitted watcher-stat-delete-classification-packages-local-context-test-watcher-stat-classification-test-ts — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T14:27:12Z",
+      "submittedAt": "2026-12-06T14:28:41Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T14:28:41Z",
+      "forcedScopeFiles": [
+        "packages/local-context/test/watcher-stat-classification.test.ts"
+      ],
+      "mergedAt": "2026-12-06T14:30:37Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
