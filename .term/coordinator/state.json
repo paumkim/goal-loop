@@ -2167,6 +2167,21 @@
       "submittedAt": "2026-12-06T03:42:44Z",
       "mergedAt": "2026-12-06T03:44:28Z",
       "mergedInto": "dev"
+    },
+    "rpc-get-log-errors": {
+      "agent": "build",
+      "paths": "src/runtime/rpc-handlers.ts,test/core/rpc-handlers.test.ts",
+      "branch": "wt/rpc-get-log-errors",
+      "worktree": "worktree/wt-rpc-get-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T03:48:55Z",
+      "activityAt": "2026-12-06T03:50:11Z",
+      "activity": "submitted rpc-get-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T03:48:55Z",
+      "submittedAt": "2026-12-06T03:50:11Z",
+      "mergedAt": "2026-12-06T03:51:56Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
