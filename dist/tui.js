@@ -6923,6 +6923,7 @@ var createSessionCache = (deps) => {
   const { entries, setEntries, statusDialogSession, releaseCompletion, noteTerminal, dropTerminal, refreshFromStorage } = deps;
   const requested = new Set;
   const REQUESTED_CAP = 256;
+  const pullFailureBySession = new Map;
   const planningSeenAt = new Map;
   const put = (sessionID, goal, fromPull = false) => {
     let planningInFlight = false;
@@ -6962,12 +6963,25 @@ var createSessionCache = (deps) => {
     if (requested.size >= REQUESTED_CAP)
       requested.clear();
     requested.add(sessionID);
+    const fallbackToStorage = () => {
+      requested.delete(sessionID);
+      refreshFromStorage(sessionID).catch((error) => logUiError("ensure storage refresh failed", error));
+    };
     refresh(sessionID).then((ok) => {
-      if (!ok) {
-        requested.delete(sessionID);
-        refreshFromStorage(sessionID).catch(() => {});
+      if (ok)
+        pullFailureBySession.delete(sessionID);
+      else
+        fallbackToStorage();
+    }).catch((error) => {
+      const signature = String(error);
+      if (pullFailureBySession.get(sessionID) !== signature) {
+        if (pullFailureBySession.size >= REQUESTED_CAP)
+          pullFailureBySession.clear();
+        pullFailureBySession.set(sessionID, signature);
+        logUiError("ensure pull failed", error);
       }
-    }).catch(() => requested.delete(sessionID));
+      fallbackToStorage();
+    });
   };
   const refresh = makeGoalRefresh({
     get: (sessionID) => deps.fetch(sessionID),

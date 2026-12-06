@@ -41,6 +41,10 @@ export const createSessionCache = (deps: SessionCacheDeps) => {
   // session just re-pulls once through the same path.
   const requested = new Set<string>()
   const REQUESTED_CAP = 256
+  // Last first-view pull rejection logged per session: a wedged RPC fails every render retry, and
+  // the marker is released on failure so the next render retries — logging each retry would flood
+  // the host log at render cadence. One line per distinct error; a successful pull clears it.
+  const pullFailureBySession = new Map<string, string>()
   // When a planning placeholder was last seen per session. A re-pull's answer can be composed while
   // the planner still had no record and delivered after the arm event; this grace window keeps that
   // stale answer from being read as the freshly armed goal's completion. TUI-local, like the pin.
@@ -97,17 +101,30 @@ export const createSessionCache = (deps: SessionCacheDeps) => {
     if (requested.has(sessionID)) return
     if (requested.size >= REQUESTED_CAP) requested.clear()
     requested.add(sessionID)
-    // makeGoalRefresh resolves false on a malformed payload — release the marker on either failure
-    // so the next render retries instead of black-holing this session's pill forever.
+    // makeGoalRefresh resolves false on a malformed payload and rejects on an RPC failure —
+    // release the marker on either so the next render retries instead of black-holing this
+    // session's pill forever, and take the storage backstop in both cases: RPC lost, but the
+    // persisted record may still answer (storage is not proxied through the RPC bridge). The
+    // rejection used to land only in the catch below, so the wedged-bridge case — the one this
+    // fallback exists for — never consulted storage on first view and left no trace.
+    const fallbackToStorage = () => {
+      requested.delete(sessionID)
+      void refreshFromStorage(sessionID).catch((error) => logUiError("ensure storage refresh failed", error))
+    }
     refresh(sessionID)
       .then((ok) => {
-        if (!ok) {
-          requested.delete(sessionID)
-          // RPC lost, but the persisted record may still answer: storage is not proxied through the RPC bridge.
-          void refreshFromStorage(sessionID).catch(() => {})
-        }
+        if (ok) pullFailureBySession.delete(sessionID)
+        else fallbackToStorage()
       })
-      .catch(() => requested.delete(sessionID))
+      .catch((error) => {
+        const signature = String(error)
+        if (pullFailureBySession.get(sessionID) !== signature) {
+          if (pullFailureBySession.size >= REQUESTED_CAP) pullFailureBySession.clear()
+          pullFailureBySession.set(sessionID, signature)
+          logUiError("ensure pull failed", error)
+        }
+        fallbackToStorage()
+      })
   }
 
   const refresh = makeGoalRefresh({

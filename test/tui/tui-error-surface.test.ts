@@ -201,7 +201,11 @@ describe("src/tui presentational copy/button handlers", () => {
     const cache = strip(readFileSync(new URL("../../src/tui/session-cache.ts", import.meta.url), "utf8"))
     expect(cache).not.toContain("catch {")
     expect(cache).toContain('logUiError("snapshot ack probe failed", error)')
-    expect(cache.match(/logUiError\(/g) ?? []).toHaveLength(1)
+    // The first-view pull and its storage backstop log too: a wedged RPC used to reach neither
+    // the mirror nor the host log on `ensure`'s rejection path (see session-cache-ensure tests).
+    expect(cache).toContain('logUiError("ensure pull failed", error)')
+    expect(cache).toContain('logUiError("ensure storage refresh failed", error)')
+    expect(cache.match(/logUiError\(/g) ?? []).toHaveLength(3)
   })
 
   test("rpc pump event-handler faults reach the host log", () => {
