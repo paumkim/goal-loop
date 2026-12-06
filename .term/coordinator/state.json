@@ -3121,6 +3121,34 @@
       "submittedAt": "2026-12-06T13:22:23Z",
       "mergedAt": "2026-12-06T13:24:13Z",
       "mergedInto": "dev"
+    },
+    "cli-legacy-entry-recognition": {
+      "agent": "build",
+      "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts",
+      "branch": "wt/cli-legacy-entry-recognition",
+      "worktree": "worktree/wt-cli-legacy-entry-recognition",
+      "status": "submitted",
+      "createdAt": "2026-12-06T13:52:12Z",
+      "activityAt": "2026-12-06T13:55:24Z",
+      "activity": "submitted cli-legacy-entry-recognition — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T13:52:12Z",
+      "submittedAt": "2026-12-06T13:55:24Z"
+    },
+    "work-nothing-safe-one-line": {
+      "agent": "build",
+      "paths": "src/plugin/goal-loop/work-directive.ts,test/plugin/work-loop.test.ts",
+      "branch": "wt/work-nothing-safe-one-line",
+      "worktree": "worktree/wt-work-nothing-safe-one-line",
+      "status": "done",
+      "createdAt": "2026-12-06T13:54:57Z",
+      "activityAt": "2026-12-06T13:55:54Z",
+      "activity": "submitted work-nothing-safe-one-line — awaiting merge",
+      "session": "ses_db488f9bfffegmCeyTaeOP6sNd",
+      "sessionAt": "2026-12-06T13:54:58Z",
+      "submittedAt": "2026-12-06T13:55:54Z",
+      "mergedAt": "2026-12-06T13:59:07Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
