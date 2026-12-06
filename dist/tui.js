@@ -3147,7 +3147,8 @@ var StatusDialogBody = (props) => {
     try {
       props.onCopyCondition(condition);
       acknowledge("condition");
-    } catch {
+    } catch (error) {
+      logUiError("copy condition failed", error);
       failAck("condition");
     }
   };
@@ -3157,7 +3158,8 @@ var StatusDialogBody = (props) => {
     try {
       props.onCopyReason(reason);
       acknowledge("reason");
-    } catch {
+    } catch (error) {
+      logUiError("copy reason failed", error);
       failAck("reason");
     }
   };
@@ -3167,7 +3169,8 @@ var StatusDialogBody = (props) => {
     try {
       props.onCopyVerify(tail || command);
       acknowledge("verify");
-    } catch {
+    } catch (error) {
+      logUiError("copy verify failed", error);
       failAck("verify");
     }
   };
@@ -3178,7 +3181,8 @@ var StatusDialogBody = (props) => {
     try {
       props.onCopyDossier(text);
       acknowledge("dossier");
-    } catch {
+    } catch (error) {
+      logUiError("copy dossier failed", error);
       failAck("dossier");
     }
   };
@@ -3188,7 +3192,8 @@ var StatusDialogBody = (props) => {
     try {
       props.onSaveDossier();
       acknowledge("save");
-    } catch {
+    } catch (error) {
+      logUiError("save dossier failed", error);
       failAck("save");
     }
   };
@@ -3203,7 +3208,8 @@ var StatusDialogBody = (props) => {
           clearTimeout(verifyTimer);
         verifyTimer = setTimeout(() => setVerifyAck(null), SWEEP_ACK_MS);
       }
-    } catch {
+    } catch (error) {
+      logUiError("verify dossier failed", error);
       setVerifyAck(SWEEP_FAILURE_ACK);
       if (verifyTimer)
         clearTimeout(verifyTimer);
@@ -3221,7 +3227,8 @@ var StatusDialogBody = (props) => {
           clearTimeout(reachTimer);
         reachTimer = setTimeout(() => setReachAck(null), SWEEP_ACK_MS);
       }
-    } catch {
+    } catch (error) {
+      logUiError("reach dossier failed", error);
       setReachAck(SWEEP_FAILURE_ACK);
       if (reachTimer)
         clearTimeout(reachTimer);
@@ -3239,7 +3246,8 @@ var StatusDialogBody = (props) => {
           clearTimeout(signTimer);
         signTimer = setTimeout(() => setSignAck(null), SWEEP_ACK_MS);
       }
-    } catch {
+    } catch (error) {
+      logUiError("sign dossier failed", error);
       setSignAck(SWEEP_FAILURE_ACK);
       if (signTimer)
         clearTimeout(signTimer);
@@ -3257,7 +3265,8 @@ var StatusDialogBody = (props) => {
           clearTimeout(sealTimer);
         sealTimer = setTimeout(() => setSealAck(null), SWEEP_ACK_MS);
       }
-    } catch {
+    } catch (error) {
+      logUiError("seal dossier failed", error);
       setSealAck(SWEEP_FAILURE_ACK);
       if (sealTimer)
         clearTimeout(sealTimer);
@@ -3270,7 +3279,8 @@ var StatusDialogBody = (props) => {
     try {
       props.onCopyDossierSection(entry.label, entry.raw);
       acknowledge(`section:${entry.id}`);
-    } catch {
+    } catch (error) {
+      logUiError("copy dossier section failed", error);
       failAck(`section:${entry.id}`);
     }
   };
@@ -7745,7 +7755,9 @@ var app_default = Plugin.define({
       try {
         const g = entries()[sessionID]?.goal;
         showStatusDialog(sessionID, g?.condition ?? "goal");
-      } catch {}
+      } catch (error) {
+        logUiError("open dashboard failed", error);
+      }
     };
     const hud = createHudView({
       context,

@@ -597,9 +597,7 @@ export default Plugin.define({
         const g = entries()[sessionID]?.goal
         // showStatusDialog disarms the card at the choke point; nothing to reset here.
         showStatusDialog(sessionID, g?.condition ?? "goal")
-      } catch {
-        // Dialog reporting handles its own errors.
-      }
+      } catch (error) { logUiError("open dashboard failed", error) }
     }
     // The ambient mount: the persistent pill stripe and its expanding HUD card, with their TUI-local
     // view state (pin registry, armed card session, context menu, breath). It renders through
