@@ -198,6 +198,54 @@ describe("resolveCommitPolicy", () => {
     expect(detectCoordinator(root)?.devBranch).toBe("dev")
     expect(dirname(root)).not.toBe(root)
   })
+  test("a malformed coordinator config is traced via onError and detection falls back to defaults", () => {
+    const root = repo(["dev"], "dev")
+    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".term/coordinator/config.json"), "{ not json")
+    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    const errors: unknown[] = []
+    const detected = detectCoordinator(root, undefined, (error) => errors.push(error))
+    // Detection still holds on the markers alone, but the unreadable devBranch/worktreeDir
+    // must not pass as defaults with no trace: a custom branch or worktree dir would be lost silently.
+    expect(detected?.worktreeDir).toBe("worktree")
+    expect(detected?.devBranch).toBeUndefined()
+    expect(errors).toHaveLength(1)
+    // A throwing error hook is fenced off: detection still holds.
+    expect(detectCoordinator(root, undefined, () => { throw new Error("hook boom") })?.worktreeDir).toBe("worktree")
+  })
+  test("an unreadable coordinator config is traced via onError", () => {
+    const root = repo(["dev"], "dev")
+    // A directory where the config file should be: the read fails with EISDIR even where root ignores modes.
+    mkdirSync(join(root, ".term/coordinator/config.json"), { recursive: true })
+    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    const errors: unknown[] = []
+    const detected = detectCoordinator(root, undefined, (error) => errors.push(error))
+    expect(detected?.worktreeDir).toBe("worktree")
+    expect(errors).toHaveLength(1)
+  })
+  test("a missing coordinator config stays silent when detection comes from state plus a plugin bin", () => {
+    const root = repo(["dev"], "dev")
+    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    const pluginBin = join(scratch(), "coordinator")
+    writeFileSync(pluginBin, "#!/bin/sh\n")
+    const errors: unknown[] = []
+    const detected = detectCoordinator(root, pluginBin, (error) => errors.push(error))
+    // Missing is the ordinary marker-only case (ENOENT): defaults apply, nothing is traced.
+    expect(detected?.worktreeDir).toBe("worktree")
+    expect(errors).toEqual([])
+  })
+  test("resolveCommitPolicy traces an unreadable coordinator config via onError", () => {
+    const root = repo(["dev"], "dev")
+    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".term/coordinator/config.json"), "{ not json")
+    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    const errors: unknown[] = []
+    const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, root, undefined, (error) => errors.push(error))
+    expect(policy.mode).toBe("coordinator")
+    expect(policy.worktreeDir).toBe("worktree")
+    expect(errors).toHaveLength(1)
+  })
   test("coordinator: false disables coordinator mode even with markers", () => {
     const root = repo(["dev", "main"], "dev")
     mkdirSync(join(root, ".term/coordinator"), { recursive: true })

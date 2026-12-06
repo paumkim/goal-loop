@@ -182,14 +182,14 @@ export function headSha(gitDir: string): string | undefined {
  * to commit to a branch the repository has never had would make it create one, which is a change to the
  * repository the goal never asked for.
  */
-export function resolveCommitPolicy(request: CommitRequest, directory: string, coordinatorBin?: string): CommitPolicy {
+export function resolveCommitPolicy(request: CommitRequest, directory: string, coordinatorBin?: string, onError?: (error: unknown) => void): CommitPolicy {
   if (!request.enabled) return { required: false, branch: request.branch, mode: "direct", reason: "disabled by configuration" }
   const repository = findRepository(directory)
   if (!repository) return { required: false, branch: request.branch, mode: "direct", reason: "not a git repository" }
   const coordinatorOn = request.coordinator === undefined || request.coordinator === "auto" || request.coordinator === true
   if (coordinatorOn) {
     // Coordinator state lives at the main checkout, not in a linked worktree's committed snapshot.
-    const detected = detectCoordinator(coordinatorRoot(repository), coordinatorBin)
+    const detected = detectCoordinator(coordinatorRoot(repository), coordinatorBin, onError)
     if (detected) {
       const target = detected.devBranch ?? (branchExists(repository.gitDir, request.branch) ? request.branch : undefined) ?? currentBranch(repository.gitDir) ?? request.branch
       return {
@@ -228,7 +228,7 @@ interface CoordinatorDetection {
   readonly devBranch?: string
 }
 
-export function detectCoordinator(root: string, pluginBin?: string): CoordinatorDetection | undefined {
+export function detectCoordinator(root: string, pluginBin?: string, onError?: (error: unknown) => void): CoordinatorDetection | undefined {
   const configPath = join(root, ".term", "coordinator", "config.json")
   const statePath = join(root, ".term", "coordinator", "state.json")
   const projectBin = join(root, "packages", "coordinator", "bin", "coordinator")
@@ -245,8 +245,19 @@ export function detectCoordinator(root: string, pluginBin?: string): Coordinator
     const parsed = JSON.parse(raw) as Record<string, unknown>
     if (typeof parsed.devBranch === "string" && parsed.devBranch.trim() !== "") devBranch = parsed.devBranch.trim()
     if (typeof parsed.worktreeDir === "string" && parsed.worktreeDir.trim() !== "") worktreeDir = parsed.worktreeDir.trim()
-  } catch {
-    // Config unreadable: detection still holds on markers alone.
+  } catch (error) {
+    // Config unreadable or malformed: detection still holds on markers alone, but the
+    // fallback defaults (`dev` branch / `worktree` dir) must not pass silently — a custom
+    // devBranch or worktreeDir in that config would be lost with no trace. A missing config
+    // (ENOENT, detection came from state plus a bin) is the ordinary marker-only case and
+    // stays silent. A throwing `onError` hook is fenced off, mirroring the store's error hook.
+    if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+      try {
+        onError?.(error)
+      } catch {
+        // A throwing error hook must not break detection.
+      }
+    }
   }
   let coordinatorBin: string | undefined
   if (hasProjectBin) coordinatorBin = projectBin

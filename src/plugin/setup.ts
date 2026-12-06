@@ -282,7 +282,7 @@ export default Plugin.define({
     } catch (error) {
       log.warn("startup scaffold failed", { error: String(error) })
     }
-    const commit = resolveCommitPolicy(config.commit, ctx.location.directory, coordinatorBin)
+    const commit = resolveCommitPolicy(config.commit, ctx.location.directory, coordinatorBin, (error) => log.warn("coordinator config read failed; using defaults", { error: String(error) }))
     log.info("commit rule", { required: commit.required, branch: commit.branch, mode: commit.mode ?? "direct", reason: commit.reason })
 
     // ---- ports onto the OpenCode context
@@ -413,7 +413,7 @@ export default Plugin.define({
       commit,
       // A goal follows its session across directories; re-resolve the commit rule for the new checkout so the
       // agent's directives name the right branch and coordinator policy after a move.
-      commitFor: (directory) => resolveCommitPolicy(config.commit, directory, coordinatorBin),
+      commitFor: (directory) => resolveCommitPolicy(config.commit, directory, coordinatorBin, (error) => log.warn("coordinator config read failed; using defaults", { error: String(error) })),
       session,
       evaluator,
       background: withStandbyActivity(background, (id) => standbySessions.has(id)),
