@@ -2679,6 +2679,27 @@
       "submittedAt": "2026-12-06T08:20:08Z",
       "mergedAt": "2026-12-06T08:21:57Z",
       "mergedInto": "dev"
+    },
+    "notice-attention-log-errors": {
+      "agent": "build",
+      "paths": "src/tui/notices.ts,test/tui/notice-attention-log-errors.test.ts",
+      "branch": "wt/notice-attention-log-errors",
+      "worktree": "worktree/wt-notice-attention-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T08:26:38Z",
+      "activityAt": "2026-12-06T08:32:05Z",
+      "activity": "submitted notice-attention-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T08:26:38Z",
+      "submittedAt": "2026-12-06T08:32:05Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T08:32:05Z",
+      "forcedScopeFiles": [
+        "SPEC.md",
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-12-06T08:33:54Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
