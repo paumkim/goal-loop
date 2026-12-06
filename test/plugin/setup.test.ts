@@ -402,14 +402,16 @@ describe("plugin setup", () => {
     }
   })
 
-  test("a plain git repository receives the startup scaffold and coordinator flow is ready", async () => {
+  test("a plain git repository receives the startup scaffold without coordinator state", async () => {
     const directory = repository()
     const { ctx, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      expect(existsSync(join(directory, ".term/coordinator/config.json"))).toBe(true)
-      expect(existsSync(join(directory, ".term/coordinator/state.json"))).toBe(true)
-      expect(existsSync(join(directory, "worktree"))).toBe(true)
+      // No coordinator marker in a plain repo, so bootstrap must not seed the layout
+      // coordinator detection keys on (that would convert the repo into a coordinator repo).
+      expect(existsSync(join(directory, ".term/coordinator/config.json"))).toBe(false)
+      expect(existsSync(join(directory, ".term/coordinator/state.json"))).toBe(false)
+      expect(existsSync(join(directory, "worktree"))).toBe(false)
       expect(existsSync(join(directory, ".term/goal-loop"))).toBe(true)
       expect(existsSync(join(directory, "SPEC.md"))).toBe(true)
       expect(existsSync(join(directory, "MAINTAINER.md"))).toBe(true)
@@ -432,11 +434,11 @@ describe("plugin setup", () => {
     const { ctx, calls } = context(docs)
     const dispose = await (plugin as any).setup(ctx)
     try {
-      // Repo root gets the full scaffold.
-      expect(existsSync(join(root, ".term/coordinator/config.json"))).toBe(true)
-      expect(existsSync(join(root, ".term/coordinator/state.json"))).toBe(true)
+      // Repo root gets the scaffold, but a plain repo gets no coordinator state.
+      expect(existsSync(join(root, ".term/coordinator/config.json"))).toBe(false)
+      expect(existsSync(join(root, ".term/coordinator/state.json"))).toBe(false)
       expect(existsSync(join(root, ".term/goal-loop"))).toBe(true)
-      expect(existsSync(join(root, "worktree"))).toBe(true)
+      expect(existsSync(join(root, "worktree"))).toBe(false)
       // The launch subfolder must never receive its own .term or worktree/.
       expect(existsSync(join(docs, ".term"))).toBe(false)
       expect(existsSync(join(docs, "worktree"))).toBe(false)

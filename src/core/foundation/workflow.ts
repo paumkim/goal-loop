@@ -348,6 +348,22 @@ export function ensureGoalRuntimeLayout(projectRoot: string, learningPath?: stri
   return { created, existing }
 }
 
+/**
+ * Whether this repository already carries a coordinator marker: an existing
+ * `.term/coordinator/config.json` or `state.json`, or the coordinator binary vendored
+ * under `packages/coordinator/bin`. A plain repository has none of these, and seeding
+ * the layout there would create the very files `detectCoordinator` keys on — converting
+ * an ordinary repo into a coordinator repo (and flipping its commit policy) merely
+ * because the plugin started in it.
+ */
+function hasCoordinatorMarker(projectRoot: string): boolean {
+  return (
+    existsSync(join(projectRoot, ".term", "coordinator", "config.json")) ||
+    existsSync(join(projectRoot, ".term", "coordinator", "state.json")) ||
+    existsSync(join(projectRoot, "packages", "coordinator", "bin", "coordinator"))
+  )
+}
+
 /** Ensure coordinator/workplace layout in a git repo (create-if-missing, never overwrite). */
 function ensureCoordinatorWorkplaceLayout(projectRoot: string): { created: string[]; existing: string[] } {
   const created: string[] = []
@@ -562,9 +578,15 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     if (!existsSync(join(projectRoot, ".git"))) {
       return { created: [], existing: [], notes: ["not a git repository"] }
     }
-    const coord = ensureCoordinatorWorkplaceLayout(projectRoot)
-    created.push(...coord.created)
-    existing.push(...coord.existing)
+    // Seed (or fill gaps in) the coordinator layout only for a repository that already
+    // carries a coordinator marker. A plain repo gets no `.term/coordinator` here: those
+    // files are what `detectCoordinator` keys on, so creating them unconditionally would
+    // convert any repo the plugin starts in into a coordinator repo.
+    if (hasCoordinatorMarker(projectRoot)) {
+      const coord = ensureCoordinatorWorkplaceLayout(projectRoot)
+      created.push(...coord.created)
+      existing.push(...coord.existing)
+    }
 
     // The coordinator workflow expects a `dev` integration branch. Create it at current HEAD when missing;
     // never switch branches, rename `main`, or move an existing ref. No commits yet -> nothing to point at.

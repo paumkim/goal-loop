@@ -126,24 +126,33 @@ describe("appendGitignoreRules", () => {
 })
 
 describe("ensureStartupScaffold", () => {
-  test("provisions full workflow scaffold in a fresh git repo (idempotent, no overwrites)", () => {
+  test("provisions full workflow scaffold in a fresh git repo without seeding coordinator state (idempotent, no overwrites)", () => {
     const root = plainRepo()
     const first = ensureStartupScaffold({ projectRoot: root, learningPath: ".term/goal-loop/learnings.jsonl" })
-    expect(first.created).toContain(".term/coordinator/config.json")
-    expect(first.created).toContain(".term/coordinator/state.json")
-    expect(first.created).toContain("worktree")
+    // A plain repo carries no coordinator marker, so startup must not create the layout
+    // detectCoordinator keys on — that would convert any repo into a coordinator repo.
+    expect(first.created).not.toContain(".term/coordinator/config.json")
+    expect(first.created).not.toContain(".term/coordinator/state.json")
+    expect(first.created).not.toContain("worktree")
+    expect(existsSync(join(root, ".term/coordinator"))).toBe(false)
+    expect(existsSync(join(root, "worktree"))).toBe(false)
     expect(first.created).toContain(".term/goal-loop")
     expect(first.created).toContain("SPEC.md")
     expect(first.created).toContain("docs/README.md")
     expect(first.created).toContain("MAINTAINER.md")
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".term/goal-loop/")
 
+    // Once a coordinator marker exists, startup fills the layout gaps without overwriting.
     writeFileSync(join(root, "SPEC.md"), "# Custom\n")
+    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
     writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":"main","worktreeDir":"wt"}')
     const second = ensureStartupScaffold({ projectRoot: root, learningPath: ".term/goal-loop/learnings.jsonl" })
-    expect(second.created).toEqual([])
+    expect(second.created).toEqual(["worktree", ".term/coordinator/state.json"])
     expect(readFileSync(join(root, "SPEC.md"), "utf8")).toBe("# Custom\n")
     expect(JSON.parse(readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).devBranch).toBe("main")
+
+    const third = ensureStartupScaffold({ projectRoot: root, learningPath: ".term/goal-loop/learnings.jsonl" })
+    expect(third.created).toEqual([])
   })
   test("creates a dev branch at HEAD when missing, never touching the checked-out branch or main", () => {
     const root = plainRepo()
@@ -194,5 +203,14 @@ describe("ensureStartupScaffold", () => {
     expect(result.existing).toContain(".term/coordinator/config.json")
     expect(readFileSync(join(root, "SPEC.md"), "utf8")).toBe("# Existing\n")
     expect(JSON.parse(readFileSync(join(root, ".term/coordinator/config.json"), "utf8"))).toEqual({ devBranch: "dev", worktreeDir: "worktree" })
+  })
+  test("seeds coordinator layout when only the vendored coordinator binary is present", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, "packages/coordinator/bin"), { recursive: true })
+    writeFileSync(join(root, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(result.created).toContain(".term/coordinator/config.json")
+    expect(result.created).toContain(".term/coordinator/state.json")
+    expect(result.created).toContain("worktree")
   })
 })
