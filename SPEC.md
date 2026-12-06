@@ -1326,7 +1326,7 @@ finding names the workstream that resolves it. Line numbers refer to the tree at
   A client asking "what goals exist" can ask the host to compact sessions it does not even render.
   Proposed fix: split restore into adopt (pure) vs adopt+boundary-fan-out; the RPC read path adopts without requesting compaction.
   Resolution: Workstream AG — `restore({ boundaryCompact: false })`; RPC list is adopt-only.
-- **A-4 (medium) — `src/runtime/controller/core.ts:699-720` — `restore()` requests a boundary compaction for plain (non-loop) goals.**
+- **A-4 (medium) — `src/runtime/controller/lifecycle.ts:83-119` — `restore()` requests a boundary compaction for plain (non-loop) goals.**
   The `loopEnabled` check is absent: any active record, including a plain `/goal`, gets a boundary compaction after a restart. This
   contradicts the documented discipline that plain goals never reach the boundary-compaction path (see `COMPACT_MISS_CAP` comment in
   `src/core/foundation/types.ts`). Proposed fix: restrict the restore-time fan-out to `record.loopEnabled` records (or document plain-goal compaction at restore if intended); pin with a test.
@@ -1352,12 +1352,12 @@ finding names the workstream that resolves it. Line numbers refer to the tree at
   `onUserPrompt`, `evaluationFailed`, `handleFailure` (intentional fire-and-forget there, results superseded by the next commit) — but the
   set path is the one place a lost write silently un-sets the goal. Proposed fix: `await this.commit(record)` in `set()`.
   Resolution: Workstream AI — set() awaits the initial commit; pin test added.
-- **A-9 (medium) — `src/runtime/store.ts:63-66`, `src/runtime/controller/core.ts:952-980` — `finish()` re-saves the record via
+- **A-9 (medium) — `src/runtime/store.ts:63-66`, `src/runtime/controller/transitions.ts:142-201` — `finish()` re-saves the record via
   `store.save` directly, bypassing `commit()`'s no-op cache.** The final spend snapshot is written with the pre-`final` serialized string
   still in `lastCommit`; correctness survives (the next identical `commit()` re-saves), but the cache invariant "lastCommit mirrors the
   durable state" is broken. Proposed fix: route the final save through `commit()` (set `record.final` then `await this.commit(record)`).
   Resolution: Workstream AK — snapshot re-save routes through commit; no-op cache invariant restored.
-- **A-10 (low) — `src/runtime/controller/core.ts:952-980` — final spend snapshot is fire-and-forget with no retry.** If the snapshot save
+- **A-10 (low) — `src/runtime/controller/transitions.ts:142-201` — final spend snapshot is fire-and-forget with no retry.** If the snapshot save
   fails it is only logged; the record on disk lacks `final` and `/goal` history loses spend. Acceptable: the error is logged and the
   snapshot is best-effort — waived with reason (spend snapshot is informational, not load-bearing for loop correctness).
 - **A-11 (low) — `src/tui.tsx` — `entries()` map is never pruned.** Sessions that go terminal (or are deleted) stay in the map for the
