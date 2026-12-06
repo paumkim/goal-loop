@@ -2472,6 +2472,21 @@
       "submittedAt": "2026-12-06T06:26:06Z",
       "mergedAt": "2026-12-06T06:27:57Z",
       "mergedInto": "dev"
+    },
+    "learning-terminal-ids-log-errors": {
+      "agent": "build",
+      "paths": "src/core/telemetry/learning-log.ts,src/runtime/controller/core.ts,test/runtime/learning-log.test.ts",
+      "branch": "wt/learning-terminal-ids-log-errors",
+      "worktree": "worktree/wt-learning-terminal-ids-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T06:31:56Z",
+      "activityAt": "2026-12-06T06:40:42Z",
+      "activity": "submitted learning-terminal-ids-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T06:31:56Z",
+      "submittedAt": "2026-12-06T06:40:42Z",
+      "mergedAt": "2026-12-06T06:42:29Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
