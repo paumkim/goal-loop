@@ -37,7 +37,7 @@
  *     artifact of a previous run — the inventory is complete, not self-concealing.
  */
 import { createHash } from "node:crypto"
-import { closeSync, openSync, readSync, readdirSync } from "node:fs"
+import { closeSync, openSync, readSync, readdirSync, statSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { artifactName, inlineCode, isoOf, uniquePath } from "./dossier.ts"
 import { MAX_EXPORT_ATTEMPTS } from "./dossier-export.ts"
@@ -120,20 +120,40 @@ function hashFile(path: string): { bytes: number; sha256: string } {
 /**
  * Scans `dir` for dossier-family artifacts. I/O by design and kept out of `buildDossierIndex`:
  * reads each candidate in bounded chunks, measures the bytes it read, hashes them. Directories and
- * non-regular files never match the artifact shape and are ignored without a note; a matching
- * regular file that fails the read is counted in `skipped`. Results are sorted by name so the
+ * non-regular files never match the artifact shape and are ignored without a note; a symlink to a
+ * regular file is followed and hashed, and a matching link that cannot be statted (ELOOP) is
+ * counted in `skipped`; a matching regular file that fails the read is likewise counted. Results are sorted by name so the
  * document is deterministic for a stable directory.
  */
+/** Only ENOENT/ENOTDIR prove a path absent; a looped link (ELOOP) leaves its presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
 export function scanDossierArtifacts(dir: string): ScannedDossierArtifacts {
   const targetDir = resolve(dir)
   const candidates: string[] = []
+  let skipped = 0
   for (const item of readdirSync(targetDir, { withFileTypes: true })) {
-    if (!item.isFile()) continue
     if (dossierArtifactKind(item.name) === undefined) continue
-    candidates.push(item.name)
+    if (item.isFile()) {
+      candidates.push(item.name)
+      continue
+    }
+    if (!item.isSymbolicLink()) continue // directories and other non-regular files are ignored, as documented
+    // A symlink is not a regular file to the dirent, but the hash below opens the path and
+    // follows it: a link to a regular file is inventoried by its bytes. A link whose target
+    // cannot be statted at all (ELOOP) matches the artifact shape yet cannot be read, so it
+    // counts as skipped instead of vanishing from the index uncounted; a dangling link
+    // (ENOENT/ENOTDIR) simply proves there is no artifact at that name.
+    try {
+      if (statSync(join(targetDir, item.name)).isFile()) candidates.push(item.name)
+    } catch (error) {
+      if (!provesAbsence(error)) skipped += 1
+    }
   }
   const entries: DossierIndexEntry[] = []
-  let skipped = 0
   for (const name of candidates) {
     const kind = dossierArtifactKind(name) as DossierArtifactKind
     try {

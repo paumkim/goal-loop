@@ -33,6 +33,19 @@ describe("loadConfig failures", () => {
     }
   })
 
+  test("a config path under a regular file proves absence (ENOTDIR) and stays silent", () => {
+    const dir = tempDir()
+    try {
+      const fileAsDir = join(dir, "not-a-dir")
+      writeFileSync(fileAsDir, "")
+      const errors: unknown[] = []
+      expect(loadConfig(join(fileAsDir, "config.json"), (error) => errors.push(error))).toEqual({})
+      expect(errors).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("an unreadable config (non-ENOENT) falls back to defaults but reports through onError", () => {
     const dir = tempDir()
     try {

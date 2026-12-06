@@ -5,6 +5,12 @@ import type { GoalRecord, GoalStatus, UsageSnapshot, Verdict, VerdictEntry } fro
 
 const LEARNING_LOG_VERSION = 1 as const
 
+/** Only ENOENT/ENOTDIR prove a journal absent; a looped or unreadable one still reports. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
 type LearningEntryKind = "goal_terminal" | "turn_verdict" | "goal_armed" | "session_outcome"
 
 interface LearningEntryBase {
@@ -255,7 +261,7 @@ export function readLoggedTerminalGoalIDs(
     }
   } catch (error) {
     // Fail closed: no journal read means no confirmed outcomes.
-    if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+    if (!provesAbsence(error)) {
       try {
         onError?.(error)
       } catch {
@@ -368,7 +374,7 @@ export function readLearningEntriesTail(
       closeSync(fd)
     }
   } catch (error) {
-    if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+    if (!provesAbsence(error)) {
       try {
         onError?.(error)
       } catch {
@@ -397,7 +403,7 @@ export function readRecentLearnings(
   try {
     return recentLearningsFromEntries(parseLearningEntries(readFileSync(target, "utf8")), limit)
   } catch (error) {
-    if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+    if (!provesAbsence(error)) {
       try {
         onError?.(error)
       } catch {

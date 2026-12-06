@@ -418,7 +418,7 @@ function coordinatorDevBranch(projectRoot: string, notes: string[]): string {
     // (unreadable or malformed) still falls back to the seeded default, but leaves a trace in
     // `notes` — logged once per startup as "startup scaffold" — instead of silently creating
     // `dev` when the configured branch may have been something else.
-    if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+    if (!provesAbsence(error)) {
       notes.push(`.term/coordinator/config.json: could not be read (${String(error)}), using "dev" branch`)
     }
   }

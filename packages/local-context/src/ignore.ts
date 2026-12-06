@@ -145,7 +145,8 @@ export function loadIgnoreRules(root: string, onError?: (error: unknown) => void
     text = readFileSync(join(root, IGNORE_FILE_NAME), "utf8")
   } catch (error) {
     // No custom ignore file; built-in defaults still apply.
-    if ((error as { code?: unknown } | null)?.code !== "ENOENT") reportLoadError(error)
+    const code = (error as { code?: unknown } | null)?.code
+    if (code !== "ENOENT" && code !== "ENOTDIR") reportLoadError(error)
   }
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim()

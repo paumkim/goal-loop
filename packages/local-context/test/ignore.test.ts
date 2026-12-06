@@ -74,6 +74,20 @@ describe(".local-contextignore", () => {
     expect(errors).toEqual([])
   })
 
+  test("an ignore path under a regular file proves absence (ENOTDIR) and stays silent", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      const fileAsDir = join(root, "not-a-dir")
+      writeFileSync(fileAsDir, "")
+      const errors: unknown[] = []
+      const loaded = loadIgnoreRules(fileAsDir, (error) => errors.push(error))
+      expect(errors).toEqual([])
+      expect(isIgnoredPath(join(fileAsDir, ".env"), fileAsDir, loaded)).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("an unreadable ignore file reports through onError but defaults still apply", () => {
     const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
     try {

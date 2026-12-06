@@ -5269,7 +5269,8 @@ var createGoalMirror = (dir = join2(tmpdir(), "goal-loop-mirror")) => {
       readFailureBySession.delete(sessionID);
       return parsed;
     } catch (error) {
-      if (error?.code === "ENOENT") {
+      const code = error?.code;
+      if (code === "ENOENT" || code === "ENOTDIR") {
         readFailureBySession.delete(sessionID);
         return;
       }
@@ -5290,7 +5291,7 @@ var createGoalMirror = (dir = join2(tmpdir(), "goal-loop-mirror")) => {
 };
 
 // src/tui/actions.ts
-import { readFileSync as readFileSync2, readdirSync as readdirSync2, statSync as statSync2 } from "fs";
+import { readFileSync as readFileSync2, readdirSync as readdirSync2, statSync as statSync3 } from "fs";
 import { join as join4 } from "path";
 
 // src/core/evidence/dossier-review.ts
@@ -5383,7 +5384,7 @@ function reviewSummaryLine(review) {
 
 // src/core/evidence/dossier-index.ts
 import { createHash } from "crypto";
-import { closeSync, openSync, readSync, readdirSync } from "fs";
+import { closeSync, openSync, readSync, readdirSync, statSync as statSync2 } from "fs";
 import { join as join3, resolve as resolve4 } from "path";
 var dossierIndexName = (nowMs, attempt = 0) => artifactName("dossier-index", nowMs, attempt);
 var STAMP = String.raw`\d{8}-\d{6}(?:-[1-9]\d*)?`;
@@ -5420,18 +5421,32 @@ function hashFile(path) {
   }
   return { bytes, sha256: hash.digest("hex") };
 }
+var provesAbsence = (error) => {
+  const code = error?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+};
 function scanDossierArtifacts(dir) {
   const targetDir = resolve4(dir);
   const candidates = [];
+  let skipped = 0;
   for (const item of readdirSync(targetDir, { withFileTypes: true })) {
-    if (!item.isFile())
-      continue;
     if (dossierArtifactKind(item.name) === undefined)
       continue;
-    candidates.push(item.name);
+    if (item.isFile()) {
+      candidates.push(item.name);
+      continue;
+    }
+    if (!item.isSymbolicLink())
+      continue;
+    try {
+      if (statSync2(join3(targetDir, item.name)).isFile())
+        candidates.push(item.name);
+    } catch (error) {
+      if (!provesAbsence(error))
+        skipped += 1;
+    }
   }
   const entries = [];
-  let skipped = 0;
   for (const name of candidates) {
     const kind = dossierArtifactKind(name);
     try {
@@ -5786,7 +5801,7 @@ function createDossierActions(deps) {
       try {
         candidates = sealedDossierCandidates(readdirSync2(directory), (name) => {
           try {
-            return statSync2(join4(directory, name)).mtimeMs;
+            return statSync3(join4(directory, name)).mtimeMs;
           } catch {
             return 0;
           }

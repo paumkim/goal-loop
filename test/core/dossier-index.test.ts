@@ -9,7 +9,7 @@
  * carries every arm.
  */
 import { describe, expect, test, beforeEach, afterEach } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, existsSync, readdirSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync, existsSync, readdirSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -166,6 +166,20 @@ describe("scanDossierArtifacts", () => {
     const second = scan.entries[1]!
     expect(second.kind).toBe("sealed")
     expect(second.bytes).toBe(Buffer.byteLength("smaller\n", "utf8"))
+  })
+
+  test("a symlinked artifact is hashed through the link; a looped artifact link counts as skipped, never silently ignored", () => {
+    writeFileSync(join(dir, "goal-dossier-20261116-172233.md"), content)
+    writeFileSync(join(dir, "target-outside-scan.md"), "linked bytes\n")
+    symlinkSync(join(dir, "target-outside-scan.md"), join(dir, "goal-dossier-sealed-20261116-172233.md"))
+    const looped = join(dir, "goal-dossier-review-20261116-172233.md")
+    symlinkSync(looped, looped)
+    const scan = scanDossierArtifacts(dir)
+    expect(scan.entries.map((e) => e.name)).toEqual([
+      "goal-dossier-20261116-172233.md",
+      "goal-dossier-sealed-20261116-172233.md",
+    ])
+    expect(scan.skipped).toBe(1)
   })
 
   test("an empty directory scans to no entries and nothing skipped", () => {

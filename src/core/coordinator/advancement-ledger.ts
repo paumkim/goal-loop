@@ -83,7 +83,8 @@ export async function readAdvancementLedger(
   try {
     text = await readFile(ledgerPath, "utf8")
   } catch (error) {
-    if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+    const code = (error as { code?: unknown } | null)?.code
+    if (code !== "ENOENT" && code !== "ENOTDIR") {
       try {
         onError?.(error)
       } catch {

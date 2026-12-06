@@ -116,10 +116,11 @@ export const createGoalMirror = (dir: string = join(tmpdir(), "goal-loop-mirror"
       readFailureBySession.delete(sessionID)
       return parsed
     } catch (error) {
-      // ENOENT is the ordinary absent mirror (no goal yet, or cleared): never warn for it, and
-      // forget any earlier failure so a future corrupt file is reported afresh. Every other
-      // failure (unreadable, malformed JSON) must not pass as that absence.
-      if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      // ENOENT/ENOTDIR prove the ordinary absent mirror (no goal yet, or cleared): never warn
+      // for it, and forget any earlier failure so a future corrupt file is reported afresh.
+      // Every other failure (unreadable, malformed JSON) must not pass as that absence.
+      const code = (error as NodeJS.ErrnoException | undefined)?.code
+      if (code === "ENOENT" || code === "ENOTDIR") {
         readFailureBySession.delete(sessionID)
         return undefined
       }

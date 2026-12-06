@@ -50,7 +50,8 @@ export function loadConfigFromDir(dir: string): Config {
   } catch (error) {
     // Only a genuinely absent file is "no config". A malformed or unreadable file must surface its
     // own failure instead of sending the user to `loop init`, which would overwrite the real config.
-    if ((error as { code?: unknown } | null)?.code === "ENOENT") {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === "ENOENT" || code === "ENOTDIR") {
       throw new Error(`loop: no config at ${path}. Run: loop init --parent <session-id>`);
     }
     throw new Error(`loop: could not read config at ${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
