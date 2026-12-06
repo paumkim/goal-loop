@@ -2554,6 +2554,21 @@
       "submittedAt": "2026-12-06T07:11:11Z",
       "mergedAt": "2026-12-06T07:13:00Z",
       "mergedInto": "dev"
+    },
+    "failure-artifact-log-errors": {
+      "agent": "build",
+      "paths": "src/core/judging/failure-signature.ts,src/runtime/controller/evaluation.ts,test/core/failure-signature.test.ts",
+      "branch": "wt/failure-artifact-log-errors",
+      "worktree": "worktree/wt-failure-artifact-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T07:22:22Z",
+      "activityAt": "2026-12-06T07:25:27Z",
+      "activity": "submitted failure-artifact-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T07:22:22Z",
+      "submittedAt": "2026-12-06T07:25:27Z",
+      "mergedAt": "2026-12-06T07:27:16Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
