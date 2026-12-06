@@ -3,7 +3,7 @@
  * rotation so very long sessions cannot grow the log without bound.
  */
 import { describe, expect, test, afterEach } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { withFileSink, FILE_LOG_MAX_BYTES } from "../../src/core/telemetry/file-log.ts"
@@ -55,7 +55,46 @@ describe("withFileSink", () => {
     // A directory as the target path makes appendFileSync throw; the base logger must still see the line.
     const log = withFileSink(logger, dir)
     expect(() => log.warn("still logged", { a: 1 })).not.toThrow()
-    expect(calls).toEqual([{ level: "warn", message: "still logged", value: { a: 1 } }])
+    expect(calls[0]).toEqual({ level: "warn", message: "still logged", value: { a: 1 } })
+    // ...and the sink failure itself reaches the base logger instead of dropping lines silently.
+    expect(calls.some((call) => call.level === "warn" && call.message.includes("goal log file write failed"))).toBe(true)
+  })
+
+  test("a persistently unwritable target warns once per distinct failure, and a successful write re-arms it", () => {
+    const dir = scratch()
+    const blocked = join(dir, "goal.log")
+    mkdirSync(blocked) // a directory at the target makes every append fail (EISDIR)
+    const { logger, calls } = recordingLogger()
+    const log = withFileSink(logger, blocked)
+    const failureWarnings = (): number => calls.filter((call) => call.message.includes("goal log file write failed")).length
+    // The sink runs on every line: the same failure must not warn per line.
+    log.info("one")
+    log.info("two")
+    expect(failureWarnings()).toBe(1)
+    // Recovery clears the dedupe memory...
+    rmSync(blocked, { recursive: true, force: true })
+    log.info("recovered")
+    expect(JSON.parse(readFileSync(blocked, "utf8").trim()).message).toBe("recovered")
+    // ...so a later failure of the same kind is reported afresh.
+    rmSync(blocked, { force: true })
+    mkdirSync(blocked)
+    log.info("three")
+    expect(failureWarnings()).toBe(2)
+  })
+
+  test("a throwing base logger for the failure report never breaks the caller", () => {
+    const dir = scratch()
+    const blocked = join(dir, "goal.log")
+    mkdirSync(blocked)
+    const logger: Logger = {
+      info: () => {},
+      warn: () => {
+        throw new Error("base logger failed")
+      },
+      error: () => {},
+    }
+    const log = withFileSink(logger, blocked)
+    expect(() => log.info("still safe")).not.toThrow()
   })
 
   test("creates a missing parent directory on first write", () => {

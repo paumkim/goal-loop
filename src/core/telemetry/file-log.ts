@@ -84,6 +84,23 @@ export function withFileSink(base: Logger, file: string | undefined, options: Fi
   const now = options.now ?? Date.now
   const maxBytes = options.maxBytes ?? FILE_LOG_MAX_BYTES
 
+  // The sink runs on every log line, so a persistently unwritable target must not warn through
+  // `base` on every line — nor, as before, drop every line with no trace while the operator
+  // believes `OPENCODE_GOAL_LOG_FILE` is recording. Warn once per distinct failure through the
+  // base logger (not this wrapper, so no recursion); a successful write clears the memory so a
+  // later failure is reported afresh.
+  let lastWriteFailure: string | undefined
+  const warnWriteFailureOnce = (error: unknown): void => {
+    const signature = String(error)
+    if (lastWriteFailure === signature) return
+    lastWriteFailure = signature
+    try {
+      base.warn("goal log file write failed; lines will not be recorded", { file: target, error: signature })
+    } catch {
+      // Logging must never break the caller — including the failure report itself.
+    }
+  }
+
   const write = (level: "debug" | "info" | "warn" | "error", message: string, value?: Record<string, unknown>): void => {
     try {
       rotateIfNeeded(target, maxBytes)
@@ -93,12 +110,14 @@ export function withFileSink(base: Logger, file: string | undefined, options: Fi
       try {
         appendFileSync(target, `${line}\n`)
       } catch {
-        // Parent directory may not exist yet; create it once and retry. Beyond that, give up silently.
+        // Parent directory may not exist yet; create it once and retry. Beyond that, the outer
+        // catch reports the failure instead of dropping lines silently forever.
         mkdirSync(dirname(target), { recursive: true })
         appendFileSync(target, `${line}\n`)
       }
-    } catch {
-      // Logging must never break the caller.
+      lastWriteFailure = undefined
+    } catch (error) {
+      warnWriteFailureOnce(error)
     }
   }
 
