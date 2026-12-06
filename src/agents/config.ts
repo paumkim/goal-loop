@@ -29,8 +29,14 @@ export interface ForegroundSettings {
 export function defaultConfigPaths(home = homedir()): string[] {
   return ["opencode.jsonc", "opencode.json"].map((name) => join(home, ".config", "opencode", name))
 }
-/** Minimal JSONC reader: strip comments and trailing commas, then JSON.parse. Unparseable input reads as `{}`. */
-export function parseJsonc(raw: string): Record<string, unknown> {
+/**
+ * Minimal JSONC reader: strip comments and trailing commas, then JSON.parse. Unparseable input reads as `{}`
+ * — the same fold as a missing file — but surfaces through `onError` first, mirroring `readHostBackground`'s
+ * read-failure reporting: a malformed user config otherwise reads as "unset", so an explicit
+ * `background: false` silently never activates its wrapper and nobody learns why. A throwing `onError`
+ * hook is fenced off, mirroring the store's error hook.
+ */
+export function parseJsonc(raw: string, onError?: (error: unknown) => void): Record<string, unknown> {
   const stripped = raw
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1")
@@ -38,7 +44,12 @@ export function parseJsonc(raw: string): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(stripped)
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
-  } catch {
+  } catch (error) {
+    try {
+      onError?.(error)
+    } catch {
+      // A throwing error hook must not break the config read.
+    }
     return {}
   }
 }
@@ -64,9 +75,10 @@ export function readBackgroundKey(config: Record<string, unknown>, kind: "subage
  * Read the host config files. A key keeps the first value found; absent keys stay `undefined`.
  *
  * A missing file contributes nothing silently — the default paths are probed, so absence is the
- * common case. Any other read failure also contributes nothing and the next path is still tried,
- * but surfaces through `onError` first: an unreadable config otherwise reads as "unset", so an
- * explicit `background: false` silently never activates its wrapper and nobody learns why.
+ * common case. Any other read failure (or unparseable content, via `parseJsonc`) also contributes
+ * nothing and the next path is still tried, but surfaces through `onError` first: an unreadable
+ * config otherwise reads as "unset", so an explicit `background: false` silently never activates
+ * its wrapper and nobody learns why.
  * A throwing `onError` hook is fenced off, mirroring the store's error hook.
  */
 export function readHostBackground(
@@ -93,7 +105,7 @@ export function readHostBackground(
       }
       continue
     }
-    const config = parseJsonc(raw)
+    const config = parseJsonc(raw, options.onError)
     if (subagent === undefined) subagent = readBackgroundKey(config, "subagent")
     if (shell === undefined) shell = readBackgroundKey(config, "shell")
   }
