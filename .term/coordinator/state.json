@@ -2750,6 +2750,21 @@
       "submittedAt": "2026-12-06T09:03:30Z",
       "mergedAt": "2026-12-06T09:05:19Z",
       "mergedInto": "dev"
+    },
+    "local-context-ignore-read-log-errors": {
+      "agent": "build",
+      "paths": "packages/local-context/src/ignore.ts,packages/local-context/src/watcher.ts,packages/local-context/src/daemon.ts,packages/local-context/test/ignore.test.ts",
+      "branch": "wt/local-context-ignore-read-log-errors",
+      "worktree": "worktree/wt-local-context-ignore-read-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T09:09:58Z",
+      "activityAt": "2026-12-06T09:13:01Z",
+      "activity": "submitted local-context-ignore-read-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T09:09:58Z",
+      "submittedAt": "2026-12-06T09:13:01Z",
+      "mergedAt": "2026-12-06T09:14:49Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
