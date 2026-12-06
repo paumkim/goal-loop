@@ -45,6 +45,7 @@ frames the UI snapshot tests assert; the shared helpers keep flag parsing and th
 | `spec-anchors.ts` | Ensure/append per-slug SPEC workstream anchors (zero-line inline anchors); `archive` rotates the oldest blocks into `specs/archive/workstreams.md` when SPEC.md exceeds its cap. `ensure`/`append` archive automatically too. |
 | `tabs.ts` | Instant roster of open session tabs (`list`, `count`, `new`, `open`); create or resume a tab in the current project. Run as `bun run tabs`. |
 | `todo-triage-audit.ts` | Read-only `TODO` marker triage. |
+| `backlog-harvest.ts` | Upsert `TODO` markers into `docs/improvement-backlog.json` (`--apply` writes; dry-run by default). |
 
 ## Where the detail lives
 
