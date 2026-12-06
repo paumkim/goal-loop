@@ -1945,13 +1945,15 @@
       "paths": "packages/local-context/src/daemon.ts,packages/local-context/test/graceful-shutdown.test.ts",
       "branch": "wt/local-context-live-socket-guard",
       "worktree": "worktree/wt-local-context-live-socket-guard",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-06T00:37:08Z",
       "activityAt": "2026-12-06T00:40:55Z",
       "activity": "submitted local-context-live-socket-guard — awaiting merge",
       "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
       "sessionAt": "2026-12-06T00:37:08Z",
-      "submittedAt": "2026-12-06T00:40:55Z"
+      "submittedAt": "2026-12-06T00:40:55Z",
+      "mergedAt": "2026-12-06T00:52:10Z",
+      "mergedInto": "dev"
     },
     "changed-paths-best-effort-dead": {
       "agent": "work-loop",
@@ -1964,6 +1966,18 @@
       "activity": "claimed changed-paths-best-effort-dead — ready for work",
       "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
       "sessionAt": "2026-12-06T00:42:03Z"
+    },
+    "parallel-gate-dedupe": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator-auto-protocol.test.ts,test/coordinator/coordinator-lease-races.test.ts,test/coordinator/coordinator-wait.test.ts,docs/parallel-work.md,AGENTS.md,packages/coordinator/README.md,SPEC.md,docs/changelog.html",
+      "branch": "wt/parallel-gate-dedupe",
+      "worktree": "worktree/wt-parallel-gate-dedupe",
+      "status": "claimed",
+      "createdAt": "2026-12-06T00:52:06Z",
+      "activityAt": "2026-12-06T00:52:06Z",
+      "activity": "claimed parallel-gate-dedupe — ready for work",
+      "session": "ses_db72f0accffe7cwEEgul7KF64U",
+      "sessionAt": "2026-12-06T00:52:06Z"
     }
   },
   "mergeLock": null,
