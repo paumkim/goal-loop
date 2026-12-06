@@ -2233,13 +2233,15 @@
       "paths": "src/plugin/harness/index.ts,test/plugin/planner.test.ts",
       "branch": "wt/planner-model-lookup-log-errors",
       "worktree": "worktree/wt-planner-model-lookup-log-errors",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-06T04:13:20Z",
       "activityAt": "2026-12-06T04:14:26Z",
       "activity": "submitted planner-model-lookup-log-errors — awaiting merge",
       "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
       "sessionAt": "2026-12-06T04:13:20Z",
-      "submittedAt": "2026-12-06T04:14:26Z"
+      "submittedAt": "2026-12-06T04:14:26Z",
+      "mergedAt": "2026-12-06T04:18:42Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
