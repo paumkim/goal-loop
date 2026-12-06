@@ -3557,6 +3557,26 @@
       ],
       "mergedAt": "2026-12-06T20:19:59Z",
       "mergedInto": "dev"
+    },
+    "controller-facade-extraction": {
+      "agent": "tinsel-alpha",
+      "paths": "src/runtime/controller/core.ts,src/runtime/controller/host.ts,src/runtime/controller/commands.ts,src/runtime/controller/lifecycle.ts,src/runtime/controller/transitions.ts,src/runtime/controller/session-location.ts,test/core/structure.test.ts,src/runtime/controller/README.md,SPEC.md,docs/changelog.html,script/gate/src-read-lint.ts",
+      "branch": "wt/controller-facade-extraction",
+      "worktree": "worktree/wt-controller-facade-extraction",
+      "status": "done",
+      "createdAt": "2026-12-06T20:30:09Z",
+      "activityAt": "2026-12-06T20:43:03Z",
+      "activity": "submitted controller-facade-extraction — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T20:30:09Z",
+      "submittedAt": "2026-12-06T20:43:03Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T20:43:03Z",
+      "forcedScopeFiles": [
+        "docs/runtime.html"
+      ],
+      "mergedAt": "2026-12-06T20:45:09Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
