@@ -2975,6 +2975,21 @@
       "submittedAt": "2026-12-06T11:52:19Z",
       "mergedAt": "2026-12-06T11:54:09Z",
       "mergedInto": "dev"
+    },
+    "loop-planner-log-errors": {
+      "agent": "build",
+      "paths": "packages/loop/src/engine.ts,packages/loop/test/engine.test.ts",
+      "branch": "wt/loop-planner-log-errors",
+      "worktree": "worktree/wt-loop-planner-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T11:59:29Z",
+      "activityAt": "2026-12-06T12:02:58Z",
+      "activity": "submitted loop-planner-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T11:59:29Z",
+      "submittedAt": "2026-12-06T12:02:58Z",
+      "mergedAt": "2026-12-06T12:04:48Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
