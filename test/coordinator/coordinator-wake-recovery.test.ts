@@ -87,6 +87,9 @@ interface Waker {
   executing: boolean
   /** Live background work (a shell or subagent) for the target session. */
   busy: boolean
+  /** When true the idle probe rejects, as a hung or broken host read would. */
+  probeFailing: boolean
+  warnings: Array<{ message: string; fields?: Record<string, unknown> }>
 }
 
 /** Drive the 2s standby tick deterministically with in-memory storage and message/session ports. */
@@ -96,7 +99,7 @@ const waker = (statePath: string): Waker => {
   const sends: Waker["sends"] = []
   const counts = new Map<string, number>()
   const counted = new Set<string>()
-  const w: Waker = { tick: () => {}, storage, prompts, sends, counts, failing: false, executing: false, busy: false }
+  const w: Waker = { tick: () => {}, storage, prompts, sends, counts, failing: false, executing: false, busy: false, probeFailing: false, warnings: [] }
   const add = (key: string, id: string) => {
     if (counted.has(key)) return
     counted.add(key)
@@ -127,12 +130,15 @@ const waker = (statePath: string): Waker => {
   }
   startStandbyWatcher({
     ctx,
-    log: { warn: () => {} },
+    log: { warn: (message: string, fields?: Record<string, unknown>) => void w.warnings.push({ message, fields }) },
     probe: false,
     coordinatorStatePath: statePath,
     coordinatorBin: "coordinator",
     controller: { isExecuting: () => w.executing },
-    isBusy: async () => w.busy,
+    isBusy: async () => {
+      if (w.probeFailing) throw new Error("activity probe down")
+      return w.busy
+    },
     messaging: { send: async (_from: string, to: string, text: string) => {
       if (w.failing) throw new Error("mailbox down")
       sends.push({ to, text })
@@ -295,5 +301,42 @@ describe("standby watcher recovery (plugin)", () => {
     await settle()
     expect(w.sends).toHaveLength(1)
     expect(w.sends[0]!.text).toContain(`${MERGE_NEXT} lease`)
+  })
+
+  test("a failing idle probe never wakes, is reported once per failure run, and recovery re-arms the report", async () => {
+    const path = setup({ lease: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z" } })
+    const w = waker(path)
+    const key = standbyKey("ses_owner", "lease")
+    w.storage.set(key, { slug: "lease", address: "ses_owner", at: 1 })
+    w.probeFailing = true
+
+    w.tick()
+    await settle()
+    w.tick()
+    await settle()
+    // No wake while the probe fails, and the wait record survives for the next tick.
+    expect(w.sends).toHaveLength(0)
+    expect(w.prompts).toHaveLength(0)
+    expect(w.storage.has(key)).toBe(true)
+    // The stall leaves a trace, but an unchanged repeat failure does not spam one line per tick.
+    expect(w.warnings).toHaveLength(1)
+    expect(w.warnings[0]!.message).toContain("idle probe failed")
+    expect(w.warnings[0]!.fields).toMatchObject({ sessionID: "ses_owner" })
+    expect(String(w.warnings[0]!.fields?.error)).toContain("activity probe down")
+
+    // Recovery: the queued wake lands and no new warning fires.
+    w.probeFailing = false
+    w.tick()
+    await settle()
+    expect(w.sends).toHaveLength(1)
+    expect(w.warnings).toHaveLength(1)
+
+    // A later failure is a new run and reports again.
+    w.storage.set(mergeObligationKey("ses_owner", "lease"), { slug: "lease", address: "ses_owner", at: 1, notifiedAt: 0 })
+    w.probeFailing = true
+    w.tick()
+    await settle()
+    expect(w.sends).toHaveLength(1)
+    expect(w.warnings).toHaveLength(2)
   })
 })

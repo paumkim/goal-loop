@@ -149,13 +149,33 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
    * below, so behavior never regresses on hosts without this record.
    */
   const hostBusy = (sessionID: string): Promise<boolean> => hostSessionBusy(ctx, sessionID)
+  /** String() of the last reported idle-probe failure per session; an identical repeat stays silent until a probe succeeds. */
+  const lastIdleProbeError = new Map<string, string>()
+  const reportIdleProbeError = (sessionID: string, error: unknown): void => {
+    const fingerprint = String(error)
+    if (lastIdleProbeError.get(sessionID) === fingerprint) return
+    lastIdleProbeError.set(sessionID, fingerprint)
+    try {
+      log.warn("goal standby idle probe failed", { sessionID, error: fingerprint })
+    } catch {
+      // Reporting runs in the probe's catch; a throwing logger must not take the tick down.
+    }
+  }
   const isIdle = async (sessionID: string): Promise<boolean> => {
     if (controller.isExecuting(sessionID)) return false
     try {
-      if (await bounded(hostBusy(sessionID))) return false
-      return !(await bounded(isBusy(sessionID)))
-    } catch {
-      // A failed activity check must never wake: stay silent and retry on the next tick.
+      if (await bounded(hostBusy(sessionID))) {
+        lastIdleProbeError.delete(sessionID)
+        return false
+      }
+      const busy = await bounded(isBusy(sessionID))
+      lastIdleProbeError.delete(sessionID)
+      return !busy
+    } catch (error) {
+      // A failed activity check must never wake, so the tick retries — but the retry must leave a
+      // trace: a persistently failing probe otherwise suppresses every merge wake with no log line.
+      // Dedupe per unchanged failure because this runs on every 2s tick, possibly several times per tick.
+      reportIdleProbeError(sessionID, error)
       return false
     }
   }
