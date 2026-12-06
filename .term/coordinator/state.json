@@ -3127,13 +3127,15 @@
       "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts",
       "branch": "wt/cli-legacy-entry-recognition",
       "worktree": "worktree/wt-cli-legacy-entry-recognition",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-06T13:52:12Z",
       "activityAt": "2026-12-06T13:55:24Z",
       "activity": "submitted cli-legacy-entry-recognition — awaiting merge",
       "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
       "sessionAt": "2026-12-06T13:52:12Z",
-      "submittedAt": "2026-12-06T13:55:24Z"
+      "submittedAt": "2026-12-06T13:55:24Z",
+      "mergedAt": "2026-12-06T14:01:19Z",
+      "mergedInto": "dev"
     },
     "work-nothing-safe-one-line": {
       "agent": "build",
