@@ -2599,6 +2599,26 @@
       "submittedAt": "2026-12-06T07:40:06Z",
       "mergedAt": "2026-12-06T07:41:54Z",
       "mergedInto": "dev"
+    },
+    "mirror-read-log-errors": {
+      "agent": "build",
+      "paths": "src/core/judging/mirror.ts,test/tui/mirror.test.ts",
+      "branch": "wt/mirror-read-log-errors",
+      "worktree": "worktree/wt-mirror-read-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T07:44:27Z",
+      "activityAt": "2026-12-06T07:48:16Z",
+      "activity": "submitted mirror-read-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T07:44:27Z",
+      "submittedAt": "2026-12-06T07:48:16Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T07:48:16Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-12-06T07:50:04Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
