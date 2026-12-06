@@ -629,7 +629,7 @@ export class GoalController {
    */
   private surfaceChangeRiskStrictGate(sessionID: string, directory: string): void {
     try {
-      const paths = collectChangeSetPaths(directory)
+      const paths = collectChangeSetPaths(directory, (error) => this.deps.log.warn("change-risk git read failed; change set may be incomplete", { sessionID, error: errorMessage(error) }))
       if (paths.length === 0) return
       const assessment = classifyChangeRisk(paths)
       if (!assessment.highRisk) return

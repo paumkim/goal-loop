@@ -9,6 +9,11 @@ interface CollectChangedPathsOptions {
   readonly baseRefs?: readonly string[]
   /** Explicit diff base (e.g. a CI push range); takes precedence over the integration merge-base. */
   readonly base?: string
+  /**
+   * Traces failures of the substantive reads (`status`, `diff`) before they fold to "no changes".
+   * Merge-base probing of absent refs stays silent: a routine miss is not a failure.
+   */
+  readonly onError?: (error: unknown) => void
 }
 
 /** Integration refs consulted (in order) to find the merge-base for committed changes. */
@@ -18,8 +23,11 @@ const DEFAULT_INTEGRATION_BASE_REFS = ["dev", "origin/dev", "main", "origin/main
  * Create a git command runner bound to `cwd`.
  * Returns stdout with the trailing newline stripped, or `undefined` on error.
  * Preserves leading whitespace (porcelain status uses significant leading space).
+ * A failure surfaces through `onError` first when one is given, because folding a broken
+ * git (not a repository, missing binary, dubious ownership) straight to `undefined` reads
+ * downstream as "no changes". A throwing hook is fenced off, mirroring the store's hook.
  */
-export function createGitRun(cwd: string): GitRun {
+export function createGitRun(cwd: string, onError?: (error: unknown) => void): GitRun {
   return (args) => {
     try {
       return execFileSync("git", args, {
@@ -27,7 +35,12 @@ export function createGitRun(cwd: string): GitRun {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
       }).replace(/\n$/, "")
-    } catch {
+    } catch (error) {
+      try {
+        onError?.(error)
+      } catch {
+        // A throwing error hook must not break the runner.
+      }
       return undefined
     }
   }
@@ -155,14 +168,18 @@ export function resolveIntegrationBase(
  */
 export function collectChangedPaths(cwd = process.cwd(), options: CollectChangedPathsOptions = {}): string[] {
   const git = createGitRun(cwd)
+  // Only the substantive reads are traced: status is the working-tree/index union every
+  // caller relies on, and a failed diff against a resolved base loses committed changes.
+  // The merge-base probes below miss routinely for absent refs and must stay silent.
+  const traced = options.onError ? createGitRun(cwd, options.onError) : git
   const paths: string[] = []
   const statusArgs = ["status", "--porcelain"]
   if (options.untrackedFiles === "all") statusArgs.push("--untracked-files=all")
-  const porcelain = git(statusArgs)
+  const porcelain = traced(statusArgs)
   if (porcelain) paths.push(...pathsOf(porcelain.split("\n"), "porcelain"))
   const base = options.base ?? resolveIntegrationBase(git, options.baseRefs ?? DEFAULT_INTEGRATION_BASE_REFS)
   if (base) {
-    const committed = git(["diff", "--name-only", "--diff-filter=ACMRD", `${base}..HEAD`])
+    const committed = traced(["diff", "--name-only", "--diff-filter=ACMRD", `${base}..HEAD`])
     // An explicit base that git cannot resolve must not silently turn the gate into a no-op.
     if (committed === undefined && options.base) throw new Error(`invalid change-set base: ${base}`)
     if (committed?.trim()) paths.push(...pathsOf(committed.split("\n"), "name-only"))

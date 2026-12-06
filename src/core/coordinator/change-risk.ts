@@ -209,7 +209,11 @@ export function formatStrictGateNotice(assessment: ChangeRiskAssessment): string
 /** Notice title for a high-risk strict-gate surface event. */
 export const STRICT_GATE_NOTICE_TITLE = "Strict gate: high-risk change set"
 
-/** Best-effort collection of changed paths in a git working directory (working tree/index + commits ahead of base). */
-export function collectChangeSetPaths(directory: string): string[] {
-  return collectChangedPaths(directory, { untrackedFiles: "all" })
+/**
+ * Best-effort collection of changed paths in a git working directory (working tree/index + commits ahead of base).
+ * A failed substantive read folds to the paths still collected, but surfaces through `onError`
+ * first when one is given.
+ */
+export function collectChangeSetPaths(directory: string, onError?: (error: unknown) => void): string[] {
+  return collectChangedPaths(directory, { untrackedFiles: "all", onError })
 }
