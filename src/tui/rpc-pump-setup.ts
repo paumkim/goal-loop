@@ -76,6 +76,9 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
       // A malformed event must not take the plugin's render tree down.
     }
   }
+  // The core pump's diagnostics sink: a dropped or ended stream, or a failed catch-up,
+  // would otherwise only show up as a quietly stale pill while the pumps re-subscribe.
+  const pumpLog = (event: string, detail?: Record<string, unknown>) => logUiError(event, detail)
   const pumpSleep = (ms: number, signal: AbortSignal) =>
     new Promise<void>((resolve) => {
       if (signal.aborted) return resolve()
@@ -96,6 +99,7 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
     handle: handleChangedEvent,
     catchUp: deps.catchUp,
     sleep: pumpSleep,
+    log: pumpLog,
   })
   void pumpRpcEvent({
     name: "notice",
@@ -103,6 +107,7 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
     subscribe: () => deps.subscribe("notice", controller.signal),
     handle: handleNoticeEvent,
     sleep: pumpSleep,
+    log: pumpLog,
   })
   void pumpRpcEvent({
     name: "tab",
@@ -110,6 +115,7 @@ export const createRpcPump = (deps: RpcPumpDeps): { abort: () => void } => {
     subscribe: () => deps.subscribe("tab", controller.signal),
     handle: handleTabEvent,
     sleep: pumpSleep,
+    log: pumpLog,
   })
   return { abort: () => controller.abort() }
 }

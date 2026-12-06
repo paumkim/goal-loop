@@ -212,7 +212,10 @@ describe("src/tui presentational copy/button handlers", () => {
     expect(pump).toContain('logUiError("changed event handler failed", error)')
     expect(pump).toContain('logUiError("notice event handler failed", error)')
     expect(pump).toContain('logUiError("tab event handler failed", error)')
-    expect(pump.match(/logUiError\(/g) ?? []).toHaveLength(3)
+    // The fourth call is the shared pumpLog sink wired into all three pumps, so a dropped
+    // or ended stream (or failed catch-up) is traced instead of re-subscribing silently.
+    expect(pump.match(/logUiError\(/g) ?? []).toHaveLength(4)
+    expect(pump.match(/log: pumpLog/g) ?? []).toHaveLength(3)
   })
 
   test("history reason-copy faults reach the host log (ledger and trail)", () => {

@@ -7123,6 +7123,7 @@ var createRpcPump = (deps) => {
       logUiError("tab event handler failed", error);
     }
   };
+  const pumpLog = (event, detail) => logUiError(event, detail);
   const pumpSleep = (ms, signal) => new Promise((resolve) => {
     if (signal.aborted)
       return resolve();
@@ -7142,21 +7143,24 @@ var createRpcPump = (deps) => {
     subscribe: () => deps.subscribe("changed", controller.signal),
     handle: handleChangedEvent,
     catchUp: deps.catchUp,
-    sleep: pumpSleep
+    sleep: pumpSleep,
+    log: pumpLog
   });
   pumpRpcEvent({
     name: "notice",
     signal: controller.signal,
     subscribe: () => deps.subscribe("notice", controller.signal),
     handle: handleNoticeEvent,
-    sleep: pumpSleep
+    sleep: pumpSleep,
+    log: pumpLog
   });
   pumpRpcEvent({
     name: "tab",
     signal: controller.signal,
     subscribe: () => deps.subscribe("tab", controller.signal),
     handle: handleTabEvent,
-    sleep: pumpSleep
+    sleep: pumpSleep,
+    log: pumpLog
   });
   return { abort: () => controller.abort() };
 };
