@@ -2457,6 +2457,21 @@
       "submittedAt": "2026-12-06T06:16:58Z",
       "mergedAt": "2026-12-06T06:18:47Z",
       "mergedInto": "dev"
+    },
+    "learning-tail-read-log-errors": {
+      "agent": "build",
+      "paths": "src/core/telemetry/learning-log.ts,src/runtime/controller/learning.ts,test/runtime/learning-log.test.ts",
+      "branch": "wt/learning-tail-read-log-errors",
+      "worktree": "worktree/wt-learning-tail-read-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T06:23:21Z",
+      "activityAt": "2026-12-06T06:26:06Z",
+      "activity": "submitted learning-tail-read-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T06:23:21Z",
+      "submittedAt": "2026-12-06T06:26:06Z",
+      "mergedAt": "2026-12-06T06:27:57Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
