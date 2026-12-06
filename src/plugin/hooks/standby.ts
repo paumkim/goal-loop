@@ -198,7 +198,11 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       const bin = coordinatorBin ?? "coordinator"
       // A recorded NO advancement verdict means "merge now" would just re-fail the same checks:
       // name what to fix first instead of sending a bare merge-turn wake.
-      const advancement = await bounded(readAdvancementLedger(join(dirname(coordinatorStatePath), "advancement.jsonl")))
+      const advancement = await bounded(
+        readAdvancementLedger(join(dirname(coordinatorStatePath), "advancement.jsonl"), (error) =>
+          log.warn("goal advancement ledger read failed", { error: String(error) }),
+        ),
+      )
       const wakeText = (slug: string): string => {
         const failedChecks = latestAdvancementFailure(advancement, slug)
         return failedChecks.length > 0 ? mergeTurnWakeTextWithFailedChecks(slug, bin, failedChecks) : mergeTurnWakeText(slug, bin)

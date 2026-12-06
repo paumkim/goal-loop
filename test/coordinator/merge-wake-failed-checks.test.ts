@@ -89,6 +89,40 @@ describe("readAdvancementLedger", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  test("a non-missing read failure is reported through onError; a missing file stays silent", async () => {
+    // A directory where the ledger file belongs fails with EISDIR, not ENOENT. Folding that to []
+    // silently read as "no verdict recorded" and re-sent a bare merge-now wake with no trace.
+    const dir = mkdtempSync(join(tmpdir(), "advancement-ledger-"))
+    try {
+      const reported: unknown[] = []
+      const onError = (error: unknown) => {
+        reported.push(error)
+      }
+      expect(await readAdvancementLedger(join(dir, "nope.jsonl"), onError)).toEqual([])
+      expect(reported).toEqual([])
+
+      mkdirSync(join(dir, "advancement.jsonl"))
+      expect(await readAdvancementLedger(join(dir, "advancement.jsonl"), onError)).toEqual([])
+      expect(reported).toHaveLength(1)
+      expect(String(reported[0])).toContain("EISDIR")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a throwing onError hook does not break the read", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "advancement-ledger-"))
+    try {
+      mkdirSync(join(dir, "advancement.jsonl"))
+      const records = await readAdvancementLedger(join(dir, "advancement.jsonl"), () => {
+        throw new Error("hook failed")
+      })
+      expect(records).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("standby watcher uses failed-check wording", () => {
