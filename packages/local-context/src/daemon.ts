@@ -20,6 +20,9 @@ export interface DaemonOptions {
   readonly dbPath?: string
   readonly extraPatterns?: readonly RegExp[]
   readonly debounceMs?: number
+  /** Reports a failed event insert. The event is dropped (capture stays one-way and non-blocking), so
+   * this callback is the only trace that context was lost. Defaults to a stderr line. */
+  readonly onError?: (error: unknown) => void
 }
 
 export interface RunningDaemon {
@@ -87,10 +90,20 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
 
   let acceptedCount = 0
 
-  // The one async writer: capture tasks only ever call store.enqueue.
+  // The one async writer: capture tasks only ever call store.enqueue. A rejected insert drops that
+  // event by design, but it must leave a trace — otherwise a full disk reads as a healthy daemon
+  // that simply stopped seeing work.
+  const reportInsertError = (error: unknown): void => {
+    try {
+      if (options.onError) options.onError(error)
+      else process.stderr.write(`local-context: event insert failed: ${String(error)}\n`)
+    } catch {
+      // Reporting runs in the writer's catch; a throwing reporter must not take capture down.
+    }
+  }
   const accept = (event: ContextEvent): void => {
     acceptedCount += 1
-    void store.enqueue(scrubEvent(event, extraPatterns)).catch(() => undefined)
+    void store.enqueue(scrubEvent(event, extraPatterns)).catch(reportInsertError)
   }
 
   const handleLine = (line: string): void => {
