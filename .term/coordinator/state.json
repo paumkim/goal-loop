@@ -3492,6 +3492,21 @@
       "submittedAt": "2026-12-06T19:07:38Z",
       "mergedAt": "2026-12-06T19:09:42Z",
       "mergedInto": "dev"
+    },
+    "tui-refresh-app-helpers": {
+      "agent": "tinsel-alpha",
+      "paths": "src/tui/app.tsx,src/tui/app-helpers.ts,test/tui/tui-refresh-order.test.ts,script/gate/src-read-lint.ts,SPEC.md,docs/changelog.html,dist/tui.js,test/core/structure.test.ts",
+      "branch": "wt/tui-refresh-app-helpers",
+      "worktree": "worktree/wt-tui-refresh-app-helpers",
+      "status": "done",
+      "createdAt": "2026-12-06T19:14:41Z",
+      "activityAt": "2026-12-06T19:22:41Z",
+      "activity": "submitted tui-refresh-app-helpers — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T19:14:41Z",
+      "submittedAt": "2026-12-06T19:22:41Z",
+      "mergedAt": "2026-12-06T19:24:44Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
