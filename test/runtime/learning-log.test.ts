@@ -6,6 +6,7 @@ import { tmpdir } from "node:os"
 import { resolveConfig } from "../../src/core/foundation/config.ts"
 import { appendLearningEntry, buildGoalTerminalLearningEntry, buildSessionOutcomeLearningEntry, formatRecentLearnings, readLearningEntriesTail, readLoggedTerminalGoalIDs, readRecentLearnings, serializeLearningEntry } from "../../src/core/telemetry/learning-log.ts"
 import type { GoalRecord, UsageSnapshot } from "../../src/core/foundation/types.ts"
+import { recentLearningsForPrompt, type LearningHost } from "../../src/runtime/controller/learning.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
 import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, StoragePort } from "../../src/runtime/ports.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
@@ -505,5 +506,48 @@ describe("learning-log runtime emission", () => {
     h.verdicts.push({ verdict: "met", reason: "ok" })
     await h.turn()
     await expect(readFile(join(dir, ".term/goal-loop/learnings.jsonl"), "utf8")).rejects.toThrow()
+  })
+
+  test("a failed prompt-read resolution folds to no learnings but is warned, like the write path", () => {
+    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    const host = {
+      deps: {
+        config: resolveConfig({ learning: { enabled: true, path: ".term/goal-loop/learnings.jsonl" } }),
+        directory: "/tmp/project",
+        log: {
+          info() {},
+          warn(message: string, fields?: Record<string, unknown>) { warnings.push({ message, fields }) },
+          error() {},
+        },
+      },
+      directoryFor: () => { throw new Error("host detached") },
+    } as unknown as LearningHost
+    // Resolution failures on the write path already warn via appendLearning; the prompt read
+    // must not silently drop the learnings block on the same failure.
+    expect(recentLearningsForPrompt(host, baseRecord())).toBeUndefined()
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]?.message).toContain("learning log prompt read failed")
+    expect(warnings[0]?.fields?.sessionID).toBe("ses_test")
+  })
+
+  test("a missing journal on the prompt read stays silent", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-prompt-"))
+    dirs.push(dir)
+    const warnings: string[] = []
+    const host = {
+      deps: {
+        config: resolveConfig({ learning: { enabled: true, path: ".term/goal-loop/learnings.jsonl" } }),
+        directory: dir,
+        log: {
+          info() {},
+          warn(message: string) { warnings.push(message) },
+          error() {},
+        },
+      },
+      directoryFor: () => dir,
+    } as unknown as LearningHost
+    // No journal yet is the ordinary first-run case: no learnings, no warning.
+    expect(recentLearningsForPrompt(host, baseRecord())).toBeUndefined()
+    expect(warnings).toEqual([])
   })
 })

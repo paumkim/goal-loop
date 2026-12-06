@@ -91,7 +91,10 @@ export function recentLearningsForPrompt(host: LearningHost, record: GoalRecord)
         ),
       ) || undefined
     )
-  } catch {
+  } catch (error) {
+    // A failed resolution/format folds to no learnings block, but surfaces first: silently, the
+    // evaluator loses its outcome history with no trace — the write path warns on the same calls.
+    host.deps.log.warn("learning log prompt read failed", { sessionID: record.sessionID, error: errorMessage(error) })
     return undefined
   }
 }
