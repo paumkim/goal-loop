@@ -3097,12 +3097,15 @@
       "paths": "src/plugin/goal-loop/work-directive.ts,test/plugin/work-loop.test.ts",
       "branch": "wt/work-prompt-batched-leases",
       "worktree": "worktree/wt-work-prompt-batched-leases",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-06T13:14:51Z",
-      "activityAt": "2026-12-06T13:14:51Z",
-      "activity": "claimed work-prompt-batched-leases — ready for work",
+      "activityAt": "2026-12-06T13:15:51Z",
+      "activity": "submitted work-prompt-batched-leases — awaiting merge",
       "session": "ses_db488f9bfffegmCeyTaeOP6sNd",
-      "sessionAt": "2026-12-06T13:14:51Z"
+      "sessionAt": "2026-12-06T13:14:51Z",
+      "submittedAt": "2026-12-06T13:15:51Z",
+      "mergedAt": "2026-12-06T13:17:41Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
