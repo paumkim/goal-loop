@@ -2990,6 +2990,21 @@
       "submittedAt": "2026-12-06T12:02:58Z",
       "mergedAt": "2026-12-06T12:04:48Z",
       "mergedInto": "dev"
+    },
+    "loop-liveness-log-errors": {
+      "agent": "build",
+      "paths": "packages/loop/src/engine.ts,packages/loop/test/engine.test.ts",
+      "branch": "wt/loop-liveness-log-errors",
+      "worktree": "worktree/wt-loop-liveness-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T12:10:23Z",
+      "activityAt": "2026-12-06T12:12:47Z",
+      "activity": "submitted loop-liveness-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T12:10:23Z",
+      "submittedAt": "2026-12-06T12:12:47Z",
+      "mergedAt": "2026-12-06T12:14:37Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
