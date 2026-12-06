@@ -48,4 +48,36 @@ describe("createRpcPump tab stream", () => {
       pump.abort()
     }
   })
+
+  test("a dropped changed stream is logged instead of silently re-subscribing", async () => {
+    const logged: unknown[][] = []
+    const original = console.error
+    console.error = (...args: unknown[]) => { logged.push(args) }
+    const failing: AsyncIterable<unknown> = {
+      [Symbol.asyncIterator]() {
+        return {
+          async next(): Promise<IteratorResult<unknown>> { throw new Error("bus gone") },
+        }
+      },
+    }
+    const pump = createRpcPump({
+      subscribe: (name) => (name === "changed" ? failing : parked()),
+      directory: () => undefined,
+      put: () => {},
+      statusDialogOpen: () => false,
+      refreshOthers: () => {},
+      onNotice: () => {},
+      onTab: () => {},
+      catchUp: () => {},
+    })
+    try {
+      await drain()
+      // The pump re-subscribes on its own, so without this trace a dead bus reads as a
+      // quietly stale pill; the log line must name the stream and carry the failure.
+      expect(logged.some((args) => String(args[0]).includes("rpc event stream dropped") && JSON.stringify(args[1]).includes("bus gone") && JSON.stringify(args[1]).includes("changed"))).toBe(true)
+    } finally {
+      pump.abort()
+      console.error = original
+    }
+  })
 })
