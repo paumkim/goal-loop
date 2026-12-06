@@ -2735,6 +2735,21 @@
       "submittedAt": "2026-12-06T08:53:29Z",
       "mergedAt": "2026-12-06T08:55:18Z",
       "mergedInto": "dev"
+    },
+    "local-context-redact-pattern-log-errors": {
+      "agent": "build",
+      "paths": "packages/local-context/src/redact.ts,packages/local-context/src/config.ts,packages/local-context/test/redact.test.ts,packages/local-context/test/config-errors.test.ts",
+      "branch": "wt/local-context-redact-pattern-log-errors",
+      "worktree": "worktree/wt-local-context-redact-pattern-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T09:00:54Z",
+      "activityAt": "2026-12-06T09:03:30Z",
+      "activity": "submitted local-context-redact-pattern-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T09:00:54Z",
+      "submittedAt": "2026-12-06T09:03:30Z",
+      "mergedAt": "2026-12-06T09:05:19Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
