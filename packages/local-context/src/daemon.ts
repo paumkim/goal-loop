@@ -5,7 +5,7 @@
  * injected anywhere; capture is one-way into local SQLite.
  */
 import { createConnection, createServer, type Server, type Socket } from "node:net"
-import { mkdirSync, chmodSync, rmSync, statSync, unlinkSync } from "node:fs"
+import { mkdirSync, chmodSync, lstatSync, rmSync, statSync, unlinkSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { EventStore } from "./store.ts"
 import { normalizeShellEvent, scrubEvent, type ContextEvent } from "./events.ts"
@@ -46,7 +46,15 @@ const removeStaleSocket = (path: string): void => {
     if (stat.isSocket()) unlinkSync(path)
     else rmSync(path, { force: true })
   } catch {
-    // Nothing there; bind will create it.
+    // `statSync` follows symlinks: a looped or dangling stale link throws here although
+    // a path demonstrably exists, and swallowing it left the link in place for the bind
+    // to fail on. `lstatSync` sees the link itself — unlink the dead link (never its
+    // target); a proved-absent path (ENOENT/ENOTDIR) leaves nothing to remove.
+    try {
+      if (lstatSync(path).isSymbolicLink()) unlinkSync(path)
+    } catch {
+      // Nothing there, or not removable: the bind below surfaces any real error.
+    }
   }
 }
 
