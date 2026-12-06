@@ -66,6 +66,46 @@ describe("config defaults", () => {
       shellForeground: false,
     })
   })
+  test("an unparseable config is reported through onError; valid input stays silent", () => {
+    // A malformed user config otherwise reads as "unset" exactly like an unreadable one, so an
+    // explicit `background: false` in it would silently never activate its wrapper.
+    const reported: unknown[] = []
+    const onError = (error: unknown) => {
+      reported.push(error)
+    }
+    expect(parseJsonc("{ not json", onError)).toEqual({})
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("SyntaxError")
+    expect(parseJsonc(JSON.stringify({ shell: { background: false } }), onError)).toEqual({ shell: { background: false } })
+    expect(reported).toHaveLength(1)
+  })
+  test("a malformed first config file is reported and the next path still applies", () => {
+    const malformed = fixture("opencode.jsonc", "{ not json")
+    const fallback = fixture("opencode.json", JSON.stringify({ subagent: { background: false } }))
+    const reported: unknown[] = []
+    const settings = readForegroundSettings({
+      paths: [malformed, fallback],
+      onError: (error) => {
+        reported.push(error)
+      },
+    })
+    expect(settings).toEqual({ subagentForeground: true, shellForeground: false })
+    expect(reported).toHaveLength(1)
+  })
+  test("a throwing onError hook does not break the parse or skip the next path", () => {
+    const malformed = fixture("opencode.jsonc", "{ not json")
+    const fallback = fixture("opencode.json", JSON.stringify({ shell: { background: false } }))
+    const settings = readForegroundSettings({
+      paths: [malformed, fallback],
+      onError: () => {
+        throw new Error("hook failed")
+      },
+    })
+    expect(settings).toEqual({ subagentForeground: false, shellForeground: true })
+    expect(parseJsonc("{ not json", () => {
+      throw new Error("hook failed")
+    })).toEqual({})
+  })
   test("a non-missing host-config read failure is reported through onError and the next path still applies; a missing file stays silent", () => {
     // A directory where the config file belongs fails readFileSync with EISDIR, not ENOENT.
     // Folding that to "unset" silently lost an explicit `background: false` with no trace.
