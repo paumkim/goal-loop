@@ -3076,6 +3076,33 @@
       ],
       "mergedAt": "2026-12-06T13:04:42Z",
       "mergedInto": "dev"
+    },
+    "storage-refresh-log-errors": {
+      "agent": "build",
+      "paths": "src/tui/app.tsx,test/tui/tui-refresh-order.test.ts,dist/tui.js",
+      "branch": "wt/storage-refresh-log-errors",
+      "worktree": "worktree/wt-storage-refresh-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T13:12:34Z",
+      "activityAt": "2026-12-06T13:13:43Z",
+      "activity": "submitted storage-refresh-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T13:12:34Z",
+      "submittedAt": "2026-12-06T13:13:43Z",
+      "mergedAt": "2026-12-06T13:15:34Z",
+      "mergedInto": "dev"
+    },
+    "work-prompt-batched-leases": {
+      "agent": "build",
+      "paths": "src/plugin/goal-loop/work-directive.ts,test/plugin/work-loop.test.ts",
+      "branch": "wt/work-prompt-batched-leases",
+      "worktree": "worktree/wt-work-prompt-batched-leases",
+      "status": "claimed",
+      "createdAt": "2026-12-06T13:14:51Z",
+      "activityAt": "2026-12-06T13:14:51Z",
+      "activity": "claimed work-prompt-batched-leases — ready for work",
+      "session": "ses_db488f9bfffegmCeyTaeOP6sNd",
+      "sessionAt": "2026-12-06T13:14:51Z"
     }
   },
   "mergeLock": null,
