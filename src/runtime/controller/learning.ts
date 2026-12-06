@@ -84,7 +84,13 @@ export function recentLearningsForPrompt(host: LearningHost, record: GoalRecord)
     if (!file) return undefined
     // One bounded tail read feeds one bounded, focused block. Both the I/O window and the injected string are
     // capped so a long session with many goal versions cannot bloat the evaluator's context turn after turn.
-    return formatLearningsForPrompt(readLearningEntriesTail(file)) || undefined
+    return (
+      formatLearningsForPrompt(
+        readLearningEntriesTail(file, undefined, (error) =>
+          host.deps.log.warn("learning log read failed", { sessionID: record.sessionID, error: errorMessage(error) }),
+        ),
+      ) || undefined
+    )
   } catch {
     return undefined
   }
