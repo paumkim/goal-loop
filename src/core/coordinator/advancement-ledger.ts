@@ -68,10 +68,30 @@ function isAdvancementRecord(value: unknown): value is AdvancementRecord {
   )
 }
 
-/** Read and sanitize the advancement ledger; any read error or malformed entry yields no records. */
-export async function readAdvancementLedger(ledgerPath: string): Promise<AdvancementRecord[]> {
+/**
+ * Read and sanitize the advancement ledger; a missing file or malformed entry yields no records.
+ * Any other read failure also yields no records (callers must never throw), but surfaces through
+ * `onError` first — an unreadable ledger must not read as "no verdict recorded", or the standby
+ * watcher re-sends a bare merge-now wake against checks that already failed, with no trace.
+ * A throwing `onError` hook is fenced off, mirroring the store's error hook.
+ */
+export async function readAdvancementLedger(
+  ledgerPath: string,
+  onError?: (error: unknown) => void,
+): Promise<AdvancementRecord[]> {
   let text: string
-  try { text = await readFile(ledgerPath, "utf8") } catch { return [] }
+  try {
+    text = await readFile(ledgerPath, "utf8")
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+      try {
+        onError?.(error)
+      } catch {
+        // A throwing error hook must not break the read path.
+      }
+    }
+    return []
+  }
   return parseJsonStream(text).filter(isAdvancementRecord).map((record) => ({
     slug: record.slug,
     verdict: record.verdict,
