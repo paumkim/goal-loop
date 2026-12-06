@@ -204,6 +204,17 @@ describe("src/tui presentational copy/button handlers", () => {
     expect(cache.match(/logUiError\(/g) ?? []).toHaveLength(1)
   })
 
+  test("rpc pump event-handler faults reach the host log", () => {
+    // A changed/notice/tab event that faults in its handler must not take the render tree
+    // down, but a silently swallowed fault reads as a dead pill or a missing notice/tab.
+    const pump = strip(readFileSync(new URL("../../src/tui/rpc-pump-setup.ts", import.meta.url), "utf8"))
+    expect(pump).not.toContain("catch {")
+    expect(pump).toContain('logUiError("changed event handler failed", error)')
+    expect(pump).toContain('logUiError("notice event handler failed", error)')
+    expect(pump).toContain('logUiError("tab event handler failed", error)')
+    expect(pump.match(/logUiError\(/g) ?? []).toHaveLength(3)
+  })
+
   test("history reason-copy faults reach the host log (ledger and trail)", () => {
     const history = strip(readFileSync(new URL("../../src/tui/history/index.tsx", import.meta.url), "utf8"))
     expect(history).not.toMatch(/catch \{\s*\}/)

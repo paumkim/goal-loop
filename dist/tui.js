@@ -7077,21 +7077,27 @@ var createRpcPump = (deps) => {
         deps.put(parsed.sessionID, parsed.goal);
       if (deps.statusDialogOpen())
         deps.refreshOthers();
-    } catch {}
+    } catch (error) {
+      logUiError("changed event handler failed", error);
+    }
   };
   const handleNoticeEvent = (event) => {
     try {
       const notice = parseNotice(event?.data);
       if (notice)
         deps.onNotice(notice);
-    } catch {}
+    } catch (error) {
+      logUiError("notice event handler failed", error);
+    }
   };
   const handleTabEvent = (event) => {
     try {
       const sessionID = event?.data?.sessionID;
       if (typeof sessionID === "string" && sessionID)
         deps.onTab(sessionID);
-    } catch {}
+    } catch (error) {
+      logUiError("tab event handler failed", error);
+    }
   };
   const pumpSleep = (ms, signal) => new Promise((resolve) => {
     if (signal.aborted)
