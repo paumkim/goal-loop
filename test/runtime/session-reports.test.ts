@@ -238,6 +238,54 @@ describe("automatic session reports in the plugin", () => {
     }
   })
 
+  test("a failed report scan is reported unavailable instead of 'no reports'", async () => {
+    // A rejecting scan is neither empty nor missing: folding it to [] made a transient host
+    // failure read as "No session reports yet" (and "Known sessions: none" for a full read).
+    const { ctx, tools, map } = fakeContext("Stored report.", ["session.execution.succeeded"], { eventID: "scan-failure-reports" })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      ctx.storage.scan = async () => { throw new Error("storage unavailable") }
+      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      const warned: unknown[] = []
+      const originalWarn = console.warn
+      console.warn = (...args: unknown[]) => void warned.push(args)
+      let digest: any
+      let full: any
+      try {
+        digest = await reports.execute({}, toolContext("ses_parent"))
+        full = await reports.execute({ sessionID: "ses_worker" }, toolContext("ses_parent"))
+      } finally {
+        console.warn = originalWarn
+      }
+      expect(digest.content).toContain("Session reports unavailable")
+      expect(digest.content).toContain("storage unavailable")
+      expect(digest.content).not.toContain("No session reports yet")
+      expect(full.content).toContain("Session reports unavailable")
+      expect(full.content).not.toContain("No stored session report for ses_worker")
+      expect(JSON.stringify(warned)).toContain("session reports load failed")
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("goal_msg_read delivers messages but says the report digest is unavailable when its scan fails", async () => {
+    const { ctx, tools, map } = fakeContext("Stored report.", ["session.execution.succeeded"], { eventID: "scan-failure-msg-read" })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      ctx.storage.scan = async () => { throw new Error("storage unavailable") }
+      const read = tools.find((tool: any) => tool.name === "goal_msg_read")
+      const result = await read.execute({}, toolContext("ses_parent"))
+      expect(result.content).toContain("No messages for")
+      expect(result.content).toContain("[session reports unavailable")
+      expect(result.content).toContain("storage unavailable")
+      expect(result.content).not.toContain("[session reports]\n")
+    } finally {
+      await dispose()
+    }
+  })
+
   test("the digest states its bounds and how to read a full report", async () => {
     const { ctx, tools, map } = fakeContext("Short report.", ["session.execution.succeeded"], { eventID: "digest-bounds" })
     const dispose = await (plugin as any).setup(ctx)

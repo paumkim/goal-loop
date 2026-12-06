@@ -14,6 +14,7 @@ import { evaluatorChildBySession } from "../../harness.ts"
 
 export interface ToolDeps {
   readonly ctx: Plugin.Context
+  readonly log: Logger
   readonly probe: boolean
   readonly coordinatorStatePath: string | undefined
   readonly session: SessionPort
@@ -29,7 +30,17 @@ export interface ToolDeps {
 }
 
 export async function registerTools(deps: ToolDeps): Promise<void> {
-  const { ctx, probe, session, messaging, agentIdFor, replyViaJudge, deliverMessageWake, pendingMessageWakes, resetPending, recapMaxLines, recapMaxChars, emitTab } = deps
+  const { ctx, log, probe, session, messaging, agentIdFor, replyViaJudge, deliverMessageWake, pendingMessageWakes, resetPending, recapMaxLines, recapMaxChars, emitTab } = deps
+  // A failed report scan is not "no reports": log it and hand the caller the failure, or both report
+  // tools would invent an empty digest (and `goal_msg_read` would drop the digest with no trace).
+  const loadReports = async (): Promise<{ reports: Awaited<ReturnType<typeof loadSessionReports>>; failure: string | undefined }> => {
+    try {
+      return { reports: await loadSessionReports(ctx.storage), failure: undefined }
+    } catch (error) {
+      log.warn("session reports load failed", { error: String(error) })
+      return { reports: [], failure: String(error) }
+    }
+  }
   await ctx.tool.transform((editor) => {
     editor.add({
       name: "goal_msg_send",
@@ -127,12 +138,14 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
       async execute(_input, toolContext) {
         // The address lookup and the session-report load do not depend on each other; batch them so one
         // goal_msg_read call costs one round-trip instead of two.
-        const [agent, reports] = await Promise.all([agentIdFor(toolContext.sessionID), loadSessionReports(ctx.storage).catch(() => [])])
+        const [agent, loadedReports] = await Promise.all([agentIdFor(toolContext.sessionID), loadReports()])
         const messages = await messaging.drain(agent)
         const content = messages.length === 0
           ? `No messages for ${agent}.`
           : `${messages.length} message(s) for ${agent}:\n${messages.map((m) => `[${m.from}]${m.ack ? " (ack)" : ""} ${m.text}`).join("\n")}`
-        const digest = renderSessionReports(reports, 6, 200)
+        if (loadedReports.failure !== undefined)
+          return { content: `${content}\n\n[session reports unavailable: storage scan failed (${loadedReports.failure})]` }
+        const digest = renderSessionReports(loadedReports.reports, 6, 200)
         return { content: digest ? `${content}\n\n[session reports]\n${digest}` : content }
       },
     })
@@ -151,7 +164,10 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         required: [],
       } as const,
       async execute(input) {
-        const reports = await loadSessionReports(ctx.storage).catch(() => [])
+        const loadedReports = await loadReports()
+        if (loadedReports.failure !== undefined)
+          return { content: `Session reports unavailable: storage scan failed (${loadedReports.failure}).` }
+        const reports = loadedReports.reports
         const requested = (input as { sessionID?: unknown }).sessionID
         const sessionID = typeof requested === "string" ? requested.trim() : ""
         if (sessionID) {
