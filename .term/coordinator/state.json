@@ -3005,6 +3005,26 @@
       "submittedAt": "2026-12-06T12:12:47Z",
       "mergedAt": "2026-12-06T12:14:37Z",
       "mergedInto": "dev"
+    },
+    "refresh-then-storage-log-errors": {
+      "agent": "build",
+      "paths": "src/tui/app-helpers.ts,test/tui/tui-refresh-order.test.ts",
+      "branch": "wt/refresh-then-storage-log-errors",
+      "worktree": "worktree/wt-refresh-then-storage-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T12:30:39Z",
+      "activityAt": "2026-12-06T12:32:44Z",
+      "activity": "submitted refresh-then-storage-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T12:30:39Z",
+      "submittedAt": "2026-12-06T12:32:44Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T12:32:44Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-12-06T12:34:33Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
