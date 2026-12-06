@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULTS, initConfig, loadConfig, configPath } from "../src/config.ts";
+import { DEFAULTS, initConfig, loadConfig, loadConfigFromDir, configPath } from "../src/config.ts";
 
 describe("loop config", () => {
   test("maxLoops defaults to the bounded five", () => {
@@ -80,6 +80,30 @@ describe("loop config", () => {
   test("minQueue below 1 is clamped so the planner can always stock the queue", () => {
     const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
     expect(initConfig({ parent: "ses_parent", cwd, minQueue: 0 }).minQueue).toBe(1);
+  });
+
+  test("a missing config still reports no config and the init hint", () => {
+    const dir = mkdtempSync(join(tmpdir(), "loop-cfg-"));
+    expect(() => loadConfigFromDir(dir)).toThrow(`loop: no config at ${join(dir, "config.json")}. Run: loop init --parent <session-id>`);
+  });
+
+  test("a malformed config reports the read failure, not a missing config", () => {
+    const dir = mkdtempSync(join(tmpdir(), "loop-cfg-"));
+    writeFileSync(join(dir, "config.json"), "{ not json");
+    expect(() => loadConfigFromDir(dir)).toThrow(`loop: could not read config at ${join(dir, "config.json")}:`);
+    expect(() => loadConfigFromDir(dir)).not.toThrow("no config at");
+  });
+
+  test("an unreadable config (a directory in its place) reports the read failure", () => {
+    const dir = mkdtempSync(join(tmpdir(), "loop-cfg-"));
+    mkdirSync(join(dir, "config.json"), { recursive: true });
+    expect(() => loadConfigFromDir(dir)).toThrow(`loop: could not read config at ${join(dir, "config.json")}:`);
+  });
+
+  test("a null JSON config reports the missing parent, not a TypeError", () => {
+    const dir = mkdtempSync(join(tmpdir(), "loop-cfg-"));
+    writeFileSync(join(dir, "config.json"), "null");
+    expect(() => loadConfigFromDir(dir)).toThrow(`loop: config at ${join(dir, "config.json")} has no parent session id`);
   });
 
   test("cliPath defaults to an absolute launcher that exists", () => {
