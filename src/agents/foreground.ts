@@ -144,7 +144,16 @@ export interface ShellWaitDeps {
 const readOutputFile = (path: string): string | undefined => {
   try {
     return readFileSync(path, "utf8").slice(-MAX_FOREGROUND_OUTPUT)
-  } catch {
+  } catch (error) {
+    // The inline-output fallback in `wrapShellExecute` is the contract, but an unreadable
+    // streamed-output file must not pass as a shell that simply produced that partial text:
+    // warn (fenced, matching the console.warn posture of the subagent wait above) so the
+    // lost output is diagnosable instead of silently replaced.
+    try {
+      console.warn("foreground shell output read failed; returning inline output", { path, error: String(error) })
+    } catch {
+      // The inline-output fallback is the contract; logging is best-effort.
+    }
     return undefined
   }
 }
