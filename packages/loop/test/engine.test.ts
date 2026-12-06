@@ -191,6 +191,32 @@ describe("engine tick", () => {
     expect(Q.count(engine.queuePath, "queued")).toBe(1);
   });
 
+  test("a sessionExists error warns so a heartbeat caller that discards the decision still sees the stall", () => {
+    const { engine, api } = setup();
+    engine.add("g1");
+    api.failExists = true;
+    let decision!: ReturnType<Engine["tick"]>;
+    const warnings = withCapturedWarns(() => { decision = engine.tick(); });
+    // Still fail-closed (no dispatch into the unknown), but no longer silent: the heartbeat
+    // discards reasons, so the warn is its only trace when session.list is persistently broken.
+    expect(decision.action).toBe("wait");
+    expect(decision.reason).toContain("worker existence unknown");
+    expect(warnings.some((line) => line.includes("loop worker liveness") && line.includes("session.list failed"))).toBe(true);
+  });
+
+  test("a throwing liveness-failure logger does not break the fail-closed path", () => {
+    const { engine, api } = setup();
+    engine.add("g1");
+    api.failExists = true;
+    const originalWarn = console.warn;
+    console.warn = () => { throw new Error("logger failed"); };
+    try {
+      expect(engine.tick().action).toBe("wait");
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
   test("a dead worker spawns no planner child", () => {
     const { engine, api } = setup();
     engine.add("g1");
