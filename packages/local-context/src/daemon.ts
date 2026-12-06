@@ -20,7 +20,7 @@ export interface DaemonOptions {
   readonly dbPath?: string
   readonly extraPatterns?: readonly RegExp[]
   readonly debounceMs?: number
-  /** Reports a failed config load, ignore-rules load or event insert. All fall back silently by design
+  /** Reports a failed config load, watcher (incl. ignore-rules) failure or event insert. All fall back silently by design
    * (defaults, or a dropped event; capture stays one-way and non-blocking), so this callback is the
    * only trace that config or context was lost. Defaults to a stderr line. */
   readonly onError?: (error: unknown) => void
@@ -117,7 +117,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
     accept(event)
   }
 
-  const watcher: WatcherHandle | undefined = watchRoots.length > 0 ? startWatcher(watchRoots, accept, extraPatterns, options.debounceMs, (error) => reportFailure("ignore rules load", error)) : undefined
+  const watcher: WatcherHandle | undefined = watchRoots.length > 0 ? startWatcher(watchRoots, accept, extraPatterns, options.debounceMs, (error) => reportFailure("watcher", error)) : undefined
 
   // --- shell telemetry listener on a local Unix socket ---
   const server: Server = createServer((socket: Socket) => {

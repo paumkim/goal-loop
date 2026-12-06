@@ -41,6 +41,27 @@ export function startWatcher(
   for (const rootInput of roots) {
     const root = resolve(rootInput)
     const rules = loadIgnoreRules(root, onError)
+    // One reporter for both the synchronous watch() failure and the async FSWatcher
+    // `error` event: silently, a dead watcher reads as a healthy capture that simply
+    // stopped seeing changes. Via `onError` when given (wrapped with the root, cause
+    // preserved), else the stderr line the synchronous path always used. Fenced: a
+    // throwing hook must never break the watcher or the other roots.
+    const reportWatchFailure = (error: unknown): void => {
+      try {
+        if (onError) {
+          onError(
+            new Error(
+              `local-context watcher failed for ${root}: ${error instanceof Error ? error.message : String(error)}`,
+              { cause: error },
+            ),
+          )
+        } else {
+          process.stderr.write(`local-context: cannot watch ${root}: ${String(error)}\n`)
+        }
+      } catch {
+        // Reporting runs in a catch; a throwing reporter must not take capture down.
+      }
+    }
     let watcher: FSWatcher
     try {
       watcher = watch(root, { recursive: true }, (rawKind, name) => {
@@ -63,10 +84,10 @@ export function startWatcher(
       })
     } catch (error) {
       // A root that cannot be watched must not kill other roots.
-      process.stderr.write(`local-context: cannot watch ${root}: ${String(error)}\n`)
+      reportWatchFailure(error)
       continue
     }
-    watcher.on("error", () => undefined)
+    watcher.on("error", (error) => reportWatchFailure(error))
     watched.push({ root, watcher, rules })
   }
 
