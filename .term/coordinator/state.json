@@ -3477,6 +3477,21 @@
       "submittedAt": "2026-12-06T18:55:27Z",
       "mergedAt": "2026-12-06T18:57:30Z",
       "mergedInto": "dev"
+    },
+    "todo-classifier-templates": {
+      "agent": "tinsel-alpha",
+      "paths": "src/core/telemetry/todo-candidates.ts,test/core/todo-candidates.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/todo-classifier-templates",
+      "worktree": "worktree/wt-todo-classifier-templates",
+      "status": "done",
+      "createdAt": "2026-12-06T19:01:30Z",
+      "activityAt": "2026-12-06T19:07:38Z",
+      "activity": "submitted todo-classifier-templates — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T19:01:31Z",
+      "submittedAt": "2026-12-06T19:07:38Z",
+      "mergedAt": "2026-12-06T19:09:42Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
