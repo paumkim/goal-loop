@@ -121,16 +121,31 @@ export interface IgnoreRules {
   readonly prefixes: readonly string[] // root-relative, `/`-separated
 }
 
-/** Load `.local-contextignore` at a watched root; missing file means defaults only. */
-export function loadIgnoreRules(root: string): IgnoreRules {
+/**
+ * Load `.local-contextignore` at a watched root; missing file means defaults only.
+ * A missing file is the ordinary case and stays silent; any other read failure also
+ * falls back to defaults, but surfaces through `onError` first. Without that trace an
+ * unreadable ignore file reads as "no custom rules": the user's exclusions silently
+ * vanish and files they asked to skip are captured. A throwing `onError` hook is
+ * fenced off, mirroring `loadConfig`.
+ */
+export function loadIgnoreRules(root: string, onError?: (error: unknown) => void): IgnoreRules {
+  const reportLoadError = (error: unknown): void => {
+    try {
+      onError?.(error)
+    } catch {
+      // A throwing error hook must not break the ignore load.
+    }
+  }
   const segments = new Set(DEFAULT_IGNORE_SEGMENTS.map((s) => s.toLowerCase()))
   const globs = [...DEFAULT_IGNORE_RES]
   const prefixes: string[] = []
   let text = ""
   try {
     text = readFileSync(join(root, IGNORE_FILE_NAME), "utf8")
-  } catch {
+  } catch (error) {
     // No custom ignore file; built-in defaults still apply.
+    if ((error as { code?: unknown } | null)?.code !== "ENOENT") reportLoadError(error)
   }
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim()
