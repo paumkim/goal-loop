@@ -2076,6 +2076,19 @@
       "submittedAt": "2026-12-06T02:38:32Z",
       "mergedAt": "2026-12-06T02:40:17Z",
       "mergedInto": "dev"
+    },
+    "tui-presentational-catches-log": {
+      "agent": "build",
+      "paths": "src/tui/hud/card.tsx,src/tui/history/index.tsx,test/tui/tui-error-surface.test.ts,dist/tui.js",
+      "branch": "wt/tui-presentational-catches-log",
+      "worktree": "worktree/wt-tui-presentational-catches-log",
+      "status": "done",
+      "createdAt": "2026-12-06T02:46:24Z",
+      "activityAt": "2026-12-06T02:49:18Z",
+      "activity": "submitted tui-presentational-catches-log — awaiting merge",
+      "submittedAt": "2026-12-06T02:49:18Z",
+      "mergedAt": "2026-12-06T02:51:03Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
