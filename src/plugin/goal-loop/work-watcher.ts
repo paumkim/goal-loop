@@ -26,6 +26,7 @@
  */
 import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
 import type { WorkLoopSnapshot } from "../../core/foundation/types.ts"
+import { MARKER } from "../../core/prompts.ts"
 import type { StoragePort } from "../../runtime/ports.ts"
 import { workRetryText, workStartText } from "./work-directive.ts"
 
@@ -273,4 +274,46 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     hydrate,
     tick,
   }
+}
+
+export interface SetupWorkWatcherDeps {
+  /** Probe mode keeps the watcher memory-only and never wakes unattended. */
+  readonly probe: boolean
+  readonly storage: StoragePort
+  readonly now: () => number
+  /** True only when the session has no execution, tool work, shell, or subagent in flight. */
+  readonly isIdle: (sessionID: string) => Promise<boolean>
+  readonly synthetic: (input: {
+    sessionID: string
+    text: string
+    description?: string
+    metadata?: Record<string, string | number | boolean>
+    delivery?: "steer" | "queue"
+    resume?: boolean
+  }) => Promise<void>
+  readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
+}
+
+/**
+ * Setup composition for the work watcher: probe gating, durable storage, the synthetic-resume
+ * wake send, and rehydration of persisted arms — the wiring setup.ts used to inline.
+ */
+export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatcher {
+  const watcher = createWorkLoopWatcher({
+    enabled: !deps.probe,
+    storage: deps.probe ? undefined : deps.storage,
+    now: deps.now,
+    isIdle: deps.isIdle,
+    send: async (sessionID, text) => {
+      // Synthetic with explicit `resume: true`, mirroring the controller kickoff: the wake must start
+      // an execution in the idle session; a plain steer prompt leaves admission to the host default
+      // and the session can park without ever running the cycle.
+      await deps.synthetic({ sessionID, text, description: "work loop wake", metadata: { source: MARKER }, delivery: "steer", resume: true })
+    },
+    log: deps.log,
+  })
+  // A fresh instance (reload/restart) starts with an empty cache: pull persisted arms in now so
+  // the timer and the first tick see them without waiting for a tick boundary. Never rejects.
+  void watcher.hydrate()
+  return watcher
 }

@@ -43,12 +43,10 @@ export const SRC_READ_ALLOWLIST: Readonly<Record<string, SrcReadEntry>> = {
   "test/plugin/command-separation.test.ts": { reason: "import-graph extractor over src/ surfaces (structural edges, not substring pins) plus behavioral registration capture", owner: "command-separation-source-pins" },
   "test/plugin/goal-trigger-layer-cleanup.test.ts": { reason: "kept pins only: dead dispatch fallback absence and retired wake-guard terms in docs; live injection is behavioral", owner: "command-separation-source-pins" },
   "test/plugin/judge.test.ts": { reason: "kept pins only: parentless-child type contract, retired wake-guard absence, example-config hygiene; live wiring is behavioral", owner: "judge-wiring-source-pins-behavioral" },
-  // Formally kept pins inventoried by this lint, owned by the residual migration item (11 files):
+  // Formally kept pins inventoried by this lint, owned by the residual migration item (9 files):
   // invariants with no behavioral equivalent, reason named at each entry and in the test header.
-  "test/core/index-error-surface.test.ts": { reason: "kept pins only: bare-handler user-facing error wording; cliUpdate is hard-imported with no injection seam, so the notice cannot be driven behaviorally", owner: "residual-src-read-test-pins" },
   "test/core/name-fields.test.ts": { reason: "kept pins only: plugin/tui/agent name and id literals in setup closures plus retired-identifier absence; no behavioral harness reaches those sites", owner: "residual-src-read-test-pins" },
   "test/plugin/loop-admission-contract.test.ts": { reason: "kept pins only: wiring contract — cutover harnesses stub startQueueLoop; single arm({ kernel plus registry/plan-kind wiring have no behavioral equivalent", owner: "residual-src-read-test-pins" },
-  "test/plugin/work-loop.test.ts": { reason: "kept pins only: setup.ts interval glue (synthetic resume steer, durable storage handoff); no tick seam in setup to drive it behaviorally", owner: "residual-src-read-test-pins" },
   "test/runtime/headless-background.test.ts": { reason: "kept pins only: retired headless-session symbol absence from runtime/hook sources has no behavioral equivalent", owner: "residual-src-read-test-pins" },
   "test/runtime/legacy-loop-absent.test.ts": { reason: "kept pins only: retired judge-loop entry-point absence from controller/evaluator/compactor sources has no behavioral equivalent", owner: "residual-src-read-test-pins" },
   "test/tui/tui-error-surface.test.ts": { reason: "kept pins only: setup-closure logUiError sites and error surfaces in tui sources; no host harness faults each callback", owner: "residual-src-read-test-pins" },

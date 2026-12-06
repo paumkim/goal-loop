@@ -13,7 +13,6 @@ import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin
 import { isNestedHeadless, resolveConfig } from "../core/foundation/config.ts"
 import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "../core/coordinator/git.ts"
 import { parseBool } from "../core/parse.ts"
-import { MARKER } from "../core/prompts.ts"
 import { withStandbyActivity } from "../core/coordinator/coordinator-wait.ts"
 import type { UsageSnapshot, WorkLoopSnapshot } from "../core/foundation/types.ts"
 import { createRpcHandlers } from "../runtime/rpc-handlers.ts"
@@ -28,7 +27,7 @@ import { GoalStore } from "../runtime/store.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { registerAgents } from "./agents.ts"
 import { queueStatus, startQueueLoop, stopQueueLoop, type QueueStartInput, type QueueStartResult } from "./goal-loop/queue-adapter.ts"
-import { createWorkLoopWatcher, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
+import { createSetupWorkWatcher, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createBareLoopHandler, registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
 
@@ -505,12 +504,12 @@ export default Plugin.define({
       workIdleBlockers.set(sessionID, blocker)
       log.warn("goal work-loop idle blocked", { sessionID, blocker })
     }
-    const workWatcher = createWorkLoopWatcher({
-      enabled: !probe,
+    const workWatcher = createSetupWorkWatcher({
+      probe,
       // Armed state is durable (plugin storage), not instance memory: the host reloads this
       // plugin on project file changes — a work cycle ends by landing one — and an in-memory
       // arm died in that reload, before the timer could paint or the wake could fire.
-      storage: probe ? undefined : ctx.storage,
+      storage: ctx.storage,
       now: () => systemClock.now(),
       isIdle: async (sessionID) => {
         if (controller.isExecuting(sessionID)) {
@@ -537,17 +536,11 @@ export default Plugin.define({
           throw error
         }
       },
-      send: async (sessionID, text) => {
-        // Synthetic with explicit `resume: true`, mirroring the controller kickoff: the wake must start
-        // an execution in the idle session; a plain steer prompt leaves admission to the host default
-        // and the session can park without ever running the cycle.
-        await ctx.session.synthetic({ sessionID, text, description: "work loop wake", metadata: { source: MARKER }, delivery: "steer", resume: true } as Parameters<typeof ctx.session.synthetic>[0])
+      synthetic: async (input) => {
+        await ctx.session.synthetic(input as Parameters<typeof ctx.session.synthetic>[0])
       },
       log,
     })
-    // A fresh instance (reload/restart) starts with an empty cache: pull persisted arms in now so
-    // the timer and the first tick see them without waiting for a tick boundary. Never rejects.
-    void workWatcher.hydrate()
     // The TUI idle timer reads this over RPC: watcher state plus the probe blocker this closure owns.
     workStatusOf = (sessionID) => {
       const snapshot = workWatcher.snapshot(sessionID)
