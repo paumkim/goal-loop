@@ -7603,7 +7603,8 @@ var app_default = Plugin.define({
           return true;
         }
         return false;
-      } catch {
+      } catch (error) {
+        logUiError("storage refresh failed", error);
         return false;
       }
     };

@@ -167,6 +167,17 @@ describe("refreshThenStorage", () => {
     expect(src).toMatch(/put\(sessionID, null, true\)/)
   })
 
+  test("a faulting storage refresh reaches the host log instead of folding to a silent false", () => {
+    const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
+    const start = src.indexOf("const refreshFromStorage")
+    const segment = src.slice(start, src.indexOf("const live =", start))
+    // Mirror read faults already warn once inside the mirror and never throw here; what reaches
+    // this catch is a faulting intake (put/entries), which folded to `false` with no trace while
+    // both fire-and-forget callers discarded the outcome and the next tick retried the same fault.
+    expect(segment).toContain('logUiError("storage refresh failed", error)')
+    expect(segment).not.toMatch(/catch \{\s*return false/)
+  })
+
   test("a hung re-pull blocks a second one for the same session", () => {
     const src = readFileSync(new URL("../../src/tui/app.tsx", import.meta.url), "utf8")
     // A late answer from a stacked pull can last-write-win through put() and roll a live pill back,
