@@ -56,6 +56,16 @@ const loopGitIndex = (wt: string) => {
   symlinkSync(index, index)
 }
 
+/**
+ * Replace a worktree path with a regular file: present, but not a directory.
+ * (A symlink component is refused earlier by contained_worktree_rel; a regular
+ * file passes containment and reaches the `[ -d ]` decision gates.)
+ */
+const fileWorktreePath = (wt: string) => {
+  rmSync(wt, { recursive: true, force: true })
+  writeFileSync(wt, "not a directory\n")
+}
+
 /** Claim, write files in the wt worktree, commit, submit. Returns the worktree path. */
 const claimCommitSubmit = (slug: string, files: Record<string, string>, date: string, paths = ".") => {
   expect(run(dir, ["claim", slug, "--agent", "t", "--paths", paths]).status).toBe(0)
@@ -125,6 +135,19 @@ describe("never destroy uncommitted work (requirement 1)", () => {
     expect(result.status).toBe(0)
     expect(readFileSync(join(dir, "committed.txt"), "utf8")).toBe("in\n")
     expect(readFileSync(join(wt, "loose.txt"), "utf8")).toBe("precious\n")
+  })
+
+  test("merge-next refuses drift inspection when the lease worktree path is present but not a directory", () => {
+    setup("true")
+    const wt = claimCommitSubmit("dashd-blind", { "committed.txt": "in\n" }, "2026-11-02T10:00:00+00:00")
+    fileWorktreePath(wt)
+    const result = run(dir, ["merge-next", "dashd-blind"])
+    // A looped worktree path is present-but-unreadable, not absent: skipping the
+    // drift guard silently would merge without verifying HEAD against the branch.
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("present but not a directory")
+    expect(existsSync(join(dir, "committed.txt"))).toBe(false)
+    expect(lease("dashd-blind").status).toBe("submitted")
   })
 
   test("gitignored files in the lease worktree are preserved before a forced removal", () => {
@@ -644,6 +667,21 @@ describe("visibility: status, queue, doctor (requirement 7)", () => {
     const sick = run(dir, ["doctor"])
     expect(sick.status).toBe(1)
     expect(sick.stdout).toContain("done lease doctor-done")
+  })
+
+  test("doctor fails on a done lease whose leftover worktree path is present but not a directory", () => {
+    setup("true")
+    claimCommitSubmit("doctor-done-loop", { d: "y\n" }, "2026-11-02T10:00:00+00:00")
+    const stateFile = join(dir, ".term", "coordinator", "state.json")
+    const state = JSON.parse(readFileSync(stateFile, "utf8"))
+    state.leases["doctor-done-loop"].status = "done"
+    writeFileSync(stateFile, JSON.stringify(state) + "\n")
+    fileWorktreePath(join(dir, "worktree", "wt-doctor-done-loop"))
+    const sick = run(dir, ["doctor"])
+    // A looped leftover is still a leftover: `[ -d ]` alone reads it as absent and
+    // doctor would report the done-lease check clean.
+    expect(sick.status).toBe(1)
+    expect(sick.stdout).toContain("done lease doctor-done-loop")
   })
 })
 

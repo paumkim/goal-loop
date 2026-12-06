@@ -203,11 +203,11 @@ do_merge_next() {
     printf 'error: %s\n' "$1" >&2
     [ -n "${2:-}" ] && printf 'recovery: %s\n' "$2" >&2
     # remove the merge worktree without ever destroying bytes (it should be clean after --abort; be safe anyway)
-    if [ -d "$merge_wt" ]; then
+    if present_or_unknown "$merge_wt"; then
       safe_remove_worktree "$merge_wt" "${scratch}" "failed merge" >/dev/null 2>&1 || true
     fi
     git -C "$MAIN_ROOT" branch -D "$scratch" >/dev/null 2>&1 || true
-    if [ -n "$rebase_wt" ] && [ -d "$rebase_wt" ]; then
+    if [ -n "$rebase_wt" ] && present_or_unknown "$rebase_wt"; then
       safe_remove_worktree "$rebase_wt" "${rebase_branch:-rebase-scratch}" "failed auto-rebase" >/dev/null 2>&1 || true
     fi
     [ -n "$rebase_branch" ] && git -C "$MAIN_ROOT" branch -D "$rebase_branch" >/dev/null 2>&1 || true
@@ -327,6 +327,14 @@ do_merge_next() {
   fi
   warn_legacy_lease_path "$wt_rel"
   wt_abs="$MAIN_ROOT/$wt_rel"
+  # Present-but-not-a-directory (looped/dangling link) cannot be verified against
+  # the branch, so the drift guard must refuse here — skipping it as "absent"
+  # would merge without ever checking for post-submit drift. A truly absent
+  # worktree skips the guard as before.
+  if present_or_unknown "$wt_abs" && [ ! -d "$wt_abs" ]; then
+    fail "lease $slug worktree $wt_rel is present but not a directory (looped or dangling link); cannot verify it against submitted branch $branch; dev untouched" \
+      "fix the worktree path at $wt_abs (restore the directory or remove the looped link), then re-run coordinator merge-next"
+  fi
   if [ -d "$wt_abs" ]; then
     local wt_head br_head loose
     wt_head=$(git -C "$wt_abs" rev-parse HEAD 2>/dev/null || printf '')
@@ -846,7 +854,7 @@ do_merge_abort() {
   local scratch wt
   for scratch in $(git -C "$MAIN_ROOT" branch --format='%(refname:short)' --list "merge-check-${slug}-*"); do
     wt="$MAIN_ROOT/$WORKTREE_DIR/wt-${scratch}"
-    if [ -d "$wt" ]; then safe_remove_worktree "$wt" "$scratch" "merge-abort" >/dev/null 2>&1 || true; fi
+    if present_or_unknown "$wt"; then safe_remove_worktree "$wt" "$scratch" "merge-abort" >/dev/null 2>&1 || true; fi
     git -C "$MAIN_ROOT" branch -D "$scratch" >/dev/null 2>&1 || true
     printf 'discarded %s\n' "$scratch"
   done

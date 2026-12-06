@@ -575,7 +575,15 @@ preserve_dirt() {
 # worktrees pass 0 because their ignored files are runner artifacts, not user work.
 safe_remove_worktree() {
   local wt="$1" slug="$2" reason="${3:-cleanup}" preserve_ignored="${4:-0}"
-  [ -d "$wt" ] || return 0
+  # Present-but-not-a-directory (looped/dangling link) is not absent: reporting
+  # success here would claim a path was cleaned up while it was never inspected.
+  if [ ! -d "$wt" ]; then
+    if present_or_unknown "$wt"; then
+      printf 'error: worktree %s is present but not a directory (looped or dangling link); leaving it in place\n' "$wt" >&2
+      return 1
+    fi
+    return 0
+  fi
   local dirty include_ignored=0 ignored=0
   # A failed status is not a clean worktree: reading it as "no dirt" here would
   # force-remove uncommitted bytes with no saved ref. Refuse and leave it in place.
@@ -1274,9 +1282,10 @@ do_release() {
   fi
 
   local dirty_n=0 dirty_desc
-  if [ -d "$wt_abs" ]; then
-    # dirty_count reads a failed git status as "x" (unknown), which blocks a
-    # non-force release exactly like known dirt — never as a clean 0.
+  if present_or_unknown "$wt_abs"; then
+    # dirty_count reads a failed git status (or a present-but-not-directory path)
+    # as "x" (unknown), which blocks a non-force release exactly like known dirt
+    # — never as a clean 0. A merely absent worktree still reads clean.
     dirty_n=$(dirty_count "$wt_abs")
     [ -z "$dirty_n" ] && dirty_n=x
   fi
@@ -1301,7 +1310,7 @@ do_release() {
     '.leases[$s].status = "done" | .leases[$s].releasedAt = $ts | .leases[$s].releaseReason = "released"'
   release_release_lock
 
-  if [ -d "$wt_abs" ]; then
+  if present_or_unknown "$wt_abs"; then
     if ! safe_remove_worktree "$wt_abs" "$slug" "released" "1"; then
       printf 'warning: could not remove worktree %s; lease %s is marked done\n' "$wt_rel" "$slug" >&2
     fi
@@ -1901,18 +1910,26 @@ do_doctor() {
     fi
     wtabs="$MAIN_ROOT/$wtrel"
     if [ "$lstatus" = "done" ]; then
-      if [ -d "$wtabs" ]; then
+      if present_or_unknown "$wtabs"; then
         done_dangling=$((done_dangling+1))
         say_fail "done-lease-worktree" "done lease $slug still has worktree $wtrel (leftover; inspect, then: git -C $MAIN_ROOT worktree remove $wtabs)"
       fi
     else
       if [ ! -d "$wtabs" ]; then
         live_missing=$((live_missing+1))
-        say_fail "live-lease-worktree" "live lease $slug ($lstatus) has no worktree at $wtrel"
+        if present_or_unknown "$wtabs"; then
+          say_fail "live-lease-worktree" "live lease $slug ($lstatus) has a present but not a directory at $wtrel (looped or dangling link); cannot inspect it"
+        else
+          say_fail "live-lease-worktree" "live lease $slug ($lstatus) has no worktree at $wtrel"
+        fi
       else
         local un
         un=$(dirty_count "$wtabs")
-        [ "$un" != "0" ] && [ "$un" != "x" ] && say_warn "live-lease-dirty" "live lease $slug has $un uncommitted file(s) in $wtrel"
+        if [ "$un" = "x" ]; then
+          say_warn "live-lease-dirty" "live lease $slug has unknown uncommitted state in $wtrel (git status failed)"
+        elif [ "$un" != "0" ]; then
+          say_warn "live-lease-dirty" "live lease $slug has $un uncommitted file(s) in $wtrel"
+        fi
       fi
     fi
   done <<<"$lease_rows"
@@ -1956,7 +1973,7 @@ do_doctor() {
     else
       say_fail "merge-lock-broken" "mergeLock held by $lock_slug but no merge-check-${lock_slug}-* branch exists; a merge died mid-flight (state: mergeLock). Set mergeLock to null via: jq '.mergeLock = null' $STATE_FILE > $STATE_FILE.tmp && mv $STATE_FILE.tmp $STATE_FILE"
     fi
-  elif [ -d "$DATA_DIR/.merge-lock" ]; then
+  elif present_or_unknown "$DATA_DIR/.merge-lock"; then
     local orphan_holder
     orphan_holder=$(cat "$DATA_DIR/.merge-lock/holder" 2>/dev/null || true)
     say_fail "merge-lock-orphan" "orphaned merge lock directory at $DATA_DIR/.merge-lock with no recorded mergeLock (holder: ${orphan_holder:-unknown}); it still blocks merges — inspect, then clear it once no merge is running"
