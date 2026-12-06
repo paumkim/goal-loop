@@ -1960,12 +1960,20 @@
       "paths": "src/core/coordinator/changed-paths.ts,src/core/coordinator/change-risk.ts,test/core/changed-paths.test.ts",
       "branch": "wt/changed-paths-best-effort-dead",
       "worktree": "worktree/wt-changed-paths-best-effort-dead",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-06T00:42:03Z",
-      "activityAt": "2026-12-06T00:42:03Z",
-      "activity": "claimed changed-paths-best-effort-dead — ready for work",
+      "activityAt": "2026-12-06T00:52:24Z",
+      "activity": "submitted changed-paths-best-effort-dead — awaiting merge",
       "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
-      "sessionAt": "2026-12-06T00:42:03Z"
+      "sessionAt": "2026-12-06T00:42:03Z",
+      "submittedAt": "2026-12-06T00:52:24Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T00:52:24Z",
+      "forcedScopeFiles": [
+        "SPEC.md"
+      ],
+      "mergedAt": "2026-12-06T00:58:05Z",
+      "mergedInto": "dev"
     },
     "parallel-gate-dedupe": {
       "agent": "build",
