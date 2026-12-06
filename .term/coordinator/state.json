@@ -3388,12 +3388,15 @@
       "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,test/coordinator/coordinator-merge-safety.test.ts,test/coordinator/coordinator.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/coordinator-git-status-failure-reads-clean",
       "worktree": "worktree/wt-coordinator-git-status-failure-reads-clean",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-06T17:05:50Z",
-      "activityAt": "2026-12-06T17:05:50Z",
-      "activity": "claimed coordinator-git-status-failure-reads-clean — ready for work",
+      "activityAt": "2026-12-06T17:11:10Z",
+      "activity": "submitted coordinator-git-status-failure-reads-clean — awaiting merge",
       "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
-      "sessionAt": "2026-12-06T17:05:50Z"
+      "sessionAt": "2026-12-06T17:05:50Z",
+      "submittedAt": "2026-12-06T17:11:10Z",
+      "mergedAt": "2026-12-06T17:13:12Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
