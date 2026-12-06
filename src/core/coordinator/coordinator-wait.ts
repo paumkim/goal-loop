@@ -214,12 +214,29 @@ export function withStandbyActivity(background: BackgroundPort, isStandby: (sess
   }
 }
 
+/**
+ * Report a failed state/lock read through `onError`. A missing file stays silent — before any
+ * coordinator state exists, and whenever no merge holds the on-disk lock, absence is the common
+ * case. Any other failure (unreadable file, malformed JSON) must leave a trace: folding it to
+ * "no turn yet" / "no holder" silently parks a session forever, or wakes it into a running merge.
+ * A throwing `onError` hook is fenced off, mirroring the store's error hook.
+ */
+function reportReadFailure(error: unknown, onError?: (error: unknown) => void): void {
+  if ((error as { code?: unknown } | null)?.code === "ENOENT") return
+  try {
+    onError?.(error)
+  } catch {
+    // A throwing error hook must not break the read path.
+  }
+}
+
 /** Read a non-empty lock record line; an absent or empty file means no recorded holder. */
-async function readLockLine(path: string): Promise<string | undefined> {
+async function readLockLine(path: string, onError?: (error: unknown) => void): Promise<string | undefined> {
   try {
     const text = (await readFile(path, "utf8")).trim()
     return text === "" ? undefined : text
-  } catch {
+  } catch (error) {
+    reportReadFailure(error, onError)
     return undefined
   }
 }
@@ -230,13 +247,25 @@ async function readLockLine(path: string): Promise<string | undefined> {
  * `coordinator merge-status` reads that on-disk lock; the merge-turn wake must see the same fact. The CLI clears
  * the on-disk record when the merge releases, so a transient null `mergeLock` does not mean no merge is running.
  */
-async function onDiskMergeLock(statePath: string): Promise<unknown> {
+async function onDiskMergeLock(statePath: string, onError?: (error: unknown) => void): Promise<unknown> {
   const dataDir = dirname(statePath)
-  return (await readLockLine(join(dataDir, ".merge-lock", "holder"))) ?? (await readLockLine(join(dataDir, ".merge-lock-file"))) ?? null
+  return (
+    (await readLockLine(join(dataDir, ".merge-lock", "holder"), onError)) ??
+    (await readLockLine(join(dataDir, ".merge-lock-file"), onError)) ??
+    null
+  )
 }
 
-/** Read and minimally validate coordinator state. Any failure is "no turn yet", never a wake. */
-export async function readCoordinatorState(statePath: string): Promise<CoordinatorState | undefined> {
+/**
+ * Read and minimally validate coordinator state. Any failure is "no turn yet", never a wake.
+ * A missing file is silent, but any other failure surfaces through `onError` first: a corrupt or
+ * unreadable state file otherwise reads as "not your turn" on every tick, and a parked session
+ * is never woken for its merge turn, with no trace.
+ */
+export async function readCoordinatorState(
+  statePath: string,
+  onError?: (error: unknown) => void,
+): Promise<CoordinatorState | undefined> {
   try {
     const value: unknown = JSON.parse(await readFile(statePath, "utf8"))
     if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined
@@ -244,9 +273,10 @@ export async function readCoordinatorState(statePath: string): Promise<Coordinat
     if (leases !== undefined && (typeof leases !== "object" || leases === null || Array.isArray(leases))) return undefined
     const recordedLock = (value as { mergeLock?: unknown }).mergeLock ?? null
     // A recorded `mergeLock` wins; otherwise fall back to the on-disk lock `merge-next` actually holds.
-    const mergeLock = recordedLock !== null ? recordedLock : await onDiskMergeLock(statePath)
+    const mergeLock = recordedLock !== null ? recordedLock : await onDiskMergeLock(statePath, onError)
     return { ...(value as CoordinatorState), mergeLock }
-  } catch {
+  } catch (error) {
+    reportReadFailure(error, onError)
     return undefined
   }
 }

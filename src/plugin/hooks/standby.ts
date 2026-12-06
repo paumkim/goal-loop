@@ -192,7 +192,11 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         bounded(ctx.storage.scan({ prefix: MERGE_OBLIGATION_PREFIX })),
       ])
       if (tornDown()) return
-      const state = await bounded(readCoordinatorState(coordinatorStatePath))
+      const state = await bounded(
+        readCoordinatorState(coordinatorStatePath, (error) =>
+          log.warn("goal coordinator state read failed", { error: String(error) }),
+        ),
+      )
       if (!state) return
       const now = systemClock.now()
       const bin = coordinatorBin ?? "coordinator"
