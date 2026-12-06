@@ -1874,6 +1874,26 @@
       "submittedAt": "2026-12-05T23:55:39Z",
       "mergedAt": "2026-12-05T23:58:39Z",
       "mergedInto": "dev"
+    },
+    "harness-ctx-shadowing": {
+      "agent": "work-loop",
+      "paths": "src/plugin/harness/index.ts",
+      "branch": "wt/harness-ctx-shadowing",
+      "worktree": "worktree/wt-harness-ctx-shadowing",
+      "status": "done",
+      "createdAt": "2026-12-06T00:10:33Z",
+      "activityAt": "2026-12-06T00:12:43Z",
+      "activity": "submitted harness-ctx-shadowing — awaiting merge",
+      "session": "ses_db869cbbcffe31Z8RqGgj2gAw7",
+      "sessionAt": "2026-12-06T00:10:33Z",
+      "submittedAt": "2026-12-06T00:12:43Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T00:12:43Z",
+      "forcedScopeFiles": [
+        "test/core/evaluator-subagent-report.test.ts"
+      ],
+      "mergedAt": "2026-12-06T00:15:42Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
