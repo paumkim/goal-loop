@@ -8,6 +8,7 @@ import {
   applyForeground,
   assistantTextFromEvent,
   createSubagentTextBuffer,
+  registerForeground,
   type ToolEditor,
   type ToolInfo,
 } from "../../src/agents/foreground.ts"
@@ -305,6 +306,53 @@ describe("foreground wrappers", () => {
       { subagent: { wait: async () => {}, latestText: () => undefined }, shell: noShell },
     )
     expect(updates).toEqual(["bash"])
+  })
+})
+describe("registerForeground event stream", () => {
+  function ctxWithDroppingStream() {
+    const { editor } = editorWith({ subagent: tool("subagent", async () => ({ output: { sessionID: "ses_child" } })) })
+    return {
+      tool: {
+        transform: async (fn: (editor: unknown) => void) => fn(editor),
+      },
+      session: { wait: async () => {} },
+      event: {
+        subscribe: async function* () {
+          throw new Error("event stream dropped")
+        },
+      },
+    }
+  }
+  const flushStream = async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  test("a dropped event stream warns instead of dying silently", async () => {
+    const warnings: string[] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => void warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "))
+    try {
+      await registerForeground(ctxWithDroppingStream() as never, { subagentForeground: true, shellForeground: false })
+      await flushStream()
+    } finally {
+      console.warn = originalWarn
+    }
+    // The stream feeds both wrappers and never resubscribes: a silent drop freezes the buffered
+    // text and shell exits forever with no trace.
+    expect(warnings.some((line) => line.includes("foreground event stream"))).toBe(true)
+    expect(warnings.some((line) => line.includes("event stream dropped"))).toBe(true)
+  })
+  test("a throwing logger does not turn a dropped stream into an unhandled rejection", async () => {
+    const originalWarn = console.warn
+    console.warn = () => {
+      throw new Error("logger failed")
+    }
+    try {
+      await registerForeground(ctxWithDroppingStream() as never, { subagentForeground: true, shellForeground: false })
+      await flushStream()
+    } finally {
+      console.warn = originalWarn
+    }
   })
 })
 describe("event parsing", () => {

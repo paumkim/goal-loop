@@ -270,8 +270,17 @@ export async function registerForeground(
         buffer.ingest(event)
         shellExits.ingest(event)
       }
-    } catch {
-      // The event stream closing never blocks tool registration.
+    } catch (error) {
+      // The event stream closing never blocks tool registration, but this is the only feed for the
+      // buffered subagent text and shell exits above, and it never resubscribes: a silent drop
+      // freezes both wrappers (placeholder subagent text, a shell wait that never resolves) with
+      // no trace. Warn (fenced, matching the console.warn posture above) so the drop is diagnosable;
+      // it fires at most once because the loop has ended.
+      try {
+        console.warn("foreground event stream failed; buffered text and shell exits will stop updating", { error: String(error) })
+      } catch {
+        // Registration already happened; logging is best-effort.
+      }
     }
   })()
 }
