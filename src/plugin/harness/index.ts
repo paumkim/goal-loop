@@ -363,10 +363,20 @@ export function createHarness(deps: HarnessDeps) {
       // Show the goal bar during the planning window: the record is armed only after planning completes, so
       // without this transient snapshot the first arm offered nothing but the background toast (screenshot 165841).
       controller().showPlanning(sessionID, raw.trim())
-      const model = await sessionModel(sessionID, lifetime.signal).catch(() => undefined)
+      // A failed lookup is not "no active model": folding it into that notice sent the user looking
+      // for a model switch when the host lookup itself was down. Warn with the error, name the
+      // failure truthfully, and keep the raw-text fallback either way.
+      let model: ModelRef | undefined
+      let lookupFailed = false
+      try {
+        model = await sessionModel(sessionID, lifetime.signal)
+      } catch (error) {
+        lookupFailed = true
+        log.warn("goal planner model lookup failed", { sessionID, error: String(error) })
+      }
       if (!model) {
         controller().endPlanning(sessionID)
-        emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: "Goal planner unavailable (no active model); using the original goal text." })
+        emit().notice({ sessionID, kind: "set", level: "warning", title: "goal-loop", message: lookupFailed ? "Goal planner unavailable (model lookup failed); using the original goal text." : "Goal planner unavailable (no active model); using the original goal text." })
         return undefined
       }
       emit().notice({ sessionID, kind: "set", level: "info", title: "goal-loop", message: "Distilling goal into a concise condition…" })
