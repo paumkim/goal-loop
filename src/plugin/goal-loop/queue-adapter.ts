@@ -175,7 +175,15 @@ export function stopQueueLoop(sessionID: string, cwd?: string): boolean {
   try {
     Q.stop(`${dir}/queue.jsonl`, Date.now(), "cleared")
     return true
-  } catch {
+  } catch (error) {
+    // A failed stop is not "no queue loop was running": the heartbeat is already gone, but the queue
+    // was never marked stopped, so a later tick or CLI dispatch can still run queued goals. The fold
+    // to false stays (callers read it as not-stopped), but the failure must leave a trace.
+    try {
+      console.warn("queue loop stop failed; queue may still dispatch", { sessionID, error: String(error) })
+    } catch {
+      // Reporting runs in the stop's catch; a throwing reporter must not change the outcome.
+    }
     return false
   }
 }
