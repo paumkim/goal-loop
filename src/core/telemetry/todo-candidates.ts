@@ -11,6 +11,11 @@
  * ("before") but rejected as candidates ("after"), so the audit can show the reduction without
  * ever treating a definition of the task as an instance of it. "Before" means every raw marker
  * in every supplied file — including excluded paths — counted ahead of any filtering.
+ *
+ * Raw template-literal content in JS/TS files is rejected the same way (`template-literal`):
+ * counted in "before", but it is string content destined for other projects (scaffold output
+ * this repo seeds), not a comment in this repo, so it is not debt here either. Markers in
+ * `${...}` interpolation code are still comments in this repo and stay candidates.
  */
 
 import { execFileSync } from "node:child_process"
@@ -41,7 +46,7 @@ export interface TodoCandidate {
   readonly payload: string
 }
 
-type RejectReason = "excluded-path" | "workstream-label" | "no-payload"
+type RejectReason = "excluded-path" | "workstream-label" | "no-payload" | "template-literal"
 
 interface RejectedMarker {
   readonly path: string
@@ -58,9 +63,15 @@ interface TodoTriageResult {
   readonly rejected: readonly RejectedMarker[]
 }
 
-/** Whole paths that define the triage task or record append-only workstream history. */
+/**
+ * Whole paths that define the triage task or record append-only workstream history.
+ * `glossary.md` joins `spec.md`: it is scaffold-seeded by `glossaryTemplate()` and holds
+ * standing append-instructions rather than debt, so whole-file exclusion is the accepted
+ * tradeoff, exactly as for the scaffold-seeded spec file.
+ */
 const EXCLUDED_PATHS = new Set([
   "spec.md",
+  "glossary.md",
   "spec-workstreams.md",
   "docs/changelog.html",
   "specs/archive/improvement-backlog.json",
@@ -88,6 +99,185 @@ function isExcludedPath(path: string): boolean {
   )
 }
 
+/** Extensions whose backticks open template literals; in other files backticks are fences or raw strings. */
+const TEMPLATE_LITERAL_PATH = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i
+
+const IDENTIFIER_PART = /[A-Za-z0-9_$]/
+/** Keywords after which an operand (so possibly a regex) may follow; other words end an operand. */
+const REGEX_PREFIX_KEYWORDS = new Set([
+  "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "case", "do", "else", "yield", "await",
+  "throw",
+])
+type ScanFrameKind = "code" | "template" | "single-quote" | "double-quote" | "line-comment" | "block-comment" | "regex"
+
+interface ScanFrame {
+  readonly kind: ScanFrameKind
+  /** Interpolation code frames only: inner-brace depth; the closing brace at depth 0 returns to the template. */
+  braceDepth: number
+  /** Interpolation code frames only. */
+  readonly isInterpolation: boolean
+  /** Regex frames only: a slash inside `[...]` does not close the regex. */
+  inCharacterClass: boolean
+}
+
+function isTemplateLiteralPath(path: string): boolean {
+  return TEMPLATE_LITERAL_PATH.test(path.replace(/\\/g, "/"))
+}
+
+/**
+ * Lines that begin inside a raw (non-interpolation) template-literal segment of JS/TS text.
+ *
+ * A small mode-stack scanner (code / template / quote / comment / regex), not backtick parity
+ * and not a compiler parse: `${` in a template pushes a code frame with brace depth, nested
+ * templates inside an interpolation push a fresh template frame, and a backslash escapes the
+ * next character in template, quote and regex modes so an escaped backtick or `${` never
+ * closes or opens anything. Comments are pushed from code mode first, so a backtick or quote
+ * inside a comment never opens a string or template. Whether `/` opens a regex is decided by
+ * the previous significant token (a word, number, closing bracket or literal means division).
+ *
+ * Single-quoted, double-quoted, regex and line-comment frames pop at end of line — JS forbids
+ * a bare newline in all of them — which bounds any misread to one line. The residual hazard is
+ * a misread template entry swallowing following lines wholesale; it fails open elsewhere rather
+ * than fabricating rejections, and no scaffold-shaped input in this repo triggers it.
+ *
+ * Line numbers suffice instead of file offsets: the payload pattern anchors a marker at line
+ * start (only spaces and an optional comment sigil before it), so a payload-matched marker
+ * inside a raw segment sits on a line that began in that segment — a backtick or `${` before
+ * it on the same line would already break the anchor. Interpolation code lines begin in a code
+ * frame, so genuine comments there stay candidates.
+ */
+function templateLiteralLines(text: string): ReadonlySet<number> {
+  const linesBeginningInTemplate = new Set<number>()
+  const frameStack: ScanFrame[] = [{ kind: "code", braceDepth: 0, isInterpolation: false, inCharacterClass: false }]
+  let currentLine = 1
+  let regexAllowed = true
+  let position = 0
+
+  const topFrame = (): ScanFrame => frameStack[frameStack.length - 1]!
+  const finishLine = (newlineWasEscaped: boolean): void => {
+    currentLine++
+    if (!newlineWasEscaped) {
+      while (frameStack.length > 1) {
+        const frameKind = topFrame().kind
+        if (
+          frameKind === "single-quote" ||
+          frameKind === "double-quote" ||
+          frameKind === "regex" ||
+          frameKind === "line-comment"
+        ) {
+          frameStack.pop()
+        } else {
+          break
+        }
+      }
+    }
+    if (topFrame().kind === "template") linesBeginningInTemplate.add(currentLine)
+  }
+  const skipEscapedCharacter = (): void => {
+    position++
+    if (text[position] === "\n") finishLine(true)
+  }
+
+  while (position < text.length) {
+    const character = text[position]!
+    const frame = topFrame()
+    if (character === "\n") {
+      finishLine(false)
+      position++
+      continue
+    }
+    switch (frame.kind) {
+      case "template":
+        if (character === "\\") {
+          skipEscapedCharacter()
+        } else if (character === "`") {
+          frameStack.pop()
+          regexAllowed = false
+        } else if (character === "$" && text[position + 1] === "{") {
+          frameStack.push({ kind: "code", braceDepth: 0, isInterpolation: true, inCharacterClass: false })
+          position++
+          regexAllowed = true
+        }
+        break
+      case "single-quote":
+      case "double-quote": {
+        const closingQuote = frame.kind === "single-quote" ? "'" : '"'
+        if (character === "\\") {
+          skipEscapedCharacter()
+        } else if (character === closingQuote) {
+          frameStack.pop()
+          regexAllowed = false
+        }
+        break
+      }
+      case "regex":
+        if (character === "\\") {
+          skipEscapedCharacter()
+        } else if (character === "[") {
+          frame.inCharacterClass = true
+        } else if (character === "]") {
+          frame.inCharacterClass = false
+        } else if (character === "/" && !frame.inCharacterClass) {
+          frameStack.pop()
+          regexAllowed = false
+        }
+        break
+      case "line-comment":
+        break
+      case "block-comment":
+        if (character === "*" && text[position + 1] === "/") {
+          frameStack.pop()
+          position++
+        }
+        break
+      case "code":
+        if (IDENTIFIER_PART.test(character)) {
+          // Words and numbers are consumed whole so the regex decision sees the completed token.
+          let endPosition = position + 1
+          while (endPosition < text.length && IDENTIFIER_PART.test(text[endPosition]!)) endPosition++
+          regexAllowed = REGEX_PREFIX_KEYWORDS.has(text.slice(position, endPosition))
+          position = endPosition - 1
+        } else if (character === "'") {
+          frameStack.push({ kind: "single-quote", braceDepth: 0, isInterpolation: false, inCharacterClass: false })
+        } else if (character === '"') {
+          frameStack.push({ kind: "double-quote", braceDepth: 0, isInterpolation: false, inCharacterClass: false })
+        } else if (character === "`") {
+          frameStack.push({ kind: "template", braceDepth: 0, isInterpolation: false, inCharacterClass: false })
+        } else if (character === "/") {
+          const nextCharacter = text[position + 1]
+          if (nextCharacter === "/") {
+            frameStack.push({ kind: "line-comment", braceDepth: 0, isInterpolation: false, inCharacterClass: false })
+            position++
+          } else if (nextCharacter === "*") {
+            frameStack.push({ kind: "block-comment", braceDepth: 0, isInterpolation: false, inCharacterClass: false })
+            position++
+          } else if (regexAllowed) {
+            frameStack.push({ kind: "regex", braceDepth: 0, isInterpolation: false, inCharacterClass: false })
+          } else {
+            regexAllowed = true
+          }
+        } else if (character === "{") {
+          if (frame.isInterpolation) frame.braceDepth++
+          regexAllowed = true
+        } else if (character === "}") {
+          if (frame.isInterpolation && frame.braceDepth === 0) {
+            frameStack.pop()
+          } else {
+            if (frame.isInterpolation) frame.braceDepth--
+          }
+          regexAllowed = false
+        } else if (character === ")" || character === "]") {
+          regexAllowed = false
+        } else if (character !== " " && character !== "\t" && character !== "\r") {
+          regexAllowed = true
+        }
+        break
+    }
+    position++
+  }
+  return linesBeginningInTemplate
+}
+
 /**
  * Pure classification over collected text. Counts every word-boundary marker match in every
  * supplied file as `beforeCount`, ahead of the path exclusion; only lines with a usable payload
@@ -108,6 +298,7 @@ export function classifyTodoCandidates(files: readonly ScannedTextFile[]): TodoT
       if (matches) beforeCount += matches.length
     }
     if (isExcludedPath(file.path)) continue
+    const templateLines = isTemplateLiteralPath(file.path) ? templateLiteralLines(file.text) : new Set<number>()
     lines.forEach((line, index) => {
       const match = PAYLOAD.exec(line)
       if (!match) return
@@ -116,6 +307,11 @@ export function classifyTodoCandidates(files: readonly ScannedTextFile[]): TodoT
       const lineNumber = index + 1
       const reject = (reason: RejectReason) => rejected.push({ path: file.path, line: lineNumber, reason })
 
+      // Raw template-literal content is string data for another project, not a comment here.
+      if (templateLines.has(lineNumber)) {
+        reject("template-literal")
+        return
+      }
       // Workstream labels are Roman numerals, often on a line that names a workstream. They
       // are history, not work to do.
       if (/\bworkstreams?\b/i.test(line) || ROMAN_LABEL.test(payload)) {
