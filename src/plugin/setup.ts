@@ -344,7 +344,7 @@ export default Plugin.define({
     }
 
     if (probe) log.warn("probe mode: goal storage is read-only (OPENCODE_GOAL_PROBE); restore() will not persist anything")
-    const store = new GoalStore(ctx.storage, (error) => log.error("goal storage write failed", { error: String(error) }), { readOnly: probe })
+    const store = new GoalStore(ctx.storage, (error) => log.error("goal storage failed", { error: String(error) }), { readOnly: probe })
 
     const messaging = setupMessaging({
       ctx,

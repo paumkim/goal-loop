@@ -53,10 +53,27 @@ export class GoalStore {
     return this.enqueue(sessionID, () => this.storage.remove(keyFor(sessionID)))
   }
 
-  /** Reads one record; undefined when missing or malformed. */
+  /** Reads one record; undefined when missing or malformed. A failed read also folds to undefined, but surfaces through onError first. */
   async load(sessionID: string): Promise<GoalRecord | undefined> {
-    const value = await this.storage.get(keyFor(sessionID)).catch(() => undefined)
-    return isRecord(value) ? value : undefined
+    let stored: unknown
+    try {
+      stored = await this.storage.get(keyFor(sessionID))
+    } catch (error) {
+      // A rejected get is neither missing nor malformed: report it through the same hook writes
+      // use, or a transient storage failure reads as "no such goal" during restore with no trace.
+      this.observeError(error)
+      return undefined
+    }
+    return isRecord(stored) ? stored : undefined
+  }
+
+  /** Fenced error-hook call shared by reads and queued writes: a throwing hook must never break either path. */
+  private observeError(error: unknown): void {
+    try {
+      this.onError(error)
+    } catch {
+      // A throwing error hook is not allowed to break storage ordering or reads.
+    }
   }
 
   /**
@@ -147,11 +164,7 @@ export class GoalStore {
         await write()
         return true
       } catch (error) {
-        try {
-          this.onError(error)
-        } catch {
-          // A throwing error hook is not allowed to break write ordering.
-        }
+        this.observeError(error)
         return false
       }
     })
