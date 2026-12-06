@@ -331,6 +331,7 @@ export default Plugin.define({
 
     const background = new BackgroundTracker({
       parentOf: async (sessionID) => (await ctx.session.get({ sessionID })).parentID,
+      log,
     })
 
     // RPC is registered after the controller exists; events emitted before that are simply dropped.

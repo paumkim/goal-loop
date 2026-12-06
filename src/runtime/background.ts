@@ -1,8 +1,14 @@
-import type { BackgroundPort, BackgroundWork } from "./ports.ts"
+import type { BackgroundPort, BackgroundWork, Logger } from "./ports.ts"
 
 interface BackgroundDeps {
   /** Parent session ID, or undefined for a root session. */
   parentOf(sessionID: string): Promise<string | undefined>
+  /**
+   * Optional: a rejecting parent lookup is reported here (once per session per failure run)
+   * instead of folding silently to "not a descendant". Absent in tests/probes that construct
+   * the tracker without a host logger; the fallback to undefined is unchanged either way.
+   */
+  readonly log?: Logger
 }
 
 const MAX_DEPTH = 6
@@ -16,6 +22,8 @@ export class BackgroundTracker implements BackgroundPort {
   private readonly running = new Set<string>()
   private readonly shells = new Map<string, string>()
   private readonly parents = new Map<string, string | null>()
+  /** Sessions whose last parent lookup failed and was already reported; cleared on success, creation, or deletion so a later failure reports again. */
+  private readonly parentLookupFailures = new Set<string>()
   /**
    * Sessions goal-loop itself spawned, keyed by session id with the agent identity as the value. The Evaluator
    * child is a parent-linked child of the goal owner, so without this registry `busy()` would count it as a worker
@@ -51,11 +59,13 @@ export class BackgroundTracker implements BackgroundPort {
 
   sessionCreated(sessionID: string, parentID: string | undefined) {
     this.parents.set(sessionID, parentID ?? null)
+    this.parentLookupFailures.delete(sessionID)
   }
 
   sessionDeleted(sessionID: string) {
     this.running.delete(sessionID)
     this.parents.delete(sessionID)
+    this.parentLookupFailures.delete(sessionID)
     this.forgetInternal(sessionID)
     for (const [id, owner] of this.shells) if (owner === sessionID) this.shells.delete(id)
   }
@@ -125,10 +135,24 @@ export class BackgroundTracker implements BackgroundPort {
     if (cached !== undefined) return cached ?? undefined
     try {
       const parent = await this.deps.parentOf(sessionID)
+      this.parentLookupFailures.delete(sessionID)
       this.parents.set(sessionID, parent ?? null)
       return parent
-    } catch {
-      // Not cached: a failed lookup must not mark a subagent as a root forever.
+    } catch (error) {
+      // Not cached: a failed lookup must not mark a subagent as a root forever. It must
+      // still leave a trace: folding to undefined makes this session read as "not a
+      // descendant", so busy() undercounts it and a verdict can land while it runs.
+      // Report once per session until a lookup succeeds (or the session is created/deleted
+      // and may fail afresh); busy() runs per turn, so an unchanged repeat stays silent.
+      if (!this.parentLookupFailures.has(sessionID)) {
+        this.parentLookupFailures.add(sessionID)
+        try {
+          this.deps.log?.warn("background parent lookup failed", { sessionID, error: String(error) })
+        } catch {
+          // Fenced: reporting runs in the lookup's catch; a throwing logger must not turn
+          // the benign undefined fallback into a thrown busy() error.
+        }
+      }
       return undefined
     }
   }
