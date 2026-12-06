@@ -2302,6 +2302,21 @@
       "submittedAt": "2026-12-06T04:48:58Z",
       "mergedAt": "2026-12-06T04:53:24Z",
       "mergedInto": "dev"
+    },
+    "queue-loop-tick-log-errors": {
+      "agent": "build",
+      "paths": "src/plugin/goal-loop/queue-adapter.ts,src/plugin/setup.ts,test/plugin/loop-queue-adapter.test.ts",
+      "branch": "wt/queue-loop-tick-log-errors",
+      "worktree": "worktree/wt-queue-loop-tick-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T04:57:28Z",
+      "activityAt": "2026-12-06T05:03:03Z",
+      "activity": "submitted queue-loop-tick-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T04:57:28Z",
+      "submittedAt": "2026-12-06T05:03:03Z",
+      "mergedAt": "2026-12-06T05:04:49Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
