@@ -1,3 +1,7 @@
+> **Do not follow the 1.1.0 steps below.** They are frozen history under the old
+> `opencode-goalv2` / `opencode-goal` names — do not rename-and-rerun them. For a current
+> release use "Current release procedure" immediately below.
+
 > **2026-11-25 branch synchronization.** `dev` and `main` were merged to a common tip and
 > pushed to `origin`, so both branches resolve to the same commit. Integration continues on
 > `dev`; releases are promoted from `main` by merging `dev` into it and pushing the merge.
@@ -9,13 +13,25 @@
 > `status`, and migrated in place by `install`. The 1.1.0-era text below is kept as the
 > historical record.
 
-# Release checklist — opencode-goalv2 1.1.0
+# Release checklist
+
+## Current release procedure
+
+1. **Bump** `version` in `package.json` (the single source of truth for release pins), then run
+   `bun run release:prepare`, `bun run docs:once`, and `bun run check`.
+2. **Land on `dev`** through the coordinator flow in `CONTRIBUTING.md` (`claim` → `submit` →
+   `merge-next`); never commit to `dev` or `main` directly.
+3. **Promote** by merging `dev` into `main` through the coordinator/owner's process, tag
+   `v<package.json version>` on the merge commit on `main`, and push `main` and the tag to
+   `origin`. Confirm the tag installs via the specifier documented in `docs/install.html`.
+
+## Historical record — opencode-goalv2 1.1.0 (do not run)
 
 > **Naming note (2026-11-19, Workstream LXXVIII/LXXIX).** The product, package, plugin id and CLI are
 > now `goal-loop`; the CLI file is `bin/goal-loop.mjs`, and `opencode-goal` survives only as a bin alias,
 > a `PLUGIN_PACKAGE` spec and the `OPENCODE_GOAL_*` env surface. The statements below describe the
-> 1.1.0-era artifact and are kept verbatim; when re-running a step today, read `opencode-goal.mjs` as
-> `goal-loop.mjs` and `opencode-goal <cmd>` as `goal-loop <cmd>`.
+> 1.1.0-era artifact and are kept verbatim. Do not re-run these steps under the new names;
+> use the current procedure at the top of this file.
 
 Status as of 2026-11-16. Complete as shipped: this is a GitHub-only release. The npm registry publish is
 not part of the 1.1.0 release (see step 7, skipped by maintainer decision). The release ships from `aff3a49`
