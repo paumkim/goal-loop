@@ -1980,12 +1980,20 @@
       "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator-auto-protocol.test.ts,test/coordinator/coordinator-lease-races.test.ts,test/coordinator/coordinator-wait.test.ts,docs/parallel-work.md,AGENTS.md,packages/coordinator/README.md,SPEC.md,docs/changelog.html",
       "branch": "wt/parallel-gate-dedupe",
       "worktree": "worktree/wt-parallel-gate-dedupe",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-06T00:52:06Z",
-      "activityAt": "2026-12-06T00:52:06Z",
-      "activity": "claimed parallel-gate-dedupe — ready for work",
+      "activityAt": "2026-12-06T01:11:29Z",
+      "activity": "submitted parallel-gate-dedupe — awaiting merge",
       "session": "ses_db72f0accffe7cwEEgul7KF64U",
-      "sessionAt": "2026-12-06T00:52:06Z"
+      "sessionAt": "2026-12-06T00:52:06Z",
+      "submittedAt": "2026-12-06T01:11:29Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-06T01:11:29Z",
+      "forcedScopeFiles": [
+        "test/coordinator/coordinator-merge-safety.test.ts"
+      ],
+      "mergedAt": "2026-12-06T01:15:51Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
