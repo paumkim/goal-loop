@@ -38,7 +38,6 @@
  */
 import { execFileSync } from "node:child_process";
 import {
-  existsSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -48,6 +47,22 @@ import {
 import { dirname, join, relative } from "node:path";
 
 const WATCH_PATHS = ["docs", "src", "script", "README.md"];
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+};
+
+/** Detection probe: true when present or presence-unknown; the following read/stat then fails loudly. */
+const presentOrUnknown = (path: string): boolean => {
+  try {
+    statSync(path);
+    return true;
+  } catch (error) {
+    return !provesAbsence(error);
+  }
+};
+
 const LOG = ".docs-watch.log";
 const STATE = ".docs-watch-state.json";
 export const CHANGE_START = "<!-- changes:start -->";
@@ -99,7 +114,7 @@ const watchedFiles = (root: string): string[] => {
   const files: string[] = [];
   for (const p of WATCH_PATHS) {
     const full = join(root, p);
-    if (!existsSync(full)) continue;
+    if (!presentOrUnknown(full)) continue;
     const st = statSync(full);
     if (st.isDirectory()) files.push(...walk(full));
     else if (st.isFile()) files.push(full);
@@ -109,10 +124,15 @@ const watchedFiles = (root: string): string[] => {
 
 const loadState = (root: string): Record<string, string> => {
   const p = join(root, STATE);
-  if (!existsSync(p)) return {};
+  if (!presentOrUnknown(p)) return {};
   try {
     return JSON.parse(readFileSync(p, "utf8"));
-  } catch {
+  } catch (error) {
+    // A parse failure keeps the historical {} fallback; a coded fs failure
+    // (looped/unreadable state) must fail loudly instead of being rescanned as
+    // a first run and overwritten by saveState.
+    const code = (error as { code?: unknown } | null)?.code;
+    if (typeof code === "string" && !provesAbsence(error)) throw error;
     return {};
   }
 };
@@ -133,7 +153,7 @@ const saveState = (root: string, files: string[]): void => {
 const appendLog = (root: string, lines: string[]): void => {
   if (!lines.length) return;
   const p = join(root, LOG);
-  const existing = existsSync(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean) : [];
+  const existing = presentOrUnknown(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean) : [];
   const merged = [...existing, ...lines].slice(-LOG_MAX);
   writeFileSync(p, merged.join("\n") + "\n");
 };
@@ -306,7 +326,7 @@ const stalePages = (root: string): string[] => {
 /** Read-only: changelog rows that do not match git history. Undefined when fresh. */
 const staleChangelog = (root: string): string | undefined => {
   const page = join(root, "docs", "changelog.html");
-  if (!existsSync(page)) return "docs/changelog.html is missing";
+  if (!presentOrUnknown(page)) return "docs/changelog.html is missing";
   const html = readFileSync(page, "utf8");
   const actual = sliceChangelogRows(html);
   if (actual === undefined)
@@ -366,7 +386,7 @@ const check = (root: string): number => {
 
 const renderChangelog = (root: string): boolean => {
   const page = join(root, "docs", "changelog.html");
-  if (!existsSync(page)) return false;
+  if (!presentOrUnknown(page)) return false;
   const html = readFileSync(page, "utf8");
   const start = html.indexOf(CHANGE_START);
   const end = html.indexOf(CHANGE_END);
@@ -380,7 +400,7 @@ const renderChangelog = (root: string): boolean => {
 const scan = (root: string, opts: { quiet?: boolean } = {}): void => {
   const files = watchedFiles(root);
   const statePath = join(root, STATE);
-  const firstRun = !existsSync(statePath);
+  const firstRun = !presentOrUnknown(statePath);
   const prev = loadState(root);
   const now: Record<string, string> = {};
   for (const f of files) {
@@ -420,7 +440,7 @@ const watchDirs = (root: string): string[] => {
   const dirs: string[] = [];
   for (const p of WATCH_PATHS) {
     const full = join(root, p);
-    if (!existsSync(full)) continue;
+    if (!presentOrUnknown(full)) continue;
     if (statSync(full).isDirectory()) {
       dirs.push(full);
       for (const f of walk(full)) dirs.push(dirname(f));
@@ -441,7 +461,7 @@ const main = (): void => {
 
   if (cmd === "log") {
     const p = join(root, LOG);
-    if (!existsSync(p)) return console.log("(no log yet)");
+    if (!presentOrUnknown(p)) return console.log("(no log yet)");
     process.stdout.write(readFileSync(p, "utf8").split("\n").filter(Boolean).slice(-50).join("\n") + "\n");
     return;
   }
@@ -475,7 +495,7 @@ const main = (): void => {
     for (const d of watched) watch(d, { persistent: true }, trigger);
     for (const f of ["README.md", ".git", join(".git", "index"), join(".git", "refs", "heads")]) {
       const full = join(root, f);
-      if (existsSync(full)) watch(full, { persistent: true }, trigger);
+      if (presentOrUnknown(full)) watch(full, { persistent: true }, trigger);
     }
     console.log(`docs-watch: watching ${watched.size} dirs + git metadata; Ctrl-C to stop`);
     return; // never resolves; the watchers keep the process alive

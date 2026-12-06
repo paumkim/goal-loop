@@ -188,11 +188,19 @@ export function boundaryCheckTemplate(): string {
  *
  * Run: node script/check-boundaries.mjs   (or: bun script/check-boundaries.mjs)
  */
-import { existsSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 
 const root = process.cwd();
-const has = (name) => existsSync(join(root, name));
+// Only ENOENT/ENOTDIR prove a manifest absent; a looped manifest (ELOOP) is present.
+const has = (name) => {
+  try {
+    statSync(join(root, name));
+    return true;
+  } catch (error) {
+    return error?.code !== "ENOENT" && error?.code !== "ENOTDIR";
+  }
+};
 
 function detectStack() {
   if (["package.json", "tsconfig.json", "deno.json"].some(has)) return "js";

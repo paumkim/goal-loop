@@ -10,9 +10,25 @@
  *
  * The classifier lives in src/core/telemetry/todo-candidates.ts; this script only writes.
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { triageTrackedFiles, type TodoCandidate } from "../../src/core/telemetry/todo-candidates.ts"
+
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
+/** Detection probe: true when present or presence-unknown; the following read then fails loudly. */
+const presentOrUnknown = (path: string): boolean => {
+  try {
+    statSync(path)
+    return true
+  } catch (error) {
+    return !provesAbsence(error)
+  }
+}
 
 export interface BacklogItem {
   readonly id: string
@@ -98,7 +114,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /** Load the ledger, treating a missing file as empty. Malformed JSON fails loudly instead of being overwritten. */
 export function loadLedger(path: string): BacklogLedger {
-  if (!existsSync(path)) {
+  if (!presentOrUnknown(path)) {
     return { version: 1, updatedAt: new Date().toISOString(), description: LEDGER_DESCRIPTION, items: [] }
   }
   const parsed: unknown = JSON.parse(readFileSync(path, "utf8"))
@@ -115,6 +131,14 @@ export function loadLedger(path: string): BacklogLedger {
 
 /** Write via a sibling temp file + rename so a crash mid-write cannot truncate the ledger. */
 export function saveLedger(path: string, ledger: BacklogLedger): void {
+  // A looped ledger must fail loudly here: the temp+rename below would otherwise
+  // replace the symlink itself instead of writing through it. A dangling link
+  // (ENOENT) holds no bytes, so renaming over it loses nothing.
+  try {
+    statSync(path)
+  } catch (error) {
+    if (!provesAbsence(error)) throw error
+  }
   const stamped = { ...ledger, updatedAt: new Date().toISOString() }
   const tempPath = `${path}.tmp`
   writeFileSync(tempPath, `${JSON.stringify(stamped, null, 2)}\n`)

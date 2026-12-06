@@ -13,6 +13,7 @@ import {
   clearCaches,
   isSafeGlobalPath,
   MIN_GLOBAL_PATH_DEPTH,
+  presentOrUnknown,
   type CacheFs,
   type CacheSource,
   type ClearCachesConfig,
@@ -50,9 +51,9 @@ function fixture(globals: GlobalsFactory = defaultGlobals, worktreeDir = "wts"):
 
   const removed: string[] = []
   const fs: CacheFs = {
-    existsSync,
+    presentOrUnknown,
     worktreeDirs: (parent) =>
-      existsSync(parent)
+      presentOrUnknown(parent)
         ? readdirSync(parent, { withFileTypes: true })
             .filter((entry) => entry.isDirectory())
             .map((entry) => entry.name)

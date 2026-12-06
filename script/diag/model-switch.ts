@@ -93,7 +93,11 @@ export function readModelCatalog(home: string): ModelCatalog {
       variant?: Record<string, string>;
     };
     return { recent: parsed.recent ?? [], variants: parsed.variant ?? {} };
-  } catch {
+  } catch (error) {
+    // Absent (ENOENT/ENOTDIR) and unparseable catalogs stay empty; a coded fs
+    // failure (looped/unreadable model.json) fails loudly instead.
+    const code = (error as { code?: unknown } | null)?.code;
+    if (typeof code === "string" && code !== "ENOENT" && code !== "ENOTDIR") throw error;
     return { recent: [], variants: {} };
   }
 }

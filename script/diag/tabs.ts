@@ -53,13 +53,18 @@ type ApiSession = {
 
 const ROOT = process.cwd();
 
-function servicePassword(): string | undefined {
+export function servicePassword(): string | undefined {
   if (process.env.OPENCODE_PASSWORD) return process.env.OPENCODE_PASSWORD;
   try {
     const file = join(process.env.HOME ?? "", ".config", "opencode", "service.json");
     const parsed = JSON.parse(readFileSync(file, "utf8")) as { password?: string };
     return parsed.password;
-  } catch {
+  } catch (error) {
+    // Absent and unparseable service files stay undefined; a coded fs failure
+    // (looped/unreadable service.json) fails loudly instead of authenticating
+    // with an empty password downstream.
+    const code = (error as { code?: unknown } | null)?.code;
+    if (typeof code === "string" && code !== "ENOENT" && code !== "ENOTDIR") throw error;
     return undefined;
   }
 }
