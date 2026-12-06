@@ -79,7 +79,7 @@ export function startWatcher(
         if (existing) clearTimeout(existing.timer)
         const timer = setTimeout(() => {
           pending.delete(key)
-          const event = buildEvent(absPath, rawKindWinner, root, rules, extraPatterns)
+          const event = buildEvent(absPath, rawKindWinner, root, rules, extraPatterns, reportWatchFailure)
           if (!event) return
           emitted += 1
           emit(event)
@@ -108,25 +108,45 @@ export function startWatcher(
   }
 }
 
-const buildEvent = (
+/** Only these stat failures prove the path is absent; anything else leaves existence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
+type StatOutcome = { readonly isDirectory: () => boolean; readonly mtimeMs: number; readonly size: number }
+
+export const buildEvent = (
   absPath: string,
   rawKind: string,
   root: string,
   _rules: IgnoreRules,
   extraPatterns: readonly RegExp[],
+  onStatError?: (error: unknown) => void,
+  statPath: (path: string) => StatOutcome = statSync,
 ): ContextEvent | null => {
   let kind: string
   let mtimeMs: number | undefined
   let size: number | undefined
   let exists = false
   try {
-    const stat = statSync(absPath)
+    const stat = statPath(absPath)
     exists = true
     // Ignore directory-level noise; only files (and removed paths) produce events.
     if (stat.isDirectory()) return null
     mtimeMs = stat.mtimeMs
     size = stat.size
-  } catch {
+  } catch (error) {
+    if (!provesAbsence(error)) {
+      // EACCES/EMFILE/ELOOP say nothing about existence: recording a delete would store a false
+      // fact. Drop this event instead and surface the failure through the watcher's reporter.
+      try {
+        onStatError?.(error)
+      } catch {
+        // Reporting runs in a catch; a throwing reporter must not take capture down.
+      }
+      return null
+    }
     exists = false
   }
   if (rawKind === "rename") {
