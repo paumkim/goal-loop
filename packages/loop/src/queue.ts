@@ -42,8 +42,13 @@ export function goalId(text: string): string {
 function readRaw(path: string): string {
   try {
     return readFileSync(path, "utf8");
-  } catch {
-    return ""; // missing file = empty queue
+  } catch (error) {
+    // Only a genuinely absent queue file is an empty queue. Any other read failure (a directory
+    // in its place, a permission error) must surface instead of reading as "no goals": callers
+    // would otherwise dispatch on a phantom-empty queue, report zeroed status, and never learn
+    // why. Corrupt lines inside a readable file still skip in `load` below.
+    if ((error as { code?: unknown } | null)?.code === "ENOENT") return "";
+    throw new Error(`loop queue: could not read queue at ${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
 }
 
