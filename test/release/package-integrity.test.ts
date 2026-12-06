@@ -119,7 +119,10 @@ describe("package integrity", () => {
     const { paths } = packPaths(["--dry-run"])
     for (const path of paths) expect(existsSync(join(ROOT, path)), `tarball file missing on disk: ${path}`).toBe(true)
     expect(forbiddenIn(paths)).toEqual([])
-    for (const required of ["LICENSE", "README.md", "package.json", "index.ts", "tui.ts", "rpc.ts", "dist/tui.js", "bin/goal-loop.mjs", "install.sh", "packages/coordinator/bin/coordinator", "packages/coordinator/README.md"]) {
+    // The coordinator siblings are load-bearing, not optional extras: bin/coordinator
+    // sources merge-next.sh and opencode-sessions.sh from its own directory and invokes
+    // advancement-checklist from there, so a tarball missing any of them breaks merge-next.
+    for (const required of ["LICENSE", "README.md", "package.json", "index.ts", "tui.ts", "rpc.ts", "dist/tui.js", "bin/goal-loop.mjs", "install.sh", "packages/coordinator/bin/coordinator", "packages/coordinator/bin/merge-next.sh", "packages/coordinator/bin/opencode-sessions.sh", "packages/coordinator/bin/advancement-checklist", "packages/coordinator/README.md"]) {
       expect(paths, `tarball is missing ${required}`).toContain(required)
     }
     // Deliberately relaxed: the exact tarball count is computed fresh by `script/gate/spec-check.ts`
