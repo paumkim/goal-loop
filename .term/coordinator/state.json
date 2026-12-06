@@ -3507,6 +3507,21 @@
       "submittedAt": "2026-12-06T19:22:41Z",
       "mergedAt": "2026-12-06T19:24:44Z",
       "mergedInto": "dev"
+    },
+    "tui-mount-pins-behavioral": {
+      "agent": "tinsel-alpha",
+      "paths": "src/tui/app.tsx,src/tui/app-helpers.ts,src/tui/mount.tsx,test/tui/tui-find-chords.test.tsx,test/tui/tui-hud-width-measure.test.tsx,test/tui/tui-pill-card-coherence.test.tsx,script/gate/src-read-lint.ts,SPEC.md,docs/changelog.html,dist/tui.js,test/core/structure.test.ts",
+      "branch": "wt/tui-mount-pins-behavioral",
+      "worktree": "worktree/wt-tui-mount-pins-behavioral",
+      "status": "done",
+      "createdAt": "2026-12-06T19:32:00Z",
+      "activityAt": "2026-12-06T19:39:57Z",
+      "activity": "submitted tui-mount-pins-behavioral — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T19:32:00Z",
+      "submittedAt": "2026-12-06T19:39:57Z",
+      "mergedAt": "2026-12-06T19:42:00Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
