@@ -2128,6 +2128,19 @@
       "submittedAt": "2026-12-06T03:18:29Z",
       "mergedAt": "2026-12-06T03:20:14Z",
       "mergedInto": "dev"
+    },
+    "notice-cache-log-errors": {
+      "agent": "build",
+      "paths": "src/tui/notices.ts,src/tui/session-cache.ts,test/tui/tui-error-surface.test.ts,dist/tui.js",
+      "branch": "wt/notice-cache-log-errors",
+      "worktree": "worktree/wt-notice-cache-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T03:25:38Z",
+      "activityAt": "2026-12-06T03:26:35Z",
+      "activity": "submitted notice-cache-log-errors — awaiting merge",
+      "submittedAt": "2026-12-06T03:26:35Z",
+      "mergedAt": "2026-12-06T03:28:20Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
