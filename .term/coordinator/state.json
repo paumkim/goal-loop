@@ -2584,6 +2584,21 @@
       "submittedAt": "2026-12-06T07:32:36Z",
       "mergedAt": "2026-12-06T07:34:25Z",
       "mergedInto": "dev"
+    },
+    "foreground-wait-log-errors": {
+      "agent": "build",
+      "paths": "src/agents/foreground.ts,test/agents/foreground.test.ts",
+      "branch": "wt/foreground-wait-log-errors",
+      "worktree": "worktree/wt-foreground-wait-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T07:37:07Z",
+      "activityAt": "2026-12-06T07:40:06Z",
+      "activity": "submitted foreground-wait-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T07:37:07Z",
+      "submittedAt": "2026-12-06T07:40:06Z",
+      "mergedAt": "2026-12-06T07:41:54Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
