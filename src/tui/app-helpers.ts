@@ -91,8 +91,11 @@ export const logUiError = (where: string, error: unknown): void => {
 export const refreshThenStorage = async (refresh: () => Promise<boolean>, refreshFromStorage: () => Promise<boolean>): Promise<boolean> => {
   try {
     if (await refresh()) return true
-  } catch {
-    // A failed pull is exactly the case the mirror backstops.
+  } catch (error) {
+    // A failed pull is exactly the case the mirror backstops — but trace the rejection:
+    // both callers discard the outcome, so a wedged RPC bridge would otherwise retry
+    // silently every stale tick. A resolved false (malformed payload) stays unlogged.
+    logUiError("refresh-then-storage pull failed", error)
   }
   try {
     return await refreshFromStorage()
