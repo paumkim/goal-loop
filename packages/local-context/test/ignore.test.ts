@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { isIgnoredPath, loadIgnoreRules } from "../src/ignore.ts"
+import { startWatcher } from "../src/watcher.ts"
 
 const rules = loadIgnoreRules("/nonexistent-root-for-defaults")
 
@@ -62,6 +63,73 @@ describe(".local-contextignore", () => {
       expect(isIgnoredPath(join(root, "docs", "real.md"), root, custom)).toBe(false)
       // defaults still active alongside custom rules
       expect(isIgnoredPath(join(root, "node_modules", "a"), root, custom)).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("a missing ignore file is the ordinary case and stays silent", () => {
+    const errors: unknown[] = []
+    loadIgnoreRules("/nonexistent-root-for-defaults", (error) => errors.push(error))
+    expect(errors).toEqual([])
+  })
+
+  test("an unreadable ignore file reports through onError but defaults still apply", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      // A directory in the ignore file's place makes the read fail with EISDIR, not ENOENT.
+      mkdirSync(join(root, ".local-contextignore"))
+      const errors: unknown[] = []
+      const unreadable = loadIgnoreRules(root, (error) => errors.push(error))
+      expect(errors).toHaveLength(1)
+      expect((errors[0] as { code?: unknown }).code).toBe("EISDIR")
+      // Built-in defaults still protect sensitive paths.
+      expect(isIgnoredPath(join(root, ".env"), root, unreadable)).toBe(true)
+      expect(isIgnoredPath(join(root, "src", "app.ts"), root, unreadable)).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("a readable ignore file loads its rules without reporting", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      writeFileSync(join(root, ".local-contextignore"), "notes\n")
+      const errors: unknown[] = []
+      const custom = loadIgnoreRules(root, (error) => errors.push(error))
+      expect(errors).toEqual([])
+      expect(isIgnoredPath(join(root, "notes", "a.txt"), root, custom)).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("a throwing onError hook cannot break the ignore load", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      mkdirSync(join(root, ".local-contextignore"))
+      const rules = loadIgnoreRules(root, () => {
+        throw new Error("reporter exploded")
+      })
+      expect(isIgnoredPath(join(root, ".env"), root, rules)).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("the watcher surfaces an unreadable ignore file through its onError", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      mkdirSync(join(root, ".local-contextignore"))
+      const errors: unknown[] = []
+      const handle = startWatcher([root], () => undefined, [], 50, (error) => errors.push(error))
+      try {
+        expect(errors).toHaveLength(1)
+        expect((errors[0] as { code?: unknown }).code).toBe("EISDIR")
+        expect(handle.roots).toHaveLength(1)
+      } finally {
+        handle.close()
+      }
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

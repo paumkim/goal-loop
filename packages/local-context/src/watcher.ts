@@ -32,6 +32,7 @@ export function startWatcher(
   emit: (event: ContextEvent) => void,
   extraPatterns: readonly RegExp[] = [],
   debounceMs: number = FS_DEBOUNCE_MS,
+  onError?: (error: unknown) => void,
 ): WatcherHandle {
   const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; rawKind: string; root: string; rules: IgnoreRules }>()
   const watched: WatchedRoot[] = []
@@ -39,7 +40,7 @@ export function startWatcher(
 
   for (const rootInput of roots) {
     const root = resolve(rootInput)
-    const rules = loadIgnoreRules(root)
+    const rules = loadIgnoreRules(root, onError)
     let watcher: FSWatcher
     try {
       watcher = watch(root, { recursive: true }, (rawKind, name) => {
