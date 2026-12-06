@@ -7,9 +7,14 @@
  * controller's executing flag, the host's own busy/idle stamps, and the live background
  * tracker (running shells and subagents). After a session armed by `work` has been
  * *completely* idle for a full minute — no execution, no tool calls, no subagents — the
- * watcher wakes it exactly once with the no-reset retry text (`workRetryText`) — always,
- * whether or not a summary report was captured since the last wake. Any text can count as a
- * report, so a report must never trigger a cold reset that discards mid-work context.
+ * watcher wakes it exactly once, by whether the turn genuinely finished:
+ *   - a completion report was captured since the last wake (a succeeded terminal turn whose own
+ *     turn produced text): re-run the `work` trigger text (`workStartText`: cold reset, then the
+ *     next cycle from the recap);
+ *   - no report (the turn stalled, failed, was interrupted, or re-captured only an older turn's
+ *     text): a retry wake (`workRetryText`) that continues in the still-carried context without
+ *     resetting, so a stalled turn is retried instead of silently ending the loop or wiping its
+ *     working memory.
  * `stop` disarms.
  *
  * Armed state is persisted to plugin storage (`work/v1/<sessionID>`), mirroring goal and
@@ -24,7 +29,7 @@ import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
 import type { WorkLoopSnapshot } from "../../core/foundation/types.ts"
 import { MARKER } from "../../core/prompts.ts"
 import type { StoragePort } from "../../runtime/ports.ts"
-import { workRetryText } from "./work-directive.ts"
+import { workRetryText, workStartText } from "./work-directive.ts"
 
 /** Continuous complete-idle time an armed session must reach before the watcher wakes it. */
 export const WORK_IDLE_MS = 60_000
@@ -210,7 +215,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
           void saveState(sessionID, state)
         }
         if (now - state.idleSince < WORK_IDLE_MS) continue
-        const text = workRetryText(sessionID)
+        const text = state.reportSeen ? workStartText(sessionID, { legacyCleanup: false }) : workRetryText(sessionID)
         // Claim before sending: clear the owed wake durably first, so a second instance ticking
         // the same record cannot send a duplicate. A failed send restores the debt below.
         const owedReportSeen = state.reportSeen

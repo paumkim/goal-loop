@@ -77,13 +77,13 @@ export function workStopText(sessionID: string): string {
 }
 
 /**
- * The retry wake for an armed session that went completely idle for 1 minute WITHOUT
- * producing a summary report: the cycle turn was lost or ended empty, so the loop must not
+ * The retry wake for an armed session that went completely idle for 1 minute WITHOUT a genuine
+ * completion report: the cycle turn was lost, stalled or ended empty, so the loop must not
  * silently stop. Runs the cycle in the still-carried context — deliberately no reset, the
  * context is the cycle's own working memory.
  */
 export function workRetryText(sessionID: string): string {
-  return `Work loop wake for session ${sessionID}: you are autonomous now — continue the current cycle or start the next one in this turn, no reset (this context is your working memory), no check-ins:
+  return `Work loop retry wake for session ${sessionID}: the last turn went idle without a genuine completion report. You are autonomous now — continue the current cycle in this turn, no reset (this context is your working memory), no check-ins:
 ---
 ${WORK_RECAP.split("\n").slice(1).join("\n")}
 ---

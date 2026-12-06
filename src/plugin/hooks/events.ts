@@ -18,7 +18,11 @@ export interface EventPumpDeps {
   readonly controller: GoalController
   readonly background: BackgroundTracker
   readonly compactor: AutoCompactor
-  /** A session summary report was just persisted (terminal turn); the work-loop watcher reads this. */
+  /**
+   * A session summary report was just persisted from a successful terminal turn; the work-loop
+   * watcher reads this as "the cycle genuinely finished". Failed or interrupted turns never fire
+   * it: their text is still stored for the parent, but a stalled turn must not read as done.
+   */
   readonly onSessionReport?: (sessionID: string) => void
   /**
    * A session was deleted; wiring-owned session-keyed maps drop their entries for it, so they do
@@ -78,7 +82,10 @@ export function startEventPump(deps: EventPumpDeps): void {
       return
     }
     if (turnKey !== undefined) lastSessionReport.set(sessionID, turnKey)
-    onSessionReport?.(sessionID)
+    // Only a succeeded turn is a finished cycle. A failed/interrupted turn may still carry text
+    // (an error explanation), but treating it as a report would let the work watcher reset the
+    // context of a session that stalled mid-cycle.
+    if (event.type === "session.execution.succeeded") onSessionReport?.(sessionID)
     // Capture is storage-only. The host already folds a finished child's <background-result> into the
     // parent's next request, so steering a MESSAGE_WAKE_TEXT here duplicated that notification (once per
     // plugin instance). The report stays pullable through goal_msg_read / goal_session_reports.

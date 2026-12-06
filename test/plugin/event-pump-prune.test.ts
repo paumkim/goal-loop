@@ -10,6 +10,8 @@ import { startEventPump } from "../../src/plugin/hooks/events.ts"
 type ScriptedEvent = { readonly id: string; readonly type: string; readonly data: { readonly sessionID: string } }
 
 const succeeded = (id: string, sessionID: string): ScriptedEvent => ({ id, type: "session.execution.succeeded", data: { sessionID } })
+const failed = (id: string, sessionID: string): ScriptedEvent => ({ id, type: "session.execution.failed", data: { sessionID } })
+const interrupted = (id: string, sessionID: string): ScriptedEvent => ({ id, type: "session.execution.interrupted", data: { sessionID } })
 const deleted = (sessionID: string): ScriptedEvent => ({ id: `deleted-${sessionID}`, type: "session.deleted", data: { sessionID } })
 
 async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<void> {
@@ -18,7 +20,7 @@ async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<voi
   if (!predicate()) throw new Error("timed out waiting for the event pump")
 }
 
-function runPump(events: readonly ScriptedEvent[], onSessionDeleted: (sessionID: string) => void) {
+function runPump(events: readonly ScriptedEvent[], onSessionDeleted: (sessionID: string) => void, onSessionReport?: (sessionID: string) => void) {
   const lifetime = new AbortController()
   let contextReads = 0
   const warnings: string[] = []
@@ -67,6 +69,7 @@ function runPump(events: readonly ScriptedEvent[], onSessionDeleted: (sessionID:
     background: stub as never,
     compactor: stub as never,
     onSessionDeleted,
+    onSessionReport,
   })
   return {
     get contextReads() {
@@ -111,6 +114,22 @@ describe("event pump session-map prune", () => {
       await waitFor(() => pump.contextReads === 2)
       expect(forgotten).toEqual(["ses_other"])
       expect(pump.contextReads).toBe(2)
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("only a succeeded terminal turn notifies the work-loop report callback", async () => {
+    const reported: string[] = []
+    const pump = runPump(
+      [failed("turn-1", "ses_a"), interrupted("turn-2", "ses_a"), succeeded("turn-3", "ses_a")],
+      () => {},
+      (sessionID) => void reported.push(sessionID),
+    )
+    try {
+      // All three terminal turns carry text and are captured; only the succeeded one is a report.
+      await waitFor(() => pump.contextReads === 3)
+      expect(reported).toEqual(["ses_a"])
     } finally {
       pump.stop()
     }

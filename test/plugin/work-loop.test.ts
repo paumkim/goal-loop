@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { MARKER } from "../../src/core/prompts.ts"
-import { WORK_RECAP, handleWorkDirective, workRetryText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { WORK_RECAP, handleWorkDirective, workStartText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { workIdleText } from "../../src/core/ui/hud.ts"
 import { repository, context } from "./helpers"
@@ -103,7 +103,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     }
   }
 
-  test("report produced + 1 minute idle sends the no-reset retry wake", async () => {
+  test("genuine completion report + 1 minute idle re-runs the work trigger (reset path)", async () => {
     const h = harness()
     h.watcher.arm("ses_1")
     h.watcher.noteReport("ses_1")
@@ -115,8 +115,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await h.watcher.tick()
     expect(h.sent).toHaveLength(1)
     expect(h.sent[0]!.sessionID).toBe("ses_1")
-    expect(h.sent[0]!.text).toContain("no reset")
-    expect(h.sent[0]!.text).not.toContain("goal_reset_context")
+    expect(h.sent[0]!.text).toContain("goal_reset_context")
     expect(h.sent[0]!.text.startsWith("Work loop wake")).toBe(true)
     // The self-wake must not repeat the one-time legacy-automation cleanup chore every cycle.
     expect(h.sent[0]!.text).not.toContain("Delete any legacy")
@@ -129,8 +128,9 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     h.advance(WORK_IDLE_MS)
     await h.watcher.tick()
     expect(h.sent).toHaveLength(1)
+    expect(h.sent[0]!.text).toContain("retry wake")
+    expect(h.sent[0]!.text).toContain("without a genuine completion report")
     expect(h.sent[0]!.text).toContain("no reset")
-    expect(h.sent[0]!.text).not.toContain("without producing a summary report")
     expect(h.sent[0]!.text).not.toContain("goal_reset_context")
   })
 
@@ -166,8 +166,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await h.watcher.tick() // ses_1 reaches a full idle minute; ses_2's clock just restarted
     expect(h.sent).toHaveLength(1)
     expect(h.sent[0]!.sessionID).toBe("ses_1")
-    expect(h.sent[0]!.text).toContain("no reset")
-    expect(h.sent[0]!.text).not.toContain("goal_reset_context")
+    expect(h.sent[0]!.text).toContain("goal_reset_context")
     h.advance(WORK_IDLE_MS - 1)
     await h.watcher.tick()
     expect(h.sent).toHaveLength(1)
@@ -175,7 +174,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await h.watcher.tick() // ses_2 reaches its own full idle minute (retry: it never reported)
     expect(h.sent).toHaveLength(2)
     expect(h.sent[1]!.sessionID).toBe("ses_2")
-    expect(h.sent[1]!.text.startsWith("Work loop wake for session ses_2")).toBe(true)
+    expect(h.sent[1]!.text.startsWith("Work loop retry wake for session ses_2")).toBe(true)
     expect(h.sent[1]!.text).toContain("autonomous now")
     expect(h.sent[1]!.text).not.toContain("goal_reset_context")
   })
@@ -266,8 +265,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     clock.now += WORK_IDLE_MS
     await second.tick()
     expect(sentSecond).toHaveLength(1)
-    expect(sentSecond[0]!.text).toContain("no reset")
-    expect(sentSecond[0]!.text).not.toContain("goal_reset_context")
+    expect(sentSecond[0]!.text).toContain("goal_reset_context")
   })
 
   test("stop removes the persisted arm, so a reload cannot resurrect it", async () => {
@@ -439,13 +437,12 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     h.advance(WORK_IDLE_MS)
     await h.watcher.tick()
     expect(h.sent).toHaveLength(1)
-    expect(h.sent[0]!.text).toContain("no reset")
-    expect(h.sent[0]!.text).not.toContain("goal_reset_context")
+    expect(h.sent[0]!.text).toContain("goal_reset_context")
     await h.watcher.tick()
     h.advance(WORK_IDLE_MS)
     await h.watcher.tick()
     expect(h.sent).toHaveLength(2)
-    expect(h.sent[1]!.text.startsWith("Work loop wake for session ses_1")).toBe(true)
+    expect(h.sent[1]!.text.startsWith("Work loop retry wake for session ses_1")).toBe(true)
     expect(h.sent[1]!.text).toContain("autonomous now")
     expect(h.sent[1]!.text).not.toContain("goal_reset_context")
   })
@@ -553,7 +550,7 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
     expect(h.sent[0]!.delivery).toBe("steer")
     expect(h.sent[0]!.resume).toBe(true)
     expect(h.sent[0]!.metadata?.source).toBe(MARKER)
-    expect(h.sent[0]!.text).toBe(workRetryText("ses_1"))
+    expect(h.sent[0]!.text).toBe(workStartText("ses_1", { legacyCleanup: false }))
   })
 })
 
