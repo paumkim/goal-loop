@@ -960,7 +960,7 @@ describe("install.sh (the GitHub one-liner)", () => {
     // Hit the installer with TERM at the moment it holds both temp files: the
     // sed redirect has created $TMP.bun and mv has not yet consumed it.
     writeFileSync(join(tools, "mv"), '#!/bin/sh\nkill -TERM "$PPID" 2>/dev/null || true\nexit 1\n', { mode: 0o755 });
-    writeFileSync(join(dir, "cli.mjs"), '#!/usr/bin/env node\nconsole.log("x")\n');
+    writeFileSync(join(dir, "cli.mjs"), '#!/usr/bin/env node\nprocess.exit(0);\n');
     const r = spawnSync("sh", [installer], {
       encoding: "utf8",
       env: {
