@@ -7254,7 +7254,9 @@ var app_default = Plugin.define({
               type: "session",
               sessionID: target
             });
-          } catch {}
+          } catch (error) {
+            logUiError("view transcript failed", error);
+          }
         },
         mono: reducedColor,
         view: () => dialogView(),
@@ -7599,7 +7601,9 @@ var app_default = Plugin.define({
       onTab: (sessionID) => {
         try {
           context.ui.tabs.open(sessionID);
-        } catch {}
+        } catch (error) {
+          logUiError("open tab failed", error);
+        }
       },
       catchUp: reconnectCatchUp
     });
@@ -7778,7 +7782,9 @@ var app_default = Plugin.define({
               type: "session",
               sessionID
             });
-          } catch {}
+          } catch (error) {
+            logUiError("open transcript failed", error);
+          }
         },
         foreignMoreVisible: () => foreignLiveRows(others(), statusDialogSession()).length > FOREIGN_ROWS_VISIBLE,
         toggleForeignMore: () => setForeignMoreExpanded((v) => !v),
