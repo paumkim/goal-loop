@@ -417,6 +417,61 @@ describe("a planning generation cannot overlap another generation on the shared 
     expect(removed).toEqual([{ sessionID: "ses_child" }])
     expect(cache.has("ses_owner")).toBe(true)
   })
+
+  test("a failing abandoned-child removal is reported and never fails the generation", async () => {
+    const cache = new Map<string, string>()
+    const active = new Set<string>()
+    const runs: any[] = []
+    const removeErrors: Array<{ childID: string; error: unknown }> = []
+    let removeMode: "reject" | "throw" = "reject"
+    const host: any = {
+      location: { directory: "/tmp" },
+      session: {
+        create: async () => ({ id: "ses_child" }),
+        prompt: async () => {},
+        remove: () => {
+          if (removeMode === "throw") throw new Error("remove exploded")
+          return Promise.reject(new Error("remove refused"))
+        },
+      },
+    }
+    const base = {
+      host,
+      cache,
+      active,
+      noteInternal: () => {},
+      sessionID: "ses_owner",
+      agentID: "evaluator",
+      title: "Evaluator",
+      model: { providerID: "provider", id: "model" },
+      parentID: "ses_owner",
+      signal: new AbortController().signal,
+      promptRejected: () => {},
+      onRemoveError: (childID: string, error: unknown) => { removeErrors.push({ childID, error }) },
+    }
+    const spawn = (text: string) => spawnHostChild({ ...base, text, observe: (run: any) => { runs.push(run) } })
+
+    // The removal is best-effort by design: a refused or throwing remove must surface through the
+    // reporter (that is the only trace of the orphaned host session) without failing the generation.
+    const refused = spawn("doomed generation")
+    await waitFor(() => runs.length === 1)
+    runs[0]!.fail(new Error("boom"))
+    await refused
+    await waitFor(() => removeErrors.length === 1)
+    expect(removeErrors[0]?.childID).toBe("ses_child")
+    expect(String(removeErrors[0]?.error)).toContain("remove refused")
+    expect(cache.has("ses_owner")).toBe(false)
+
+    removeMode = "throw"
+    const exploded = spawn("second doomed generation")
+    await waitFor(() => runs.length === 2)
+    runs[1]!.fail(new Error("boom again"))
+    await exploded
+    await waitFor(() => removeErrors.length === 2)
+    expect(removeErrors[1]?.childID).toBe("ses_child")
+    expect(String(removeErrors[1]?.error)).toContain("remove exploded")
+    expect(cache.has("ses_owner")).toBe(false)
+  })
 })
 
 describe("a short /goal body still parks the parent while the planner synthesizes", () => {

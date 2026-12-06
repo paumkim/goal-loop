@@ -76,11 +76,14 @@ export async function spawnHostChild({
   signal,
   observe,
   promptRejected,
+  onRemoveError,
 }: {
   host: Host
   cache: Map<string, string>
   active: Set<string>
   noteInternal: (id: string, agentID: string) => void
+  /** Reports a failed abandoned-child removal; the orphaned host session is otherwise invisible. */
+  onRemoveError?: (childID: string, error: unknown) => void
   internalAgent?: string
   sessionID: string
   agentID: string
@@ -137,11 +140,19 @@ export async function spawnHostChild({
         cache.delete(sessionID)
         // Dropping the cache entry alone orphans the abandoned child in the host's session list, so
         // remove it too. Best-effort and unawaited: a hung or failing remove must never wedge or fail
-        // this generation, and generations stay serialized per owner regardless.
+        // this generation, and generations stay serialized per owner regardless. The failure still
+        // surfaces through onRemoveError — it is the only trace that an orphan was left behind.
+        const reportRemoveError = (error: unknown) => {
+          try {
+            onRemoveError?.(id, error)
+          } catch {
+            // Reporting runs in this finally block; a throwing reporter must not fail the generation.
+          }
+        }
         try {
-          void host.session.remove?.({ sessionID: id })?.catch(() => {})
-        } catch {
-          // A synchronously throwing remove is the same best-effort miss as a rejected one.
+          void host.session.remove?.({ sessionID: id })?.catch(reportRemoveError)
+        } catch (error) {
+          reportRemoveError(error)
         }
       }
     }
