@@ -3397,6 +3397,21 @@
       "submittedAt": "2026-12-06T17:11:10Z",
       "mergedAt": "2026-12-06T17:13:12Z",
       "mergedInto": "dev"
+    },
+    "coordinator-worktree-dashd-decision-gates": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,test/coordinator/coordinator.test.ts,test/coordinator/coordinator-merge-safety.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/coordinator-worktree-dashd-decision-gates",
+      "worktree": "worktree/wt-coordinator-worktree-dashd-decision-gates",
+      "status": "done",
+      "createdAt": "2026-12-06T17:18:29Z",
+      "activityAt": "2026-12-06T17:25:34Z",
+      "activity": "submitted coordinator-worktree-dashd-decision-gates — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T17:18:29Z",
+      "submittedAt": "2026-12-06T17:25:34Z",
+      "mergedAt": "2026-12-06T17:27:34Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
