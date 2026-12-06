@@ -2362,6 +2362,33 @@
       "submittedAt": "2026-12-06T05:22:50Z",
       "mergedAt": "2026-12-06T05:24:37Z",
       "mergedInto": "dev"
+    },
+    "background-parent-log-errors": {
+      "agent": "build",
+      "paths": "src/runtime/background.ts,src/plugin/setup.ts,test/runtime/background-tracker.test.ts",
+      "branch": "wt/background-parent-log-errors",
+      "worktree": "worktree/wt-background-parent-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T05:29:46Z",
+      "activityAt": "2026-12-06T05:32:49Z",
+      "activity": "submitted background-parent-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T05:29:46Z",
+      "submittedAt": "2026-12-06T05:32:49Z",
+      "mergedAt": "2026-12-06T05:34:36Z",
+      "mergedInto": "dev"
+    },
+    "backlog-harvest-apply": {
+      "agent": "tinsel-alpha",
+      "paths": "script/diag/backlog-harvest.ts,src/core/telemetry/todo-candidates.ts,test/script/backlog-harvest.test.ts,docs/improvement-backlog.json,docs/changelog.html,SPEC.md",
+      "branch": "wt/backlog-harvest-apply",
+      "worktree": "worktree/wt-backlog-harvest-apply",
+      "status": "claimed",
+      "createdAt": "2026-12-06T05:30:43Z",
+      "activityAt": "2026-12-06T05:30:43Z",
+      "activity": "claimed backlog-harvest-apply — ready for work",
+      "session": "ses_db62cb90cffeJX5B7Rub2y2tS2",
+      "sessionAt": "2026-12-06T05:30:43Z"
     }
   },
   "mergeLock": null,
