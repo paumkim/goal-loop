@@ -3025,6 +3025,21 @@
       ],
       "mergedAt": "2026-12-06T12:34:33Z",
       "mergedInto": "dev"
+    },
+    "rpc-pump-setup-log-errors": {
+      "agent": "build",
+      "paths": "src/tui/rpc-pump-setup.ts,test/tui/rpc-pump-setup.test.ts,test/tui/tui-error-surface.test.ts,dist/tui.js",
+      "branch": "wt/rpc-pump-setup-log-errors",
+      "worktree": "worktree/wt-rpc-pump-setup-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T12:38:46Z",
+      "activityAt": "2026-12-06T12:40:02Z",
+      "activity": "submitted rpc-pump-setup-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T12:38:46Z",
+      "submittedAt": "2026-12-06T12:40:02Z",
+      "mergedAt": "2026-12-06T12:41:51Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
