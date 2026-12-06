@@ -2,6 +2,12 @@
  * Pin for goal-trigger-layer-cleanup: the harness arming layer has one dispatch owner (its sole
  * caller) and the published judge docs describe the live stream-idle judge trigger instead of the
  * retired wake-guard state machine that was removed from the event router.
+ *
+ * The live injection path is behavioral (the /goal end-to-end arming tests red if the sole caller
+ * stops injecting dispatch, or if the harness stops awaiting it) and is not re-pinned as source
+ * text here. What remains is only what no behavioral test can red: a dead fallback would be
+ * behavior-preserving today because the sole caller always injects, and retired wake-guard terms
+ * in docs/comments execute nothing.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
@@ -13,16 +19,8 @@ const read = (path: string): string => readFileSync(join(ROOT, path), "utf8")
 describe("goal trigger layer cleanup", () => {
   test("the harness has no dead controller dispatch fallback", () => {
     const harness = read("src/plugin/harness/index.ts")
-    const shared = read("src/plugin/commands/shared.ts")
-    // ArmInput.dispatch is required, so the only caller must inject it; there is no local fallback.
-    expect(harness).toContain('readonly dispatch: (input: Parameters<GoalController["command"]>[0]) => Promise<void>')
-    expect(harness).not.toContain("readonly dispatch?:")
     expect(harness).not.toContain("input.dispatch ??")
     expect(harness).not.toContain("controller().command(args)")
-    expect(harness).toContain("const dispatch = input.dispatch")
-    expect(harness).toContain("await dispatch({")
-    // The sole /goal arming caller injects the controller dispatch.
-    expect(shared).toContain("dispatch: async (input) => { await controller.command({ ...input }) }")
   })
 
   test("current judge docs describe the stream-idle trigger, not the retired wake guard", () => {

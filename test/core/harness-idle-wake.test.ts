@@ -11,7 +11,7 @@ const childReport = {
 }
 const parentReport = { type: "assistant", content: [{ type: "text", text: "I fixed the parser and ran the tests" }] }
 
-function harness(messages: readonly unknown[]) {
+function harness(messages: readonly unknown[], internal: Readonly<Record<string, string>> = {}) {
   const calls = { contexts: 0, children: 0 }
   const ctx = {
     location: { directory: "/tmp" },
@@ -35,7 +35,7 @@ function harness(messages: readonly unknown[]) {
     probe: false,
     nestedHeadless: false,
     controller: () => controller,
-    background: () => ({ noteInternal() {}, internalAgentOf: () => undefined }),
+    background: () => ({ noteInternal() {}, internalAgentOf: (id: string) => internal[id] }),
     emit: () => ({ notice() {} }),
     noteInternal() {},
     asEvaluatorError: (value: unknown) => new Error(String(value)),
@@ -57,6 +57,32 @@ describe("the idle-parent wake turn", () => {
     expect(result?.abstain).toBe("no-fresh-evidence")
     expect(calls.contexts).toBeGreaterThan(0)
     expect(calls.children).toBe(0)
+  })
+
+  test("evaluatorContext drops plugin reports and internal-child results but keeps worker results and evidence", async () => {
+    const synthetic = (agent: string, sessionID: string, text: string) => ({
+      type: "synthetic",
+      metadata: { source: "subagent", childID: sessionID, agent, state: "completed" },
+      content: [{ type: "text", text }],
+    })
+    const internalResult = {
+      type: "user",
+      content: [{ type: "text", text: '<background-result kind="subagent" sessionID="ses_judge" state="completed">{"verdict":"met"}</background-result>' }],
+    }
+    const { h } = harness(
+      [
+        synthetic("evaluator", "ses_judge", '<subagent sessionID="ses_judge" state="completed">{"verdict":"met"}</subagent>'),
+        synthetic("goal-loop-plan", "ses_plan", '<subagent sessionID="ses_plan" state="completed">{"condition":"x"}</subagent>'),
+        internalResult,
+        childReport,
+        parentReport,
+      ],
+      { ses_judge: "evaluator", ses_plan: "goal-loop-plan" },
+    )
+    // Direct call: downstream digest filters (withoutSubagentReports) must not mask a missing filter here.
+    // A harness child's own verdict/plan/result is never fresh evidence for the next verdict; a delegated
+    // worker child's result and the parent's own report are.
+    expect((await h.evaluatorContext(SID, new AbortController().signal)) as unknown).toEqual([childReport, parentReport])
   })
 
   test("a parent's own report beside the child report is evidence, not a no-evidence defer", async () => {

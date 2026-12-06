@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import plugin from "../../index.ts"
-import { createHarness } from "../../src/harness.ts"
+import { createHarness, evaluatorChildBySession } from "../../src/harness.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../../src/core/judging/evaluator-agent.ts"
 import { repository, context, judgeVerdict, evidence, waitFor } from "./helpers"
 
@@ -430,63 +430,48 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     }
   })
 
+  test("disposing the plugin clears the cached evaluator child per session", async () => {
+    const directory = repository()
+    const { ctx } = context(directory)
+    evaluatorChildBySession.set("ses_1", "ses_judge")
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      expect(evaluatorChildBySession.get("ses_1")).toBe("ses_judge")
+    } finally {
+      await dispose?.()
+    }
+    // A reloaded plugin must not inherit a stale child id for the same working session.
+    expect(evaluatorChildBySession.has("ses_1")).toBe(false)
+    evaluatorChildBySession.delete("ses_1")
+  })
+
   test("harness child wiring invariants with no behavioral equivalent stay pinned in source", () => {
     const root = join(import.meta.dir, "..", "..")
     const read = (path: string) => readFileSync(join(root, path), "utf8")
-    const host = read("src/plugin/setup.ts")
-    const child = read("src/plugin/host-child.ts")
-    const harness = read("src/plugin/harness/index.ts")
-    const hooks = read("src/plugin/host-hooks.ts")
-    const events = read("src/runtime/events.ts")
-    const stripComments = (src: string) => src.split("\n").filter((line) => !line.trim().startsWith("//")).join("\n")
-    const code = stripComments(harness) + stripComments(hooks) + stripComments(child) + stripComments(host)
-    // Behavioral coverage owns the live paths, so they are not re-pinned as source text here: the judge
+    // Behavioral coverage owns the live paths and is not re-pinned as source text here: the judge
     // end-to-end test asserts one created child parented to the worker with no synthetic report, the
-    // planner end-to-end test asserts the arm plan and verdict share that one parented child with no
-    // resume/delivery prompt opts, the spawnHostChild unit tests assert the create shape, owner-cache
-    // reuse and internal registration, and harness-idle-wake asserts a child report alone spawns no judge.
-    // The shared creator requires a parent at compile time and has no conditional / parentless branch, so a
-    // standalone judge child cannot be introduced by omitting the field.
+    // planner end-to-end test asserts the arm plan and verdict share that one parented child, the
+    // spawnHostChild unit tests assert the create shape, owner-cache reuse and internal registration
+    // (default and PLAN_COMPLETION_KIND override), the hooks context tests strip evaluator and plan
+    // synthetic reports from the worker, harness-idle-wake asserts evaluatorContext's internal-id
+    // digest filter directly, and the dispose test above asserts the child cache is cleared. Each was
+    // mutation-checked red without its wiring during the source-pin migration.
+    // Kept pins: invariants no behavioral test can red.
+    // 1. The shared creator requires a parent at compile time with no conditional/parentless branch,
+    //    so a standalone judge child cannot be introduced by omitting the field. Today's call sites
+    //    passing a parent are behavioral; making the field optional alone would stay green.
+    const child = read("src/plugin/host-child.ts")
     expect(child).toContain("parentID: string")
     expect(child).not.toContain("parentID?: string")
     expect(child).not.toMatch(/\.\.\.\(parentID \?/)
-    expect(code).not.toContain("judgeChildBySession")
-    expect(code.slice(code.indexOf("const planGoal =")).includes("cache: evaluatorChildBySession")).toBe(true)
-    // Both children are dropped from model-bound context by id, not only by agent metadata.
-    expect(code).toContain("background().internalAgentOf(id) !== undefined")
-    expect(code).toContain("return !hadGoal || (live && fresh)")
-    // Digest exclusion of harness-child reports is behavioral (harness-idle-wake, fresh-evidence test).
-    expect(code).toContain("evaluatorChildBySession.clear()")
-    expect(code).not.toContain("judgeChildBySession.clear()")
-    // Every harness child registers its id + agent identity once, centrally in the shared child helper, so a
-    // verdict or arm cannot self-defer behind plugin machinery. There is one agent identity; the arm-time plan
-    // overrides the tag with a completion kind because the wake guard suppresses only evaluator completions.
-    expect(code).toContain("agentID: EVALUATOR_AGENT_ID")
-    expect(code).toContain("noteInternal(id, internalAgent ?? agentID)")
-    expect(code).toContain("internalAgent: PLAN_COMPLETION_KIND")
-    expect(harness).not.toContain("PLANNER_AGENT_ID")
-    // The router judges a turn only when its provider stream goes idle; the terminal event no longer decides.
-    expect(events).toContain("session.text.delta")
-    expect(events).not.toContain("internalAgent === EVALUATOR_AGENT_ID")
-    expect(code).toContain("evaluatorContext(sessionID, signal)")
-    // No-synthetic / no-remove / no-resume-or-delivery on the judge path is behavioral: the judge
-    // end-to-end test records zero synthetic reports and the spawnHostChild unit tests pin removal to
-    // the failed/aborted cache drop (a successful verdict keeps its child).
-    expect(code).toContain("isSubagentReport(m.metadata, EVALUATOR_AGENT_ID)")
-    expect(code).toContain("isSubagentReport(m.metadata, PLAN_COMPLETION_KIND)")
-    // One arm() in the shared command kernel distils the raw /goal body; that one text is both the kickoff
-    // and the armed condition, and the requester's own words survive only as a provenance line.
-    expect(read("src/plugin/commands/shared.ts")).toContain("await arm({")
-    expect(harness).toContain("condition: text,")
-    expect(harness).toContain("provenanceLine(text, input.raw)")
-    // The raw /loop directive starts the live queue loop, so it never arms the /goal machine.
-    expect(read("src/plugin/goal-loop/raw-directive.ts")).toContain("startQueueLoop({")
-    expect(read("src/plugin/goal-loop/raw-directive.ts")).not.toContain("arm({")
+    // 2. The event router must not resurrect the retired wake guard that judged a turn on evaluator
+    //    completion. Router tests stub internalAgentOf as undefined, so a reintroduced guard would
+    //    never fire there; its absence is the invariant.
+    expect(read("src/runtime/events.ts")).not.toContain("internalAgent === EVALUATOR_AGENT_ID")
+    // 3. The shipped example config must not enable subagent_depth, which would nest a depth-2 judge
+    //    child under the evaluator. The example file is never loaded by tests, so no behavioral
+    //    equivalent exists for its contents.
     expect(read("opencode.json.example")).not.toContain("subagent_depth")
-    // The native-report ingestion helpers belonged to the removed worker-delegation path.
-    const agent = read("src/core/judging/evaluator-agent.ts")
-    expect(agent).not.toContain("findNativeReport")
-    expect(agent).not.toContain("parseSubagentReport")
   })
 
 
