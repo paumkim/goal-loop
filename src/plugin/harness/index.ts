@@ -154,9 +154,12 @@ export function createHarness(deps: HarnessDeps) {
             // end used to settle on partial/empty text and classify it as `met`. Re-subscribe while this
             // generation is actually emitting; an ended bus with no verdict from this child is a real outcome
             // (e.g. a judge that never ran), not a drop to spin on.
+            let streamDropSignature: string | null = null
             while (!run.signal.aborted) {
               try {
                 for await (const evt of ctx.event.subscribe({ signal: run.signal })) {
+                  // Receiving an event proves the stream recovered, so a later identical drop warns again.
+                  streamDropSignature = null
                   const data = (evt as ChildEvent).data ?? {}
                   if (data.sessionID !== run.id) continue
                   if (evt.type === "session.execution.started") childActive = true
@@ -195,8 +198,14 @@ export function createHarness(deps: HarnessDeps) {
                     return
                   }
                 }
-              } catch {
-                // Stream dropped: re-subscribe until the child itself reports a terminal event.
+              } catch (error) {
+                // Stream dropped: re-subscribe until the child itself reports a terminal event. A dead bus
+                // retries every 500ms, so warn once per distinct failure instead of silently spinning.
+                const signature = String(error)
+                if (streamDropSignature !== signature) {
+                  streamDropSignature = signature
+                  log.warn("evaluator event stream dropped; re-subscribing", { sessionID: run.id, error: signature })
+                }
               }
               if (run.signal.aborted) break
               // No started/delta from this generation means there is no verdict in flight to recover.
@@ -414,9 +423,12 @@ export function createHarness(deps: HarnessDeps) {
             if (lifetime.signal.aborted) onAbort()
             else lifetime.signal.addEventListener("abort", onAbort, { once: true })
             void (async () => {
+              let streamDropSignature: string | null = null
               while (!run.signal.aborted) {
                 try {
                   for await (const evt of ctx.event.subscribe({ signal: run.signal })) {
+                    // Receiving an event proves the stream recovered, so a later identical drop warns again.
+                    streamDropSignature = null
                     const data = (evt as ChildEvent).data ?? {}
                     if (data.sessionID !== run.id) continue
                     if (evt.type === "session.execution.started") childActive = true
@@ -428,8 +440,14 @@ export function createHarness(deps: HarnessDeps) {
                     if (evt.type === "session.execution.succeeded") { run.finish(); return }
                     if (evt.type === "session.execution.failed" || evt.type === "session.execution.interrupted") { run.fail("planner execution failed"); return }
                   }
-                } catch {
-                  // Stream dropped: re-subscribe until the child itself reports a terminal event.
+                } catch (error) {
+                  // Stream dropped: re-subscribe until the child itself reports a terminal event. A dead bus
+                  // retries every 500ms, so warn once per distinct failure instead of silently spinning.
+                  const signature = String(error)
+                  if (streamDropSignature !== signature) {
+                    streamDropSignature = signature
+                    log.warn("planner event stream dropped; re-subscribing", { sessionID: run.id, error: signature })
+                  }
                 }
                 if (run.signal.aborted) break
                 // A reconnect before the child's first started/delta has no in-flight generation to
