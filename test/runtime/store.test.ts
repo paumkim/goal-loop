@@ -45,7 +45,14 @@ describe("sameDirectory", () => {
   })
 })
 
-describe("GoalStore.loadLive", () => {
+/**
+ * The production restore path (controller/records.ts): every live record from the store,
+ * then the caller's own directory filter. The store exposes no directory-scoped read.
+ */
+const liveIn = async (store: GoalStore, directory: string): Promise<GoalRecord[]> =>
+  (await store.loadLiveAll()).filter((entry) => sameDirectory(entry.directory, directory))
+
+describe("GoalStore.loadLiveAll with the restore directory filter", () => {
   test("returns only live records owned by the directory", async () => {
     const storage = new MemoryStorage()
     const store = new GoalStore(storage, () => {})
@@ -55,7 +62,7 @@ describe("GoalStore.loadLive", () => {
     const otherDirectory = record({ sessionID: "ses_d", status: "active", directory: "/elsewhere" })
     for (const entry of [live, paused, achieved, otherDirectory]) await store.save(entry)
     await store.flush()
-    const found = await store.loadLive("/work/project/")
+    const found = await liveIn(store, "/work/project/")
     expect(found.map((entry) => entry.sessionID).sort()).toEqual(["ses_a", "ses_b"])
   })
 
@@ -64,7 +71,7 @@ describe("GoalStore.loadLive", () => {
     const store = new GoalStore(storage, () => {})
     storage.data.set(keyFor("ses_broken"), { nope: true })
     storage.data.set(keyFor("ses_ok"), record({ sessionID: "ses_ok", status: "paused" }))
-    const found = await store.loadLive("/work/project")
+    const found = await liveIn(store, "/work/project")
     expect(found.map((entry) => entry.sessionID)).toEqual(["ses_ok"])
   })
 
@@ -73,7 +80,7 @@ describe("GoalStore.loadLive", () => {
     const store = new GoalStore(storage, () => {})
     await store.save(record())
     await store.flush()
-    expect(await store.loadLive("/nowhere")).toEqual([])
+    expect(await liveIn(store, "/nowhere")).toEqual([])
   })
 })
 
@@ -106,11 +113,11 @@ describe("GoalStore probe mode (read-only)", () => {
     expect(storage.data.has(keyFor("ses_live"))).toBe(true)
     // Reads pass through untouched.
     expect((await probe.load("ses_live"))?.sessionID).toBe("ses_live")
-    expect((await probe.loadLive("/work/project")).map((entry) => entry.sessionID)).toEqual(["ses_live"])
+    expect((await liveIn(probe, "/work/project")).map((entry) => entry.sessionID)).toEqual(["ses_live"])
   })
 })
 
-describe("GoalStore.loadLive regression: under-validated records", () => {
+describe("GoalStore.loadLiveAll regression: under-validated records", () => {
   test("a live record missing `directory` is skipped, not fatal to the whole restore", async () => {
     const storage = new MemoryStorage()
     const store = new GoalStore(storage, () => {})
@@ -118,7 +125,7 @@ describe("GoalStore.loadLive regression: under-validated records", () => {
     delete broken.directory
     storage.data.set(keyFor("ses_no_dir"), broken)
     storage.data.set(keyFor("ses_ok"), record({ sessionID: "ses_ok", status: "paused" }))
-    const found = await store.loadLive("/work/project")
+    const found = await liveIn(store, "/work/project")
     expect(found.map((entry) => entry.sessionID)).toEqual(["ses_ok"])
   })
 
@@ -127,7 +134,7 @@ describe("GoalStore.loadLive regression: under-validated records", () => {
     const store = new GoalStore(storage, () => {})
     storage.data.set(keyFor("ses_dir_42"), { ...record({ sessionID: "ses_dir_42" }), directory: 42 })
     storage.data.set(keyFor("ses_ok"), record({ sessionID: "ses_ok", status: "paused" }))
-    const found = await store.loadLive("/work/project")
+    const found = await liveIn(store, "/work/project")
     expect(found.map((entry) => entry.sessionID)).toEqual(["ses_ok"])
   })
 })

@@ -6,7 +6,7 @@ import { AutoCompactor } from "../../src/runtime/compactor.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
 import { createRouter } from "../../src/runtime/events.ts"
 import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, StoragePort, VerifyRequest, VerifyResult } from "../../src/runtime/ports.ts"
-import { GoalStore, keyFor } from "../../src/runtime/store.ts"
+import { GoalStore, keyFor, sameDirectory } from "../../src/runtime/store.ts"
 
 const SID = "ses_1"
 const OTHER = "ses_2"
@@ -302,8 +302,9 @@ describe("a goal follows the session that armed it across directory moves", () =
 
     expect((await h.controller.peekSnapshot(SID))!.directory).toBe(NEW_DIR)
     expect((await h.controller.peekList()).map((s) => s.sessionID)).toContain(SID)
-    expect(await h.store.loadLive(OLD_DIR)).toHaveLength(0)
-    expect(await h.store.loadLive(NEW_DIR)).toHaveLength(1)
+    // The restore path reads every live record, then filters by directory itself.
+    expect((await h.store.loadLiveAll()).filter((entry) => sameDirectory(entry.directory, OLD_DIR))).toHaveLength(0)
+    expect((await h.store.loadLiveAll()).filter((entry) => sameDirectory(entry.directory, NEW_DIR))).toHaveLength(1)
 
     // A fresh plugin in the new directory adopts the moved record; one in the old directory does not.
     const store = new GoalStore(h.storage, () => {})
