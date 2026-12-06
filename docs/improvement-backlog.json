@@ -1,6 +1,255 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-06T00:00:00.000Z",
+  "updatedAt": "2026-12-06T17:01:55.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
-  "items": []
+  "items": [
+    {
+      "status": "open",
+      "id": "merge-next-args-extract",
+      "title": "Extract merge-next argument parsing and target validation",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "do_merge_next in packages/coordinator/bin/merge-next.sh opens with flag parsing (--review/--wait/--wait-for-turn/--force/--target, also --target= and positional slug) and slug validation before any merge work; this head block is self-contained and shares no locals with the merge phases.",
+      "improvement": "Extract the argument loop and target/slug validation into a named parse step at the top of do_merge_next (codebase style: explicit locals, same usage text, same exit codes and error messages). No other phase changes in this lease.",
+      "evidence": [
+        "packages/coordinator/bin/merge-next.sh do_merge_next argument loop precedes the --wait drain comment",
+        "test/coordinator/coordinator-merge-safety.test.ts pins merge-next CLI behavior"
+      ],
+      "dedupeKeys": [
+        "merge-next-args-extract",
+        "do-merge-next-args-extraction"
+      ],
+      "related": [
+        "merge-next-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "merge-next-fifo-extract",
+      "title": "Extract FIFO-head validation out of do_merge_next",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "do_merge_next still defines fifo_head as a nested closure and carries the FIFO refusal block (oldest submitted lease owns the next merge; --force overrides, --wait-for-turn waits) inline between the pre-lock lease validation and lock acquisition in packages/coordinator/bin/merge-next.sh.",
+      "improvement": "Move fifo_head to a top-level helper in merge-next.sh taking explicit arguments (slug, force/wait flags, state source) and keep every refusal/usage message byte-identical. Preserve the pre-lock snapshot read semantics described in the --wait drain comment.",
+      "evidence": [
+        "packages/coordinator/bin/merge-next.sh nested fifo_head definition inside do_merge_next",
+        "test/coordinator/priority-two-fifo-order.test.ts pins FIFO ordering behavior"
+      ],
+      "dedupeKeys": [
+        "merge-next-fifo-extract",
+        "do-merge-next-fifo-extraction"
+      ],
+      "related": [
+        "merge-next-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "merge-next-bookkeeping-extract",
+      "title": "Extract finish_merged_lease bookkeeping commit",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "finish_merged_lease in packages/coordinator/bin/merge-next.sh (already its own function) still carries the state-union write and the bookkeeping commit inline; its policy comment (union of committed and live state, never carry done/absent keys, commit on DEV_BRANCH only) describes a separable step.",
+      "improvement": "Extract the bookkeeping-union write and commit into an explicit-argument helper called by finish_merged_lease; keep the state-restore ordering, the DEV_BRANCH-only rule, and all messages identical. Independent of the do_merge_next extraction order.",
+      "evidence": [
+        "packages/coordinator/bin/merge-next.sh finish_merged_lease bookkeeping policy comment",
+        "test/coordinator/merge-done-abort-prefix-and-lock.test.ts covers merge-done/finish behavior"
+      ],
+      "dedupeKeys": [
+        "merge-next-bookkeeping-extract",
+        "finish-merged-lease-bookkeeping-extraction"
+      ],
+      "related": [
+        "merge-next-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "merge-next-preflight-extract",
+      "title": "Extract in-lock preflight phase of do_merge_next",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "Between the trap installation and the trial merge, do_merge_next runs the in-lock lease re-read, stale scratch pruning, main-clean check, stale-base refusal, worktree drift guard, and exempt-dirt stash inline in packages/coordinator/bin/merge-next.sh; require_main_clean and preflight_merge_risks already exist as external helpers in packages/coordinator/bin/coordinator, so the remaining inline block is the phase that has no named boundary.",
+      "improvement": "Extract that block into one named preflight phase function invoked from do_merge_next, passing the shared locals (slug, branch, scratch, merge_wt, STATE_STASH) explicitly or via the file's existing dynamic-scope convention. Every refusal message and the dev-untouched guarantee stay identical; land after merge-next-args-extract and merge-next-fifo-extract.",
+      "evidence": [
+        "packages/coordinator/bin/merge-next.sh in-lock re-read, prune, stale-base, drift-guard and stash comments",
+        "test/coordinator/coordinator-merge-safety.test.ts",
+        "test/coordinator/coordinator-lease-races.test.ts"
+      ],
+      "dedupeKeys": [
+        "merge-next-preflight-extract",
+        "do-merge-next-preflight-extraction"
+      ],
+      "related": [
+        "merge-next-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "merge-next-docs-fold-extract",
+      "title": "Extract trial-merge docs-fold phase of do_merge_next",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "After trial_merge returns, do_merge_next runs the merged-tree SPEC probe, the per-slug changelog-pending fold, the pipeline-owned docs insert, and the docs-watch regeneration commit inline in packages/coordinator/bin/merge-next.sh before the gate block; trial_merge itself is already an external helper in packages/coordinator/bin/coordinator.",
+      "improvement": "Extract the spec-probe through docs-regeneration span into one named docs-fold phase function. The scratch-branch commit contents and ordering (fold pending notes, insert behavior-change note and SPEC anchor, regenerate, commit) stay identical.",
+      "evidence": [
+        "packages/coordinator/bin/merge-next.sh changelog-fold, pipeline-owned docs and regenerate comments after the trial_merge call",
+        "test/coordinator/coordinator-changelog-fold.test.ts"
+      ],
+      "dedupeKeys": [
+        "merge-next-docs-fold-extract",
+        "do-merge-next-docs-fold-extraction"
+      ],
+      "related": [
+        "merge-next-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "merge-next-gate-extract",
+      "title": "Extract merged-tree gate phase of do_merge_next",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "do_merge_next resolves and runs the gate on the merged tree and then the genuine-advancement comparison inline in packages/coordinator/bin/merge-next.sh ('the gate runs on the merged result, not on dev's pre-merge HEAD'); the fail-closed cases (repo that lost its check script must not land silently) live inside the same span.",
+      "improvement": "Extract gate resolution/run plus the advancement comparison into one named gate phase function returning the same verdicts. Preserve skip-with-notice for repos declaring no check, fail-closed for a lost check, the spec-probe skip rule, and every message.",
+      "evidence": [
+        "packages/coordinator/bin/merge-next.sh gate-on-merged-result and genuine-advancement comments",
+        "test/coordinator/coordinator-merge-safety.test.ts",
+        "test/coordinator/merge-wake-failed-checks.test.ts"
+      ],
+      "dedupeKeys": [
+        "merge-next-gate-extract",
+        "do-merge-next-gate-extraction"
+      ],
+      "related": [
+        "merge-next-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "merge-next-land-extract",
+      "title": "Extract landing and health phase of do_merge_next",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "The tail of do_merge_next (re-verify main clean, fast-forward dev or stop for --review, post-merge health pass) is inline in packages/coordinator/bin/merge-next.sh after the gate block; --review semantics (stop before fast-forwarding dev) are decided inside this span.",
+      "improvement": "Extract re-verify + fast-forward + health pass into one named landing phase function. --review stop point, all recovery messages (kept-on-branch, manual ff command), and the health-ok/warning output stay identical.",
+      "evidence": [
+        "packages/coordinator/bin/merge-next.sh re-verify-before-moving-dev and post-merge health comments",
+        "test/coordinator/coordinator-merge-safety.test.ts",
+        "test/coordinator/coordinator-wait.test.ts"
+      ],
+      "dedupeKeys": [
+        "merge-next-land-extract",
+        "do-merge-next-land-extraction"
+      ],
+      "related": [
+        "merge-next-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "merge-next-lock-fail-extract",
+      "title": "Extract merge lock and fail/trap plumbing (last, highest risk)",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "release_merge_lock and fail are nested closures in packages/coordinator/bin/merge-next.sh sharing locals (scratch, merge_wt, rebase_wt/rebase_branch/auto_rebased, STATE_STASH) with EXIT/TERM/INT/HUP traps and the fd 9 flock held for the whole merge; the file header warns these functions must run in the coordinator's own shell because of that sharing. This coupling is why the parent item stayed one giant function.",
+      "improvement": "Do this LAST, after the other merge-next extractions land. Move release_merge_lock/fail to top-level helpers preserving bash dynamic scoping (same local names resolved at call time), the trap set, trap exit codes 143/130/129, restore_state_stash ordering, and lock-holder observability. Prove trap paths with the existing lock/holder tests before and after.",
+      "evidence": [
+        "packages/coordinator/bin/merge-next.sh header: traps, fd 9 flock and shared locals with nested fail/release_merge_lock",
+        "test/coordinator/merge-holder-field.test.ts",
+        "test/coordinator/coordinator-concurrency-audit.test.ts",
+        "test/coordinator/merge-done-abort-prefix-and-lock.test.ts"
+      ],
+      "dedupeKeys": [
+        "merge-next-lock-fail-extract",
+        "do-merge-next-lock-fail-extraction"
+      ],
+      "related": [
+        "merge-next-complexity"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "judge-wiring-source-pins-behavioral",
+      "title": "Replace judge harness-wiring source pins with behavioral tests",
+      "category": "tests",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "test/plugin/judge.test.ts still carries a source-text pin ('harness child wiring invariants with no behavioral equivalent stay pinned in source') reading src/plugin/setup.ts, src/plugin/host-child.ts, src/plugin/harness/index.ts, src/plugin/host-hooks.ts and src/runtime/events.ts, asserting internals such as parentID: string, noteInternal(...), internalAgentOf(id) filtering, evaluatorChildBySession.clear(), the session.text.delta router trigger, and isSubagentReport guards. Its own comment records that behavioral coverage already owns the live paths (judge and planner end-to-end tests, spawnHostChild unit tests), so each remaining assertion must be matched to a behavioral equivalent or justified.",
+      "improvement": "For each assertion group (child identity and registration; wake/report filtering; arm-time plan cache), add or extend behavioral tests in the spawnHostChild/planner/event-router style that are red without the wiring and green with it, then delete the source assertion. Any assertion with genuinely no behavioral equivalent stays only with a written reason naming why. The original test/plugin.test.ts cache.set/session.create pin is already gone at HEAD; this item is the residue.",
+      "evidence": [
+        "test/plugin/judge.test.ts harness child wiring source pin reads five src files",
+        "test/plugin/planner.test.ts spawnHostChild unit tests are the behavioral pattern to extend",
+        "src/plugin/host-child.ts shared child creator"
+      ],
+      "dedupeKeys": [
+        "judge-wiring-source-pins-behavioral",
+        "harness-child-wiring-source-pins"
+      ],
+      "related": [
+        "test-source-grep-pins"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "command-separation-source-pins",
+      "title": "Replace command separation source-text pins with an import-graph check",
+      "category": "tests",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "test/plugin/command-separation.test.ts asserts /goal and /loop separation by reading src/plugin/goal/command.ts, src/plugin/goal-loop/*, src/core/parse/goal.ts, src/core/parse/loop.ts and src/plugin/commands.ts as text (not.toContain cross-imports, facade delegates only, addCommand registrations), and test/plugin/goal-trigger-layer-cleanup.test.ts reads src/plugin/harness/index.ts and src/plugin/commands/shared.ts the same way. Formatting-safe but rename/dead-branch blind: a cross-import moved into a dead branch keeps the same text.",
+      "improvement": "Replace the text pins with a structural import-graph check (parse import specifiers per file, immune to comments/formatting) enforced in the same test or a script/gate diag: goal and goal-loop surfaces never import each other, parsers stay behind the src/core/parse.ts facade, the shared arm kernel is the only caller of arm(). Keep the behavioral facade-identity assertions and the folder-existence test, which are not source-text pins.",
+      "evidence": [
+        "test/plugin/command-separation.test.ts read() pins over src/plugin/goal, src/plugin/goal-loop and src/core/parse files",
+        "test/plugin/goal-trigger-layer-cleanup.test.ts reads harness and shared command sources as text"
+      ],
+      "dedupeKeys": [
+        "command-separation-source-pins",
+        "goal-loop-command-separation-text-pins"
+      ],
+      "related": [
+        "test-source-grep-pins"
+      ]
+    },
+    {
+      "status": "open",
+      "id": "src-read-test-lint",
+      "title": "Lint forbidding new readFileSync of src/ in tests, with inventoried allowlist",
+      "category": "tests",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "Nothing stops a new test from reading src/ as text: many tests legitimately read data or scaffold files (test/docs, test/core/maintenance-scaffold.test.ts, test/release, test/coordinator/bootstrap.test.ts), but plugin/core behavioral tests have repeatedly drifted into source-text pins (see judge-wiring-source-pins-behavioral and command-separation-source-pins). test/release/ci-workflow.test.ts no longer needs this: it already parses YAML with Bun.YAML at HEAD.",
+      "improvement": "Add a gate/diag lint in the script/gate presence-probe style plus a pinning test: inventory every current test file that readFileSyncs a path under src/, classify each (data/scaffold read = allowed, source-text assertion = allowlisted only while its migration item is open), and fail on any new unlisted src/ read. The allowlist carries a reason and an owning backlog id per file; shrink it as the two sibling items land.",
+      "evidence": [
+        "test/release/ci-workflow.test.ts parses Bun.YAML at HEAD (the workflow half of the parent finding is already fixed)",
+        "test/docs/docs-coverage.test.ts reads src/core/foundation/config.ts as text and belongs in the inventory"
+      ],
+      "dedupeKeys": [
+        "src-read-test-lint",
+        "forbid-new-src-reads-in-tests"
+      ],
+      "related": [
+        "test-source-grep-pins"
+      ]
+    }
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-06T04:11:51Z",
+  "updatedAt": "2026-12-06T17:01:55.000Z",
   "description": "Persistent prioritized improvement backlog for goal-loop autonomous improvement loops. Items are de-duplicated by id and dedupeKeys; planners should select the highest-priority unblocked open item not already satisfied by completed conditions/history. Optional `todoFeed.enabled` opts a read-only, de-duplicated TODO/FIXME/HACK/XXX candidate feed into the planner hint; it defaults to off.",
   "todoFeed": {
     "enabled": false
@@ -1644,7 +1644,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "merge-next-complexity",
       "title": "do_merge_next carries lock, trial merge, gate and bookkeeping in one function",
       "category": "refactor",
@@ -1654,7 +1654,8 @@
       "finding": "packages/coordinator/bin/coordinator do_merge_next runs several hundred lines from lock acquisition through the trial merge and full gate to bookkeeping and worktree removal. It is the safety-critical landing path, and the stale-lock, scoped-status and changelog-append findings in this backlog all sit inside it.",
       "improvement": "Factor lock handling, trial merge, gate execution and bookkeeping into functions that take explicit arguments, keeping the order and messages identical. The existing coordinator merge tests pin the observable behavior.",
       "evidence": [
-        "packages/coordinator/bin/coordinator do_merge_next runs from lock acquisition to finish_merged_lease."
+        "packages/coordinator/bin/coordinator do_merge_next runs from lock acquisition to finish_merged_lease.",
+        "Decomposed 2026-12-06 into lease-sized items in docs/improvement-backlog.json: merge-next-args-extract, merge-next-fifo-extract, merge-next-bookkeeping-extract, merge-next-preflight-extract, merge-next-docs-fold-extract, merge-next-gate-extract, merge-next-land-extract, merge-next-lock-fail-extract (lock/fail extraction last). Parent finding verified at HEAD: do_merge_next in packages/coordinator/bin/merge-next.sh still runs from argument parsing to the landing tail; acquire_merge_lock, trial_merge and preflight_merge_risks already live in packages/coordinator/bin/coordinator."
       ],
       "dedupeKeys": [
         "merge-next-hot-spot"
@@ -3153,7 +3154,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "test-source-grep-pins",
       "title": "Integration pins assert source text instead of behavior",
       "category": "tests",
@@ -3165,7 +3166,8 @@
       "evidence": [
         "test/plugin.test.ts:2050-2070 reads four source files and asserts toContain on internal call text.",
         "test/ci-workflow.test.ts header states structural line-based assertions with no YAML parser.",
-        "A correct refactor that renames a cache helper breaks the pin without any behavior change."
+        "A correct refactor that renames a cache helper breaks the pin without any behavior change.",
+        "Decomposed 2026-12-06 into lease-sized items in docs/improvement-backlog.json: judge-wiring-source-pins-behavioral, command-separation-source-pins, src-read-test-lint. Verified at HEAD: the workflow half is already fixed (test/release/ci-workflow.test.ts parses Bun.YAML), the original test/plugin.test.ts pin is gone, and behavioral judge/planner/spawnHostChild coverage exists; the remaining source pins are the judge wiring pin in test/plugin/judge.test.ts and the separation pins in test/plugin/command-separation.test.ts."
       ],
       "dedupeKeys": [
         "test-source-text-pins"
