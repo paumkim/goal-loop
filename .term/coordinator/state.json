@@ -3522,6 +3522,21 @@
       "submittedAt": "2026-12-06T19:39:57Z",
       "mergedAt": "2026-12-06T19:42:00Z",
       "mergedInto": "dev"
+    },
+    "tui-error-surface-fault-injection": {
+      "agent": "tinsel-alpha",
+      "paths": "test/tui/tui-error-surface.test.ts,test/tui/dossier-goal-dir.test.tsx,test/tui/notice-attention-log-errors.test.ts,test/tui/session-cache-ensure.test.ts,test/tui/rpc-pump-setup.test.ts,test/tui/status-dialog-failure.test.tsx,test/tui/tui-render-card-menu.test.tsx,test/tui/tui-render-elsewhere.test.tsx,test/tui/tui-render-history.test.tsx,script/gate/src-read-lint.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/tui-error-surface-fault-injection",
+      "worktree": "worktree/wt-tui-error-surface-fault-injection",
+      "status": "done",
+      "createdAt": "2026-12-06T19:49:13Z",
+      "activityAt": "2026-12-06T19:56:56Z",
+      "activity": "submitted tui-error-surface-fault-injection — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T19:49:13Z",
+      "submittedAt": "2026-12-06T19:56:56Z",
+      "mergedAt": "2026-12-06T19:59:01Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
