@@ -64,6 +64,7 @@ const EXCLUDED_PATHS = new Set([
   "spec-workstreams.md",
   "docs/changelog.html",
   "specs/archive/improvement-backlog.json",
+  "docs/improvement-backlog.json",
 ])
 
 /** Path prefixes that contain definitions/runtime bookkeeping rather than source debt. */

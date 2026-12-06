@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-06T00:00:00.000Z",
+  "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
+  "items": []
+}
