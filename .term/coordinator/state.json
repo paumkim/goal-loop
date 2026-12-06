@@ -2050,6 +2050,19 @@
       "submittedAt": "2026-12-06T02:16:57Z",
       "mergedAt": "2026-12-06T02:18:41Z",
       "mergedInto": "dev"
+    },
+    "tui-empty-catches-log": {
+      "agent": "build",
+      "paths": "src/tui/mount.tsx,src/tui/app.tsx,test/tui/tui-error-surface.test.ts,dist/tui.js",
+      "branch": "wt/tui-empty-catches-log",
+      "worktree": "worktree/wt-tui-empty-catches-log",
+      "status": "done",
+      "createdAt": "2026-12-06T02:22:31Z",
+      "activityAt": "2026-12-06T02:28:34Z",
+      "activity": "submitted tui-empty-catches-log — awaiting merge",
+      "submittedAt": "2026-12-06T02:28:34Z",
+      "mergedAt": "2026-12-06T02:30:19Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
