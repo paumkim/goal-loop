@@ -2915,6 +2915,21 @@
       "submittedAt": "2026-12-06T11:00:39Z",
       "mergedAt": "2026-12-06T11:02:28Z",
       "mergedInto": "dev"
+    },
+    "changed-paths-status-log-errors": {
+      "agent": "build",
+      "paths": "src/core/coordinator/changed-paths.ts,src/core/coordinator/change-risk.ts,src/runtime/controller/core.ts,test/core/changed-paths.test.ts",
+      "branch": "wt/changed-paths-status-log-errors",
+      "worktree": "worktree/wt-changed-paths-status-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T11:07:57Z",
+      "activityAt": "2026-12-06T11:13:20Z",
+      "activity": "submitted changed-paths-status-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T11:07:57Z",
+      "submittedAt": "2026-12-06T11:13:20Z",
+      "mergedAt": "2026-12-06T11:15:09Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
