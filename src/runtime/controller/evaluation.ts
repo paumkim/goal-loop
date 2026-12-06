@@ -23,7 +23,7 @@ import type { BackgroundWork, EvaluationResult } from "../ports.ts"
 import { FAILURE_SIGNATURE_REPEAT_THRESHOLD, failureEscalationReason, persistFailureDiagnosticArtifact, recognizeNoProgress, strategyForRepeat } from "../../core/judging/failure-signature.ts"
 import { resolveProjectRoot } from "../../core/coordinator/git.ts"
 import { backoffMs, MAX_CHECKIN_BACKOFF_FACTOR, PAUSE_RETRY_MS, RETRY_BASE_MS } from "./loop.ts"
-import { PRODUCING_CONDITION } from "./verdict.ts"
+import { conditionRequiresToolWork } from "./verdict.ts"
 import type { ControllerDeps, Runtime } from "./state.ts"
 import { verifyMet, type VerifyHost } from "./verify.ts"
 // Scheduled retry/recovery lives in its own module; names are re-exported so `Evaluation.*` is unchanged.
@@ -335,8 +335,9 @@ export async function gateCandidateVerdict(
   // A met verdict on a turn with zero tool calls, where the condition names production of a thing, is not a
   // verdict — it is state inspection. Downgrade to not_met; the next turn re-attempts with tools in hand.
   // An already-satisfied landing that names a concrete `next:` gap is the sanctioned forward-pointer path
-  // (core/verdict.ts · applyForwardPointerGate), not state inspection posing as work — exempt it.
-  if (result.verdict === "met" && tools === 0 && turn === 1 && record.history.length === 0 && PRODUCING_CONDITION.test(record.condition) && !isAlreadySatisfiedLanding(result.reason)) {
+  // (core/verdict.ts · applyForwardPointerGate), not state inspection posing as work — exempt it. So is a
+  // response-shaped condition (its deliverable is the reply text itself): see conditionRequiresToolWork.
+  if (result.verdict === "met" && tools === 0 && turn === 1 && record.history.length === 0 && conditionRequiresToolWork(record.condition) && !isAlreadySatisfiedLanding(result.reason)) {
     result = {
       verdict: "not_met" as const,
       reason: "no evidence of work toward the condition, only state inspection (zero tool calls this turn; the condition names production of a thing).",
