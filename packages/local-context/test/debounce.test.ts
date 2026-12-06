@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync, appendFileSync, mkdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { startWatcher, FS_DEBOUNCE_MS } from "../src/watcher.ts"
@@ -27,6 +27,46 @@ describe("file watcher", () => {
       expect(JSON.stringify(forFile[0])).not.toContain("content-3")
       expect(forFile[0]!.ts).toBeGreaterThan(0)
       expect(forFile[0]!.cwd).toBeTruthy()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("create then write within the debounce window coalesces to a create, not a change", async () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-watch-"))
+    try {
+      const events: ContextEvent[] = []
+      const handle = startWatcher([root], (event) => events.push(event), [], FS_DEBOUNCE_MS)
+      const file = join(root, "a.txt")
+      writeFileSync(file, "one")
+      await sleep(10)
+      appendFileSync(file, "two")
+      await sleep(FS_DEBOUNCE_MS + 250)
+      handle.close()
+      const forFile = events.filter((e) => JSON.stringify(e.payload).includes("a.txt"))
+      expect(forFile.length).toBe(1)
+      expect(forFile[0]!.kind).toBe("create")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("write then replace within the debounce window coalesces to a create, not a change", async () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-watch-"))
+    try {
+      const file = join(root, "a.txt")
+      writeFileSync(file, "before")
+      const events: ContextEvent[] = []
+      const handle = startWatcher([root], (event) => events.push(event), [], FS_DEBOUNCE_MS)
+      appendFileSync(file, "-more")
+      await sleep(10)
+      rmSync(file)
+      writeFileSync(file, "after")
+      await sleep(FS_DEBOUNCE_MS + 250)
+      handle.close()
+      const forFile = events.filter((e) => JSON.stringify(e.payload).includes("a.txt"))
+      expect(forFile.length).toBe(1)
+      expect(forFile[0]!.kind).toBe("create")
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

@@ -27,6 +27,9 @@ export const FS_DEBOUNCE_MS = 250
 
 const KIND_RANK: Record<string, number> = { rename: 0, change: 1 }
 
+/** Lower rank wins when coalescing; unknown kinds rank last so a known kind always beats one. */
+const kindRank = (rawKind: string): number => KIND_RANK[rawKind] ?? Number.POSITIVE_INFINITY
+
 export function startWatcher(
   roots: readonly string[],
   emit: (event: ContextEvent) => void,
@@ -70,8 +73,9 @@ export function startWatcher(
         if (isIgnoredPath(absPath, root, rules)) return
         const key = `${root}\0${absPath}`
         const existing = pending.get(key)
-        // Prefer `rename` (structure change) over `change` when coalescing.
-        const rawKindWinner = existing && (KIND_RANK[existing.rawKind] ?? 0) >= (KIND_RANK[rawKind] ?? 0) ? existing.rawKind : rawKind
+        // Prefer `rename` (structure change) over `change` when coalescing: lower rank
+        // wins, so a create-then-write burst stays a create.
+        const rawKindWinner = existing && kindRank(existing.rawKind) <= kindRank(rawKind) ? existing.rawKind : rawKind
         if (existing) clearTimeout(existing.timer)
         const timer = setTimeout(() => {
           pending.delete(key)
