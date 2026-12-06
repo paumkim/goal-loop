@@ -379,13 +379,31 @@ export function readLearningEntriesTail(
   }
 }
 
-/** Best-effort read of recent learning entries (most recent last). Never throws. */
-export function readRecentLearnings(file: string | undefined, limit = 6): RecentLearning[] {
+/**
+ * Best-effort read of recent learning entries (most recent last). Never throws.
+ *
+ * A missing journal yields no entries silently. Any other read failure also yields no entries, but
+ * surfaces through `onError` first, mirroring `readLearningEntriesTail` / `readLoggedTerminalGoalIDs`:
+ * an unreadable journal must not read as "no recent learnings" with no trace. A throwing `onError`
+ * hook is fenced off.
+ */
+export function readRecentLearnings(
+  file: string | undefined,
+  limit = 6,
+  onError?: (error: unknown) => void,
+): RecentLearning[] {
   const target = typeof file === "string" ? file.trim() : ""
   if (!target || limit <= 0) return []
   try {
     return recentLearningsFromEntries(parseLearningEntries(readFileSync(target, "utf8")), limit)
-  } catch {
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code !== "ENOENT") {
+      try {
+        onError?.(error)
+      } catch {
+        // A throwing error hook must not break the read path.
+      }
+    }
     return []
   }
 }
