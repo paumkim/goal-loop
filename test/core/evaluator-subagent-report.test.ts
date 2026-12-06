@@ -90,4 +90,24 @@ describe("judge evidence after an idle parent's child wakes it", () => {
       summaryReported: hasParentReport(ctx, since),
     })).toBeUndefined()
   })
+
+  test("a reply landing during the settle window is judged on the re-read, not the first empty digest", () => {
+    // nativeVerdict reads the messages once; an empty digest settles and re-reads before gating, so a
+    // parent reply that lands in that window counts as fresh evidence instead of deferring the verdict.
+    const first = withoutSubagentReports([steer, childReport("worker done")])
+    expect(digest(first)).toBe("")
+    const messages = withoutSubagentReports([steer, childReport("worker done"), parentReport("the fix is merged")])
+    const since = currentTurnStart(messages)
+    const summary = digest(messages)
+    expect(summary).toContain("the fix is merged")
+    expect(summary).not.toContain("worker done")
+    expect(hasParentReport(messages, since)).toBe(true)
+    expect(evaluationAbstention({
+      condition: "all tests pass",
+      hasFreshEvidence: Boolean(summary.trim()),
+      activeSessions: false,
+      parentActive: false,
+      summaryReported: hasParentReport(messages, since),
+    })).toBeUndefined()
+  })
 })
