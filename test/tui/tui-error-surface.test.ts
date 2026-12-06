@@ -78,3 +78,20 @@ describe("src/tui.tsx user-facing error surfaces", () => {
     expect(fallback).toContain("{userFacingError(error)}")
   })
 })
+
+describe("src/tui/mount.tsx HUD keymap handlers", () => {
+  const mountRaw = readFileSync(new URL("../../src/tui/mount.tsx", import.meta.url), "utf8")
+  const mount = mountRaw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
+
+  test("keymap runs log a fault instead of swallowing it silently", () => {
+    const layer = mount.slice(mount.indexOf("const registerLayers"))
+    expect(layer).not.toContain("catch {}")
+    // dismiss + menu-up + menu-down: a dead signal or bad transition leaves a host-log line.
+    expect(layer.match(/logUiError\("hud key handler failed", error\)/g) ?? []).toHaveLength(3)
+  })
+
+  test("menu activation logs a fault instead of swallowing it silently", () => {
+    const activate = mount.slice(mount.indexOf("const activateContextMenu"), mount.indexOf("const render ="))
+    expect(activate).toContain('logUiError("hud menu activation failed", error)')
+  })
+})

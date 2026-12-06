@@ -22,7 +22,7 @@ import type { GoalSnapshotCacheEntry } from "../core/telemetry/entries.ts"
 import { HudCard, hudCardRows, pinBudget, type HudCardTheme } from "./hud/card.tsx"
 import { pillModel, pinSuffix, motionDisabled, terminalPill, isRetryStuck, pillMotionNeeded, breathCrest, BREATH_PHASE_MS, achievedAckAccentColor, workIdleText, contextMenuRows, nextMenuIndex, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type NeutralTheme } from "../core/ui/hud.ts"
 import { withIntentGlyph, intentWord, activityBadgeCells, intentAccent, intentForActivity, pillActivityIntent, type AgentIntent, type ActivityMap } from "./intent.ts"
-import { elapsedOf } from "./app-helpers.ts"
+import { elapsedOf, logUiError } from "./app-helpers.ts"
 
 /** The clipboard target names the mount's copy callbacks use; mirrors the composition root's own union. */
 type CopyWhat = "condition" | "reason" | "summary" | "verify" | "dossier" | "section"
@@ -153,8 +153,9 @@ export const createHudView = (deps: HudViewDeps) => {
       // Menu actions collapse the menu, mirroring the mouse path (menuAction in HudCard).
       setContextOpen(false)
       setContextIndex(0)
-    } catch {
-      // A dead snapshot must never take the key event down.
+    } catch (error) {
+      // A dead snapshot must never take the key event down — but the fault still belongs in the host log.
+      logUiError("hud menu activation failed", error)
     }
   }
 
@@ -536,7 +537,7 @@ export const createHudView = (deps: HudViewDeps) => {
           group: "Goal",
           bind: "escape",
           enabled: () => getHudSession() !== undefined && !statusDialogOpen(),
-          run: () => { try { if (contextOpen()) { setContextOpen(false); setContextIndex(0) } else { setHudSession(undefined) } } catch {} },
+          run: () => { try { if (contextOpen()) { setContextOpen(false); setContextIndex(0) } else { setHudSession(undefined) } } catch (error) { logUiError("hud key handler failed", error) } },
         },
       ],
     }))
@@ -554,7 +555,7 @@ export const createHudView = (deps: HudViewDeps) => {
           group: "Goal",
           bind: "up",
           enabled: () => contextOpen(),
-          run: () => { try { setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession(), MENU_WIRING))) } catch {} },
+          run: () => { try { setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession(), MENU_WIRING))) } catch (error) { logUiError("hud key handler failed", error) } },
         },
         {
           id: "goal.hud.menu-down",
@@ -562,7 +563,7 @@ export const createHudView = (deps: HudViewDeps) => {
           group: "Goal",
           bind: "down",
           enabled: () => contextOpen(),
-          run: () => { try { setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession(), MENU_WIRING))) } catch {} },
+          run: () => { try { setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession(), MENU_WIRING))) } catch (error) { logUiError("hud key handler failed", error) } },
         },
         {
           id: "goal.hud.menu-activate",

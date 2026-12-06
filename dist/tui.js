@@ -6377,7 +6377,9 @@ var createHudView = (deps) => {
       }
       setContextOpen(false);
       setContextIndex(0);
-    } catch {}
+    } catch (error) {
+      logUiError("hud menu activation failed", error);
+    }
   };
   const render = (props) => {
     const [hovered, setHovered] = createSignal5(false);
@@ -6795,7 +6797,9 @@ var createHudView = (deps) => {
             } else {
               setHudSession(undefined);
             }
-          } catch {}
+          } catch (error) {
+            logUiError("hud key handler failed", error);
+          }
         }
       }]
     }));
@@ -6812,7 +6816,9 @@ var createHudView = (deps) => {
         run: () => {
           try {
             setContextIndex((v) => nextMenuIndex(v, -1, contextRowsFor(getHudSession(), MENU_WIRING)));
-          } catch {}
+          } catch (error) {
+            logUiError("hud key handler failed", error);
+          }
         }
       }, {
         id: "goal.hud.menu-down",
@@ -6823,7 +6829,9 @@ var createHudView = (deps) => {
         run: () => {
           try {
             setContextIndex((v) => nextMenuIndex(v, 1, contextRowsFor(getHudSession(), MENU_WIRING)));
-          } catch {}
+          } catch (error) {
+            logUiError("hud key handler failed", error);
+          }
         }
       }, {
         id: "goal.hud.menu-activate",
