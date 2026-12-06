@@ -2825,6 +2825,21 @@
       "submittedAt": "2026-12-06T09:57:39Z",
       "mergedAt": "2026-12-06T09:59:28Z",
       "mergedInto": "dev"
+    },
+    "loop-queue-read-errors": {
+      "agent": "build",
+      "paths": "packages/loop/src/queue.ts,packages/loop/test/queue.test.ts",
+      "branch": "wt/loop-queue-read-errors",
+      "worktree": "worktree/wt-loop-queue-read-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T10:04:50Z",
+      "activityAt": "2026-12-06T10:08:45Z",
+      "activity": "submitted loop-queue-read-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T10:04:50Z",
+      "submittedAt": "2026-12-06T10:08:45Z",
+      "mergedAt": "2026-12-06T10:10:34Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
