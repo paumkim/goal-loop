@@ -2930,6 +2930,21 @@
       "submittedAt": "2026-12-06T11:13:20Z",
       "mergedAt": "2026-12-06T11:15:09Z",
       "mergedInto": "dev"
+    },
+    "learning-prompt-read-log-errors": {
+      "agent": "build",
+      "paths": "src/runtime/controller/learning.ts,test/runtime/learning-log.test.ts",
+      "branch": "wt/learning-prompt-read-log-errors",
+      "worktree": "worktree/wt-learning-prompt-read-log-errors",
+      "status": "done",
+      "createdAt": "2026-12-06T11:20:40Z",
+      "activityAt": "2026-12-06T11:23:26Z",
+      "activity": "submitted learning-prompt-read-log-errors — awaiting merge",
+      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
+      "sessionAt": "2026-12-06T11:20:40Z",
+      "submittedAt": "2026-12-06T11:23:26Z",
+      "mergedAt": "2026-12-06T11:25:16Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
