@@ -4,7 +4,7 @@
  * collapsing. These exercise the real adapter against a temp queue dir and a fake OpenCode API.
  */
 import { beforeEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -177,6 +177,40 @@ describe("queue loop adapter", () => {
     const status = queueStatus("ses_parent", cwd)
     expect(status.ok).toBe(true)
     expect(status.status!.stopped).toBe(true)
+  })
+
+  test("a failed queue stop is reported and still returns false; a throwing reporter does not change the outcome", () => {
+    const cwd = tmp()
+    const api = new FakeAPI()
+    startQueueLoop({ sessionID: "ses_parent", objective: "first", cwd, api, heartbeatMs: 0 })
+    const q = join(cwd, ".term/loop/queue.jsonl")
+    // A directory where the queue file belongs makes Q.stop's append fail with EISDIR: the stop did
+    // not land, so folding it to a silent false read as "no queue loop was running" with no trace.
+    rmSync(q)
+    mkdirSync(q)
+
+    const warnings: unknown[][] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args)
+    }
+    try {
+      expect(stopQueueLoop("ses_parent", cwd)).toBe(false)
+    } finally {
+      console.warn = originalWarn
+    }
+    expect(warnings).toHaveLength(1)
+    expect(String(warnings[0]![0])).toContain("queue loop stop failed")
+    expect(String((warnings[0]![1] as { error: string }).error)).toContain("EISDIR")
+
+    console.warn = () => {
+      throw new Error("reporter failed")
+    }
+    try {
+      expect(stopQueueLoop("ses_parent", cwd)).toBe(false)
+    } finally {
+      console.warn = originalWarn
+    }
   })
 
   test("duplicate admission of the same message does not reset or dispatch twice", () => {
