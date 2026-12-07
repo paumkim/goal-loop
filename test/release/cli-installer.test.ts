@@ -1072,6 +1072,13 @@ describe("install.sh (the GitHub one-liner)", () => {
     expect(existsSync(target)).toBe(false);
     cleanup();
   });
+  test("GOAL_LOOP_NO_RUN= (empty) exits 1 before installing anything", () => {
+    const { spawned, target, cleanup } = runInstaller([], { GOAL_LOOP_NO_RUN: "" });
+    expect(spawned.status).toBe(1);
+    expect(spawned.stderr).toContain("GOAL_LOOP_NO_RUN must be");
+    expect(existsSync(target)).toBe(false);
+    cleanup();
+  });
   test("GOAL_LOOP_NO_RUN=false runs the install", () => {
     const { spawned, target, config, cleanup } = runInstaller([], { GOAL_LOOP_NO_RUN: "false" });
     expect(spawned.status).toBe(0);

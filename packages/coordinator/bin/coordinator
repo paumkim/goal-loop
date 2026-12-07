@@ -876,7 +876,7 @@ do_claim() {
         force=1; shift ;;
       --agent)
         [ $# -ge 2 ] || { printf 'error: --agent requires a value\n' >&2; exit 1; }
-        case "${2:-}" in --*) printf 'error: --agent requires a value\n' >&2; exit 1 ;; esac
+        case "${2:-}" in ''|--*) printf 'error: --agent requires a value\n' >&2; exit 1 ;; esac
         [ "$_agent_seen" -eq 0 ] || { printf 'error: --agent given twice\n' >&2; exit 1; }
         _agent_seen=1
         agent="${2:-}"; shift 2 ;;
@@ -888,7 +888,7 @@ do_claim() {
         shift ;;
       --paths)
         [ $# -ge 2 ] || { printf 'error: --paths requires a value\n' >&2; exit 1; }
-        case "${2:-}" in --*) printf 'error: --paths requires a value\n' >&2; exit 1 ;; esac
+        case "${2:-}" in ''|--*) printf 'error: --paths requires a value\n' >&2; exit 1 ;; esac
         [ "$_paths_seen" -eq 0 ] || { printf 'error: --paths given twice\n' >&2; exit 1; }
         _paths_seen=1
         paths="${2:-}"; shift 2 ;;
@@ -1085,7 +1085,7 @@ do_heartbeat() {
         note="${1#--note=}"; shift ;;
       --slug)
         [ $# -ge 2 ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }
-        case "${2:-}" in --*) printf 'error: --slug requires a value\n' >&2; exit 1 ;; esac
+        case "${2:-}" in ''|--*) printf 'error: --slug requires a value\n' >&2; exit 1 ;; esac
         [ "$_slug_seen" -eq 0 ] || { printf 'error: --slug given twice\n' >&2; return 2; }
         _slug_seen=1
         slug="${2:-}"; shift 2 ;;
@@ -1755,7 +1755,7 @@ do_checklist() {
     case "$1" in
       --slug)
         [ $# -ge 2 ] || { printf 'error: --slug needs a value\n' >&2; return 1; }
-        case "${2:-}" in --*) printf 'error: --slug needs a value\n' >&2; return 1 ;; esac
+        case "${2:-}" in ''|--*) printf 'error: --slug needs a value\n' >&2; return 1 ;; esac
         [ "$_slug_seen" -eq 0 ] || { printf 'error: --slug given twice\n' >&2; return 1; }
         _slug_seen=1
         slug="$2"; shift 2 ;;
@@ -2349,7 +2349,7 @@ do_identify() {
         return 0 ;;
       --slug)
         [ $# -ge 2 ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }
-        case "${2:-}" in --*) printf 'error: --slug requires a value\n' >&2; exit 1 ;; esac
+        case "${2:-}" in ''|--*) printf 'error: --slug requires a value\n' >&2; exit 1 ;; esac
         [ "$_slug_seen" -eq 0 ] || { printf 'error: --slug given twice\n' >&2; return 2; }
         _slug_seen=1
         slug="${2:-}"; shift 2 ;;
@@ -2594,8 +2594,16 @@ main() {
       shift; do_identify "$@" ;;
     peers)
       shift; do_peers "$@" ;;
-    --help|-h|help|"")
-      if [ "$cmd" != "" ] && [ $# -ne 1 ]; then
+    "")
+      # An explicit empty command is a usage error, unlike no arguments at all.
+      if [ $# -ge 1 ]; then
+        printf 'error: empty command\n' >&2
+        show_help >&2
+        exit 1
+      fi
+      show_help ;;
+    --help|-h|help)
+      if [ $# -ne 1 ]; then
         printf 'error: -h/--help must be the only argument\n' >&2
         show_help >&2
         exit 1

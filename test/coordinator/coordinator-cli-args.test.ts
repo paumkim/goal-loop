@@ -227,6 +227,44 @@ describe("coordinator empty = value validation", () => {
     expect(id.stderr).toContain("--slug requires a value")
   })
 
+  test("space-form empty values exit 1 like their = forms (claim/heartbeat/identify/checklist)", () => {
+    setup()
+    const agent = run(dir, ["claim", "task", "--agent", "", "--paths", "src"])
+    expect(agent.status).toBe(1)
+    expect(agent.stderr).toContain("--agent requires a value")
+    expect(leases()).toEqual({})
+    const paths = run(dir, ["claim", "task", "--agent", "bob", "--paths", ""])
+    expect(paths.status).toBe(1)
+    expect(paths.stderr).toContain("--paths requires a value")
+    expect(leases()).toEqual({})
+    const hb = run(dir, ["heartbeat", "--slug", ""])
+    expect(hb.status).toBe(1)
+    expect(hb.stderr).toContain("--slug requires a value")
+    const id = run(dir, ["identify", "sess1", "--slug", ""])
+    expect(id.status).toBe(1)
+    expect(id.stderr).toContain("--slug requires a value")
+    const cl = run(dir, ["checklist", "--slug", ""])
+    expect(cl.status).toBe(1)
+    expect(cl.stderr).toContain("--slug needs a value")
+  })
+
+  test("heartbeat --note with an empty value stays allowed in both forms", () => {
+    setup()
+    expect(run(dir, ["claim", "s1", "--agent", "t", "--paths", "src/x"]).status).toBe(0)
+    expect(run(dir, ["heartbeat", "--slug", "s1", "--note", ""]).status).toBe(0)
+    expect(run(dir, ["heartbeat", "--slug", "s1", "--note="]).status).toBe(0)
+  })
+
+  test("coordinator with an empty command exits 1, unlike no arguments at all", () => {
+    setup()
+    const empty = run(dir, [""])
+    expect(empty.status).toBe(1)
+    expect(empty.stderr).toContain("error: empty command")
+    const none = run(dir, [])
+    expect(none.status).toBe(0)
+    expect(`${none.stdout}${none.stderr}`).toContain("usage: coordinator")
+  })
+
   test("await-merge --timeout= exits 1 (already caught by the integer validation)", () => {
     setup()
     const result = run(dir, ["await-merge", "--timeout="])

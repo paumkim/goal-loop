@@ -62,7 +62,7 @@ done
 if [ "$seen_global" -eq 1 ] && [ "$seen_project" -eq 1 ]; then
   die "--global and --project are mutually exclusive"
 fi
-case "$(printf '%s' "${GOAL_LOOP_NO_RUN:-0}" | tr '[:upper:]' '[:lower:]')" in
+case "$(printf '%s' "${GOAL_LOOP_NO_RUN-0}" | tr '[:upper:]' '[:lower:]')" in
   1|true|yes|on) NO_RUN=1 ;;
   0|false|no|off) NO_RUN=0 ;;
   *) die "GOAL_LOOP_NO_RUN must be 1/true/yes/on or 0/false/no/off (got: ${GOAL_LOOP_NO_RUN})" ;;
