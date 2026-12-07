@@ -3898,6 +3898,21 @@
       ],
       "mergedAt": "2026-12-07T05:35:00Z",
       "mergedInto": "dev"
+    },
+    "work-wake-stale-host-busy": {
+      "agent": "main",
+      "paths": "src/plugin/hooks/standby.ts,src/plugin/setup.ts,test/plugin/standby-host-busy.test.ts,test/plugin/work-loop.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/work-wake-stale-host-busy",
+      "worktree": "worktree/wt-work-wake-stale-host-busy",
+      "status": "done",
+      "createdAt": "2026-12-07T05:50:58Z",
+      "activityAt": "2026-12-07T05:53:58Z",
+      "activity": "submitted work-wake-stale-host-busy — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T05:50:58Z",
+      "submittedAt": "2026-12-07T05:53:58Z",
+      "mergedAt": "2026-12-07T05:56:27Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
