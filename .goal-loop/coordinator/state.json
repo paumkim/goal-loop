@@ -4854,6 +4854,26 @@
       ],
       "mergedAt": "2026-12-07T22:15:03Z",
       "mergedInto": "dev"
+    },
+    "belt-step-command-paths": {
+      "agent": "build",
+      "paths": "src/plugin/goal-loop/work-directive.ts,test/plugin/work-loop.test.ts,package.json",
+      "branch": "wt/belt-step-command-paths",
+      "worktree": "worktree/wt-belt-step-command-paths",
+      "status": "done",
+      "createdAt": "2026-12-07T22:45:18Z",
+      "activityAt": "2026-12-07T22:54:32Z",
+      "activity": "submitted belt-step-command-paths — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-07T22:45:18Z",
+      "submittedAt": "2026-12-07T22:54:32Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-07T22:54:32Z",
+      "forcedScopeFiles": [
+        "SPEC.md"
+      ],
+      "mergedAt": "2026-12-07T22:57:16Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
