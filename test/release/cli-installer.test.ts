@@ -1003,6 +1003,82 @@ describe("install.sh (the GitHub one-liner)", () => {
     expect(r.stderr).toContain("HOME is empty");
     expect(r.stderr).toContain("GOAL_LOOP_BIN_DIR");
   });
+  const runInstaller = (args: string[], extraEnv: Record<string, string> = {}) => {
+    const home = fakeHome();
+    const binDir = join(home, "bin");
+    const spawned = spawnSync("sh", [installer, ...args], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: home,
+        GOAL_LOOP_BIN_DIR: binDir,
+        GOAL_LOOP_SOURCE: new URL("../../bin/goal-loop.mjs", import.meta.url).pathname,
+        ...extraEnv,
+      },
+    });
+    return {
+      spawned,
+      target: join(binDir, "goal-loop"),
+      config: join(home, ".config", "opencode", "opencode.jsonc"),
+      cleanup: () => rmSync(home, { recursive: true, force: true }),
+    };
+  };
+  test("--bogus exits 1 before installing anything", () => {
+    const { spawned, target, cleanup } = runInstaller(["--bogus"], { GOAL_LOOP_NO_RUN: "1" });
+    expect(spawned.status).toBe(1);
+    expect(spawned.stderr).toContain("unknown flag --bogus");
+    expect(existsSync(target)).toBe(false);
+    cleanup();
+  });
+  test("--help prints installer usage and installs nothing", () => {
+    const { spawned, target, cleanup } = runInstaller(["--help"]);
+    expect(spawned.status).toBe(0);
+    expect(spawned.stdout).toContain("usage: install.sh");
+    expect(existsSync(target)).toBe(false);
+    cleanup();
+  });
+  test("--help with extra args exits 1 before installing anything", () => {
+    const { spawned, target, cleanup } = runInstaller(["--help", "extra"], { GOAL_LOOP_NO_RUN: "1" });
+    expect(spawned.status).toBe(1);
+    expect(spawned.stderr).toContain("-h/--help must be the only argument");
+    expect(existsSync(target)).toBe(false);
+    cleanup();
+  });
+  test("--global --project exits 1 before installing anything", () => {
+    const { spawned, target, cleanup } = runInstaller(["--global", "--project"], { GOAL_LOOP_NO_RUN: "1" });
+    expect(spawned.status).toBe(1);
+    expect(spawned.stderr).toContain("mutually exclusive");
+    expect(existsSync(target)).toBe(false);
+    cleanup();
+  });
+  test("a positional argument exits 1 before installing anything", () => {
+    const { spawned, target, cleanup } = runInstaller(["junk"], { GOAL_LOOP_NO_RUN: "1" });
+    expect(spawned.status).toBe(1);
+    expect(spawned.stderr).toContain("unexpected argument: junk");
+    expect(existsSync(target)).toBe(false);
+    cleanup();
+  });
+  test("GOAL_LOOP_NO_RUN=yes installs the CLI only", () => {
+    const { spawned, target, config, cleanup } = runInstaller([], { GOAL_LOOP_NO_RUN: "yes" });
+    expect(spawned.status).toBe(0);
+    expect(existsSync(target)).toBe(true);
+    expect(existsSync(config)).toBe(false);
+    cleanup();
+  });
+  test("GOAL_LOOP_NO_RUN=garbage exits 1 before installing anything", () => {
+    const { spawned, target, cleanup } = runInstaller([], { GOAL_LOOP_NO_RUN: "garbage" });
+    expect(spawned.status).toBe(1);
+    expect(spawned.stderr).toContain("GOAL_LOOP_NO_RUN must be");
+    expect(existsSync(target)).toBe(false);
+    cleanup();
+  });
+  test("GOAL_LOOP_NO_RUN=false runs the install", () => {
+    const { spawned, target, config, cleanup } = runInstaller([], { GOAL_LOOP_NO_RUN: "false" });
+    expect(spawned.status).toBe(0);
+    expect(existsSync(target)).toBe(true);
+    expect(existsSync(config)).toBe(true);
+    cleanup();
+  });
   test("an interrupt during the bun shebang rewrite removes both temp files", () => {
     const dir = mkdtempSync(join(tmpdir(), "goal-loop-installer-signal-"));
     const tools = join(dir, "tools");

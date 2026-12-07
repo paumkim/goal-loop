@@ -303,6 +303,26 @@ describe("advancement-checklist", () => {
     expect(r.stderr).toContain("usage: advancement-checklist")
   })
 
+  test("a missing green argument exits 2 with usage instead of defaulting to no", () => {
+    const { dir, old, next } = fixture()
+    const spawned = spawnSync("bash", [helper, dir, old, next, "my-lease"], { encoding: "utf8" })
+    expect(spawned.status).toBe(2)
+    expect(spawned.stderr).toContain("usage: advancement-checklist")
+  })
+
+  test("flag-like ref and slug arguments exit 2 with usage instead of an all-no verdict", () => {
+    const { dir, old, next } = fixture()
+    for (const args of [
+      [dir, "--bogus", next, "my-lease", "yes"],
+      [dir, old, "--bogus", "my-lease", "yes"],
+      [dir, old, next, "--bogus", "yes"],
+    ]) {
+      const spawned = spawnSync("bash", [helper, ...args], { encoding: "utf8" })
+      expect(spawned.status).toBe(2)
+      expect(spawned.stderr).toContain("usage: advancement-checklist")
+    }
+  })
+
   test("a flag-like repo argument exits 2 with usage instead of an all-no verdict", () => {
     const { old, next } = fixture()
     const r = spawnSync("bash", [helper, "--help", old, next, "my-lease", "yes"], { encoding: "utf8" })
