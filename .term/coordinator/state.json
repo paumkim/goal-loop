@@ -4353,6 +4353,21 @@
       "submittedAt": "2026-12-07T11:48:03Z",
       "mergedAt": "2026-12-07T11:51:01Z",
       "mergedInto": "dev"
+    },
+    "deferred-scan-findings": {
+      "agent": "build",
+      "paths": "src/core/telemetry/outcome-telemetry.ts,src/tui/app-helpers.ts,test/runtime/outcome-telemetry.test.ts,test/tui/tui-refresh-order.test.ts,SPEC.md,docs/changelog.html,dist/tui.js",
+      "branch": "wt/deferred-scan-findings",
+      "worktree": "worktree/wt-deferred-scan-findings",
+      "status": "done",
+      "createdAt": "2026-12-07T11:55:56Z",
+      "activityAt": "2026-12-07T11:59:43Z",
+      "activity": "submitted deferred-scan-findings — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T11:55:56Z",
+      "submittedAt": "2026-12-07T11:59:43Z",
+      "mergedAt": "2026-12-07T12:02:41Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
