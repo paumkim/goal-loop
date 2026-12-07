@@ -3594,16 +3594,17 @@
       "mergedInto": "dev"
     },
     "coordinator-malformed-json-fail-closed": {
-      "agent": "build",
-      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,test/coordinator/coordinator-merge-safety.test.ts",
+      "agent": "subq-savant",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,test/coordinator/coordinator-merge-safety.test.ts,SPEC.md",
       "branch": "wt/coordinator-malformed-json-fail-closed",
       "worktree": "worktree/wt-coordinator-malformed-json-fail-closed",
-      "status": "claimed",
-      "createdAt": "2026-12-06T21:33:43Z",
-      "activityAt": "2026-12-06T21:33:43Z",
-      "activity": "claimed coordinator-malformed-json-fail-closed — ready for work",
-      "session": "ses_db765191dffe7Y6zL2BUHhNH6R",
-      "sessionAt": "2026-12-06T21:33:43Z"
+      "status": "done",
+      "createdAt": "2026-12-07T00:16:34Z",
+      "activityAt": "2026-12-07T00:16:34Z",
+      "activity": "submitted coordinator-malformed-json-fail-closed — awaiting merge",
+      "submittedAt": "2026-12-07T00:16:34Z",
+      "mergedAt": "2026-12-07T00:18:43Z",
+      "mergedInto": "dev"
     },
     "tui-mount-pin-seams": {
       "agent": "build",
