@@ -3978,6 +3978,21 @@
       ],
       "mergedAt": "2026-12-07T06:35:01Z",
       "mergedInto": "dev"
+    },
+    "storage-shape-trace": {
+      "agent": "main",
+      "paths": "src/runtime/store.ts,src/plugin/goal-loop/work-watcher.ts,test/runtime/store.test.ts,test/plugin/work-loop.test.ts,SPEC.md,docs/changelog.html,dist/tui.js",
+      "branch": "wt/storage-shape-trace",
+      "worktree": "worktree/wt-storage-shape-trace",
+      "status": "done",
+      "createdAt": "2026-12-07T06:40:54Z",
+      "activityAt": "2026-12-07T06:46:42Z",
+      "activity": "submitted storage-shape-trace — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T06:40:54Z",
+      "submittedAt": "2026-12-07T06:46:42Z",
+      "mergedAt": "2026-12-07T06:49:06Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
