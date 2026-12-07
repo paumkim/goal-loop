@@ -41,6 +41,18 @@ describe("tab_new (instant in-process tab)", () => {
     })
   })
 
+  test("a present-but-non-string prompt is refused before creating the tab (regression)", async () => {
+    await withTool(async (tool, { calls }) => {
+      // prompt:42 used to fold to "" after session.create: the tab was created and the prompt silently
+      // dropped, with the result claiming a plain creation.
+      const badPrompt = await tool.execute({ title: "Feature work", prompt: 42 }, toolContext("ses_agent"))
+      expect(badPrompt.content).toContain("`prompt` must be a string")
+      expect(badPrompt.content).toContain("no tab was created")
+      expect(calls.creates).toHaveLength(0)
+      expect(calls.prompts).toHaveLength(0)
+    })
+  })
+
   test("inherits the calling session's current model (provider + id + variant)", async () => {
     await withTool(async (tool, { ctx, calls }) => {
       let queriedSessionID: unknown
