@@ -35,18 +35,18 @@ import { advanceScanCursor, type StoragePort } from "../../runtime/ports.ts"
 import { workRetryText, workStartText } from "./work-directive.ts"
 import {
   activeMark,
+  adoptModel,
+  beginWake,
   classifyWorkModelFailure,
+  confirmModel,
   EMPTY_MODEL_HEALTH,
   failureInfoOf,
   modelKey,
-  noteModelFailure,
-  noteModelSelected as adoptSelectedModel,
-  noteModelSuccess,
-  noteWakeSent,
-  noteWakeSettled,
   parkWakes,
   pickReplacementModel,
-  readWorkModelHealth,
+  readHealth,
+  recordFailure,
+  settleWake,
   SWITCH_FAIL_COOLDOWN_MS,
   PARK_RECHECK_MS,
   type WorkModelHealth,
@@ -96,7 +96,7 @@ function parseRecord(key: string, value: unknown): WorkWatchRecord | undefined {
     stepIndex: r.stepIndex,
     // Invalid health reads as healthy: the arm outranks this cache, and two strikes plus a
     // park re-learn the failure instead of a corrupt blob silently ending the loop.
-    modelHealth: readWorkModelHealth((value as { modelHealth?: unknown }).modelHealth),
+    modelHealth: readHealth((value as { modelHealth?: unknown }).modelHealth),
   }
 }
 
@@ -287,9 +287,9 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   }
   /** Park wakes and tell the user once per outage, not once per re-check. */
   const park = (sessionID: string, state: WorkWatchState, untilMs: number, message: string): void => {
-    const parked = parkWakes(state.health, untilMs)
-    state.health = parked.health
-    if (parked.notify) notify(sessionID, { level: "warning", title: "Work loop parked", message })
+    const shouldNotify = state.health.notified !== true
+    state.health = parkWakes(state.health, untilMs)
+    if (shouldNotify) notify(sessionID, { level: "warning", title: "Work loop parked", message })
     void saveState(sessionID, state)
   }
   /**
@@ -319,9 +319,9 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     // old state back over a newer one (the send-failure path guards the same way).
     if (sessions.get(sessionID) !== state) return { ok: false }
     const key = modelKey(current)
-    if (state.health.failureModelKey !== undefined && state.health.failureModelKey !== key) {
+    if (state.health.strikeKey !== undefined && state.health.strikeKey !== key) {
       // A different model is selected: the old strike count belongs to the old model.
-      state.health = { ...state.health, failureCount: 0, failureModelKey: undefined }
+      state.health = { ...state.health, strikes: 0, strikeKey: undefined }
       void saveState(sessionID, state)
     }
     const mark = activeMark(state.health.marks, current, now)
@@ -356,7 +356,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       if (sessions.get(sessionID) !== state) return { ok: false }
       const switchedTo = modelKey(next)
       notify(sessionID, { level: "info", title: "Work loop switched model", message: `${key} (${mark.reason}); now using ${switchedTo}.` })
-      state.health = adoptSelectedModel(state.health, next)
+      state.health = adoptModel(state.health, next)
       void saveState(sessionID, state)
       return { ok: true, modelKey: switchedTo }
     }
@@ -423,7 +423,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         state.idleSince = undefined
         state.stepIndex = stepIndex + 1
         // Attribute a failure of this wake to the model that carries it.
-        if (gate.modelKey !== undefined) state.health = noteWakeSent(state.health, gate.modelKey)
+        if (gate.modelKey !== undefined) state.health = beginWake(state.health, gate.modelKey)
         // persist() already warns when a write settles as failed; this bound is the only surface
         // for a write that never settles, where the claim silently lapsing would let a second
         // instance send the same wake. The send still proceeds: the in-memory claim prevents a
@@ -453,7 +453,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
             if (modelFailure !== undefined && gate.modelKey !== undefined) {
               // A model-level rejection is not retried every tick against the same dead model:
               // count the strike and wait a full idle minute (or the park) before the next try.
-              current.health = noteModelFailure(current.health, gate.modelKey, modelFailure, deps.now())
+              current.health = recordFailure(current.health, gate.modelKey, modelFailure, deps.now())
               current.reportSeen = current.reportSeen || owedReportSeen
               current.idleSince = deps.now()
               current.stepIndex = owedStepIndex
@@ -466,7 +466,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
             current.reportSeen = current.reportSeen || owedReportSeen
             current.idleSince = current.idleSince ?? owedIdleSince
             current.stepIndex = owedStepIndex
-            current.health = noteWakeSettled(current.health)
+            current.health = settleWake(current.health)
             void saveState(sessionID, current)
           }
           deps.log?.warn("goal work-loop wake failed", { sessionID, error: String(error) })
@@ -489,7 +489,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         state.reportSeen = true
         // A report is proof the model works: drop its mark and any park. The pending wake is
         // the usual key; after a failure it was consumed, so fall back to the model that failed.
-        state.health = noteModelSuccess(state.health, state.health.pendingWakeKey ?? state.health.failureModelKey)
+        state.health = confirmModel(state.health, state.health.pendingKey ?? state.health.strikeKey)
         void saveState(sessionID, state)
       }
     },
@@ -497,17 +497,17 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       const state = sessions.get(sessionID)
       if (!state) return
       // Only attribute a failure to a wake we sent: a user turn on the same tab is not ours.
-      const key = state.health.pendingWakeKey
+      const key = state.health.pendingKey
       if (key === undefined) return
       const failure = classifyWorkModelFailure(error)
-      state.health = failure ? noteModelFailure(state.health, key, failure, deps.now()) : noteWakeSettled(state.health)
+      state.health = failure ? recordFailure(state.health, key, failure, deps.now()) : settleWake(state.health)
       void saveState(sessionID, state)
     },
     noteModelSelected: (sessionID, model) => {
       const state = sessions.get(sessionID)
       if (!state) return
       // A selected model starts clean: a manual switch always wins over our health record.
-      state.health = adoptSelectedModel(state.health, model)
+      state.health = adoptModel(state.health, model)
       void saveState(sessionID, state)
     },
     isArmed: (sessionID) => sessions.has(sessionID),

@@ -1,4 +1,4 @@
-import type { FailureInfo } from "../core/foundation/types.ts"
+import type { FailureInfo, ModelRef } from "../core/foundation/types.ts"
 import type { BackgroundTracker } from "./background.ts"
 import type { GoalController } from "./controller.ts"
 import type { Logger } from "./ports.ts"
@@ -47,7 +47,16 @@ class RecentIds {
 export const STREAM_IDLE_MS = 400
 
 /** Fans one server event out to the background tracker and the goal controller. */
-export function createRouter(input: { controller: GoalController; background: BackgroundTracker; log: Logger; compactor: AutoCompactor }) {
+export function createRouter(input: {
+  controller: GoalController
+  background: BackgroundTracker
+  log: Logger
+  compactor: AutoCompactor
+  /** A turn failed with the provider's error; the work loop uses it to rotate a dead model. */
+  onExecutionFailed?: (sessionID: string, error: FailureInfo | undefined) => void
+  /** The session selected a model; the work loop adopts it instead of overriding it. */
+  onModelSelected?: (sessionID: string, model: ModelRef) => void
+}) {
   const { controller, background, log, compactor } = input
   const recent = new RecentIds()
   const fail = (error: unknown) => log.error("goal event handler failed", { error: String(error) })
@@ -149,8 +158,19 @@ export function createRouter(input: { controller: GoalController; background: Ba
         guard(() => {
           background.executionEnded(sessionID)
           controller.onExecutionFailed(sessionID, data.error as FailureInfo | undefined)
+          input.onExecutionFailed?.(sessionID, data.error as FailureInfo | undefined)
         })
         return guard(() => controller.onBackgroundDrained())
+      case "session.model.selected": {
+        const model = asRecord(data.model)
+        if (!sessionID || typeof model.id !== "string" || typeof model.providerID !== "string") return
+        const selected: ModelRef = {
+          id: model.id,
+          providerID: model.providerID,
+          ...(typeof model.variant === "string" ? { variant: model.variant } : {}),
+        }
+        return guard(() => input.onModelSelected?.(sessionID, selected))
+      }
       case "session.execution.interrupted":
         if (!sessionID) return
         stopStream(sessionID)

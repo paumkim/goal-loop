@@ -2,20 +2,20 @@ import { describe, expect, test } from "bun:test"
 import type { ModelRef } from "../../src/core/foundation/types.ts"
 import {
   activeMark,
+  adoptModel,
+  beginWake,
   classifyWorkModelFailure,
+  confirmModel,
   CREDIT_COOLDOWN_MS,
   EMPTY_MODEL_HEALTH,
   failureInfoOf,
   modelKey,
-  noteModelFailure,
-  noteModelSelected,
-  noteModelSuccess,
-  noteWakeSent,
-  noteWakeSettled,
   parkWakes,
   pickReplacementModel,
   providerMarkKey,
-  readWorkModelHealth,
+  readHealth,
+  recordFailure,
+  settleWake,
   USAGE_COOLDOWN_MS,
 } from "../../src/plugin/goal-loop/work-model.ts"
 
@@ -115,87 +115,86 @@ describe("health transitions", () => {
   const soft = { scope: "model" as const, reason: "usage limit", cooldownMs: USAGE_COOLDOWN_MS, immediate: false }
 
   test("a soft failure needs two strikes before it marks", () => {
-    const sent = noteWakeSent(EMPTY_MODEL_HEALTH, key)
-    const first = noteModelFailure(sent, key, soft, now)
+    const sent = beginWake(EMPTY_MODEL_HEALTH, key)
+    const first = recordFailure(sent, key, soft, now)
     expect(first.marks).toHaveLength(0)
-    expect(first.failureCount).toBe(1)
-    const resent = noteWakeSent(first, key)
-    const second = noteModelFailure(resent, key, soft, now)
+    expect(first.strikes).toBe(1)
+    const resent = beginWake(first, key)
+    const second = recordFailure(resent, key, soft, now)
     expect(second.marks).toHaveLength(1)
     expect(second.marks[0]).toMatchObject({ key, scope: "model", untilMs: now + USAGE_COOLDOWN_MS })
   })
 
   test("an unambiguous failure marks on the first strike, provider-scoped", () => {
-    const sent = noteWakeSent(EMPTY_MODEL_HEALTH, key)
-    const marked = noteModelFailure(sent, key, { scope: "provider", reason: "credit balance", cooldownMs: CREDIT_COOLDOWN_MS, immediate: true }, now)
+    const sent = beginWake(EMPTY_MODEL_HEALTH, key)
+    const marked = recordFailure(sent, key, { scope: "provider", reason: "credit balance", cooldownMs: CREDIT_COOLDOWN_MS, immediate: true }, now)
     expect(marked.marks[0]).toMatchObject({ key: providerMarkKey("p1"), scope: "provider", untilMs: now + CREDIT_COOLDOWN_MS })
   })
 
   test("a different model starts the count over", () => {
-    const sent = noteWakeSent(EMPTY_MODEL_HEALTH, key)
-    const first = noteModelFailure(sent, key, soft, now)
-    const other = noteWakeSent(first, "p1/m2")
-    expect(other.failureCount).toBe(0)
-    expect(noteModelFailure(other, "p1/m2", soft, now).failureCount).toBe(1)
+    const sent = beginWake(EMPTY_MODEL_HEALTH, key)
+    const first = recordFailure(sent, key, soft, now)
+    const other = beginWake(first, "p1/m2")
+    expect(other.strikes).toBe(0)
+    expect(recordFailure(other, "p1/m2", soft, now).strikes).toBe(1)
   })
 
   test("settling without a model problem drops the pending attribution", () => {
-    expect(noteWakeSettled(noteWakeSent(EMPTY_MODEL_HEALTH, key)).pendingWakeKey).toBeUndefined()
+    expect(settleWake(beginWake(EMPTY_MODEL_HEALTH, key)).pendingKey).toBeUndefined()
   })
 
   test("success clears the mark, the strike count and the park", () => {
-    const marked = { ...noteWakeSent(EMPTY_MODEL_HEALTH, key), marks: [{ key, scope: "model" as const, untilMs: now + 1, reason: "usage limit" }], blockedUntilMs: now + 1, blockNotified: true }
-    expect(noteModelSuccess(marked, key)).toEqual({ failureCount: 0, marks: [], blockedUntilMs: undefined, blockNotified: false })
+    const marked = { ...beginWake(EMPTY_MODEL_HEALTH, key), marks: [{ key, scope: "model" as const, untilMs: now + 1, reason: "usage limit" }], blockedUntilMs: now + 1, notified: true }
+    expect(confirmModel(marked, key)).toEqual({ strikes: 0, marks: [], blockedUntilMs: undefined, notified: false })
   })
 
   test("selecting a model clears its own mark and the park, but not other models' marks", () => {
     const health = {
-      failureCount: 2,
-      failureModelKey: key,
+      strikes: 2,
+      strikeKey: key,
       marks: [
         { key, scope: "model" as const, untilMs: now + 1, reason: "usage limit" },
         { key: "p9/m9", scope: "model" as const, untilMs: now + 1, reason: "usage limit" },
       ],
       blockedUntilMs: now + 1,
-      blockNotified: true,
+      notified: true,
     }
-    const adopted = noteModelSelected(health, model("p1", "m1"))
+    const adopted = adoptModel(health, model("p1", "m1"))
     expect(adopted.marks.map((mark) => mark.key)).toEqual(["p9/m9"])
-    expect(adopted.failureCount).toBe(0)
+    expect(adopted.strikes).toBe(0)
     expect(adopted.blockedUntilMs).toBeUndefined()
   })
 
-  test("park notifies once per block", () => {
+  test("park records the block and that the user was told", () => {
     const first = parkWakes(EMPTY_MODEL_HEALTH, now + 1)
-    expect(first.notify).toBe(true)
-    expect(first.health.blockedUntilMs).toBe(now + 1)
-    expect(parkWakes(first.health, now + 2).notify).toBe(false)
+    expect(first).toMatchObject({ blockedUntilMs: now + 1, notified: true })
+    expect(parkWakes(first, now + 2)).toMatchObject({ blockedUntilMs: now + 2, notified: true })
   })
 })
 
-describe("readWorkModelHealth", () => {
+describe("readHealth", () => {
   test("round-trips a written record", () => {
     const health = {
-      failureCount: 2,
-      failureModelKey: "p1/m1",
-      pendingWakeKey: "p1/m1",
+      strikes: 2,
+      strikeKey: "p1/m1",
+      pendingKey: "p1/m1",
       marks: [{ key: "p1/m1", scope: "model" as const, untilMs: 5, reason: "usage limit" }],
       blockedUntilMs: 6,
-      blockNotified: true,
+      notified: true,
     }
-    expect(readWorkModelHealth(JSON.parse(JSON.stringify(health)))).toEqual(health)
+    expect(readHealth(JSON.parse(JSON.stringify(health)))).toEqual(health)
   })
 
   test("garbage reads as healthy instead of ending the loop", () => {
-    expect(readWorkModelHealth(undefined)).toEqual(EMPTY_MODEL_HEALTH)
-    expect(readWorkModelHealth("nope")).toEqual(EMPTY_MODEL_HEALTH)
-    expect(readWorkModelHealth({ failureCount: -1, marks: "nope" })).toEqual(EMPTY_MODEL_HEALTH)
+    expect(readHealth(undefined)).toEqual(EMPTY_MODEL_HEALTH)
+    expect(readHealth("nope")).toEqual(EMPTY_MODEL_HEALTH)
+    expect(readHealth({ strikes: -1, marks: "nope" })).toEqual(EMPTY_MODEL_HEALTH)
   })
 
   test("drops invalid marks and caps the list", () => {
     const marks = Array.from({ length: 150 }, (_, index) => ({ key: `p${index}/m`, scope: "model", untilMs: index, reason: "usage limit" }))
     marks.push({ key: "", scope: "model", untilMs: 1, reason: "bad" } as (typeof marks)[number])
-    const health = readWorkModelHealth({ marks })
+    const health = readHealth({ marks })
     expect(health.marks).toHaveLength(100)
     expect(health.marks.every((mark) => mark.key.length > 0)).toBe(true)
   })

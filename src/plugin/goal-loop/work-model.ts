@@ -1,32 +1,21 @@
 /**
  * Model health for the work-loop wake.
  *
- * The wake used to be model-blind: it re-sent the cycle prompt to whatever model the tab last
- * used, so a model that hit its daily limit (or whose account ran out of credit) kept receiving
- * wakes it could never run. Nothing rotated and nothing told the user.
- *
- * This module keeps a small, durable health record per armed session instead:
- *   - a failure is attributed only to a wake we actually sent (`pendingWakeKey`);
- *   - a bare rate limit gets a second strike, while unambiguous errors (credit, auth, model
- *     gone) rotate at once;
- *   - a marked model is replaced from the live catalog before the next wake;
- *   - when nothing usable is left the wake is parked (with one notice) instead of hammering.
- *
- * The session's model is the single source of truth: selecting a model clears its mark, so a
- * manual switch always wins over this record.
+ * The wake used to be model-blind: a model that hit its daily limit kept receiving wakes it
+ * could never run, and nothing told the user. This keeps a small durable record per armed
+ * session instead: a failure is attributed only to a wake we sent; a bare rate limit gets a
+ * second strike while credit/auth/model-gone rotate at once; a marked model is replaced from
+ * the live catalog before the next wake; nothing usable parks the wake with one notice. A
+ * model selected by the user clears its own mark, so a manual switch always wins.
  */
 import type { FailureInfo, ModelRef } from "../../core/foundation/types.ts"
 import { classifyFailure } from "../../core/provider/classify.ts"
 
-/** A rate limit with no provider window: re-check the same model after this. */
 export const USAGE_COOLDOWN_MS = 15 * 60_000
-/** Credit/auth failures are account-level; leave the provider alone for this long. */
 export const CREDIT_COOLDOWN_MS = 60 * 60_000
-/** A model the catalog no longer serves stays out until the catalog proves otherwise. */
 export const MODEL_GONE_COOLDOWN_MS = 24 * 60 * 60_000
-/** A switch that the host refused is retried on another candidate after this. */
 export const SWITCH_FAIL_COOLDOWN_MS = 15 * 60_000
-/** Longest park between catalog re-checks while every candidate is cooling down. */
+/** Longest park between catalog re-checks while everything is cooling down. */
 export const PARK_RECHECK_MS = 15 * 60_000
 
 export type WorkModelScope = "model" | "provider"
@@ -41,43 +30,31 @@ export interface WorkModelMark {
 
 /** Durable per-session model health, stored beside the work arm. */
 export interface WorkModelHealth {
-  /** Consecutive failures attributed to `failureModelKey`; a different model starts over. */
-  readonly failureCount: number
-  readonly failureModelKey?: string
-  /** Model of the wake currently awaiting its turn's terminal event, for failure attribution. */
-  readonly pendingWakeKey?: string
+  /** Consecutive failures on `strikeKey`; a different model starts over. */
+  readonly strikes: number
+  readonly strikeKey?: string
+  /** Model of the wake awaiting its turn's terminal event, for failure attribution. */
+  readonly pendingKey?: string
   readonly marks: readonly WorkModelMark[]
-  /** No wake is attempted before this time (all candidates cooling down, or no catalog). */
+  /** No wake before this time (all candidates cooling down or catalog unreadable). */
   readonly blockedUntilMs?: number
-  /** The park notice was already shown for the current block. */
-  readonly blockNotified?: boolean
+  /** The park notice was already shown for this block. */
+  readonly notified?: boolean
 }
 
-export const EMPTY_MODEL_HEALTH: WorkModelHealth = { failureCount: 0, marks: [] }
+export const EMPTY_MODEL_HEALTH: WorkModelHealth = { strikes: 0, marks: [] }
 
-/** Stable identity of a model in marks and in the wake record. */
-export function modelKey(ref: { readonly providerID: string; readonly id: string }): string {
-  return `${ref.providerID}/${ref.id}`
-}
+export const modelKey = (ref: { readonly providerID: string; readonly id: string }): string => `${ref.providerID}/${ref.id}`
+export const providerMarkKey = (providerID: string): string => `provider:${providerID}`
+const providerOf = (key: string): string => (key.includes("/") ? key.slice(0, key.indexOf("/")) : key)
 
-/** Provider-scope marks are prefixed so a provider id can never collide with a model key. */
-export function providerMarkKey(providerID: string): string {
-  return `provider:${providerID}`
-}
-
-/** The provider part of a model key; model ids may contain further slashes, so split at the first. */
-function providerOfModelKey(key: string): string {
-  const slash = key.indexOf("/")
-  return slash < 0 ? key : key.slice(0, slash)
-}
-
-/** The catalog entry shape the rotation needs; narrower than the host's Model.Info. */
+/** The catalog entry shape the rotation needs; narrower than the host's model info. */
 export interface WorkModelInfo {
   readonly providerID: string
   readonly id: string
   readonly status?: string
   readonly enabled?: boolean
-  /** False when the model cannot call tools: a work cycle is tool work, so it is not a candidate. */
+  /** A work cycle calls tools, so a model without tool support is not a candidate. */
   readonly tools?: boolean
 }
 
@@ -90,23 +67,18 @@ export interface WorkModelFailure {
   readonly immediate: boolean
 }
 
-/**
- * Classify a failed turn or send for model rotation. Reuses the controller's provider
- * classifier so both paths agree on what a quota is; transient network/5xx, context overflow
- * and plain errors stay out (another model cannot fix them).
- */
+/** Classify a failed turn or send; reuses the controller's provider classifier so both agree on quota. */
 export function classifyWorkModelFailure(error: FailureInfo | undefined): WorkModelFailure | undefined {
-  const classified = classifyFailure(error)
-  const retryAfter = classified.retryAfterMs
-  switch (classified.label) {
+  const { label, retryAfterMs } = classifyFailure(error)
+  switch (label) {
     case "rate or usage limit":
-      return { scope: "model", reason: "usage limit", cooldownMs: retryAfter ?? USAGE_COOLDOWN_MS, immediate: false }
+      return { scope: "model", reason: "usage limit", cooldownMs: retryAfterMs ?? USAGE_COOLDOWN_MS, immediate: false }
     case "credit balance exhausted":
-      return { scope: "provider", reason: "credit balance", cooldownMs: retryAfter ?? CREDIT_COOLDOWN_MS, immediate: true }
+      return { scope: "provider", reason: "credit balance", cooldownMs: retryAfterMs ?? CREDIT_COOLDOWN_MS, immediate: true }
     case "model not available":
-      return { scope: "model", reason: "model unavailable", cooldownMs: retryAfter ?? MODEL_GONE_COOLDOWN_MS, immediate: true }
+      return { scope: "model", reason: "model unavailable", cooldownMs: retryAfterMs ?? MODEL_GONE_COOLDOWN_MS, immediate: true }
     case "authentication failure":
-      return { scope: "provider", reason: "authentication failure", cooldownMs: retryAfter ?? CREDIT_COOLDOWN_MS, immediate: true }
+      return { scope: "provider", reason: "authentication failure", cooldownMs: retryAfterMs ?? CREDIT_COOLDOWN_MS, immediate: true }
     default:
       return undefined
   }
@@ -135,9 +107,9 @@ export function activeMark(marks: readonly WorkModelMark[], ref: ModelRef, now: 
 }
 
 /**
- * Pick the next model to run the wake on: an enabled, non-deprecated, tool-capable catalog
- * entry that is not cooling down. Quota/credit failures prefer another provider (the limit may
- * be account-wide); a missing model prefers the same provider (the rest of it may be fine).
+ * Pick the next model to run the wake on: enabled, non-deprecated, tool-capable, not cooling
+ * down. Quota/credit may be account-wide, so they prefer another provider; a vanished model
+ * prefers its own provider, where the rest of the catalog is usually still fine.
  */
 export function pickReplacementModel(input: {
   readonly current: ModelRef
@@ -158,121 +130,84 @@ export function pickReplacementModel(input: {
     candidates.push({ model, index })
   })
   const providerRank = (model: WorkModelInfo): number => {
-    const sameProvider = model.providerID === input.current.providerID
-    if (input.preferOtherProvider) return sameProvider ? 1 : 0
-    return sameProvider ? 0 : 1
+    const same = model.providerID === input.current.providerID
+    return input.preferOtherProvider ? (same ? 1 : 0) : same ? 0 : 1
   }
-  const statusRank = (model: WorkModelInfo): number =>
-    model.status === "active" ? 0 : model.status === "beta" ? 1 : model.status === "alpha" ? 2 : 3
-  candidates.sort(
-    (a, b) =>
-      providerRank(a.model) - providerRank(b.model) ||
-      statusRank(a.model) - statusRank(b.model) ||
-      a.index - b.index,
-  )
+  const statusRank = (model: WorkModelInfo): number => (model.status === "active" ? 0 : model.status === "beta" ? 1 : model.status === "alpha" ? 2 : 3)
+  candidates.sort((a, b) => providerRank(a.model) - providerRank(b.model) || statusRank(a.model) - statusRank(b.model) || a.index - b.index)
   const chosen = candidates[0]
   return chosen ? { providerID: chosen.model.providerID, id: chosen.model.id } : undefined
 }
 
-/** Add (or extend) one mark, keeping at most one mark per key. */
-function withMark(marks: readonly WorkModelMark[], mark: WorkModelMark): WorkModelMark[] {
-  const existing = marks.find((candidate) => candidate.key === mark.key)
-  if (!existing) return [...marks, mark]
-  return marks.map((candidate) =>
-    candidate.key === mark.key
-      ? { ...candidate, untilMs: Math.max(candidate.untilMs, mark.untilMs), reason: mark.reason, scope: mark.scope }
-      : candidate,
-  )
-}
-
-/** A wake was just sent on `key`: it becomes the model a later failure is attributed to. */
-export function noteWakeSent(health: WorkModelHealth, key: string): WorkModelHealth {
-  return {
-    ...health,
-    pendingWakeKey: key,
-    failureModelKey: key,
-    // Keep the strike count across retries on the same model; a new model starts clean.
-    failureCount: health.failureModelKey === key ? health.failureCount : 0,
-  }
+/** A wake was sent on `key`: it becomes the model a later failure is attributed to. */
+export function beginWake(health: WorkModelHealth, key: string): WorkModelHealth {
+  return { ...health, pendingKey: key, strikeKey: key, strikes: health.strikeKey === key ? health.strikes : 0 }
 }
 
 /**
- * Record a failure for `key`. The mark lands on the second strike for a bare rate limit and
- * immediately for unambiguous errors. `pendingWakeKey` is consumed: the turn that owned it ended.
+ * Record a failure for `key`: mark on the second strike for a bare rate limit, at once for an
+ * unambiguous error. The pending attribution is consumed either way.
  */
-export function noteModelFailure(health: WorkModelHealth, key: string, failure: WorkModelFailure, now: number): WorkModelHealth {
-  const count = health.failureModelKey === key ? health.failureCount + 1 : 1
-  const shouldMark = failure.immediate || count >= 2
-  const markKey = failure.scope === "provider" ? providerMarkKey(providerOfModelKey(key)) : key
-  const marks = shouldMark
-    ? withMark(health.marks, { key: markKey, scope: failure.scope, untilMs: now + failure.cooldownMs, reason: failure.reason })
-    : health.marks
-  return { ...health, failureCount: count, failureModelKey: key, pendingWakeKey: undefined, marks }
+export function recordFailure(health: WorkModelHealth, key: string, failure: WorkModelFailure, now: number): WorkModelHealth {
+  const strikes = health.strikeKey === key ? health.strikes + 1 : 1
+  const markKey = failure.scope === "provider" ? providerMarkKey(providerOf(key)) : key
+  const mark: WorkModelMark = { key: markKey, scope: failure.scope, untilMs: now + failure.cooldownMs, reason: failure.reason }
+  const marks = failure.immediate || strikes >= 2 ? [...health.marks.filter((existing) => existing.key !== markKey), mark] : health.marks
+  return { ...health, strikes, strikeKey: key, pendingKey: undefined, marks }
 }
 
-/** A turn settled without a model problem (success, interrupt, or an unrelated error): drop the pending attribution. */
-export function noteWakeSettled(health: WorkModelHealth): WorkModelHealth {
-  return health.pendingWakeKey === undefined ? health : { ...health, pendingWakeKey: undefined }
+/** The turn ended without a model problem (interrupt or an unrelated error): drop the attribution. */
+export function settleWake(health: WorkModelHealth): WorkModelHealth {
+  return health.pendingKey === undefined ? health : { ...health, pendingKey: undefined }
 }
 
-/** A wake succeeded on `key`: the model (and its provider) are proven usable again. */
-export function noteModelSuccess(health: WorkModelHealth, key: string | undefined): WorkModelHealth {
-  const marks = key
-    ? health.marks.filter((mark) => mark.key !== key && mark.key !== providerMarkKey(providerOfModelKey(key)))
-    : health.marks
-  return { failureCount: 0, marks, blockedUntilMs: undefined, blockNotified: false }
+/** A wake succeeded on `key` (or the last failed one did): that model is proven usable again. */
+export function confirmModel(health: WorkModelHealth, key: string | undefined): WorkModelHealth {
+  const marks = key ? health.marks.filter((mark) => mark.key !== key && mark.key !== providerMarkKey(providerOf(key))) : health.marks
+  return { strikes: 0, marks, blockedUntilMs: undefined, notified: false }
 }
 
-/** The session's model was selected (user switch or our own rotation): that choice starts clean. */
-export function noteModelSelected(health: WorkModelHealth, ref: ModelRef): WorkModelHealth {
+/** A model was selected (manual switch or our rotation): that choice starts clean and unparks. */
+export function adoptModel(health: WorkModelHealth, ref: ModelRef): WorkModelHealth {
   const key = modelKey(ref)
-  const marks = health.marks.filter((mark) => mark.key !== key && mark.key !== providerMarkKey(ref.providerID))
   return {
     ...health,
-    failureCount: health.failureModelKey === key ? 0 : health.failureCount,
-    ...(health.failureModelKey === key ? { failureModelKey: undefined } : {}),
-    marks,
+    strikes: health.strikeKey === key ? 0 : health.strikes,
+    ...(health.strikeKey === key ? { strikeKey: undefined } : {}),
+    marks: health.marks.filter((mark) => mark.key !== key && mark.key !== providerMarkKey(ref.providerID)),
     blockedUntilMs: undefined,
-    blockNotified: false,
+    notified: false,
   }
 }
 
-/** Park wakes until `untilMs`; `notify` says whether this is the first notice for the block. */
-export function parkWakes(health: WorkModelHealth, untilMs: number): { readonly health: WorkModelHealth; readonly notify: boolean } {
-  const notify = health.blockNotified !== true
-  return { health: { ...health, blockedUntilMs: untilMs, blockNotified: true }, notify }
+/** Park wakes until `untilMs`; `health.notified` says whether the user already heard about it. */
+export function parkWakes(health: WorkModelHealth, untilMs: number): WorkModelHealth {
+  return { ...health, blockedUntilMs: untilMs, notified: true }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-
-const finiteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value)
-const nonEmptyString = (value: unknown): value is string => typeof value === "string" && value.length > 0
-
-/** Marks are catalog-sized; a cap keeps a corrupt record from growing storage without bound. */
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value)
+const text = (value: unknown): value is string => typeof value === "string" && value.length > 0
+/** Marks are catalog-sized; the cap keeps a corrupt record from growing storage without bound. */
 const MAX_MARKS = 100
 
 /**
- * Read the persisted health. Invalid health never disarms the loop: the arm outranks this
- * cache, so garbage reads as "healthy" and is re-learned (two strikes then a park).
+ * Read persisted health. Invalid health never disarms the loop: the arm outranks this cache, so
+ * garbage reads as healthy and is re-learned (two strikes then a park).
  */
-export function readWorkModelHealth(value: unknown): WorkModelHealth {
+export function readHealth(value: unknown): WorkModelHealth {
   if (!isRecord(value)) return EMPTY_MODEL_HEALTH
   const marks: WorkModelMark[] = []
-  if (Array.isArray(value.marks)) {
-    for (const entry of value.marks.slice(0, MAX_MARKS)) {
-      if (!isRecord(entry)) continue
-      const scope = entry.scope
-      if (!nonEmptyString(entry.key) || (scope !== "model" && scope !== "provider") || !finiteNumber(entry.untilMs) || !nonEmptyString(entry.reason)) continue
-      marks.push({ key: entry.key, scope, untilMs: entry.untilMs, reason: entry.reason })
-    }
+  for (const entry of Array.isArray(value.marks) ? value.marks.slice(0, MAX_MARKS) : []) {
+    if (!isRecord(entry) || !text(entry.key) || (entry.scope !== "model" && entry.scope !== "provider") || !finite(entry.untilMs) || !text(entry.reason)) continue
+    marks.push({ key: entry.key, scope: entry.scope, untilMs: entry.untilMs, reason: entry.reason })
   }
   return {
-    failureCount: finiteNumber(value.failureCount) && value.failureCount >= 0 ? Math.trunc(value.failureCount) : 0,
-    ...(nonEmptyString(value.failureModelKey) ? { failureModelKey: value.failureModelKey } : {}),
-    ...(nonEmptyString(value.pendingWakeKey) ? { pendingWakeKey: value.pendingWakeKey } : {}),
+    strikes: finite(value.strikes) && value.strikes >= 0 ? Math.trunc(value.strikes) : 0,
+    ...(text(value.strikeKey) ? { strikeKey: value.strikeKey } : {}),
+    ...(text(value.pendingKey) ? { pendingKey: value.pendingKey } : {}),
     marks,
-    ...(finiteNumber(value.blockedUntilMs) ? { blockedUntilMs: value.blockedUntilMs } : {}),
-    ...(value.blockNotified === true ? { blockNotified: true } : {}),
+    ...(finite(value.blockedUntilMs) ? { blockedUntilMs: value.blockedUntilMs } : {}),
+    ...(value.notified === true ? { notified: true } : {}),
   }
 }
