@@ -33,22 +33,31 @@ release_merge_lock() {
     printf 'error: could not restore live coordinator state on merge release; stash kept at %s — live state.json was NOT restored, so leases claimed during the merge may be missing from it; recover the stash before trusting state\n' "$STATE_STASH" >&2
   fi
   if [ "$_restore_rc" -eq 0 ]; then
+    # A failed mergeLock clear is unknown, not released: the recorded lock would keep
+    # winning in waiters while the holder evidence was trimmed. Warn and keep the
+    # evidence (like a failed restore above); the flock is still released below.
+    local _clear_rc=0
     if [ -f "$STATE_FILE" ] && command -v jq >/dev/null 2>&1; then
       (
-        exec 8<>"$DATA_DIR/.state.lock" 2>/dev/null || exit 0
-        if command -v flock >/dev/null 2>&1; then flock 8 || exit 0; fi
+        exec 8<>"$DATA_DIR/.state.lock" 2>/dev/null || exit 1
+        if command -v flock >/dev/null 2>&1; then flock 8 || exit 1; fi
         local _tmp
-        _tmp=$(mktemp "$DATA_DIR/.state.XXXXXX" 2>/dev/null) || exit 0
+        _tmp=$(mktemp "$DATA_DIR/.state.XXXXXX" 2>/dev/null) || exit 1
         if jq '.mergeLock = null' "$STATE_FILE" > "$_tmp" 2>/dev/null; then
           chmod 644 "$_tmp" 2>/dev/null || true
-          mv "$_tmp" "$STATE_FILE"
+          mv "$_tmp" "$STATE_FILE" || exit 1
         else
           rm -f "$_tmp"
+          exit 1
         fi
-      )
+      ) || _clear_rc=1
     fi
-    : > "$lock_file" 2>/dev/null || true
-    rm -f "$lock_dir/holder" 2>/dev/null || true
+    if [ "$_clear_rc" -eq 0 ]; then
+      : > "$lock_file" 2>/dev/null || true
+      rm -f "$lock_dir/holder" 2>/dev/null || true
+    else
+      printf 'warning: could not clear the merge lock in coordinator state on merge release; recorded mergeLock and holder evidence kept for recovery\n' >&2
+    fi
   fi
   rmdir "$lock_dir" 2>/dev/null || true
   if command -v flock >/dev/null 2>&1; then flock -u 9 2>/dev/null || true; fi
@@ -233,10 +242,17 @@ merge_next_preflight() {
   # older than the 60-minute stale-lock window) AND fully contained in dev — i.e. there is nothing
   # left to recover. A scratch not on dev may hold a verified-green merged result whose merge was
   # interrupted; deleting it would discard the advertised recovery path, so keep it.
-  local _scratch _ts_now _ts_branch
+  local _scratch _ts_now _ts_branch _scratch_list
   _ts_now=$(now_epoch)
-  for _scratch in $(git -C "$MAIN_ROOT" branch --format='%(refname:short)' --list 'merge-check-*'); do
-    _ts_branch=$(git -C "$MAIN_ROOT" log -1 --format=%ct "$_scratch" 2>/dev/null || printf '0')
+  if ! _scratch_list=$(git -C "$MAIN_ROOT" branch --format='%(refname:short)' --list 'merge-check-*' 2>/dev/null); then
+    printf 'warning: could not list scratch branches; prune skipped\n' >&2
+    _scratch_list=""
+  fi
+  for _scratch in $_scratch_list; do
+    if ! _ts_branch=$(git -C "$MAIN_ROOT" log -1 --format=%ct "$_scratch" 2>/dev/null); then
+      printf 'warning: could not read the commit time of scratch branch %s; keeping it\n' "$_scratch" >&2
+      continue
+    fi
     if [ $((_ts_now - _ts_branch)) -gt "$STALE_SECONDS" ] && git -C "$MAIN_ROOT" merge-base --is-ancestor "$_scratch" "$DEV_BRANCH" 2>/dev/null; then
       git -C "$MAIN_ROOT" branch -D "$_scratch" >/dev/null 2>&1 || true
     fi
@@ -921,42 +937,47 @@ commit_merged_lease_bookkeeping() {
       # or the committed record is terminal (done) bookkeeping that cannot be chased by merge-next.
       # Never resurrect absent live keys that represent active/claimable work.
       local _k _branch _ahead _kstatus
-      while IFS= read -r _k; do
-        [ -z "$_k" ] && continue
-        if jq -e --arg k "$_k" '.leases[$k]' "$STATE_FILE" >/dev/null 2>&1; then
-          continue
-        fi
-        # A committed-only record that cannot be read is unknown, not absent: warn and
-        # skip carrying it (the merge has landed; this only traces, like the health pass).
-        if ! _kstatus=$(jq -r --arg k "$_k" '.leases[$k].status // empty' "$_head_tmp" 2>/dev/null); then
-          printf 'warning: could not read committed-only lease %s; not carrying it into committed state\n' "$_k" >&2
-          continue
-        fi
-        if ! _branch=$(jq -r --arg k "$_k" '.leases[$k].branch // ("wt/" + $k)' "$_head_tmp" 2>/dev/null); then
-          printf 'warning: could not read committed-only lease %s; not carrying it into committed state\n' "$_k" >&2
-          continue
-        fi
-        local _keep=0
-        if [ "$_kstatus" = "done" ]; then
-          _keep=1
-        elif [ -n "$_branch" ] && git -C "$MAIN_ROOT" show-ref --verify --quiet "refs/heads/$_branch"; then
-          _ahead=$(git -C "$MAIN_ROOT" rev-list --count "$DEV_BRANCH..$_branch" 2>/dev/null | tr -d ' ') || _ahead=x
-          if [ "$_ahead" = "x" ]; then
-            printf 'warning: could not count unmerged commits for committed-only lease %s; not carrying it into committed state\n' "$_k" >&2
-          elif [ -n "$_ahead" ] && [ "$_ahead" != "0" ]; then
+      local _committed_keys
+      if ! _committed_keys=$(jq -r '.leases | keys[]? // empty' "$_head_tmp" 2>/dev/null); then
+        printf 'warning: could not enumerate committed-only leases; not carrying any of them into committed state\n' >&2
+      else
+        while IFS= read -r _k; do
+          [ -z "$_k" ] && continue
+          if jq -e --arg k "$_k" '.leases[$k]' "$STATE_FILE" >/dev/null 2>&1; then
+            continue
+          fi
+          # A committed-only record that cannot be read is unknown, not absent: warn and
+          # skip carrying it (the merge has landed; this only traces, like the health pass).
+          if ! _kstatus=$(jq -r --arg k "$_k" '.leases[$k].status // empty' "$_head_tmp" 2>/dev/null); then
+            printf 'warning: could not read committed-only lease %s; not carrying it into committed state\n' "$_k" >&2
+            continue
+          fi
+          if ! _branch=$(jq -r --arg k "$_k" '.leases[$k].branch // ("wt/" + $k)' "$_head_tmp" 2>/dev/null); then
+            printf 'warning: could not read committed-only lease %s; not carrying it into committed state\n' "$_k" >&2
+            continue
+          fi
+          local _keep=0
+          if [ "$_kstatus" = "done" ]; then
             _keep=1
+          elif [ -n "$_branch" ] && git -C "$MAIN_ROOT" show-ref --verify --quiet "refs/heads/$_branch"; then
+            _ahead=$(git -C "$MAIN_ROOT" rev-list --count "$DEV_BRANCH..$_branch" 2>/dev/null | tr -d ' ') || _ahead=x
+            if [ "$_ahead" = "x" ]; then
+              printf 'warning: could not count unmerged commits for committed-only lease %s; not carrying it into committed state\n' "$_k" >&2
+            elif [ -n "$_ahead" ] && [ "$_ahead" != "0" ]; then
+              _keep=1
+            fi
           fi
-        fi
-        if [ "$_keep" -eq 1 ]; then
-          local _tmp2
-          _tmp2=$(mktemp "$DATA_DIR/.state-union.XXXXXX" 2>/dev/null || mktemp)
-          if jq --arg k "$_k" --slurpfile head "$_head_tmp" '.leases[$k] = $head[0].leases[$k]' "$_out_tmp" > "$_tmp2" 2>/dev/null; then
-            mv -f "$_tmp2" "$_out_tmp"
-          else
-            rm -f "$_tmp2"
+          if [ "$_keep" -eq 1 ]; then
+            local _tmp2
+            _tmp2=$(mktemp "$DATA_DIR/.state-union.XXXXXX" 2>/dev/null || mktemp)
+            if jq --arg k "$_k" --slurpfile head "$_head_tmp" '.leases[$k] = $head[0].leases[$k]' "$_out_tmp" > "$_tmp2" 2>/dev/null; then
+              mv -f "$_tmp2" "$_out_tmp"
+            else
+              rm -f "$_tmp2"
+            fi
           fi
-        fi
-      done < <(jq -r '.leases | keys[]? // empty' "$_head_tmp" 2>/dev/null)
+        done <<< "$_committed_keys"
+      fi
       chmod 644 "$_out_tmp" 2>/dev/null || true
       mv -f "$_out_tmp" "$STATE_FILE" || rm -f "$_out_tmp"
     else

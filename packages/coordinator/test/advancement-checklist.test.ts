@@ -330,6 +330,17 @@ describe("advancement-checklist", () => {
     expect(r.stderr).toContain("usage: advancement-checklist")
   })
 
+  test("an unreadable old ref cannot prove declared or preserved (unknown is not a green count)", () => {
+    const { dir, next } = fixture()
+    // A bogus old ref: every old-side git probe fails. Pre-fix the failed cat-file read as
+    // "changelog absent at old" (declared=yes) and the failed ls-tree counts read as 0
+    // (preserved=yes) — the gate passed its two old-side items on reads nobody made.
+    const rec = run(dir, "bogus-old-ref-xyz", next, "my-lease", "yes")
+    expect(rec.verdict).toBe("no")
+    expect(okMap(rec).declared).toBe("no")
+    expect(okMap(rec).preserved).toBe("no")
+  })
+
   test("a failed declaration points at docs/changelog.html and the line to edit", () => {
     const { dir, old } = fixture()
     writeFileSync(join(dir, "docs", "changelog.html"), "<html><!-- changes:start --><!-- changes:end --></html>\n")

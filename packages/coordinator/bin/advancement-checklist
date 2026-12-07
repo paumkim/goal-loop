@@ -45,27 +45,67 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 2
 fi
 
-changed_files=$(git -C "$repo" diff --name-only "$old" "$new" 2>/dev/null || true)
+changed_unknown=no
+if ! changed_files=$(git -C "$repo" diff --name-only "$old" "$new" 2>/dev/null); then
+  # A failed diff is unknown, not "no change": say so in the detail (the verdict is
+  # already no via changed=no, but the named check must not claim a proved empty diff).
+  changed_files=""
+  changed_unknown=yes
+fi
 
 changed=no
 [ -n "$changed_files" ] && changed=yes
+
+changed_detail=""
+if [ "$changed_unknown" = yes ]; then
+  changed_detail="could not diff ${old}..${new}; change cannot be proved"
+fi
 
 # The declaration is a new behavior-change entry for this lease in the changelog.
 # merge-next folds .term/changelog-pending/<slug>.md into the page before this gate.
 # Match with bash pattern globbing, NOT `printf | grep -q`: under `set -o pipefail` a
 # `grep -q` that exits on its first match makes `printf` die of SIGPIPE (rc 141), which
 # flips this check to a false "no" once the changelog exceeds the pipe buffer (~64 KiB).
+# Tri-state changelog read: rc 0 = body printed, rc 1 = proved absent at the ref
+# (cat-file -e exit 1), rc 2 = unknown (fatal probe error, or show failed after the
+# probe proved presence). Folding rc != 0 to an empty body read the old side as
+# "no declaration there yet" and could declare a lease never proved.
+read_changelog_body() {
+  local _ref="$1" _rc=0 _body=""
+  git -C "$repo" cat-file -e "${_ref}:docs/changelog.html" 2>/dev/null
+  _rc=$?
+  if [ "$_rc" -eq 1 ]; then return 1; fi
+  if [ "$_rc" -ne 0 ]; then return 2; fi
+  if _body=$(git -C "$repo" show "${_ref}:docs/changelog.html" 2>/dev/null); then
+    printf '%s' "$_body"
+    return 0
+  fi
+  return 2
+}
+
 declared=no
+declared_unknown=no
 new_body=""
 old_body=""
-if git -C "$repo" cat-file -e "${new}:docs/changelog.html" 2>/dev/null; then
-  new_body=$(git -C "$repo" show "${new}:docs/changelog.html" 2>/dev/null || true)
+if new_body=$(read_changelog_body "$new"); then
+  :
+else
+  _rc=$?
+  new_body=""
+  if [ "$_rc" -eq 2 ]; then declared_unknown=yes; fi
 fi
-if git -C "$repo" cat-file -e "${old}:docs/changelog.html" 2>/dev/null; then
-  old_body=$(git -C "$repo" show "${old}:docs/changelog.html" 2>/dev/null || true)
+if old_body=$(read_changelog_body "$old"); then
+  :
+else
+  _rc=$?
+  old_body=""
+  if [ "$_rc" -eq 2 ]; then declared_unknown=yes; fi
 fi
 marker="behavior-change: ${slug} "
-if [[ "$new_body" == *"$marker"* && "$old_body" != *"$marker"* ]]; then
+declared_detail=""
+if [ "$declared_unknown" = yes ]; then
+  declared_detail="could not read docs/changelog.html at ${old} and/or ${new}; declaration cannot be proved"
+elif [[ "$new_body" == *"$marker"* && "$old_body" != *"$marker"* ]]; then
   declared=yes
 fi
 
@@ -96,25 +136,34 @@ if printf '%s\n' "$changed_files" | grep -Eq "$test_pattern"; then
   tested=yes
 fi
 
+# A failed ls-tree is unknown (rc 1), never a proved 0: folding it to 0 made any
+# unreadable old ref "preserve" every count. grep -c exit 1 on a proved listing
+# (zero matches) still prints the proved 0.
 count_matching() {
-  local ref="$1" pattern="$2" n
-  n=$(git -C "$repo" ls-tree -r --name-only "$ref" 2>/dev/null | grep -Ec "$pattern") || n=0
-  printf '%s' "$n"
+  local ref="$1" pattern="$2" listing n
+  listing=$(git -C "$repo" ls-tree -r --name-only "$ref" 2>/dev/null) || return 1
+  n=$(printf '%s\n' "$listing" | grep -Ec "$pattern") || true
+  printf '%s' "${n:-0}"
 }
 
 count_gates() {
-  local ref="$1" n
-  n=$(git -C "$repo" ls-tree -r --name-only "$ref" -- script/gate 2>/dev/null | grep -Ec '\.(ts|tsx|js|jsx|mjs|cjs|sh)$') || n=0
-  printf '%s' "$n"
+  local ref="$1" listing n
+  listing=$(git -C "$repo" ls-tree -r --name-only "$ref" -- script/gate 2>/dev/null) || return 1
+  n=$(printf '%s\n' "$listing" | grep -Ec '\.(ts|tsx|js|jsx|mjs|cjs|sh)$') || true
+  printf '%s' "${n:-0}"
 }
 
-old_tests=$(count_matching "$old" "$test_pattern")
-new_tests=$(count_matching "$new" "$test_pattern")
-old_gates=$(count_gates "$old")
-new_gates=$(count_gates "$new")
+preserved_unknown=no
+old_tests=$(count_matching "$old" "$test_pattern") || { preserved_unknown=yes; old_tests=unknown; }
+new_tests=$(count_matching "$new" "$test_pattern") || { preserved_unknown=yes; new_tests=unknown; }
+old_gates=$(count_gates "$old") || { preserved_unknown=yes; old_gates=unknown; }
+new_gates=$(count_gates "$new") || { preserved_unknown=yes; new_gates=unknown; }
 
 preserved=no
-if [ "$new_tests" -ge "$old_tests" ] && [ "$new_gates" -ge "$old_gates" ]; then
+preserved_detail="test files $old_tests -> $new_tests, gate scripts $old_gates -> $new_gates"
+if [ "$preserved_unknown" = yes ]; then
+  preserved_detail="could not read the test/gate file counts at ${old} and/or ${new}; preservation cannot be proved ($preserved_detail)"
+elif [ "$new_tests" -ge "$old_tests" ] && [ "$new_gates" -ge "$old_gates" ]; then
   preserved=yes
 fi
 
@@ -184,16 +233,18 @@ jq -n \
   --arg preserved "$preserved" --arg green "$green" --arg cleancode "$cleancode" \
   --arg cleancode_detail "$cleancode_detail" \
   --arg tests "$old_tests -> $new_tests" --arg gates "$old_gates -> $new_gates" \
+  --arg declared_detail "$declared_detail" --arg preserved_detail "$preserved_detail" \
+  --arg changed_detail "$changed_detail" \
   --arg fix_changed "$fix_changed" --arg fix_declared "$fix_declared" \
   --arg fix_tested "$fix_tested" --arg fix_preserved "$fix_preserved" --arg fix_green "$fix_green" \
   --arg fix_cleancode "$fix_cleancode" \
   '{
     slug: $slug, old: $old, new: $new, verdict: $verdict,
     checks: [
-      {id: "changed",   ok: $changed,   detail: (if $changed == "yes" then "merged tree differs from dev" else "no tracked change" end), fix: $fix_changed},
-      {id: "declared",  ok: $declared,  detail: (if $declared == "yes" then "new behavior-change entry for " + $slug else "no new behavior-change entry for " + $slug end), fix: $fix_declared},
+      {id: "changed",   ok: $changed,   detail: (if $changed_detail != "" then $changed_detail elif $changed == "yes" then "merged tree differs from dev" else "no tracked change" end), fix: $fix_changed},
+      {id: "declared",  ok: $declared,  detail: (if $declared_detail != "" then $declared_detail elif $declared == "yes" then "new behavior-change entry for " + $slug else "no new behavior-change entry for " + $slug end), fix: $fix_declared},
       {id: "tested",    ok: $tested,    detail: (if $tested == "yes" then "test file added or modified" else "no test file changed" end), fix: $fix_tested},
-      {id: "preserved", ok: $preserved, detail: "test files " + $tests + ", gate scripts " + $gates, fix: $fix_preserved},
+      {id: "preserved", ok: $preserved, detail: $preserved_detail, fix: $fix_preserved},
       {id: "green",     ok: $green,     detail: (if $green == "yes" then "check green on merged tree" else "check did not pass" end), fix: $fix_green},
       {id: "cleancode", ok: $cleancode, detail: $cleancode_detail, fix: $fix_cleancode}
     ]
