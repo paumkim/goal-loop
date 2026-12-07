@@ -20,6 +20,12 @@
  * first thing by the post-reset cycle, and deleted on `stop`. It is plain agent-mediated text —
  * the plugin never parses or injects it — so an unconsumed note stays a visible untracked file
  * instead of silently inflating every later context.
+ *
+ * When a cycle finds nothing safe, the belt is empty — and an idle minute is wasted motion,
+ * so the wake cadence never changes. Instead the watcher advances one step per wake through
+ * `BELT_STEPS`: each step is a single existing machine check (never a prose hunt), and the
+ * step for this wake rides in the recap's BELT line. A step either surfaces items to claim
+ * or records clean; the next wake moves to genuinely different territory.
  */
 import { parseWorkTrigger } from "../../core/parse.ts"
 
@@ -48,6 +54,28 @@ export const WORK_AUTOMATION_NAME = "Work Loop"
 export const HANDOFF_PATH = ".goal-loop/handoff.md"
 
 /**
+ * The empty-belt rotation: one existing machine check per step, in wake order. `run` is the
+ * exact command for the step (the hygiene script by its unique name — full path in AGENTS.md —
+ * to hold the recap cap). The watcher owns the step index; the cycle only executes the step
+ * its recap names. Cadence is deliberately absent here: steps replace idle time, never stretch it.
+ */
+export const BELT_STEPS: readonly { readonly id: string; readonly run: string }[] = [
+  { id: "harvest", run: "bun script/diag/backlog-harvest.ts --candidates" },
+  { id: "doctor", run: "coordinator doctor --json" },
+  { id: "hygiene-core", run: "code-hygiene.sh src/core" },
+  { id: "hygiene-runtime-plugin", run: "code-hygiene.sh src/runtime src/plugin" },
+  { id: "diag", run: "bun run diag" },
+  { id: "docs-watch", run: "bun script/gate/docs-watch.ts check" },
+]
+
+/** The belt step a wake index names, wrapping around the rotation; garbage indexes read as the first step. */
+export function beltStepFor(stepIndex: number): { readonly id: string; readonly run: string; readonly index: number } {
+  const finite = Number.isFinite(stepIndex) ? Math.trunc(stepIndex) : 0
+  const index = ((finite % BELT_STEPS.length) + BELT_STEPS.length) % BELT_STEPS.length
+  return { ...BELT_STEPS[index]!, index }
+}
+
+/**
  * The reset handoff. Must fit the `goal_reset_context` cap (10 lines / 900 chars, setup.ts)
  * because the agent passes it verbatim; the post-reset turn reads it as the whole carried
  * context, so NEXT carries the careful-agent cycle in distilled form (the verbatim cycle
@@ -58,12 +86,19 @@ export const HANDOFF_PATH = ".goal-loop/handoff.md"
  * `HANDOFF_PATH`, read+deleted first (verify-or-discard, never carried forward) and rewritten
  * before the report only when the next cycle needs facts no commit/backlog/spec already holds.
  */
-export const WORK_RECAP = [
-  "STATE: work loop armed, autonomous; reset.",
-  `HANDOFF: if ${HANDOFF_PATH} exists, read it first, verify-or-discard vs tree/backlog, delete it; never carry forward. Before your report, overwrite it (≤15 lines; top: After: <short HEAD>·<date>; Done/Watch out/Noted for later) only with facts beyond commits/backlog/specs; else delete/write nothing.`,
-  "NEXT: own one full cycle now, no asking: inspect backlog/specs/tests/tree; clean+green baseline; claim ONE batched lease per theme/subsystem — all related items (behavior fixes first, pure logging last), never a lone tiny slice if siblings remain; resume an existing claimed lease. Fix → regression test → hygiene → land via coordinator; report verified facts vs assumptions. Nothing safe: 1 short line, hash+why; never manufacture churn.",
-  "WAKE: watcher re-triggers after 1 minute completely idle post-report (none → retry). Typing `stop` disarms.",
-].join("\n")
+export function workRecap(stepIndex = 0): string {
+  const step = beltStepFor(stepIndex)
+  return [
+    "STATE: work loop armed, autonomous.",
+    `HANDOFF: ${HANDOFF_PATH}: read it first, verify-or-discard vs tree/backlog, delete it; never carry forward. Before your report, overwrite it (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted for later) only facts beyond commits/backlog/specs; else delete/write nothing.`,
+    `BELT ${step.index + 1}/${BELT_STEPS.length} ${step.id} (nothing safe): run \`${step.run}\`; hit→claim per NEXT, clean→clean-line.`,
+    "NEXT: own one full cycle now, no asking: backlog/specs/tests/tree; clean+green baseline; ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), never a lone tiny slice; resume an existing claimed lease. Fix→regression test→hygiene→land; verified facts vs assumptions. Nothing safe: 1 short line, hash+why; never manufacture churn.",
+    "WAKE: watcher re-triggers after 1 minute completely idle post-report (none → retry).",
+  ].join("\n")
+}
+
+/** The recap for a manual `work` start (belt step 1); watcher wakes pass their persisted step instead. */
+export const WORK_RECAP = workRecap()
 
 /**
  * The rewritten prompt for a `work` start: hand the session to autonomous mode, reset, stop there.
@@ -71,12 +106,16 @@ export const WORK_RECAP = [
  * one-time chore. The watcher's self-wake passes `false`: repeating a tool search for an automation
  * design that no longer exists, once a minute forever, is pure churn in every cycle prompt.
  */
-export function workStartText(_sessionID: string, options: { readonly legacyCleanup?: boolean } = {}): string {
+export function workStartText(
+  _sessionID: string,
+  options: { readonly legacyCleanup?: boolean; readonly stepIndex?: number } = {},
+): string {
+  const recap = workRecap(options.stepIndex ?? 0)
   if (options.legacyCleanup === false) {
     return `Work loop wake: your last cycle produced a summary report and the session has been completely idle for 1 minute. You are autonomous now — no check-ins, no permission-seeking. This turn, in order:
 1. Call goal_reset_context with exactly this recap:
 ---
-${WORK_RECAP}
+${recap}
 ---
 2. Stop there — do not start the cycle in this turn; the post-reset turn owns it end-to-end.`
   }
@@ -84,7 +123,7 @@ ${WORK_RECAP}
 1. Delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool).
 2. Call goal_reset_context with exactly this recap:
 ---
-${WORK_RECAP}
+${recap}
 ---
 3. Stop there — do not start the cycle in this turn; the post-reset turn owns the next cycle end-to-end.`
 }
@@ -100,10 +139,10 @@ export function workStopText(_sessionID: string): string {
  * silently stop. Runs the cycle in the still-carried context — deliberately no reset, the
  * context is the cycle's own working memory.
  */
-export function workRetryText(_sessionID: string): string {
+export function workRetryText(_sessionID: string, stepIndex = 0): string {
   return `Work loop retry wake: the last turn went idle without a genuine completion report. You are autonomous now — continue the current cycle in this turn, no reset (this context is your working memory), no check-ins:
 ---
-${WORK_RECAP.split("\n").slice(1).join("\n")}
+${workRecap(stepIndex).split("\n").slice(1).join("\n")}
 ---
 Finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.`
 }

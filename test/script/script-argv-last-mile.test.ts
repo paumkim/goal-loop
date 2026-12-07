@@ -183,7 +183,7 @@ describe("sole-help gate and diag scripts", () => {
       { rel: "script/gate/spec-check.ts", usage: "usage: bun script/gate/spec-check.ts [--write]" },
       { rel: "script/gate/bloat-budget.ts", usage: "usage: bun script/gate/bloat-budget.ts [check|report]" },
       { rel: "script/gate/codequality.ts", usage: "usage: bun script/gate/codequality.ts [check|report]" },
-      { rel: "script/diag/backlog-harvest.ts", usage: "usage: bun script/diag/backlog-harvest.ts [--apply]" },
+      { rel: "script/diag/backlog-harvest.ts", usage: "usage: bun script/diag/backlog-harvest.ts [--apply|--candidates]" },
       { rel: "script/diag/clear-caches.ts", usage: "usage: bun script/diag/clear-caches.ts [--apply]" },
       { rel: "script/gate/tui-load-check.ts", usage: "usage: bun script/gate/tui-load-check.ts <tui entry>" },
     ]
