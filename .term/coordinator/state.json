@@ -4538,6 +4538,21 @@
       ],
       "mergedAt": "2026-12-07T14:56:46Z",
       "mergedInto": "dev"
+    },
+    "messaging-address-unknown": {
+      "agent": "build",
+      "paths": "src/plugin/hooks/messaging.ts,src/plugin/hooks/tools.ts,src/plugin/host-hooks.ts,test/plugin/messaging.test.ts,test/runtime/hooks-unread-fail-closed.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/messaging-address-unknown",
+      "worktree": "worktree/wt-messaging-address-unknown",
+      "status": "done",
+      "createdAt": "2026-12-07T15:07:13Z",
+      "activityAt": "2026-12-07T15:11:15Z",
+      "activity": "submitted messaging-address-unknown — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T15:07:13Z",
+      "submittedAt": "2026-12-07T15:11:15Z",
+      "mergedAt": "2026-12-07T15:14:16Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
