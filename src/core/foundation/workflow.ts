@@ -473,8 +473,13 @@ function packageCheckScript(projectRoot: string): string | undefined {
   const path = join(projectRoot, "package.json")
   if (!existsSync(path)) return undefined
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { scripts?: Record<string, unknown> }
-    const check = parsed.scripts?.check
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"))
+    // A non-object root or `scripts` field reads as "no check" here; the scaffold run's
+    // `ensurePackageCheckScript` below traces the invalid shape once, so this probe stays silent.
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined
+    const scripts = (parsed as Record<string, unknown>).scripts
+    if (typeof scripts !== "object" || scripts === null || Array.isArray(scripts)) return undefined
+    const check = (scripts as Record<string, unknown>).check
     return typeof check === "string" ? check : undefined
   } catch {
     return undefined
@@ -527,12 +532,38 @@ function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added"
   const path = join(projectRoot, "package.json")
   try {
     const original = readFileSync(path, "utf8")
-    const parsed = JSON.parse(original) as { scripts?: Record<string, unknown> }
-    const scripts = parsed.scripts && typeof parsed.scripts === "object" ? parsed.scripts : {}
-    if (typeof (scripts as Record<string, unknown>)[BOUNDARY_CHECK_SCRIPT_KEY] === "string") return "present"
+    const parsed: unknown = JSON.parse(original)
+    // A non-object root has no `scripts` to read or extend: failing the shape here routes it
+    // through the same traced failure below instead of silently skipping the boundary script
+    // (only null previously threw in by accident). A non-object `scripts` field must fail the
+    // same way rather than falling through to `insertScriptEntry`, which would append a second
+    // `scripts` key and shadow the user's field in the rewritten file.
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new Error("package.json has invalid shape: expected a JSON object")
+    }
+    const scriptsValue = (parsed as Record<string, unknown>).scripts
+    if (
+      scriptsValue !== undefined &&
+      (typeof scriptsValue !== "object" || scriptsValue === null || Array.isArray(scriptsValue))
+    ) {
+      throw new Error('package.json has invalid shape: "scripts" must be an object')
+    }
+    const scripts = (scriptsValue ?? {}) as Record<string, unknown>
+    if (typeof scripts[BOUNDARY_CHECK_SCRIPT_KEY] === "string") return "present"
     const updated = insertScriptEntry(original, BOUNDARY_CHECK_SCRIPT_KEY, BOUNDARY_CHECK_SCRIPT_VALUE)
-    const verify = JSON.parse(updated) as { scripts?: Record<string, unknown> }
-    if (!verify.scripts || typeof verify.scripts[BOUNDARY_CHECK_SCRIPT_KEY] !== "string") return "missing"
+    const verify: unknown = JSON.parse(updated)
+    const verifyScripts =
+      typeof verify === "object" && verify !== null && !Array.isArray(verify)
+        ? (verify as Record<string, unknown>).scripts
+        : undefined
+    if (
+      !verifyScripts ||
+      typeof verifyScripts !== "object" ||
+      Array.isArray(verifyScripts) ||
+      typeof (verifyScripts as Record<string, unknown>)[BOUNDARY_CHECK_SCRIPT_KEY] !== "string"
+    ) {
+      return "missing"
+    }
     writeFileSync(path, updated, "utf8")
     return "added"
   } catch (error) {
