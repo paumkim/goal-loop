@@ -122,4 +122,25 @@ describe("merge-done / merge-abort slug + lock cleanup", () => {
     expect(state().mergeLock).toBeNull()
     expect(state().leases.racing?.status).toBe("claimed")
   })
+
+  test("merge-done refuses on an unreadable lease record instead of reporting it missing", () => {
+    setup({ foo: "junk" })
+    const mergeDoneRun = run(dir, ["merge-done", "foo"])
+    expect(mergeDoneRun.status).toBe(1)
+    expect(mergeDoneRun.stderr).toContain("could not read lease foo")
+    expect(mergeDoneRun.stderr).not.toContain("<missing>")
+    expect(state().leases.foo).toBe("junk")
+  })
+
+  test("merge-abort refuses to discard scratch branches when the holder pid cannot be read", () => {
+    // String-form mergeLock: the slug reads back as the string itself, but
+    // `.mergeLock.pid` errors — the holder pid is unknown, not absent.
+    setup({ foo: submittedLease }, "foo")
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const abortRun = run(dir, ["merge-abort", "foo"])
+    expect(abortRun.status).toBe(1)
+    expect(abortRun.stderr).toContain("could not read the merge holder pid")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+  })
 })

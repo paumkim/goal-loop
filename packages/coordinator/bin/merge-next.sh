@@ -204,9 +204,10 @@ merge_next_preflight() {
   local slug="$1" epoch="$2" wait="$3"
   # Re-read lease inside the state lock and record merge owner atomically.
   state_lock
-  lease_status=$(lease_field "$slug" status)
-  branch=$(lease_field "$slug" branch "wt/$slug")
-  if [ "$lease_status" != "submitted" ] || [ "$branch" != "wt/$slug" ]; then
+  local lease_read_failed=0
+  if ! lease_status=$(lease_field "$slug" status); then lease_status=""; lease_read_failed=1; fi
+  if ! branch=$(lease_field "$slug" branch "wt/$slug"); then branch=""; lease_read_failed=1; fi
+  if [ "$lease_read_failed" -eq 1 ] || [ "$lease_status" != "submitted" ] || [ "$branch" != "wt/$slug" ]; then
     state_write_filter '.mergeLock = null'
     state_unlock
     : > "$lock_file" 2>/dev/null || true
@@ -215,7 +216,9 @@ merge_next_preflight() {
     if command -v flock >/dev/null 2>&1; then flock -u 9 2>/dev/null || true; fi
     { exec 9>&-; } 2>/dev/null || true
     trap - EXIT TERM INT HUP
-    if [ "$branch" != "wt/$slug" ]; then
+    if [ "$lease_read_failed" -eq 1 ]; then
+      printf 'error: could not read lease %s from coordinator state (state read failed); refusing to merge\n' "$slug" >&2
+    elif [ "$branch" != "wt/$slug" ]; then
       printf 'error: lease %s records branch %s, expected wt/%s; refusing to merge an untrusted ref\n' "$slug" "$branch" "$slug" >&2
     else
       printf 'error: lease %s is %s, expected submitted\n' "$slug" "${lease_status:-<missing>}" >&2
@@ -259,7 +262,10 @@ merge_next_preflight() {
       "retry coordinator merge-next once git can read $DEV_BRANCH and $branch in $MAIN_ROOT"
   fi
   if [ "$merge_base" != "$dev_tip" ]; then
-    recorded=$(lease_field "$slug" worktree)
+    if ! recorded=$(lease_field "$slug" worktree); then
+      fail "could not read the worktree field of lease $slug (state read failed); refusing to act on it (dev untouched)" \
+        "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
+    fi
     if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
       fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
         "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
@@ -309,7 +315,10 @@ merge_next_preflight() {
   # Worktree drift guard: a submitted worktree whose HEAD moved past the submitted branch means the agent kept
   # committing after submit — the branch we would merge is not the work it validated. Refuse, dev untouched.
   # Uncommitted bytes are NOT a failure: the existing saved-ref mechanism preserves them (see below); report them.
-  recorded=$(lease_field "$slug" worktree)
+  if ! recorded=$(lease_field "$slug" worktree); then
+    fail "could not read the worktree field of lease $slug (state read failed); refusing to act on it (dev untouched)" \
+      "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
+  fi
   if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
     fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
       "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
@@ -748,7 +757,10 @@ do_merge_next() {
     slug="$caller_slug"
     if [ -z "$slug" ]; then
       local any_submitted
-      any_submitted=$(jq -r '[.leases | to_entries[] | select(.value.status=="submitted") | .key] | .[0] // empty' "$(merge_state_snapshot)" 2>/dev/null || true)
+      if ! any_submitted=$(jq -r '[.leases | to_entries[] | select(.value.status=="submitted") | .key] | .[0] // empty' "$(merge_state_snapshot)" 2>/dev/null); then
+        printf 'error: could not read submitted leases from coordinator state (state read failed)\n' >&2
+        exit 1
+      fi
       if [ -n "$any_submitted" ]; then
         printf 'error: merge-next must target a lease explicitly; run from your wt/<slug> worktree or pass --target <slug> (submitted: %s)\n' "$any_submitted" >&2
       else
@@ -770,7 +782,10 @@ do_merge_next() {
 
   # Validate target lease (re-read inside lock below as well) and ownership.
   local lease_status
-  lease_status=$(lease_field "$slug" status "" "$(merge_state_snapshot)")
+  if ! lease_status=$(lease_field "$slug" status "" "$(merge_state_snapshot)"); then
+    printf 'error: could not read lease %s from coordinator state (state read failed)\n' "$slug" >&2
+    exit 1
+  fi
   if [ -z "$lease_status" ]; then
     printf 'error: no lease for %s\n' "$slug" >&2
     exit 1
@@ -792,7 +807,10 @@ do_merge_next() {
   # what forces everyone behind it to rebase; refuse unless --force, or wait with --wait-for-turn.
   merge_next_wait_for_fifo_head "$slug" "$force" "$wait_for_turn"
 
-  branch=$(lease_field "$slug" branch "wt/$slug" "$(merge_state_snapshot)")
+  if ! branch=$(lease_field "$slug" branch "wt/$slug" "$(merge_state_snapshot)"); then
+    printf 'error: could not read the branch of lease %s from coordinator state (state read failed); refusing to merge\n' "$slug" >&2
+    exit 1
+  fi
 
   # (--wait already drained the peer merge lock above; at the stale-base guard
   # below it auto-rebases a stale target onto current dev and the merged-tree
@@ -842,7 +860,10 @@ do_merge_next() {
       2) fail "cannot create merge worktree $merge_wt" "git -C $MAIN_ROOT branch -D $scratch" ;;
       3)
         local wt_path wt_abs
-        recorded=$(lease_field "$slug" worktree)
+        if ! recorded=$(lease_field "$slug" worktree); then
+          fail "could not read the worktree field of lease $slug (state read failed); refusing to act on it (dev untouched)" \
+            "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
+        fi
         if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
           fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
             "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
@@ -972,8 +993,10 @@ finish_merged_lease() {
   state_jq --arg s "$slug" --arg ts "$ts" --arg dev "$DEV_BRANCH" '.leases[$s].status = "done" | .leases[$s].mergedAt = $ts | .leases[$s].mergedInto = $dev | .mergeLock = null'
   # best-effort cleanup: remove the worktree and the wt branch so the repo does not fill with merged checkouts
   local wt_rel wt_abs recorded
-  recorded=$(lease_field "$slug" worktree)
-  if wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
+  if ! recorded=$(lease_field "$slug" worktree); then
+    printf 'warning: could not read the worktree field of lease %s; skipped cleanup (no path was touched)\n' "$slug" >&2
+    wt_rel=""
+  elif wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
     warn_legacy_lease_path "$wt_rel"
     wt_abs="$MAIN_ROOT/$wt_rel"
     safe_remove_worktree "$wt_abs" "$slug" "merged lease" "1" || true
@@ -1016,7 +1039,10 @@ do_merge_done() {
     exit 1
   }
   local status
-  status=$(lease_field "$slug" status)
+  if ! status=$(lease_field "$slug" status); then
+    printf 'error: could not read lease %s from coordinator state (state read failed)\n' "$slug" >&2
+    exit 1
+  fi
   if [ "$status" != "submitted" ]; then
     printf 'error: lease %s is %s, expected submitted\n' "$slug" "${status:-<missing>}" >&2
     exit 1
@@ -1088,11 +1114,21 @@ do_merge_abort() {
   }
   # A live merge for this slug owns the scratch branch below: discarding it under the gate would
   # delete verified work. Read the holder before touching anything.
-  local lock_slug holder_pid
-  lock_slug=$(merge_lock_slug)
+  local lock_slug holder_pid holder_unknown=0
+  if ! lock_slug=$(merge_lock_slug); then lock_slug=""; holder_unknown=1; fi
   holder_pid=$(merge_holder_field "$(merge_holder_line)" pid)
   # a recorded pid in the state mirror also counts as a holder when no holder file exists
-  if [ -z "$holder_pid" ]; then holder_pid=$(jq -r '.mergeLock.pid // empty' "$STATE_FILE" 2>/dev/null || true); fi
+  if [ -z "$holder_pid" ] && [ "$holder_unknown" -eq 0 ]; then
+    if ! holder_pid=$(jq -r '.mergeLock.pid // empty' "$STATE_FILE" 2>/dev/null); then holder_pid=""; holder_unknown=1; fi
+  fi
+  # An unreadable holder (slug or pid) is unknown, not "no live merge": discarding the
+  # scratch branches below could delete a running merge's verified work. Refuse when
+  # the lock might be this slug's; a proved-different slug makes the pid irrelevant.
+  if [ "$holder_unknown" -eq 1 ] && { [ -z "$lock_slug" ] || [ "$lock_slug" = "$slug" ]; }; then
+    printf 'error: could not read the merge holder pid from coordinator state (state read failed); refusing to discard scratch branches for %s\n' "$slug" >&2
+    printf 'recovery: let any running merge finish (coordinator merge-status), then retry merge-abort\n' >&2
+    exit 1
+  fi
   local scratches scratch wt
   scratches=$(git -C "$MAIN_ROOT" branch --format='%(refname:short)' --list "merge-check-${slug}-*")
   if [ -n "$scratches" ] && [ -n "$lock_slug" ] && [ "$lock_slug" = "$slug" ] && [ -n "$holder_pid" ] && merge_holder_alive "$holder_pid"; then

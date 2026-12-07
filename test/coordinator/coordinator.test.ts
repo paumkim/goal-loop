@@ -999,3 +999,80 @@ describe("unreadable coordinator state fails closed (coordinator-state-read-unkn
     expect(poisonedQueueJson.stdout).not.toContain('"queue"')
   })
 })
+
+describe("unreadable lease field reads fail closed (coordinator-lease-field-unknowns)", () => {
+  const poisonLease = (slug: string) => {
+    const statePath = join(dir, ".term/coordinator/state.json")
+    const state = JSON.parse(readFileSync(statePath, "utf8"))
+    state.leases[slug] = "junk"
+    writeFileSync(statePath, JSON.stringify(state) + "\n")
+  }
+
+  test("pickup refuses on an unreadable lease record instead of reporting no lease", () => {
+    setup("true")
+    expect(run(dir, ["claim", "pickup-poison", "--agent", "old", "--paths", "."]).status).toBe(0)
+    poisonLease("pickup-poison")
+    const picked = run(dir, ["pickup", "pickup-poison", "--agent", "new"])
+    expect(picked.status).toBe(1)
+    expect(picked.stderr).toContain("could not read lease pickup-poison")
+    expect(picked.stderr).not.toContain("no lease for")
+    expect(picked.stdout).not.toContain("reclaiming")
+  })
+
+  test("heartbeat refuses on an unreadable lease record instead of reporting no lease", () => {
+    setup("true")
+    expect(run(dir, ["claim", "hb-poison", "--agent", "t", "--paths", "."]).status).toBe(0)
+    poisonLease("hb-poison")
+    const beat = run(dir, ["heartbeat", "--slug", "hb-poison", "--note", "alive"])
+    expect(beat.status).toBe(1)
+    expect(beat.stderr).toContain("could not read lease hb-poison")
+    expect(beat.stderr).not.toContain("no lease for")
+  })
+
+  test("identify refuses on an unreadable lease record instead of reporting no lease", () => {
+    setup("true")
+    expect(run(dir, ["claim", "id-poison", "--agent", "t", "--paths", "."]).status).toBe(0)
+    poisonLease("id-poison")
+    const identified = run(dir, ["identify", "ses_1", "--slug", "id-poison"])
+    expect(identified.status).toBe(1)
+    expect(identified.stderr).toContain("could not read lease id-poison")
+    expect(identified.stderr).not.toContain("no lease for")
+  })
+
+  test("identify refuses when a peer record cannot be read for the session clash check", () => {
+    setup("true")
+    expect(run(dir, ["claim", "clash-target", "--agent", "t", "--paths", "src"]).status).toBe(0)
+    expect(run(dir, ["claim", "clash-peer", "--agent", "t", "--paths", "docs"]).status).toBe(0)
+    poisonLease("clash-peer")
+    const identified = run(dir, ["identify", "ses_dup", "--slug", "clash-target"])
+    expect(identified.status).toBe(1)
+    expect(identified.stderr).toContain("could not read leases")
+    expect(lease("clash-target").session).toBeUndefined()
+  })
+
+  test("release refuses on an unreadable lease record and touches nothing", () => {
+    setup("true")
+    expect(run(dir, ["claim", "rel-poison", "--agent", "t", "--paths", "."]).status).toBe(0)
+    poisonLease("rel-poison")
+    const released = run(dir, ["release", "rel-poison"])
+    expect(released.status).toBe(1)
+    expect(released.stderr).toContain("could not read lease rel-poison")
+    expect(released.stderr).not.toContain("no lease for")
+    expect(existsSync(join(dir, "worktree", "wt-rel-poison"))).toBe(true)
+  })
+
+  test("submit refuses on an unreadable lease record instead of reporting no claimed lease", () => {
+    setup("true")
+    expect(run(dir, ["claim", "sub-poison", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-sub-poison")
+    writeFileSync(join(wt, "work.txt"), "w\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "work"], "2026-11-02T10:00:00+00:00")
+    poisonLease("sub-poison")
+    const submitted = run(wt, ["submit"])
+    expect(submitted.status).toBe(1)
+    expect(submitted.stderr).toContain("could not read lease sub-poison")
+    expect(submitted.stderr).not.toContain("no claimed lease")
+    expect(lease("sub-poison")).toBe("junk")
+  })
+})

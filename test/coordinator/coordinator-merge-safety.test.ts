@@ -1519,3 +1519,69 @@ describe("coordinator state-read unknowns fail closed (coordinator-state-read-un
     expect(lease("target")?.status).toBe("done")
   })
 })
+
+describe("unreadable lease field reads fail closed (coordinator-lease-field-unknowns)", () => {
+  const poisonLease = (slug: string) => {
+    const statePath = join(dir, ".term/coordinator/state.json")
+    const state = JSON.parse(readFileSync(statePath, "utf8"))
+    state.leases[slug] = "junk"
+    writeFileSync(statePath, JSON.stringify(state) + "\n")
+  }
+
+  const jqShimFailingWorktreeReads = (failFromCall: number) => {
+    const shimDir = join(dir, "jq-shim")
+    mkdirSync(shimDir, { recursive: true })
+    const counter = join(shimDir, "count")
+    writeFileSync(counter, "0\n")
+    const realJq = spawnSync("sh", ["-c", "command -v jq"], { encoding: "utf8" }).stdout.trim()
+    writeFileSync(
+      join(shimDir, "jq"),
+      `#!/bin/sh\ncase "$*" in *"--arg f worktree"*) c=$(cat "${counter}" 2>/dev/null || echo 0); c=$((c + 1)); printf '%s' "$c" > "${counter}"; if [ "$c" -ge ${failFromCall} ]; then exit 5; fi;; esac\nexec "${realJq}" "$@"\n`,
+    )
+    chmodSync(join(shimDir, "jq"), 0o755)
+    return { PATH: `${shimDir}:${process.env.PATH ?? ""}` }
+  }
+
+  test("merge-next refuses on an unreadable target lease record and leaves dev untouched", () => {
+    setup("true")
+    const wt = claimCommitSubmit("poison-target", { "poison.txt": "p\n" }, "2026-11-02T10:00:00+00:00")
+    poisonLease("poison-target")
+    const devBefore = git(dir, ["rev-parse", "dev"]).trim()
+    const merged = run(wt, ["merge-next", "--target", "poison-target"])
+    expect(merged.status).toBe(1)
+    expect(merged.stderr).toContain("could not read lease poison-target")
+    expect(merged.stderr).not.toContain("no lease for")
+    expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
+  })
+
+  test("merge-next without a target refuses instead of reporting no submitted tasks over unreadable state", () => {
+    setup("true")
+    claimCommitSubmit("queued-poison", { "queued.txt": "q\n" }, "2026-11-02T10:00:00+00:00")
+    poisonLease("queued-poison")
+    const merged = run(dir, ["merge-next"])
+    expect(merged.status).toBe(1)
+    expect(merged.stderr).toContain("could not read submitted leases")
+    expect(merged.stdout).not.toContain("no submitted tasks")
+  })
+
+  test("the worktree drift guard refuses when the recorded worktree cannot be read", () => {
+    setup("true")
+    const wt = claimCommitSubmit("drift-target", { "drift.txt": "d\n" }, "2026-11-02T10:00:00+00:00")
+    const devBefore = git(dir, ["rev-parse", "dev"]).trim()
+    const merged = run(wt, ["merge-next", "--target", "drift-target"], jqShimFailingWorktreeReads(1))
+    expect(merged.status).toBe(1)
+    expect(merged.stderr).toContain("could not read the worktree field")
+    expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
+  })
+
+  test("post-land cleanup warns and skips worktree removal when the recorded worktree cannot be read", () => {
+    setup("true")
+    const wt = claimCommitSubmit("cleanup-target", { "cleanup.txt": "c\n" }, "2026-11-02T10:00:00+00:00")
+    // First worktree read (drift guard) passes; the post-land cleanup read fails.
+    const merged = run(wt, ["merge-next", "--target", "cleanup-target"], jqShimFailingWorktreeReads(2))
+    expect(merged.status).toBe(0)
+    expect(merged.stderr).toContain("could not read the worktree field of lease cleanup-target")
+    expect(lease("cleanup-target")?.status).toBe("done")
+    expect(existsSync(wt)).toBe(true)
+  })
+})
