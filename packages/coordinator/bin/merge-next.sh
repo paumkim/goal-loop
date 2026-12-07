@@ -138,9 +138,12 @@ merge_next_parse_args() {
 }
 
 # Oldest submitted lease in the merge snapshot: the FIFO head that owns the next merge.
+# rc 0 with an empty head means no submitted lease (proved); non-zero means the snapshot
+# could not be read — unknown, never "no head": the caller refuses on it instead of
+# skipping the FIFO guard and landing out of order.
 fifo_head() {
   jq -r '[ .leases | to_entries[] | select(.value.status=="submitted") ]
-         | sort_by(.value.submittedAt // .value.createdAt // "") | .[0].key // empty' "$(merge_state_snapshot)" 2>/dev/null || true
+         | sort_by(.value.submittedAt // .value.createdAt // "") | .[0].key // empty' "$(merge_state_snapshot)" 2>/dev/null
 }
 
 # FIFO guard: refuse to land a non-head lease out of order unless --force, or wait
@@ -149,7 +152,10 @@ fifo_head() {
 merge_next_wait_for_fifo_head() {
   local slug="$1" force="$2" wait_for_turn="$3"
   local head
-  head=$(fifo_head)
+  if ! head=$(fifo_head); then
+    printf 'error: could not determine the FIFO head (state read failed); refusing to land %s without the FIFO guard (dev untouched)\n' "$slug" >&2
+    exit 1
+  fi
   if [ -n "$head" ] && [ "$slug" != "$head" ] && [ "$force" -eq 0 ]; then
     if [ "$wait_for_turn" -eq 1 ]; then
       local turn_timeout="${COORDINATOR_WAIT_FOR_TURN_TIMEOUT-300}" turn_deadline
@@ -164,7 +170,10 @@ merge_next_wait_for_fifo_head() {
       turn_deadline=$(( $(now_epoch) + turn_timeout ))
       printf 'fifo: %s is not the queue head (%s is); waiting up to %ss for the turn\n' "$slug" "$head" "$turn_timeout" >&2
       while :; do
-        head=$(fifo_head)
+        if ! head=$(fifo_head); then
+          printf 'error: could not determine the FIFO head (state read failed) while waiting for the turn; refusing to land %s without the FIFO guard (dev untouched)\n' "$slug" >&2
+          exit 1
+        fi
         [ -z "$head" ] && head="$slug"
         [ "$slug" = "$head" ] && break
         if [ "$(now_epoch)" -ge "$turn_deadline" ]; then
@@ -890,15 +899,24 @@ commit_merged_lease_bookkeeping() {
         if jq -e --arg k "$_k" '.leases[$k]' "$STATE_FILE" >/dev/null 2>&1; then
           continue
         fi
-        _kstatus=$(jq -r --arg k "$_k" '.leases[$k].status // empty' "$_head_tmp" 2>/dev/null || printf '')
-        _branch=$(jq -r --arg k "$_k" '.leases[$k].branch // ("wt/" + $k)' "$_head_tmp" 2>/dev/null || printf '')
+        # A committed-only record that cannot be read is unknown, not absent: warn and
+        # skip carrying it (the merge has landed; this only traces, like the health pass).
+        if ! _kstatus=$(jq -r --arg k "$_k" '.leases[$k].status // empty' "$_head_tmp" 2>/dev/null); then
+          printf 'warning: could not read committed-only lease %s; not carrying it into committed state\n' "$_k" >&2
+          continue
+        fi
+        if ! _branch=$(jq -r --arg k "$_k" '.leases[$k].branch // ("wt/" + $k)' "$_head_tmp" 2>/dev/null); then
+          printf 'warning: could not read committed-only lease %s; not carrying it into committed state\n' "$_k" >&2
+          continue
+        fi
         local _keep=0
         if [ "$_kstatus" = "done" ]; then
           _keep=1
         elif [ -n "$_branch" ] && git -C "$MAIN_ROOT" show-ref --verify --quiet "refs/heads/$_branch"; then
-          _ahead=$(git -C "$MAIN_ROOT" rev-list --count "$DEV_BRANCH..$_branch" 2>/dev/null | tr -d ' ' || printf '0')
-          [ -z "$_ahead" ] && _ahead=0
-          if [ "$_ahead" != "0" ]; then
+          _ahead=$(git -C "$MAIN_ROOT" rev-list --count "$DEV_BRANCH..$_branch" 2>/dev/null | tr -d ' ') || _ahead=x
+          if [ "$_ahead" = "x" ]; then
+            printf 'warning: could not count unmerged commits for committed-only lease %s; not carrying it into committed state\n' "$_k" >&2
+          elif [ -n "$_ahead" ] && [ "$_ahead" != "0" ]; then
             _keep=1
           fi
         fi

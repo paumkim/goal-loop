@@ -536,3 +536,31 @@ describe("coordinator lease race fixes", () => {
   })
 
 })
+
+describe("unreadable coordinator state fails closed (coordinator-state-read-unknowns)", () => {
+  test("claim --force refuses over a lease record it cannot read instead of overwriting it", () => {
+    setup("true")
+    expect(run(dir, ["claim", "alpha", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const statePath = join(dir, ".term/coordinator/state.json")
+    const state = JSON.parse(readFileSync(statePath, "utf8"))
+    state.leases.alpha = "junk"
+    writeFileSync(statePath, JSON.stringify(state) + "\n")
+    const forcedClaim = run(dir, ["claim", "alpha", "--agent", "t", "--paths", ".", "--force"])
+    expect(forcedClaim.status).toBe(1)
+    expect(forcedClaim.stderr).toContain("could not read")
+    expect(lease("alpha")).toBe("junk")
+  })
+
+  test("the overlap check refuses when another lease's claimed paths cannot be read", () => {
+    setup("true")
+    expect(run(dir, ["claim", "first", "--agent", "t", "--paths", "src/shared"]).status).toBe(0)
+    const statePath = join(dir, ".term/coordinator/state.json")
+    const state = JSON.parse(readFileSync(statePath, "utf8"))
+    state.leases.first = "junk"
+    writeFileSync(statePath, JSON.stringify(state) + "\n")
+    const overlappingClaim = run(dir, ["claim", "second", "--agent", "t", "--paths", "src/shared"])
+    expect(overlappingClaim.status).toBe(1)
+    expect(overlappingClaim.stderr).toContain("could not read the claimed paths")
+    expect(git(dir, ["branch", "--list", "wt/second"]).trim()).toBe("")
+  })
+})

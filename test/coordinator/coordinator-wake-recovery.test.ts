@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -422,5 +422,38 @@ describe("standby watcher recovery (plugin)", () => {
     expect(w.storage.has(mergeObligationKey("ses_owner", "lease"))).toBe(true)
     expect(await w.mailbox.count("ses_owner")).toBe(1)
     expect(w.warnings.map((warning) => warning.message)).toContain("goal standby wake mailbox drain failed")
+  })
+})
+
+describe("recover on unreadable state (coordinator-state-read-unknowns)", () => {
+  test("reports an error instead of no due lease when submitted leases cannot be read", () => {
+    setup({
+      head: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z", agent: "ses_owner" },
+      poison: "junk",
+    })
+    const poisonedRecover = run(["recover", "--json"])
+    expect(poisonedRecover.status).toBe(1)
+    expect(poisonedRecover.stderr).toContain("could not read submitted leases")
+    expect(poisonedRecover.stdout).not.toContain("due")
+  })
+
+  test("an unreadable merge-lock probe refuses instead of reporting the head due", () => {
+    setup({ head: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z", agent: "ses_owner" } })
+    const shimDir = join(dir, "jq-shim")
+    mkdirSync(shimDir, { recursive: true })
+    const realJq = spawnSync("sh", ["-c", "command -v jq"], { encoding: "utf8" }).stdout.trim()
+    writeFileSync(
+      join(shimDir, "jq"),
+      `#!/bin/sh\ncase "$*" in *"mergeInProgress // false"*) exit 5;; esac\nexec "${realJq}" "$@"\n`,
+    )
+    chmodSync(join(shimDir, "jq"), 0o755)
+    const lockedRecover = spawnSync(SCRIPT, ["recover"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, PATH: `${shimDir}:${process.env.PATH ?? ""}` },
+    })
+    expect(lockedRecover.status).toBe(1)
+    expect(lockedRecover.stderr).toContain("could not read the merge lock status")
+    expect(lockedRecover.stdout).not.toContain("merge-next --wait --target head")
   })
 })
