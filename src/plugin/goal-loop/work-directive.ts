@@ -23,9 +23,10 @@
  *
  * When a cycle finds nothing safe, the belt is empty — and an idle minute is wasted motion,
  * so the wake cadence never changes. Instead the watcher advances one step per wake through
- * `BELT_STEPS`: each step is a single existing machine check (never a prose hunt), and the
- * step for this wake rides in the recap's BELT line. A step either surfaces items to claim
- * or records clean; the next wake moves to genuinely different territory.
+ * `BELT_STEPS`: each step is a single existing machine check, and the step for this wake rides
+ * in the recap's BELT line. A step either surfaces items to claim or records clean. A clean
+ * step does not end the cycle: the recap turns it into one evidenced hunt (missing feature,
+ * uncovered edge, dead path) so the agent looks for real work before it reports none.
  */
 import { parseWorkTrigger } from "../../core/parse.ts"
 
@@ -90,10 +91,10 @@ export function workRecap(stepIndex = 0): string {
   const step = beltStepFor(stepIndex)
   return [
     "STATE: work loop armed, autonomous.",
-    `HANDOFF: ${HANDOFF_PATH}: read it first, verify-or-discard vs tree/backlog, delete it; never carry forward. Before your report, overwrite it (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted for later) only facts beyond commits/backlog/specs; else delete/write nothing.`,
-    `BELT ${step.index + 1}/${BELT_STEPS.length} ${step.id} (nothing safe): run \`${step.run}\`; hit→claim per NEXT, clean→clean-line.`,
-    "NEXT: own one full cycle now, no asking: backlog/specs/tests/tree; clean+green baseline; ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), never a lone tiny slice; resume an existing claimed lease. Fix→regression test→hygiene→land; verified facts vs assumptions. Nothing safe: 1 short line, hash+why; never manufacture churn.",
-    "WAKE: watcher re-triggers after 1 minute completely idle post-report (none → retry).",
+    `HANDOFF: ${HANDOFF_PATH}: read first, verify-or-discard vs tree/backlog, delete; never carry forward. Before report, overwrite (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted) only facts beyond commits/backlog/specs; else nothing.`,
+    `BELT ${step.index + 1}/${BELT_STEPS.length} ${step.id} (nothing safe): run \`${step.run}\`; hit→claim, clean→hunt.`,
+    "NEXT: own one full cycle now, no asking: backlog/specs/tests/tree; clean+green baseline; ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), never a lone tiny slice; resume an existing claimed lease. Fix→regression test→hygiene→land; verified facts vs assumptions. Hunt: ONE evidenced gap (missing feature, uncovered edge, dead path)→claim; exhausted: 1 short line, hash+why; never manufacture churn.",
+    "WAKE: 1 min fully idle post-report re-triggers (none → retry).",
   ].join("\n")
 }
 
