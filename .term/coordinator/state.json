@@ -4228,6 +4228,21 @@
       ],
       "mergedAt": "2026-12-07T09:40:31Z",
       "mergedInto": "dev"
+    },
+    "script-argv-residual-validate": {
+      "agent": "build",
+      "paths": "script/gate/build.ts,script/diag/tabs.ts,script/release/e2e.ts,script/diag/diagnostics-summary.ts,script/gate/invariant-sweep.ts,script/gate/src-read-lint.ts,script/gate/wiring-audit.ts,script/diag/todo-triage-audit.ts,test/script/script-argv-residual.test.ts,test/script/build-freshness.test.ts,test/release/e2e.test.ts,test/script/diagnostics-summary.test.ts,test/script/gate-diag-presence-probes.test.ts,SPEC.md,docs/changelog.html,script/README.md",
+      "branch": "wt/script-argv-residual-validate",
+      "worktree": "worktree/wt-script-argv-residual-validate",
+      "status": "done",
+      "createdAt": "2026-12-07T09:44:59Z",
+      "activityAt": "2026-12-07T09:51:13Z",
+      "activity": "submitted script-argv-residual-validate — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T09:44:59Z",
+      "submittedAt": "2026-12-07T09:51:13Z",
+      "mergedAt": "2026-12-07T09:53:56Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
