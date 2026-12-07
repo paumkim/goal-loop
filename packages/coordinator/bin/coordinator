@@ -497,9 +497,11 @@ do_merge_status() {
   need_jq
   ensure_state
   read_config
+  local _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
       -h|--help)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
         printf 'usage: coordinator merge-status\n\n  Read-only view of the existing merge lock as JSON: mergeInProgress, holder, ageSeconds, recommendation.\n'
         return 0 ;;
       *) printf 'unknown merge-status option: %s\n' "$1" >&2; return 1 ;;
@@ -514,18 +516,28 @@ do_await_merge() {
   need_jq
   ensure_state
   read_config
-  local timeout=300 deadline
+  local timeout=300 deadline _argc=$# _timeout_seen=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --timeout) [ $# -ge 2 ] || { printf 'error: --timeout requires a value\n' >&2; exit 1; }; timeout="${2:-}"; shift 2 ;;
-      --timeout=*) timeout="${1#*=}"; shift ;;
+      --timeout)
+        [ $# -ge 2 ] || { printf 'error: --timeout requires a value\n' >&2; exit 1; }
+        [ "$_timeout_seen" -eq 0 ] || { printf 'error: --timeout given twice\n' >&2; exit 1; }
+        _timeout_seen=1
+        timeout="${2:-}"; shift 2 ;;
+      --timeout=*)
+        [ "$_timeout_seen" -eq 0 ] || { printf 'error: --timeout given twice\n' >&2; exit 1; }
+        _timeout_seen=1
+        timeout="${1#*=}"; shift ;;
       -h|--help)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; exit 1; fi
         printf 'usage: coordinator await-merge [--timeout SECONDS]\n\n  Poll the existing merge lock until it is free, then print merge-status JSON. Exit 1 on timeout.\n'
         return 0 ;;
       *) printf 'unknown await-merge option: %s\n' "$1" >&2; return 1 ;;
     esac
   done
   case "$timeout" in ''|*[!0-9]*) printf 'error: --timeout must be a non-negative integer\n' >&2; return 1 ;; esac
+  # Cap digit length so a huge value cannot wrap bash int64 arithmetic into a past deadline.
+  if [ "${#timeout}" -gt 10 ]; then printf 'error: --timeout must be a non-negative integer\n' >&2; return 1; fi
   deadline=$(( $(now_epoch) + timeout ))
   while :; do
     local status mip line pid
@@ -853,10 +865,11 @@ do_claim() {
   # Automatic merge preflight (was a "remember to run merge-status" rule in AGENTS.md). Claim
   # stays legal while a peer merges; the advisory is printed from the same read-only probe.
   report_merge_status || exit 1
-  local task="" agent="" paths="" force=0
+  local task="" agent="" paths="" force=0 _argc=$# _agent_seen=0 _paths_seen=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --help|-h)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; exit 1; fi
         printf 'usage: coordinator claim <task> --agent <you> --paths <scope> [--force]\n'
         return 0 ;;
       --force)
@@ -864,16 +877,24 @@ do_claim() {
       --agent)
         [ $# -ge 2 ] || { printf 'error: --agent requires a value\n' >&2; exit 1; }
         case "${2:-}" in --*) printf 'error: --agent requires a value\n' >&2; exit 1 ;; esac
+        [ "$_agent_seen" -eq 0 ] || { printf 'error: --agent given twice\n' >&2; exit 1; }
+        _agent_seen=1
         agent="${2:-}"; shift 2 ;;
       --agent=*)
+        [ "$_agent_seen" -eq 0 ] || { printf 'error: --agent given twice\n' >&2; exit 1; }
+        _agent_seen=1
         agent="${1#--agent=}"
         [ -n "$agent" ] || { printf 'error: --agent requires a value\n' >&2; exit 1; }
         shift ;;
       --paths)
         [ $# -ge 2 ] || { printf 'error: --paths requires a value\n' >&2; exit 1; }
         case "${2:-}" in --*) printf 'error: --paths requires a value\n' >&2; exit 1 ;; esac
+        [ "$_paths_seen" -eq 0 ] || { printf 'error: --paths given twice\n' >&2; exit 1; }
+        _paths_seen=1
         paths="${2:-}"; shift 2 ;;
       --paths=*)
+        [ "$_paths_seen" -eq 0 ] || { printf 'error: --paths given twice\n' >&2; exit 1; }
+        _paths_seen=1
         paths="${1#--paths=}"
         [ -n "$paths" ] || { printf 'error: --paths requires a value\n' >&2; exit 1; }
         shift ;;
@@ -998,14 +1019,21 @@ do_pickup() {
   need_jq
   ensure_state
   read_config
-  local slug="" agent=""
+  local slug="" agent="" _argc=$# _agent_seen=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --agent)
         [ $# -ge 2 ] || { printf 'error: --agent requires a value\n' >&2; return 2; }
+        case "${2:-}" in --*) printf 'error: --agent requires a value\n' >&2; return 2 ;; esac
+        [ "$_agent_seen" -eq 0 ] || { printf 'error: --agent given twice\n' >&2; return 2; }
+        _agent_seen=1
         agent="$2"; shift 2 ;;
-      --agent=*) agent="${1#--agent=}"; shift ;;
+      --agent=*)
+        [ "$_agent_seen" -eq 0 ] || { printf 'error: --agent given twice\n' >&2; return 2; }
+        _agent_seen=1
+        agent="${1#--agent=}"; shift ;;
       -h|--help)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 2; fi
         printf 'usage: coordinator pickup <slug> --agent <you>\n'
         printf '\n  Reclaim a stale CLAIMED lease with its recorded paths (claim --force under the hood).\n'
         printf '  Submitted or done leases are refused. Prints the resume steps for the worktree.\n'
@@ -1042,17 +1070,33 @@ do_heartbeat() {
   need_jq
   ensure_state
   read_config
-  local note="" slug=""
+  local note="" slug="" _argc=$# _note_seen=0 _slug_seen=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --note) [ $# -ge 2 ] || { printf 'error: --note requires a value\n' >&2; exit 1; }; note="${2:-}"; shift 2 ;;
-      --note=*) note="${1#--note=}"; shift ;;
-      --slug) [ $# -ge 2 ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }; slug="${2:-}"; shift 2 ;;
+      --note)
+        [ $# -ge 2 ] || { printf 'error: --note requires a value\n' >&2; exit 1; }
+        case "${2:-}" in --*) printf 'error: --note requires a value\n' >&2; exit 1 ;; esac
+        [ "$_note_seen" -eq 0 ] || { printf 'error: --note given twice\n' >&2; return 2; }
+        _note_seen=1
+        note="${2:-}"; shift 2 ;;
+      --note=*)
+        [ "$_note_seen" -eq 0 ] || { printf 'error: --note given twice\n' >&2; return 2; }
+        _note_seen=1
+        note="${1#--note=}"; shift ;;
+      --slug)
+        [ $# -ge 2 ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }
+        case "${2:-}" in --*) printf 'error: --slug requires a value\n' >&2; exit 1 ;; esac
+        [ "$_slug_seen" -eq 0 ] || { printf 'error: --slug given twice\n' >&2; return 2; }
+        _slug_seen=1
+        slug="${2:-}"; shift 2 ;;
       --slug=*)
+        [ "$_slug_seen" -eq 0 ] || { printf 'error: --slug given twice\n' >&2; return 2; }
+        _slug_seen=1
         slug="${1#--slug=}"
         [ -n "$slug" ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }
         shift ;;
       -h|--help)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 2; fi
         printf 'usage: coordinator heartbeat [--note "<text>"] [--slug <lease>]\n'
         printf '\n  Stamp the current time (and optionally what you are working on) on your live lease so\n'
         printf '  coordinator peers can show active vs idle agents. Defaults to the wt/<slug> branch\n'
@@ -1121,10 +1165,11 @@ do_submit() {
   need_jq
   ensure_state
   read_config
-  local force=0
+  local force=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
       --help|-h)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; exit 1; fi
         printf 'usage: coordinator submit [--force]\n'
         printf '  submit refuses uncommitted worktree files; commit first or pass --force to leave them behind (saved to a ref, never merged)\n'
         return 0 ;;
@@ -1334,10 +1379,11 @@ do_release() {
   need_jq
   ensure_state
   read_config
-  local slug="" force=0
+  local slug="" force=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
       --help|-h)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; exit 1; fi
         printf 'usage: coordinator release <slug> [--force]\n'
         printf '\n  Release a claimed lease that will never be submitted (idle or abandoned claim).\n'
         printf '  Marks the lease done, removes its worktree, keeps uncommitted bytes in\n'
@@ -1704,19 +1750,24 @@ trial_merge() {
 # verdict for one slug. --json emits the raw records. No lock, no state write.
 do_checklist() {
   need_jq
-  local slug="" json=0
+  local slug="" json=0 _argc=$# _slug_seen=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --slug)
         [ $# -ge 2 ] || { printf 'error: --slug needs a value\n' >&2; return 1; }
         case "${2:-}" in --*) printf 'error: --slug needs a value\n' >&2; return 1 ;; esac
+        [ "$_slug_seen" -eq 0 ] || { printf 'error: --slug given twice\n' >&2; return 1; }
+        _slug_seen=1
         slug="$2"; shift 2 ;;
       --slug=*)
+        [ "$_slug_seen" -eq 0 ] || { printf 'error: --slug given twice\n' >&2; return 1; }
+        _slug_seen=1
         slug="${1#--slug=}"
         [ -n "$slug" ] || { printf 'error: --slug needs a value\n' >&2; return 1; }
         shift ;;
       --json) json=1; shift ;;
       --help|-h)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
         printf 'usage: coordinator checklist [--slug <slug>] [--json]\n'
         return 0 ;;
       *)
@@ -1766,12 +1817,14 @@ do_status() {
   need_jq
   ensure_state
   read_config
-  local json=0 all=0
+  local json=0 all=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
       --json) json=1 ;;
       --all) all=1 ;;
-      -h|--help) show_help; return 0 ;;
+      -h|--help)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
+        show_help; return 0 ;;
       *) printf 'unknown status option: %s\n' "$1" >&2; return 1 ;;
     esac
     shift
@@ -1846,11 +1899,13 @@ do_queue() {
   need_jq
   ensure_state
   read_config
-  local json=0
+  local json=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
       --json) json=1; shift ;;
-      -h|--help) show_help; return 0 ;;
+      -h|--help)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
+        show_help; return 0 ;;
       *) printf 'unknown queue option: %s\n' "$1" >&2; return 1 ;;
     esac
   done
@@ -1926,11 +1981,12 @@ do_recover() {
   need_jq
   ensure_state
   read_config
-  local json=0
+  local json=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
       --json) json=1; shift ;;
       -h|--help)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
         printf 'usage: coordinator recover [--json]\n\n  Report the submitted lease waiting for its merge turn (FIFO head, no live merge lock), with the exact `merge-next` command that lands it. Merge now, no pre-checks: run that command from the main repo as the first and only action of the wake. Read-only: this never touches dev or a worktree. The plugin watcher runs the same sweep mechanically and re-wakes a lease whose wake was lost.\n'
         return 0 ;;
       *)
@@ -1976,10 +2032,11 @@ do_doctor() {
   need_jq
   ensure_state
   read_config
-  local fails=0 as_json=0 quick=0
+  local fails=0 as_json=0 quick=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
       --help|-h)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 2; fi
         printf 'usage: coordinator doctor [--json] [--quick]\n'
         printf '\n  --json   emit one machine-readable object: {ok, failures, checks:[{name,level,message}]}\n'
         printf '  --quick  skip the spec-check probe (the slow part of a full health check)\n'
@@ -2169,12 +2226,13 @@ do_migrate_worktree_dir() {
   need_jq
   ensure_state
   read_config
-  local legacy="worktrees" target="$WORKTREE_DIR" dry=0 compat=0
+  local legacy="worktrees" target="$WORKTREE_DIR" dry=0 compat=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
       --dry-run) dry=1; shift ;;
       --with-live-leases) compat=1; shift ;;
       -h|--help)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
         printf 'usage: coordinator migrate-worktree-dir [--dry-run] [--with-live-leases]\n\n  Move the legacy worktrees/ directory to the configured worktree dir (default worktree/), repair git worktree records, and rewrite config/lease paths. By default it refuses while a live lease still uses the legacy dir. --with-live-leases moves the directory anyway and leaves a worktrees -> worktree compatibility symlink so those leases keep resolving at their old paths (their lease records are left untouched).\n'
         return 0 ;;
       *) printf 'unknown migrate-worktree-dir option: %s\n' "$1" >&2; return 1 ;;
@@ -2280,18 +2338,24 @@ do_identify() {
   need_jq
   ensure_state
   read_config
-  local session="" slug=""
+  local session="" slug="" _argc=$# _slug_seen=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --help|-h)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 2; fi
         printf 'usage: coordinator identify <session-id> [--slug <lease>]\n'
         printf '\n  Register your OpenCode session id on your live lease so peers can message you.\n'
         printf '  Defaults to the wt/<slug> branch of the current directory.\n'
         return 0 ;;
       --slug)
         [ $# -ge 2 ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }
+        case "${2:-}" in --*) printf 'error: --slug requires a value\n' >&2; exit 1 ;; esac
+        [ "$_slug_seen" -eq 0 ] || { printf 'error: --slug given twice\n' >&2; return 2; }
+        _slug_seen=1
         slug="${2:-}"; shift 2 ;;
       --slug=*)
+        [ "$_slug_seen" -eq 0 ] || { printf 'error: --slug given twice\n' >&2; return 2; }
+        _slug_seen=1
         slug="${1#--slug=}"
         [ -n "$slug" ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }
         shift ;;
@@ -2372,11 +2436,12 @@ do_peers() {
   need_jq
   ensure_state
   read_config
-  local json=0
+  local json=0 _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
       --json) json=1 ;;
       -h|--help)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 2; fi
         printf 'usage: coordinator peers [--json]\n'
         printf '\n  Read-only roster of live agents: agent, session, claimed paths and merge turn.\n'
         printf '  No state is written and no lock is taken — safe to call at any time.\n'
@@ -2530,6 +2595,11 @@ main() {
     peers)
       shift; do_peers "$@" ;;
     --help|-h|help|"")
+      if [ "$cmd" != "" ] && [ $# -ne 1 ]; then
+        printf 'error: -h/--help must be the only argument\n' >&2
+        show_help >&2
+        exit 1
+      fi
       show_help ;;
     *)
       printf 'unknown command: %s\n' "$cmd" >&2

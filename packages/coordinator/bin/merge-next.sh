@@ -78,10 +78,11 @@ fail() {
 # scope: do_merge_next declares them before the call). Returns 2 after printing
 # usage for --help; every error path exits 1 exactly as the inline loop did.
 merge_next_parse_args() {
-  local positional_slug=""
+  local positional_slug="" _argc=$# _target_seen=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --help|-h)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; exit 1; fi
         printf 'usage: coordinator merge-next [<slug>|--target <slug>] [--review] [--wait] [--wait-for-turn] [--force]\n'
         printf '\n  --target <slug>  land a specific submitted lease (required to land someone else'"'"'s lease)\n'
         printf '  --review         stop before fast-forwarding dev: merged result stays on the\n'
@@ -102,9 +103,13 @@ merge_next_parse_args() {
       --target)
         [ $# -ge 2 ] || { printf 'error: --target requires a value\n' >&2; exit 1; }
         case "${2:-}" in --*) printf 'error: --target requires a value\n' >&2; exit 1 ;; esac
+        [ "$_target_seen" -eq 0 ] || { printf 'error: --target given twice\n' >&2; exit 1; }
+        _target_seen=1
         [ -z "$positional_slug" ] || { printf 'error: --target cannot be combined with a positional slug\n' >&2; exit 1; }
         target="${2:-}"; explicit_target=1; shift 2 ;;
       --target=*)
+        [ "$_target_seen" -eq 0 ] || { printf 'error: --target given twice\n' >&2; exit 1; }
+        _target_seen=1
         target="${1#--target=}"
         [ -n "$target" ] || { printf 'error: --target requires a value\n' >&2; exit 1; }
         [ -z "$positional_slug" ] || { printf 'error: --target cannot be combined with a positional slug\n' >&2; exit 1; }
@@ -911,10 +916,11 @@ do_merge_done() {
   need_jq
   ensure_state
   read_config
-  local slug=""
+  local slug="" _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
       -h|--help)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; exit 1; fi
         printf 'usage: coordinator merge-done <slug>\n'
         return 0 ;;
       -*)
@@ -979,10 +985,11 @@ do_merge_abort() {
   need_jq
   ensure_state
   read_config
-  local slug=""
+  local slug="" _argc=$#
   while [ $# -gt 0 ]; do
     case "$1" in
       -h|--help)
+        if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; exit 1; fi
         printf 'usage: coordinator merge-abort <slug>\n'
         return 0 ;;
       -*)
