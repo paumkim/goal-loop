@@ -4383,6 +4383,21 @@
       "submittedAt": "2026-12-07T12:21:19Z",
       "mergedAt": "2026-12-07T12:38:10Z",
       "mergedInto": "dev"
+    },
+    "repo-map-unknown-folds": {
+      "agent": "build",
+      "paths": "packages/repo-map/src/git.ts,packages/repo-map/src/repo-map.ts,packages/repo-map/src/imports.ts,packages/repo-map/src/select.ts,packages/repo-map/src/token.ts,packages/repo-map/src/pack.ts,packages/repo-map/test/repo-map.test.ts,packages/repo-map/test/select.test.ts,packages/repo-map/test/imports.test.ts,packages/repo-map/test/pack.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/repo-map-unknown-folds",
+      "worktree": "worktree/wt-repo-map-unknown-folds",
+      "status": "done",
+      "createdAt": "2026-12-07T12:44:51Z",
+      "activityAt": "2026-12-07T12:49:30Z",
+      "activity": "submitted repo-map-unknown-folds — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T12:44:51Z",
+      "submittedAt": "2026-12-07T12:49:30Z",
+      "mergedAt": "2026-12-07T12:52:29Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
