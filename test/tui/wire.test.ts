@@ -341,6 +341,145 @@ describe("verification evidence on verdict entries", () => {
   })
 })
 
+describe("verification matrix on verdict entries", () => {
+  const check = (): Record<string, unknown> => ({ id: "lint", type: "lint", command: "bun run lint", required: true, scoped: true, pass: true, code: 0 })
+  const timing = (): Record<string, unknown> => ({ totalMs: 12, concurrency: 2, parallel: true, reused: 1, executed: 0, skipped: 0 })
+  const matrix = (): Record<string, unknown> => ({ profile: "default", broadGoal: false, pass: true, checks: [check()], missing: [] })
+  const withMatrix = (verification: unknown) => ({
+    ...snapshot(),
+    history: [{ turn: 1, verdict: "met" as const, reason: "done", at: 900, verification }],
+  })
+  const withLast = (lastVerification: unknown) => ({ ...snapshot(), lastVerification })
+
+  test("accepts a matrix carrying every optional field (check, coverage, timing, malformed goal checks)", () => {
+    const full = {
+      profile: "broad",
+      broadGoal: true,
+      pass: false,
+      checks: [{
+        ...check(),
+        label: "Lint",
+        source: "goal-declared",
+        evidenceMode: "either",
+        runState: "reused",
+        scopeDecision: "in scope",
+        nextAction: "fix lint",
+        durationMs: 12,
+        reused: true,
+        reusedFrom: "lint@turn1",
+        parallel: true,
+        concurrency: 2,
+        skipped: false,
+        timedOut: false,
+        tail: "2 problems",
+        reason: "failed",
+        artifactPatterns: ["ok"],
+        artifactMatched: ["ok"],
+        artifactMissing: [],
+        executionMode: "reused-command",
+      }],
+      missing: ["lint"],
+      coverageReasons: ["required scoped check missing"],
+      timing: timing(),
+      malformedGoalChecks: [{ raw: 'verify: type=bogus cmd="x"', reason: "unknown type" }],
+    }
+    const parsed = parseGoalSnapshot(withMatrix(full))?.history[0]?.verification
+    expect(parsed?.profile).toBe("broad")
+    expect(parsed?.checks[0]?.executionMode).toBe("reused-command")
+    expect(parsed?.timing?.reused).toBe(1)
+    expect(parsed?.malformedGoalChecks?.[0]?.raw).toContain("bogus")
+    expect(parseGoalSnapshot(withLast({ ...full, at: 1_234 }))?.lastVerification?.at).toBe(1_234)
+  })
+
+  test("rejects each malformed optional check field", () => {
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["label", { label: 1 }],
+      ["timedOut", { timedOut: "yes" }],
+      ["tail", { tail: 2 }],
+      ["reason", { reason: 1 }],
+      ["source", { source: "elsewhere" }],
+      ["evidenceMode", { evidenceMode: "narrative" }],
+      ["runState", { runState: "queued" }],
+      ["scopeDecision", { scopeDecision: 1 }],
+      ["nextAction", { nextAction: 1 }],
+      ["durationMs", { durationMs: "5" }],
+      ["reused", { reused: "yes" }],
+      ["reusedFrom", { reusedFrom: 1 }],
+      ["parallel", { parallel: "yes" }],
+      ["concurrency", { concurrency: "2" }],
+      ["skipped", { skipped: 1 }],
+      ["artifactPatterns", { artifactPatterns: "ok" }],
+      ["artifactMatched", { artifactMatched: [1] }],
+      ["artifactMissing", { artifactMissing: "ok" }],
+      ["executionMode", { executionMode: "cached" }],
+    ]
+    for (const [, patch] of cases) expect(parseGoalSnapshot(withMatrix({ ...matrix(), checks: [{ ...check(), ...patch }] }))).toBeUndefined()
+  })
+
+  test("rejects a check whose required field is broken or whose type is unknown", () => {
+    const cases: Array<Record<string, unknown>> = [
+      { ...check(), id: 1 },
+      { ...check(), type: "coverage" },
+      { ...check(), command: 1 },
+      { ...check(), required: "yes" },
+      { ...check(), scoped: "yes" },
+      { ...check(), pass: "yes" },
+      { id: "lint", type: "lint", command: "bun run lint", required: true, scoped: true, pass: true },
+      { ...check(), code: "0" },
+    ]
+    for (const checkValue of cases) expect(parseGoalSnapshot(withMatrix({ ...matrix(), checks: [checkValue] }))).toBeUndefined()
+  })
+
+  test("rejects a matrix whose envelope, coverage reasons, timing or malformed goal checks are malformed", () => {
+    const cases: unknown[] = [
+      "ok",
+      { ...matrix(), profile: 1 },
+      { ...matrix(), broadGoal: "no" },
+      { ...matrix(), pass: 1 },
+      { ...matrix(), checks: "lint" },
+      { ...matrix(), checks: [null] },
+      { ...matrix(), missing: [1] },
+      { ...matrix(), coverageReasons: "ok" },
+      { ...matrix(), coverageReasons: [1] },
+      { ...matrix(), timing: { ...timing(), skipped: undefined } },
+      { ...matrix(), timing: { ...timing(), parallel: "yes" } },
+      { ...matrix(), malformedGoalChecks: "x" },
+      { ...matrix(), malformedGoalChecks: [{}] },
+      { ...matrix(), malformedGoalChecks: [{ raw: "x", reason: 1 }] },
+    ]
+    for (const matrixValue of cases) expect(parseGoalSnapshot(withMatrix(matrixValue))).toBeUndefined()
+  })
+
+  test("lastVerification is the same matrix plus a numeric at", () => {
+    expect(parseGoalSnapshot(withLast(matrix()))).toBeUndefined()
+    expect(parseGoalSnapshot(withLast({ ...matrix(), at: "1" }))).toBeUndefined()
+    expect(parseGoalSnapshot(withLast({ ...matrix(), at: 1 }))?.lastVerification?.profile).toBe("default")
+  })
+})
+
+describe("pendingEvaluation guard", () => {
+  const pending = (): Record<string, unknown> => ({ turn: 1, tools: 2, condition: "tests pass", phase: "evaluate", at: 3 })
+  const withPending = (pendingEvaluation: unknown) => ({ ...snapshot(), pendingEvaluation })
+
+  test("accepts both recorded phases", () => {
+    expect(parseGoalSnapshot(withPending(pending()))?.pendingEvaluation?.phase).toBe("evaluate")
+    expect(parseGoalSnapshot(withPending({ ...pending(), phase: "continue" }))?.pendingEvaluation?.phase).toBe("continue")
+  })
+
+  test("rejects an unknown phase and every malformed field", () => {
+    const cases: unknown[] = [
+      "evaluate",
+      { ...pending(), phase: "done" },
+      { ...pending(), turn: "1" },
+      { ...pending(), tools: Number.NaN },
+      { ...pending(), condition: 1 },
+      { ...pending(), at: "3" },
+      { turn: 1, tools: 2, condition: "tests pass", phase: "evaluate" },
+    ]
+    for (const pendingValue of cases) expect(parseGoalSnapshot(withPending(pendingValue))).toBeUndefined()
+  })
+})
+
 describe("optional GoalSnapshot fields (historyDropped, lastVerify, waitingSince)", () => {
   test("accepts valid additive fields and tolerates their absence", () => {
     const lastVerify = { command: "bun run check", code: 0, at: 1_234 }
