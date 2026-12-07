@@ -4553,6 +4553,27 @@
       "submittedAt": "2026-12-07T15:11:15Z",
       "mergedAt": "2026-12-07T15:14:16Z",
       "mergedInto": "dev"
+    },
+    "arm-spend-baseline-unknown": {
+      "agent": "build",
+      "paths": "src/core/foundation/types.ts,src/core/coordinator/wire.ts,src/runtime/controller/commands.ts,src/runtime/controller/lifecycle.ts,src/runtime/controller/evaluation.ts,src/runtime/controller/records.ts,src/runtime/controller/transitions.ts,test/runtime/context-meter.test.ts,test/tui/wire.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/arm-spend-baseline-unknown",
+      "worktree": "worktree/wt-arm-spend-baseline-unknown",
+      "status": "done",
+      "createdAt": "2026-12-07T15:19:13Z",
+      "activityAt": "2026-12-07T15:26:44Z",
+      "activity": "submitted arm-spend-baseline-unknown — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T15:19:13Z",
+      "submittedAt": "2026-12-07T15:26:44Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-07T15:26:44Z",
+      "forcedScopeFiles": [
+        "dist/tui.js",
+        "test/core/entries.test.ts"
+      ],
+      "mergedAt": "2026-12-07T15:29:27Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
