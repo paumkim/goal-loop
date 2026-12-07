@@ -85,35 +85,53 @@ interface StoredReport {
  * reader must follow the cursor to the end. Keeping the prefix, page size and order here means the
  * two consumers can never disagree about which reports exist.
  */
-async function* scanSessionReports(storage: StoragePort): AsyncGenerator<StoredReport> {
+async function* scanSessionReports(storage: StoragePort, reportInvalid?: (invalidKeys: readonly string[]) => void): AsyncGenerator<StoredReport> {
   let after: string | undefined
+  const invalidKeys: string[] = []
   do {
     const page = await storage.scan({ prefix: SESSION_REPORT_PREFIX, limit: 200, ...(after ? { after } : {}) })
-    for (const entry of page.entries)
-      if (entry.key.startsWith(SESSION_REPORT_PREFIX) && isSessionReport(entry.value))
-        yield { key: entry.key, value: entry.value }
+    for (const entry of page.entries) {
+      if (!entry.key.startsWith(SESSION_REPORT_PREFIX)) continue
+      if (isSessionReport(entry.value)) yield { key: entry.key, value: entry.value }
+      else invalidKeys.push(entry.key)
+    }
     after = page.next
   } while (after)
+  // Shape-invalid entries are still dropped (they can never render), but a corrupt report must
+  // leave a trace instead of vanishing from the digest and escaping the cap forever.
+  if (invalidKeys.length > 0) {
+    try {
+      reportInvalid?.(invalidKeys)
+    } catch {
+      // A throwing error hook must not break the scan.
+    }
+  }
 }
 
+/** Build the once-per-scan invalid-shape report shared by the reader and the writer. */
+const invalidShapeReporter = (onError?: (error: unknown) => void): ((invalidKeys: readonly string[]) => void) | undefined =>
+  onError === undefined
+    ? undefined
+    : (invalidKeys) => onError(new Error(`session reports have invalid shape: ${invalidKeys.length} shape-invalid entr${invalidKeys.length === 1 ? "y" : "ies"} dropped (${invalidKeys.join(", ")})`))
+
 /** Write one session's report and prune the oldest entries past `maxReports`. */
-export async function saveSessionReport(storage: StoragePort, report: SessionReport, maxReports = 60): Promise<void> {
+export async function saveSessionReport(storage: StoragePort, report: SessionReport, maxReports = 60, onError?: (error: unknown) => void): Promise<void> {
   await storage.set(`${SESSION_REPORT_PREFIX}${report.sessionID}`, report)
   // Reading only the first page made the cap look satisfied while reports on later pages survived
   // forever — a long-running parent accumulating parallel workers kept every report past page one.
   // The shared scan follows the cursor so the cap applies to the whole family.
   const stored: StoredReport[] = []
-  for await (const entry of scanSessionReports(storage)) stored.push(entry)
+  for await (const entry of scanSessionReports(storage, invalidShapeReporter(onError))) stored.push(entry)
   stored.sort((a, b) => byNewest(a.value, b.value))
   for (const entry of stored.slice(Math.max(0, Math.floor(maxReports)))) await storage.remove(entry.key)
 }
 
 /** All valid stored reports, newest first. */
-export async function loadSessionReports(storage: StoragePort): Promise<readonly SessionReport[]> {
+export async function loadSessionReports(storage: StoragePort, onError?: (error: unknown) => void): Promise<readonly SessionReport[]> {
   // Same pagination as the writer: a single page would hide reports from a parent orchestrating many
   // parallel workers, so the reader follows the same shared scan to the end before sorting.
   const found: SessionReport[] = []
-  for await (const entry of scanSessionReports(storage)) found.push(entry.value)
+  for await (const entry of scanSessionReports(storage, invalidShapeReporter(onError))) found.push(entry.value)
   return found.sort(byNewest)
 }
 

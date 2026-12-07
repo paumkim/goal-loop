@@ -31,8 +31,8 @@ export function latestAdvancementFailure(records: readonly AdvancementRecord[], 
   return failed
 }
 
-/** Parse a concatenated JSON stream of pretty-printed objects, skipping any malformed span. */
-export function parseJsonStream(text: string): unknown[] {
+/** Parse a concatenated JSON stream of pretty-printed objects, skipping any malformed span (each one reported through `onMalformedSpan` when given). */
+export function parseJsonStream(text: string, onMalformedSpan?: () => void): unknown[] {
   const values: unknown[] = []
   let depth = 0
   let start = -1
@@ -51,7 +51,12 @@ export function parseJsonStream(text: string): unknown[] {
     if (ch === "}" && depth > 0) {
       depth--
       if (depth === 0 && start >= 0) {
-        try { values.push(JSON.parse(text.slice(start, index + 1))) } catch { /* skip malformed span */ }
+        try {
+          values.push(JSON.parse(text.slice(start, index + 1)))
+        } catch {
+          // Skip the malformed span, but count it: a dropped span may hold the latest verdict.
+          try { onMalformedSpan?.() } catch { /* a throwing hook must not break the parse */ }
+        }
         start = -1
       }
     }
@@ -79,21 +84,31 @@ export async function readAdvancementLedger(
   ledgerPath: string,
   onError?: (error: unknown) => void,
 ): Promise<AdvancementRecord[]> {
+  // Fenced error-hook call shared by the read-failure and dropped-record paths.
+  const report = (error: unknown): void => {
+    try {
+      onError?.(error)
+    } catch {
+      // A throwing error hook must not break the read path.
+    }
+  }
   let text: string
   try {
     text = await readFile(ledgerPath, "utf8")
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code
-    if (code !== "ENOENT" && code !== "ENOTDIR") {
-      try {
-        onError?.(error)
-      } catch {
-        // A throwing error hook must not break the read path.
-      }
-    }
+    if (code !== "ENOENT" && code !== "ENOTDIR") report(error)
     return []
   }
-  return parseJsonStream(text).filter(isAdvancementRecord).map((record) => ({
+  let droppedSpans = 0
+  const values = parseJsonStream(text, () => { droppedSpans++ })
+  const records = values.filter(isAdvancementRecord)
+  // A malformed span or a shape-invalid record may hold the latest verdict for a slug: folding
+  // it away read as "no verdict recorded" and re-sent a bare merge-now wake, with no trace.
+  if (droppedSpans > 0 || records.length !== values.length) {
+    report(new Error(`advancement ledger has invalid shape: ${droppedSpans} malformed span(s), ${values.length - records.length} shape-invalid record(s) dropped`))
+  }
+  return records.map((record) => ({
     slug: record.slug,
     verdict: record.verdict,
     checks: record.checks.map((check) => ({

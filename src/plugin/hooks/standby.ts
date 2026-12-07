@@ -273,6 +273,9 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           continue
         }
         if (!isStandbyRecord(entry.value)) {
+          // Dropping the poisoned record is right (below), but silently: the parked session never
+          // wakes and nothing says why. Warn first; the removal itself is unchanged.
+          log.warn("goal standby record has invalid shape; dropping it", { key: entry.key })
           await bounded(ctx.storage.remove(entry.key))
           continue
         }
@@ -311,6 +314,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           continue
         }
         if (!isMergeObligation(record)) {
+          log.warn("goal merge obligation record has invalid shape; dropping it", { key: entry.key })
           await bounded(ctx.storage.remove(entry.key))
           continue
         }

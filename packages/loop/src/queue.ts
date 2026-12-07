@@ -71,6 +71,20 @@ function isEvent(value: unknown): value is Event {
   );
 }
 
+/** Corrupt-line warnings already emitted, keyed by path + reason + line: `load` runs on every tick, so each distinct corrupt line warns once per process instead of once per read. */
+const corruptLineWarned = new Set<string>();
+
+function warnCorruptLine(path: string, line: string, reason: string): void {
+  const key = `${path} ${reason} ${line}`;
+  if (corruptLineWarned.has(key)) return;
+  corruptLineWarned.add(key);
+  try {
+    console.warn(`loop queue: skipping ${reason} line in ${path}: ${line.slice(0, 120)}`);
+  } catch {
+    /* logging is best-effort: a throwing logger must not break the read */
+  }
+}
+
 export function load(path: string): Goal[] {
   const latest = new Map<string, Goal>();
   for (const line of readRaw(path).split("\n")) {
@@ -79,9 +93,13 @@ export function load(path: string): Goal[] {
     try {
       e = JSON.parse(line) as Event;
     } catch {
-      continue; // corrupt line: skip, never crash
+      warnCorruptLine(path, line, "unparseable"); // corrupt line: skip, never crash — but leave a trace
+      continue;
     }
-    if (!isEvent(e)) continue;
+    if (!isEvent(e)) {
+      warnCorruptLine(path, line, "shape-invalid");
+      continue;
+    }
     latest.set(e.id, e); // last event for an id wins
   }
   return [...latest.values()];

@@ -163,6 +163,35 @@ describe("standby watcher tick reentrancy", () => {
     }
   })
 
+  test("a shape-invalid standby record under a real ses key warns before it is dropped", async () => {
+    const directory = repository()
+    mkdirSync(join(directory, ".term/coordinator"), { recursive: true })
+    const statePath = join(directory, ".term/coordinator/state.json")
+    writeFileSync(statePath, JSON.stringify({ leases: { mine: { status: "submitted" } }, mergeLock: null }))
+    const { ctx, calls, storage, stop } = context(directory)
+    const watcher = captureTick(ctx, 0)
+    const warnings: string[] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => void warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "))
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      watcher.restore()
+      const key = standbyKey("ses_worker", "mine")
+      storage.set(key, { nonsense: true })
+      watcher.tick()
+      await settle(100)
+      expect(storage.has(key)).toBe(false)
+      expect(calls.prompts).toHaveLength(0)
+      expect(warnings.some((line) => line.includes("standby record has invalid shape"))).toBe(true)
+    } finally {
+      console.warn = originalWarn
+      watcher.restore()
+      stop()
+      await dispose?.()
+    }
+  })
+
   test("an invalid parent alias cannot retarget a real ses merge-turn wake", async () => {
     const directory = repository()
     mkdirSync(join(directory, ".term/coordinator"), { recursive: true })

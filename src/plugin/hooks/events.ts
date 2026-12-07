@@ -76,7 +76,9 @@ export function startEventPump(deps: EventPumpDeps): void {
     const text = extractSessionReportText(messages as readonly unknown[])
     if (!text) return
     try {
-      await saveSessionReport(ctx.storage, { sessionID, at: systemClock.now(), text })
+      await saveSessionReport(ctx.storage, { sessionID, at: systemClock.now(), text }, undefined, (error) =>
+        log.warn("session report has invalid shape", { error: String(error) }),
+      )
     } catch (error) {
       log.warn("session report capture failed", { sessionID, error: String(error) })
       return

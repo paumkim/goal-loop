@@ -57,12 +57,14 @@ function isMessage(value: unknown): value is AgentMessage {
  */
 export class AgentMessaging {
   private readonly chains = new Map<string, Promise<unknown>>()
+  /** Signature of the last shape-invalid report per inbox: reads run on tick/tool cadence, so one corrupt entry must not spam onError. A clean read clears it. */
+  private readonly malformedByInbox = new Map<string, string>()
   private sequence = 0
 
   constructor(
     private readonly storage: StoragePort,
     private readonly clock: Clock,
-    private readonly options: { readonly readOnly?: boolean } = {},
+    private readonly options: { readonly readOnly?: boolean; readonly onError?: (error: unknown) => void } = {},
   ) {}
 
   keyFor(agentID: string): string {
@@ -124,13 +126,35 @@ export class AgentMessaging {
     return { id: `${at.toString(36)}-${(this.sequence++).toString(36)}`, from, to, text, at, ...(ack ? { ack: true as const } : {}) }
   }
 
+  /** Report shape-invalid entries once per inbox (a clean read re-arms it): the valid entries still deliver, but a corrupt entry must leave a trace instead of vanishing on the next write-back. */
+  private reportMalformedOnce(agentID: string): void {
+    const error = new Error(`message inbox for ${agentID} contains shape-invalid entries`)
+    const signature = String(error)
+    if (this.malformedByInbox.get(agentID) === signature) return
+    this.malformedByInbox.set(agentID, signature)
+    try {
+      this.options.onError?.(error)
+    } catch {
+      // A throwing error hook must never break inbox reads or writes.
+    }
+  }
+
   private async load(agentID: string): Promise<AgentMessage[]> {
     // A failed read must surface. Swallowing it as an empty array made `send` overwrite the inbox
     // with only the new message (dropping every queued one) and made `count` report a fake zero,
-    // which also defeated the context hook's fail-closed unread check.
+    // which also defeated the context hook's fail-closed unread check. A present-but-non-array
+    // inbox is the same failure in stored form, so it throws too; only shape-invalid entries
+    // inside an array are salvaged (filtered, traced once above) so valid mail still delivers.
     const value = await this.storage.get(this.keyFor(agentID))
-    if (!Array.isArray(value)) return []
-    return value.filter(isMessage)
+    if (value === undefined) {
+      this.malformedByInbox.delete(agentID)
+      return []
+    }
+    if (!Array.isArray(value)) throw new Error(`message inbox for ${agentID} has invalid shape: expected an array`)
+    const inbox = value.filter(isMessage)
+    if (inbox.length !== value.length) this.reportMalformedOnce(agentID)
+    else this.malformedByInbox.delete(agentID)
+    return inbox
   }
 
   /** Serialize writes per inbox; a failure is logged by the caller's storage adapter and never wedges the chain. */

@@ -35,7 +35,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
   // tools would invent an empty digest (and `goal_msg_read` would drop the digest with no trace).
   const loadReports = async (): Promise<{ reports: Awaited<ReturnType<typeof loadSessionReports>>; failure: string | undefined }> => {
     try {
-      return { reports: await loadSessionReports(ctx.storage), failure: undefined }
+      return { reports: await loadSessionReports(ctx.storage, (error) => log.warn("session report has invalid shape", { error: String(error) })), failure: undefined }
     } catch (error) {
       log.warn("session reports load failed", { error: String(error) })
       return { reports: [], failure: String(error) }

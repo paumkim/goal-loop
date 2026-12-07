@@ -111,6 +111,26 @@ describe("readAdvancementLedger", () => {
     }
   })
 
+  test("a malformed span and a shape-invalid record are reported once, valid records still read", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "advancement-ledger-"))
+    try {
+      const ledger = join(dir, "advancement.jsonl")
+      const valid = JSON.stringify(record("slug-a", "no", [check("green", "no")]), null, 2)
+      // `{oops}` is a balanced span that fails JSON.parse; `{"slug":"slug-b"}` parses but is shape-invalid.
+      writeFileSync(ledger, `${valid}\n{oops}\n${JSON.stringify({ slug: "slug-b" })}\n`)
+      const reported: unknown[] = []
+      const records = await readAdvancementLedger(ledger, (error) => {
+        reported.push(error)
+      })
+      expect(records).toHaveLength(1)
+      expect(records[0]!.slug).toBe("slug-a")
+      expect(reported).toHaveLength(1)
+      expect(String(reported[0])).toContain("invalid shape")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("a throwing onError hook does not break the read", async () => {
     const dir = mkdtempSync(join(tmpdir(), "advancement-ledger-"))
     try {

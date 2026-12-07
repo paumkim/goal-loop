@@ -54,7 +54,10 @@ export function setupMessaging(deps: MessagingDeps) {
   // Agent-to-agent messaging lives here, inside the plugin's setup(): the tools and the unread hint below exist
   // only while the goal-plugin is enabled, and disappear with it. A worker's messages are tagged with the id of
   // its parent session (the "parent agent"), so each parent is both sender and receiver across parallel tasks.
-  const messaging = new AgentMessaging(ctx.storage, systemClock, { readOnly: probe })
+  const messaging = new AgentMessaging(ctx.storage, systemClock, {
+    readOnly: probe,
+    onError: (error) => log.warn("goal message inbox has invalid shape", { error: String(error) }),
+  })
   // Sessions parked on a submitted lease. They have no running turn or delegated child, but they are NOT stale:
   // the goal is live and the agent is waiting for its merge turn. The controller's activity check sees one
   // virtual worker per parked session, so the evaluator abstains instead of judging the wait.
@@ -80,8 +83,13 @@ export function setupMessaging(deps: MessagingDeps) {
       .scan({ prefix })
       .then(({ entries }) => {
         for (const entry of entries) {
-          if (!isStandbyRecord(entry.value)) continue
           const sessionID = prefix === STANDBY_PREFIX ? standbySessionFromKey(entry.key) : mergeObligationSessionFromKey(entry.key)
+          if (!isStandbyRecord(entry.value)) {
+            // A shape-invalid record under a real session key is corruption, not intake scoping:
+            // the session reads as not-parked with no trace. A non-`ses` key stays silent (below).
+            if (isSessionId(sessionID)) log.warn("goal standby restore skipped shape-invalid record", { key: entry.key })
+            continue
+          }
           if (!isSessionId(sessionID)) continue
           addStandby(entry.key, sessionID)
         }
@@ -145,7 +153,11 @@ export function setupMessaging(deps: MessagingDeps) {
     for (const entry of entries) {
       if (!entry.key.startsWith(MESSAGE_PREFIX)) continue
       const address = entry.key.slice(MESSAGE_PREFIX.length)
-      if (!address || !Array.isArray(entry.value)) continue
+      if (!address) continue
+      if (!Array.isArray(entry.value)) {
+        log.warn("goal message replay skipped shape-invalid inbox", { address })
+        continue
+      }
       const wakeable = entry.value.some((message) =>
         message !== null &&
         typeof message === "object" &&
