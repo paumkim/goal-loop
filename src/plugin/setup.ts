@@ -379,7 +379,7 @@ export default Plugin.define({
       sessionModel,
       spawnEvaluator,
     })
-    const { standbySessions, addStandby, releaseStandby, agentIdFor, pendingMessageWakes, deliverMessageWake, replayMessageWakes, replyViaJudge } = messaging
+    const { addStandby, releaseStandby, isStandby, proveStandbyScan, agentIdFor, pendingMessageWakes, deliverMessageWake, replayMessageWakes, replyViaJudge } = messaging
 
     // Sessions whose next compaction must replay a cold context: the explicit /reset-context command or the
     // `goal_reset_context` tool. The value is the handoff recap ("" for the command); the hook consumes the
@@ -424,7 +424,7 @@ export default Plugin.define({
       commitFor: (directory) => resolveCommitPolicy(config.commit, directory, coordinatorBin, (error) => log.warn("coordinator config read failed; using defaults", { error: String(error) })),
       session,
       evaluator,
-      background: withStandbyActivity(background, (id) => standbySessions.has(id)),
+      background: withStandbyActivity(background, isStandby),
       store,
       emitter,
       verifier: createVerifier(),
@@ -627,6 +627,7 @@ export default Plugin.define({
       },
       addStandby,
       releaseStandby,
+      proveStandbyScan,
     })
     ;(standbyWatcher as { unref?: () => void }).unref?.()
 

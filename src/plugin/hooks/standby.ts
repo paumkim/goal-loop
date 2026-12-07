@@ -61,6 +61,13 @@ export interface StandbyWatcherDeps {
   readonly probeTimeoutMs?: number
   readonly addStandby: (key: string, sessionID: string) => void
   readonly releaseStandby: (key: string, sessionID: string) => void
+  /**
+   * Mark one standby prefix proved after this tick scanned it completely and counted its live
+   * records. This heals a setup restore scan that failed: the tick re-scans every 2s, so the
+   * unknown reads only until the first complete tick. Optional so constructions without a
+   * messaging restore keep their previous behaviour.
+   */
+  readonly proveStandbyScan?: (prefix: string) => void
 }
 
 /**
@@ -124,7 +131,7 @@ export async function hostSessionBusy(
 }
 
 export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof setInterval> {
-  const { ctx, log, probe, lifetime, coordinatorStatePath, coordinatorBin, controller, messaging, isBusy, addStandby, releaseStandby } =
+  const { ctx, log, probe, lifetime, coordinatorStatePath, coordinatorBin, controller, messaging, isBusy, addStandby, releaseStandby, proveStandbyScan } =
     deps
   const tornDown = (): boolean => lifetime?.aborted === true
   const awaitTimeoutMs = deps.probeTimeoutMs ?? STANDBY_AWAIT_TIMEOUT_MS
@@ -305,6 +312,10 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           releaseStandby(entry.key, sessionID)
           continue
         }
+        // A live record counts its session parked from this tick on — the same set the setup
+        // restore counts, refreshed every tick — so a restore scan that failed at setup heals
+        // here instead of leaving the session readable as not-parked.
+        addStandby(entry.key, sessionID)
         if (!isMergeTurn(state, slug)) continue
         // A still-executing or still-busy turn does not need a steer; keep the record for the next tick
         // instead of interrupting work with a queue-plumbing message.
@@ -341,6 +352,7 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           releaseStandby(entry.key, sessionID)
           continue
         }
+        addStandby(entry.key, sessionID)
         if (!isMergeTurn(state, slug)) continue
         if (!(await isIdle(sessionID))) continue
         if (now - obligationNotifiedAt(record) < MERGE_WAKE_REINTERVAL_MS) continue
@@ -367,6 +379,12 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           wakes.push({ key: mergeObligationKey(address, head), record, address, sessionID: address, text: wakeText(head) })
         }
       }
+
+      // Both prefixes were scanned to their last page above (a torn scan threw into the tick
+      // catch and discarded the tick) and every live record was counted, so the uncounted
+      // sessions are proved not-parked as of those scans: heal any failed setup restore.
+      proveStandbyScan?.(STANDBY_PREFIX)
+      proveStandbyScan?.(MERGE_OBLIGATION_PREFIX)
 
       const seenWakeKeys = new Set<string>()
       for (const wake of wakes) {

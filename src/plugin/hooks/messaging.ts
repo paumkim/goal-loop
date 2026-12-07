@@ -70,6 +70,20 @@ export function setupMessaging(deps: MessagingDeps) {
     countedStandbyKeys.add(key)
     standbySessions.set(sessionID, (standbySessions.get(sessionID) ?? 0) + 1)
   }
+  // Prefixes whose parked set is not yet proved: every prefix starts unproved, a completed restore
+  // scan (or a standby tick's complete scan, via proveStandbyScan) proves one, and a failed restore
+  // scan leaves its prefix unproved. While any prefix is unproved, an uncounted session reads
+  // unknown rather than not-parked below.
+  const unprovedStandbyPrefixes = new Set<string>([STANDBY_PREFIX, MERGE_OBLIGATION_PREFIX])
+  const proveStandbyScan = (prefix: string): void => {
+    unprovedStandbyPrefixes.delete(prefix)
+  }
+  const isStandby = (sessionID: string): boolean | undefined => {
+    // A counted record proves the session parked whatever the restore state; only the negative
+    // answer needs a proved-complete set behind it.
+    if (standbySessions.has(sessionID)) return true
+    return unprovedStandbyPrefixes.size === 0 ? false : undefined
+  }
   const releaseStandby = (key: string, sessionID: string): void => {
     if (!countedStandbyKeys.delete(key)) return
     const count = standbySessions.get(sessionID) ?? 0
@@ -106,6 +120,9 @@ export function setupMessaging(deps: MessagingDeps) {
           if (!isSessionId(sessionID)) continue
           addStandby(entry.key, sessionID)
         }
+        // Only a scan that ran to the last page proves this prefix's set; the catch below leaves
+        // it unproved, so uncounted sessions keep reading unknown instead of not-parked.
+        proveStandbyScan(prefix)
       })
       .catch((error) => log.warn("goal standby restore failed", { error: String(error) }))
   }
@@ -232,6 +249,8 @@ export function setupMessaging(deps: MessagingDeps) {
     standbySessions,
     addStandby,
     releaseStandby,
+    isStandby,
+    proveStandbyScan,
     agentIdFor,
     pendingMessageWakes,
     deliverMessageWake,

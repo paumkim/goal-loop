@@ -87,6 +87,7 @@ interface Waker {
   prompts: Array<{ sessionID: string; text: string; delivery: string }>
   sends: Array<{ to: string; text: string }>
   counts: Map<string, number>
+  provedScans: string[]
   failing: boolean
   /** When true the host prompt rejects, as a refused steer would. */
   promptFailing: boolean
@@ -107,7 +108,7 @@ const waker = (statePath: string): Waker => {
   const sends: Waker["sends"] = []
   const counts = new Map<string, number>()
   const counted = new Set<string>()
-  const w: Waker = { tick: () => {}, storage, mailbox: undefined as unknown as AgentMessaging, prompts, sends, counts, failing: false, promptFailing: false, drainFailing: false, executing: false, busy: false, probeFailing: false, warnings: [] }
+  const w: Waker = { tick: () => {}, storage, mailbox: undefined as unknown as AgentMessaging, prompts, sends, counts, provedScans: [], failing: false, promptFailing: false, drainFailing: false, executing: false, busy: false, probeFailing: false, warnings: [] }
   const add = (key: string, id: string) => {
     if (counted.has(key)) return
     counted.add(key)
@@ -168,6 +169,7 @@ const waker = (statePath: string): Waker => {
     },
     addStandby: add,
     releaseStandby: release,
+    proveStandbyScan: (prefix: string) => void w.provedScans.push(prefix),
   } as any)
   globalThis.setInterval = real
   return w
@@ -210,6 +212,20 @@ describe("standby watcher recovery (plugin)", () => {
     await settle()
     expect(w.storage.has(key)).toBe(false)
     expect(w.counts.get("ses_owner")).toBeUndefined()
+  })
+
+  test("a tick counts a continuing standby record and proves both scans", async () => {
+    const path = setup({ mine: { status: "claimed" } })
+    const watcher = waker(path)
+    const key = standbyKey("ses_owner", "mine")
+    watcher.storage.set(key, { slug: "mine", address: "ses_owner", at: 1 })
+
+    watcher.tick()
+    await settle()
+    expect(watcher.counts.get("ses_owner")).toBe(1)
+    expect(watcher.provedScans).toEqual(expect.arrayContaining([STANDBY_PREFIX, MERGE_OBLIGATION_PREFIX]))
+    expect(watcher.prompts).toHaveLength(0)
+    expect(watcher.storage.has(key)).toBe(true)
   })
 
   test("a standby and an obligation for the same session and lease produce one wake", async () => {

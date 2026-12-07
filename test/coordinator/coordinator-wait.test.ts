@@ -182,6 +182,12 @@ describe("coordinator standby", () => {
     expect(await wrapped.busy("ses_waiting")).toEqual({ subagents: 0, shells: 1 })
   })
 
+  test("an unknown standby answer rejects the busy check instead of reading as idle", async () => {
+    const real: BackgroundPort = { busy: async () => ({ subagents: 0, shells: 0 }) }
+    const wrapped = withStandbyActivity(real, () => undefined)
+    await expect(wrapped.busy("ses_x")).rejects.toThrow("standby state unknown")
+  })
+
   test("the merge wake is a one-shot directive that names the lease", () => {
     const wake = mergeTurnWakeText("lease-a", "packages/coordinator/bin/coordinator")
     expect(wake).toContain("goal-loop: it is your merge turn for lease lease-a")
