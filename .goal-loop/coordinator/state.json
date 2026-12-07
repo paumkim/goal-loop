@@ -4775,13 +4775,15 @@
       "paths": "src/plugin/goal-loop/work-watcher.ts,src/plugin/goal-loop/work-directive.ts,script/diag/backlog-harvest.ts,test/plugin/work-loop.test.ts,test/script/backlog-harvest.test.ts,test/script/script-argv-last-mile.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html",
       "branch": "wt/empty-belt-rotation",
       "worktree": "worktree/wt-empty-belt-rotation",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-07T18:45:55Z",
       "activityAt": "2026-12-07T18:53:57Z",
       "activity": "submitted empty-belt-rotation — awaiting merge",
       "session": "ses_daea0fbb0ffeYiMVs37nG2sw1g",
       "sessionAt": "2026-12-07T18:45:55Z",
-      "submittedAt": "2026-12-07T18:53:57Z"
+      "submittedAt": "2026-12-07T18:53:57Z",
+      "mergedAt": "2026-12-07T19:39:03Z",
+      "mergedInto": "dev"
     },
     "tools-invalid-args-trace": {
       "agent": "tinsel-alpha",
