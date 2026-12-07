@@ -1,5 +1,6 @@
 /** Event pump: subscribes to the server event stream and captures per-session reports. */
 import type { Plugin } from "@opencode/plugin"
+import type { FailureInfo, ModelRef } from "../../core/foundation/types.ts"
 import type { Logger } from "../../runtime/ports.ts"
 import type { GoalController } from "../../runtime/controller.ts"
 import type { BackgroundTracker } from "../../runtime/background.ts"
@@ -25,6 +26,13 @@ export interface EventPumpDeps {
    */
   readonly onSessionReport?: (sessionID: string) => void
   /**
+   * A session turn failed with the provider's error. The work-loop watcher rotates away from a
+   * model whose quota, credit or availability is gone; other failures are ignored there.
+   */
+  readonly onSessionFailure?: (sessionID: string, error: FailureInfo | undefined) => void
+  /** The session selected a model (manual switch or the work loop's own rotation). */
+  readonly onSessionModelSelected?: (sessionID: string, model: ModelRef) => void
+  /**
    * A session was deleted; wiring-owned session-keyed maps drop their entries for it, so they do
    * not grow one entry per deleted session for the life of the plugin. The pump's own report
    * dedupe mark is forgotten regardless of whether this callback is wired.
@@ -33,9 +41,15 @@ export interface EventPumpDeps {
 }
 
 export function startEventPump(deps: EventPumpDeps): void {
-  const { ctx, log, probe, lifetime, controller, background, compactor, onSessionReport, onSessionDeleted } = deps
+  const { ctx, log, probe, lifetime, controller, background, compactor, onSessionReport, onSessionFailure, onSessionModelSelected, onSessionDeleted } = deps
   // ---- event pump with reconnect
-  const route = createRouter({ controller, background, log, compactor })
+  const route = createRouter({
+    controller,
+    background,
+    log,
+    compactor,
+    onExecutionFailed: onSessionFailure,
+  })
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
   // sessionID -> identity of the last terminal event whose report was *persisted*. Keying on the turn's
   // event identity (not wall time) lets a new turn capture even seconds after the previous one, while a
@@ -57,6 +71,22 @@ export function startEventPump(deps: EventPumpDeps): void {
       onSessionDeleted?.(sessionID)
     } catch (error) {
       log.warn("session cleanup callback failed", { sessionID, error: String(error) })
+    }
+  }
+  /** A model selection (manual switch or the work loop's own rotation) is adopted by the work loop. */
+  const forwardModelSelected = (event: ServerEvent): void => {
+    if (event.type !== "session.model.selected" || !onSessionModelSelected) return
+    const data = (event.data ?? {}) as Record<string, unknown>
+    const model = (data.model ?? {}) as Record<string, unknown>
+    if (typeof data.sessionID !== "string" || typeof model.id !== "string" || typeof model.providerID !== "string") return
+    try {
+      onSessionModelSelected(data.sessionID, {
+        id: model.id,
+        providerID: model.providerID,
+        variant: typeof model.variant === "string" ? model.variant : undefined,
+      })
+    } catch (error) {
+      log.warn("session model callback failed", { sessionID: data.sessionID, error: String(error) })
     }
   }
   const captureSessionReport = async (event: ServerEvent): Promise<void> => {
@@ -100,6 +130,7 @@ export function startEventPump(deps: EventPumpDeps): void {
           backoff = 500
           route(event as ServerEvent)
           forgetDeletedSession(event as ServerEvent)
+          forwardModelSelected(event as ServerEvent)
           await captureSessionReport(event as ServerEvent)
         }
       } catch (error) {

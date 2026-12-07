@@ -47,8 +47,15 @@ class RecentIds {
 export const STREAM_IDLE_MS = 400
 
 /** Fans one server event out to the background tracker and the goal controller. */
-export function createRouter(input: { controller: GoalController; background: BackgroundTracker; log: Logger; compactor: AutoCompactor }) {
-  const { controller, background, log, compactor } = input
+export function createRouter(input: {
+  controller: GoalController
+  background: BackgroundTracker
+  log: Logger
+  compactor: AutoCompactor
+  /** A turn failed with the provider's error; the work loop uses it to rotate a dead model. */
+  onExecutionFailed?: (sessionID: string, error: FailureInfo | undefined) => void
+}) {
+  const { controller, background, log, compactor, onExecutionFailed } = input
   const recent = new RecentIds()
   const fail = (error: unknown) => log.error("goal event handler failed", { error: String(error) })
   /** Pending idle timers, one per session: live streaming or tool work keeps pushing the turn end out. */
@@ -149,6 +156,7 @@ export function createRouter(input: { controller: GoalController; background: Ba
         guard(() => {
           background.executionEnded(sessionID)
           controller.onExecutionFailed(sessionID, data.error as FailureInfo | undefined)
+          onExecutionFailed?.(sessionID, data.error as FailureInfo | undefined)
         })
         return guard(() => controller.onBackgroundDrained())
       case "session.execution.interrupted":
