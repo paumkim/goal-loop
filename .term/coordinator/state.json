@@ -4273,6 +4273,21 @@
       "submittedAt": "2026-12-07T10:21:30Z",
       "mergedAt": "2026-12-07T10:24:20Z",
       "mergedInto": "dev"
+    },
+    "package-cli-dup-help-argv": {
+      "agent": "build",
+      "paths": "packages/loop/src/cli.ts,packages/repo-map/src/cli.ts,packages/local-context/src/cli.ts,packages/loop/test/cli.test.ts,packages/repo-map/test/cli.test.ts,packages/local-context/test/cli-args.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/package-cli-dup-help-argv",
+      "worktree": "worktree/wt-package-cli-dup-help-argv",
+      "status": "done",
+      "createdAt": "2026-12-07T10:29:23Z",
+      "activityAt": "2026-12-07T10:33:56Z",
+      "activity": "submitted package-cli-dup-help-argv — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T10:29:23Z",
+      "submittedAt": "2026-12-07T10:33:56Z",
+      "mergedAt": "2026-12-07T10:36:48Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
