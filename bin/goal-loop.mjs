@@ -1313,11 +1313,14 @@ export async function runCli(argv, opts = {}) {
     if (args.length === 1) return { code: 0, stdout: `goal-loop ${VERSION}\n`, stderr: "" };
     return { code: 2, stdout: "", stderr: `goal-loop: --version only applies on its own\n` };
   }
+  // Invalid stored prefs trace onto stderr ahead of the command's own output, once per distinct
+  // message (a command may read prefs several times), unless the caller supplied its own sink.
+  // The collector lives above the try so a command that throws after reading prefs (a failed
+  // config write) keeps its traces instead of losing them in the catch.
+  const notes = [];
+  const seenNotes = new Set();
+  const withNotes = (stderr) => (notes.length === 0 ? stderr : `${notes.join("\n")}\n${stderr}`);
   try {
-    // Invalid stored prefs trace onto stderr ahead of the command's own output, once per distinct
-    // message (a command may read prefs several times), unless the caller supplied its own sink.
-    const notes = [];
-    const seenNotes = new Set();
     const tracedOpts = opts.onInvalid ? opts : { ...opts, onInvalid: (message) => {
       if (!seenNotes.has(message)) { seenNotes.add(message); notes.push(message); }
     } };
@@ -1329,11 +1332,11 @@ export async function runCli(argv, opts = {}) {
     else if (cmd === "channel") result = await setChannel(args, tracedOpts);
     else result = setUpdates(args, tracedOpts);
     if (notes.length === 0) return result;
-    return { ...result, stderr: `${notes.join("\n")}\n${result.stderr}` };
+    return { ...result, stderr: withNotes(result.stderr) };
   } catch (err) {
-    if (err instanceof CliError) return { code: 1, stdout: "", stderr: `goal-loop: ${err.message}\n` };
+    if (err instanceof CliError) return { code: 1, stdout: "", stderr: withNotes(`goal-loop: ${err.message}\n`) };
     const message = err instanceof Error ? err.message : String(err);
-    return { code: 1, stdout: "", stderr: `goal-loop: ${message}\n` };
+    return { code: 1, stdout: "", stderr: withNotes(`goal-loop: ${message}\n`) };
   }
 }
 
