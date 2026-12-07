@@ -146,136 +146,161 @@ function isTemplateLiteralPath(path: string): boolean {
  * it on the same line would already break the anchor. Interpolation code lines begin in a code
  * frame, so genuine comments there stay candidates.
  */
-function templateLiteralLines(text: string): ReadonlySet<number> {
-  const linesBeginningInTemplate = new Set<number>()
-  const frameStack: ScanFrame[] = [{ kind: "code", braceDepth: 0, isInterpolation: false, inCharacterClass: false }]
-  let currentLine = 1
-  let regexAllowed = true
-  let position = 0
+interface TemplateScanState {
+  readonly text: string
+  position: number
+  currentLine: number
+  regexAllowed: boolean
+  readonly frameStack: ScanFrame[]
+  readonly linesBeginningInTemplate: Set<number>
+}
 
-  const topFrame = (): ScanFrame => frameStack[frameStack.length - 1]!
-  const finishLine = (newlineWasEscaped: boolean): void => {
-    currentLine++
-    if (!newlineWasEscaped) {
-      while (frameStack.length > 1) {
-        const frameKind = topFrame().kind
-        if (
-          frameKind === "single-quote" ||
-          frameKind === "double-quote" ||
-          frameKind === "regex" ||
-          frameKind === "line-comment"
-        ) {
-          frameStack.pop()
-        } else {
-          break
-        }
+const pushFrame = (state: TemplateScanState, kind: ScanFrameKind, isInterpolation = false): void => {
+  state.frameStack.push({ kind, braceDepth: 0, isInterpolation, inCharacterClass: false })
+}
+
+const topFrame = (state: TemplateScanState): ScanFrame => state.frameStack[state.frameStack.length - 1]!
+
+const finishLine = (state: TemplateScanState, newlineWasEscaped: boolean): void => {
+  state.currentLine++
+  if (!newlineWasEscaped) {
+    while (state.frameStack.length > 1) {
+      const frameKind = topFrame(state).kind
+      if (
+        frameKind === "single-quote" ||
+        frameKind === "double-quote" ||
+        frameKind === "regex" ||
+        frameKind === "line-comment"
+      ) {
+        state.frameStack.pop()
+      } else {
+        break
       }
     }
-    if (topFrame().kind === "template") linesBeginningInTemplate.add(currentLine)
   }
-  const skipEscapedCharacter = (): void => {
-    position++
-    if (text[position] === "\n") finishLine(true)
-  }
+  if (topFrame(state).kind === "template") state.linesBeginningInTemplate.add(state.currentLine)
+}
 
-  while (position < text.length) {
-    const character = text[position]!
-    const frame = topFrame()
+const skipEscapedCharacter = (state: TemplateScanState): void => {
+  state.position++
+  if (state.text[state.position] === "\n") finishLine(state, true)
+}
+
+const advanceLiteralFrame = (state: TemplateScanState, frame: ScanFrame, character: string): void => {
+  switch (frame.kind) {
+    case "template":
+      if (character === "\\") {
+        skipEscapedCharacter(state)
+      } else if (character === "`") {
+        state.frameStack.pop()
+        state.regexAllowed = false
+      } else if (character === "$" && state.text[state.position + 1] === "{") {
+        pushFrame(state, "code", true)
+        state.position++
+        state.regexAllowed = true
+      }
+      break
+    case "single-quote":
+    case "double-quote": {
+      const closingQuote = frame.kind === "single-quote" ? "'" : '"'
+      if (character === "\\") {
+        skipEscapedCharacter(state)
+      } else if (character === closingQuote) {
+        state.frameStack.pop()
+        state.regexAllowed = false
+      }
+      break
+    }
+    case "regex":
+      if (character === "\\") {
+        skipEscapedCharacter(state)
+      } else if (character === "[") {
+        frame.inCharacterClass = true
+      } else if (character === "]") {
+        frame.inCharacterClass = false
+      } else if (character === "/" && !frame.inCharacterClass) {
+        state.frameStack.pop()
+        state.regexAllowed = false
+      }
+      break
+    case "line-comment":
+      break
+    case "block-comment":
+      if (character === "*" && state.text[state.position + 1] === "/") {
+        state.frameStack.pop()
+        state.position++
+      }
+      break
+    case "code":
+      break
+  }
+}
+
+const advanceCodeFrame = (state: TemplateScanState, frame: ScanFrame, character: string): void => {
+  if (IDENTIFIER_PART.test(character)) {
+    // Words and numbers are consumed whole so the regex decision sees the completed token.
+    let endPosition = state.position + 1
+    while (endPosition < state.text.length && IDENTIFIER_PART.test(state.text[endPosition]!)) endPosition++
+    state.regexAllowed = REGEX_PREFIX_KEYWORDS.has(state.text.slice(state.position, endPosition))
+    state.position = endPosition - 1
+  } else if (character === "'") {
+    pushFrame(state, "single-quote")
+  } else if (character === '"') {
+    pushFrame(state, "double-quote")
+  } else if (character === "`") {
+    pushFrame(state, "template")
+  } else if (character === "/") {
+    const nextCharacter = state.text[state.position + 1]
+    if (nextCharacter === "/") {
+      pushFrame(state, "line-comment")
+      state.position++
+    } else if (nextCharacter === "*") {
+      pushFrame(state, "block-comment")
+      state.position++
+    } else if (state.regexAllowed) {
+      pushFrame(state, "regex")
+    } else {
+      state.regexAllowed = true
+    }
+  } else if (character === "{") {
+    if (frame.isInterpolation) frame.braceDepth++
+    state.regexAllowed = true
+  } else if (character === "}") {
+    if (frame.isInterpolation && frame.braceDepth === 0) {
+      state.frameStack.pop()
+    } else if (frame.isInterpolation) {
+      frame.braceDepth--
+    }
+    state.regexAllowed = false
+  } else if (character === ")" || character === "]") {
+    state.regexAllowed = false
+  } else if (character !== " " && character !== "\t" && character !== "\r") {
+    state.regexAllowed = true
+  }
+}
+
+function templateLiteralLines(text: string): ReadonlySet<number> {
+  const state: TemplateScanState = {
+    text,
+    position: 0,
+    currentLine: 1,
+    regexAllowed: true,
+    frameStack: [{ kind: "code", braceDepth: 0, isInterpolation: false, inCharacterClass: false }],
+    linesBeginningInTemplate: new Set<number>(),
+  }
+  while (state.position < text.length) {
+    const character = text[state.position]!
     if (character === "\n") {
-      finishLine(false)
-      position++
+      finishLine(state, false)
+      state.position++
       continue
     }
-    switch (frame.kind) {
-      case "template":
-        if (character === "\\") {
-          skipEscapedCharacter()
-        } else if (character === "`") {
-          frameStack.pop()
-          regexAllowed = false
-        } else if (character === "$" && text[position + 1] === "{") {
-          frameStack.push({ kind: "code", braceDepth: 0, isInterpolation: true, inCharacterClass: false })
-          position++
-          regexAllowed = true
-        }
-        break
-      case "single-quote":
-      case "double-quote": {
-        const closingQuote = frame.kind === "single-quote" ? "'" : '"'
-        if (character === "\\") {
-          skipEscapedCharacter()
-        } else if (character === closingQuote) {
-          frameStack.pop()
-          regexAllowed = false
-        }
-        break
-      }
-      case "regex":
-        if (character === "\\") {
-          skipEscapedCharacter()
-        } else if (character === "[") {
-          frame.inCharacterClass = true
-        } else if (character === "]") {
-          frame.inCharacterClass = false
-        } else if (character === "/" && !frame.inCharacterClass) {
-          frameStack.pop()
-          regexAllowed = false
-        }
-        break
-      case "line-comment":
-        break
-      case "block-comment":
-        if (character === "*" && text[position + 1] === "/") {
-          frameStack.pop()
-          position++
-        }
-        break
-      case "code":
-        if (IDENTIFIER_PART.test(character)) {
-          // Words and numbers are consumed whole so the regex decision sees the completed token.
-          let endPosition = position + 1
-          while (endPosition < text.length && IDENTIFIER_PART.test(text[endPosition]!)) endPosition++
-          regexAllowed = REGEX_PREFIX_KEYWORDS.has(text.slice(position, endPosition))
-          position = endPosition - 1
-        } else if (character === "'") {
-          frameStack.push({ kind: "single-quote", braceDepth: 0, isInterpolation: false, inCharacterClass: false })
-        } else if (character === '"') {
-          frameStack.push({ kind: "double-quote", braceDepth: 0, isInterpolation: false, inCharacterClass: false })
-        } else if (character === "`") {
-          frameStack.push({ kind: "template", braceDepth: 0, isInterpolation: false, inCharacterClass: false })
-        } else if (character === "/") {
-          const nextCharacter = text[position + 1]
-          if (nextCharacter === "/") {
-            frameStack.push({ kind: "line-comment", braceDepth: 0, isInterpolation: false, inCharacterClass: false })
-            position++
-          } else if (nextCharacter === "*") {
-            frameStack.push({ kind: "block-comment", braceDepth: 0, isInterpolation: false, inCharacterClass: false })
-            position++
-          } else if (regexAllowed) {
-            frameStack.push({ kind: "regex", braceDepth: 0, isInterpolation: false, inCharacterClass: false })
-          } else {
-            regexAllowed = true
-          }
-        } else if (character === "{") {
-          if (frame.isInterpolation) frame.braceDepth++
-          regexAllowed = true
-        } else if (character === "}") {
-          if (frame.isInterpolation && frame.braceDepth === 0) {
-            frameStack.pop()
-          } else {
-            if (frame.isInterpolation) frame.braceDepth--
-          }
-          regexAllowed = false
-        } else if (character === ")" || character === "]") {
-          regexAllowed = false
-        } else if (character !== " " && character !== "\t" && character !== "\r") {
-          regexAllowed = true
-        }
-        break
-    }
-    position++
+    const frame = topFrame(state)
+    if (frame.kind === "code") advanceCodeFrame(state, frame, character)
+    else advanceLiteralFrame(state, frame, character)
+    state.position++
   }
-  return linesBeginningInTemplate
+  return state.linesBeginningInTemplate
 }
 
 /**

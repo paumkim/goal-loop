@@ -189,6 +189,33 @@ describe("classifyTodoCandidates", () => {
     expect(result.rejected).toEqual([])
   })
 
+  test("a backslash-continued template line still begins inside the template", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/scaffold.ts", [
+        "export const seededText = `",
+        "first \\",
+        "// TODO: still template content after the escaped newline",
+        "`",
+        "// TODO: genuine task after the template ends",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(2)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([5])
+    expect(result.rejected).toEqual([{ path: "src/core/scaffold.ts", line: 3, reason: "template-literal" }])
+  })
+
+  test("division does not open a regex frame that swallows following lines", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "const ratio = total / count / 2",
+        "// TODO: genuine task after division here",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(1)
+    expect(result.candidates.map((candidate) => candidate.line)).toEqual([2])
+    expect(result.rejected).toEqual([])
+  })
+
   test("does not track template literals outside JS/TS files", () => {
     const result = classifyTodoCandidates([
       file("docs/notes.md", [
