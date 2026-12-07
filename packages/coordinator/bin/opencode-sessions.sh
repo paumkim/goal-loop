@@ -79,18 +79,41 @@ opencode_session_roster() {
       "$(opencode_auth_password)" >> "$pairs_file"
   fi
 
-  local file url password
+  local file url password registrations_unreadable=0
   while IFS= read -r file; do
     [ -n "$file" ] || continue
-    url=$(jq -r '.url // empty' "$file" 2>/dev/null || true)
+    # A registration that cannot be read as an object (corrupt JSON, a
+    # non-object root) is unreadable, not absent: folding the jq failure to
+    # "" reported "no registration found" on a machine whose registration
+    # exists but is broken. Skip the candidate either way — a readable
+    # sibling registration still wins — and name the failure when no
+    # candidate survives. A proved-empty url (object without the field)
+    # stays a plain absent candidate.
+    if ! url=$(jq -r '.url // empty' "$file" 2>/dev/null); then
+      registrations_unreadable=1
+      continue
+    fi
     [ -n "$url" ] || continue
-    password=$(jq -r '.password // empty' "$file" 2>/dev/null || true)
+    if ! password=$(jq -r '.password // empty' "$file" 2>/dev/null); then
+      # The file changed between the two reads. An env password still
+      # authenticates the candidate (opencode_auth_password prefers it);
+      # without one the candidate cannot be tried, so it is unreadable.
+      if [ -z "${OPENCODE_PASSWORD:-}" ] && [ -z "${OPENCODE_SERVER_PASSWORD:-}" ]; then
+        registrations_unreadable=1
+        continue
+      fi
+      password=""
+    fi
     printf '%s\t%s\n' "${url%/}" "$(opencode_auth_password "$password")" >> "$pairs_file"
   done < <(opencode_service_registrations)
 
   if [ ! -s "$pairs_file" ]; then
     rm -f "$pairs_file"
-    opencode_session_roster_unavailable "no OpenCode server service registration found (looked for service*.json under XDG_STATE_HOME/opencode or ~/.local/state/opencode); is 'opencode serve' running?"
+    if [ "$registrations_unreadable" -eq 1 ]; then
+      opencode_session_roster_unavailable "OpenCode server service registration found but unreadable (service*.json under XDG_STATE_HOME/opencode or ~/.local/state/opencode could not be read as a registration); is 'opencode serve' running?"
+    else
+      opencode_session_roster_unavailable "no OpenCode server service registration found (looked for service*.json under XDG_STATE_HOME/opencode or ~/.local/state/opencode); is 'opencode serve' running?"
+    fi
     return 0
   fi
 

@@ -474,7 +474,13 @@ merge_next_docs_fold() {
       fi
       [ -f "$p" ] || continue
       local note
-      note=$(cat "$p" 2>/dev/null || true)
+      # A read failure is not an empty note: folding it to "" dropped the
+      # agent-authored note and landed without it. Refuse the merge instead;
+      # a proved-empty note still skips below.
+      if ! note=$(cat "$p" 2>/dev/null); then
+        fail "could not read the pending changelog note $p; refusing to drop it silently (dev untouched)" \
+          "make the note on $branch a readable regular file, then re-run coordinator merge-next"
+      fi
       [ -z "$note" ] && continue
       if [ ! -f "$changelog" ]; then
         fail "docs/changelog.html is missing in the merge worktree; cannot fold $p" \
@@ -1116,7 +1122,9 @@ do_merge_abort() {
   # delete verified work. Read the holder before touching anything.
   local lock_slug holder_pid holder_unknown=0
   if ! lock_slug=$(merge_lock_slug); then lock_slug=""; holder_unknown=1; fi
-  holder_pid=$(merge_holder_field "$(merge_holder_line)" pid)
+  local holder_line=""
+  if ! holder_line=$(merge_holder_line); then holder_line=""; holder_unknown=1; fi
+  holder_pid=$(merge_holder_field "$holder_line" pid)
   # a recorded pid in the state mirror also counts as a holder when no holder file exists
   if [ -z "$holder_pid" ] && [ "$holder_unknown" -eq 0 ]; then
     if ! holder_pid=$(jq -r '.mergeLock.pid // empty' "$STATE_FILE" 2>/dev/null); then holder_pid=""; holder_unknown=1; fi
@@ -1125,7 +1133,7 @@ do_merge_abort() {
   # scratch branches below could delete a running merge's verified work. Refuse when
   # the lock might be this slug's; a proved-different slug makes the pid irrelevant.
   if [ "$holder_unknown" -eq 1 ] && { [ -z "$lock_slug" ] || [ "$lock_slug" = "$slug" ]; }; then
-    printf 'error: could not read the merge holder pid from coordinator state (state read failed); refusing to discard scratch branches for %s\n' "$slug" >&2
+    printf 'error: could not read the merge holder pid (holder record or state read failed); refusing to discard scratch branches for %s\n' "$slug" >&2
     printf 'recovery: let any running merge finish (coordinator merge-status), then retry merge-abort\n' >&2
     exit 1
   fi

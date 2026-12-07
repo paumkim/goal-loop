@@ -143,4 +143,17 @@ describe("merge-done / merge-abort slug + lock cleanup", () => {
     expect(abortRun.stderr).toContain("could not read the merge holder pid")
     expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
   })
+
+  test("merge-abort refuses to discard scratch branches when the holder record is unreadable", () => {
+    // State proves the slug but carries no pid; the holder file itself cannot be
+    // read (a directory where the record belongs), so the pid is unknown, not absent.
+    setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", startedAt: "2026-12-01T10:00:00Z" })
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    mkdirSync(join(dir, ".term/coordinator/.merge-lock/holder"), { recursive: true })
+    const holderAbortRun = run(dir, ["merge-abort", "foo"])
+    expect(holderAbortRun.status).toBe(1)
+    expect(holderAbortRun.stderr).toContain("could not read the merge holder pid")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+  })
 })

@@ -380,7 +380,20 @@ merge_lock_slug() {
 # exclusive lock, never write state, and never clear a lock — merge-status is safe
 # to call at any time, including from another agent's worktree while a merge runs.
 merge_holder_line() {
-  cat "$DATA_DIR/.merge-lock/holder" 2>/dev/null || cat "$DATA_DIR/.merge-lock-file" 2>/dev/null || true
+  # rc is the failure channel: 0 with the record (or empty when neither record
+  # exists — proved absent), non-zero when a present record cannot be read
+  # (unknown, never "no holder"). Callers that decide on the answer must
+  # consume it; the await-merge pid shortcut deliberately does not (see
+  # do_await_merge: a missed shortcut only waits, never clears early).
+  if present_or_unknown "$DATA_DIR/.merge-lock/holder"; then
+    cat "$DATA_DIR/.merge-lock/holder" 2>/dev/null
+    return $?
+  fi
+  if present_or_unknown "$DATA_DIR/.merge-lock-file"; then
+    cat "$DATA_DIR/.merge-lock-file" 2>/dev/null
+    return $?
+  fi
+  return 0
 }
 
 merge_holder_field() {
@@ -454,13 +467,27 @@ merge_lock_free() {
 # 60-minute reclaim window means "stale, merge-next will reclaim it".
 merge_status_json() {
   need_jq
-  local line slug pid started age=0 state_slug
-  line=$(merge_holder_line); line=${line%$'\n'}
+  local line slug pid started age=0 state_slug holder_unknown=0 state_slug_unknown=0
+  if ! line=$(merge_holder_line); then line=""; holder_unknown=1; fi
+  line=${line%$'\n'}
   slug=$(merge_holder_field "$line" slug)
   pid=$(merge_holder_field "$line" pid)
   started=$(merge_holder_field "$line" started)
-  state_slug=$(merge_lock_slug)
+  if ! state_slug=$(merge_lock_slug); then state_slug=""; state_slug_unknown=1; fi
   [ -z "$slug" ] && slug="$state_slug"
+  # "Clear" must be proved. An unreadable holder record or an unreadable state
+  # slug leaves the holder unknown when nothing else names one: refuse instead
+  # of printing the definitive clear JSON await-merge would act on. A proved
+  # slug from either source still decides held/stale below (pid-unknown branch,
+  # free-flock leg), so those paths keep their existing answers.
+  if [ -z "$slug" ] && [ "$holder_unknown" -eq 1 ]; then
+    printf 'error: could not read the merge lock holder (holder record present but unreadable); refusing to report the lock clear\n' >&2
+    return 1
+  fi
+  if [ -z "$slug" ] && [ "$state_slug_unknown" -eq 1 ]; then
+    printf 'error: could not read the merge lock slug from coordinator state (state read failed); refusing to report the lock clear\n' >&2
+    return 1
+  fi
   if [ -z "$started" ] && [ -n "$state_slug" ]; then
     started=$(jq -r --arg s "$state_slug" '.mergeLock.startedAt // empty' "$STATE_FILE" 2>/dev/null || true)
   fi
@@ -1807,11 +1834,21 @@ preflight_merge_risks() {
   [ -f "$STATE_STASH" ] && state_src="$STATE_STASH"
   local scratch="$1" slug="$2"
   local touched others other ostatus overlap_found=0 semantic_found=0 touched_modules other_modules shared mod agency
-  touched=$(git -C "$MAIN_ROOT" diff --name-only "$DEV_BRANCH"..."$scratch" 2>/dev/null || true)
+  # A failed diff is not an empty diff: folding it to "" printed a definitive
+  # "touches 0 file(s)" and fed both ok lines below. Preflight never blocks, so
+  # warn, skip the touched listing, and suppress the ok lines instead.
+  local touched_ok=1 peer_paths_ok=1
+  if ! touched=$(git -C "$MAIN_ROOT" diff --name-only "$DEV_BRANCH"..."$scratch" 2>/dev/null); then
+    touched=""
+    touched_ok=0
+    printf 'preflight: warning: could not list the files this merge touches (git diff failed); overlap warnings skipped\n' >&2
+  fi
   local touched_count
   touched_count=$(printf '%s' "$touched" | grep -c . || true)
-  printf 'preflight: merge touches %s file(s)\n' "${touched_count:-0}"
-  printf '%s\n' "$touched" | sed 's/^/  /'
+  if [ "$touched_ok" -eq 1 ]; then
+    printf 'preflight: merge touches %s file(s)\n' "${touched_count:-0}"
+    printf '%s\n' "$touched" | sed 's/^/  /'
+  fi
   local others_read_ok=1
   if ! others=$(jq -r '.leases | to_entries | map(select(.value.status != "done")) | .[].key' "$state_src" 2>/dev/null); then
     others=""
@@ -1822,7 +1859,11 @@ preflight_merge_risks() {
     [ "$other" = "$slug" ] && continue
     ostatus=$(jq -r --arg o "$other" '.leases[$o].status' "$state_src" 2>/dev/null || printf '?')
     local opaths of agency
-    opaths=$(jq -r --arg o "$other" '.leases[$o].paths // ""' "$state_src" 2>/dev/null || printf '')
+    if ! opaths=$(jq -r --arg o "$other" '.leases[$o].paths // ""' "$state_src" 2>/dev/null); then
+      opaths=""
+      peer_paths_ok=0
+      printf 'preflight: warning: could not read the claimed paths of lease %s from coordinator state (state read failed); overlap warnings skipped\n' "$other" >&2
+    fi
     agency=$(jq -r --arg o "$other" '.leases[$o].agent // "?"' "$state_src" 2>/dev/null || printf '?')
     local f hit=0
     while IFS= read -r f; do
@@ -1834,14 +1875,18 @@ preflight_merge_risks() {
       printf 'preflight: WARNING: lease %s (agent %s, status %s, paths %s) overlaps this merge — it will need a rebase onto %s and a re-run of its checks after this merge lands\n' "$other" "$(plain_text "$agency")" "$ostatus" "$(plain_text "$opaths")" "$DEV_BRANCH" >&2
     fi
   done
-  [ "$others_read_ok" -eq 1 ] && [ "$overlap_found" = "0" ] && printf 'preflight: no non-done lease overlaps this merge\n'
+  [ "$others_read_ok" -eq 1 ] && [ "$touched_ok" -eq 1 ] && [ "$peer_paths_ok" -eq 1 ] && [ "$overlap_found" = "0" ] && printf 'preflight: no non-done lease overlaps this merge\n'
 
   # Semantic risk: a literal path-overlap check cannot see two leases touching different files of the same module
   # (shared APIs, shared test surface). Warn — never block — so the submitting agents know to re-validate.
   touched_modules=$(modules_of_paths "$(printf '%s\n' "$touched" | tr '\n' ',' )")
   for other in $others; do
     [ "$other" = "$slug" ] && continue
-    opaths=$(jq -r --arg o "$other" '.leases[$o].paths // ""' "$state_src" 2>/dev/null || printf '')
+    if ! opaths=$(jq -r --arg o "$other" '.leases[$o].paths // ""' "$state_src" 2>/dev/null); then
+      opaths=""
+      peer_paths_ok=0
+      printf 'preflight: warning: could not read the claimed paths of lease %s from coordinator state (state read failed); overlap warnings skipped\n' "$other" >&2
+    fi
     [ -z "$opaths" ] && continue
     agency=$(jq -r --arg o "$other" '.leases[$o].agent // "?"' "$state_src" 2>/dev/null || printf '?')
     other_modules=$(modules_of_paths "$opaths")
@@ -1854,7 +1899,7 @@ preflight_merge_risks() {
       printf 'preflight: SEMANTIC-RISK: lease %s (agent %s) shares module(s) %s with this merge; re-run its checks after this merge lands\n' "$other" "$agency" "$shared" >&2
     fi
   done
-  [ "$others_read_ok" -eq 1 ] && [ "$semantic_found" = "0" ] && printf 'preflight: no shared-module semantic risk with active leases\n'
+  [ "$others_read_ok" -eq 1 ] && [ "$touched_ok" -eq 1 ] && [ "$peer_paths_ok" -eq 1 ] && [ "$semantic_found" = "0" ] && printf 'preflight: no shared-module semantic risk with active leases\n'
 }
 
 # Append one verdict to the local coordinator ledger. Append-only; the merge lock already
@@ -1988,7 +2033,10 @@ do_status() {
     # one jq pass builds the whole object. The old per-lease loop spawned ~4 processes per
     # lease (jq read, dirty git, jq merge-lock, jq emit), which cost >10s at 700 leases.
     local lock_slug selected overrides="" slug wtrel raw un
-    lock_slug=$(merge_lock_slug)
+    if ! lock_slug=$(merge_lock_slug); then
+      printf 'error: could not read the merge lock slug from coordinator state (state read failed)\n' >&2
+      return 1
+    fi
     if [ "$all" -eq 1 ]; then
       if ! selected=$(jq -r '.leases | to_entries[] | [.key, (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null); then
         printf 'error: could not read leases from coordinator state\n' >&2
@@ -2056,7 +2104,10 @@ do_status() {
     return 1
   fi
   local lock_slug
-  lock_slug=$(merge_lock_slug)
+  if ! lock_slug=$(merge_lock_slug); then
+    printf 'error: could not read the merge lock slug from coordinator state (state read failed)\n' >&2
+    return 1
+  fi
   if [ -n "$lock_slug" ]; then
     printf 'submitted: %s done: %s merge in progress: %s\n' "$submitted" "$done" "$lock_slug"
   else
@@ -2385,9 +2436,11 @@ do_doctor() {
   fi
 
   # 6. merge lock health
-  local lock_slug
-  lock_slug=$(merge_lock_slug)
-  if [ -n "$lock_slug" ]; then
+  local lock_slug lock_slug_unknown=0
+  if ! lock_slug=$(merge_lock_slug); then lock_slug=""; lock_slug_unknown=1; fi
+  if [ "$lock_slug_unknown" -eq 1 ]; then
+    say_fail "merge-lock-unreadable" "could not read the merge lock slug from coordinator state (state read failed); merge lock state unknown"
+  elif [ -n "$lock_slug" ]; then
     local scratch_exists
     scratch_exists=$(git -C "$MAIN_ROOT" branch --list "merge-check-${lock_slug}-*" | head -1)
     if [ -n "$scratch_exists" ]; then
@@ -2668,7 +2721,10 @@ do_peers() {
   esac
 
   local lock_slug turn_rows turns_json roster
-  lock_slug=$(merge_lock_slug)
+  if ! lock_slug=$(merge_lock_slug); then
+    printf 'error: could not read the merge lock slug from coordinator state (state read failed)\n' >&2
+    return 1
+  fi
   turn_rows=$(jq -r '[.leases | to_entries[] | select(.value.status == "submitted")]
                      | sort_by(.value.submittedAt // .value.createdAt // "")
                      | to_entries[] | [.value.key, (.key + 1)] | @tsv' "$STATE_FILE" 2>/dev/null || true)

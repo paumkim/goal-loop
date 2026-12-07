@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
+import { chmodSync, mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -18,7 +18,8 @@ const git = (dir: string, args: string[]) =>
     env: { ...GIT_ENV, GIT_AUTHOR_DATE: "2026-11-02T10:00:00+00:00", GIT_COMMITTER_DATE: "2026-11-02T10:00:00+00:00" },
     encoding: "utf8",
   })
-const run = (cwd: string, args: string[]) => spawnSync(SCRIPT, args, { cwd, encoding: "utf8", env: GIT_ENV })
+const run = (cwd: string, args: string[], extraEnv?: Record<string, string>) =>
+  spawnSync(SCRIPT, args, { cwd, encoding: "utf8", env: { ...GIT_ENV, ...(extraEnv ?? {}) } })
 
 let dir: string
 
@@ -139,5 +140,25 @@ describe("merge-next folds pending notes inside docs/changelog.html", () => {
     expect(result.stderr).toContain("docs/changelog.html is missing")
     expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
     expect(leaseStatus("fold-no-page")).toBe("submitted")
+  })
+
+  test("an unreadable pending note refuses the merge instead of being dropped silently", () => {
+    setup(PAGE)
+    const wtUnreadable = claimCommitSubmit("unreadable-note", "<!-- behavior-change: must-not-be-dropped -->\n")
+    const devBefore = git(dir, ["rev-parse", "dev"]).trim()
+    const realCat = spawnSync("sh", ["-c", "command -v cat"], { encoding: "utf8" }).stdout.trim()
+    const catShimDir = join(dir, "cat-shim")
+    mkdirSync(catShimDir, { recursive: true })
+    writeFileSync(
+      join(catShimDir, "cat"),
+      `#!/bin/sh\ncase "$*" in *changelog-pending*) exit 1;; esac\nexec "${realCat}" "$@"\n`,
+    )
+    chmodSync(join(catShimDir, "cat"), 0o755)
+    const unreadableEnv = { PATH: `${catShimDir}:${process.env.PATH ?? ""}` }
+    const unreadableRun = run(wtUnreadable, ["merge-next"], unreadableEnv)
+    expect(unreadableRun.status).toBe(1)
+    expect(unreadableRun.stderr).toContain("could not read the pending changelog note")
+    expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
+    expect(leaseStatus("unreadable-note")).toBe("submitted")
   })
 })
