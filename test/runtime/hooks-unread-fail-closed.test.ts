@@ -99,6 +99,28 @@ describe("unread hint fails closed", () => {
     expect(texts).not.toContain("0 unread")
   })
 
+  test("a failed address lookup shows the conservative pull hint instead of a fake empty inbox", async () => {
+    let calls = 0
+    const hook = await contextHook(
+      {
+        count: async () => {
+          calls++
+          return 0
+        },
+      },
+      async () => {
+        throw new Error("host session lookup down")
+      },
+    )
+    const event = contextEvent()
+    await hook(event)
+    expect(calls).toBe(0)
+    const texts = event.system.map((s) => s.text).join("\n")
+    expect(texts).toContain("unread-message check failed")
+    expect(texts).toContain("goal_msg_read")
+    expect(texts).not.toContain("0 unread")
+  })
+
   test("a genuinely empty inbox stays silent", async () => {
     let calls = 0
     const hook = await contextHook({

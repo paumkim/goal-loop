@@ -67,7 +67,12 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         // reply out. No tool-calling wake, no goal_msg_read drain. `evaluatorChildBySession` maps worker -> child.
         const judgeOwner = [...evaluatorChildBySession.entries()].find(([, child]) => child === to)?.[0]
         if (judgeOwner) {
-          const from = await fromLookup
+          let from: string
+          try {
+            from = await fromLookup
+          } catch (error) {
+            return { content: `goal_msg_send could not resolve the sender address (${String(error)}); message not sent.` }
+          }
           const replied = await replyViaJudge(judgeOwner, from, text)
           // `replyViaJudge` already reports success by returning true. Counting the *sender's*
           // inbox said nothing about delivery to the recipient and depended on unrelated mail.
@@ -75,7 +80,13 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
             ? `Judge replied to ${from}.`
             : `Judge could not produce a reply; no reply was delivered to ${from}.` }
         }
-        const [from, address] = await Promise.all([fromLookup, agentIdFor(to)])
+        let from: string
+        let address: string
+        try {
+          ;[from, address] = await Promise.all([fromLookup, agentIdFor(to)])
+        } catch (error) {
+          return { content: `goal_msg_send could not resolve the session address (${String(error)}); message not sent.` }
+        }
         // Wake on every real message. The old empty -> non-empty guard stranded a mailbox forever when one
         // wake was lost (host restart) or refused: later messages saw unread mail and skipped their wake.
         // The steer now carries the bodies and drains them on success, so goal_msg_read stays the manual
@@ -138,7 +149,13 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
       async execute(_input, toolContext) {
         // The address lookup and the session-report load do not depend on each other; batch them so one
         // goal_msg_read call costs one round-trip instead of two.
-        const [agent, loadedReports] = await Promise.all([agentIdFor(toolContext.sessionID), loadReports()])
+        let agent: string
+        let loadedReports: Awaited<ReturnType<typeof loadReports>>
+        try {
+          ;[agent, loadedReports] = await Promise.all([agentIdFor(toolContext.sessionID), loadReports()])
+        } catch (error) {
+          return { content: `goal_msg_read could not resolve your session address (${String(error)}); inbox not checked.` }
+        }
         const messages = await messaging.drain(agent)
         const content = messages.length === 0
           ? `No messages for ${agent}.`

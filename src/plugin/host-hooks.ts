@@ -138,9 +138,17 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // lookup are independent and both are needed on every worker request. The harness child has no mailbox, so
       // it keeps only the cheap storage read and never pays for agentIdFor.
       const workerRequest = agentID !== EVALUATOR_AGENT_ID
+      // A failed address lookup is unknown, not the session's own id: flag it so the unread hint below
+      // takes its conservative-nudge branch instead of counting the child's (empty) inbox.
+      let addressLookupFailed = false
       const [hadGoal, prefetchedAddress] = await Promise.all([
         controller.hasRecord(event.sessionID),
-        workerRequest ? agentIdFor(event.sessionID) : Promise.resolve(undefined),
+        workerRequest
+          ? agentIdFor(event.sessionID).catch(() => {
+              addressLookupFailed = true
+              return undefined
+            })
+          : Promise.resolve(undefined),
       ])
       // Standing activation rule: in a coordinator repo every worker request carries the claim-before-edit
       // flow, not only requests that happen to have a live goal and the system reminder enabled. Without this,
@@ -245,7 +253,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         // Fail closed on a transient storage read error: one bounded retry, then a conservative nudge instead
         // of silently reporting an empty inbox. A real empty inbox stays silent, so the hint remains a signal.
         let unread: number | undefined
-        for (let attempt = 0; attempt < 2; attempt++) {
+        for (let attempt = 0; !addressLookupFailed && attempt < 2; attempt++) {
           try {
             unread = await messaging.count(address)
             break
@@ -264,7 +272,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
             text: `goal-loop: ${unread} unread agent message(s). Call goal_msg_read to retrieve and clear them.`,
           })
         }
-        if (background.otherParentAddresses(address).length > 0) {
+        if (!addressLookupFailed && background.otherParentAddresses(address).length > 0) {
           event.system.push({ type: "text", text: PEER_PARENTS_HINT })
         }
       }
