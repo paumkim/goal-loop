@@ -1,5 +1,5 @@
 import { errorMessage } from "../../core/errors/index.ts"
-import { artifactEvidenceSatisfied, checkReuseKey, computeScopePolicy, currentHead, evaluateCoveragePolicy, resolveVerifyChecks } from "../../core/evidence/verify-matrix.ts"
+import { artifactEvidenceSatisfied, checkReuseKey, computeScopePolicy, currentHeadState, evaluateCoveragePolicy, resolveVerifyChecks } from "../../core/evidence/verify-matrix.ts"
 import { renderTranscript } from "../../core/judging/transcript.ts"
 import { formatDuration, stripControls, truncate } from "../../core/ui/format.ts"
 import {
@@ -49,7 +49,8 @@ export async function verifyMet(
     return { result }
   }
 
-  const head = currentHead(host.directoryFor(sessionID))
+  const headProbe = currentHeadState(host.directoryFor(sessionID))
+  const head = headProbe.kind === "sha" ? headProbe.sha : undefined
   const turn = record.turns
   if (!runtime.verifyCache || runtime.verifyCache.turn !== turn || runtime.verifyCache.head !== head) {
     runtime.verifyCache = { head, turn, results: new Map() }
@@ -179,6 +180,47 @@ export async function verifyMet(
       ...(malformed.length ? { malformedGoalChecks: malformed.map((m) => ({ raw: m.raw, reason: m.reason })) } : {}),
     }
     return { result, matrix }
+  }
+
+  if (headProbe.kind === "unknown") {
+    // A repository whose HEAD cannot be read proves no scoping basis: required command evidence
+    // would be recorded "scoped to current checkout/HEAD" for a HEAD nobody read, and the reuse
+    // cache would key it `head:none` across actual HEADs. Fail closed like the no-verifier arm.
+    // A proved-none HEAD (outside a repository, unborn branch, HEAD absent) keeps the old path.
+    const checksEvidence: VerifyCheckEvidence[] = applicable.map((x) => ({
+      id: x.def.id,
+      type: x.def.type,
+      ...(x.def.label ? { label: x.def.label } : {}),
+      command: x.def.command,
+      source: x.def.source,
+      evidenceMode: x.def.evidence,
+      runState: "skipped" as const,
+      executionMode: "skipped" as const,
+      required: x.requiredNow,
+      scoped: false,
+      scopeDecision: "HEAD unknown in this repository (fail closed)",
+      pass: false,
+      code: null,
+      skipped: true,
+      durationMs: 0,
+      ...(x.def.artifactPatterns.length ? { artifactPatterns: [...x.def.artifactPatterns] } : {}),
+      reason: "repository HEAD could not be read (unknown, not none); required evidence cannot be proved scoped to the current HEAD",
+      nextAction: `Restore a readable HEAD in this repository, then produce fresh scoped evidence for check ${x.def.id} (${x.def.type}).`,
+    }))
+    const missingIds = checksEvidence.filter((e) => e.required).map((e) => e.id)
+    const matrix: VerdictVerificationMatrix = {
+      profile,
+      broadGoal,
+      pass: false,
+      checks: checksEvidence,
+      missing: missingIds,
+      coverageReasons: [],
+      timing: { totalMs: 0, concurrency: clampedVerifyConcurrency(config.evaluator.verifyConcurrency), parallel: false, reused: 0, executed: 0, skipped: checksEvidence.length },
+      ...(malformed.length ? { malformedGoalChecks: malformed.map((m) => ({ raw: m.raw, reason: m.reason })) } : {}),
+    }
+    const primary = checksEvidence.find((e) => e.required) ?? checksEvidence[0]
+    if (primary) record.lastVerify = { command: primary.command, code: primary.code, at: host.deps.clock.now() }
+    return fail(`Verification matrix not satisfied for ${broadGoal ? "broad" : "scoped"} goal (profile ${profile}): repository HEAD is unknown (could not be read), so required checks cannot be proved scoped to the current HEAD (fail closed).`, matrix)
   }
 
   const { evidence, startedAt } = await gatherVerifyEvidence(host, { record, runtime, applicable, head, transcriptText })
