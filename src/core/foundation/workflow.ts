@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { branchExists, findRepository, headSha } from "../coordinator/git.ts"
+import { isRecord } from "../coordinator/wire.ts"
 
 export interface WorkflowLayoutResult {
   readonly created: string[]
@@ -474,12 +475,7 @@ function packageCheckScript(projectRoot: string): string | undefined {
   if (!existsSync(path)) return undefined
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"))
-    // A non-object root or `scripts` field reads as "no check" here; the scaffold run's
-    // `ensurePackageCheckScript` below traces the invalid shape once, so this probe stays silent.
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined
-    const scripts = (parsed as Record<string, unknown>).scripts
-    if (typeof scripts !== "object" || scripts === null || Array.isArray(scripts)) return undefined
-    const check = (scripts as Record<string, unknown>).check
+    const check = isRecord(parsed) && isRecord(parsed.scripts) ? parsed.scripts.check : undefined
     return typeof check === "string" ? check : undefined
   } catch {
     return undefined
@@ -523,47 +519,20 @@ function insertScriptEntry(text: string, key: string, value: string): string {
 }
 
 /**
- * Add a `scripts.check:boundaries` starter only when a package.json exists and has no such script.
- * Never clobbers an existing script and never rewrites the file's formatting. The conventional
- * `check` name is left alone: the starter exits 0 until wired, so it must not masquerade as the real
- * project check.
+ * Add a `scripts.check:boundaries` starter only when a package.json exists and has no such script; never clobbers an existing script or reformats the file, and shape-invalid roots/`scripts` throw into the traced failure below instead of being silently skipped or shadowed by a duplicate key. The conventional `check` name is left alone (the starter exits 0 until wired, so it must not masquerade as the real check).
  */
 function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added" | "present" | "missing" | "failed" {
   const path = join(projectRoot, "package.json")
   try {
     const original = readFileSync(path, "utf8")
     const parsed: unknown = JSON.parse(original)
-    // A non-object root has no `scripts` to read or extend: failing the shape here routes it
-    // through the same traced failure below instead of silently skipping the boundary script
-    // (only null previously threw in by accident). A non-object `scripts` field must fail the
-    // same way rather than falling through to `insertScriptEntry`, which would append a second
-    // `scripts` key and shadow the user's field in the rewritten file.
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      throw new Error("package.json has invalid shape: expected a JSON object")
-    }
-    const scriptsValue = (parsed as Record<string, unknown>).scripts
-    if (
-      scriptsValue !== undefined &&
-      (typeof scriptsValue !== "object" || scriptsValue === null || Array.isArray(scriptsValue))
-    ) {
-      throw new Error('package.json has invalid shape: "scripts" must be an object')
-    }
-    const scripts = (scriptsValue ?? {}) as Record<string, unknown>
+    if (!isRecord(parsed)) throw new Error("package.json has invalid shape: expected a JSON object")
+    if (parsed.scripts !== undefined && !isRecord(parsed.scripts)) throw new Error('package.json has invalid shape: "scripts" must be an object')
+    const scripts = (parsed.scripts ?? {}) as Record<string, unknown>
     if (typeof scripts[BOUNDARY_CHECK_SCRIPT_KEY] === "string") return "present"
     const updated = insertScriptEntry(original, BOUNDARY_CHECK_SCRIPT_KEY, BOUNDARY_CHECK_SCRIPT_VALUE)
     const verify: unknown = JSON.parse(updated)
-    const verifyScripts =
-      typeof verify === "object" && verify !== null && !Array.isArray(verify)
-        ? (verify as Record<string, unknown>).scripts
-        : undefined
-    if (
-      !verifyScripts ||
-      typeof verifyScripts !== "object" ||
-      Array.isArray(verifyScripts) ||
-      typeof (verifyScripts as Record<string, unknown>)[BOUNDARY_CHECK_SCRIPT_KEY] !== "string"
-    ) {
-      return "missing"
-    }
+    if (!isRecord(verify) || typeof (verify.scripts as Record<string, unknown> | undefined)?.[BOUNDARY_CHECK_SCRIPT_KEY] !== "string") return "missing"
     writeFileSync(path, updated, "utf8")
     return "added"
   } catch (error) {
