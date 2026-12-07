@@ -1,6 +1,6 @@
 /** docs-auto: pipeline-owned changelog + SPEC anchor generation for coordinator merges. */
 import { describe, expect, test } from "bun:test"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -146,6 +146,27 @@ describe("docs-auto CLI on a temp repo", () => {
       // idempotent
       execFileSync("bun", [SCRIPT, "cli-slug", base], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
       expect(readFileSync(join(dir, "docs", "changelog.html"), "utf8")).toBe(changelog)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a bogus base ref fails before writing instead of recording a false no-change note", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docs-auto-"))
+    try {
+      git(dir, ["init", "-q", "-b", "dev"])
+      mkdirSync(join(dir, "docs"), { recursive: true })
+      writeFileSync(join(dir, "docs", "changelog.html"), PAGE)
+      writeFileSync(join(dir, "SPEC.md"), SPEC)
+      writeFileSync(join(dir, "a.txt"), "x\n")
+      git(dir, ["add", "-A"])
+      git(dir, ["commit", "-q", "-m", "initial"])
+      const bogusRun = spawnSync("bun", [SCRIPT, "bogus-slug", "no-such-ref"], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+      expect(bogusRun.status).toBe(1)
+      expect(bogusRun.stderr).toContain("could not be resolved")
+      // Nothing was written: no false factual note, no SPEC anchor.
+      expect(readFileSync(join(dir, "docs", "changelog.html"), "utf8")).toBe(PAGE)
+      expect(readFileSync(join(dir, "SPEC.md"), "utf8")).toBe(SPEC)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

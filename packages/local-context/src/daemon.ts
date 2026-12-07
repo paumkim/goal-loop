@@ -117,11 +117,28 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
     void store.enqueue(scrubEvent(event, extraPatterns)).catch((error) => reportFailure("event insert", error))
   }
 
+  // Dropped socket lines still drop, but leave one trace per kind: a client
+  // sending garbage forever must not spam stderr, and a silently deaf daemon
+  // must not read as healthy. The raw line is never reported (it may carry secrets).
+  const reportedDropKinds = new Set<string>()
+  const reportDropOnce = (kind: string, what: string, error: unknown): void => {
+    if (reportedDropKinds.has(kind)) return
+    reportedDropKinds.add(kind)
+    reportFailure(what, error)
+  }
+
   const handleLine = (line: string): void => {
     const trimmed = line.trim()
-    if (trimmed === "" || trimmed.length > SOCKET_LINE_MAX_BYTES) return
+    if (trimmed === "") return
+    if (trimmed.length > SOCKET_LINE_MAX_BYTES) {
+      reportDropOnce("overlong-line", "overlong shell event line dropped", new Error(`line exceeded ${SOCKET_LINE_MAX_BYTES} bytes`))
+      return
+    }
     const event = normalizeShellEvent(trimmed, extraPatterns)
-    if (!event) return
+    if (!event) {
+      reportDropOnce("invalid-line", "invalid shell event dropped", new Error("line did not normalize to a shell event"))
+      return
+    }
     accept(event)
   }
 
@@ -135,6 +152,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
       buffer += chunk
       if (buffer.length > SOCKET_LINE_MAX_BYTES * 4) {
         // Overlong line: drop what accumulated; keep listening for a newline.
+        reportDropOnce("overlong-line", "overlong shell event line dropped", new Error(`line exceeded ${SOCKET_LINE_MAX_BYTES * 4} bytes`))
         buffer = buffer.slice(-SOCKET_LINE_MAX_BYTES)
       }
       let newline = buffer.indexOf("\n")
@@ -145,7 +163,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
         newline = buffer.indexOf("\n")
       }
     })
-    socket.on("error", () => undefined)
+    socket.on("error", (error) => reportDropOnce("socket-error", "socket error", error))
     // Flush a trailing unterminated line on close.
     socket.on("end", () => {
       if (buffer.trim() !== "") handleLine(buffer)

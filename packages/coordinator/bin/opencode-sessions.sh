@@ -122,15 +122,23 @@ opencode_session_roster() {
         break
       fi
       sessions_json=$(jq -cn --argjson acc "$sessions_json" --argjson page "$page_sessions" '$acc + $page')
-      next_cursor=$(printf '%s' "$page" | jq -r '.cursor.next // empty' 2>/dev/null || true)
+      # A cursor jq failure is not "pagination exhausted": discard the candidate
+      # like a failed page fetch above, instead of silently truncating the roster.
+      if ! next_cursor=$(printf '%s' "$page" | jq -r '.cursor.next // empty' 2>/dev/null); then
+        sessions_json=""
+        break
+      fi
       [ -n "$next_cursor" ] || break
       # cursor is opaque base64url; encode any padding before putting it in the query.
       page_cursor="${next_cursor//=/%3D}"
     done
     [ -n "$sessions_json" ] || continue
+    # A failed active read is not "nobody running": discard the candidate so the
+    # roster degrades to available:false instead of reporting every live session idle.
     if ! active_json=$(opencode_curl "$url/api/session/active" "$password" 2>/dev/null) ||
        ! active_json=$(printf '%s' "$active_json" | jq -c '(.data // {}) | with_entries(.value = true)' 2>/dev/null); then
-      active_json="{}"
+      sessions_json=""
+      continue
     fi
     base_url="$url"
     base_password="$password"

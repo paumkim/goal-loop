@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, symlinkSync, utimesSync } from "node:fs"
+import { chmodSync, mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, symlinkSync, utimesSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 
@@ -47,6 +47,16 @@ const setup = (checkScript: string, extraConfig: Record<string, string> = {}) =>
 afterEach(() => {
   if (dir) rmSync(dir, { recursive: true, force: true })
 })
+
+/** A `git` shim on PATH that fails only invocations matching `pattern` (exit 128), else delegates. */
+const failingGitShim = (pattern: string): Record<string, string> => {
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim()
+  const shimDir = join(dir, "git-shim")
+  mkdirSync(shimDir, { recursive: true })
+  writeFileSync(join(shimDir, "git"), `#!/bin/sh\ncase "$*" in *"${pattern}"*) exit 128;; esac\nexec "${realGit}" "$@"\n`)
+  chmodSync(join(shimDir, "git"), 0o755)
+  return { PATH: `${shimDir}:${process.env.PATH ?? ""}` }
+}
 
 /** Loop a worktree's git index: rev-parse still succeeds, but git status fails (ELOOP). */
 const loopGitIndex = (wt: string) => {
@@ -384,6 +394,26 @@ describe("lease-scoped paths, enforced at submit (requirement 3)", () => {
     expect(forced.status).toBe(0)
     expect(forced.stderr).toContain("could not inspect uncommitted work")
     expect(lease("blind-submit").status).toBe("submitted")
+  })
+
+  test("submit refuses when the scope diff fails instead of reading every commit as in-scope", () => {
+    setup("true")
+    const claim = run(dir, ["claim", "blind-scope", "--agent", "t", "--paths", "."])
+    expect(claim.status).toBe(0)
+    const wt = join(dir, "worktree", "wt-blind-scope")
+    writeFileSync(join(wt, "committed.txt"), "in\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "c"], "2026-11-02T10:00:00+00:00")
+    const shimEnv = failingGitShim("diff --name-only")
+    const submit = run(wt, ["submit"], shimEnv)
+    expect(submit.status).toBe(1)
+    expect(submit.stderr).toContain("could not inspect committed files")
+    expect(lease("blind-scope").status).toBe("claimed")
+
+    const forced = run(wt, ["submit", "--force"], shimEnv)
+    expect(forced.status).toBe(0)
+    expect(forced.stderr).toContain("could not inspect committed files")
+    expect(lease("blind-scope").status).toBe("submitted")
   })
 
   test("submit --force leaves uncommitted files behind and lands only committed work", () => {

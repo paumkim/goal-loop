@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 
@@ -52,6 +52,16 @@ const claimCommitSubmit = (slug: string, files: Record<string, string>, date: st
 
 const lease = (slug: string) =>
   JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8")).leases[slug]
+
+/** A `git` shim on PATH that fails only invocations matching `pattern` (exit 128), else delegates. */
+const failingGitShim = (pattern: string): Record<string, string> => {
+  const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim()
+  const shimDir = join(dir, "git-shim")
+  mkdirSync(shimDir, { recursive: true })
+  writeFileSync(join(shimDir, "git"), `#!/bin/sh\ncase "$*" in *"${pattern}"*) exit 128;; esac\nexec "${realGit}" "$@"\n`)
+  chmodSync(join(shimDir, "git"), 0o755)
+  return { PATH: `${shimDir}:${process.env.PATH ?? ""}` }
+}
 
 describe("coordinator lease race fixes", () => {
   test("N parallel claims all survive in state.json (no dropped lease)", async () => {
@@ -436,6 +446,20 @@ describe("coordinator lease race fixes", () => {
     expect(out).toContain("FIFO head")
     expect(result.status).toBe(1)
     expect(lease("target").status).toBe("submitted")
+  })
+
+  test("release refuses when the ahead count cannot be read instead of reading it as a clean 0", () => {
+    setup("true")
+    expect(run(dir, ["claim", "alpha", "--agent", "t", "--paths", "alpha.txt"]).status).toBe(0)
+    const shimEnv = failingGitShim("rev-list --count")
+    const blockedRelease = run(dir, ["release", "alpha"], shimEnv)
+    expect(blockedRelease.status, blockedRelease.stderr).toBe(1)
+    expect(blockedRelease.stderr).toContain("ahead count unknown")
+    expect(lease("alpha").status).toBe("claimed")
+
+    const forced = run(dir, ["release", "alpha", "--force"], shimEnv)
+    expect(forced.status, forced.stderr).toBe(0)
+    expect(lease("alpha").status).toBe("done")
   })
 
   test("a crafted lease worktree path cannot reach outside the repository", () => {

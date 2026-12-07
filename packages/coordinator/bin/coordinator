@@ -1253,16 +1253,26 @@ do_submit() {
   release_submit_lock
 
   # Enforce the lease's claimed paths against the commits on this branch.
+  # A failed base/diff inspection is not an empty diff: refuse rather than submit
+  # as in-scope, exactly like the git-status gate below (unknown is never clean).
   local base
   base=$(git merge-base "$DEV_BRANCH" HEAD 2>/dev/null | head -n1 || true)
   if [ -z "$base" ]; then
     base=$(git rev-list --max-parents=0 HEAD 2>/dev/null | head -n1 || true)
   fi
-  local files f violations=()
+  local files="" f violations=() scope_ok=1
   if [ -n "$base" ]; then
-    files=$(git diff --name-only "$base"...HEAD 2>/dev/null || true)
+    files=$(git diff --name-only "$base"...HEAD 2>/dev/null) || scope_ok=0
   else
-    files=$(git diff --name-only HEAD~1...HEAD 2>/dev/null || true)
+    scope_ok=0
+  fi
+  if [ "$scope_ok" -ne 1 ]; then
+    if [ "$force" -ne 1 ]; then
+      printf 'error: could not inspect committed files on %s (git base/diff failed); refusing to submit as in-scope\n' "$branch" >&2
+      printf '  fix git, or re-run with submit --force to submit without verifying the claimed paths\n' >&2
+      exit 1
+    fi
+    printf 'warning: submit --force: could not inspect committed files on %s (git base/diff failed); claimed paths were NOT verified\n' "$branch" >&2
   fi
   while IFS= read -r f; do
     [ -z "$f" ] && continue
@@ -1447,12 +1457,14 @@ do_release() {
   warn_legacy_lease_path "$wt_rel"
   wt_abs="$MAIN_ROOT/$wt_rel"
 
-  local ahead=0 against
+  local ahead=0 against="$DEV_BRANCH"
   if git -C "$MAIN_ROOT" show-ref --verify --quiet "refs/heads/$branch"; then
     against="$DEV_BRANCH"
     git -C "$MAIN_ROOT" rev-parse --verify --quiet "$DEV_BRANCH" >/dev/null 2>&1 || against="HEAD"
-    ahead=$(git -C "$MAIN_ROOT" rev-list --count "$against..$branch" 2>/dev/null | tr -d ' ' || printf '0')
-    [ -z "$ahead" ] && ahead=0
+    # Unknown ahead count is never a clean 0 (same posture as dirty_count below):
+    # a failed rev-list blocks a non-force release instead of deleting the lease.
+    ahead=$(git -C "$MAIN_ROOT" rev-list --count "$against..$branch" 2>/dev/null | tr -d ' ') || ahead=x
+    [ -z "$ahead" ] && ahead=x
   fi
 
   local dirty_n=0 dirty_desc
@@ -1463,6 +1475,11 @@ do_release() {
     dirty_n=$(dirty_count "$wt_abs")
     [ -z "$dirty_n" ] && dirty_n=x
   fi
+  if [ "$ahead" = "x" ]; then
+    ahead_desc="ahead count unknown (could not be inspected)"
+  else
+    ahead_desc="$ahead commit(s) ahead of $against"
+  fi
   if [ "$dirty_n" = "x" ]; then
     dirty_desc="uncommitted state unknown (worktree could not be inspected)"
   else
@@ -1471,7 +1488,7 @@ do_release() {
 
   if [ "$ahead" != "0" ] || [ "$dirty_n" != "0" ]; then
     if [ "$force" -ne 1 ]; then
-      printf 'error: lease %s holds unsubmitted work (%s commit(s) ahead of %s, %s); submit it, or release --force to abandon it deliberately\n' "$slug" "$ahead" "$against" "$dirty_desc" >&2
+      printf 'error: lease %s holds unsubmitted work (%s, %s); submit it, or release --force to abandon it deliberately\n' "$slug" "$ahead_desc" "$dirty_desc" >&2
       printf '  nothing is deleted either way: a branch with commits stays and uncommitted bytes go to refs/coordinator/saved/\n' >&2
       release_release_lock
       exit 1
