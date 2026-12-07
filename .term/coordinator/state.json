@@ -3704,13 +3704,27 @@
       "paths": "script/gate/bloat-budget.ts,script/gate/bloat-budget.json,test/script/bloat-budget.test.ts,script/README.md,package.json",
       "branch": "wt/bloat-budget",
       "worktree": "worktree/wt-bloat-budget",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-07T01:30:22Z",
       "activityAt": "2026-12-07T01:34:58Z",
       "activity": "submitted bloat-budget — awaiting merge",
       "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
       "sessionAt": "2026-12-07T01:30:23Z",
-      "submittedAt": "2026-12-07T01:34:58Z"
+      "submittedAt": "2026-12-07T01:34:58Z",
+      "mergedAt": "2026-12-07T01:41:14Z",
+      "mergedInto": "dev"
+    },
+    "plugin-prompt-await-and-decoder": {
+      "agent": "build",
+      "paths": "src/plugin/goal-loop/raw-directive.ts,src/plugin/setup.ts,test/plugin/loop-raw-queue-cutover.test.ts,test/plugin/setup.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/plugin-prompt-await-and-decoder",
+      "worktree": "worktree/wt-plugin-prompt-await-and-decoder",
+      "status": "claimed",
+      "createdAt": "2026-12-07T01:37:06Z",
+      "activityAt": "2026-12-07T01:37:06Z",
+      "activity": "claimed plugin-prompt-await-and-decoder — ready for work",
+      "session": "ses_db2696c56ffeSqtVhyRT3IQ3Ta",
+      "sessionAt": "2026-12-07T01:37:06Z"
     }
   },
   "mergeLock": null,
