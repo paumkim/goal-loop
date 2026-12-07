@@ -392,26 +392,27 @@ function ensureCoordinatorWorkplaceLayout(projectRoot: string): { created: strin
   return { created, existing }
 }
 
-/** `devBranch` from `.term/coordinator/config.json`, defaulting to `dev`. */
-function coordinatorDevBranch(projectRoot: string, notes: string[]): string {
+/** `devBranch` from `.term/coordinator/config.json`: `dev` when absent or unnamed, `undefined`
+ * when present but unreadable/malformed/invalid — the configured branch is unknown, and
+ * creating the default ref beside it would prove nothing. */
+function coordinatorDevBranch(projectRoot: string, notes: string[]): string | undefined {
   try {
     const config: unknown = JSON.parse(readFileSync(join(projectRoot, ".term", "coordinator", "config.json"), "utf8"))
     // A non-object root, or a present-but-invalid devBranch, has no usable branch to read:
-    // trace it like the malformed case below instead of silently creating the default `dev`.
+    // trace it like the malformed case below and create nothing, instead of the default `dev`.
     const record = typeof config === "object" && config !== null && !Array.isArray(config) ? config as Record<string, unknown> : undefined
     if (!record || ("devBranch" in record && !(typeof record.devBranch === "string" && record.devBranch.trim()))) {
       const shapeError = new Error(record ? "devBranch has invalid shape: expected a non-empty string" : "coordinator config has invalid shape: expected a JSON object")
-      notes.push(`.term/coordinator/config.json: has invalid shape (${String(shapeError)}), using "dev" branch`)
-      return "dev"
+      notes.push(`.term/coordinator/config.json: has invalid shape (${String(shapeError)}), integration branch unknown; creating none`)
+      return undefined
     }
     if (typeof record.devBranch === "string" && record.devBranch.trim()) return record.devBranch.trim()
   } catch (error) {
     // A missing config is the ordinary plain-repo case and stays silent. Any other failure
-    // (unreadable or malformed) still falls back to the seeded default, but leaves a trace in
-    // `notes` — logged once per startup as "startup scaffold" — instead of silently creating
-    // `dev` when the configured branch may have been something else.
+    // leaves a trace and creates no branch: the configured branch may have been something else.
     if (!provesAbsence(error)) {
-      notes.push(`.term/coordinator/config.json: could not be read (${String(error)}), using "dev" branch`)
+      notes.push(`.term/coordinator/config.json: could not be read (${String(error)}), integration branch unknown; creating none`)
+      return undefined
     }
   }
   return "dev"
@@ -658,7 +659,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     // The coordinator workflow expects a `dev` integration branch. Create it at current HEAD when missing;
     // never switch branches, rename `main`, or move an existing ref. No commits yet -> nothing to point at.
     const devBranch = coordinatorDevBranch(projectRoot, notes)
-    if (ensureGitBranch(projectRoot, devBranch)) {
+    if (devBranch !== undefined && ensureGitBranch(projectRoot, devBranch)) {
       created.push(`.git/refs/heads/${devBranch}`)
       notes.push(`git: created ${devBranch} branch at HEAD`)
     }

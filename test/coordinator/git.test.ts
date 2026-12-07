@@ -243,6 +243,46 @@ describe("resolveCommitPolicy", () => {
     expect(policy.branch).toBe("dev")
     expect(policy.reason).toBe("repository found")
   })
+  test("a coordinator repo with an unreadable HEAD and no proved target switches the rule off instead of naming the absent requested branch", () => {
+    const root = repo(["main"], "main")
+    mkdirSync(join(root, ".term", "coordinator"), { recursive: true })
+    // Detection holds on the markers; the config names no devBranch, so the target would
+    // fall through branchExists (absent) and currentBranch (unreadable reads the same as
+    // detached there) to the requested branch this repository proved it does not have.
+    writeFileSync(join(root, ".term/coordinator/config.json"), '{"worktreeDir":"worktree"}')
+    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    rmSync(join(root, ".git", "HEAD"))
+    loopSymlink(join(root, ".git", "HEAD"))
+    const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, root)
+    expect(policy.required).toBe(false)
+    expect(policy.branch).toBe("dev")
+    expect(policy.reason).toContain("HEAD could not be read")
+  })
+
+  test("a coordinator repo whose config names the dev branch keeps coordinator mode even when HEAD is unreadable", () => {
+    const root = repo(["main"], "main")
+    mkdirSync(join(root, ".term", "coordinator"), { recursive: true })
+    // The config proves the merge target on its own; HEAD is never consulted for it.
+    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":"integration","worktreeDir":"worktree"}')
+    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    rmSync(join(root, ".git", "HEAD"))
+    loopSymlink(join(root, ".git", "HEAD"))
+    const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, root)
+    expect(policy.required).toBe(true)
+    expect(policy.mode).toBe("coordinator")
+    expect(policy.branch).toBe("integration")
+  })
+
+  test("forced coordinator mode with an unreadable HEAD and an absent requested branch switches the rule off", () => {
+    const root = repo(["main"], "main")
+    rmSync(join(root, ".git", "HEAD"))
+    loopSymlink(join(root, ".git", "HEAD"))
+    const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: true }, root)
+    expect(policy.required).toBe(false)
+    expect(policy.branch).toBe("dev")
+    expect(policy.reason).toContain("HEAD could not be read")
+  })
+
   test("a coordinator repo resolves to coordinator mode on auto", () => {
     const root = repo(["dev", "main"], "dev")
     mkdirSync(join(root, ".term", "coordinator"), { recursive: true })

@@ -258,10 +258,23 @@ export function resolveCommitPolicy(request: CommitRequest, directory: string, c
     // Coordinator state lives at the main checkout, not in a linked worktree's committed snapshot.
     const detected = detectCoordinator(coordinatorRoot(repository), coordinatorBin, onError)
     if (detected) {
-      const target = detected.devBranch ?? (branchExists(repository.gitDir, request.branch) ? request.branch : undefined) ?? currentBranch(repository.gitDir) ?? request.branch
+      const requested = branchExists(repository.gitDir, request.branch) ? request.branch : undefined
+      const target = detected.devBranch ?? requested ?? currentBranch(repository.gitDir)
+      // No proved target and an unreadable HEAD: naming the requested (proved-absent) branch
+      // would direct merges at a branch this repository may not have. Same guard as direct mode.
+      if (!target && headState(repository.gitDir).kind === "unreadable") {
+        return {
+          required: false,
+          branch: request.branch,
+          mode: "coordinator",
+          reason: "HEAD could not be read; checked-out branch unknown",
+          ...(detected.coordinatorBin ? { coordinatorBin: detected.coordinatorBin } : {}),
+          worktreeDir: detected.worktreeDir,
+        }
+      }
       return {
         required: true,
-        branch: target,
+        branch: target ?? request.branch,
         mode: "coordinator",
         reason: "coordinator repository detected; wt/<slug> + submit flow",
         ...(detected.coordinatorBin ? { coordinatorBin: detected.coordinatorBin } : {}),
@@ -269,10 +282,21 @@ export function resolveCommitPolicy(request: CommitRequest, directory: string, c
       }
     }
     if (request.coordinator === true) {
-      const target = branchExists(repository.gitDir, request.branch) ? request.branch : currentBranch(repository.gitDir) ?? request.branch
+      const requested = branchExists(repository.gitDir, request.branch) ? request.branch : undefined
+      const target = requested ?? currentBranch(repository.gitDir)
+      if (!target && headState(repository.gitDir).kind === "unreadable") {
+        return {
+          required: false,
+          branch: request.branch,
+          mode: "coordinator",
+          reason: "HEAD could not be read; checked-out branch unknown",
+          ...(coordinatorBin ? { coordinatorBin } : {}),
+          worktreeDir: "worktree",
+        }
+      }
       return {
         required: true,
-        branch: target,
+        branch: target ?? request.branch,
         mode: "coordinator",
         reason: "coordinator mode forced by configuration",
         ...(coordinatorBin ? { coordinatorBin } : {}),
