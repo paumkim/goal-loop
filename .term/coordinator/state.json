@@ -4468,6 +4468,21 @@
       ],
       "mergedAt": "2026-12-07T13:51:55Z",
       "mergedInto": "dev"
+    },
+    "merge-next-git-probe-unknowns": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,test/coordinator/coordinator-merge-safety.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/merge-next-git-probe-unknowns",
+      "worktree": "worktree/wt-merge-next-git-probe-unknowns",
+      "status": "done",
+      "createdAt": "2026-12-07T14:00:02Z",
+      "activityAt": "2026-12-07T14:06:00Z",
+      "activity": "submitted merge-next-git-probe-unknowns — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T14:00:02Z",
+      "submittedAt": "2026-12-07T14:06:00Z",
+      "mergedAt": "2026-12-07T14:08:54Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
