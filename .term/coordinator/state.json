@@ -4208,6 +4208,26 @@
       ],
       "mergedAt": "2026-12-07T09:25:06Z",
       "mergedInto": "dev"
+    },
+    "script-argv-shape-validate": {
+      "agent": "build",
+      "paths": "src/plugin/setup.ts,src/tui/app.tsx,src/core/judging/mirror.ts,script/gate/wiring-audit.ts,script/gate/docs-auto.ts,script/gate/version-pins.ts,script/gate/spec-check.ts,script/gate/tui-load-check.ts,script/gate/codequality.ts,script/gate/bloat-budget.ts,script/gate/docs-watch.ts,script/check-boundaries.mjs,script/diag/spec-anchors.ts,script/diag/coordinator-bench.ts,script/diag/backlog-harvest.ts,script/diag/clear-caches.ts,test/plugin/setup.test.ts,test/tui/mirror.test.ts,test/spec/spec-anchors.test.ts,test/script/coordinator-bench.test.ts,test/script/script-argv.test.ts,test/core/parse.test.ts,SPEC.md,docs/changelog.html,script/README.md",
+      "branch": "wt/script-argv-shape-validate",
+      "worktree": "worktree/wt-script-argv-shape-validate",
+      "status": "done",
+      "createdAt": "2026-12-07T09:28:53Z",
+      "activityAt": "2026-12-07T09:37:54Z",
+      "activity": "submitted script-argv-shape-validate — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T09:28:53Z",
+      "submittedAt": "2026-12-07T09:37:54Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-07T09:37:54Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-12-07T09:40:31Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
