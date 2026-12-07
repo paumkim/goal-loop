@@ -3734,12 +3734,15 @@
       "paths": "script/gate/docs-auto.ts,test/coordinator/docs-auto.test.ts",
       "branch": "wt/changelog-note-cap",
       "worktree": "worktree/wt-changelog-note-cap",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-07T01:44:25Z",
-      "activityAt": "2026-12-07T01:44:25Z",
-      "activity": "claimed changelog-note-cap — ready for work",
+      "activityAt": "2026-12-07T01:47:37Z",
+      "activity": "submitted changelog-note-cap — awaiting merge",
       "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
-      "sessionAt": "2026-12-07T01:44:25Z"
+      "sessionAt": "2026-12-07T01:44:25Z",
+      "submittedAt": "2026-12-07T01:47:37Z",
+      "mergedAt": "2026-12-07T01:52:25Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
