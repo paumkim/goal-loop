@@ -11,6 +11,20 @@
 import { join } from "node:path";
 import { triageTrackedFiles } from "../../src/core/telemetry/todo-candidates.ts";
 
+// Validate argv before the scan below (guarded so import behavior is unchanged): no arguments accepted.
+if (import.meta.main) {
+  const argv = process.argv.slice(2);
+  const usage = "usage: bun script/diag/todo-triage-audit.ts";
+  if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+    console.log(usage);
+    process.exit(0);
+  }
+  if (argv.length > 0) {
+    console.error(usage);
+    process.exit(2);
+  }
+}
+
 const root = join(import.meta.dir, "..", "..");
 let skippedUnreadable = 0;
 const result = triageTrackedFiles(root, (error) => {
