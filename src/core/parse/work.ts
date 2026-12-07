@@ -6,7 +6,7 @@
  * trim/case exists because the trigger is typed by hand, not pasted from a spec.
  *
  * The careful-agent cycle a `work` start runs is distilled into `WORK_RECAP` in
- * `src/plugin/goal-loop/work-directive.ts` — the post-reset handoff cap (600 chars) leaves
+ * `src/plugin/goal-loop/work-directive.ts` — the post-reset handoff cap (900 chars) leaves
  * no room for a verbatim cycle prompt, and no wake automation carries one anymore (it fired
  * while the session was still active; see that module's header).
  */

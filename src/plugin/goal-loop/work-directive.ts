@@ -14,6 +14,12 @@
  * session may still carry from the earlier design. The hook never resets or touches
  * automations itself — the reset tool and the automation tools belong to the agent/host —
  * so it rewrites the prompt into the steps and the agent executes them with its own tools.
+ *
+ * Between cycles, a cycle may leave a one-shot passing note at `HANDOFF_PATH` in the project
+ * directory: written (overwritten, never appended) before its summary report, read and deleted
+ * first thing by the post-reset cycle, and deleted on `stop`. It is plain agent-mediated text —
+ * the plugin never parses or injects it — so an unconsumed note stays a visible untracked file
+ * instead of silently inflating every later context.
  */
 import { parseWorkTrigger } from "../../core/parse.ts"
 
@@ -34,15 +40,27 @@ export interface WorkDirectiveDeps {
 export const WORK_AUTOMATION_NAME = "Work Loop"
 
 /**
- * The reset handoff. Must fit the `goal_reset_context` cap (10 lines / 600 chars, setup.ts)
+ * The one-shot passing note a finished cycle leaves for the next one, relative to the session's
+ * project directory. Exactly one file: overwritten per cycle and deleted when read (or on
+ * `stop`), so stale notes cannot accumulate or be carried forward — the `HANDOFF:` recap line
+ * below is the only mechanism, with no plugin file I/O behind it.
+ */
+export const HANDOFF_PATH = ".goal-loop/handoff.md"
+
+/**
+ * The reset handoff. Must fit the `goal_reset_context` cap (10 lines / 900 chars, setup.ts)
  * because the agent passes it verbatim; the post-reset turn reads it as the whole carried
  * context, so NEXT carries the careful-agent cycle in distilled form (the verbatim cycle
  * text does not fit the cap, which is why no automation carried it anymore either).
  * Selection is batched per theme/subsystem, never the smallest slice: the watcher re-wakes
  * every idle minute, so one tiny item per wake turns a single audit into dozens of leases.
+ * HANDOFF covers what the fixed recap cannot: the previous cycle's one-shot note at
+ * `HANDOFF_PATH`, read+deleted first (verify-or-discard, never carried forward) and rewritten
+ * before the report only when the next cycle needs facts no commit/backlog/spec already holds.
  */
 export const WORK_RECAP = [
   "STATE: work loop armed, autonomous; reset.",
+  `HANDOFF: if ${HANDOFF_PATH} exists, read it first, verify-or-discard vs tree/backlog, delete it; never carry forward. Before your report, overwrite it (≤15 lines; top: After: <short HEAD>·<date>; Done/Watch out/Noted for later) only with facts beyond commits/backlog/specs; else delete/write nothing.`,
   "NEXT: own one full cycle now, no asking: inspect backlog/specs/tests/tree; clean+green baseline; claim ONE batched lease per theme/subsystem — all related items (behavior fixes first, pure logging last), never a lone tiny slice if siblings remain; resume an existing claimed lease. Fix → regression test → hygiene → land via coordinator; report verified facts vs assumptions. Nothing safe: 1 short line, hash+why; never manufacture churn.",
   "WAKE: watcher re-triggers after 1 minute completely idle post-report (none → retry). Typing `stop` disarms.",
 ].join("\n")
@@ -71,9 +89,9 @@ ${WORK_RECAP}
 3. Stop there — do not start the cycle in this turn; the post-reset turn owns the next cycle end-to-end.`
 }
 
-/** The rewritten prompt for a `stop`: delete any legacy wake automation, which leaves nothing armed. */
+/** The rewritten prompt for a `stop`: delete any legacy wake automation and any passing note, which leaves nothing armed. */
 export function workStopText(_sessionID: string): string {
-  return `Work loop stop received: delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool), then reply one line that the work loop is stopped. No other work.`
+  return `Work loop stop received: delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool) and delete ${HANDOFF_PATH} in the project directory if present (a stale passing note must not survive a stop), then reply one line that the work loop is stopped. No other work.`
 }
 
 /**

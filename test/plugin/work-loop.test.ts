@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { MARKER } from "../../src/core/prompts.ts"
-import { WORK_RECAP, handleWorkDirective, workStartText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { RECAP_MAX_CHARS } from "../../src/index.ts"
+import { HANDOFF_PATH, WORK_RECAP, handleWorkDirective, workStartText, workStopText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { workIdleText } from "../../src/core/ui/hud.ts"
 import { repository, context } from "./helpers"
@@ -41,9 +42,29 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(WORK_RECAP).not.toContain("every 1 minute")
   })
 
-  test("the reset recap fits the goal_reset_context cap (10 lines / 600 chars)", () => {
+  test("the reset recap carries the one-shot passing-note handoff, stale-proofed", () => {
+    // One file in the project directory, consumed by the post-reset cycle and never carried forward.
+    expect(HANDOFF_PATH).toBe(".goal-loop/handoff.md")
+    expect(WORK_RECAP).toContain("HANDOFF:")
+    expect(WORK_RECAP).toContain(HANDOFF_PATH)
+    expect(WORK_RECAP).toContain("read it first")
+    expect(WORK_RECAP).toContain("verify-or-discard vs tree/backlog")
+    expect(WORK_RECAP).toContain("delete it; never carry forward")
+    expect(WORK_RECAP).toContain("Before your report, overwrite it")
+    expect(WORK_RECAP).toContain("After: <short HEAD>·<date>")
+    expect(WORK_RECAP).toContain("Done/Watch out/Noted for later")
+    expect(WORK_RECAP).toContain("beyond commits/backlog/specs; else delete/write nothing")
+  })
+
+  test("stop deletes the passing note so it cannot go stale across a restart", () => {
+    const stop = workStopText("ses_1")
+    expect(stop).toContain(`delete ${HANDOFF_PATH} in the project directory if present`)
+    expect(stop).toContain("stale passing note must not survive a stop")
+  })
+
+  test("the reset recap fits the goal_reset_context cap", () => {
     expect(WORK_RECAP.split("\n").length).toBeLessThanOrEqual(10)
-    expect([...WORK_RECAP].length).toBeLessThanOrEqual(600)
+    expect([...WORK_RECAP].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
   })
 })
 
