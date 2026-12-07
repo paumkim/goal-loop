@@ -38,11 +38,10 @@ export const SRC_READ_ALLOWLIST: Readonly<Record<string, SrcReadEntry>> = {
   "test/docs/docs-line-refs.test.ts": { reason: "gate scan: SPEC/docs citations resolve into src/ files and must land on real lines", owner: "src-read-test-lint" },
   "test/docs/handwritten-readme-maps.test.ts": { reason: "data read: folder README maps that live under src/ are documentation content", owner: "src-read-test-lint" },
   "test/script/src-read-lint.test.ts": { reason: "the lint's own pinning test; its detector-shaped fixtures must not read as a new unlisted reader", owner: "src-read-test-lint" },
-  // Kept pins from the two migration items: invariants with no behavioral equivalent (reason named
-  // at each assertion). The graph reader is structural by design, not a text pin.
+  // The last kept pin from the migration items: the import graph is structural by design, not a
+  // substring pin. The judge and goal-trigger pin suites are behavioral/docs-only now; their
+  // mechanical absence invariants moved to script/gate/wiring-audit.ts.
   "test/plugin/command-separation.test.ts": { reason: "import-graph extractor over src/ surfaces (structural edges, not substring pins) plus behavioral registration capture", owner: "command-separation-source-pins" },
-  "test/plugin/goal-trigger-layer-cleanup.test.ts": { reason: "kept pins only: dead dispatch fallback absence and retired wake-guard terms in docs; live injection is behavioral", owner: "command-separation-source-pins" },
-  "test/plugin/judge.test.ts": { reason: "kept pins only: parentless-child type contract, retired wake-guard absence, example-config hygiene; live wiring is behavioral", owner: "judge-wiring-source-pins-behavioral" },
   // The residual migration item's 5 files (name-fields, loop-admission-contract, headless-background,
   // legacy-loop-absent, tui-error-surface) left this inventory: reachable behavior is behavioral now,
   // and the mechanical absence/count invariants moved to the wiring-audit gate checks.

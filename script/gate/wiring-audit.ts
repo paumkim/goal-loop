@@ -225,6 +225,27 @@ absentWords("retired-identifier-vocabulary-absent", [
   }
   check("tui-error-surface-guards", problems.length === 0, problems.length ? problems.join("; ") : "no raw stack/tautology/silent catch; ErrorBoundary slice and per-file log counts hold")
 }
+// ---- 8. plugin pin-suite invariants (src-read-pin-residuals) -------------------------------------------
+// Migrated out of source-text pin tests: absence invariants a behavioral test cannot red. The
+// harness has one injected dispatch owner, and the retired evaluator wake guard cannot come back
+// in the router or the harness (its terms were removed with the state machine).
+{
+  const harness = stripComments(read("src/plugin/harness/index.ts"))
+  const fallbacks = ["input.dispatch ??", "controller().command(args)"].filter((dead) => harness.includes(dead))
+  check("harness-dispatch-single-owner", fallbacks.length === 0,
+    fallbacks.length ? `dead dispatch fallback: ${fallbacks.join(", ")}` : "one injected dispatch owner, no controller fallback")
+
+  const wakeHits: string[] = []
+  for (const file of ["src/runtime/events.ts", "src/plugin/harness/index.ts"]) {
+    const text = stripComments(read(file))
+    for (const term of ["childParents", "wakePending", "wakeRunning"]) {
+      if (new RegExp(`\\b${term}\\b`).test(text)) wakeHits.push(`${file}:${term}`)
+    }
+  }
+  if (stripComments(read("src/runtime/events.ts")).includes("internalAgent === EVALUATOR_AGENT_ID")) wakeHits.push("events.ts: internalAgent === EVALUATOR_AGENT_ID")
+  check("retired-wake-guard-absent", wakeHits.length === 0,
+    wakeHits.length ? `still present: ${wakeHits.join(", ")}` : "retired wake-guard terms absent; judging is stream-idle only")
+}
 // ---- report -------------------------------------------------------------------------------------------
 for (const c of checks) console.log(`${c.ok ? "PASS" : "FAIL"}  ${c.id.padEnd(34)} ${c.detail}`)
 const failed = checks.filter((c) => !c.ok).length
