@@ -1,0 +1,40 @@
+import { describe, expect, test } from "bun:test"
+import { packFiles } from "../src/pack.ts"
+import { makeDir } from "./helpers.ts"
+
+describe("packFiles", () => {
+  test("wraps whole files in path tags", () => {
+    const fixture = makeDir({ "a.ts": "export const a = 1\n", "dir/b.ts": "export const b = 2\n" })
+    try {
+      const packed = packFiles(fixture.root, ["a.ts", "dir/b.ts"], { budgetTokens: 1000 })
+      expect(packed.included).toEqual(["a.ts", "dir/b.ts"])
+      expect(packed.text).toContain('<file path="a.ts">')
+      expect(packed.text).toContain("export const b = 2")
+      expect(packed.skipped).toEqual([])
+      expect(packed.truncated).toBe(false)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("skips files that do not fit the budget instead of splitting them", () => {
+    const fixture = makeDir({ "small.ts": "x\n", "large.ts": "y".repeat(400) })
+    try {
+      const packed = packFiles(fixture.root, ["large.ts", "small.ts"], { budgetTokens: 30 })
+      expect(packed.included).toEqual(["small.ts"])
+      expect(packed.skipped).toEqual(["large.ts"])
+      expect(packed.truncated).toBe(true)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("records missing files as skipped", () => {
+    const fixture = makeDir({})
+    try {
+      expect(packFiles(fixture.root, ["nope.ts"], { budgetTokens: 10 }).skipped).toEqual(["nope.ts"])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+})

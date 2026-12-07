@@ -1,0 +1,59 @@
+import { describe, expect, test } from "bun:test"
+import { detectLanguage, extractSymbols } from "../src/languages.ts"
+
+describe("detectLanguage", () => {
+  test("maps supported extensions", () => {
+    expect(detectLanguage("src/a.ts")).toBe("typescript")
+    expect(detectLanguage("pkg/b.py")).toBe("python")
+    expect(detectLanguage("cmd/c.go")).toBe("go")
+    expect(detectLanguage("lib/d.rs")).toBe("rust")
+  })
+
+  test("returns null for unknown or extensionless paths", () => {
+    expect(detectLanguage("README.md")).toBeNull()
+    expect(detectLanguage("Makefile")).toBeNull()
+  })
+})
+
+describe("extractSymbols", () => {
+  test("extracts top-level TypeScript declarations with line numbers", () => {
+    const content = [
+      "export function alpha() {}",
+      "class Beta {}",
+      "export interface Gamma {}",
+      "export type Delta = string",
+      "export const epsilon = 1",
+    ].join("\n")
+    expect(extractSymbols("typescript", "a.ts", content)).toEqual([
+      { path: "a.ts", name: "alpha", kind: "function", line: 1 },
+      { path: "a.ts", name: "Beta", kind: "class", line: 2 },
+      { path: "a.ts", name: "Gamma", kind: "interface", line: 3 },
+      { path: "a.ts", name: "Delta", kind: "type", line: 4 },
+      { path: "a.ts", name: "epsilon", kind: "const", line: 5 },
+    ])
+  })
+
+  test("distinguishes Python module functions from methods by indentation", () => {
+    const content = ["def top():", "    pass", "class Widget:", "    def render(self):", "        pass"].join("\n")
+    expect(extractSymbols("python", "w.py", content).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
+      "function:top",
+      "class:Widget",
+      "method:render",
+    ])
+  })
+
+  test("extracts Go and Rust declarations", () => {
+    const go = ["func Run(x int) {}", "type Server struct {}", "type Handler interface {}"].join("\n")
+    expect(extractSymbols("go", "a.go", go).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
+      "function:Run",
+      "struct:Server",
+      "interface:Handler",
+    ])
+    const rust = ["pub async fn start() {}", "pub struct App {}", "trait Store {}"].join("\n")
+    expect(extractSymbols("rust", "a.rs", rust).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
+      "function:start",
+      "struct:App",
+      "trait:Store",
+    ])
+  })
+})

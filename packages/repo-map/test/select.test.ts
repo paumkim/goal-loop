@@ -1,0 +1,37 @@
+import { describe, expect, test } from "bun:test"
+import { selectFiles } from "../src/select.ts"
+import type { FileSymbol, RepoFile } from "../src/types.ts"
+
+const files: readonly RepoFile[] = [
+  { path: "docs/readme.md", language: null, bytes: 10 },
+  { path: "src/a.ts", language: "typescript", bytes: 10 },
+  { path: "src/b.ts", language: "typescript", bytes: 10 },
+  { path: "src/c.ts", language: "typescript", bytes: 10 },
+]
+const symbolsByPath = new Map<string, readonly FileSymbol[]>([
+  ["src/c.ts", [{ path: "src/c.ts", name: "parseGoal", kind: "function", line: 1 }]],
+])
+const importsByPath = new Map<string, readonly string[]>([
+  ["src/b.ts", ["src/a.ts"]],
+  ["src/c.ts", ["src/a.ts"]],
+])
+
+describe("selectFiles", () => {
+  test("changed files rank first and pull in their importers", () => {
+    const selection = selectFiles({ files, symbolsByPath, importsByPath, changed: ["src/a.ts"], query: "", maxFiles: 3 })
+    expect(selection.paths[0]).toBe("src/a.ts")
+    expect(selection.paths).toContain("src/b.ts")
+    expect(selection.reasons.get("src/b.ts")).toContain("imports changed")
+  })
+
+  test("query terms match paths and symbol names", () => {
+    const selection = selectFiles({ files, symbolsByPath, importsByPath, changed: [], query: "parse goal", maxFiles: 2 })
+    expect(selection.paths[0]).toBe("src/c.ts")
+  })
+
+  test("caps the selection and falls back deterministically", () => {
+    const selection = selectFiles({ files, symbolsByPath, importsByPath, changed: [], query: "", maxFiles: 2 })
+    expect(selection.paths).toEqual(["docs/readme.md", "src/a.ts"])
+    expect(selection.reasons.get("src/a.ts")).toEqual(["fallback"])
+  })
+})
