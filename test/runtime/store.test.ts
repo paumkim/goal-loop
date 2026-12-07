@@ -85,32 +85,33 @@ describe("GoalStore.loadLiveAll with the restore directory filter", () => {
     expect(await liveIn(store, "/nowhere")).toEqual([])
   })
 
-  test("a failed scan reaches onError and still resolves [], like a missing record", async () => {
-    // A rejected scan is neither empty nor missing: folding it to [] without a trace made a
-    // transient host failure indistinguishable from "no live goals" during restore.
+  test("a failed scan reaches onError and rejects instead of resolving [] like a missing record", async () => {
+    // A rejected scan is neither empty nor missing: folding it to [] (even traced) made a
+    // transient host failure indistinguishable from "no live goals" during restore, so the
+    // caller reads proved-empty. Unknown must reject; the onError trace still fires.
     const failure = new Error("storage unavailable")
     const storage = new MemoryStorage()
     storage.data.set(keyFor("ses_ok"), record({ sessionID: "ses_ok" }))
     storage.scan = async () => { throw failure }
     const errors: unknown[] = []
     const store = new GoalStore(storage, (error) => errors.push(error))
-    expect(await store.loadLiveAll()).toEqual([])
+    await expect(store.loadLiveAll()).rejects.toThrow("storage unavailable")
     expect(errors).toEqual([failure])
   })
 
-  test("a throwing onError hook cannot break a failed scan", async () => {
+  test("a throwing onError hook cannot mask a failed scan", async () => {
     const storage = new MemoryStorage()
     storage.scan = async () => { throw new Error("storage unavailable") }
     const store = new GoalStore(storage, () => { throw new Error("hook broken") })
-    expect(await store.loadLiveAll()).toEqual([])
+    await expect(store.loadLiveAll()).rejects.toThrow("storage unavailable")
   })
 
-  test("a scan cursor that does not advance folds to the traced torn-scan outcome, not an endless loop", async () => {
+  test("a scan cursor that does not advance rejects as a torn scan instead of reading as complete, not an endless loop", async () => {
     const storage = new MemoryStorage()
     const errors: unknown[] = []
     const store = new GoalStore(storage, (error) => errors.push(error))
     storage.scan = async () => ({ entries: [{ key: keyFor("ses_ok"), value: record({ sessionID: "ses_ok" }) }], next: "cursor" })
-    expect(await store.loadLiveAll()).toEqual([])
+    await expect(store.loadLiveAll()).rejects.toThrow("scan cursor did not advance")
     expect(errors).toHaveLength(1)
     expect(String(errors[0])).toContain("scan cursor did not advance")
   })
@@ -126,7 +127,7 @@ describe("GoalStore.loadLiveAll with the restore directory filter", () => {
       if (call === 1) return { entries: [{ key: keyFor("ses_ok"), value: record({ sessionID: "ses_ok" }) }], next: "cursor" }
       throw failure
     }
-    expect(await store.loadLiveAll()).toEqual([])
+    await expect(store.loadLiveAll()).rejects.toThrow("storage unavailable")
     expect(errors).toEqual([failure])
   })
 })
@@ -143,23 +144,24 @@ describe("GoalStore.load", () => {
     expect((await store.load("ses_ok"))?.sessionID).toBe("ses_ok")
   })
 
-  test("a failed read reaches onError and still resolves undefined, like a missing record", async () => {
-    // A rejected storage get is neither missing nor malformed: folding it to undefined without a
-    // trace made a transient host failure indistinguishable from "no such goal" during restore.
+  test("a failed read reaches onError and rejects instead of resolving undefined like a missing record", async () => {
+    // A rejected storage get is neither missing nor malformed: folding it to undefined (even
+    // traced) made a transient host failure indistinguishable from "no such goal" — peek then
+    // answered proved-absent. Unknown must reject so gates can defer/retry; trace still fires.
     const failure = new Error("storage unavailable")
     const storage = new MemoryStorage()
     storage.get = async () => { throw failure }
     const errors: unknown[] = []
     const store = new GoalStore(storage, (error) => errors.push(error))
-    expect(await store.load("ses_1")).toBeUndefined()
+    await expect(store.load("ses_1")).rejects.toThrow("storage unavailable")
     expect(errors).toEqual([failure])
   })
 
-  test("a throwing onError hook cannot break a failed read", async () => {
+  test("a throwing onError hook cannot mask a failed read", async () => {
     const storage = new MemoryStorage()
     storage.get = async () => { throw new Error("storage unavailable") }
     const store = new GoalStore(storage, () => { throw new Error("hook broken") })
-    expect(await store.load("ses_1")).toBeUndefined()
+    await expect(store.load("ses_1")).rejects.toThrow("storage unavailable")
   })
 
   test("missing values stay silent; a malformed value is reported once until a valid record clears it", async () => {

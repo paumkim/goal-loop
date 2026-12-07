@@ -23,9 +23,14 @@ const sessionIDOf = (input: unknown): string => {
 }
 
 /**
- * Builds the RPC handlers for the goal plugin. Every handler is total: a missing or malformed input,
- * a broken controller or a storage failure yields a benign fallback (`goal: null`, `goals: []`, `cleared: false`)
- * instead of an exception that surfaces to the client as an HTTP 500.
+ * Builds the RPC handlers for the goal plugin. Malformed input yields the benign fallback
+ * (`goal: null`, `cleared: false`) — a client bug destroys no server-side state. But a failed
+ * READ (`get` peek, `list`, `work` status) rejects after warning: `goal: null`/`goals: []` are
+ * the proved-absent answers clients act on (the TUI intake evicts a live entry on null, the
+ * foreign-goals dialog drops its stale flag on []), so folding a transient failure into them
+ * destroyed live chrome as if the goal/list were proved gone. Every real client already handles
+ * rejection — the TUI stale guards keep the cached snapshot and retry, the e2e poll retries —
+ * and `status`/`clear` stay total because their failures change no client state.
  */
 export function createRpcHandlers(deps: {
   controller: RpcGoalController
@@ -45,42 +50,47 @@ export function createRpcHandlers(deps: {
   }
 
   const get = async (input: unknown): Promise<{ goal: GoalSnapshot | null }> => {
+    // Malformed input is a client bug: keep the benign null (no client state rides on it).
+    let sessionID: string
     try {
-      const sessionID = sessionIDOf(input)
-      // Reads never adopt: peekSnapshot reads storage fresh (or memory) and writes nothing.
-      // Each read keeps its benign fallback, but warns first: folding a failure to
-      // undefined/null in silence made a broken read indistinguishable from a missing goal.
-      const spend = await controller.spend(sessionID).catch((error) => {
-        warn("get spend", error)
-        return undefined
-      })
-      // Optional so lightweight implementations of the controller surface keep working.
-      const contextSize = await controller.contextSize?.(sessionID).catch((error) => {
-        warn("get contextSize", error)
-        return undefined
-      })
-      const contextLimit = await controller.contextLimit?.(sessionID).catch((error) => {
-        warn("get contextLimit", error)
-        return undefined
-      })
-      return {
-        goal: await controller.peekSnapshot(sessionID, spend, contextSize, contextLimit).catch((error) => {
-          warn("get peek", error)
-          return null
-        }),
-      }
+      sessionID = sessionIDOf(input)
     } catch (error) {
       warn("get", error)
       return { goal: null }
     }
+    // Reads never adopt: peekSnapshot reads storage fresh (or memory) and writes nothing.
+    // Spend/context are optional telemetry: a failed read warns and yields a snapshot without
+    // them. The peek itself is the goal read — a failure rejects (warned first) so the client
+    // keeps its cached snapshot instead of evicting a live goal on a proved-absent-shaped null.
+    const spend = await controller.spend(sessionID).catch((error) => {
+      warn("get spend", error)
+      return undefined
+    })
+    // Optional so lightweight implementations of the controller surface keep working.
+    const contextSize = await controller.contextSize?.(sessionID).catch((error) => {
+      warn("get contextSize", error)
+      return undefined
+    })
+    const contextLimit = await controller.contextLimit?.(sessionID).catch((error) => {
+      warn("get contextLimit", error)
+      return undefined
+    })
+    try {
+      return { goal: await controller.peekSnapshot(sessionID, spend, contextSize, contextLimit) }
+    } catch (error) {
+      warn("get peek", error)
+      throw error
+    }
   }
 
   const list = async (): Promise<{ goals: GoalSnapshot[] }> => {
+    // A failed read rejects (warned first): `goals: []` is the proved-empty answer the TUI
+    // dialog acts on by clearing its last-known foreign goals and dropping the stale flag.
     try {
       return { goals: await controller.peekList() }
     } catch (error) {
       warn("list", error)
-      return { goals: [] }
+      throw error
     }
   }
 
@@ -94,12 +104,21 @@ export function createRpcHandlers(deps: {
   }
 
   const work = async (input: unknown): Promise<{ work: WorkLoopSnapshot | null }> => {
+    // Malformed input keeps the benign null; a failed status read rejects so the TUI poller
+    // keeps its last paint instead of clearing the loop indicator on a transient failure.
+    // No workStatus dep (lightweight constructions) still answers a proved null.
+    let sessionID: string
     try {
-      const sessionID = sessionIDOf(input)
-      return { work: (await deps.workStatus?.(sessionID)) ?? null }
+      sessionID = sessionIDOf(input)
     } catch (error) {
       warn("work", error)
       return { work: null }
+    }
+    try {
+      return { work: (await deps.workStatus?.(sessionID)) ?? null }
+    } catch (error) {
+      warn("work", error)
+      throw error
     }
   }
 

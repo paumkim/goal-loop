@@ -64,16 +64,22 @@ export class GoalStore {
     return this.enqueue(sessionID, () => this.storage.remove(keyFor(sessionID)))
   }
 
-  /** Reads one record; undefined when missing or malformed. A failed read also folds to undefined, but surfaces through onError first; a malformed value is reported once, a missing one never. */
+  /**
+   * Reads one record; undefined when missing or malformed (proved absent/unusable). A failed
+   * read REJECTS after surfacing through onError: folding it to undefined made a transient
+   * failure read as "no such goal" at every decision gate (peek answered proved-absent).
+   * Callers that may guess safely (telemetry spend, the hasRecord safe-side fold) catch it
+   * themselves; a malformed value is reported once, a missing one never.
+   */
   async load(sessionID: string): Promise<GoalRecord | undefined> {
     let stored: unknown
     try {
       stored = await this.storage.get(keyFor(sessionID))
     } catch (error) {
       // A rejected get is neither missing nor malformed: report it through the same hook writes
-      // use, or a transient storage failure reads as "no such goal" during restore with no trace.
+      // use, then let it reject so no caller can read the failure as a proved absence.
       this.observeError(error)
-      return undefined
+      throw error
     }
     if (stored === undefined) {
       this.malformedBySession.delete(sessionID)
@@ -161,9 +167,9 @@ export class GoalStore {
 
   /**
    * Every live goal in the store, regardless of directory. Callers apply their own visibility rule.
-   * A failed scan folds to [] like load()'s failed read — but surfaces through onError first, and a
-   * scan torn mid-pagination discards the pages already read: a partial listing must not read as
-   * the complete restore set.
+   * A failed scan REJECTS like load()'s failed read (after surfacing through onError), and a
+   * scan torn mid-pagination discards the pages already read: a partial or failed listing must
+   * not read as the complete restore set, nor as a proved-empty one.
    */
   async loadLiveAll(): Promise<GoalRecord[]> {
     const found: GoalRecord[] = []
@@ -184,7 +190,7 @@ export class GoalStore {
       } while (after)
     } catch (error) {
       this.observeError(error)
-      return []
+      throw error
     }
     return found
   }

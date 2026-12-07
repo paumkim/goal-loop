@@ -32,7 +32,7 @@ describe("background tracker", () => {
     expect(await tracker.busy(SID)).toEqual({ subagents: 0, shells: 0 })
   })
 
-  test("a rejecting parent lookup is reported once, survives as not-a-descendant, and deletion re-arms the report", async () => {
+  test("a rejecting parent lookup is reported once, rejects busy() as unknown instead of not-a-descendant, and deletion re-arms the report", async () => {
     const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
     let failing = true
     const tracker = new BackgroundTracker({
@@ -46,10 +46,12 @@ describe("background tracker", () => {
     // must consult parentOf — the host-read path under test.
     tracker.executionStarted("worker")
 
-    // Folding the rejection to undefined silently reads as "not a descendant" (0 subagents);
-    // the fallback stays, but exactly one warning per failure run must leave a trace.
-    expect(await tracker.busy(SID)).toEqual({ subagents: 0, shells: 0 })
-    expect(await tracker.busy(SID)).toEqual({ subagents: 0, shells: 0 })
+    // Folding the rejection to undefined silently reads as "not a descendant" (0 subagents),
+    // and every evaluation gate then judges while the worker still runs. Unknown must reject:
+    // busy() callers already fail closed (defer/retry) on a rejected check. Exactly one warning
+    // per failure run still leaves the trace.
+    await expect(tracker.busy(SID)).rejects.toThrow("host session read down")
+    await expect(tracker.busy(SID)).rejects.toThrow("host session read down")
     expect(warnings).toHaveLength(1)
     expect(warnings[0]!.message).toContain("background parent lookup failed")
     expect(warnings[0]!.fields).toMatchObject({ sessionID: "worker" })
@@ -61,12 +63,21 @@ describe("background tracker", () => {
     expect(warnings).toHaveLength(1)
 
     // Deletion forgets the cached parent and the reported failure, so a reused id whose
-    // lookup fails again is a new run and reports again (still not a descendant).
+    // lookup fails again is a new run and reports again (still unknown, still rejecting).
     tracker.sessionDeleted("worker")
     tracker.executionStarted("worker")
     failing = true
-    expect(await tracker.busy(SID)).toEqual({ subagents: 0, shells: 0 })
+    await expect(tracker.busy(SID)).rejects.toThrow("host session read down")
     expect(warnings).toHaveLength(2)
+  })
+
+  test("a throwing warn logger cannot mask the lookup failure busy() rejects with", async () => {
+    const tracker = new BackgroundTracker({
+      parentOf: async () => { throw new Error("host session read down") },
+      log: { info() {}, error() {}, warn() { throw new Error("logger broken") } } as any,
+    })
+    tracker.executionStarted("worker")
+    await expect(tracker.busy(SID)).rejects.toThrow("host session read down")
   })
 
   test("re-registering a reused child is idempotent and deletion forgets its identity", async () => {
