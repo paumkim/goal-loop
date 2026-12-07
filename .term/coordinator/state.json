@@ -4053,6 +4053,21 @@
       "submittedAt": "2026-12-07T07:24:34Z",
       "mergedAt": "2026-12-07T07:26:57Z",
       "mergedInto": "dev"
+    },
+    "learning-journal-shape-trace": {
+      "agent": "build",
+      "paths": "src/core/telemetry/learning-log.ts,test/runtime/learning-log.test.ts,test/runtime/outcome-telemetry.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/learning-journal-shape-trace",
+      "worktree": "worktree/wt-learning-journal-shape-trace",
+      "status": "done",
+      "createdAt": "2026-12-07T07:27:50Z",
+      "activityAt": "2026-12-07T07:30:17Z",
+      "activity": "submitted learning-journal-shape-trace — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T07:27:50Z",
+      "submittedAt": "2026-12-07T07:30:17Z",
+      "mergedAt": "2026-12-07T07:32:42Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
