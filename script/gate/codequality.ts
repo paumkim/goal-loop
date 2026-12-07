@@ -315,6 +315,10 @@ const format = (totals: CodeQualityTotals, caps: Caps): string => {
 
 function main(): void {
   const argv = process.argv.slice(2)
+  if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+    console.log("usage: bun script/gate/codequality.ts [check|report]")
+    return
+  }
   const [command = "check"] = argv
   if (argv.length > 1 || (command !== "check" && command !== "report")) {
     console.error("usage: bun script/gate/codequality.ts [check|report]")

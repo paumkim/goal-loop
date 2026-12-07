@@ -465,11 +465,20 @@ const watchDirs = (root: string): string[] => {
 
 const main = (): void => {
   const argv = process.argv.slice(2);
+  const usage = "usage: bun script/gate/docs-watch.ts once|watch|log|check";
+  if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+    console.log(usage);
+    return;
+  }
   if (argv.length > 1) {
-    console.error("usage: bun script/gate/docs-watch.ts once|watch|log|check");
+    console.error(usage);
     process.exit(2);
   }
   const cmd = argv[0] ?? "once";
+  if (cmd !== "once" && cmd !== "watch" && cmd !== "log" && cmd !== "check") {
+    console.error(usage);
+    process.exit(2);
+  }
   let root: string;
   try {
     root = repoRoot();
@@ -519,9 +528,6 @@ const main = (): void => {
     console.log(`docs-watch: watching ${watched.size} dirs + git metadata; Ctrl-C to stop`);
     return; // never resolves; the watchers keep the process alive
   }
-
-  console.error("usage: bun script/gate/docs-watch.ts once|watch|log|check");
-  process.exit(2);
 };
 
 if (import.meta.main) main();

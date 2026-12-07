@@ -29,6 +29,15 @@ import { motionDisabled } from "../../src/core/ui/hud.ts"
 import type { HistoryTheme } from "../../src/tui-history.tsx"
 import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
+const usage = "usage: bun --preload @opentui/solid/preload script/render/render-dialog.tsx [--buggy] [--pileup] [--pinned] [--copied] [--achieved] [--mono] [--width=N] [--height=N] [--bench=N]"
+const boolFlags = new Set(["--buggy", "--pileup", "--pinned", "--copied", "--achieved", "--mono"])
+for (const arg of process.argv.slice(2)) {
+  if (!boolFlags.has(arg) && !arg.startsWith("--width=") && !arg.startsWith("--height=") && !arg.startsWith("--bench=")) {
+    console.error(usage)
+    process.exit(2)
+  }
+}
+
 const buggy = process.argv.includes("--buggy")
 const pileup = process.argv.includes("--pileup")
 /** --width=/--height=: must parse to a positive finite number; a bare "--width=abc" used to paint a NaN-wide frame silently. */

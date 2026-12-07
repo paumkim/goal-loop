@@ -20,12 +20,16 @@
  * separate entry points behind their own surfaces.
  *
  * Run: node script/check-boundaries.mjs [root]   (root defaults to cwd)
- * Exit: 0 = graph satisfies the rule, 1 = violation (or no src/ graph found).
+ * Exit: 0 = graph satisfies the rule (or sole -h/--help usage), 1 = violation, bad argv, or no src/ graph found.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 
 const argv = process.argv.slice(2);
+if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+  console.log("usage: node script/check-boundaries.mjs [root]");
+  process.exit(0);
+}
 if (argv.length > 1 || argv[0]?.startsWith("-")) {
   fail(["usage: node script/check-boundaries.mjs [root]", `unexpected argument: ${argv.join(" ")}`]);
 }
