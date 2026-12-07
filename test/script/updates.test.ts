@@ -4,7 +4,7 @@
  * Every network call is stubbed through `opts.fetch`; no test touches github.com or the real HOME.
  */
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -180,6 +180,25 @@ describe("invalid stored update preferences trace instead of folding silently", 
       expect(r.stderr).toContain('goal-loop: invalid update mode: "sometimes"');
       expect(r.stderr.split("invalid update channel").length - 1).toBe(1); // deduped across the internal reads
     } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("runCli keeps the trace when the command fails after reading prefs", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v1.2.0", { update: { channel: "experimental", mode: "sometimes" } });
+      chmodSync(f.dir, 0o500); // the prefs write's backup fails after both prefs reads traced
+      const r = await runCli(["updates", "off"], opts);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain('goal-loop: invalid update channel: "experimental"');
+      expect(r.stderr).toContain('goal-loop: invalid update mode: "sometimes"');
+      expect(r.stderr.split("invalid update channel").length - 1).toBe(1); // still deduped on the error path
+      expect(r.stderr).toContain("goal-loop: EACCES");
+      expect(r.stderr.indexOf("invalid update channel")).toBeLessThan(r.stderr.indexOf("goal-loop: EACCES"));
+    } finally {
+      chmodSync(f.dir, 0o700);
+      rmSync(f.home, { recursive: true, force: true });
+    }
   });
 
   test("supplied opts.prefs trace through the same sink", () => {
