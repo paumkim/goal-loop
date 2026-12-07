@@ -4,6 +4,11 @@ import type { OpenCode } from "./engine.ts";
 /** Runs the `opencode api` CLI and returns stdout. Injectable so pagination can be tested without a server. */
 export type ApiRunner = (args: string[]) => string;
 
+/** Plain-object check for API replies: a scalar/array/null root is a shape change, not an empty result. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 // Thin wrapper over the installed `opencode api` CLI. No new dependencies,
 // no HTTP client, no auth handling — the CLI already owns all of that.
 export class LiveOpenCode implements OpenCode {
@@ -24,9 +29,11 @@ export class LiveOpenCode implements OpenCode {
 
   createChild(parentID: string, agent: string): { id: string } {
     const out = this.call(["session.create", "-d", JSON.stringify({ parentID, agent })]);
-    const parsed = JSON.parse(out) as { data?: { id?: string } };
-    if (!parsed.data?.id) throw new Error(`session.create returned no id: ${out.slice(0, 200)}`);
-    return { id: parsed.data.id };
+    const parsed: unknown = JSON.parse(out);
+    const data = isRecord(parsed) ? parsed.data : undefined;
+    const id = isRecord(data) ? data.id : undefined;
+    if (typeof id !== "string" || id === "") throw new Error(`session.create returned no id: ${out.slice(0, 200)}`);
+    return { id };
   }
 
   prompt(sessionID: string, text: string, delivery: "queue" | "steer"): void {
@@ -41,13 +48,22 @@ export class LiveOpenCode implements OpenCode {
     for (let page = 0; page < 100; page++) {
       const args = ["session.list", "--param", "limit=1000"];
       if (cursor) args.push("--param", `cursor=${cursor}`);
-      const parsed = JSON.parse(this.call(args)) as {
-        data?: { id?: string }[];
-        cursor?: string | { next?: string };
-      };
-      if (parsed.data?.some((s) => s.id === sessionID)) return true;
-      // `cursor` is `{previous, next}` on the live API; accept a bare string too.
-      const next = typeof parsed.cursor === "string" ? parsed.cursor : parsed.cursor?.next;
+      const out = this.call(args);
+      const parsed: unknown = JSON.parse(out);
+      if (!isRecord(parsed) || !Array.isArray(parsed.data)) {
+        throw new Error(`session.list returned invalid shape: ${out.slice(0, 200)}`);
+      }
+      if (parsed.data.some((s) => isRecord(s) && s.id === sessionID)) return true;
+      // `cursor` is `{previous, next}` on the live API; accept a bare string too. A null/absent
+      // cursor (or `next`) is the last page; any other shape is an API change, not exhaustion.
+      const cursorValue = parsed.cursor;
+      let next: string | undefined;
+      if (typeof cursorValue === "string") next = cursorValue;
+      else if (cursorValue === undefined || cursorValue === null) next = undefined;
+      else if (!isRecord(cursorValue)) throw new Error(`session.list returned invalid shape: ${out.slice(0, 200)}`);
+      else if (cursorValue.next === undefined || cursorValue.next === null) next = undefined;
+      else if (typeof cursorValue.next !== "string") throw new Error(`session.list returned invalid shape: ${out.slice(0, 200)}`);
+      else next = cursorValue.next;
       if (!next || next === cursor) return false;
       cursor = next;
     }
