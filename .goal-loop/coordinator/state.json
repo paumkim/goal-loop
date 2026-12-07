@@ -4889,6 +4889,21 @@
       "submittedAt": "2026-12-07T23:11:48Z",
       "mergedAt": "2026-12-07T23:14:28Z",
       "mergedInto": "dev"
+    },
+    "local-context-mcp-stdio-framing": {
+      "agent": "build",
+      "paths": "packages/local-context/test/mcp.test.ts,packages/local-context/src/mcp.ts",
+      "branch": "wt/local-context-mcp-stdio-framing",
+      "worktree": "worktree/wt-local-context-mcp-stdio-framing",
+      "status": "done",
+      "createdAt": "2026-12-07T23:18:50Z",
+      "activityAt": "2026-12-07T23:22:32Z",
+      "activity": "submitted local-context-mcp-stdio-framing — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-07T23:18:51Z",
+      "submittedAt": "2026-12-07T23:22:32Z",
+      "mergedAt": "2026-12-07T23:25:23Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
