@@ -3993,6 +3993,21 @@
       "submittedAt": "2026-12-07T06:46:42Z",
       "mergedAt": "2026-12-07T06:49:06Z",
       "mergedInto": "dev"
+    },
+    "config-shape-trace": {
+      "agent": "main",
+      "paths": "src/agents/config.ts,packages/local-context/src/config.ts,src/core/coordinator/git.ts,src/core/foundation/workflow.ts,test/agents/config.test.ts,packages/local-context/test/config-errors.test.ts,test/coordinator/git.test.ts,test/coordinator/bootstrap.test.ts,SPEC.md,docs/changelog.html,dist/tui.js,dist/index.js",
+      "branch": "wt/config-shape-trace",
+      "worktree": "worktree/wt-config-shape-trace",
+      "status": "done",
+      "createdAt": "2026-12-07T06:50:34Z",
+      "activityAt": "2026-12-07T06:56:20Z",
+      "activity": "submitted config-shape-trace — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T06:50:34Z",
+      "submittedAt": "2026-12-07T06:56:20Z",
+      "mergedAt": "2026-12-07T06:58:45Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
