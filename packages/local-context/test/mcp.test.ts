@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
+import { spawnSync } from "node:child_process"
 import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import { EVENTS_SCHEMA } from "../src/store.ts"
 import { callTool, handleMessage, TOOLS, MCP_SERVER_NAME, runMcpServer } from "../src/mcp.ts"
+
+const CLI = join(import.meta.dir, "..", "src", "cli.ts")
 
 const makeDb = (): { dir: string; path: string } => {
   const dir = mkdtempSync(join(tmpdir(), "lc-mcp-"))
@@ -150,5 +153,100 @@ describe("MCP read-only server", () => {
     } finally {
       process.stdout.write = origWrite
     }
+  })
+})
+
+describe("MCP stdio loop framing", () => {
+  interface Captured {
+    readonly stdoutLines: string[]
+    readonly stderrLines: string[]
+  }
+
+  const runChunks = async (chunks: readonly string[], dbFile = ":memory:"): Promise<Captured> => {
+    const stdoutLines: string[] = []
+    const stderrLines: string[] = []
+    const origOut = process.stdout.write.bind(process.stdout)
+    const origErr = process.stderr.write.bind(process.stderr)
+    process.stdout.write = ((chunk: string) => { stdoutLines.push(String(chunk)); return true }) as typeof process.stdout.write
+    process.stderr.write = ((chunk: string) => { stderrLines.push(String(chunk)); return true }) as typeof process.stderr.write
+    try {
+      async function* input(): AsyncIterable<string> {
+        yield* chunks
+      }
+      await runMcpServer(dbFile, input())
+    } finally {
+      process.stdout.write = origOut
+      process.stderr.write = origErr
+    }
+    return { stdoutLines, stderrLines }
+  }
+
+  const reply = (line: string): Record<string, unknown> => JSON.parse(line) as Record<string, unknown>
+
+  test("a request split across chunks is answered once, whole", async () => {
+    const { stdoutLines } = await runChunks(['{"jsonrpc":"2.0","id":7,"method":"pi', 'ng"}\n'])
+    expect(stdoutLines).toHaveLength(1)
+    expect(reply(stdoutLines[0]!)).toEqual({ jsonrpc: "2.0", id: 7, result: {} })
+  })
+
+  test("several requests in one chunk are each answered, in order, and blank lines are skipped", async () => {
+    const { stdoutLines } = await runChunks(['{"jsonrpc":"2.0","id":1,"method":"ping"}\n\n   \n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n'])
+    expect(stdoutLines.map((line) => reply(line)["id"])).toEqual([1, 2])
+    expect((reply(stdoutLines[1]!)["result"] as { tools: unknown[] }).tools).toHaveLength(TOOLS.length)
+  })
+
+  test("a final line without a trailing newline is processed", async () => {
+    const { stdoutLines } = await runChunks(['{"jsonrpc":"2.0","id":3,"method":"ping"}'])
+    expect(stdoutLines.map((line) => reply(line)["id"])).toEqual([3])
+  })
+
+  test("a parse error answers -32700 and the loop keeps serving later lines", async () => {
+    const { stdoutLines } = await runChunks(["not json\n", '{"jsonrpc":"2.0","id":4,"method":"ping"}\n'])
+    expect(stdoutLines).toHaveLength(2)
+    expect(reply(stdoutLines[0]!)).toEqual({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } })
+    expect(reply(stdoutLines[1]!)["id"]).toBe(4)
+  })
+
+  test("an unknown method gets a method-not-found error", async () => {
+    const { stdoutLines } = await runChunks(['{"jsonrpc":"2.0","id":8,"method":"resources/list"}\n'])
+    expect(reply(stdoutLines[0]!)).toEqual({ jsonrpc: "2.0", id: 8, error: { code: -32601, message: "method not found: resources/list" } })
+  })
+
+  test("notifications and non-object messages: silent notification, invalid-request reply", async () => {
+    const { stdoutLines } = await runChunks(['{"jsonrpc":"2.0","method":"notifications/initialized"}\n', "42\n"])
+    expect(stdoutLines).toHaveLength(1)
+    expect(reply(stdoutLines[0]!)).toMatchObject({ id: null, error: { code: -32600 } })
+  })
+
+  test("a tool result of null is answered as null, not as an error", async () => {
+    const { stdoutLines } = await runChunks(['{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_event","arguments":{"id":999}}}\n'])
+    const toolResult = reply(stdoutLines[0]!)["result"] as { content: { text: string }[]; isError: boolean }
+    expect(toolResult.isError).toBe(false)
+    expect(toolResult.content[0]!.text).toBe("null")
+  })
+
+  test("a corrupt store traces the read failure on stderr and still answers with an empty page", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lc-mcp-corrupt-"))
+    const corrupt = join(dir, "corrupt.db")
+    writeFileSync(corrupt, "not a database")
+    try {
+      const { stdoutLines, stderrLines } = await runChunks(['{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"recent_context","arguments":{}}}\n'], corrupt)
+      expect(stderrLines.join("")).toContain("local-context: store read failed:")
+      const toolResult = reply(stdoutLines[0]!)["result"] as { content: { text: string }[]; isError: boolean }
+      expect(toolResult.isError).toBe(false)
+      expect(JSON.parse(toolResult.content[0]!.text).events).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("the real stdin reader serves a piped request end to end", () => {
+    const spawned = spawnSync("bun", [CLI, "mcp", "--db", ":memory:"], {
+      input: '{"jsonrpc":"2.0","id":9,"method":"ping"}\n',
+      encoding: "utf8",
+      timeout: 30_000,
+    })
+    expect(spawned.status).toBe(0)
+    expect(reply(spawned.stdout.trim())).toEqual({ jsonrpc: "2.0", id: 9, result: {} })
   })
 })
