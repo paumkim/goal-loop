@@ -70,6 +70,10 @@ CHECK_COMMAND=""
 SHARED_PATHS_DEFAULT=".term/coordinator/state.json,docs/changelog.html,.term/changelog-pending"
 # Single stale-lease window: every lock-reclaim and scratch-prune check uses this bound.
 STALE_SECONDS=3600
+# A claimed lease with no claim/heartbeat/submit activity for this long is probably a dead
+# session holding a worktree. Doctor only WARNS past it and never releases the lease: the
+# session could still be live, so the decision stays with the agent or the operator.
+LEASE_IDLE_WARN_SECONDS=86400
 
 read_config() {
   DEV_BRANCH="dev"
@@ -1927,14 +1931,42 @@ do_doctor() {
     say_fail "main-clean" "main checkout has uncommitted changes outside .term/coordinator/state.json"
   fi
 
-  # 3. worktree inventory vs leases. One jq pass reads every lease as TSV; the old loop
-  # spawned two jq processes per lease (~10s for 700 done leases) just to read status/path.
+  # 3. worktree inventory vs leases. One jq pass reads every lease as one delimited line; the old
+  # loop spawned two jq processes per lease (~10s for 700 done leases) just to read status/path.
+  # Fields are joined with US (0x1f), not a tab: tab is IFS whitespace, so bash collapses a run of
+  # tabs and shifts every later field when worktree/activity/paths is empty.
   local lease_rows
-  lease_rows=$(jq -r '.leases | to_entries[] | [.key, (.value.status // "claimed"), (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null || true)
-  local done_dangling=0 live_missing=0
-  local slug lstatus wtrel wtabs raw
-  while IFS=$'\t' read -r slug lstatus raw; do
+  lease_rows=$(jq -r '.leases | to_entries[] | [.key, (.value.status // "claimed"), (.value.worktree // ""), (.value.activityAt // .value.createdAt // ""), (.value.paths // "")] | join("\u001f")' "$STATE_FILE" 2>/dev/null || true)
+  local done_dangling=0 live_missing=0 stale_claimed=0
+  local slug lstatus raw last_active lpaths wtrel wtabs
+  local now_ts
+  now_ts=$(now_epoch)
+  while IFS=$'\x1f' read -r slug lstatus raw last_active lpaths; do
     [ -z "$slug" ] && continue
+    # A claimed lease idle past the TTL is probably a dead session holding a worktree, but it
+    # could also be a live agent between heartbeats: warn with the exact recovery commands and
+    # never touch the lease here. Submitted leases are idle in the FIFO by design.
+    if [ "$lstatus" = "claimed" ]; then
+      local last_epoch idle idle_desc reclaim
+      last_epoch=$(iso_to_epoch "$last_active")
+      if [ "$last_epoch" -gt 0 ]; then
+        idle=$(( now_ts - last_epoch ))
+        [ "$idle" -lt 0 ] && idle=0
+        idle_desc="idle $((idle / 3600))h"
+      else
+        idle=$LEASE_IDLE_WARN_SECONDS
+        idle_desc="last activity unknown"
+      fi
+      if [ "$idle" -ge "$LEASE_IDLE_WARN_SECONDS" ]; then
+        stale_claimed=$((stale_claimed + 1))
+        if [ -n "$lpaths" ]; then
+          reclaim="coordinator claim $slug --agent <you> --paths $lpaths --force"
+        else
+          reclaim="coordinator claim $slug --agent <you> --force"
+        fi
+        say_warn "stale-claimed-lease" "claimed lease $slug $idle_desc (threshold $((LEASE_IDLE_WARN_SECONDS / 3600))h) may belong to a dead session: run coordinator release $slug to abandon it, or $reclaim to take it over (nothing was released automatically)"
+      fi
+    fi
     # An empty path is a corrupted state record, not a traversal: keep the original diagnosis.
     if [ -z "$raw" ]; then
       if [ "$lstatus" != "done" ]; then
@@ -1982,6 +2014,7 @@ do_doctor() {
   done <<<"$lease_rows"
   [ "$done_dangling" -eq 0 ] && say_ok "done-lease-worktree-clean" "no done lease retains its worktree"
   [ "$live_missing" -eq 0 ] && say_ok "live-lease-worktree-present" "all live leases have their worktree"
+  [ "$stale_claimed" -eq 0 ] && say_ok "claimed-lease-fresh" "no claimed lease idle beyond $((LEASE_IDLE_WARN_SECONDS / 3600))h"
 
   # 4. node_modules: dangling symlinks in any worktree
   local dangling=0
@@ -2357,7 +2390,7 @@ show_help() {
   printf '  await-merge [--timeout SECONDS]                     poll the existing merge lock until free, then print merge-status JSON (exit 1 on timeout)\n'
   printf '  migrate-worktree-dir [--dry-run] [--with-live-leases]  move legacy worktrees/ to worktree/, repair git records and rewrite config/lease paths\n'
   printf '  recover [--json]                                    report the submitted head lease awaiting its merge wake, with the merge-next command that lands it (read-only)\n'
-  printf '  doctor [--json]                                     health checks: main checkout, worktree, node_modules, SPEC marker, merge lock; --json emits {ok,failures,checks:[{name,level,message}]}\n'
+  printf '  doctor [--json]                                     health checks: main checkout, worktree, node_modules, SPEC marker, merge lock, stale claimed leases (warn only); --json emits {ok,failures,checks:[{name,level,message}]}\n'
   printf '  identify <session-id> [--slug <lease>]              register your session id on your live lease so peers can message you\n'
   printf '  peers [--json]                                      read-only roster of live agents, their sessions, paths and merge turn\n'
 }

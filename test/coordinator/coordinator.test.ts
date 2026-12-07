@@ -725,6 +725,36 @@ describe("coordinator release", () => {
     expect(doc.stdout).not.toContain("done lease idle-3")
   })
 
+  test("a fresh claimed lease gets no stale warning", () => {
+    setup("true")
+    expect(run(dir, ["claim", "fresh-doctor", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const doc = run(dir, ["doctor", "--json", "--quick"])
+    expect(doc.status).toBe(0)
+    const parsed = JSON.parse(doc.stdout)
+    expect(parsed.checks.some((c: { name: string }) => c.name === "stale-claimed-lease")).toBe(false)
+    expect(parsed.checks.some((c: { name: string; level: string }) => c.name === "claimed-lease-fresh" && c.level === "ok")).toBe(true)
+  })
+
+  test("doctor warns on a claimed lease idle past the TTL and never releases it", () => {
+    setup("true")
+    expect(run(dir, ["claim", "stale-doctor", "--agent", "t", "--paths", "src/,docs/"]).status).toBe(0)
+    const stateFile = join(dir, ".term", "coordinator", "state.json")
+    const state = JSON.parse(readFileSync(stateFile, "utf8"))
+    state.leases["stale-doctor"].activityAt = "2020-01-01T00:00:00Z"
+    writeFileSync(stateFile, JSON.stringify(state) + "\n")
+    const doc = run(dir, ["doctor", "--json", "--quick"])
+    // A stale claim is a warning, not a failure: doctor stays green and read-only.
+    expect(doc.status).toBe(0)
+    const parsed = JSON.parse(doc.stdout)
+    const stale = parsed.checks.filter((c: { name: string }) => c.name === "stale-claimed-lease")
+    expect(stale).toHaveLength(1)
+    expect(stale[0].level).toBe("warn")
+    expect(stale[0].message).toContain("coordinator release stale-doctor")
+    expect(stale[0].message).toContain("coordinator claim stale-doctor --agent <you> --paths src/,docs/ --force")
+    expect(lease("stale-doctor").status).toBe("claimed")
+    expect(lease("stale-doctor").activityAt).toBe("2020-01-01T00:00:00Z")
+  })
+
   test("doctor --json emits one machine-readable object in the healthy case", () => {
     setup("true")
     const doc = run(dir, ["doctor", "--json"])
