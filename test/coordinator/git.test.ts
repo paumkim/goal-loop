@@ -59,6 +59,15 @@ describe("findRepository", () => {
     // Anchoring in the parent would make scaffold/learning writers land in the wrong repository.
     expect(findRepository(child)?.root).toBe(child)
   })
+  test("a .git file with garbage contents anchors at its own directory instead of walking to the parent repository", () => {
+    const parent = repo(["main"], "main")
+    const child = join(parent, "sub")
+    mkdirSync(child, { recursive: true })
+    // Readable contents with no gitdir pointer (torn write) prove no target: the answer is
+    // unknown, not a proved absence that lets the walk continue into the parent repository.
+    writeFileSync(join(child, ".git"), "not a gitdir pointer\n")
+    expect(findRepository(child)?.root).toBe(child)
+  })
 })
 
 describe("coordinatorRoot", () => {
@@ -107,6 +116,25 @@ describe("coordinatorRoot", () => {
     const gitDir = join(scratch(), "custom-git")
     mkdirSync(gitDir, { recursive: true })
     loopSymlink(join(gitDir, "commondir"))
+    expect(coordinatorRoot({ root, gitDir })).toBe(root)
+  })
+  test("an empty commondir in a worktrees/<name> gitdir still resolves to the main checkout", () => {
+    const root = repo(["dev"], "dev")
+    const gitDir = join(root, ".git", "worktrees", "lease")
+    mkdirSync(gitDir, { recursive: true })
+    writeFileSync(join(gitDir, "commondir"), "")
+    writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/dev\n")
+    // An empty commondir reads fine but proves no common dir; in the linked-worktree layout
+    // the shape alone still derives it, exactly as the unreadable (ELOOP) case above does.
+    expect(coordinatorRoot({ root: join(root, "worktree"), gitDir })).toBe(root)
+    expect(branchExists(gitDir, "dev")).toBe(true)
+    expect(headSha(gitDir)).toBe("0".repeat(40))
+  })
+  test("an empty commondir outside the worktrees layout does not invent a main checkout", () => {
+    const root = scratch()
+    const gitDir = join(scratch(), "custom-git")
+    mkdirSync(gitDir, { recursive: true })
+    writeFileSync(join(gitDir, "commondir"), "")
     expect(coordinatorRoot({ root, gitDir })).toBe(root)
   })
   test("a pointer without a commondir falls back to the repository root", () => {
@@ -230,6 +258,16 @@ describe("resolveCommitPolicy", () => {
     const root = repo(["main"], "main")
     rmSync(join(root, ".git", "HEAD"))
     loopSymlink(join(root, ".git", "HEAD"))
+    const policy = resolveCommitPolicy({ enabled: true, branch: "dev" }, root)
+    expect(policy.required).toBe(false)
+    expect(policy.branch).toBe("dev")
+    expect(policy.reason).toContain("HEAD could not be read")
+  })
+  test("an empty HEAD with an absent requested branch switches the rule off instead of naming it", () => {
+    const root = repo(["main"], "main")
+    // Readable but empty HEAD contents prove neither a branch nor a detached sha: unknown,
+    // not the proved detachment the fallback below keys on.
+    writeFileSync(join(root, ".git", "HEAD"), "")
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev" }, root)
     expect(policy.required).toBe(false)
     expect(policy.branch).toBe("dev")
