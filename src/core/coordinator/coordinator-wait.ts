@@ -205,11 +205,21 @@ export function claimedSlugFromClaimOutput(result: unknown): string | undefined 
  * signal, and it reads `BackgroundPort.busy`, so standby contributes one virtual worker there. This wrapper is
  * installed only on the controller's port — the compactor keeps the real tracker, whose job is physical work.
  */
-export function withStandbyActivity(background: BackgroundPort, isStandby: (sessionID: string) => boolean): BackgroundPort {
+export function withStandbyActivity(
+  background: BackgroundPort,
+  // `undefined` means the parked set could not be proved (the restore scan is still in flight or
+  // failed): the session may be parked under a record nobody read, so "not parked" is unknown,
+  // never a proved idle.
+  isStandby: (sessionID: string) => boolean | undefined,
+): BackgroundPort {
   return {
     busy: async (sessionID) => {
       const work = await background.busy(sessionID)
-      return isStandby(sessionID) ? { subagents: work.subagents + 1, shells: work.shells } : work
+      const parked = isStandby(sessionID)
+      // Reject into the consumers' existing failed-busy-check path (bounded retry, then evaluate):
+      // folding unknown to the unparked answer would let the evaluator judge a parked wait as stale.
+      if (parked === undefined) throw new Error(`standby state unknown for ${sessionID}; cannot prove parked or not parked`)
+      return parked ? { subagents: work.subagents + 1, shells: work.shells } : work
     },
   }
 }

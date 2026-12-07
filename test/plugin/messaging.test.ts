@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
-import { isMergeTurnWakeText, mergeObligationKey, mergeTurnWakeText, standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
+import { isMergeTurnWakeText, mergeObligationKey, mergeTurnWakeText, STANDBY_PREFIX, standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
 import { isMessageWake, repository, context } from "./helpers"
 import { setupMessaging } from "../../src/plugin/hooks/messaging.ts"
 
@@ -505,6 +505,47 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     expect(prompts.map((prompt: any) => prompt.sessionID).sort()).toEqual(["ses_replay_a", "ses_replay_b"])
     expect(stored.get("goal/msg/v1/ses_replay_a") ?? []).toEqual([])
     expect(stored.get("goal/msg/v1/ses_replay_b") ?? []).toEqual([])
+  })
+
+  test("a completed standby restore proves uncounted sessions not parked", async () => {
+    const stored = new Map<string, unknown>([
+      [standbyKey("ses_parked", "mine"), { slug: "mine", address: "ses_parked", at: 1 }],
+    ])
+    const messaging = setupMessaging(messagingDeps(stored, []))
+    for (let attempt = 0; attempt < 50 && messaging.isStandby("ses_absent") === undefined; attempt++) {
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    expect(messaging.isStandby("ses_absent")).toBe(false)
+    expect(messaging.isStandby("ses_parked")).toBe(true)
+  })
+
+  test("a standby restore still in flight reads unknown for uncounted sessions but proved for counted ones", async () => {
+    const deps = messagingDeps(new Map(), [])
+    deps.ctx.storage.scan = () => new Promise(() => {})
+    const messaging = setupMessaging(deps)
+    expect(messaging.isStandby("ses_absent")).toBeUndefined()
+    messaging.addStandby(standbyKey("ses_parked", "mine"), "ses_parked")
+    expect(messaging.isStandby("ses_parked")).toBe(true)
+  })
+
+  test("a failed standby restore prefix reads unknown, never not-parked, until a proved scan heals it", async () => {
+    const stored = new Map<string, unknown>([
+      [mergeObligationKey("ses_third", "mine"), { slug: "mine", address: "ses_third", at: 3, notifiedAt: 4 }],
+    ])
+    const deps = messagingDeps(stored, [])
+    deps.ctx.storage.scan = async ({ prefix }: { prefix: string }) => {
+      if (prefix === STANDBY_PREFIX) throw new Error("scan down")
+      return { entries: [...stored.entries()].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value })) }
+    }
+    const messaging = setupMessaging(deps)
+    for (let attempt = 0; attempt < 50 && messaging.standbySessions.size < 1; attempt++) {
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    expect(messaging.isStandby("ses_third")).toBe(true)
+    expect(messaging.isStandby("ses_absent")).toBeUndefined()
+    messaging.proveStandbyScan(STANDBY_PREFIX)
+    expect(messaging.isStandby("ses_absent")).toBe(false)
+    expect(messaging.isStandby("ses_third")).toBe(true)
   })
 
   test("a failed session lookup is warned and rejects instead of falling back to its own address", async () => {
