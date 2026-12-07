@@ -4679,6 +4679,21 @@
       "submittedAt": "2026-12-07T17:12:06Z",
       "mergedAt": "2026-12-07T17:14:51Z",
       "mergedInto": "dev"
+    },
+    "bin-prefs-trace-on-error": {
+      "agent": "tinsel-alpha",
+      "paths": "bin/goal-loop.mjs,test/script/updates.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/bin-prefs-trace-on-error",
+      "worktree": "worktree/wt-bin-prefs-trace-on-error",
+      "status": "done",
+      "createdAt": "2026-12-07T17:19:09Z",
+      "activityAt": "2026-12-07T17:23:19Z",
+      "activity": "submitted bin-prefs-trace-on-error — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T17:19:09Z",
+      "submittedAt": "2026-12-07T17:23:19Z",
+      "mergedAt": "2026-12-07T17:26:06Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
