@@ -82,6 +82,7 @@
 <!-- behavior-change: changelog-archive — automated merge-next note for changelog-archive: 3 tracked files changed; commits: test(docs): ratchet the changelog behavior-change archive; changed paths: docs/changelog.html, specs/archive/changelog-behavior-changes.html, test/docs/changelog-archive.test.ts; no manual docs editing required -->
 <!-- behavior-change: codequality-gate — automated merge-next note for codequality-gate: 5 tracked files changed; commits: feat(gate): add codequality complexity caps for src; changed paths: docs/changelog.html, package.json, script/README.md, script/gate/codequality.ts, test/script/codequality.test.ts; no manual docs editing required -->
 <!-- changes:start -->
+<tr><td><code>2026-12-07 00:56 UTC</code></td><td>config-shape-trace: trace non-object config roots instead of silently defaulting</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 00:46 UTC</code></td><td>storage-shape-trace: trace shape-invalid storage records; corrupt work record keeps live arm</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 00:32 UTC</code></td><td>mirror-shape-trace: warn on shape-invalid or session-mismatched mirror records</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 00:22 UTC</code></td><td>coordinator-state-shape-trace: report shape-invalid coordinator state</td><td>commit</td></tr>
@@ -111,11 +112,10 @@
 <tr><td><code>2026-12-06 19:33 UTC</code></td><td>stale-turn-guards: a new turn or re-arm invalidates the previous pending state</td><td>commit</td></tr>
 <tr><td><code>2026-12-06 19:22 UTC</code></td><td>merge-abort-lock-safety: guard a live merge's scratch and lock the stale-lock clear</td><td>commit</td></tr>
 <tr><td><code>2026-12-06 18:19 UTC</code></td><td>refactor(gate): move residual src-read pins into wiring-audit checks</td><td>commit</td></tr>
-<tr><td><code>2026-12-06 18:13 UTC</code></td><td>docs: declare the malformed-JSON fail-closed behavior change</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-07 00:46 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-07 00:56 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
