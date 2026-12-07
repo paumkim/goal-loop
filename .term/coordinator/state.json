@@ -4098,6 +4098,21 @@
       "submittedAt": "2026-12-07T07:45:46Z",
       "mergedAt": "2026-12-07T07:48:14Z",
       "mergedInto": "dev"
+    },
+    "storage-log-shape-trace": {
+      "agent": "build",
+      "paths": "src/runtime/messaging.ts,src/runtime/session-reports.ts,src/core/coordinator/advancement-ledger.ts,src/plugin/hooks/standby.ts,src/plugin/hooks/messaging.ts,src/plugin/hooks/tools.ts,src/plugin/hooks/events.ts,packages/loop/src/queue.ts,test/runtime/messaging.test.ts,test/runtime/session-reports.test.ts,test/coordinator/merge-wake-failed-checks.test.ts,packages/loop/test/queue.test.ts,test/coordinator/coordinator-wake-recovery.test.ts,test/coordinator/standby-reentrancy.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/storage-log-shape-trace",
+      "worktree": "worktree/wt-storage-log-shape-trace",
+      "status": "done",
+      "createdAt": "2026-12-07T07:54:39Z",
+      "activityAt": "2026-12-07T07:56:24Z",
+      "activity": "submitted storage-log-shape-trace — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T07:54:39Z",
+      "submittedAt": "2026-12-07T07:56:24Z",
+      "mergedAt": "2026-12-07T07:58:41Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
