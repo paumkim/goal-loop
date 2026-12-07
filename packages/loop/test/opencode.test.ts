@@ -80,4 +80,27 @@ describe("LiveOpenCode sessionExists pagination", () => {
     });
     expect(() => api.sessionExists("ses_x")).toThrow(/boom/);
   });
+
+  test("shape-invalid session.list replies throw instead of reading as 'does not exist'", () => {
+    for (const out of ["null", "42", '"x"', "[]", "{}", '{"data":{}}', '{"data":null}', '{"data":[{"id":"ses_a"}],"cursor":42}', '{"data":[{"id":"ses_a"}],"cursor":{"next":42}}']) {
+      const api = new LiveOpenCode("opencode", () => out);
+      expect(() => api.sessionExists("ses_missing")).toThrow(/session\.list returned invalid shape/);
+    }
+  });
+
+  test("null entries and a null cursor do not crash the existence check", () => {
+    const found = new LiveOpenCode("opencode", () => '{"data":[null,{"id":"ses_target"}],"cursor":null}');
+    expect(found.sessionExists("ses_target")).toBe(true);
+    const missing = new LiveOpenCode("opencode", () => '{"data":[null],"cursor":null}');
+    expect(missing.sessionExists("ses_missing")).toBe(false);
+  });
+
+  test("shape-invalid session.create replies throw the no-id error, not a TypeError", () => {
+    for (const out of ["null", "42", "[]", '{"data":null}', '{"data":{}}', '{"data":{"id":42}}', '{"data":{"id":""}}']) {
+      const api = new LiveOpenCode("opencode", () => out);
+      expect(() => api.createChild("ses_parent", "worker")).toThrow(/session\.create returned no id/);
+    }
+    const ok = new LiveOpenCode("opencode", () => '{"data":{"id":"ses_child"}}');
+    expect(ok.createChild("ses_parent", "worker")).toEqual({ id: "ses_child" });
+  });
 });
