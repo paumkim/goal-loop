@@ -281,8 +281,9 @@ export default Plugin.define({
       }
       if (repository) {
         coordinatorBin = resolveCoordinatorBin(pluginRoot, coordinatorRoot(repository))
-        if (config.commit.enabled && config.commit.coordinator !== false && !hasJq()) {
-          log.warn("jq not found; coordinator state requires jq")
+        const jq = hasJq()
+        if (config.commit.enabled && config.commit.coordinator !== false && jq !== true) {
+          log.warn(jq === false ? "jq not found; coordinator state requires jq" : "could not check for jq; coordinator state requires jq")
         }
       }
     } catch (error) {

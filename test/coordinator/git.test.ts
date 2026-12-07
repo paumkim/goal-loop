@@ -157,6 +157,12 @@ describe("currentBranch", () => {
     writeFileSync(join(root, ".git", "HEAD"), "0".repeat(40) + "\n")
     expect(currentBranch(join(root, ".git"))).toBeUndefined()
   })
+  test("undefined when HEAD is unreadable, same public answer as detached", () => {
+    const root = repo(["main"], "main")
+    rmSync(join(root, ".git", "HEAD"))
+    loopSymlink(join(root, ".git", "HEAD"))
+    expect(currentBranch(join(root, ".git"))).toBeUndefined()
+  })
 })
 
 describe("branchExists", () => {
@@ -219,6 +225,23 @@ describe("resolveCommitPolicy", () => {
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev" }, root)
     expect(policy.required).toBe(true)
     expect(policy.branch).toBe("main")
+  })
+  test("an unreadable HEAD with an absent requested branch switches the rule off instead of naming it", () => {
+    const root = repo(["main"], "main")
+    rmSync(join(root, ".git", "HEAD"))
+    loopSymlink(join(root, ".git", "HEAD"))
+    const policy = resolveCommitPolicy({ enabled: true, branch: "dev" }, root)
+    expect(policy.required).toBe(false)
+    expect(policy.branch).toBe("dev")
+    expect(policy.reason).toContain("HEAD could not be read")
+  })
+  test("a detached HEAD keeps the existing fallback (proved state, not unreadable)", () => {
+    const root = repo(["main"], "main")
+    writeFileSync(join(root, ".git", "HEAD"), "0".repeat(40) + "\n")
+    const policy = resolveCommitPolicy({ enabled: true, branch: "dev" }, root)
+    expect(policy.required).toBe(true)
+    expect(policy.branch).toBe("dev")
+    expect(policy.reason).toBe("repository found")
   })
   test("a coordinator repo resolves to coordinator mode on auto", () => {
     const root = repo(["dev", "main"], "dev")

@@ -133,12 +133,30 @@ function repositoryAt(dir: string): Repository | undefined {
   }
 }
 
+/**
+ * What HEAD says, tri-state-plus: attached to a branch, detached (contents prove it), missing
+ * (ENOENT/ENOTDIR proves it), or unreadable for any other reason (ELOOP/EACCES — presence or
+ * contents unknown). Callers that must choose a target branch need the distinction: a detached
+ * HEAD is a proved state with a known fallback, an unreadable one proves nothing.
+ */
+type HeadState = { kind: "branch"; branch: string } | { kind: "detached" | "missing" | "unreadable" }
+
+function headState(gitDir: string): HeadState {
+  let head: string
+  try {
+    head = readFileSync(join(gitDir, "HEAD"), "utf8")
+  } catch (error) {
+    return { kind: provesAbsence(error) ? "missing" : "unreadable" }
+  }
+  const match = /^ref:\s*refs\/heads\/(.+)$/m.exec(head.trim())
+  const branch = match?.[1]?.trim()
+  return branch ? { kind: "branch", branch } : { kind: "detached" }
+}
+
 /** The branch HEAD points at, or undefined when HEAD is detached or unreadable. */
 export function currentBranch(gitDir: string): string | undefined {
-  const head = read(join(gitDir, "HEAD"))
-  if (!head) return undefined
-  const match = /^ref:\s*refs\/heads\/(.+)$/m.exec(head.trim())
-  return match?.[1]?.trim()
+  const state = headState(gitDir)
+  return state.kind === "branch" ? state.branch : undefined
 }
 
 /** Whether the branch exists, either as a loose ref or inside `packed-refs`. */
@@ -227,7 +245,9 @@ export function headSha(gitDir: string): string | undefined {
  * The rule needs a repository to be meaningful, so it is switched off outside one. Inside a repository the
  * requested branch is used when it exists, and the checked out branch is used when it does not: telling the agent
  * to commit to a branch the repository has never had would make it create one, which is a change to the
- * repository the goal never asked for.
+ * repository the goal never asked for. When the requested branch is absent and HEAD cannot be read at all
+ * (ELOOP/EACCES, not merely detached or missing), neither branch is proved, so the rule stays off with a
+ * reason that says why instead of naming a branch this repository may not have.
  */
 export function resolveCommitPolicy(request: CommitRequest, directory: string, coordinatorBin?: string, onError?: (error: unknown) => void): CommitPolicy {
   if (!request.enabled) return { required: false, branch: request.branch, mode: "direct", reason: "disabled by configuration" }
@@ -262,9 +282,14 @@ export function resolveCommitPolicy(request: CommitRequest, directory: string, c
   }
   if (branchExists(repository.gitDir, request.branch))
     return { required: true, branch: request.branch, mode: "direct", reason: "repository found" }
-  const head = currentBranch(repository.gitDir)
-  if (head)
-    return { required: true, branch: head, mode: "direct", reason: `branch ${request.branch} does not exist; using ${head}` }
+  const head = headState(repository.gitDir)
+  if (head.kind === "branch")
+    return { required: true, branch: head.branch, mode: "direct", reason: `branch ${request.branch} does not exist; using ${head.branch}` }
+  // An unreadable HEAD proves neither the checked-out branch nor detachment: choosing the
+  // requested (proved-absent) branch would create it, the outcome the docstring above forbids.
+  // The commit rule stays off for a repository we cannot inspect, with the reason saying so.
+  if (head.kind === "unreadable")
+    return { required: false, branch: request.branch, mode: "direct", reason: "HEAD could not be read; checked-out branch unknown" }
   return { required: true, branch: request.branch, mode: "direct", reason: "repository found" }
 }
 

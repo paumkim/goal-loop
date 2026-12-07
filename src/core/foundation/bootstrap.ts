@@ -57,13 +57,19 @@ export function resolveCoordinatorBin(pluginRoot: string | undefined, projectRoo
   return undefined
 }
 
-/** Whether `jq` is on PATH. Never throws. */
-export function hasJq(): boolean {
+/**
+ * Whether `jq` is on PATH: `true`/`false` when `sh` answered (exit 0 / 1), `"unknown"` when the
+ * probe itself could not run (no `sh` to spawn, signalled death) — never folded into "jq not
+ * found". Never throws.
+ */
+export function hasJq(): boolean | "unknown" {
   try {
     const result = spawnSync("sh", ["-c", "command -v jq"], { stdio: "ignore" })
-    return result.status === 0
+    if (result.error || result.status === null) return "unknown"
+    if (result.status === 0) return true
+    return result.status === 1 ? false : "unknown"
   } catch {
-    return false
+    return "unknown"
   }
 }
 
