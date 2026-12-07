@@ -172,12 +172,21 @@ export function summarizeOutcomeTelemetry(entries: readonly LearningEntry[]): Ou
 
   // Second pass: a terminal can appear after its armed entry in append order, but pairing is
   // order-independent because armed times are collected first. Malformed/negative pairs are skipped.
+  // Both terminal kinds count: a pair shares one timestamp and is one event (deduped below, as
+  // in the first pass), but a journal tail window can cut the goal_terminal half of a pair, and
+  // a failed first append can leave only the session_outcome half — counting only goal_terminal
+  // read those achieved runs as never green.
+  const greenSeen = new Set<string>()
   for (const entry of entries) {
-    if (!isRecord(entry) || entry.kind !== "goal_terminal" || asString(entry.status) !== "achieved") continue
+    if (!isRecord(entry) || (entry.kind !== "goal_terminal" && entry.kind !== "session_outcome") || asString(entry.status) !== "achieved") continue
     const key = pairKey(entry)
     const end = validTime(entry.ts)
     const start = key ? armedAt.get(key) : undefined
-    if (key && start !== undefined && end !== undefined && end >= start) greenDurations.push(end - start)
+    if (!key || start === undefined || end === undefined || end < start) continue
+    const identity = `${key}\u0000${end}`
+    if (greenSeen.has(identity)) continue
+    greenSeen.add(identity)
+    greenDurations.push(end - start)
   }
   greenDurations.sort((a, b) => a - b)
   const mid = Math.floor(greenDurations.length / 2)

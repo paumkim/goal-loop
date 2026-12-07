@@ -2186,10 +2186,12 @@ var createSessionPuller = (deps) => {
   return { pull, pullGuarded };
 };
 var createDialogNoticeRefresher = (deps) => (sessionID) => {
+  const logError = deps.logError ?? logUiError;
   deps.refresh(sessionID).then((fresh) => {
     if (deps.currentDialogSession() === sessionID)
       deps.setNoticeStale(!fresh);
-  }).catch(() => {
+  }).catch((error) => {
+    logError("dialog notice refresh failed", error);
     if (deps.currentDialogSession() === sessionID)
       deps.setNoticeStale(true);
   });

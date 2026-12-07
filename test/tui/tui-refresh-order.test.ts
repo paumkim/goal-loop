@@ -334,32 +334,40 @@ describe("createDialogNoticeRefresher", () => {
     expect(staleFlags).toEqual([false])
   })
 
-  test("a same-session resolve false sets the notice-stale flag", async () => {
+  test("a same-session resolve false sets the notice-stale flag without logging (the banner is the trace)", async () => {
     const pending = deferredBoolean()
     const staleFlags: boolean[] = []
+    const logged: Array<[string, unknown]> = []
     const refreshDialogNotice = createDialogNoticeRefresher({
       refresh: () => pending.promise,
       currentDialogSession: () => "ses_a",
       setNoticeStale: (stale) => { staleFlags.push(stale) },
+      logError: (where, error) => { logged.push([where, error]) },
     })
     refreshDialogNotice("ses_a")
     pending.resolve(false)
     await flushMicrotasks()
     expect(staleFlags).toEqual([true])
+    expect(logged).toEqual([])
   })
 
-  test("a same-session reject sets the notice-stale flag", async () => {
+  test("a same-session reject sets the notice-stale flag and logs the rejection", async () => {
     const pending = deferredBoolean()
     const staleFlags: boolean[] = []
+    const logged: Array<[string, unknown]> = []
     const refreshDialogNotice = createDialogNoticeRefresher({
       refresh: () => pending.promise,
       currentDialogSession: () => "ses_a",
       setNoticeStale: (stale) => { staleFlags.push(stale) },
+      logError: (where, error) => { logged.push([where, error]) },
     })
     refreshDialogNotice("ses_a")
     pending.reject(new Error("rpc down"))
     await flushMicrotasks()
     expect(staleFlags).toEqual([true])
+    expect(logged).toHaveLength(1)
+    expect(logged[0]?.[0]).toBe("dialog notice refresh failed")
+    expect(String(logged[0]?.[1])).toContain("rpc down")
   })
 
   test("a refresh landing after a session switch never flips the new dialog's banner (resolve branch)", async () => {
@@ -386,6 +394,7 @@ describe("createDialogNoticeRefresher", () => {
       refresh: () => pending.promise,
       currentDialogSession: () => currentSession,
       setNoticeStale: (stale) => { staleFlags.push(stale) },
+      logError: () => {},
     })
     refreshDialogNotice("ses_a")
     currentSession = "ses_b"
