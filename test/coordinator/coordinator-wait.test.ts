@@ -352,4 +352,49 @@ describe("coordinator standby", () => {
       await rm(dir, { recursive: true, force: true })
     }
   })
+
+  test("shape-invalid lease entries and mergeLock trace once per read; valid siblings and fail-closed stay unchanged", async () => {
+    // The root/`leases` checks trace a wholly wrong-shaped file, but a lease entry that is not a
+    // record — or whose FIFO fields are present but non-string — used to filter/mis-sort silently in
+    // `fifoHead`, and a numeric/boolean/array `mergeLock` deferred the wake forever with no trace.
+    const dir = await mkdtemp(join(tmpdir(), "coordinator-wait-"))
+    try {
+      const path = join(dir, "state.json")
+      const reported: unknown[] = []
+      const onError = (error: unknown) => {
+        reported.push(error)
+      }
+      await writeFile(path, JSON.stringify({
+        leases: {
+          earlier: { status: "submitted", submittedAt: "2026-11-25T10:00:00Z" },
+          junk: "not-a-lease",
+          numeric: 42,
+          badStatus: { status: 42 },
+          badStamp: { status: "submitted", submittedAt: 7 },
+        },
+        mergeLock: null,
+      }))
+      const read = (await readCoordinatorState(path, onError))!
+      expect(reported).toHaveLength(1)
+      expect(String(reported[0])).toContain("4 lease record(s) are invalid")
+      // Salvage behavior is unchanged: the valid submitted head is still the turn.
+      expect(isMergeTurn(read, "earlier")).toBe(true)
+
+      // A wrong-typed recorded lock traces but still fails closed (no wake while it stands).
+      reported.length = 0
+      await writeFile(path, JSON.stringify({ ...state(), mergeLock: 42 }))
+      const locked = (await readCoordinatorState(path, onError))!
+      expect(reported).toHaveLength(1)
+      expect(String(reported[0])).toContain("mergeLock is not an object or string")
+      expect(isMergeTurn(locked, "earlier")).toBe(false)
+
+      // Legal lock shapes (legacy string slug, holder object) report nothing.
+      reported.length = 0
+      await writeFile(path, JSON.stringify({ ...state(), mergeLock: "other" }))
+      expect(isMergeTurn((await readCoordinatorState(path, onError))!, "earlier")).toBe(false)
+      expect(reported).toEqual([])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 })

@@ -238,8 +238,8 @@ export function planScopeFor(
 export default Plugin.define({
   id: PLUGIN_ID,
   async setup(ctx) {
-    const config = resolveConfig(ctx.options, process.env)
     const log = withFileSink(createLogger(), process.env.OPENCODE_GOAL_LOG_FILE)
+    const config = resolveConfig(ctx.options, process.env, (error) => log.warn("goal config has invalid shape; using defaults", { error: String(error) }))
     const lifetime = new AbortController()
     // Env flag: `1/true/yes/on` (case-insensitive) enables; anything else is off.
     // Probe mode makes plugin storage read-only.
