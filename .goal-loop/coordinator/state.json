@@ -4874,6 +4874,21 @@
       ],
       "mergedAt": "2026-12-07T22:57:16Z",
       "mergedInto": "dev"
+    },
+    "rpc-boundary-matrix-guards": {
+      "agent": "build",
+      "paths": "test/tui/wire.test.ts,src/core/coordinator/wire.ts",
+      "branch": "wt/rpc-boundary-matrix-guards",
+      "worktree": "worktree/wt-rpc-boundary-matrix-guards",
+      "status": "done",
+      "createdAt": "2026-12-07T23:06:53Z",
+      "activityAt": "2026-12-07T23:11:48Z",
+      "activity": "submitted rpc-boundary-matrix-guards — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-07T23:06:53Z",
+      "submittedAt": "2026-12-07T23:11:48Z",
+      "mergedAt": "2026-12-07T23:14:28Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
