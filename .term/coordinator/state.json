@@ -4288,6 +4288,21 @@
       "submittedAt": "2026-12-07T10:33:56Z",
       "mergedAt": "2026-12-07T10:36:48Z",
       "mergedInto": "dev"
+    },
+    "entrypoint-shell-argv-validation": {
+      "agent": "build",
+      "paths": "install.sh,packages/coordinator/bin/merge-next.sh,packages/coordinator/bin/advancement-checklist,test/release/cli-installer.test.ts,test/coordinator/coordinator-cli-args.test.ts,packages/coordinator/test/advancement-checklist.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/entrypoint-shell-argv-validation",
+      "worktree": "worktree/wt-entrypoint-shell-argv-validation",
+      "status": "done",
+      "createdAt": "2026-12-07T10:46:36Z",
+      "activityAt": "2026-12-07T10:51:10Z",
+      "activity": "submitted entrypoint-shell-argv-validation — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T10:46:36Z",
+      "submittedAt": "2026-12-07T10:51:10Z",
+      "mergedAt": "2026-12-07T10:54:03Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
