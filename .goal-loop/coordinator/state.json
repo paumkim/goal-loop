@@ -4819,6 +4819,21 @@
       ],
       "mergedAt": "2026-12-07T19:31:53Z",
       "mergedInto": "dev"
+    },
+    "work-wake-model-adapt": {
+      "agent": "subq-savant",
+      "paths": "src/plugin/goal-loop/work-model.ts,src/plugin/goal-loop/work-watcher.ts,src/plugin/setup.ts,src/plugin/hooks/events.ts,src/runtime/events.ts,test/plugin/work-model.test.ts,test/plugin/work-loop.test.ts,SPEC.md,docs/changelog.html,script/gate/bloat-budget.json,script/gate/codequality.ts",
+      "branch": "wt/work-wake-model-adapt",
+      "worktree": "worktree/wt-work-wake-model-adapt",
+      "status": "done",
+      "createdAt": "2026-12-07T21:14:53Z",
+      "activityAt": "2026-12-07T21:15:03Z",
+      "activity": "submitted work-wake-model-adapt — awaiting merge",
+      "session": "ses_dadee96b7fferAY3xjXeCjs22G",
+      "sessionAt": "2026-12-07T21:14:53Z",
+      "submittedAt": "2026-12-07T21:15:03Z",
+      "mergedAt": "2026-12-07T21:17:54Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
