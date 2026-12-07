@@ -705,6 +705,46 @@ describe("JSONC validation is strict about literals and duplicate keys (regressi
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("an invalid string escape fails with exit 1 instead of decoding as raw text", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", '{"model": "bad\\xescape"}\n');
+    const r = status([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("invalid escape");
+    expect(r.stderr).toContain("cannot parse");
+    // as a library call: install throws before backing up or writing anything
+    expect(() => install([], { env: envFor(home), cwd: home })).toThrow("invalid escape");
+    expect(readFileSync(file, "utf8")).toBe('{"model": "bad\\xescape"}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test('a non-array "plugins" value is refused by status and prefs instead of reading as not installed', () => {
+    const home = fakeHome();
+    writeGlobalConfig(home, "opencode.jsonc", '{"plugins": "github:paumkim/goal-loop#v1.0.0"}\n');
+    const r = status([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('"plugins" is not an array');
+    expect(r.stdout).not.toContain("not installed");
+    expect(() => readUpdatePrefs([], { env: envFor(home), cwd: home })).toThrow('"plugins" is not an array');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test('uninstall refuses a non-array "plugins" instead of restoring the pre-install backup over it', async () => {
+    const home = fakeHome();
+    const proj = join(home, "proj");
+    mkdirSync(proj, { recursive: true });
+    const file = join(proj, "opencode.json");
+    const drifted = '{"plugins":"x","model":"drift"}\n';
+    writeFileSync(file, drifted);
+    // a plugin-free pre-install backup exists: the missing-entry path would restore it over the live config
+    writeFileSync(`${file}.2026-01-01-00-00-00Z.bak`, '{"model":"ORIGINAL"}\n');
+    const r = await runCli(["uninstall", "--project"], { env: envFor(home), cwd: proj });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('"plugins" is not an array');
+    expect(readFileSync(file, "utf8")).toBe(drifted);
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test('a duplicate "plugins" key is refused, not silently first-wins', async () => {
     const home = fakeHome();
     writeGlobalConfig(home, "opencode.jsonc", '{\n  "plugins": ["a"],\n  "plugins": ["b"]\n}\n');
@@ -771,6 +811,18 @@ describe("writeFileAtomic syncs before the rename (regression)", () => {
     expect(fsync).toBeGreaterThanOrEqual(0); // the durable-write step exists
     expect(rename).toBeGreaterThanOrEqual(0);
     expect(fsync).toBeLessThan(rename); // durability is established BEFORE the rename publishes the bytes
+  });
+
+  test("the mode probe only defaults on a proved-absent target, never on an unreadable one", () => {
+    const src = readFileSync(new URL("../../bin/goal-loop.mjs", import.meta.url), "utf8");
+    const start = src.indexOf("function writeFileAtomic");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const end = src.indexOf("\n}\n", start);
+    const body = src.slice(start, end);
+    const stat = body.indexOf("statSync(target)");
+    expect(stat).toBeGreaterThanOrEqual(0);
+    // a statSync failure that does not prove absence rethrows instead of folding to the default creation mode
+    expect(body.slice(stat)).toMatch(/catch \(err\) \{\s*\n\s*if \(!provesAbsence\(err\)\) throw err;/);
   });
 });
 

@@ -152,7 +152,7 @@ function tokenize(text) {
         i++;
       }
       if (!closed) throw new CliError(`unterminated string at offset ${start}`);
-      tokens.push({ type: "string", start, end: i, value: decodeString(value) });
+      tokens.push({ type: "string", start, end: i, value: decodeString(value, start) });
       continue;
     }
     if ("{}[]:,".includes(c)) {
@@ -171,11 +171,14 @@ function tokenize(text) {
   return tokens;
 }
 
-function decodeString(raw) {
+function decodeString(raw, start) {
   try {
     return JSON.parse(`"${raw}"`);
   } catch {
-    return raw;
+    // An invalid escape (or raw control char) makes the host reject the file too; returning the
+    // backslash-laden raw text would misdecode plugin specs/keys and let install stack a duplicate
+    // entry the already-installed check cannot see. Every sibling malformation fails loudly.
+    throw new CliError(`invalid escape in string at offset ${start}`);
   }
 }
 
@@ -256,7 +259,12 @@ function findPluginsProperty(root) {
   if (matches.length > 1) {
     throw new CliError(`duplicate "plugins" keys at offsets ${matches.map((m) => m.keyStart).join(", ")}; refusing to edit`);
   }
-  return matches[0] ?? null;
+  const prop = matches[0] ?? null;
+  // A present-but-non-array plugins value is malformed, never proved absent: status/prefs reading it
+  // as "not installed" and uninstall restoring over it are the folds this refusal replaces (addPluginText
+  // already refused to edit the same shape). backupPluginFree catches this and stays unverifiable.
+  if (prop && prop.value.type !== "array") throw new CliError(`"plugins" is not an array; not touching it`);
+  return prop;
 }
 
 function elementMatchesSpec(el, spec) {
@@ -340,8 +348,7 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
     }
     return { text: insertPluginsProperty(text, root, entry, eol), already: false };
   }
-  const arr = prop.value;
-  if (arr.type !== "array") throw new CliError(`"plugins" is not an array; not touching it`);
+  const arr = prop.value; // findPluginsProperty already refused a non-array plugins value
   // Any pin from this repo counts as installed — the standalone CLI's baked version can lag
   // an updated config, and a second entry would load the plugin twice. The pre-rename slug
   // counts too: GitHub redirects it to the same plugin, so stacking would still double-load.
@@ -543,7 +550,8 @@ function writeFileAtomic(file, contents) {
     let mode;
     try {
       mode = statSync(target).mode & 0o7777;
-    } catch {
+    } catch (err) {
+      if (!provesAbsence(err)) throw err;
       mode = undefined;
     }
     // Open, write, fsync, close BEFORE the rename: the rename must not make
