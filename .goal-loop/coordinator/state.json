@@ -4834,6 +4834,26 @@
       "submittedAt": "2026-12-07T21:15:03Z",
       "mergedAt": "2026-12-07T21:17:54Z",
       "mergedInto": "dev"
+    },
+    "proactive-empty-belt-hunt": {
+      "agent": "subq-savant",
+      "paths": "src/plugin/goal-loop/work-directive.ts,test/plugin/work-loop.test.ts",
+      "branch": "wt/proactive-empty-belt-hunt",
+      "worktree": "worktree/wt-proactive-empty-belt-hunt",
+      "status": "done",
+      "createdAt": "2026-12-07T22:03:10Z",
+      "activityAt": "2026-12-07T22:12:17Z",
+      "activity": "submitted proactive-empty-belt-hunt — awaiting merge",
+      "session": "ses_dad7eb7b2ffeY6WJDkotCAOWcD",
+      "sessionAt": "2026-12-07T22:03:10Z",
+      "submittedAt": "2026-12-07T22:12:17Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-07T22:12:17Z",
+      "forcedScopeFiles": [
+        "SPEC.md"
+      ],
+      "mergedAt": "2026-12-07T22:15:03Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
