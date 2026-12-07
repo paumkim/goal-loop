@@ -4694,6 +4694,21 @@
       "submittedAt": "2026-12-07T17:23:19Z",
       "mergedAt": "2026-12-07T17:26:06Z",
       "mergedInto": "dev"
+    },
+    "gitdir-contents-garbage-unknown": {
+      "agent": "tinsel-alpha",
+      "paths": "src/core/coordinator/git.ts,src/core/foundation/workflow.ts,test/coordinator/git.test.ts,test/coordinator/bootstrap.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/gitdir-contents-garbage-unknown",
+      "worktree": "worktree/wt-gitdir-contents-garbage-unknown",
+      "status": "done",
+      "createdAt": "2026-12-07T17:40:00Z",
+      "activityAt": "2026-12-07T17:45:36Z",
+      "activity": "submitted gitdir-contents-garbage-unknown — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T17:40:00Z",
+      "submittedAt": "2026-12-07T17:45:36Z",
+      "mergedAt": "2026-12-07T17:48:23Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
