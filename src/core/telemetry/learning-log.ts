@@ -231,7 +231,9 @@ export function appendLearningEntry(file: string | undefined, entry: LearningEnt
  * journal, not the bounded prompt-tail window, so older outcomes are still recognized for storage cleanup.
  * Best effort: a missing, unreadable or malformed journal contributes no IDs (fail closed — nothing is deleted).
  *
- * A missing journal (no learnings written yet) contributes no IDs silently. Any other read failure also
+ * A missing journal (no learnings written yet) contributes no IDs silently. Malformed lines (unparseable
+ * JSON, or a JSON scalar/array) are counted and surface once through `onError` as an invalid-shape error;
+ * valid entries of other kinds/versions still skip silently. Any other read failure also
  * contributes no IDs — callers must never throw and must never delete on its say-so — but surfaces through
  * `onError` first: an unreadable journal otherwise reads as "no confirmed outcomes" with no trace, so
  * journal-confirmed terminal records are never pruned and nobody learns why. A throwing `onError` hook
@@ -245,20 +247,26 @@ export function readLoggedTerminalGoalIDs(
   const target = typeof file === "string" ? file.trim() : ""
   if (!target) return ids
   try {
+    let malformedLines = 0
     for (const line of readFileSync(target, "utf8").split("\n")) {
-      if (!line.startsWith("{")) continue
+      if (!line.trim()) continue
       let parsed: unknown
       try {
         parsed = JSON.parse(line)
       } catch {
+        malformedLines++
         continue
       }
-      if (typeof parsed !== "object" || parsed === null) continue
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        malformedLines++
+        continue
+      }
       const entry = parsed as Partial<LearningEntry>
       if (entry.version !== LEARNING_LOG_VERSION) continue
       if (entry.kind !== "goal_terminal" && entry.kind !== "session_outcome") continue
       if (typeof entry.goalID === "string" && entry.goalID) ids.add(entry.goalID)
     }
+    reportJournalShape(onError, malformedLines)
   } catch (error) {
     // Fail closed: no journal read means no confirmed outcomes.
     if (!provesAbsence(error)) {
@@ -285,14 +293,27 @@ const LEARNING_KINDS = new Set<LearningEntryKind>([
   "goal_terminal", "turn_verdict", "goal_armed", "session_outcome",
 ])
 
+/** Report a journal shape failure through the caller's hook, fenced so a throwing hook never breaks the read. */
+function reportJournalShape(onError: ((error: unknown) => void) | undefined, malformedLines: number): void {
+  if (!onError || malformedLines === 0) return
+  try {
+    onError(new Error(`learning journal has invalid shape: ${malformedLines} malformed line(s)`))
+  } catch {
+    // A throwing error hook must not break the read path.
+  }
+}
+
 /**
  * Best-effort parse of JSONL learning text. Blank, malformed, non-object, unknown-kind and
- * timestamp-less lines are skipped; the reader never throws. Exported so the runtime can read
- * the log once and derive both recent learnings and aggregate telemetry from the same entries.
+ * timestamp-less lines are skipped; the reader never throws. Malformed and non-object lines are
+ * counted and reported once through `onError` when given (unknown-kind/timestamp-less lines stay
+ * silent forward-compat skips). Exported so the runtime can read the log once and derive both
+ * recent learnings and aggregate telemetry from the same entries.
  */
-export function parseLearningEntries(text: string): LearningEntry[] {
+export function parseLearningEntries(text: string, onError?: (error: unknown) => void): LearningEntry[] {
   if (typeof text !== "string" || !text.trim()) return []
   const out: LearningEntry[] = []
+  let malformedLines = 0
   for (const line of text.split("\n")) {
     const trimmed = line.trim()
     if (!trimmed) continue
@@ -300,15 +321,20 @@ export function parseLearningEntries(text: string): LearningEntry[] {
     try {
       value = JSON.parse(trimmed)
     } catch {
+      malformedLines++
       continue
     }
-    if (typeof value !== "object" || value === null || Array.isArray(value)) continue
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      malformedLines++
+      continue
+    }
     const record = value as Record<string, unknown>
     const kind = record.kind
     if (typeof kind !== "string" || !LEARNING_KINDS.has(kind as LearningEntryKind)) continue
     if (typeof record.ts !== "string") continue
     out.push(value as LearningEntry)
   }
+  reportJournalShape(onError, malformedLines)
   return out
 }
 
@@ -347,7 +373,8 @@ const LEARNING_TAIL_MAX_BYTES = 256 * 1024
  * A missing journal (no learnings written yet) yields no entries silently. Any other read failure also
  * yields no entries — callers must never throw — but surfaces through `onError` first: an unreadable
  * journal must not read as "no learnings", or the evaluator prompt loses its lessons with no trace while
- * writes to the same journal already warn. A throwing `onError` hook is fenced off, mirroring the store's
+ * writes to the same journal already warn. Malformed lines inside the kept window surface the same way,
+ * once per read; the sliced partial first/last lines never count. A throwing `onError` hook is fenced off, mirroring the store's
  * error hook.
  */
 export function readLearningEntriesTail(
@@ -359,7 +386,7 @@ export function readLearningEntriesTail(
   if (!target || maxBytes <= 0) return []
   try {
     const size = statSync(target).size
-    if (size <= maxBytes) return parseLearningEntries(readFileSync(target, "utf8"))
+    if (size <= maxBytes) return parseLearningEntries(readFileSync(target, "utf8"), onError)
     const fd = openSync(target, "r")
     try {
       const buf = Buffer.alloc(maxBytes)
@@ -369,7 +396,7 @@ export function readLearningEntriesTail(
       if (firstNl !== -1) text = text.slice(firstNl + 1) // window start is mid-line — drop the partial line
       const lastNl = text.lastIndexOf("\n")
       if (lastNl !== -1) text = text.slice(0, lastNl) // trailing partial line from a concurrent append
-      return parseLearningEntries(text)
+      return parseLearningEntries(text, onError)
     } finally {
       closeSync(fd)
     }
@@ -390,7 +417,8 @@ export function readLearningEntriesTail(
  *
  * A missing journal yields no entries silently. Any other read failure also yields no entries, but
  * surfaces through `onError` first, mirroring `readLearningEntriesTail` / `readLoggedTerminalGoalIDs`:
- * an unreadable journal must not read as "no recent learnings" with no trace. A throwing `onError`
+ * an unreadable journal must not read as "no recent learnings" with no trace. Malformed lines surface
+ * once the same way. A throwing `onError`
  * hook is fenced off.
  */
 export function readRecentLearnings(
@@ -401,7 +429,7 @@ export function readRecentLearnings(
   const target = typeof file === "string" ? file.trim() : ""
   if (!target || limit <= 0) return []
   try {
-    return recentLearningsFromEntries(parseLearningEntries(readFileSync(target, "utf8")), limit)
+    return recentLearningsFromEntries(parseLearningEntries(readFileSync(target, "utf8"), onError), limit)
   } catch (error) {
     if (!provesAbsence(error)) {
       try {
