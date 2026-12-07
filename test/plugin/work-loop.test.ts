@@ -37,11 +37,22 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(WORK_RECAP).not.toContain("smallest safe")
     expect(WORK_RECAP).toContain("regression test")
     expect(WORK_RECAP).toContain("verified facts vs assumptions")
-    expect(WORK_RECAP).toContain("WAKE: watcher re-triggers after 1 minute completely idle post-report (none → retry)")
+    expect(WORK_RECAP).toContain("WAKE: 1 min fully idle post-report re-triggers (none → retry)")
     expect(WORK_RECAP).toContain("never manufacture churn")
     expect(WORK_RECAP).toContain("1 short line, hash+why")
     expect(WORK_RECAP).not.toContain("≤3 lines")
     expect(WORK_RECAP).not.toContain("every 1 minute")
+  })
+
+  test("a clean belt step turns into one evidenced hunt before nothing-safe is reported", () => {
+    // An empty backlog is not a stop: look for real work first, and only an exhausted hunt reports none.
+    expect(WORK_RECAP).toContain("clean→hunt")
+    expect(WORK_RECAP).toContain("Hunt: ONE evidenced gap")
+    expect(WORK_RECAP).toContain("missing feature")
+    expect(WORK_RECAP).toContain("uncovered edge")
+    expect(WORK_RECAP).toContain("dead path")
+    expect(WORK_RECAP).toContain("→claim")
+    expect(WORK_RECAP).toContain("exhausted: 1 short line, hash+why")
   })
 
   test("the reset recap carries the one-shot passing-note handoff, stale-proofed", () => {
@@ -49,13 +60,13 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(HANDOFF_PATH).toBe(".goal-loop/handoff.md")
     expect(WORK_RECAP).toContain("HANDOFF:")
     expect(WORK_RECAP).toContain(HANDOFF_PATH)
-    expect(WORK_RECAP).toContain("read it first")
+    expect(WORK_RECAP).toContain("read first")
     expect(WORK_RECAP).toContain("verify-or-discard vs tree/backlog")
-    expect(WORK_RECAP).toContain("delete it; never carry forward")
-    expect(WORK_RECAP).toContain("Before your report, overwrite it")
+    expect(WORK_RECAP).toContain("delete; never carry forward")
+    expect(WORK_RECAP).toContain("Before report, overwrite")
     expect(WORK_RECAP).toContain("After: <short HEAD>·<date>")
-    expect(WORK_RECAP).toContain("Done/Watch out/Noted for later")
-    expect(WORK_RECAP).toContain("beyond commits/backlog/specs; else delete/write nothing")
+    expect(WORK_RECAP).toContain("Done/Watch out/Noted")
+    expect(WORK_RECAP).toContain("beyond commits/backlog/specs; else nothing")
   })
 
   test("stop deletes the passing note so it cannot go stale across a restart", () => {
