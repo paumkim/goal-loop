@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { branchExists, findRepository, headSha } from "../coordinator/git.ts"
+import { isRecord } from "../coordinator/wire.ts"
 
 export interface WorkflowLayoutResult {
   readonly created: string[]
@@ -473,8 +474,8 @@ function packageCheckScript(projectRoot: string): string | undefined {
   const path = join(projectRoot, "package.json")
   if (!existsSync(path)) return undefined
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { scripts?: Record<string, unknown> }
-    const check = parsed.scripts?.check
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"))
+    const check = isRecord(parsed) && isRecord(parsed.scripts) ? parsed.scripts.check : undefined
     return typeof check === "string" ? check : undefined
   } catch {
     return undefined
@@ -518,21 +519,20 @@ function insertScriptEntry(text: string, key: string, value: string): string {
 }
 
 /**
- * Add a `scripts.check:boundaries` starter only when a package.json exists and has no such script.
- * Never clobbers an existing script and never rewrites the file's formatting. The conventional
- * `check` name is left alone: the starter exits 0 until wired, so it must not masquerade as the real
- * project check.
+ * Add a `scripts.check:boundaries` starter only when a package.json exists and has no such script; never clobbers an existing script or reformats the file, and shape-invalid roots/`scripts` throw into the traced failure below instead of being silently skipped or shadowed by a duplicate key. The conventional `check` name is left alone (the starter exits 0 until wired, so it must not masquerade as the real check).
  */
 function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added" | "present" | "missing" | "failed" {
   const path = join(projectRoot, "package.json")
   try {
     const original = readFileSync(path, "utf8")
-    const parsed = JSON.parse(original) as { scripts?: Record<string, unknown> }
-    const scripts = parsed.scripts && typeof parsed.scripts === "object" ? parsed.scripts : {}
-    if (typeof (scripts as Record<string, unknown>)[BOUNDARY_CHECK_SCRIPT_KEY] === "string") return "present"
+    const parsed: unknown = JSON.parse(original)
+    if (!isRecord(parsed)) throw new Error("package.json has invalid shape: expected a JSON object")
+    if (parsed.scripts !== undefined && !isRecord(parsed.scripts)) throw new Error('package.json has invalid shape: "scripts" must be an object')
+    const scripts = (parsed.scripts ?? {}) as Record<string, unknown>
+    if (typeof scripts[BOUNDARY_CHECK_SCRIPT_KEY] === "string") return "present"
     const updated = insertScriptEntry(original, BOUNDARY_CHECK_SCRIPT_KEY, BOUNDARY_CHECK_SCRIPT_VALUE)
-    const verify = JSON.parse(updated) as { scripts?: Record<string, unknown> }
-    if (!verify.scripts || typeof verify.scripts[BOUNDARY_CHECK_SCRIPT_KEY] !== "string") return "missing"
+    const verify: unknown = JSON.parse(updated)
+    if (!isRecord(verify) || typeof (verify.scripts as Record<string, unknown> | undefined)?.[BOUNDARY_CHECK_SCRIPT_KEY] !== "string") return "missing"
     writeFileSync(path, updated, "utf8")
     return "added"
   } catch (error) {

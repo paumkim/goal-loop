@@ -188,6 +188,34 @@ describe("this repo's committed scaffold wiring", () => {
     expect(readFileSync(join(root, "package.json"), "utf8")).toBe("{ not json")
   })
 
+  test("a package.json with a non-object root leaves an invalid-shape trace and is preserved unchanged", () => {
+    // Parseable JSON that is not a package object (array/scalar/null) previously read its
+    // `scripts` as absent and skipped the boundary script with no trace at all (null threw in
+    // by accident with a leaking TypeError).
+    for (const raw of ['["x"]', '"x"', "42", "null", "true"]) {
+      const root = gitRepo()
+      writeFileSync(join(root, "package.json"), `${raw}\n`)
+      const result = ensureMaintenanceScaffold(root)
+      expect(result.notes.some((note) => note.includes("package.json") && note.includes("has invalid shape"))).toBe(true)
+      expect(result.created).not.toContain("package.json")
+      expect(result.existing).toContain("package.json")
+      expect(readFileSync(join(root, "package.json"), "utf8")).toBe(`${raw}\n`)
+    }
+  })
+
+  test("a package.json with a non-object scripts field is preserved unchanged instead of gaining a duplicate scripts key", () => {
+    // A string/array/null `scripts` previously fell through to `insertScriptEntry`, which
+    // appended a second `scripts` object and shadowed the user's field in the rewritten file.
+    for (const raw of ['{"name":"x","scripts":"nope"}', '{"name":"x","scripts":[1,2]}', '{"name":"x","scripts":null}']) {
+      const root = gitRepo()
+      writeFileSync(join(root, "package.json"), `${raw}\n`)
+      const result = ensureMaintenanceScaffold(root)
+      expect(result.notes.some((note) => note.includes("package.json") && note.includes("has invalid shape"))).toBe(true)
+      expect(result.created).not.toContain("package.json")
+      expect(readFileSync(join(root, "package.json"), "utf8")).toBe(`${raw}\n`)
+    }
+  })
+
   test("an unreadable package.json leaves a trace in notes", () => {
     const root = gitRepo()
     // A directory where the package file should be: the read fails with EISDIR, not ENOENT.
