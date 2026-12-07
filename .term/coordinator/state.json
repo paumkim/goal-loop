@@ -3683,6 +3683,34 @@
       "submittedAt": "2026-12-07T01:22:09Z",
       "mergedAt": "2026-12-07T01:24:31Z",
       "mergedInto": "dev"
+    },
+    "stale-turn-guards": {
+      "agent": "build",
+      "paths": "src/runtime/events.ts,src/plugin/goal-loop/work-watcher.ts,src/plugin/goal-loop/queue-adapter.ts,test/runtime/internal-wake.test.ts,test/plugin/work-loop.test.ts,test/plugin/loop-queue-adapter.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/stale-turn-guards",
+      "worktree": "worktree/wt-stale-turn-guards",
+      "status": "done",
+      "createdAt": "2026-12-07T01:27:22Z",
+      "activityAt": "2026-12-07T01:33:25Z",
+      "activity": "submitted stale-turn-guards — awaiting merge",
+      "session": "ses_db2696c56ffeSqtVhyRT3IQ3Ta",
+      "sessionAt": "2026-12-07T01:27:22Z",
+      "submittedAt": "2026-12-07T01:33:25Z",
+      "mergedAt": "2026-12-07T01:35:47Z",
+      "mergedInto": "dev"
+    },
+    "bloat-budget": {
+      "agent": "subq-savant",
+      "paths": "script/gate/bloat-budget.ts,script/gate/bloat-budget.json,test/script/bloat-budget.test.ts,script/README.md,package.json",
+      "branch": "wt/bloat-budget",
+      "worktree": "worktree/wt-bloat-budget",
+      "status": "submitted",
+      "createdAt": "2026-12-07T01:30:22Z",
+      "activityAt": "2026-12-07T01:34:58Z",
+      "activity": "submitted bloat-budget — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T01:30:23Z",
+      "submittedAt": "2026-12-07T01:34:58Z"
     }
   },
   "mergeLock": null,
