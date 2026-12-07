@@ -4604,6 +4604,21 @@
       "submittedAt": "2026-12-07T16:05:19Z",
       "mergedAt": "2026-12-07T16:08:04Z",
       "mergedInto": "dev"
+    },
+    "standby-message-scan-pagination": {
+      "agent": "tinsel-alpha",
+      "paths": "src/plugin/hooks/messaging.ts,src/plugin/hooks/standby.ts,test/plugin/messaging.test.ts,test/coordinator/standby-reentrancy.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/standby-message-scan-pagination",
+      "worktree": "worktree/wt-standby-message-scan-pagination",
+      "status": "done",
+      "createdAt": "2026-12-07T16:14:22Z",
+      "activityAt": "2026-12-07T16:20:35Z",
+      "activity": "submitted standby-message-scan-pagination — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T16:14:22Z",
+      "submittedAt": "2026-12-07T16:20:35Z",
+      "mergedAt": "2026-12-07T16:23:22Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
