@@ -92,20 +92,47 @@ read_config() {
       if ! jq -e 'type == "object"' "$CONFIG_FILE" >/dev/null 2>&1; then
         printf 'warning: coordinator config %s is malformed (expected a JSON object); using defaults (devBranch=%s, worktreeDir=%s, sharedPaths=%s)\n' "$CONFIG_FILE" "$DEV_BRANCH" "$WORKTREE_DIR" "$SHARED_PATHS" >&2
       fi
-      DEV_BRANCH=$(jq -r '.devBranch // "dev"' "$CONFIG_FILE" 2>/dev/null || printf 'dev')
-      WORKTREE_DIR=$(jq -r '.worktreeDir // "worktree"' "$CONFIG_FILE" 2>/dev/null || printf 'worktree')
-      CHECK_COMMAND=$(jq -r '.checkCommand // ""' "$CONFIG_FILE" 2>/dev/null || printf '')
-      SHARED_PATHS=$(jq -r '.sharedPaths // ".term/coordinator/state.json,docs/changelog.html,.term/changelog-pending"' "$CONFIG_FILE" 2>/dev/null || printf '%s' "$SHARED_PATHS_DEFAULT")
+      # Present-but-wrong-shaped fields are not "unset": jq -r would render `devBranch: 42` as the
+      # branch "42" and an object checkCommand as executable JSON text. Name them (absent stays
+      # silent) and fall back to defaults for those fields only; valid siblings still apply.
+      local invalid_fields
+      invalid_fields=$(jq -r '[to_entries[] | select(.key == "devBranch" or .key == "worktreeDir" or .key == "sharedPaths") | select(if (.value | type) == "string" then (.value | test("^\\s*$")) else true end) | .key] + [to_entries[] | select(.key == "checkCommand") | select((.value | type) != "string") | .key] | join(", ")' "$CONFIG_FILE" 2>/dev/null || true)
+      if [ -n "$invalid_fields" ]; then
+        printf 'warning: coordinator config %s has invalid shape: %s must be a string; using defaults for those fields\n' "$CONFIG_FILE" "$invalid_fields" >&2
+      fi
+      DEV_BRANCH=$(jq -r 'if (.devBranch | type) == "string" then (if (.devBranch | test("^\\s*$")) then "dev" else .devBranch end) else "dev" end' "$CONFIG_FILE" 2>/dev/null || printf 'dev')
+      WORKTREE_DIR=$(jq -r 'if (.worktreeDir | type) == "string" then (if (.worktreeDir | test("^\\s*$")) then "worktree" else .worktreeDir end) else "worktree" end' "$CONFIG_FILE" 2>/dev/null || printf 'worktree')
+      CHECK_COMMAND=$(jq -r 'if (.checkCommand | type) == "string" then .checkCommand else "" end' "$CONFIG_FILE" 2>/dev/null || printf '')
+      SHARED_PATHS=$(jq -r 'if (.sharedPaths | type) == "string" then (if (.sharedPaths | test("^\\s*$")) then ".term/coordinator/state.json,docs/changelog.html,.term/changelog-pending" else .sharedPaths end) else ".term/coordinator/state.json,docs/changelog.html,.term/changelog-pending" end' "$CONFIG_FILE" 2>/dev/null || printf '%s' "$SHARED_PATHS_DEFAULT")
     else
-      local v
-      v=$(grep -o '"devBranch"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" 2>/dev/null | sed -E 's/.*"devBranch"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/' | head -1)
-      [ -n "$v" ] && DEV_BRANCH="$v"
-      v=$(grep -o '"worktreeDir"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" 2>/dev/null | sed -E 's/.*"worktreeDir"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/' | head -1)
-      [ -n "$v" ] && WORKTREE_DIR="$v"
-      v=$(grep -o '"checkCommand"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" 2>/dev/null | sed -E 's/.*"checkCommand"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/' | head -1)
-      [ -n "$v" ] && CHECK_COMMAND="$v"
-      v=$(grep -o '"sharedPaths"[[:space:]]*:[[:space:]]*"[^"]*"' "$CONFIG_FILE" 2>/dev/null | sed -E 's/.*"sharedPaths"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/' | head -1)
-      [ -n "$v" ] && SHARED_PATHS="$v"
+      local fv invalid_fields=""
+      for field in devBranch worktreeDir checkCommand sharedPaths; do
+        grep -q "\"$field\"[[:space:]]*:" "$CONFIG_FILE" 2>/dev/null || continue
+        fv=$(grep -o "\"$field\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$CONFIG_FILE" 2>/dev/null | sed -E "s/.*\"$field\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\1/" | head -1)
+        # A present key with no string value at all is wrong-shaped, not unset.
+        if ! grep -qo "\"$field\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$CONFIG_FILE" 2>/dev/null; then
+          invalid_fields="${invalid_fields:+$invalid_fields, }$field"
+          continue
+        fi
+        case "$fv" in
+          *[![:space:]]*) ;;
+          *)
+            # Blank counts as invalid except checkCommand "", which is the no-check default.
+            if [ "$field" != "checkCommand" ] || [ -n "$fv" ]; then
+              invalid_fields="${invalid_fields:+$invalid_fields, }$field"
+            fi
+            continue ;;
+        esac
+        case "$field" in
+          devBranch) DEV_BRANCH="$fv" ;;
+          worktreeDir) WORKTREE_DIR="$fv" ;;
+          checkCommand) CHECK_COMMAND="$fv" ;;
+          sharedPaths) SHARED_PATHS="$fv" ;;
+        esac
+      done
+      if [ -n "$invalid_fields" ]; then
+        printf 'warning: coordinator config %s has invalid shape: %s must be a string; using defaults for those fields\n' "$CONFIG_FILE" "$invalid_fields" >&2
+      fi
     fi
     [ -z "$DEV_BRANCH" ] && DEV_BRANCH="dev"
     [ -z "$WORKTREE_DIR" ] && WORKTREE_DIR="worktree"

@@ -256,6 +256,20 @@ describe("ensureStartupScaffold", () => {
     expect(readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).toBe('["custom"]')
     expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(true)
   })
+  test("a wrong-shaped devBranch field leaves a trace in notes and still defaults to dev", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+    writeFileSync(join(root, ".git", "refs", "heads", "main"), `${"a".repeat(40)}\n`)
+    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
+    // A non-string devBranch previously read as absent and created the default dev branch
+    // instead of the configured one, with no trace.
+    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":42}')
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(result.notes.some((n) => n.includes(".term/coordinator/config.json") && n.includes("devBranch has invalid shape"))).toBe(true)
+    expect(readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).toBe('{"devBranch":42}')
+    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(true)
+  })
   test("an unreadable coordinator config leaves a trace in notes", () => {
     const root = plainRepo()
     // A directory where the config file should be: the read fails with EISDIR, not ENOENT.

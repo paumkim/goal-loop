@@ -63,6 +63,38 @@ describe("loop config", () => {
     expect(cfg.planCooldownMs).toBe(120_000);
   });
 
+  test("wrong-shaped fields warn once per distinct value and fall back, absent fields stay silent", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+    mkdirSync(join(cwd, DEFAULTS.dir), { recursive: true });
+    // `dir: 42` previously became the queue path "42"; string caps/agents silently read as defaults.
+    writeFileSync(configPath(cwd), JSON.stringify({
+      parent: "ses_parent",
+      dir: 42,
+      maxLoops: "five",
+      plannerAgent: 42,
+      cliPath: "",
+    }));
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => void warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "));
+    try {
+      const cfg = loadConfig(cwd);
+      // The adapter reloads on every heartbeat tick: a repeat load must not re-warn.
+      expect(loadConfig(cwd)).toEqual(cfg);
+      expect(cfg.dir).toBe(join(cwd, DEFAULTS.dir));
+      expect(cfg.maxLoops).toBe(5);
+      expect(cfg.plannerAgent).toBe(DEFAULTS.plannerAgent);
+      // Absent numeric fields (minQueue here) load at defaults with no warning.
+      expect(cfg.minQueue).toBe(DEFAULTS.minQueue);
+    } finally {
+      console.warn = originalWarn;
+    }
+    for (const field of ["dir", "maxLoops", "plannerAgent", "cliPath"]) {
+      expect(warnings.filter((line) => line.includes(`${field} in`) && line.includes("invalid shape"))).toHaveLength(1);
+    }
+    expect(warnings.some((line) => line.includes("minQueue"))).toBe(false);
+  });
+
   test("maxLoops=0 or negative is clamped to 1 so the loop cannot silently do no work", () => {
     for (const maxLoops of [0, -3]) {
       const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));

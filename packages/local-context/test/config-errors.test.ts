@@ -108,6 +108,38 @@ describe("loadConfig failures", () => {
     }
   })
 
+  test("wrong-shaped fields report once per field and valid siblings still apply", () => {
+    const dir = tempDir()
+    try {
+      const path = join(dir, "config.json")
+      // Non-array fields previously read as unset: no roots watched, no redaction, no trace.
+      writeFileSync(path, JSON.stringify({ watchRoots: "/tmp/watched", redactPatterns: "secret-\\d+" }))
+      const errors: unknown[] = []
+      const config = loadConfig(path, (error) => errors.push(error))
+      expect(config.watchRoots).toBeUndefined()
+      expect(config.redactPatterns).toEqual([])
+      expect(errors).toHaveLength(2)
+      expect(String(errors[0])).toContain("watchRoots must be an array")
+      expect(String(errors[1])).toContain("redactPatterns must be an array")
+      // Non-string/empty entries inside arrays salvage-filter behind one report per field.
+      writeFileSync(path, JSON.stringify({ watchRoots: ["/tmp/watched", 42, ""], redactPatterns: [42, "secret-\\d+", null] }))
+      const salvaged = loadConfig(path, (error) => errors.push(error))
+      expect(salvaged.watchRoots).toEqual(["/tmp/watched"])
+      expect(salvaged.redactPatterns).toHaveLength(1)
+      expect(errors).toHaveLength(4)
+      expect(String(errors[2])).toContain("watchRoots has 2 invalid entries dropped")
+      expect(String(errors[3])).toContain("redactPatterns has 2 invalid entries dropped")
+      // Absent fields stay silent; a throwing hook is fenced off for the field branch too.
+      writeFileSync(path, "{}")
+      expect(loadConfig(path, (error) => errors.push(error)).watchRoots).toBeUndefined()
+      expect(errors).toHaveLength(4)
+      writeFileSync(path, JSON.stringify({ watchRoots: "/tmp" }))
+      expect(loadConfig(path, () => { throw new Error("reporter exploded") }).watchRoots).toBeUndefined()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("a valid config parses watchRoots and redactPatterns without reporting", () => {
     const dir = tempDir()
     try {

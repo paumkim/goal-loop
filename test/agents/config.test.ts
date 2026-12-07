@@ -55,6 +55,24 @@ describe("config defaults", () => {
     const config = parseJsonc(JSON.stringify({ subagent: { background: "false" } }))
     expect(readBackgroundKey(config, "subagent")).toBeUndefined()
   })
+  test("a present non-boolean background is traced via onError, the alias still salvages, and absent stays silent", () => {
+    // `"false"` as a string previously read as unset: the wrapper never activated, no trace.
+    const reported: unknown[] = []
+    const onError = (error: unknown) => {
+      reported.push(error)
+    }
+    const config = parseJsonc(JSON.stringify({ subagent: { background: "false" }, experimental: { subagent_background: false } }))
+    expect(readBackgroundKey(config, "subagent", onError)).toBe(false)
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("subagent.background must be a boolean")
+    expect(readBackgroundKey(parseJsonc("{}"), "subagent", onError)).toBeUndefined()
+    expect(reported).toHaveLength(1)
+    // A non-object section traces too, and a throwing hook is fenced off.
+    expect(readBackgroundKey(parseJsonc(JSON.stringify({ shell: "off" })), "shell", onError)).toBeUndefined()
+    expect(reported).toHaveLength(2)
+    expect(String(reported[1])).toContain("shell must be an object")
+    expect(readBackgroundKey(parseJsonc(JSON.stringify({ shell: { background: "no" } })), "shell", () => { throw new Error("hook failed") })).toBeUndefined()
+  })
   test("JSONC comments and trailing commas are tolerated", () => {
     const config = parseJsonc(`{\n  /* block */\n  "shell": { "background": false }, // line\n}`)
     expect(readBackgroundKey(config, "shell")).toBe(false)

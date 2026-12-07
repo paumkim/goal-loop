@@ -44,12 +44,25 @@ export function loadConfig(path: string = configPath(), onError?: (error: unknow
       return {}
     }
     const configRecord = parsed as Record<string, unknown>
-    const watchRoots = Array.isArray(configRecord["watchRoots"])
-      ? configRecord["watchRoots"].filter((v): v is string => typeof v === "string" && v !== "")
-      : undefined
-    const redactSources = Array.isArray(configRecord["redactPatterns"])
-      ? configRecord["redactPatterns"].filter((v): v is string => typeof v === "string" && v !== "")
-      : []
+    // A present-but-wrong-shaped field is not "unset": `watchRoots: "/tmp"` or a non-string entry
+    // reads as no roots to watch, and a non-array redactPatterns drops the user's redaction, both
+    // with no trace. Absent stays silent (the ordinary case); invalid entries still salvage-filter
+    // so valid siblings apply, mirroring compileExtraPatterns for bad regex sources.
+    const stringEntries = (field: "watchRoots" | "redactPatterns"): string[] | undefined => {
+      if (!(field in configRecord)) return undefined
+      const value = configRecord[field]
+      if (!Array.isArray(value)) {
+        reportLoadError(new Error(`local-context config has invalid shape: ${field} must be an array of strings`))
+        return undefined
+      }
+      const kept = value.filter((v): v is string => typeof v === "string" && v !== "")
+      if (kept.length !== value.length) {
+        reportLoadError(new Error(`local-context config has invalid shape: ${field} has ${value.length - kept.length} invalid entr${value.length - kept.length === 1 ? "y" : "ies"} dropped`))
+      }
+      return kept
+    }
+    const watchRoots = stringEntries("watchRoots")
+    const redactSources = stringEntries("redactPatterns") ?? []
     return { watchRoots, redactPatterns: compileExtraPatterns(redactSources, reportLoadError) }
   } catch (error) {
     reportLoadError(error)
