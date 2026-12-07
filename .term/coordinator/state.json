@@ -3651,6 +3651,21 @@
       "activity": "claimed residual-src-read-gate-sweep — ready for work",
       "session": "ses_db299dc0bffe5c3JrGcnWaX6XV",
       "sessionAt": "2026-12-06T22:50:10Z"
+    },
+    "live-repo-map": {
+      "agent": "subq-savant",
+      "paths": "packages/repo-map,package.json",
+      "branch": "wt/live-repo-map",
+      "worktree": "worktree/wt-live-repo-map",
+      "status": "done",
+      "createdAt": "2026-12-06T23:37:38Z",
+      "activityAt": "2026-12-06T23:49:53Z",
+      "activity": "submitted live-repo-map — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-06T23:37:38Z",
+      "submittedAt": "2026-12-06T23:49:53Z",
+      "mergedAt": "2026-12-07T00:04:08Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
