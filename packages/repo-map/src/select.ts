@@ -49,8 +49,10 @@ export const selectFiles = (input: SelectionInput): Selection => {
   }
 
   const limit = Math.max(0, input.maxFiles)
+  // Equal scores tiebreak by code-unit order, not localeCompare: ICU collation
+  // is locale-dependent and disagrees with the code-unit fallback below.
   const ranked = [...scores.entries()]
-    .sort(([pathA, scoreA], [pathB, scoreB]) => scoreB - scoreA || pathA.localeCompare(pathB))
+    .sort(([pathA, scoreA], [pathB, scoreB]) => scoreB - scoreA || (pathA < pathB ? -1 : pathA > pathB ? 1 : 0))
     .slice(0, limit)
   let paths = ranked.map(([path]) => path)
   if (paths.length === 0) {

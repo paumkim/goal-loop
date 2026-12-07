@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
+import { symlinkSync } from "node:fs"
+import { join } from "node:path"
 import { buildImportGraph, extractImportSpecifiers, resolveImport } from "../src/imports.ts"
-import { makeRepo } from "./helpers.ts"
+import { makeDir, makeRepo } from "./helpers.ts"
 
 describe("extractImportSpecifiers", () => {
   test("collects static, re-export, require and dynamic imports", () => {
@@ -56,6 +58,18 @@ describe("buildImportGraph", () => {
       ])
       expect(graph.get("src/b.ts")).toEqual(["src/a.ts"])
       expect(graph.get("src/c.ts")).toEqual(["src/b.ts"])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("an unreadable supported file gets an explicit empty entry, not absence", () => {
+    const fixture = makeDir({})
+    try {
+      symlinkSync("loop.ts", join(fixture.root, "loop.ts"))
+      const graph = buildImportGraph(fixture.root, [{ path: "loop.ts", language: "typescript", bytes: 10 }])
+      expect(graph.has("loop.ts")).toBe(true)
+      expect(graph.get("loop.ts")).toEqual([])
     } finally {
       fixture.cleanup()
     }

@@ -29,6 +29,18 @@ describe("packFiles", () => {
     }
   })
 
+  test("counts CJK-heavy text at about a token per character, not per four", () => {
+    const fixture = makeDir({ "cjk.ts": `${"漢".repeat(4000)}\n` })
+    try {
+      const packed = packFiles(fixture.root, ["cjk.ts"], { budgetTokens: 2000 })
+      expect(packed.included).toEqual([])
+      expect(packed.skipped).toEqual(["cjk.ts"])
+      expect(packed.truncated).toBe(true)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   test("records missing files as skipped", () => {
     const fixture = makeDir({})
     try {

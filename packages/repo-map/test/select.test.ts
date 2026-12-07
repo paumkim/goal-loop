@@ -29,6 +29,24 @@ describe("selectFiles", () => {
     expect(selection.paths[0]).toBe("src/c.ts")
   })
 
+  test("equal scores tiebreak by code-unit order, not locale collation", () => {
+    // Code-unit order puts "src/Z.ts" before "src/a.ts"; ICU localeCompare reverses
+    // them, and the fallback below uses code-unit order. Pin one definition.
+    const tieFiles: readonly RepoFile[] = [
+      { path: "src/a.ts", language: "typescript", bytes: 10 },
+      { path: "src/Z.ts", language: "typescript", bytes: 10 },
+    ]
+    const selection = selectFiles({
+      files: tieFiles,
+      symbolsByPath: new Map(),
+      importsByPath: new Map(),
+      changed: ["src/a.ts", "src/Z.ts"],
+      query: "",
+      maxFiles: 1,
+    })
+    expect(selection.paths).toEqual(["src/Z.ts"])
+  })
+
   test("caps the selection and falls back deterministically", () => {
     const selection = selectFiles({ files, symbolsByPath, importsByPath, changed: [], query: "", maxFiles: 2 })
     expect(selection.paths).toEqual(["docs/readme.md", "src/a.ts"])
