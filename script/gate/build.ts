@@ -24,11 +24,30 @@ import { mkdtempSync, renameSync, rmSync } from "node:fs"
 import path from "node:path"
 const root = path.resolve(import.meta.dir, "..", "..")
 const args = process.argv.slice(2)
-const check = args.includes("--check")
-const targetArg = args.indexOf("--target")
+// Validate args before any temp dir is created or any build starts: a trailing
+// --target or an unknown flag must fail fast instead of building the wrong thing.
+let check = false
+let targetValue: string | undefined
+for (let index = 0; index < args.length; index += 1) {
+  const arg = args[index]!
+  if (arg === "--check") {
+    check = true
+  } else if (arg === "--target") {
+    const targetArgValue = args[index + 1]
+    if (targetArgValue === undefined) {
+      console.error("usage: bun script/gate/build.ts [--check] [--target <file>] (--target requires a value)")
+      process.exit(1)
+    }
+    targetValue = targetArgValue
+    index += 1
+  } else {
+    console.error(`usage: bun script/gate/build.ts [--check] [--target <file>] (unknown argument "${arg}")`)
+    process.exit(1)
+  }
+}
 const artifact = path.join(root, "dist", "tui.js")
 // The comparison target: the artifact itself unless a test points somewhere else.
-const outFile = targetArg >= 0 ? path.resolve(args[targetArg + 1] ?? artifact) : artifact
+const outFile = targetValue !== undefined ? path.resolve(targetValue) : artifact
 // Captured before the build: a comparison against what the build just wrote proves nothing.
 const compared = check ? await Bun.file(outFile).text().catch(() => undefined) : undefined
 // A check builds off to the side: dist is never a write target, so there is nothing to restore when the

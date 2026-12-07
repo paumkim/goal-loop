@@ -9,11 +9,13 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   behaviorChanges,
+  collectChangedPaths,
   diagnose,
   formatFailures,
   formatOk,
   isBehaviorPath,
   pathsOf,
+  resolveInvariantBase,
 } from "../../script/gate/invariant-sweep.ts"
 
 const SCRIPT = join(import.meta.dir, "..", "..", "script", "gate", "invariant-sweep.ts")
@@ -30,6 +32,20 @@ describe("pathsOf", () => {
 
   test("accepts plain diff --name-only lines and de-duplicates", () => {
     expect(pathsOf(["src/core/a.ts", "SPEC.md", "src/core/a.ts"])).toEqual(["SPEC.md", "src/core/a.ts"])
+  })
+})
+
+describe("resolveInvariantBase", () => {
+  test("undefined stays unset, a padded value is trimmed, and present-but-blank throws", () => {
+    expect(resolveInvariantBase(undefined)).toBeUndefined()
+    expect(resolveInvariantBase("  origin/dev  ")).toBe("origin/dev")
+    expect(() => resolveInvariantBase("")).toThrow(/GOAL_INVARIANT_BASE/)
+    expect(() => resolveInvariantBase("   ")).toThrow(/GOAL_INVARIANT_BASE/)
+  })
+
+  test("collectChangedPaths throws on a blank explicit base instead of treating it as unset", () => {
+    expect(() => collectChangedPaths(process.cwd(), "   ")).toThrow(/GOAL_INVARIANT_BASE/)
+    expect(() => collectChangedPaths(process.cwd(), "")).toThrow(/GOAL_INVARIANT_BASE/)
   })
 })
 
@@ -194,5 +210,15 @@ describe("CLI integration (temp git repo)", () => {
     const out = `${result.stdout}\n${result.stderr}`
     expect(out).toContain("src/runtime/r.ts")
     expect(out).toContain("SPEC.md not updated")
+  })
+
+  test("a present-but-blank GOAL_INVARIANT_BASE is an error, never unset", () => {
+    const result = spawnSync("bun", [SCRIPT], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...GIT_ENV, GOAL_INVARIANT_BASE: "   " },
+    })
+    expect(result.status).toBe(1)
+    expect(`${result.stdout}\n${result.stderr}`).toContain("GOAL_INVARIANT_BASE")
   })
 })

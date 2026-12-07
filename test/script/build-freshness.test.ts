@@ -43,6 +43,27 @@ describe("dist/tui.js freshness gate", () => {
   })
 })
 
+describe("build argument validation", () => {
+  test("a trailing --target with no value fails fast before building or creating temp dirs", () => {
+    const result = run(["--check", "--target"])
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain("usage:")
+    expect(result.stderr).toContain("--target requires a value")
+    expect(result.stdout).not.toContain("matches a fresh build")
+    const leftovers = readdirSync(join(root, "dist")).filter((name) => name.startsWith(".check-") || name.startsWith(".build-"))
+    expect(leftovers).toEqual([])
+  })
+
+  test("an unknown argument fails fast with usage before building", () => {
+    const result = run(["--bogus"])
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain("usage:")
+    expect(result.stderr).toContain("--bogus")
+    const leftovers = readdirSync(join(root, "dist")).filter((name) => name.startsWith(".check-") || name.startsWith(".build-"))
+    expect(leftovers).toEqual([])
+  })
+})
+
 describe("atomic TUI artifact publish (regression)", () => {
   test("compile builds off to the side and renames the artifact into place", () => {
     const src = readFileSync(join(root, "script", "gate", "build.ts"), "utf8")

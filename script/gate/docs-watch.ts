@@ -122,19 +122,33 @@ const watchedFiles = (root: string): string[] => {
   return files;
 };
 
-const loadState = (root: string): Record<string, string> => {
+export const loadState = (root: string): Record<string, string> => {
   const p = join(root, STATE);
   if (!presentOrUnknown(p)) return {};
+  let parsed: unknown;
   try {
-    return JSON.parse(readFileSync(p, "utf8"));
+    parsed = JSON.parse(readFileSync(p, "utf8"));
   } catch (error) {
-    // A parse failure keeps the historical {} fallback; a coded fs failure
-    // (looped/unreadable state) must fail loudly instead of being rescanned as
-    // a first run and overwritten by saveState.
+    // A coded fs failure (looped/unreadable state) must fail loudly instead of being rescanned as
+    // a first run and overwritten by saveState. A vanished state file stays a silent {} baseline;
+    // an unparseable one falls back to {} with a warning, never a crash in scan.
     const code = (error as { code?: unknown } | null)?.code;
     if (typeof code === "string" && !provesAbsence(error)) throw error;
+    if (!provesAbsence(error)) {
+      console.error(`warning: could not parse docs-watch state ${p}; falling back to {} baseline`);
+    }
     return {};
   }
+  if (
+    parsed === null ||
+    typeof parsed !== "object" ||
+    Array.isArray(parsed) ||
+    !Object.values(parsed).every((value) => typeof value === "string")
+  ) {
+    console.error(`warning: invalid shape in docs-watch state ${p}; falling back to {} baseline`);
+    return {};
+  }
+  return parsed as Record<string, string>;
 };
 
 const saveState = (root: string, files: string[]): void => {

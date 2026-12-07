@@ -6,7 +6,7 @@
  * --apply removes exactly the planned (safe) paths using the configured worktree dir.
  */
 import { describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -14,6 +14,7 @@ import {
   isSafeGlobalPath,
   MIN_GLOBAL_PATH_DEPTH,
   presentOrUnknown,
+  readWorktreeDir,
   type CacheFs,
   type CacheSource,
   type ClearCachesConfig,
@@ -118,6 +119,74 @@ describe("clear-caches safety", () => {
       expect(f.removed).toContain(join(f.config.repoRoot, "custom-wt", "wt-one", "dist"))
     } finally {
       f.cleanup()
+    }
+  })
+})
+
+describe("readWorktreeDir shape guards", () => {
+  const roots = () => {
+    const base = mkdtempSync(join(tmpdir(), "clear-caches-worktree-dir-"))
+    const mainRoot = join(base, "main")
+    const fallbackRoot = join(base, "fallback")
+    mkdirSync(mainRoot, { recursive: true })
+    mkdirSync(fallbackRoot, { recursive: true })
+    return { base, mainRoot, fallbackRoot }
+  }
+  const writeConfig = (root: string, body: string): string => {
+    const file = join(root, ".term", "coordinator", "config.json")
+    mkdirSync(join(file, ".."), { recursive: true })
+    writeFileSync(file, body)
+    return file
+  }
+  const withCapturedErrors = (fn: () => string): { value: string; errors: string } => {
+    const original = console.error
+    const lines: string[] = []
+    console.error = (...args: unknown[]) => lines.push(args.map(String).join(" "))
+    try {
+      return { value: fn(), errors: lines.join("\n") }
+    } finally {
+      console.error = original
+    }
+  }
+
+  test("an invalid worktreeDir warns naming the config file and falls through to the next root", () => {
+    const { base, mainRoot, fallbackRoot } = roots()
+    try {
+      const badFile = writeConfig(mainRoot, JSON.stringify({ worktreeDir: 42 }))
+      writeConfig(fallbackRoot, JSON.stringify({ worktreeDir: "  custom-wt  " }))
+      const { value, errors } = withCapturedErrors(() => readWorktreeDir(mainRoot, fallbackRoot))
+      expect(value).toBe("custom-wt")
+      expect(errors).toContain(badFile)
+      expect(errors).toContain("invalid worktreeDir")
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
+
+  test("blank and array-root configs warn and fall back to the default when no root is valid", () => {
+    const { base, mainRoot, fallbackRoot } = roots()
+    try {
+      writeConfig(mainRoot, JSON.stringify({ worktreeDir: "   " }))
+      const arrayFile = writeConfig(fallbackRoot, JSON.stringify(["worktree"]))
+      const { value, errors } = withCapturedErrors(() => readWorktreeDir(mainRoot, fallbackRoot))
+      expect(value).toBe("worktree")
+      expect(errors).toContain("invalid worktreeDir")
+      expect(errors).toContain(arrayFile)
+    } finally {
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
+
+  test("a missing worktreeDir field falls through silently; a valid value is trimmed", () => {
+    const { base, mainRoot, fallbackRoot } = roots()
+    try {
+      writeConfig(mainRoot, JSON.stringify({ other: true }))
+      writeConfig(fallbackRoot, JSON.stringify({ worktreeDir: " wts " }))
+      const { value, errors } = withCapturedErrors(() => readWorktreeDir(mainRoot, fallbackRoot))
+      expect(value).toBe("wts")
+      expect(errors).toBe("")
+    } finally {
+      rmSync(base, { recursive: true, force: true })
     }
   })
 })

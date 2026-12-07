@@ -15,6 +15,7 @@ import { loadLedger, saveLedger } from "../../script/diag/backlog-harvest.ts";
 import { loadArtifacts } from "../../script/diag/diagnostics-summary.ts";
 import { readModelCatalog } from "../../script/diag/model-switch.ts";
 import { clearCaches, presentOrUnknown, type CacheFs } from "../../script/diag/clear-caches.ts";
+import { parseApiSessions, parseCliSessions, statusOf } from "../../script/diag/tabs.ts";
 import { ensureMaintenanceScaffold } from "../../src/core/foundation/bootstrap.ts";
 
 const GATE_DIR = join(import.meta.dir, "../..", "script");
@@ -281,6 +282,157 @@ describe("e2e looped project", () => {
       const run = spawnSync("bun", [join(GATE_DIR, "release", "e2e.ts"), project], { cwd: dir, encoding: "utf8" });
       expect(run.status).not.toBe(0);
       expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("tabs shape guards", () => {
+  test("parseCliSessions throws on a non-array and salvages valid entries", () => {
+    expect(() => parseCliSessions({})).toThrow(/invalid shape/);
+    expect(() => parseCliSessions(null)).toThrow(/invalid shape/);
+    const valid = { id: "ses_1", title: "one", directory: "/repo", updated: 123, projectId: "p1" };
+    const sessions = parseCliSessions([
+      valid,
+      null,
+      "x",
+      { id: 1, title: "bad id", directory: "/repo", updated: 1 },
+      { id: "ses_2", title: "bad updated", directory: "/repo", updated: "now" },
+      { id: "ses_3", title: "nan updated", directory: "/repo", updated: Number.NaN },
+      { id: "ses_4", directory: "/repo", updated: 1 },
+      { id: "ses_5", title: "ok", directory: "/repo", updated: 2 },
+    ]);
+    expect(sessions).toEqual([
+      valid,
+      { id: "ses_5", title: "ok", directory: "/repo", updated: 2, projectId: "" },
+    ]);
+  });
+
+  test("ApiSession salvage and statusOf degrade malformed entries to ?", () => {
+    expect(parseApiSessions(undefined)).toEqual([]);
+    expect(parseApiSessions({ id: "ses_1" })).toEqual([]);
+    const kept = parseApiSessions([
+      { id: "ses_1", time: { busy: 2, idle: 1 } },
+      null,
+      { id: 7 },
+      "x",
+    ]);
+    expect(kept.map((session) => session.id)).toEqual(["ses_1"]);
+    const asSession = (value: unknown) => value as Parameters<typeof statusOf>[0];
+    expect(statusOf(undefined)).toBe("?");
+    expect(statusOf(asSession({ id: "ses_1" }))).toBe("?");
+    expect(statusOf(asSession({ id: "ses_1", time: null }))).toBe("?");
+    expect(statusOf(asSession({ id: "ses_1", time: { busy: "2", idle: 1 } }))).toBe("?");
+    expect(statusOf(asSession({ id: "ses_1", time: { busy: 2, idle: 1 } }))).toBe("BUSY");
+    expect(statusOf(asSession({ id: "ses_1", time: { busy: 1, idle: 2 }, outcome: 42 }))).toBe("idle");
+    expect(statusOf(asSession({ id: "ses_1", time: { busy: 1, idle: 2 }, outcome: "failed" }))).toBe("FAILED");
+  });
+
+  test("servicePassword shape-guards null roots and non-string passwords; absent stays undefined", async () => {
+    const dir = scratch("tabs-password-shape-");
+    const prevHome = process.env.HOME;
+    const prevPassword = process.env.OPENCODE_PASSWORD;
+    const prevWarn = console.warn;
+    const warnings: string[] = [];
+    console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(" "));
+    try {
+      delete process.env.OPENCODE_PASSWORD;
+      process.env.HOME = dir;
+      const mod = (await import("../../script/diag/tabs.ts")) as { servicePassword?: () => string | undefined };
+      const servicePassword = mod.servicePassword!;
+      const file = join(dir, ".config", "opencode", "service.json");
+      mkdirSync(join(file, ".."), { recursive: true });
+      // Absent is silent.
+      expect(servicePassword()).toBeUndefined();
+      expect(warnings).toEqual([]);
+      writeFileSync(file, "null");
+      expect(servicePassword()).toBeUndefined();
+      writeFileSync(file, JSON.stringify({ password: 42 }));
+      expect(servicePassword()).toBeUndefined();
+      writeFileSync(file, JSON.stringify(["not", "a", "record"]));
+      expect(servicePassword()).toBeUndefined();
+      writeFileSync(file, JSON.stringify({ password: "secret" }));
+      expect(servicePassword()).toBe("secret");
+      writeFileSync(file, JSON.stringify({ password: "" }));
+      expect(servicePassword()).toBe("");
+    } finally {
+      console.warn = prevWarn;
+      if (prevHome === undefined) delete process.env.HOME;
+      else process.env.HOME = prevHome;
+      if (prevPassword === undefined) delete process.env.OPENCODE_PASSWORD;
+      else process.env.OPENCODE_PASSWORD = prevPassword;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("servicePassword warns once per process for an invalid shape", () => {
+    const home = scratch("tabs-password-warn-");
+    const script = join(home, "probe.ts");
+    const tabsPath = join(GATE_DIR, "diag", "tabs.ts");
+    writeFileSync(script, `import { servicePassword } from ${JSON.stringify(tabsPath)};\nconsole.log(String(servicePassword()));\nconsole.log(String(servicePassword()));\n`);
+    mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+    writeFileSync(join(home, ".config", "opencode", "service.json"), JSON.stringify({ password: 42 }));
+    const env: Record<string, string | undefined> = { ...process.env, HOME: home };
+    delete env.OPENCODE_PASSWORD;
+    const run = spawnSync("bun", [script], { cwd: home, encoding: "utf8", env });
+    try {
+      expect(run.status).toBe(0);
+      expect(run.stdout).toBe("undefined\nundefined\n");
+      expect(run.stderr.match(/service\.json.*invalid shape/g)).toHaveLength(1);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("readModelCatalog shape guards", () => {
+  const writeCatalog = (home: string, body: string): string => {
+    const file = join(home, ".local", "state", "opencode", "model.json");
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, body);
+    return file;
+  };
+
+  test("corrupt JSON, non-record roots, and wrong-typed fields throw invalid shape with the path", () => {
+    const dir = scratch("model-catalog-shape-");
+    try {
+      const corrupt = writeCatalog(dir, "{not json");
+      expect(() => readModelCatalog(dir)).toThrow(/invalid shape/);
+      expect(() => readModelCatalog(dir)).toThrow(corrupt);
+      writeCatalog(dir, "[]");
+      expect(() => readModelCatalog(dir)).toThrow(/invalid shape/);
+      writeCatalog(dir, JSON.stringify({ recent: "opencode/x" }));
+      expect(() => readModelCatalog(dir)).toThrow(/invalid shape/);
+      writeCatalog(dir, JSON.stringify({ variant: [] }));
+      expect(() => readModelCatalog(dir)).toThrow(/invalid shape/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("bad recent and variant entries are dropped, never rendered undefined/undefined", () => {
+    const dir = scratch("model-catalog-salvage-");
+    try {
+      writeCatalog(
+        dir,
+        JSON.stringify({
+          recent: [
+            { providerID: "opencode", modelID: "hy4-flash-free" },
+            { providerID: 1, modelID: "x" },
+            { modelID: "no-provider" },
+            null,
+            "junk",
+          ],
+          variant: { "opencode/hy4-flash-free": "high", "bad/one": 42, "bad/two": null },
+        }),
+      );
+      const catalog = readModelCatalog(dir);
+      expect(catalog).toEqual({
+        recent: [{ providerID: "opencode", modelID: "hy4-flash-free" }],
+        variants: { "opencode/hy4-flash-free": "high" },
+      });
+      expect(JSON.stringify(catalog)).not.toContain("undefined/undefined");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

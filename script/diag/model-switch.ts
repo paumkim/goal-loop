@@ -78,28 +78,62 @@ export function switchBody(ref: ModelRef): string {
 
 /** Top-level sessions whose cwd is this project; child sessions are excluded. */
 export function topLevelTabs(sessions: readonly SessionRef[], cwd: string): SessionRef[] {
-  return sessions.filter((session) => !session.parentID && session.location?.directory === cwd);
+  if (!Array.isArray(sessions)) return [];
+  return sessions.filter(
+    (session) =>
+      session !== null &&
+      typeof session === "object" &&
+      !Array.isArray(session) &&
+      !(session as SessionRef).parentID &&
+      (session as SessionRef).location?.directory === cwd,
+  );
 }
 
 export function formatRef(ref: ModelRef): string {
   return `${ref.providerID}/${ref.id}${ref.variant ? `#${ref.variant}` : ""}`;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 export function readModelCatalog(home: string): ModelCatalog {
+  const file = join(home, ".local", "state", "opencode", "model.json");
+  let text: string;
   try {
-    const file = join(home, ".local", "state", "opencode", "model.json");
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as {
-      recent?: Array<{ providerID: string; modelID: string }>;
-      variant?: Record<string, string>;
-    };
-    return { recent: parsed.recent ?? [], variants: parsed.variant ?? {} };
+    text = readFileSync(file, "utf8");
   } catch (error) {
-    // Absent (ENOENT/ENOTDIR) and unparseable catalogs stay empty; a coded fs
-    // failure (looped/unreadable model.json) fails loudly instead.
+    // Absent (ENOENT/ENOTDIR) catalogs stay empty; a coded fs failure
+    // (looped/unreadable model.json) fails loudly instead.
     const code = (error as { code?: unknown } | null)?.code;
-    if (typeof code === "string" && code !== "ENOENT" && code !== "ENOTDIR") throw error;
-    return { recent: [], variants: {} };
+    if (code === "ENOENT" || code === "ENOTDIR") return { recent: [], variants: {} };
+    throw error;
   }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(`invalid shape in model catalog ${file}: could not parse JSON`);
+  }
+  if (!isRecord(parsed)) {
+    throw new Error(`invalid shape in model catalog ${file}: expected an object with recent/variant`);
+  }
+  if (parsed.recent !== undefined && !Array.isArray(parsed.recent)) {
+    throw new Error(`invalid shape in model catalog ${file}: recent must be an array`);
+  }
+  if (parsed.variant !== undefined && !isRecord(parsed.variant)) {
+    throw new Error(`invalid shape in model catalog ${file}: variant must be an object`);
+  }
+  const recent: RecentModel[] = [];
+  for (const entry of parsed.recent ?? []) {
+    if (!isRecord(entry)) continue;
+    if (typeof entry.providerID !== "string" || typeof entry.modelID !== "string") continue;
+    recent.push({ providerID: entry.providerID, modelID: entry.modelID });
+  }
+  const variants: Record<string, string> = {};
+  for (const [variantKey, variantValue] of Object.entries(parsed.variant ?? {})) {
+    if (typeof variantValue === "string") variants[variantKey] = variantValue;
+  }
+  return { recent, variants };
 }
 
 function api<T>(args: string[]): T | undefined {
@@ -167,6 +201,11 @@ function main(): void {
   }
 
   if (command === "list") {
+    if (args.length > 1) {
+      console.error(`model-switch: unexpected extra argument(s) for list: ${args.slice(1).join(" ")}`);
+      process.exitCode = 1;
+      return;
+    }
     if (catalog.recent.length === 0) {
       console.log("no recent models in ~/.local/state/opencode/model.json");
       return;
@@ -181,6 +220,17 @@ function main(): void {
 
   if (command !== "tabs" && command !== "set" && !command.includes("/")) {
     help();
+    process.exitCode = 1;
+    return;
+  }
+
+  if (command === "tabs" && args.length > 2) {
+    console.error(`model-switch: unexpected extra argument(s) for tabs: ${args.slice(2).join(" ")}`);
+    process.exitCode = 1;
+    return;
+  }
+  if (command !== "tabs" && command !== "set" && args.length > 1) {
+    console.error(`model-switch: unexpected extra argument(s): ${args.slice(1).join(" ")} (shorthand takes exactly one model)`);
     process.exitCode = 1;
     return;
   }
@@ -208,8 +258,8 @@ function main(): void {
     }
   } else {
     const sessions = api<SessionRef[]>(["session.list"]);
-    if (!sessions) {
-      console.error("model-switch: `opencode api session.list` failed");
+    if (!Array.isArray(sessions)) {
+      console.error("model-switch: `opencode api session.list` failed (invalid shape: expected an array of sessions)");
       process.exitCode = 1;
       return;
     }

@@ -3,6 +3,7 @@
  * main() only runs under import.meta.main, so no filesystem scan happens on import.
  */
 import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -35,6 +36,39 @@ describe("loadArtifacts", () => {
     writeFileSync(join(dir, "good.json"), JSON.stringify(artifact()))
     expect(loadArtifacts(dir)).toHaveLength(1)
   })
+
+  test("onSkipped fires once per skipped file while valid artifacts still load", () => {
+    const dir = scratch()
+    writeFileSync(join(dir, "broken.json"), "{not json")
+    writeFileSync(join(dir, "array.json"), JSON.stringify([1, 2]))
+    writeFileSync(join(dir, "scalar.json"), "42")
+    writeFileSync(join(dir, "good.json"), JSON.stringify(artifact()))
+    const skipped: string[] = []
+    const loaded = loadArtifacts(dir, (file) => skipped.push(file))
+    expect(loaded).toHaveLength(1)
+    expect(skipped.map((f) => f.split("/").at(-1)).sort()).toEqual(["array.json", "broken.json", "scalar.json"])
+  })
+
+  test("wrong-typed fields are dropped from kept artifacts", () => {
+    const dir = scratch()
+    writeFileSync(
+      join(dir, "bad-fields.json"),
+      JSON.stringify({ signature: "reason:x", kind: 7, verdictReason: "why", condition: {}, at: 123, count: "3", turn: null }),
+    )
+    expect(loadArtifacts(dir)).toEqual([{ signature: "reason:x", verdictReason: "why" }])
+  })
+
+  test("main reports skipped files on stderr, one line per file", () => {
+    const dir = scratch()
+    writeFileSync(join(dir, "broken.json"), "{not json")
+    writeFileSync(join(dir, "good.json"), JSON.stringify(artifact()))
+    const script = join(import.meta.dir, "..", "..", "script", "diag", "diagnostics-summary.ts")
+    const result = spawnSync("bun", [script, dir], { encoding: "utf8" })
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("artifacts: 1")
+    expect(result.stderr).toContain("skipped diagnostic artifact")
+    expect(result.stderr).toContain("broken.json")
+  })
 })
 
 describe("summarizeArtifacts", () => {
@@ -49,6 +83,18 @@ describe("summarizeArtifacts", () => {
       { key: "reason", count: 2 },
       { key: "verification", count: 1 },
     ])
+    expect(summary.latestAt).toBe("2026-11-25T08:14:20.326Z")
+  })
+
+  test("malformed direct-caller artifacts do not crash tally or latestAt", () => {
+    const malformed = [
+      { kind: 7, signature: {}, condition: null, verdictReason: ["x"], at: 99 },
+      null,
+      artifact({ kind: "reason" }),
+    ] as unknown as Parameters<typeof summarizeArtifacts>[0]
+    const summary = summarizeArtifacts(malformed)
+    expect(summary.total).toBe(3)
+    expect(summary.kinds).toEqual([{ key: "reason", count: 1 }])
     expect(summary.latestAt).toBe("2026-11-25T08:14:20.326Z")
   })
 
