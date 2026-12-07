@@ -241,9 +241,12 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
           }
           // Keep the debt: restore the owed wake so the next tick retries it.
           const current = sessions.get(sessionID)
-          if (current) {
-            current.reportSeen = owedReportSeen
-            current.idleSince = owedIdleSince
+          // stop()/arm() may have replaced the state while the send was in flight: restoring the
+          // old wake debt into a newer arm would make it wake immediately with stale evidence.
+          if (current === state) {
+            // Keep anything newer that landed during the failed send (a fresh report, a new idle stamp).
+            current.reportSeen = current.reportSeen || owedReportSeen
+            current.idleSince = current.idleSince ?? owedIdleSince
             void saveState(sessionID, current)
           }
           deps.log?.warn("goal work-loop wake failed", { sessionID, error: String(error) })

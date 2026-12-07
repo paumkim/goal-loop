@@ -134,6 +134,27 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent[0]!.text).not.toContain("goal_reset_context")
   })
 
+  test("a re-arm during a failed wake keeps the new arm clean instead of restoring stale wake debt", async () => {
+    let now = 1_000_000
+    let watcher!: ReturnType<typeof createWorkLoopWatcher>
+    watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async () => {
+        watcher.arm("ses_1") // a new cycle starts while the wake is in flight
+        throw new Error("prompt failed")
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // the send fails after the re-arm
+    // The old wake debt (report seen + old idle stamp) must not leak into the fresh arm.
+    expect(watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false })
+  })
+
   test("activity inside the idle minute restarts the clock", async () => {
     const h = harness()
     h.watcher.arm("ses_1")
