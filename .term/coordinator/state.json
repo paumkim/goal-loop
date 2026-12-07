@@ -4574,6 +4574,21 @@
       ],
       "mergedAt": "2026-12-07T15:29:27Z",
       "mergedInto": "dev"
+    },
+    "landing-gate-unknowns": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/advancement-checklist,packages/coordinator/bin/merge-next.sh,packages/coordinator/test/advancement-checklist.test.ts,test/coordinator/coordinator-merge-safety.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/landing-gate-unknowns",
+      "worktree": "worktree/wt-landing-gate-unknowns",
+      "status": "done",
+      "createdAt": "2026-12-07T15:37:38Z",
+      "activityAt": "2026-12-07T15:44:29Z",
+      "activity": "submitted landing-gate-unknowns — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T15:37:38Z",
+      "submittedAt": "2026-12-07T15:44:29Z",
+      "mergedAt": "2026-12-07T15:47:17Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
