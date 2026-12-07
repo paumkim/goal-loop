@@ -109,6 +109,18 @@ describe("coordinator state initialization", () => {
     expect(existsSync(join(dir, ".goal-loop/coordinator/config.json"))).toBe(true)
     expect(existsSync(join(dir, ".goal-loop/coordinator/advancement.jsonl"))).toBe(true)
   })
+
+  test("COORDINATOR_SKIP_TERM_MIGRATION defers the move and reads the legacy dir in place", () => {
+    dir = mkdtempSync(join(tmpdir(), "coordinator-test-"))
+    git(dir, ["init", "-q", "-b", "dev"])
+    mkdirSync(join(dir, ".term/coordinator"), { recursive: true })
+    writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+    writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null,"marker":"legacy-state"}\n')
+    const r = spawnSync(SCRIPT, ["status"], { cwd: dir, encoding: "utf8", env: { ...GIT_ENV, COORDINATOR_SKIP_TERM_MIGRATION: "1" } })
+    expect(r.status).toBe(0)
+    expect(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8")).toContain("legacy-state")
+    expect(existsSync(join(dir, ".goal-loop/coordinator/state.json"))).toBe(false)
+  })
 })
 
 describe("presence-unknown coordinator shell paths fail loudly instead of reading as absent", () => {

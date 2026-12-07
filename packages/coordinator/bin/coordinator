@@ -79,10 +79,11 @@ DATA_DIR="$MAIN_ROOT/.goal-loop/coordinator"
 # merge lock sits in the legacy dir (moving lock state mid-merge would break the holder) and
 # when the main root was guessed (that root may be a linked worktree whose .term/coordinator
 # is only a committed snapshot); in those cases the legacy dir is read in place instead of
-# initializing a fresh registry beside it.
+# initializing a fresh registry beside it. COORDINATOR_SKIP_TERM_MIGRATION=1 defers the move
+# (legacy read below); merge-next uses it to land the tracked-file move itself.
 LEGACY_DATA_DIR="$MAIN_ROOT/.term/coordinator"
 if [ -d "$LEGACY_DATA_DIR" ]; then
-  if [ "$MAIN_ROOT_GUESSED" -eq 0 ] && [ ! -e "$LEGACY_DATA_DIR/.merge-lock" ] && [ ! -L "$LEGACY_DATA_DIR/.merge-lock" ]; then
+  if [ -z "${COORDINATOR_SKIP_TERM_MIGRATION:-}" ] && [ "$MAIN_ROOT_GUESSED" -eq 0 ] && [ ! -e "$LEGACY_DATA_DIR/.merge-lock" ] && [ ! -L "$LEGACY_DATA_DIR/.merge-lock" ]; then
     if [ ! -e "$DATA_DIR" ] && [ ! -L "$DATA_DIR" ]; then
       mkdir -p "$MAIN_ROOT/.goal-loop" 2>/dev/null || true
       mv "$LEGACY_DATA_DIR" "$DATA_DIR" 2>/dev/null || true

@@ -80,9 +80,7 @@ describe("worktree/ rename: no stale worktrees defaults or paths", () => {
     expect(bin).not.toContain('"worktrees/wt-')
     expect(bin).not.toContain('"$MAIN_ROOT/worktrees/')
 
-    // This repo's tracked coordinator config still lives at the legacy path until the
-    // companion lease moves the tracked files; runtime code already reads .goal-loop/.
-    const config = JSON.parse(readRepo(".term/coordinator/config.json"))
+    const config = JSON.parse(readRepo(".goal-loop/coordinator/config.json"))
     expect(config.worktreeDir).toBe("worktree")
 
     expect(readRepo(".gitignore")).toContain("worktree/")
