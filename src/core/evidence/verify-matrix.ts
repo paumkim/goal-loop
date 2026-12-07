@@ -1,6 +1,6 @@
 import { errorMessage, formatValue } from "../errors/index.ts"
 import { VERIFY_CHECK_TYPES, VERIFY_EVIDENCE_MODES } from "../foundation/types.ts"
-import { headSha, findRepository } from "../coordinator/git.ts"
+import { findRepository, headShaState, type HeadShaState } from "../coordinator/git.ts"
 import { isBroadGoalCondition } from "../prompts.ts"
 import type { VerifyCheckConfig, VerifyCheckType } from "../foundation/config.ts"
 
@@ -263,13 +263,24 @@ export function evaluateCoveragePolicy(opts: {
   return { policy, ok, missing, unscoped, reasons }
 }
 
-export function currentHead(directory: string): string | undefined {
+/**
+ * The HEAD sha for a directory, tri-state: proved from the repository there, proved none
+ * (outside a repository, or a repository with no resolvable sha), or unknown (a repository is
+ * there but its HEAD could not be read). The gate that scopes evidence to HEAD must not fold
+ * unknown into none — that would claim a scoping basis nobody read.
+ */
+export function currentHeadState(directory: string): HeadShaState {
   try {
     const repo = findRepository(directory)
-    return repo ? headSha(repo.gitDir) : undefined
+    return repo ? headShaState(repo.gitDir) : { kind: "none" }
   } catch {
-    return undefined
+    return { kind: "unknown" }
   }
+}
+
+export function currentHead(directory: string): string | undefined {
+  const state = currentHeadState(directory)
+  return state.kind === "sha" ? state.sha : undefined
 }
 
 export function checkReuseKey(check: ResolvedVerifyCheck): string {

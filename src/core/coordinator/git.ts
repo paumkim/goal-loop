@@ -207,36 +207,73 @@ function refDirs(gitDir: string): string[] {
 }
 
 /**
+ * What HEAD resolves to, tri-state: a proved sha, proved none (HEAD absent, or an attached ref
+ * proved absent in every refs dir — an unborn branch with no commits), or unknown (the repository
+ * is there but HEAD or a ref could not be read for a reason other than absence, or its contents
+ * prove neither a sha nor a ref). Callers that must scope evidence to HEAD need the distinction:
+ * "none" is a proved empty answer, "unknown" proves nothing and must never read as none.
+ */
+export type HeadShaState = { kind: "sha"; sha: string } | { kind: "none" } | { kind: "unknown" }
+
+/** One file read with its failure classified: proved contents, proved absence, or unknown. */
+function readState(path: string): { kind: "ok"; text: string } | { kind: "absent" } | { kind: "unknown" } {
+  try {
+    return { kind: "ok", text: readFileSync(path, "utf8") }
+  } catch (error) {
+    return { kind: provesAbsence(error) ? "absent" : "unknown" }
+  }
+}
+
+const isSha = (text: string): boolean => /^[0-9a-f]{40}$/i.test(text) || /^[0-9a-f]{64}$/i.test(text)
+
+export function headShaState(gitDir: string): HeadShaState {
+  try {
+    const headRead = readState(join(gitDir, "HEAD"))
+    if (headRead.kind === "absent") return { kind: "none" }
+    if (headRead.kind === "unknown") return { kind: "unknown" }
+    const head = headRead.text.trim()
+    if (isSha(head)) return { kind: "sha", sha: head.toLowerCase() }
+    const ref = /^ref:\s*(\S+)$/.exec(head)?.[1]
+    // Readable contents that are neither a sha nor a ref prove no sha (corrupt/torn HEAD).
+    if (!ref) return { kind: "unknown" }
+    let sawUnknown = false
+    for (const dir of refDirs(gitDir)) {
+      const loose = readState(join(dir, ref))
+      if (loose.kind === "ok") {
+        const text = loose.text.trim()
+        if (isSha(text)) return { kind: "sha", sha: text.toLowerCase() }
+      } else if (loose.kind === "unknown") {
+        sawUnknown = true
+      }
+      const packed = readState(join(dir, "packed-refs"))
+      if (packed.kind === "unknown") {
+        sawUnknown = true
+      } else if (packed.kind === "ok") {
+        for (const line of packed.text.split("\n")) {
+          const parts = line.trim().split(/\s+/)
+          const packedSha = parts[0] ?? ""
+          // SHA-1 repos pack 40-hex shas; SHA-256 repos pack 64-hex shas.
+          if (parts.length === 2 && parts[1] === ref && isSha(packedSha)) return { kind: "sha", sha: packedSha.toLowerCase() }
+        }
+      }
+    }
+    return sawUnknown ? { kind: "unknown" } : { kind: "none" }
+  } catch {
+    return { kind: "unknown" }
+  }
+}
+
+/**
  * The sha HEAD resolves to right now, or undefined when it cannot be read.
  *
  * Contract: never throws. Detached HEAD answers the recorded sha; an attached HEAD resolves
  * through the loose ref first and `packed-refs` second (a worktree shares refs with its main
- * repository, so the same `commondir` fallback used for branches applies here too).
+ * repository, so the same `commondir` fallback used for branches applies here too). Callers that
+ * must tell a proved-empty repository from an unreadable one use `headShaState` instead.
  */
 export function headSha(gitDir: string): string | undefined {
-  try {
-    const head = read(join(gitDir, "HEAD"))?.trim()
-    if (!head) return undefined
-    if (/^[0-9a-f]{40}$/i.test(head) || /^[0-9a-f]{64}$/i.test(head)) return head.toLowerCase()
-    const ref = /^ref:\s*(\S+)$/.exec(head)?.[1]
-    if (!ref) return undefined
-    for (const dir of refDirs(gitDir)) {
-      const loose = read(join(dir, ref))?.trim()
-      if (loose && (/^[0-9a-f]{40}$/i.test(loose) || /^[0-9a-f]{64}$/i.test(loose))) return loose.toLowerCase()
-      const packed = read(join(dir, "packed-refs"))
-      if (!packed) continue
-      for (const line of packed.split("\n")) {
-        const parts = line.trim().split(/\s+/)
-        const packedSha = parts[0] ?? ""
-        // SHA-1 repos pack 40-hex shas; SHA-256 repos pack 64-hex shas.
-        if (parts.length === 2 && parts[1] === ref && (/^[0-9a-f]{40}$/i.test(packedSha) || /^[0-9a-f]{64}$/i.test(packedSha)))
-          return packedSha.toLowerCase()
-      }
-    }
-    return undefined
-  } catch {
-    return undefined
-  }
+  const state = headShaState(gitDir)
+  return state.kind === "sha" ? state.sha : undefined
 }
 
 /**

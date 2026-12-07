@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { branchExists, coordinatorRoot, currentBranch, detectCoordinator, findRepository, headSha, resolveCommitPolicy, resolveProjectRoot } from "../../src/core/coordinator/git.ts"
+import { branchExists, coordinatorRoot, currentBranch, detectCoordinator, findRepository, headSha, headShaState, resolveCommitPolicy, resolveProjectRoot } from "../../src/core/coordinator/git.ts"
 
 /** A throwaway directory that is removed when the test ends. */
 function scratch(): string {
@@ -476,6 +476,38 @@ describe("headSha", () => {
     expect(headSha(join(repo(["other"], "missing"), ".git"))).toBeUndefined()
     // unreadable directory -> undefined, not a throw
     expect(headSha(join(scratch(), ".git"))).toBeUndefined()
+  })
+})
+
+describe("headShaState", () => {
+  test("a loose-ref sha is a proved sha; an unborn ref and a missing HEAD are proved none", () => {
+    const loose = repo(["dev"], "dev")
+    writeFileSync(join(loose, ".git", "refs", "heads", "dev"), "a".repeat(40) + "\n")
+    expect(headShaState(join(loose, ".git"))).toEqual({ kind: "sha", sha: "a".repeat(40) })
+    // HEAD points at a ref that exists nowhere and no packed-refs: proved empty, not unknown.
+    expect(headShaState(join(repo(["other"], "missing"), ".git"))).toEqual({ kind: "none" })
+    // No HEAD file at all: proved absent, same none answer.
+    const bare = scratch()
+    mkdirSync(join(bare, ".git"), { recursive: true })
+    expect(headShaState(join(bare, ".git"))).toEqual({ kind: "none" })
+  })
+
+  test("an unreadable HEAD (ELOOP) is unknown, never proved none", () => {
+    const root = repo(["dev"], "dev")
+    rmSync(join(root, ".git", "HEAD"))
+    loopSymlink(join(root, ".git", "HEAD"))
+    expect(headShaState(join(root, ".git"))).toEqual({ kind: "unknown" })
+    expect(headSha(join(root, ".git"))).toBeUndefined()
+  })
+
+  test("an unreadable loose ref is unknown unless packed-refs proves the sha", () => {
+    const looped = repo([], "dev")
+    loopSymlink(join(looped, ".git", "refs", "heads", "dev"))
+    expect(headShaState(join(looped, ".git"))).toEqual({ kind: "unknown" })
+    const packed = repo([], "dev")
+    loopSymlink(join(packed, ".git", "refs", "heads", "dev"))
+    writeFileSync(join(packed, ".git", "packed-refs"), "b".repeat(40) + " refs/heads/dev\n")
+    expect(headShaState(join(packed, ".git"))).toEqual({ kind: "sha", sha: "b".repeat(40) })
   })
 })
 

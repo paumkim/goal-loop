@@ -6,7 +6,7 @@
  */
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
-import { branchExists, findRepository, headSha } from "../coordinator/git.ts"
+import { branchExists, findRepository, headShaState } from "../coordinator/git.ts"
 import { isRecord } from "../coordinator/wire.ts"
 
 export interface WorkflowLayoutResult {
@@ -420,25 +420,26 @@ function coordinatorDevBranch(projectRoot: string, notes: string[]): string | un
 
 /**
  * Create `branch` at current HEAD if it does not exist. Never switches branches, renames `main`, moves an
- * existing ref, or overwrites anything; a repository with no commits yet has nothing to point at. Returns
- * whether the branch was created.
+ * existing ref, or overwrites anything. No commits yet (proved-none HEAD) creates nothing silently; an
+ * unreadable HEAD or commondir traces a note instead. Returns whether the branch was created.
  */
-function ensureGitBranch(projectRoot: string, branch: string): boolean {
+function ensureGitBranch(projectRoot: string, branch: string, notes?: string[]): boolean {
   const repository = findRepository(projectRoot)
   if (!repository) return false
   const gitDir = repository.gitDir
   if (branchExists(gitDir, branch)) return false
-  const sha = headSha(gitDir)
-  if (!sha) return false
+  const head = headShaState(gitDir)
+  if (head.kind === "unknown") notes?.push(`git: HEAD could not be read, ${branch} branch unknown; creating none`)
+  if (head.kind !== "sha") return false
+  const sha = head.sha
   // Branches live in the shared (common) git dir, not a linked worktree's own git dir.
   let refsRoot = gitDir
   try {
     const common = readFileSync(join(gitDir, "commondir"), "utf8").trim()
     if (common) refsRoot = resolve(gitDir, common)
   } catch (error) {
-    // Only a proved-absent commondir is the ordinary checkout. An unreadable one means the
-    // shared refs root is unknown, so writing here would strand a ref nobody can see.
-    if (!provesAbsence(error)) return false
+    // Only a proved-absent commondir is the ordinary checkout; an unreadable one leaves the shared refs root unknown.
+    if (!provesAbsence(error)) { notes?.push(`git: commondir could not be read, shared refs root unknown; ${branch} branch not created`); return false }
   }
   const refPath = join(refsRoot, "refs", "heads", ...branch.split("/"))
   mkdirSync(dirname(refPath), { recursive: true })
@@ -659,7 +660,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     // The coordinator workflow expects a `dev` integration branch. Create it at current HEAD when missing;
     // never switch branches, rename `main`, or move an existing ref. No commits yet -> nothing to point at.
     const devBranch = coordinatorDevBranch(projectRoot, notes)
-    if (devBranch !== undefined && ensureGitBranch(projectRoot, devBranch)) {
+    if (devBranch !== undefined && ensureGitBranch(projectRoot, devBranch, notes)) {
       created.push(`.git/refs/heads/${devBranch}`)
       notes.push(`git: created ${devBranch} branch at HEAD`)
     }

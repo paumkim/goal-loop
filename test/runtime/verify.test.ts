@@ -4,7 +4,7 @@ import type { CommitPolicy, Notice, UsageSnapshot } from "../../src/core/foundat
 import { GoalController } from "../../src/runtime/controller.ts"
 import type { BackgroundWork, Clock, EvaluationResult, StoragePort, VerifyRequest, VerifyResult } from "../../src/runtime/ports.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -330,6 +330,55 @@ describe("commit sha on ledger entries (the verdict lands on a commit the reader
     await h.turn(1)
     const record = h.controller.get(SID)!
     expect(record.history.at(-1)!.sha).toBeUndefined()
+  })
+})
+
+describe("verification gate under an unknown HEAD", () => {
+  // ELOOP symlink: stat/read fail on any uid, unlike chmod fixtures root bypasses.
+  const loopSymlink = (path: string): void => {
+    symlinkSync(path, path)
+  }
+  const unknownHeadDir = (() => {
+    const dir = mkdtempSync(join(tmpdir(), "goalv2-head-unknown-"))
+    const gitDir = join(dir, ".git")
+    mkdirSync(join(gitDir, "refs", "heads"), { recursive: true })
+    writeFileSync(join(gitDir, "refs", "heads", "main"), "a".repeat(40) + "\n")
+    loopSymlink(join(gitDir, "HEAD"))
+    return dir
+  })()
+  const unbornDir = (() => {
+    const dir = mkdtempSync(join(tmpdir(), "goalv2-head-unborn-"))
+    const gitDir = join(dir, ".git")
+    mkdirSync(join(gitDir, "refs", "heads"), { recursive: true })
+    writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/main\n")
+    return dir
+  })()
+
+  test("a repository whose HEAD cannot be read fails required evidence closed and never runs the verifier", async () => {
+    const h = harness({ evaluator: { verifyCommand: "bun run check" } }, { directory: unknownHeadDir })
+    await h.set()
+    h.verdicts.push(met())
+    h.verifyResults.push(pass)
+    await h.turn(1)
+    const record = h.controller.get(SID)!
+    expect(record.status).toBe("active")
+    expect(record.verdict).toBe("not_met")
+    expect(record.reason).toMatch(/HEAD/)
+    expect(h.verifyCalls).toHaveLength(0)
+    const check = record.lastVerification?.checks[0]!
+    expect(check.pass).toBe(false)
+    expect(check.scopeDecision).toMatch(/HEAD unknown/)
+  })
+
+  test("a proved-none HEAD (unborn branch) keeps the old path: the verifier runs and a pass accepts met", async () => {
+    const h = harness({ evaluator: { verifyCommand: "bun run check" } }, { directory: unbornDir })
+    await h.set()
+    h.verdicts.push(met())
+    h.verifyResults.push(pass)
+    await h.turn(1)
+    const record = h.controller.get(SID)!
+    expect(record.status).toBe("achieved")
+    expect(h.verifyCalls).toHaveLength(1)
   })
 })
 

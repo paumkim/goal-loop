@@ -294,6 +294,33 @@ describe("ensureStartupScaffold", () => {
     const result = ensureStartupScaffold({ projectRoot: root })
     expect(result.notes.some((n) => n.includes(".term/coordinator/config.json"))).toBe(false)
   })
+  test("an unreadable HEAD leaves a trace in notes and creates no dev branch", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
+    writeFileSync(join(root, ".git", "refs", "heads", "main"), `${"a".repeat(40)}\n`)
+    // ELOOP on HEAD read: unknown HEAD, not a proved-empty repository.
+    loopSymlink(join(root, ".git", "HEAD"))
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(result.notes.some((n) => n.includes("HEAD could not be read") && n.includes("creating none"))).toBe(true)
+    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
+  })
+  test("an unreadable commondir leaves a trace in notes and creates no dev branch", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
+    writeFileSync(join(root, ".git", "HEAD"), `${"a".repeat(40)}\n`)
+    loopSymlink(join(root, ".git", "commondir"))
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(result.notes.some((n) => n.includes("commondir could not be read") && n.includes("not created"))).toBe(true)
+    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
+  })
+  test("an unborn HEAD (proved no commits) stays silent: no HEAD note, no dev branch", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+    const result = ensureStartupScaffold({ projectRoot: root })
+    expect(result.notes.some((n) => n.includes("HEAD could not be read"))).toBe(false)
+    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
+  })
   test("a repository with no commits yet creates no dev branch", () => {
     const root = plainRepo() // empty `.git`, no HEAD target, no refs
     ensureStartupScaffold({ projectRoot: root })
