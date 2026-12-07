@@ -37,10 +37,18 @@ function numericFlagValue(tail: string[], index: number, flag: string): number {
 
 function parse(argv: string[]): Args {
   const [cmd, ...tail] = argv;
+  if ((cmd === "help" || cmd === "--help" || cmd === "-h") && tail.length > 0) throw new Error("-h/--help must be the only argument");
   const out: Args = { cmd: cmd ?? "status", rest: [] };
+  const seenValueFlags = new Set<string>();
   for (let i = 0; i < tail.length; i++) {
     const a = tail[i];
     if (a === undefined) continue;
+    // A repeated valued flag is ambiguous (last-win would silently pick a different
+    // parent/dir/etc.), so fail before consuming its value.
+    if (VALUE_FLAGS.has(a)) {
+      if (seenValueFlags.has(a)) throw new Error(`${a} given twice`);
+      seenValueFlags.add(a);
+    }
     switch (a) {
       case "--parent": out.parent = flagValue(tail, i, a); i += 1; break;
       case "--dir": out.dir = flagValue(tail, i, a); i += 1; break;

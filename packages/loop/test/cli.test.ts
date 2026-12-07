@@ -87,6 +87,33 @@ describe("loop CLI argument validation", () => {
     });
   });
 
+  test("init with a duplicate --parent fails before writing any config", () => {
+    withTmpDir((dir) => {
+      const run = runCli(dir, ["init", "--parent", "ses_a", "--parent", "ses_b"]);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("given twice");
+      expect(existsSync(join(dir, ".term", "loop", "config.json"))).toBe(false);
+    });
+  });
+
+  test("help with extra arguments fails instead of printing usage", () => {
+    withTmpDir((dir) => {
+      for (const args of [["--help", "extra"], ["help", "extra"], ["-h", "--bogus"]]) {
+        const run = runCli(dir, args);
+        expect(run.status).toBe(1);
+        expect(run.stderr).toContain("must be the only argument");
+      }
+    });
+  });
+
+  test("sole --help prints usage and exits 0", () => {
+    withTmpDir((dir) => {
+      const run = runCli(dir, ["--help"]);
+      expect(run.status).toBe(0);
+      expect(run.stdout).toContain("loop — a queue");
+    });
+  });
+
   test("an unknown command in a fresh dir reports usage, not a config error", () => {
     withTmpDir((dir) => {
       const run = runCli(dir, ["nosuchcmd"]);

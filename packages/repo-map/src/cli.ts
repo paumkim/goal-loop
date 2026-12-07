@@ -70,9 +70,16 @@ const parseFlags = (args: readonly string[]): Flags => {
     map: false,
     json: false,
   }
+  const seenValueFlags = new Set<string>()
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
     if (!arg) continue
+    // A repeated valued flag silently last-wins; fail before assigning its value.
+    // Boolean flags (--json/--map/--no-diff) stay idempotent.
+    if (arg === "--root" || arg === "--query" || arg === "--budget" || arg === "--max-files") {
+      if (seenValueFlags.has(arg)) fail(`${arg} given twice`)
+      seenValueFlags.add(arg)
+    }
     switch (arg) {
       case "--root":
         flags.root = valueOf(arg, args[index + 1])
@@ -101,6 +108,7 @@ const parseFlags = (args: readonly string[]): Flags => {
         break
       case "-h":
       case "--help":
+        if (args.length !== 1) fail("-h/--help must be the only argument")
         process.stdout.write(USAGE)
         process.exit(0)
       default:
@@ -116,6 +124,7 @@ const main = (): void => {
   const argv = process.argv.slice(2)
   const [first] = argv
   if (first === "-h" || first === "--help") {
+    if (argv.length !== 1) fail("-h/--help must be the only argument")
     process.stdout.write(USAGE)
     return
   }
