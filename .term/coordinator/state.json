@@ -3808,6 +3808,21 @@
       "submittedAt": "2026-12-07T03:11:10Z",
       "mergedAt": "2026-12-07T03:13:31Z",
       "mergedInto": "dev"
+    },
+    "split-template-literal-lines": {
+      "agent": "subq-savant",
+      "paths": "src/core/telemetry/todo-candidates.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/split-template-literal-lines",
+      "worktree": "worktree/wt-split-template-literal-lines",
+      "status": "done",
+      "createdAt": "2026-12-07T03:26:51Z",
+      "activityAt": "2026-12-07T03:29:49Z",
+      "activity": "submitted split-template-literal-lines — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T03:26:51Z",
+      "submittedAt": "2026-12-07T03:29:49Z",
+      "mergedAt": "2026-12-07T03:37:18Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
