@@ -196,6 +196,11 @@ function main(): void {
   const catalog = readModelCatalog(process.env.HOME ?? "");
 
   if (command === "help" || command === "--help" || command === "-h") {
+    if (args.length > 1) {
+      console.error(`model-switch: unexpected extra argument(s) for help: ${args.slice(1).join(" ")}`);
+      process.exitCode = 1;
+      return;
+    }
     help();
     return;
   }
@@ -253,6 +258,12 @@ function main(): void {
     ids = args.slice(2);
     if (ids.length === 0) {
       console.error("model-switch: `set` needs at least one session id");
+      process.exitCode = 1;
+      return;
+    }
+    const invalidSessionId = ids.find((id) => id.startsWith("-"));
+    if (invalidSessionId !== undefined) {
+      console.error(`model-switch: invalid session id "${invalidSessionId}"`);
       process.exitCode = 1;
       return;
     }

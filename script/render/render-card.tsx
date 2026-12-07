@@ -20,6 +20,14 @@ import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 import { PALETTE } from "./render-theme.ts"
 import { monoFlag, verdicts } from "./render-fixtures.ts"
 
+const usage = "usage: bun --preload @opentui/solid/preload script/render/render-card.tsx [--mono]"
+for (const arg of process.argv.slice(2)) {
+  if (arg !== "--mono") {
+    console.error(usage)
+    process.exit(2)
+  }
+}
+
 const mono = monoFlag()
 const theme: HudCardTheme = {
   text: {

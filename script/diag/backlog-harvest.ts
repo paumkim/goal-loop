@@ -181,6 +181,10 @@ export function harvest(
 if (import.meta.main) {
   const root = join(import.meta.dir, "..", "..")
   const argv = process.argv.slice(2)
+  if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+    console.log("usage: bun script/diag/backlog-harvest.ts [--apply]")
+    process.exit(0)
+  }
   if (argv.length > 1 || (argv.length === 1 && argv[0] !== "--apply")) {
     console.error("usage: bun script/diag/backlog-harvest.ts [--apply]")
     process.exit(2)

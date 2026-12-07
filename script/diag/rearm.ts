@@ -60,12 +60,16 @@ const run = (argv: Command, cwd: string): { out: string; err: string; code: numb
 }
 
 const parseArgs = (): boolean => {
+  const argv = process.argv.slice(2)
+  if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+    console.log(HELP)
+    process.exit(0)
+  }
+  if (argv.includes("-h") || argv.includes("--help")) {
+    fail("-h/--help must be the only argument")
+  }
   let withCheck = false
-  for (const arg of process.argv.slice(2)) {
-    if (arg === "-h" || arg === "--help") {
-      console.log(HELP)
-      process.exit(0)
-    }
+  for (const arg of argv) {
     if (arg === "--check") {
       withCheck = true
       continue

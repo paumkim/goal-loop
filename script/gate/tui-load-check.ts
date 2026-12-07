@@ -12,6 +12,10 @@ import { pathToFileURL } from "node:url"
 import { formatValue } from "../../src/core/errors/index.ts"
 
 const args = process.argv.slice(2)
+if (args.length === 1 && (args[0] === "-h" || args[0] === "--help")) {
+  console.log("usage: bun script/gate/tui-load-check.ts <tui entry>")
+  process.exit(0)
+}
 if (args.length !== 1 || args[0]!.startsWith("-")) {
   console.error("usage: bun script/gate/tui-load-check.ts <tui entry>")
   process.exit(2)

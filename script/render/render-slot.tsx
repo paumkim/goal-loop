@@ -23,6 +23,18 @@ import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 import { widthFlag } from "./width-flag.ts"
 import { PALETTE } from "./render-theme.ts"
 import { verdicts } from "./render-fixtures.ts"
+import { positiveFinite } from "./positive-finite.ts"
+
+const usage = "usage: bun --preload @opentui/solid/preload script/render/render-slot.tsx [--width=N]"
+const renderArgv = process.argv.slice(2)
+for (const arg of renderArgv) {
+  if (!arg.startsWith("--width=")) {
+    console.error(usage)
+    process.exit(2)
+  }
+}
+// widthFlag keeps its fallback pins as a pure helper; an explicit --width must be positive here.
+positiveFinite(renderArgv.find((arg) => arg.startsWith("--width="))?.slice("--width=".length), 80, "render-slot.tsx: --width")
 
 const terminal = widthFlag(process.argv.slice(2), 80)
 

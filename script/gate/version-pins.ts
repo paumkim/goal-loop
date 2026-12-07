@@ -65,6 +65,10 @@ export function formatFailures(failures: readonly string[]): string {
 
 function main(): void {
   const args = process.argv.slice(2)
+  if (args.length === 1 && (args[0] === "-h" || args[0] === "--help")) {
+    console.log("usage: bun script/gate/version-pins.ts [--write]")
+    return
+  }
   const write = args.length === 1 && args[0] === "--write"
   if (args.length > 0 && !write) {
     console.error("usage: bun script/gate/version-pins.ts [--write]")

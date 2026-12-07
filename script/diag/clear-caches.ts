@@ -189,6 +189,10 @@ const realFs: CacheFs = {
 
 function main(): void {
   const argv = process.argv.slice(2)
+  if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+    console.log("usage: bun script/diag/clear-caches.ts [--apply]")
+    return
+  }
   if (argv.length > 1 || (argv.length === 1 && argv[0] !== "--apply")) {
     console.error("usage: bun script/diag/clear-caches.ts [--apply]")
     process.exit(2)

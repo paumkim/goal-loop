@@ -24,6 +24,10 @@ import type { GoalSnapshot, Verdict } from "../../src/core/foundation/types.ts"
 const rawArgv = process.argv.slice(2)
 const positional = rawArgv.filter(a => !a.startsWith("--"))
 const flagArgs = rawArgv.filter(a => a.startsWith("--"))
+if (positional.length > 2 || flagArgs.some(arg => arg !== "--empty" && arg !== "--mono")) {
+  console.error("usage: bun --preload @opentui/solid/preload script/render/render-history.tsx [width] [height] [--empty] [--mono]")
+  process.exit(2)
+}
 const positiveFinite = (value: string | undefined, dflt: number, name: string): number =>
   checkPositiveFinite(value, dflt, `render-history.tsx: ${name}`)
 const width = positiveFinite(positional[0], 112, "width")

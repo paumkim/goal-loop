@@ -105,6 +105,10 @@ export function packFileCount(parsed: unknown): number {
 
 function main(): void {
   const argv = process.argv.slice(2);
+  if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+    console.log("usage: bun script/gate/spec-check.ts [--write]");
+    return;
+  }
   // Validate argv before either probe: a typo'd flag must fail loud here, not run the
   // pack/test probes and report success. `--write` stays accepted as the legacy no-op.
   if (argv.length > 1 || (argv.length === 1 && argv[0] !== "--write")) {

@@ -25,9 +25,16 @@ import { join, resolve } from "node:path";
 const REPO = join(import.meta.dir, "..", "..");
 const args = process.argv.slice(2);
 
+const USAGE = "usage: bun script/diag/coordinator-bench.ts [--coordinator <path>] [--leases N] [--runs N]";
+
 function usageExit(): never {
-  console.error("usage: bun script/diag/coordinator-bench.ts [--coordinator <path>] [--leases N] [--runs N]");
+  console.error(USAGE);
   process.exit(2);
+}
+
+if (args.length === 1 && (args[0] === "-h" || args[0] === "--help")) {
+  console.log(USAGE);
+  process.exit(0);
 }
 
 // Allowlist parse loop (space form only): an unknown flag, a positional, a flag-like or empty
@@ -35,9 +42,12 @@ function usageExit(): never {
 let coordinatorArg = join(REPO, "packages", "coordinator", "bin", "coordinator");
 let leasesArg = "700";
 let runsArg = "3";
+const seenFlags = new Set<string>();
 for (let i = 0; i < args.length; i++) {
   const name = args[i]!;
   if (name !== "--coordinator" && name !== "--leases" && name !== "--runs") usageExit();
+  if (seenFlags.has(name)) usageExit();
+  seenFlags.add(name);
   const value = args[i + 1];
   if (value === undefined || value.trim() === "" || value.startsWith("-")) usageExit();
   if (name === "--coordinator") coordinatorArg = value;
