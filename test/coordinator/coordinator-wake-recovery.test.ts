@@ -10,6 +10,8 @@ import {
   STANDBY_PREFIX,
 } from "../../src/core/coordinator/coordinator-wait.ts"
 import { startStandbyWatcher } from "../../src/plugin/hooks/index.ts"
+import { AgentMessaging } from "../../src/runtime/messaging.ts"
+import { systemClock } from "../../src/runtime/ports.ts"
 
 const SCRIPT = join(import.meta.dir, "..", "..", "packages", "coordinator", "bin", "coordinator")
 const MERGE_NEXT = "merge-next --wait --target"
@@ -80,10 +82,16 @@ describe("coordinator recover sweep (CLI)", () => {
 interface Waker {
   tick: () => void
   storage: Map<string, unknown>
+  /** The real mailbox behind the watcher stub, so tests can assert what a delivered wake leaves behind. */
+  mailbox: AgentMessaging
   prompts: Array<{ sessionID: string; text: string; delivery: string }>
   sends: Array<{ to: string; text: string }>
   counts: Map<string, number>
   failing: boolean
+  /** When true the host prompt rejects, as a refused steer would. */
+  promptFailing: boolean
+  /** When true draining a delivered wake rejects. */
+  drainFailing: boolean
   executing: boolean
   /** Live background work (a shell or subagent) for the target session. */
   busy: boolean
@@ -99,7 +107,7 @@ const waker = (statePath: string): Waker => {
   const sends: Waker["sends"] = []
   const counts = new Map<string, number>()
   const counted = new Set<string>()
-  const w: Waker = { tick: () => {}, storage, prompts, sends, counts, failing: false, executing: false, busy: false, probeFailing: false, warnings: [] }
+  const w: Waker = { tick: () => {}, storage, mailbox: undefined as unknown as AgentMessaging, prompts, sends, counts, failing: false, promptFailing: false, drainFailing: false, executing: false, busy: false, probeFailing: false, warnings: [] }
   const add = (key: string, id: string) => {
     if (counted.has(key)) return
     counted.add(key)
@@ -113,6 +121,7 @@ const waker = (statePath: string): Waker => {
   }
   const ctx = {
     storage: {
+      get: async (key: string) => storage.get(key),
       scan: async ({ prefix }: { prefix: string }) => ({
         entries: [...storage.entries()].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value })),
       }),
@@ -120,9 +129,14 @@ const waker = (statePath: string): Waker => {
       remove: async (key: string) => void storage.delete(key),
     },
     session: {
-      prompt: async (input: { sessionID: string; text: string; delivery: string }) => void prompts.push(input),
+      prompt: async (input: { sessionID: string; text: string; delivery: string }) => {
+        if (w.promptFailing) throw new Error("steer refused")
+        prompts.push(input)
+      },
     },
   }
+  const mailbox = new AgentMessaging(ctx.storage as any, systemClock)
+  w.mailbox = mailbox
   const real = globalThis.setInterval
   ;(globalThis as any).setInterval = (fn: () => void) => {
     w.tick = fn
@@ -139,10 +153,19 @@ const waker = (statePath: string): Waker => {
       if (w.probeFailing) throw new Error("activity probe down")
       return w.busy
     },
-    messaging: { send: async (_from: string, to: string, text: string) => {
-      if (w.failing) throw new Error("mailbox down")
-      sends.push({ to, text })
-    } },
+    messaging: {
+      send: async (from: string, to: string, text: string) => {
+        if (w.failing) throw new Error("mailbox down")
+        const sent = await mailbox.send(from, to, text)
+        sends.push({ to, text })
+        return sent
+      },
+      peek: async (to: string) => mailbox.peek(to),
+      drainDelivered: async (to: string, ids: readonly string[]) => {
+        if (w.drainFailing) throw new Error("drain down")
+        return mailbox.drainDelivered(to, ids)
+      },
+    },
     addStandby: add,
     releaseStandby: release,
   } as any)
@@ -338,5 +361,66 @@ describe("standby watcher recovery (plugin)", () => {
     await settle()
     expect(w.sends).toHaveLength(1)
     expect(w.warnings).toHaveLength(2)
+  })
+
+  test("a delivered wake drains its mailbox copy, so no stale merge directive resurfaces for peer mail", async () => {
+    const path = setup({ lease: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z" } })
+    const w = waker(path)
+    const key = standbyKey("ses_owner", "lease")
+    w.storage.set(key, { slug: "lease", address: "ses_owner", at: 1 })
+    // Genuine peer mail already waiting in the same inbox must survive the wake's drain.
+    await w.mailbox.send("ses_peer", "ses_owner", "peer hello")
+
+    w.tick()
+    await settle()
+    expect(w.prompts).toHaveLength(1)
+    expect(w.storage.has(mergeObligationKey("ses_owner", "lease"))).toBe(true)
+    const inbox = await w.mailbox.peek("ses_owner")
+    expect(inbox.map((message) => message.text)).toEqual(["peer hello"])
+
+    // An obligation re-wake sends a fresh copy and drains that one too — copies never accumulate.
+    w.storage.set(mergeObligationKey("ses_owner", "lease"), { slug: "lease", address: "ses_owner", at: 1, notifiedAt: 0 })
+    w.tick()
+    await settle()
+    expect(w.prompts).toHaveLength(2)
+    expect((await w.mailbox.peek("ses_owner")).map((message) => message.text)).toEqual(["peer hello"])
+  })
+
+  test("a refused prompt keeps the mailbox copy and the wait record for the retry", async () => {
+    const path = setup({ lease: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z" } })
+    const w = waker(path)
+    const key = standbyKey("ses_owner", "lease")
+    w.storage.set(key, { slug: "lease", address: "ses_owner", at: 1 })
+    w.promptFailing = true
+
+    w.tick()
+    await settle()
+    expect(w.prompts).toHaveLength(0)
+    expect(w.storage.has(key)).toBe(true)
+    expect(w.storage.has(mergeObligationKey("ses_owner", "lease"))).toBe(false)
+    // The durable copy is the manual-read fallback while the steer is refused.
+    expect(await w.mailbox.count("ses_owner")).toBe(1)
+
+    w.promptFailing = false
+    w.tick()
+    await settle()
+    expect(w.prompts).toHaveLength(1)
+    expect(w.storage.has(mergeObligationKey("ses_owner", "lease"))).toBe(true)
+    expect(await w.mailbox.count("ses_owner")).toBe(0)
+  })
+
+  test("a failed mailbox drain after delivery still lands the wake and leaves a trace", async () => {
+    const path = setup({ lease: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z" } })
+    const w = waker(path)
+    w.storage.set(standbyKey("ses_owner", "lease"), { slug: "lease", address: "ses_owner", at: 1 })
+    w.drainFailing = true
+
+    w.tick()
+    await settle()
+    // The prompt already delivered: gating the obligation on the drain would duplicate the wake.
+    expect(w.prompts).toHaveLength(1)
+    expect(w.storage.has(mergeObligationKey("ses_owner", "lease"))).toBe(true)
+    expect(await w.mailbox.count("ses_owner")).toBe(1)
+    expect(w.warnings.map((warning) => warning.message)).toContain("goal standby wake mailbox drain failed")
   })
 })

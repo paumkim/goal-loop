@@ -120,8 +120,9 @@ describe("standby watcher tick reentrancy", () => {
       expect(wakes).toHaveLength(1)
       expect(wakes[0].sessionID).toBe("ses_worker")
       expect(wakes[0].delivery).toBe("steer")
-      expect(storage.get("goal/msg/v1/ses_worker")).toHaveLength(1)
-      expect((storage.get("goal/msg/v1/ses_worker") as any[])[0].text).toContain("it is your merge turn for lease mine")
+      // The delivered wake's durable mailbox copy is drained after the prompt lands, so the stale
+      // directive cannot resurface ahead of the next peer letter.
+      expect(storage.get("goal/msg/v1/ses_worker") ?? []).toHaveLength(0)
       expect(storage.has(standbyKey("ses_worker", "mine"))).toBe(false)
       // Delivery promotes the wait into a durable obligation. The tick mutex — not early deletion —
       // is what stops an overlapping tick from replaying the wake while delivery is in flight.

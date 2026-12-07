@@ -18,6 +18,7 @@ import {
   mergeObligationSessionFromKey,
   mergeObligationSlugFromKey,
   MERGE_OBLIGATION_PREFIX,
+  MERGE_WAKE_PREFIX,
   MERGE_WAKE_REINTERVAL_MS,
   mergeTurnWakeText,
   mergeWakeAddress,
@@ -173,13 +174,31 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
       // Reporting runs in the probe's catch; a throwing logger must not take the tick down.
     }
   }
+  /**
+   * Sessions whose last idle probe was blocked by the host busy stamp. Reported once per block run
+   * (until a probe gets past the stamp): a session parked forever behind a stale stamp — an execution
+   * that ended without stamping `idle` — otherwise suppresses every merge wake with no log line,
+   * while a legitimately merging session is *expected* to sit here, so one line per run is the trace.
+   */
+  const hostBusyBlocked = new Set<string>()
+  const noteHostBusyBlocked = (sessionID: string): void => {
+    if (hostBusyBlocked.has(sessionID)) return
+    hostBusyBlocked.add(sessionID)
+    try {
+      log.warn("goal standby idle blocked", { sessionID, blocker: "host-busy" })
+    } catch {
+      // Reporting runs in the probe's path; a throwing logger must not take the tick down.
+    }
+  }
   const isIdle = async (sessionID: string): Promise<boolean> => {
     if (controller.isExecuting(sessionID)) return false
     try {
       if (await bounded(hostBusy(sessionID))) {
         lastIdleProbeError.delete(sessionID)
+        noteHostBusyBlocked(sessionID)
         return false
       }
+      hostBusyBlocked.delete(sessionID)
       const busy = await bounded(isBusy(sessionID))
       lastIdleProbeError.delete(sessionID)
       return !busy
@@ -334,8 +353,10 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
         // Never write a non-`ses` address into shared kv or call the host with it.
         if (!isSessionId(wake.sessionID)) continue
         let ok = false
+        let sentID: string | undefined
         try {
-          await bounded(messaging.send("goal-loop-coordinator", wake.sessionID, wake.text))
+          const sent = await bounded(messaging.send("goal-loop-coordinator", wake.sessionID, wake.text))
+          sentID = typeof sent?.id === "string" ? sent.id : undefined
           ok = true
         } catch (error) {
           // Without the durable message the agent has no wake at all; leave the record untouched so the
@@ -357,6 +378,30 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
           }
         }
         if (!ok) continue
+        // The prompt landed, so the durable mailbox copies of this wake have done their job: drain
+        // them (the peer-wake path drains its delivered ids the same way). Leaving them would
+        // resurface the stale merge directive ahead of the next peer letter, and every re-wake —
+        // obligation retries after a refused prompt included — piles up another copy until the inbox
+        // cap evicts real mail. Drain by this lease's wake prefix, not only the id just sent, so
+        // refused-retry and pre-fix copies are cleaned too; peer mail and other leases' wakes keep
+        // their own ids. Best-effort only: the wake already delivered, so a failed drain must not
+        // flip `ok` (that would re-prompt a duplicate); copies stay as the manual `goal_msg_read`
+        // fallback, matching the prompt-failed path above.
+        if (typeof messaging.drainDelivered === "function") {
+          try {
+            const deliveredIDs: string[] = sentID !== undefined ? [sentID] : []
+            if (typeof messaging.peek === "function") {
+              const ownedPrefix = `${MERGE_WAKE_PREFIX}${wake.record.slug}.`
+              const inbox = await bounded(messaging.peek(wake.sessionID))
+              for (const message of inbox) {
+                if (message.text.startsWith(ownedPrefix) && !deliveredIDs.includes(message.id)) deliveredIDs.push(message.id)
+              }
+            }
+            if (deliveredIDs.length > 0) await bounded(messaging.drainDelivered(wake.sessionID, deliveredIDs))
+          } catch (error) {
+            log.warn("goal standby wake mailbox drain failed", { sessionID: wake.sessionID, error: String(error) })
+          }
+        }
         // Delivered: retire the wait key and keep the durable obligation. The session stays counted as
         // active work until the lease lands, and a later tick re-wakes if it still has not.
         if (wake.standby) {

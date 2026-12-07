@@ -42,6 +42,7 @@ function harness(
   let getCalls = 0
   let scanCalls = 0
   let getFailing = opts.getFailing ?? false
+  let currentSessionInfo: unknown = sessionInfo
   const ctx = {
     storage: {
       scan: async () => {
@@ -58,7 +59,7 @@ function harness(
         getCalls += 1
         if (getFailing) throw new Error("host session read down")
         if (opts.hangFirstGet && getCalls === 1) return await new Promise<never>(() => {})
-        return sessionInfo
+        return currentSessionInfo
       },
       prompt: async (input: { sessionID: string; text: string }) => { prompts.push({ sessionID: input.sessionID, text: input.text }) },
     },
@@ -89,7 +90,8 @@ function harness(
   }
   const cleanup = () => { clearInterval(watcher); rmSync(dir, { recursive: true, force: true }) }
   const setGetFailing = (failing: boolean) => { getFailing = failing }
-  return { run, cleanup, stores, warnings, setGetFailing }
+  const setSessionInfo = (info: unknown) => { currentSessionInfo = info }
+  return { run, cleanup, stores, warnings, setGetFailing, setSessionInfo }
 }
 
 describe("merge-turn wake honors host-authoritative execution state", () => {
@@ -197,6 +199,26 @@ describe("merge-turn wake honors host-authoritative execution state", () => {
       suite.setGetFailing(true)
       expect(await suite.run()).toHaveLength(0)
       expect(suite.warnings).toHaveLength(2)
+    } finally { suite.cleanup() }
+  })
+
+  test("a host-busy block is reported once per block run and recovery re-arms the report", async () => {
+    const suite = harness({ time: { busy: 2000, idle: 1000 } })
+    try {
+      const blocked = () => suite.warnings.filter((warning) => warning.message.includes("idle blocked"))
+      expect(await suite.run()).toHaveLength(0)
+      expect(await suite.run()).toHaveLength(0)
+      // A permanently stale busy stamp suppresses every wake; the stall must leave exactly one trace.
+      expect(blocked()).toHaveLength(1)
+      expect(blocked()[0]!.fields).toMatchObject({ sessionID: "ses_1", blocker: "host-busy" })
+
+      // Recovery (the stamp clears and the wake lands) re-arms the report for a later block.
+      suite.setSessionInfo({ time: { busy: 1000, idle: 2000 } })
+      expect(await suite.run()).toHaveLength(1)
+      expect(blocked()).toHaveLength(1)
+      suite.setSessionInfo({ time: { busy: 3000, idle: 2000 } })
+      expect(await suite.run()).toHaveLength(0)
+      expect(blocked()).toHaveLength(2)
     } finally { suite.cleanup() }
   })
 })
