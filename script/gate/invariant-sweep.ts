@@ -70,13 +70,24 @@ export function formatOk(): string {
   return "invariant-sweep: ok (no behavior changes without SPEC.md and docs/changelog.html updates)"
 }
 
+/** A present-but-blank base is an error, never unset: only an absent value may mean "no explicit base". */
+export function resolveInvariantBase(envValue: string | undefined): string | undefined {
+  if (envValue === undefined) return undefined;
+  const trimmed = envValue.trim();
+  if (!trimmed) {
+    throw new Error("GOAL_INVARIANT_BASE is set but empty; unset it or set it to a base ref/sha");
+  }
+  return trimmed;
+}
+
 export function collectChangedPaths(cwd = process.cwd(), base?: string): string[] {
-  return collectChangedPathsCore(cwd, base ? { base } : {})
+  const resolvedBase = resolveInvariantBase(base);
+  return collectChangedPathsCore(cwd, resolvedBase ? { base: resolvedBase } : {});
 }
 
 function main(): void {
   try {
-    const failures = diagnose(collectChangedPaths(process.cwd(), process.env.GOAL_INVARIANT_BASE?.trim() || undefined))
+    const failures = diagnose(collectChangedPaths(process.cwd(), resolveInvariantBase(process.env.GOAL_INVARIANT_BASE)))
     if (failures.length > 0) {
       console.error(formatFailures(failures))
       process.exit(1)

@@ -148,15 +148,20 @@ function findMainRoot(): string {
   return repoRoot
 }
 
-function readWorktreeDir(mainRoot: string): string {
-  for (const root of [mainRoot, repoRoot]) {
+export function readWorktreeDir(mainRoot: string, fallbackRoot: string = repoRoot): string {
+  for (const root of [...new Set([mainRoot, fallbackRoot])]) {
     const configFile = join(root, ".term", "coordinator", "config.json")
     if (!presentOrUnknown(configFile)) continue
     try {
       const value: unknown = JSON.parse(readFileSync(configFile, "utf8"))
-      if (value !== null && typeof value === "object" && "worktreeDir" in value) {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) {
+        console.error(`warning: invalid worktreeDir in coordinator config ${configFile}; trying next config root`)
+        continue
+      }
+      if ("worktreeDir" in value) {
         const dir = (value as { worktreeDir: unknown }).worktreeDir
         if (typeof dir === "string" && dir.trim()) return dir.trim()
+        console.error(`warning: invalid worktreeDir in coordinator config ${configFile}; trying next config root`)
       }
     } catch (error) {
       // A coded fs failure (looped/unreadable config) aborts instead of silently

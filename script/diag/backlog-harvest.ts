@@ -92,11 +92,18 @@ export function candidateToItem(candidate: TodoCandidate): BacklogItem {
 /** Append items whose id/dedupeKeys are all new; returns the new ledger and how many were added. */
 export function upsertItems(ledger: BacklogLedger, candidates: readonly TodoCandidate[]): { ledger: BacklogLedger; added: number } {
   const seen = new Set<string>()
-  for (const item of ledger.items) {
-    seen.add(slugify(item.id))
-    for (const key of item.dedupeKeys) seen.add(slugify(key))
+  const existingItems = Array.isArray(ledger.items) ? ledger.items : []
+  for (const item of existingItems) {
+    if (item === null || typeof item !== "object") continue
+    if (typeof item.id === "string") seen.add(slugify(item.id))
+    const keys: unknown = (item as { dedupeKeys?: unknown }).dedupeKeys
+    if (Array.isArray(keys)) {
+      for (const key of keys) {
+        if (typeof key === "string") seen.add(slugify(key))
+      }
+    }
   }
-  const items = [...ledger.items]
+  const items = [...existingItems]
   let added = 0
   for (const candidate of candidates) {
     const item = candidateToItem(candidate)
@@ -124,6 +131,11 @@ export function loadLedger(path: string): BacklogLedger {
   for (const item of parsed.items) {
     if (!isRecord(item) || typeof item.id !== "string" || typeof item.status !== "string") {
       throw new Error(`invalid backlog ledger at ${path}: every item needs string id and status`)
+    }
+    if ("dedupeKeys" in item && item.dedupeKeys !== undefined) {
+      if (!Array.isArray(item.dedupeKeys) || item.dedupeKeys.some((key) => typeof key !== "string")) {
+        throw new Error(`invalid backlog ledger at ${path}: every item dedupeKeys must be an array of strings`)
+      }
     }
   }
   return parsed as unknown as BacklogLedger

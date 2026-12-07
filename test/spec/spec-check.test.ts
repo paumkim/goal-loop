@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { BUN_RED_ERROR, PACK_PROBE_ERROR, TEST_SUMMARY_ERROR, diagnose, formatFailures, formatOk, parseBunTestPassCount } from "../../script/gate/spec-check.ts"
+import { BUN_RED_ERROR, PACK_PROBE_ERROR, TEST_SUMMARY_ERROR, diagnose, formatFailures, formatOk, packFileCount, parseBunTestPassCount } from "../../script/gate/spec-check.ts"
 
 describe("diagnose", () => {
   test("empty failures when both probes are green and parseable", () => {
@@ -40,6 +40,20 @@ describe("diagnose", () => {
     expect(diagnose({ files: 41, testsGreen: false, bunLaunchError: "spawn bun ENOENT" })).toEqual([
       "bun test failed to launch: spawn bun ENOENT",
     ])
+  })
+})
+
+describe("packFileCount", () => {
+  test("counts files only for an array payload whose first entry has a files array", () => {
+    expect(packFileCount([{ files: ["a", "b"] }])).toBe(2)
+    expect(packFileCount([{ files: [] }])).toBe(0)
+  })
+
+  test("a string files field and other invalid shapes diagnose as the existing failure", () => {
+    for (const parsed of [{ files: ["a"] }, null, [], [{}], [{ files: "abc" }], [{ files: 3 }], "x"]) {
+      expect(packFileCount(parsed)).toBe(-1)
+    }
+    expect(diagnose({ files: packFileCount([{ files: "abc" }]), testsGreen: true, tests: 488 })).toEqual([PACK_PROBE_ERROR])
   })
 })
 

@@ -4,6 +4,10 @@
  * CLI accepts and the top-level-tab selection used by `bun run model tabs <model>`.
  */
 import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import {
   formatRef,
   parseModelRef,
@@ -115,6 +119,12 @@ describe("topLevelTabs", () => {
   test("keeps only top-level sessions in the current project", () => {
     expect(topLevelTabs(sessions, cwd).map((session) => session.id)).toEqual(["tab-1"])
   })
+
+  test("guards null and non-record entries at runtime without crashing", () => {
+    const malformed = [null, "x", 42, undefined, { id: "tab-1", location: { directory: cwd } }] as unknown as SessionRef[]
+    expect(topLevelTabs(malformed, cwd).map((session) => session.id)).toEqual(["tab-1"])
+    expect(topLevelTabs(null as unknown as SessionRef[], cwd)).toEqual([])
+  })
 })
 
 describe("formatRef", () => {
@@ -123,5 +133,40 @@ describe("formatRef", () => {
     expect(formatRef({ providerID: "opencode", id: "hy4-flash-free", variant: "high" })).toBe(
       "opencode/hy4-flash-free#high",
     )
+  })
+})
+
+describe("CLI extra positional arguments", () => {
+  const SCRIPT = join(import.meta.dir, "..", "..", "script", "diag", "model-switch.ts")
+  const run = (args: string[]) => {
+    const home = mkdtempSync(join(tmpdir(), "model-switch-home-"))
+    try {
+      return spawnSync("bun", [SCRIPT, ...args], { cwd: home, encoding: "utf8", env: { ...process.env, HOME: home } })
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  }
+
+  test("list, tabs, and shorthand reject extra positional arguments with exit 1", () => {
+    for (const args of [
+      ["list", "extra"],
+      ["tabs", "opencode/hy4-flash-free", "extra"],
+      ["opencode/hy4-flash-free", "extra"],
+      ["--dry-run", "list", "extra"],
+    ]) {
+      const result = run(args)
+      expect(result.status, args.join(" ")).toBe(1)
+      expect(`${result.stdout}${result.stderr}`).toContain("unexpected extra")
+    }
+  })
+
+  test("set still accepts multiple session ids (missing-model and unknown-id paths unchanged)", () => {
+    const setNoIds = run(["set", "opencode/hy4-flash-free"])
+    expect(setNoIds.status).toBe(1)
+    expect(setNoIds.stderr).toContain("needs at least one session id")
+    const setDryRun = run(["--dry-run", "set", "opencode/hy4-flash-free", "ses_1", "ses_2"])
+    expect(setDryRun.status).toBe(0)
+    expect(setDryRun.stdout).toContain("[dry-run] ses_1")
+    expect(setDryRun.stdout).toContain("[dry-run] ses_2")
   })
 })

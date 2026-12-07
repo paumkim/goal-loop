@@ -75,6 +75,27 @@ describe("upsertItems", () => {
     expect(reopened.added).toBe(0)
     expect(reopened.ledger.items[0]).toMatchObject({ status: "done" })
   })
+
+  test("upsertItems tolerates missing, string, and non-string dedupeKeys without iterating a string", () => {
+    const baseItem = candidateToItem(candidate({ id: "other-1" }))
+    const withStringKeys = {
+      ...emptyLedger(),
+      items: [{ ...baseItem, dedupeKeys: "todo-src-worker-ts-2" as unknown as string[] }],
+    }
+    // A string dedupeKeys is treated as empty, so it cannot dedupe by its characters.
+    expect(upsertItems(withStringKeys, [candidate()]).added).toBe(1)
+
+    const { dedupeKeys: _dropped, ...withoutKeys } = baseItem
+    const missingKeys = { ...emptyLedger(), items: [withoutKeys] } as unknown as BacklogLedger
+    expect(upsertItems(missingKeys, [candidate()]).added).toBe(1)
+
+    const nonStringKeys = {
+      ...emptyLedger(),
+      items: [{ ...baseItem, dedupeKeys: [42, null] as unknown as string[] }],
+    }
+    expect(() => upsertItems(nonStringKeys, [candidate()])).not.toThrow()
+    expect(upsertItems(nonStringKeys, [candidate()]).added).toBe(1)
+  })
 })
 
 describe("loadLedger/saveLedger", () => {
@@ -89,6 +110,25 @@ describe("loadLedger/saveLedger", () => {
 
     writeFileSync(path, "{not json")
     expect(() => loadLedger(path)).toThrow()
+  })
+
+  test("a present dedupeKeys must be an array of strings; a missing one loads", () => {
+    const path = join(scratch(), "improvement-backlog.json")
+    const ledgerWith = (item: Record<string, unknown>) =>
+      JSON.stringify({ version: 1, updatedAt: "2026-01-01T00:00:00.000Z", description: "x", items: [item] })
+
+    writeFileSync(path, ledgerWith({ id: "a", status: "open", dedupeKeys: "abc" }))
+    expect(() => loadLedger(path)).toThrow(/invalid backlog ledger/)
+    expect(() => loadLedger(path)).toThrow(/dedupeKeys/)
+
+    writeFileSync(path, ledgerWith({ id: "a", status: "open", dedupeKeys: ["ok", 7] }))
+    expect(() => loadLedger(path)).toThrow(/dedupeKeys/)
+
+    writeFileSync(path, ledgerWith({ id: "a", status: "open", dedupeKeys: null }))
+    expect(() => loadLedger(path)).toThrow(/dedupeKeys/)
+
+    writeFileSync(path, ledgerWith({ id: "a", status: "open" }))
+    expect(loadLedger(path).items[0]?.id).toBe("a")
   })
 })
 

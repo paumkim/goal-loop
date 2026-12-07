@@ -47,7 +47,7 @@ const provesAbsence = (error: unknown): boolean => {
 }
 
 /** Empty for a missing directory. Unparseable files are skipped: one bad artifact must not hide the rest. */
-export function loadArtifacts(dir: string): DiagnosticArtifact[] {
+export function loadArtifacts(dir: string, onSkipped?: (file: string, error: unknown) => void): DiagnosticArtifact[] {
   try {
     statSync(dir)
   } catch (error) {
@@ -57,12 +57,31 @@ export function loadArtifacts(dir: string): DiagnosticArtifact[] {
   const out: DiagnosticArtifact[] = []
   for (const name of readdirSync(dir)) {
     if (!name.endsWith(".json")) continue
+    const file = join(dir, name)
+    let parsedArtifact: unknown
     try {
-      const value: unknown = JSON.parse(readFileSync(join(dir, name), "utf8"))
-      if (value !== null && typeof value === "object" && !Array.isArray(value)) out.push(value as DiagnosticArtifact)
-    } catch {
-      // A truncated or hand-edited artifact is not a pattern; skip it.
+      parsedArtifact = JSON.parse(readFileSync(file, "utf8"))
+    } catch (error) {
+      // A truncated artifact is not a pattern; skip it. A file vanishing between
+      // readdir and read (ENOENT/ENOTDIR) is a race, not a corrupt artifact.
+      if (!provesAbsence(error)) onSkipped?.(file, error)
+      continue
     }
+    if (parsedArtifact === null || typeof parsedArtifact !== "object" || Array.isArray(parsedArtifact)) {
+      onSkipped?.(file, new Error(`invalid shape in diagnostic artifact ${file}: expected an object`))
+      continue
+    }
+    const record = parsedArtifact as Record<string, unknown>
+    const clean: DiagnosticArtifact = {
+      ...(typeof record.signature === "string" ? { signature: record.signature } : {}),
+      ...(typeof record.kind === "string" ? { kind: record.kind } : {}),
+      ...(typeof record.verdictReason === "string" ? { verdictReason: record.verdictReason } : {}),
+      ...(typeof record.condition === "string" ? { condition: record.condition } : {}),
+      ...(typeof record.at === "string" ? { at: record.at } : {}),
+      ...(typeof record.count === "number" && Number.isFinite(record.count) ? { count: record.count } : {}),
+      ...(typeof record.turn === "number" && Number.isFinite(record.turn) ? { turn: record.turn } : {}),
+    }
+    out.push(clean)
   }
   return out
 }
@@ -70,7 +89,7 @@ export function loadArtifacts(dir: string): DiagnosticArtifact[] {
 function tally(values: readonly (string | undefined)[]): PatternRow[] {
   const counts = new Map<string, number>()
   for (const value of values) {
-    const key = (value ?? "").trim()
+    const key = typeof value === "string" ? value.trim() : ""
     if (!key) continue
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
@@ -82,13 +101,22 @@ function tally(values: readonly (string | undefined)[]): PatternRow[] {
 
 /** Group by a stable key so repeated escalations collapse into one row with their file count. */
 export function summarizeArtifacts(artifacts: readonly DiagnosticArtifact[]): DiagnosticsSummary {
-  const latest = artifacts.map((a) => a.at ?? "").filter(Boolean).sort().at(-1)
+  const field = (artifact: DiagnosticArtifact, key: "kind" | "signature" | "condition" | "verdictReason"): string | undefined => {
+    if (artifact === null || typeof artifact !== "object") return undefined
+    const fieldValue: unknown = artifact[key]
+    return typeof fieldValue === "string" ? fieldValue : undefined
+  }
+  const latest = artifacts
+    .map((a) => (a !== null && typeof a === "object" && typeof a.at === "string" ? a.at : ""))
+    .filter(Boolean)
+    .sort()
+    .at(-1)
   return {
     total: artifacts.length,
-    kinds: tally(artifacts.map((a) => a.kind)),
-    signatures: tally(artifacts.map((a) => a.signature)),
-    conditions: tally(artifacts.map((a) => a.condition)),
-    reasons: tally(artifacts.map((a) => a.verdictReason)),
+    kinds: tally(artifacts.map((a) => field(a, "kind"))),
+    signatures: tally(artifacts.map((a) => field(a, "signature"))),
+    conditions: tally(artifacts.map((a) => field(a, "condition"))),
+    reasons: tally(artifacts.map((a) => field(a, "verdictReason"))),
     ...(latest ? { latestAt: latest } : {}),
   }
 }
@@ -115,7 +143,10 @@ export function formatSummary(summary: DiagnosticsSummary, dir: string): string 
 
 function main(): void {
   const dir = process.argv[2] ?? join(import.meta.dir, "..", "..", ".term", "goal-loop", "diagnostics")
-  process.stdout.write(formatSummary(summarizeArtifacts(loadArtifacts(dir)), dir) + "\n")
+  const artifacts = loadArtifacts(dir, (file, error) => {
+    console.error(`warning: skipped diagnostic artifact ${file}: ${error instanceof Error ? error.message : String(error)}`)
+  })
+  process.stdout.write(formatSummary(summarizeArtifacts(artifacts), dir) + "\n")
 }
 
 if (import.meta.main) main()

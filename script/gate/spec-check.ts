@@ -94,6 +94,15 @@ export function formatOk(counts: SpecCounts): string {
   return `spec-check: ok (${counts.files} files, ${counts.tests} tests — computed at gate time)`;
 }
 
+/** File count from `npm pack --dry-run --json`; -1 unless the payload is an array whose first entry has a files array. */
+export function packFileCount(parsed: unknown): number {
+  if (!Array.isArray(parsed)) return -1;
+  const first: unknown = parsed[0];
+  if (first === null || typeof first !== "object" || Array.isArray(first)) return -1;
+  const files = (first as { files?: unknown }).files;
+  return Array.isArray(files) ? files.length : -1;
+}
+
 function main(): void {
   const argv = process.argv.slice(2);
   const legacyWrite = argv.includes("--write");
@@ -103,8 +112,7 @@ function main(): void {
   let files: number | undefined;
   try {
     const out = execFileSync("npm", ["pack", "--dry-run", "--json"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    const parsed = JSON.parse(out) as ReadonlyArray<{ files?: ReadonlyArray<unknown> }>;
-    files = parsed[0]?.files?.length ?? -1;
+    files = packFileCount(JSON.parse(out));
   } catch (error) {
     probeErrors.push(`npm pack --dry-run --json failed: ${error instanceof Error ? error.message : String(error)}`);
   }

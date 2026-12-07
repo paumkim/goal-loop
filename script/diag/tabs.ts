@@ -53,12 +53,55 @@ type ApiSession = {
 
 const ROOT = process.cwd();
 
+let warnedInvalidServiceShape = false;
+
+function warnInvalidServiceShape(): void {
+  if (warnedInvalidServiceShape) return;
+  warnedInvalidServiceShape = true;
+  console.warn("warning: ~/.config/opencode/service.json has invalid shape; ignoring its password");
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Salvage valid CLI sessions; a non-array payload is a shape failure, never an empty roster. */
+export function parseCliSessions(value: unknown): CliSession[] {
+  if (!Array.isArray(value)) {
+    throw new Error("opencode session list returned invalid shape: expected an array of sessions");
+  }
+  const sessions: CliSession[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) continue;
+    const { id, title, directory, updated, projectId } = entry;
+    if (typeof id !== "string" || typeof title !== "string" || typeof directory !== "string") continue;
+    if (typeof updated !== "number" || !Number.isFinite(updated)) continue;
+    sessions.push({ id, title, directory, updated, projectId: typeof projectId === "string" ? projectId : "" });
+  }
+  return sessions;
+}
+
+/** Keep every API session with a string id for status lookup; the rest degrade to "?" downstream. */
+export function parseApiSessions(value: unknown): ApiSession[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is ApiSession => isRecord(entry) && typeof entry.id === "string");
+}
+
 export function servicePassword(): string | undefined {
   if (process.env.OPENCODE_PASSWORD) return process.env.OPENCODE_PASSWORD;
   try {
     const file = join(process.env.HOME ?? "", ".config", "opencode", "service.json");
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as { password?: string };
-    return parsed.password;
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (!isRecord(parsed)) {
+      warnInvalidServiceShape();
+      return undefined;
+    }
+    const password = parsed.password;
+    if (password === undefined) return undefined;
+    if (typeof password !== "string") {
+      warnInvalidServiceShape();
+      return undefined;
+    }
+    return password;
   } catch (error) {
     // Absent and unparseable service files stay undefined; a coded fs failure
     // (looped/unreadable service.json) fails loudly instead of authenticating
@@ -109,11 +152,14 @@ function age(ms: number): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
-function statusOf(session: ApiSession | undefined): string {
-  if (!session) return "?";
-  const { busy, idle } = session.time;
+export function statusOf(session: ApiSession | undefined): string {
+  if (!session || typeof session !== "object") return "?";
+  const time: unknown = session.time;
+  if (!isRecord(time)) return "?";
+  const { busy, idle } = time;
+  if (typeof busy !== "number" || !Number.isFinite(busy) || typeof idle !== "number" || !Number.isFinite(idle)) return "?";
   if (busy > idle) return "BUSY";
-  if (session.outcome && session.outcome !== "succeeded") return session.outcome.toUpperCase();
+  if (typeof session.outcome === "string" && session.outcome && session.outcome !== "succeeded") return session.outcome.toUpperCase();
   return "idle";
 }
 
@@ -124,13 +170,20 @@ function roster(): {
 } {
   // `session list` is project-scoped, not cwd-scoped: filter to this worktree's directory
   // so #N and the header cannot mix tabs from a sibling worktree.
-  const tabs = (opencodeJson<CliSession[]>(["session", "list", "--format", "json"]) ?? [])
-    .filter((tab) => tab.directory === ROOT);
-  const all = api<ApiSession[]>(["session.list", "--param", "limit=200"]) ?? [];
+  const rawTabs = opencodeJson<unknown>(["session", "list", "--format", "json"]);
+  if (rawTabs === undefined) {
+    throw new Error("could not list sessions via `opencode session list --format json`");
+  }
+  const tabs = parseCliSessions(rawTabs).filter((tab) => tab.directory === ROOT);
+  // The API roster is supplementary: unavailable/invalid data degrades statuses to "?".
+  const all = parseApiSessions(api<unknown>(["session.list", "--param", "limit=200"]));
   const byId = new Map(all.map((session) => [session.id, session]));
   const children = new Map<string, number>();
   for (const session of all) {
-    if (session.parentID) children.set(session.parentID, (children.get(session.parentID) ?? 0) + 1);
+    if (typeof session.id !== "string") continue;
+    if (typeof session.parentID === "string" && session.parentID) {
+      children.set(session.parentID, (children.get(session.parentID) ?? 0) + 1);
+    }
   }
   return { tabs, byId, children };
 }

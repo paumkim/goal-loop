@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process"
 import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { loadState } from "../../script/gate/docs-watch.ts"
 
 const SCRIPT = join(import.meta.dir, "..", "..", "script", "gate", "docs-watch.ts")
 
@@ -166,5 +167,53 @@ describe("docs-watch in an empty repository (zero commits)", () => {
     } finally {
       rmSync(empty, { recursive: true, force: true })
     }
+  })
+})
+
+describe("docs-watch state shape guards", () => {
+  const stateFile = () => join(dir, ".docs-watch-state.json")
+  const withCapturedErrors = (fn: () => Record<string, string>): { value: Record<string, string>; errors: string } => {
+    const original = console.error
+    const lines: string[] = []
+    console.error = (...args: unknown[]) => lines.push(args.map(String).join(" "))
+    try {
+      return { value: fn(), errors: lines.join("\n") }
+    } finally {
+      console.error = original
+    }
+  }
+
+  test("absent and valid state load silently", () => {
+    expect(withCapturedErrors(() => loadState(dir))).toEqual({ value: {}, errors: "" })
+    writeFileSync(stateFile(), JSON.stringify({ "docs/page.html": "1:2" }))
+    expect(withCapturedErrors(() => loadState(dir))).toEqual({ value: { "docs/page.html": "1:2" }, errors: "" })
+  })
+
+  test("unparseable state falls back to a {} baseline with a warning, never a crash", () => {
+    writeFileSync(stateFile(), "{not json")
+    const { value, errors } = withCapturedErrors(() => loadState(dir))
+    expect(value).toEqual({})
+    expect(errors).toContain("could not parse")
+    expect(errors).toContain("falling back to {} baseline")
+  })
+
+  test("invalid-shape state (array root or non-string values) falls back with a warning", () => {
+    writeFileSync(stateFile(), JSON.stringify(["a"]))
+    const arrayRoot = withCapturedErrors(() => loadState(dir))
+    expect(arrayRoot.value).toEqual({})
+    expect(arrayRoot.errors).toContain("invalid shape")
+    writeFileSync(stateFile(), JSON.stringify({ "docs/page.html": 42 }))
+    const badValues = withCapturedErrors(() => loadState(dir))
+    expect(badValues.value).toEqual({})
+    expect(badValues.errors).toContain("invalid shape")
+  })
+
+  test("a scan with corrupt state completes and warns instead of crashing", () => {
+    writeFileSync(stateFile(), "{not json")
+    const result = run("once")
+    expect(result.status).toBe(0)
+    expect(`${result.stderr}`).toContain("could not parse")
+    // The scan rewrote a valid baseline state file.
+    expect(loadState(dir)).toBeTypeOf("object")
   })
 })
