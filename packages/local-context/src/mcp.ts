@@ -73,6 +73,9 @@ const reportStoreReadError = (error: unknown): void => {
   process.stderr.write(`local-context: store read failed: ${String(error)}\n`)
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
 const asString = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined)
 const asPositiveInt = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? Math.floor(value) : undefined)
 
@@ -119,10 +122,17 @@ export function callTool(name: string, args: Record<string, unknown>, dbFile: st
 }
 
 /** Handle one JSON-RPC message. Returns undefined for notifications (no response). */
-export function handleMessage(message: JsonRpcRequest, dbFile: string): Record<string, unknown> | undefined {
-  const method = message.method ?? ""
-  const id = message.id ?? null
-  const isNotification = message.id === undefined
+export function handleMessage(message: unknown, dbFile: string): Record<string, unknown> | undefined {
+  if (!isRecord(message)) {
+    return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "invalid request: expected a JSON object" } }
+  }
+  const request = message as JsonRpcRequest
+  if (request.method !== undefined && typeof request.method !== "string") {
+    return { jsonrpc: "2.0", id: request.id ?? null, error: { code: -32600, message: "invalid request: method must be a string" } }
+  }
+  const method = request.method ?? ""
+  const id = request.id ?? null
+  const isNotification = request.id === undefined
   if (method.startsWith("notifications/")) return undefined
   if (isNotification && method !== "ping") return undefined
 
@@ -142,9 +152,15 @@ export function handleMessage(message: JsonRpcRequest, dbFile: string): Record<s
     case "tools/list":
       return jsonRpcResult({ tools: TOOLS })
     case "tools/call": {
-      const params = (message.params ?? {}) as { name?: unknown; arguments?: unknown }
+      if (request.params !== undefined && !isRecord(request.params)) {
+        return error(-32602, "invalid params: tools/call params must be an object")
+      }
+      const params = (request.params ?? {}) as { name?: unknown; arguments?: unknown }
       const name = typeof params.name === "string" ? params.name : ""
-      const args = typeof params.arguments === "object" && params.arguments !== null ? (params.arguments as Record<string, unknown>) : {}
+      if (params.arguments !== undefined && !isRecord(params.arguments)) {
+        return error(-32602, "invalid params: tools/call arguments must be an object")
+      }
+      const args = (params.arguments ?? {}) as Record<string, unknown>
       const out = callTool(name, args, dbFile)
       const isError = out !== null && typeof out === "object" && "error" in out
       return jsonRpcResult({
@@ -176,7 +192,7 @@ export async function runMcpServer(dbFile: string = defaultDbPath(), input?: Asy
 }
 
 const emit = (line: string, dbFile: string): void => {
-  let message: JsonRpcRequest
+  let message: unknown
   try {
     message = JSON.parse(line) as JsonRpcRequest
   } catch {
