@@ -4655,12 +4655,15 @@
       "paths": "src/core/coordinator/git.ts,src/core/evidence/verify-matrix.ts,src/runtime/controller/verify.ts,src/core/foundation/workflow.ts,test/coordinator/git.test.ts,test/runtime/verify.test.ts,test/coordinator/bootstrap.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/head-unknown-verify-gate",
       "worktree": "worktree/wt-head-unknown-verify-gate",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-07T16:45:36Z",
-      "activityAt": "2026-12-07T16:45:36Z",
-      "activity": "claimed head-unknown-verify-gate — ready for work",
+      "activityAt": "2026-12-07T16:53:14Z",
+      "activity": "submitted head-unknown-verify-gate — awaiting merge",
       "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
-      "sessionAt": "2026-12-07T16:45:36Z"
+      "sessionAt": "2026-12-07T16:45:36Z",
+      "submittedAt": "2026-12-07T16:53:14Z",
+      "mergedAt": "2026-12-07T17:03:05Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
