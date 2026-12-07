@@ -52,3 +52,48 @@ describe("parseRetryAfter", () => {
     expect(parseRetryAfter("1h")).toBe(3_600_000)
   })
 })
+
+describe("parseRetryAfter dates and rejects", () => {
+  const now = Date.parse("2026-10-21T07:27:00Z")
+
+  test("an HTTP date and an ISO timestamp are waits from now, and a past date clamps to zero", () => {
+    expect(parseRetryAfter("Wed, 21 Oct 2026 07:28:00 GMT", now)).toBe(60_000)
+    expect(parseRetryAfter("2026-10-21T07:28:30Z", now)).toBe(90_000)
+    expect(parseRetryAfter("2026-10-21T07:26:00Z", now)).toBe(0)
+  })
+
+  test("values that are not a wait are undefined, never NaN or negative", () => {
+    expect(parseRetryAfter("soon", now)).toBeUndefined()
+    expect(parseRetryAfter("", now)).toBeUndefined()
+    expect(parseRetryAfter("   ", now)).toBeUndefined()
+    expect(parseRetryAfter(-5)).toBeUndefined()
+    expect(parseRetryAfter(Number.POSITIVE_INFINITY)).toBeUndefined()
+    expect(parseRetryAfter(null)).toBeUndefined()
+    expect(parseRetryAfter({ retryAfter: 2 })).toBeUndefined()
+  })
+
+  test("a numeric wait is floored to whole milliseconds", () => {
+    expect(parseRetryAfter(1.2345)).toBe(1234)
+  })
+})
+
+describe("readProviderSignal headers and plain errors", () => {
+  test("a header name matches case-insensitively and an array value takes its first entry", () => {
+    expect(readProviderSignal({ status: 429 }, { "Retry-After": "2" }).retryAfterMs).toBe(2000)
+    expect(readProviderSignal({ status: 429 }, { "retry-after": ["2", "9"] }).retryAfterMs).toBe(2000)
+  })
+
+  test("headers with no wait name add no retryAfterMs", () => {
+    expect(readProviderSignal({ status: 500 }, { "x-request-id": "abc" }).retryAfterMs).toBeUndefined()
+  })
+
+  test("a thrown string stays verbatim and keeps the header wait", () => {
+    expect(readProviderSignal("boom", { "retry-after": "1" })).toEqual({ message: "boom", raw: "boom", retryAfterMs: 1000 })
+    expect(readProviderSignal("boom")).toEqual({ message: "boom", raw: "boom" })
+  })
+
+  test("a non-object error still yields the header wait", () => {
+    expect(readProviderSignal(42, { "retry-after": "1" })).toEqual({ retryAfterMs: 1000 })
+    expect(readProviderSignal(undefined)).toEqual({})
+  })
+})
