@@ -117,6 +117,79 @@ describe("update preferences (plugins[].options.update)", () => {
   });
 });
 
+describe("invalid stored update preferences trace instead of folding silently", () => {
+  test("present-but-invalid channel/mode fall back with one trace each; absent and blank stay silent", () => {
+    const f = fakeHome();
+    const notes: string[] = [];
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, onInvalid: (m: string) => notes.push(m) };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v1.2.0", { update: { channel: "experimental", mode: "sometimes" } });
+      expect(readUpdatePrefs([], opts)).toEqual({ channel: "main", mode: "auto" });
+      expect(notes).toEqual([
+        'goal-loop: invalid update channel: "experimental" (expected one of: main, dev); using "main"',
+        'goal-loop: invalid update mode: "sometimes" (expected one of: auto, off); using "auto"',
+      ]);
+      notes.length = 0;
+      fixture(f, "github:paumkim/goal-loop#v1.2.0", { update: { channel: "  ", mode: 42 } });
+      expect(readUpdatePrefs([], opts)).toEqual({ channel: "main", mode: "auto" });
+      expect(notes).toEqual(['goal-loop: invalid update mode: 42 (expected one of: auto, off); using "auto"']);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("a non-object update section traces its shape and defaults", () => {
+    const f = fakeHome();
+    const notes: string[] = [];
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, onInvalid: (m: string) => notes.push(m) };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v1.2.0", { update: "auto" });
+      expect(readUpdatePrefs([], opts)).toEqual({ channel: "main", mode: "auto" });
+      expect(notes).toEqual(["goal-loop: invalid update preferences: expected an object; using defaults"]);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("a throwing onInvalid sink never breaks the read", () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, onInvalid: () => { throw new Error("sink broke"); } };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v1.2.0", { update: { channel: "experimental" } });
+      expect(readUpdatePrefs([], opts)).toEqual({ channel: "main", mode: "auto" });
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("padded valid values win trimmed, matching the plugin reader (and beat the pin-derived channel)", () => {
+    const f = fakeHome();
+    const notes: string[] = [];
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home, onInvalid: (m: string) => notes.push(m) };
+    try {
+      fixture(f, "github:paumkim/goal-loop#dev", { update: { channel: " main " } });
+      expect(readUpdatePrefs([], opts)).toEqual({ channel: "main", mode: "auto" });
+      expect(notes).toEqual([]);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("runCli surfaces the trace on stderr once, ahead of the command result", async () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home };
+    try {
+      fixture(f, "github:paumkim/goal-loop#v1.2.0", { update: { channel: "experimental", mode: "sometimes" } });
+      const r = await runCli(["status"], opts);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain("channel:  main");
+      expect(r.stdout).toContain("mode:     auto");
+      expect(r.stderr).toContain('goal-loop: invalid update channel: "experimental"');
+      expect(r.stderr).toContain('goal-loop: invalid update mode: "sometimes"');
+      expect(r.stderr.split("invalid update channel").length - 1).toBe(1); // deduped across the internal reads
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("supplied opts.prefs trace through the same sink", () => {
+    const notes: string[] = [];
+    const prefs = readUpdatePrefs([], { prefs: { channel: "beta", mode: "auto" } as never, onInvalid: (m: string) => notes.push(m) });
+    expect(prefs).toEqual({ channel: "main", mode: "auto" });
+    expect(notes).toEqual(['goal-loop: invalid update channel: "beta" (expected one of: main, dev); using "main"']);
+  });
+});
+
 describe("channel ref resolution", () => {
   test("main uses the newest semver tag and normalizes the v prefix", async () => {
     const r = await resolveLatestRef("main", { fetch: stubFetch(releaseRoutes("1.3.0")) } as never);

@@ -910,10 +910,40 @@ function matchesGoalLoopEntry(el) {
   return spec !== null && CURRENT_REPO_SPEC.test(spec);
 }
 
-const normalizePrefs = (raw) => ({
-  channel: CHANNELS.includes(raw?.channel) ? raw.channel : DEFAULT_PREFS.channel,
-  mode: UPDATE_MODES.includes(raw?.mode) ? raw.mode : DEFAULT_PREFS.mode,
-});
+/** Fenced invalid-pref trace: a throwing sink must never break a prefs read (the plugin config reader's posture). */
+function reportInvalidPref(report, message) {
+  try {
+    report?.(message);
+  } catch {
+    // A throwing sink must not break the read.
+  }
+}
+
+/** Blank means unset for pref fields: `undefined` and empty/whitespace strings never trace. */
+const isUnsetPref = (value) => value === undefined || (typeof value === "string" && value.trim() === "");
+
+/** One constrained pref field, mirroring the plugin reader's readChoice: a trimmed valid value wins (so ` dev ` reads as dev on both sides), absent/blank defaults silently, and a present-but-invalid value traces once and defaults. */
+function prefChoice(value, allowed, fallback, field, report) {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  if (allowed.includes(trimmed)) return trimmed;
+  if (!isUnsetPref(value)) {
+    reportInvalidPref(report, `goal-loop: invalid update ${field}: ${JSON.stringify(value)} (expected one of: ${allowed.join(", ")}); using ${JSON.stringify(fallback)}`);
+  }
+  return fallback;
+}
+
+const normalizePrefs = (raw, report) => {
+  // A present-but-non-object update section traces its shape (the plugin reader's readSection posture);
+  // absent stays silent. `null` is present, not absent, so it traces too.
+  if (raw !== undefined && (typeof raw !== "object" || raw === null || Array.isArray(raw))) {
+    reportInvalidPref(report, "goal-loop: invalid update preferences: expected an object; using defaults");
+    return { ...DEFAULT_PREFS };
+  }
+  return {
+    channel: prefChoice(raw?.channel, CHANNELS, DEFAULT_PREFS.channel, "channel", report),
+    mode: prefChoice(raw?.mode, UPDATE_MODES, DEFAULT_PREFS.mode, "mode", report),
+  };
+};
 
 /** Materialize a parsed JSONC value node as plain JSON data (options may hold arbitrary user settings). */
 function plainValue(node) {
@@ -961,7 +991,7 @@ function readPluginState(args, opts) {
     : SEMVER_REF.test(ref) ? "main"
     : ref === "dev" || SHA_REF.test(ref) ? "dev"
     : null;
-  return { scope, text, el, spec, ref, channel, options, prefs: normalizePrefs(options?.update) };
+  return { scope, text, el, spec, ref, channel, options, prefs: normalizePrefs(options?.update, opts?.onInvalid) };
 }
 
 /** Locate the goal-loop entry in already-parsed config text (used after addPluginText creates one). */
@@ -993,13 +1023,18 @@ function commitStateChange(state, spec, options) {
 }
 
 export function readUpdatePrefs(args, opts = {}) {
-  if (opts.prefs) return normalizePrefs(opts.prefs);
+  const report = opts?.onInvalid;
+  if (opts.prefs) return normalizePrefs(opts.prefs, report);
   const state = readPluginState(args, opts);
-  const prefs = normalizePrefs(state.prefs);
+  const prefs = normalizePrefs(state.prefs, report);
   // A manually pinned `#dev` or SHA ref carries its channel in the pin itself. Without this
   // fallback, `channel` is derived but discarded, so `status` lies ("channel: main") and a bare
   // `/loop` update rewrites a dev pin to a stable tag, silently kicking the user off dev.
-  if (state.channel && !CHANNELS.includes(state.options?.update?.channel)) prefs.channel = state.channel;
+  // The stored-channel check trims, like prefChoice: a padded-but-valid stored channel is explicit
+  // and must beat the pin-derived one, exactly as the plugin reader resolves it.
+  const storedChannel = state.options?.update?.channel;
+  const trimmedChannel = typeof storedChannel === "string" ? storedChannel.trim() : storedChannel;
+  if (state.channel && !CHANNELS.includes(trimmedChannel)) prefs.channel = state.channel;
   return prefs;
 }
 
@@ -1279,12 +1314,22 @@ export async function runCli(argv, opts = {}) {
     return { code: 2, stdout: "", stderr: `goal-loop: --version only applies on its own\n` };
   }
   try {
-    if (cmd === "install") return install(args, opts);
-    if (cmd === "uninstall") return uninstall(args, opts);
-    if (cmd === "status") return status(args, opts);
-    if (cmd === "update") return await update(args, opts);
-    if (cmd === "channel") return await setChannel(args, opts);
-    return setUpdates(args, opts);
+    // Invalid stored prefs trace onto stderr ahead of the command's own output, once per distinct
+    // message (a command may read prefs several times), unless the caller supplied its own sink.
+    const notes = [];
+    const seenNotes = new Set();
+    const tracedOpts = opts.onInvalid ? opts : { ...opts, onInvalid: (message) => {
+      if (!seenNotes.has(message)) { seenNotes.add(message); notes.push(message); }
+    } };
+    let result;
+    if (cmd === "install") result = install(args, tracedOpts);
+    else if (cmd === "uninstall") result = uninstall(args, tracedOpts);
+    else if (cmd === "status") result = status(args, tracedOpts);
+    else if (cmd === "update") result = await update(args, tracedOpts);
+    else if (cmd === "channel") result = await setChannel(args, tracedOpts);
+    else result = setUpdates(args, tracedOpts);
+    if (notes.length === 0) return result;
+    return { ...result, stderr: `${notes.join("\n")}\n${result.stderr}` };
   } catch (err) {
     if (err instanceof CliError) return { code: 1, stdout: "", stderr: `goal-loop: ${err.message}\n` };
     const message = err instanceof Error ? err.message : String(err);

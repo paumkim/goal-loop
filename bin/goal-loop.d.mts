@@ -27,6 +27,8 @@ export interface CliOptions {
   timeoutMs?: number;
   /** Pre-resolved update preferences; skips reading the preferences file. */
   prefs?: UpdatePrefs;
+  /** Fenced trace sink for present-but-invalid stored update prefs (read fallbacks unchanged); a throwing sink never breaks a read. `runCli` installs a deduping collector onto stderr when absent. */
+  onInvalid?: (message: string) => void;
 }
 
 export interface UpdatePrefs {
