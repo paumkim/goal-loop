@@ -4483,6 +4483,21 @@
       "submittedAt": "2026-12-07T14:06:00Z",
       "mergedAt": "2026-12-07T14:08:54Z",
       "mergedInto": "dev"
+    },
+    "coordinator-state-read-unknowns": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,test/coordinator/coordinator-merge-safety.test.ts,test/coordinator/coordinator-lease-races.test.ts,test/coordinator/coordinator.test.ts,test/coordinator/coordinator-wake-recovery.test.ts,test/coordinator/worktree-dir-rename.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/coordinator-state-read-unknowns",
+      "worktree": "worktree/wt-coordinator-state-read-unknowns",
+      "status": "done",
+      "createdAt": "2026-12-07T14:14:26Z",
+      "activityAt": "2026-12-07T14:22:33Z",
+      "activity": "submitted coordinator-state-read-unknowns — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T14:14:26Z",
+      "submittedAt": "2026-12-07T14:22:33Z",
+      "mergedAt": "2026-12-07T14:25:29Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
