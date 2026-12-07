@@ -320,6 +320,27 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sentSecond[0]!.text).toContain("goal_reset_context")
   })
 
+  test("a hydrate scan cursor that does not advance stops the restore with a warning instead of looping forever", async () => {
+    const storage = fakeStorage()
+    storage.scan = async () => ({
+      entries: [{ key: "work/v1/ses_1", value: { version: 1, sessionID: "ses_1", reportSeen: true, armedAtMs: 999_000 } }],
+      next: "same",
+    })
+    const warns: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => 1_000_000,
+      isIdle: async () => true,
+      send: async () => {},
+      log: { warn: (message, fields) => warns.push({ message, fields }) },
+    })
+    await watcher.hydrate()
+    // The torn scan proves nothing about absence: the partial page is discarded, not adopted.
+    expect(watcher.snapshot("ses_1")).toBeUndefined()
+    expect(warns.some((w) => w.message === "goal work-loop state restore failed" && String(w.fields?.error).includes("scan cursor did not advance"))).toBe(true)
+  })
+
   test("stop removes the persisted arm, so a reload cannot resurrect it", async () => {
     const storage = fakeStorage()
     const clock = { now: 1_000_000 }

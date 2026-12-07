@@ -5,7 +5,7 @@
  * in plugin storage, so a parent orchestrating parallel workers can read their reports without asking each
  * worker to send a message. One report per session: a newer capture replaces the previous one.
  */
-import type { StoragePort } from "./ports.ts"
+import { advanceScanCursor, type StoragePort } from "./ports.ts"
 
 export const SESSION_REPORT_PREFIX = "goal/session-report/v1/"
 
@@ -87,6 +87,7 @@ interface StoredReport {
  */
 async function* scanSessionReports(storage: StoragePort, reportInvalid?: (invalidKeys: readonly string[]) => void): AsyncGenerator<StoredReport> {
   let after: string | undefined
+  const seenCursors = new Set<string>()
   const invalidKeys: string[] = []
   do {
     const page = await storage.scan({ prefix: SESSION_REPORT_PREFIX, limit: 200, ...(after ? { after } : {}) })
@@ -95,7 +96,7 @@ async function* scanSessionReports(storage: StoragePort, reportInvalid?: (invali
       if (isSessionReport(entry.value)) yield { key: entry.key, value: entry.value }
       else invalidKeys.push(entry.key)
     }
-    after = page.next
+    after = advanceScanCursor(after, page.next, seenCursors)
   } while (after)
   // Shape-invalid entries are still dropped (they can never render), but a corrupt report must
   // leave a trace instead of vanishing from the digest and escaping the cap forever.

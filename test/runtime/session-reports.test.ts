@@ -203,6 +203,18 @@ describe("session report helpers", () => {
     expect((await loadSessionReports(port)).map((r) => r.sessionID)).toEqual(["ses_4", "ses_3", "ses_2"])
   })
 
+  test("a scan cursor that does not advance throws instead of looping forever, on both read and save", async () => {
+    const { port } = memoryStorage()
+    port.scan = async () => ({
+      entries: [{ key: `${SESSION_REPORT_PREFIX}ses_A`, value: { sessionID: "ses_A", at: 1, text: "alpha" } }],
+      next: "same",
+    })
+    // Callers (the capture hook, the report tools) already catch and warn on a
+    // failed scan; an endless scan would wedge both where it ran.
+    await expect(loadSessionReports(port)).rejects.toThrow(/scan cursor did not advance/)
+    await expect(saveSessionReport(port, { sessionID: "ses_B", at: 2, text: "beta" })).rejects.toThrow(/scan cursor did not advance/)
+  })
+
   test("a newer capture replaces the previous report for the same session", async () => {
     const { port } = memoryStorage()
     await saveSessionReport(port, { sessionID: "ses_A", at: 1, text: "old" })

@@ -29,7 +29,7 @@ import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
 import { isNotFoundError } from "../../core/provider/classify.ts"
 import type { WorkLoopSnapshot } from "../../core/foundation/types.ts"
 import { MARKER } from "../../core/prompts.ts"
-import type { StoragePort } from "../../runtime/ports.ts"
+import { advanceScanCursor, type StoragePort } from "../../runtime/ports.ts"
 import { workRetryText, workStartText } from "./work-directive.ts"
 
 /** Continuous complete-idle time an armed session must reach before the watcher wakes it. */
@@ -170,6 +170,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       const stored = new Map<string, WorkWatchState>()
       let sawInvalid = false
       let after: string | undefined
+      const seenCursors = new Set<string>()
       do {
         const page = await deps.storage.scan({ prefix: RECORD_PREFIX, limit: 200, ...(after ? { after } : {}) })
         for (const entry of page.entries) {
@@ -184,7 +185,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
             warnInvalidRecordOnce(entry.key.slice(RECORD_PREFIX.length))
           }
         }
-        after = page.next
+        after = advanceScanCursor(after, page.next, seenCursors)
       } while (after)
       // A session with a write still in flight owns fresher truth than this scan; leave it alone.
       for (const [sessionID, state] of stored) {

@@ -1,6 +1,6 @@
 import { isLive, selectTerminalRecordsToPrune, type GoalRecord } from "../core/foundation/types.ts"
 import { sameDirectory } from "../core/coordinator/wire.ts"
-import type { StoragePort } from "./ports.ts"
+import { advanceScanCursor, type StoragePort } from "./ports.ts"
 import { enqueueSerialized } from "../core/foundation/serial-queue.ts"
 
 // Re-exported from core/wire.ts (the boundary-validation module) so existing importers and tests keep working.
@@ -116,6 +116,7 @@ export class GoalStore {
   ): Promise<{ scanned: number; pruned: number; droppedAged: number; droppedBeyondCap: number; droppedLogged: number; unstampedKept: number; readOnly: boolean; directories: number }> {
     const byDirectory = new Map<string, GoalRecord[]>()
     let after: string | undefined
+    const seenCursors = new Set<string>()
     do {
       const page = await this.storage.scan({ prefix: PREFIX, limit: 200, ...(after ? { after } : {}) })
       for (const entry of page.entries) {
@@ -129,7 +130,7 @@ export class GoalStore {
         if (list) list.push(entry.value)
         else byDirectory.set(dir, [entry.value])
       }
-      after = page.next
+      after = advanceScanCursor(after, page.next, seenCursors)
     } while (after)
     let scanned = 0
     let unstampedKept = 0
@@ -167,6 +168,7 @@ export class GoalStore {
   async loadLiveAll(): Promise<GoalRecord[]> {
     const found: GoalRecord[] = []
     let after: string | undefined
+    const seenCursors = new Set<string>()
     try {
       do {
         const page = await this.storage.scan({ prefix: PREFIX, limit: 200, ...(after ? { after } : {}) })
@@ -178,7 +180,7 @@ export class GoalStore {
           this.malformedBySession.delete(entry.value.sessionID)
           if (isLive(entry.value.status)) found.push(entry.value)
         }
-        after = page.next
+        after = advanceScanCursor(after, page.next, seenCursors)
       } while (after)
     } catch (error) {
       this.observeError(error)

@@ -97,13 +97,22 @@ opencode_session_roster() {
   # First reachable server wins. Everything below is read-only.
   local sessions_json="" active_json=""
   local base_url="" base_password=""
-  local page page_cursor="" next_cursor page_sessions
+  local page page_cursor="" next_cursor page_sessions seen_cursors="" page_count=0
   while IFS=$'\t' read -r url password; do
     [ -n "$url" ] || continue
     sessions_json="[]"
     page_cursor=""
-    # Paginate `GET /api/session` via cursor.next until exhausted.
+    seen_cursors=""
+    page_count=0
+    # Paginate `GET /api/session` via cursor.next until exhausted. A cursor that
+    # repeats (or cycles) never advances, and an ever-advancing one never ends:
+    # both discard the candidate like a failed fetch instead of paging forever.
     while :; do
+      page_count=$((page_count + 1))
+      if [ "$page_count" -gt 100 ]; then
+        sessions_json=""
+        break
+      fi
       local query="limit=200"
       [ -n "$page_cursor" ] && query="$query&cursor=$page_cursor"
       if ! page=$(opencode_curl "$url/api/session?$query" "$password"); then
@@ -129,6 +138,13 @@ opencode_session_roster() {
         break
       fi
       [ -n "$next_cursor" ] || break
+      case $'\n'"$seen_cursors"$'\n' in
+        *$'\n'"$next_cursor"$'\n'*)
+          sessions_json=""
+          break
+          ;;
+      esac
+      seen_cursors="${seen_cursors:+${seen_cursors}$'\n'}${next_cursor}"
       # cursor is opaque base64url; encode any padding before putting it in the query.
       page_cursor="${next_cursor//=/%3D}"
     done
