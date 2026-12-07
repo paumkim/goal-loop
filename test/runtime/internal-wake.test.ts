@@ -119,6 +119,18 @@ describe("the router judges on stream idle, never on a terminal event", () => {
     expect(calls.succeeded).toEqual(["ses_owner"])
   })
 
+  test("a new execution started inside the idle window cancels the previous turn's judge", async () => {
+    const { route, calls, event } = router()
+    route(event("session.text.delta", "ses_owner", { delta: "segment one" }))
+    await new Promise((r) => setTimeout(r, 100))
+    // The next turn begins before the previous window elapses: judging now would evaluate the
+    // new execution mid-turn (and could steer a continuation into it).
+    route(event("session.execution.started", "ses_owner"))
+    await idle()
+    expect(calls.succeeded).toEqual([])
+    expect(calls.started).toEqual(["ses_owner"])
+  })
+
   test("a failed or interrupted execution drops the pending judge", async () => {
     const { route, calls, event } = router()
     route(event("session.text.delta", "ses_owner", { delta: "partial" }))

@@ -119,7 +119,9 @@ export function createRouter(input: { controller: GoalController; background: Ba
         if (!sessionID) return
         // `execution.started` is not streaming activity; arming the idle judge here can fire before
         // any output or before `execution.succeeded`. Liveness comes from deltas/tool calls and a
-        // `execution.succeeded` re-arm.
+        // `execution.succeeded` re-arm. Drop the previous turn's pending window: if it fired now it
+        // would judge this new execution mid-turn and could steer a continuation into it.
+        stopStream(sessionID)
         return guard(() => {
           background.executionStarted(sessionID)
           controller.onExecutionStarted(sessionID)
