@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
-import { isMergeTurnWakeText, mergeTurnWakeText } from "../../src/core/coordinator/coordinator-wait.ts"
+import { isMergeTurnWakeText, mergeObligationKey, mergeTurnWakeText, standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
 import { isMessageWake, repository, context } from "./helpers"
 import { setupMessaging } from "../../src/plugin/hooks/messaging.ts"
 
@@ -444,6 +444,67 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     } finally {
       await dispose()
     }
+  })
+
+  // The host paginates scan: this stub serves one entry per page whatever limit was asked
+  // for, so a caller that ignores `next` sees only the first entry of each prefix.
+  const paginatedScan = (stored: Map<string, unknown>) =>
+    async ({ prefix, after }: { prefix: string; after?: string }) => {
+      const matching = [...stored.entries()].filter(([key]) => key.startsWith(prefix))
+      const startIndex = after ? matching.findIndex(([key]) => key === after) + 1 : 0
+      const pageEntries = matching.slice(startIndex, startIndex + 1)
+      const lastKey = pageEntries[pageEntries.length - 1]?.[0]
+      return {
+        entries: pageEntries.map(([key, value]) => ({ key, value })),
+        ...(lastKey !== undefined && startIndex + pageEntries.length < matching.length ? { next: lastKey } : {}),
+      }
+    }
+
+  const messagingDeps = (stored: Map<string, unknown>, prompts: any[]) => ({
+    ctx: {
+      storage: {
+        get: async (key: string) => stored.get(key),
+        set: async (key: string, value: unknown) => void stored.set(key, value),
+        remove: async (key: string) => void stored.delete(key),
+        scan: paginatedScan(stored),
+      },
+      session: {
+        get: async () => ({ parentID: undefined }),
+        prompt: async (input: any) => void prompts.push(input),
+      },
+    } as any,
+    log: { info: () => {}, warn: () => {}, error: () => {} },
+    probe: false,
+    lifetime: new AbortController(),
+    emit: { changed: () => {}, notice: () => {} },
+    sessionModel: async () => undefined,
+    spawnEvaluator: async () => { throw new Error("not used") },
+  } as any)
+
+  test("the standby restore follows scan pagination instead of counting only page one", async () => {
+    const stored = new Map<string, unknown>([
+      [standbyKey("ses_first", "later"), { slug: "later", address: "ses_first", at: 1 }],
+      [standbyKey("ses_second", "mine"), { slug: "mine", address: "ses_second", at: 2 }],
+      [mergeObligationKey("ses_third", "mine"), { slug: "mine", address: "ses_third", at: 3, notifiedAt: 4 }],
+    ])
+    const messaging = setupMessaging(messagingDeps(stored, []))
+    for (let attempt = 0; attempt < 50 && messaging.standbySessions.size < 3; attempt++) {
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+    expect([...messaging.standbySessions.keys()].sort()).toEqual(["ses_first", "ses_second", "ses_third"])
+  })
+
+  test("the restart replay follows scan pagination instead of re-waking only page one", async () => {
+    const stored = new Map<string, unknown>([
+      ["goal/msg/v1/ses_replay_a", [{ id: "replay-a-1", from: "ses_sender", to: "ses_replay_a", text: "first stranded", at: 1 }]],
+      ["goal/msg/v1/ses_replay_b", [{ id: "replay-b-1", from: "ses_sender", to: "ses_replay_b", text: "second stranded", at: 1 }]],
+    ])
+    const prompts: any[] = []
+    const messaging = setupMessaging(messagingDeps(stored, prompts))
+    await messaging.replayMessageWakes()
+    expect(prompts.map((prompt: any) => prompt.sessionID).sort()).toEqual(["ses_replay_a", "ses_replay_b"])
+    expect(stored.get("goal/msg/v1/ses_replay_a") ?? []).toEqual([])
+    expect(stored.get("goal/msg/v1/ses_replay_b") ?? []).toEqual([])
   })
 
   test("a failed session lookup is warned and rejects instead of falling back to its own address", async () => {

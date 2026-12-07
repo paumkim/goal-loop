@@ -1,6 +1,6 @@
 /** Agent messaging, standby counters and the message/judge wake helpers shared by tools and the watcher. */
 import type { Plugin } from "@opencode/plugin"
-import type { EmitterPort, Logger } from "../../runtime/ports.ts"
+import { advanceScanCursor, type EmitterPort, type Logger } from "../../runtime/ports.ts"
 import type { createHarness } from "../../harness.ts"
 import { AgentMessaging, MESSAGE_PREFIX } from "../../runtime/messaging.ts"
 import { systemClock } from "../../runtime/ports.ts"
@@ -76,12 +76,25 @@ export function setupMessaging(deps: MessagingDeps) {
     if (count <= 1) standbySessions.delete(sessionID)
     else standbySessions.set(sessionID, count - 1)
   }
+  // The host paginates scan, so one page is never the complete set: follow `next` to the last
+  // page before acting, so a restore or replay cannot count or re-wake from a prefix it only
+  // half saw. A repeating cursor throws through advanceScanCursor into the caller's failure path.
+  const scanAllEntries = async (prefix: string) => {
+    const entries: Array<{ key: string; value: unknown }> = []
+    let after: string | undefined
+    const seenCursors = new Set<string>()
+    do {
+      const page = await ctx.storage.scan({ prefix, limit: 200, ...(after ? { after } : {}) })
+      entries.push(...page.entries)
+      after = advanceScanCursor(after, page.next, seenCursors)
+    } while (after)
+    return entries
+  }
   // Both record kinds count as live work: an obligation is a wake already delivered for a lease that has
   // not landed yet, so a plugin restart must not let the evaluator judge that session as stale.
   for (const prefix of [STANDBY_PREFIX, MERGE_OBLIGATION_PREFIX]) {
-    void ctx.storage
-      .scan({ prefix })
-      .then(({ entries }) => {
+    void scanAllEntries(prefix)
+      .then((entries) => {
         for (const entry of entries) {
           const sessionID = prefix === STANDBY_PREFIX ? standbySessionFromKey(entry.key) : mergeObligationSessionFromKey(entry.key)
           if (!isStandbyRecord(entry.value)) {
@@ -150,7 +163,7 @@ export function setupMessaging(deps: MessagingDeps) {
   // lost wake. Ack-only mail is deliberately inert even here (acks must not ping-pong across sessions).
   const replayMessageWakes = async (): Promise<void> => {
     if (probe) return
-    const { entries } = await ctx.storage.scan({ prefix: MESSAGE_PREFIX })
+    const entries = await scanAllEntries(MESSAGE_PREFIX)
     for (const entry of entries) {
       if (!entry.key.startsWith(MESSAGE_PREFIX)) continue
       const address = entry.key.slice(MESSAGE_PREFIX.length)

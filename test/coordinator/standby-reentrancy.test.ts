@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
-import { mergeObligationKey, standbyKey, STANDBY_PREFIX } from "../../src/core/coordinator/coordinator-wait.ts"
+import { MERGE_OBLIGATION_PREFIX, mergeObligationKey, standbyKey, STANDBY_PREFIX } from "../../src/core/coordinator/coordinator-wait.ts"
 
 function repository(): string {
   const dir = mkdtempSync(join(tmpdir(), "goal-standby-reentry-"))
@@ -79,6 +79,20 @@ function captureTick(ctx: any, delayMs: number) {
 const settle = async (ms: number) => {
   const until = Date.now() + ms
   while (Date.now() < until) await new Promise<void>((resolve) => setTimeout(resolve, 5))
+}
+
+/** Host scan stub serving one entry per page, whatever limit was asked for. */
+function paginatedScan(stored: Map<string, unknown>) {
+  return async ({ prefix, after }: { prefix: string; after?: string }) => {
+    const matching = [...stored.entries()].filter(([key]) => key.startsWith(prefix))
+    const startIndex = after ? matching.findIndex(([key]) => key === after) + 1 : 0
+    const pageEntries = matching.slice(startIndex, startIndex + 1)
+    const lastKey = pageEntries[pageEntries.length - 1]?.[0]
+    return {
+      entries: pageEntries.map(([key, value]) => ({ key, value })),
+      ...(lastKey !== undefined && startIndex + pageEntries.length < matching.length ? { next: lastKey } : {}),
+    }
+  }
 }
 
 describe("standby watcher tick reentrancy", () => {
@@ -230,6 +244,72 @@ describe("standby watcher tick reentrancy", () => {
       expect([...storage.keys()].some((key) => key.includes("not-a-parent"))).toBe(false)
       expect(storage.has(mergeObligationKey("ses_worker", "mine"))).toBe(true)
       expect(storage.has(standbyKey("ses_worker", "mine"))).toBe(false)
+    } finally {
+      watcher.restore()
+      stop()
+      await dispose?.()
+    }
+  })
+
+  test("a standby record past page one still wakes its merge turn", async () => {
+    const directory = repository()
+    mkdirSync(join(directory, ".term/coordinator"), { recursive: true })
+    const statePath = join(directory, ".term/coordinator/state.json")
+    writeFileSync(statePath, JSON.stringify({
+      leases: {
+        mine: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" },
+        later: { status: "submitted", submittedAt: "2026-11-26T01:00:00Z" },
+      },
+      mergeLock: null,
+    }))
+    const { ctx, calls, storage, stop } = context(directory)
+    // Page one is the non-head lease; the head lease's parked session sits on page two,
+    // and its lease carries no registered agent for the recovery sweep to fall back to.
+    ;(ctx.storage as any).scan = paginatedScan(storage)
+    const watcher = captureTick(ctx, 0)
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      watcher.restore()
+      storage.set(standbyKey("ses_first", "later"), { slug: "later", address: "ses_first", at: Date.now() })
+      storage.set(standbyKey("ses_second", "mine"), { slug: "mine", address: "ses_second", at: Date.now() })
+      const before = calls.prompts.length
+      watcher.tick()
+      await settle(150)
+      const wakes = calls.prompts.slice(before).filter((prompt: any) => String(prompt.text).startsWith("goal-loop: it is your merge turn"))
+      expect(wakes.map((prompt: any) => prompt.sessionID)).toEqual(["ses_second"])
+      expect(storage.has(standbyKey("ses_second", "mine"))).toBe(false)
+      expect(storage.has(mergeObligationKey("ses_second", "mine"))).toBe(true)
+    } finally {
+      watcher.restore()
+      stop()
+      await dispose?.()
+    }
+  })
+
+  test("a standby scan torn mid-pagination discards the tick instead of acting on page one", async () => {
+    const directory = repository()
+    mkdirSync(join(directory, ".term/coordinator"), { recursive: true })
+    const statePath = join(directory, ".term/coordinator/state.json")
+    writeFileSync(statePath, JSON.stringify({ leases: { old: { status: "done" } }, mergeLock: null }))
+    const { ctx, calls, storage, stop } = context(directory)
+    const doneKey = standbyKey("ses_first", "old")
+    ;(ctx.storage as any).scan = async ({ prefix, after }: { prefix: string; after?: string }) => {
+      if (prefix === MERGE_OBLIGATION_PREFIX) return { entries: [] }
+      if (after) throw new Error("page two down")
+      return { entries: [{ key: doneKey, value: storage.get(doneKey) }], next: "cursor-1" }
+    }
+    const watcher = captureTick(ctx, 0)
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      dispose = await (plugin as any).setup(ctx)
+      watcher.restore()
+      storage.set(doneKey, { slug: "old", address: "ses_first", at: Date.now() })
+      watcher.tick()
+      await settle(150)
+      // Page one alone would retire the done lease's record; the torn scan must keep it.
+      expect(storage.has(doneKey)).toBe(true)
+      expect(calls.prompts).toHaveLength(0)
     } finally {
       watcher.restore()
       stop()

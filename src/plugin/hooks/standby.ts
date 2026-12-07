@@ -7,7 +7,7 @@ import type { AgentMessaging } from "../../runtime/messaging.ts"
 import type { MergeObligationRecord, StandbyRecord } from "../../core/coordinator/coordinator-wait.ts"
 import { latestAdvancementFailure, readAdvancementLedger } from "../../core/coordinator/advancement-ledger.ts"
 import { mergeTurnWakeTextWithFailedChecks } from "../../core/coordinator/merge-wake-failed-checks.ts"
-import { systemClock } from "../../runtime/ports.ts"
+import { advanceScanCursor, systemClock } from "../../runtime/ports.ts"
 import {
   fifoHead,
   isMergeObligation,
@@ -227,9 +227,24 @@ export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof
     standbyTickRunning = true
     void (async () => {
       if (probe || !coordinatorStatePath || tornDown()) return
+      // The host paginates scan, so collect every page of both prefixes before any removal
+      // or wake: a scan torn mid-pagination throws into the tick's catch and discards the
+      // tick, instead of building trackedSlugs (and the recovery sweep's double-wake) or
+      // retiring records from a prefix it only half saw.
+      const scanAllEntries = async (prefix: string) => {
+        const entries: Array<{ key: string; value: unknown }> = []
+        let after: string | undefined
+        const seenCursors = new Set<string>()
+        do {
+          const page = await bounded(ctx.storage.scan({ prefix, limit: 200, ...(after ? { after } : {}) }))
+          entries.push(...page.entries)
+          after = advanceScanCursor(after, page.next, seenCursors)
+        } while (after)
+        return { entries }
+      }
       const [standbyScan, obligationScan] = await Promise.all([
-        bounded(ctx.storage.scan({ prefix: STANDBY_PREFIX })),
-        bounded(ctx.storage.scan({ prefix: MERGE_OBLIGATION_PREFIX })),
+        scanAllEntries(STANDBY_PREFIX),
+        scanAllEntries(MERGE_OBLIGATION_PREFIX),
       ])
       if (tornDown()) return
       const state = await bounded(
