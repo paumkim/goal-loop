@@ -4113,6 +4113,21 @@
       "submittedAt": "2026-12-07T07:56:24Z",
       "mergedAt": "2026-12-07T07:58:41Z",
       "mergedInto": "dev"
+    },
+    "config-field-shape-trace": {
+      "agent": "build",
+      "paths": "packages/local-context/src/config.ts,packages/local-context/test/config-errors.test.ts,src/core/coordinator/git.ts,test/coordinator/git.test.ts,src/core/foundation/workflow.ts,test/coordinator/bootstrap.test.ts,src/agents/config.ts,test/agents/config.test.ts,packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,packages/loop/src/config.ts,packages/loop/test/config.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/config-field-shape-trace",
+      "worktree": "worktree/wt-config-field-shape-trace",
+      "status": "done",
+      "createdAt": "2026-12-07T08:01:05Z",
+      "activityAt": "2026-12-07T08:03:58Z",
+      "activity": "submitted config-field-shape-trace — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T08:01:05Z",
+      "submittedAt": "2026-12-07T08:03:58Z",
+      "mergedAt": "2026-12-07T08:14:19Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
