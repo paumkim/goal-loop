@@ -3719,12 +3719,27 @@
       "paths": "src/plugin/goal-loop/raw-directive.ts,src/plugin/setup.ts,test/plugin/loop-raw-queue-cutover.test.ts,test/plugin/setup.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/plugin-prompt-await-and-decoder",
       "worktree": "worktree/wt-plugin-prompt-await-and-decoder",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-07T01:37:06Z",
-      "activityAt": "2026-12-07T01:37:06Z",
-      "activity": "claimed plugin-prompt-await-and-decoder — ready for work",
+      "activityAt": "2026-12-07T01:42:52Z",
+      "activity": "submitted plugin-prompt-await-and-decoder — awaiting merge",
       "session": "ses_db2696c56ffeSqtVhyRT3IQ3Ta",
-      "sessionAt": "2026-12-07T01:37:06Z"
+      "sessionAt": "2026-12-07T01:37:06Z",
+      "submittedAt": "2026-12-07T01:42:52Z",
+      "mergedAt": "2026-12-07T01:46:28Z",
+      "mergedInto": "dev"
+    },
+    "changelog-note-cap": {
+      "agent": "subq-savant",
+      "paths": "script/gate/docs-auto.ts,test/coordinator/docs-auto.test.ts",
+      "branch": "wt/changelog-note-cap",
+      "worktree": "worktree/wt-changelog-note-cap",
+      "status": "claimed",
+      "createdAt": "2026-12-07T01:44:25Z",
+      "activityAt": "2026-12-07T01:44:25Z",
+      "activity": "claimed changelog-note-cap — ready for work",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T01:44:25Z"
     }
   },
   "mergeLock": null,
