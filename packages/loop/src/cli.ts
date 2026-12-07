@@ -16,26 +16,57 @@ interface Args {
   maxLoops?: number;
 }
 
+const VALUE_FLAGS = new Set(["--parent", "--dir", "--min", "--stale-ms", "--cooldown-ms", "--agent", "--keep", "--max-loops"]);
+const STRUCTURED_COMMANDS = new Set(["init", "tick", "status", "stop", "clear", "compact", "drop"]);
+const FREE_TEXT_COMMANDS = new Set(["start", "add", "done"]);
+const NO_ARG_COMMANDS = new Set(["status", "tick", "stop", "clear", "init", "compact"]);
+const KNOWN_COMMANDS = new Set(["help", "--help", "-h", "init", "start", "add", "tick", "done", "status", "drop", "stop", "clear", "compact"]);
+
+/** The token after a known flag: absent, empty, or another known flag means the value is missing. */
+function flagValue(tail: string[], index: number, flag: string): string {
+  const flagToken = tail[index + 1];
+  if (flagToken === undefined || flagToken === "" || VALUE_FLAGS.has(flagToken)) throw new Error(`${flag} needs a value`);
+  return flagToken;
+}
+
+function numericFlagValue(tail: string[], index: number, flag: string): number {
+  const parsed = Number(flagValue(tail, index, flag));
+  if (!Number.isFinite(parsed)) throw new Error(`${flag} needs a number`);
+  return parsed;
+}
+
 function parse(argv: string[]): Args {
   const [cmd, ...tail] = argv;
   const out: Args = { cmd: cmd ?? "status", rest: [] };
   for (let i = 0; i < tail.length; i++) {
     const a = tail[i];
-    if (a === "--parent") out.parent = tail[++i];
-    else if (a === "--dir") out.dir = tail[++i];
-    else if (a === "--min") out.min = Number(tail[++i]);
-    else if (a === "--stale-ms") out.staleMs = Number(tail[++i]);
-    else if (a === "--cooldown-ms") out.cooldownMs = Number(tail[++i]);
-    else if (a === "--agent") out.agent = tail[++i];
-    else if (a === "--keep") out.keep = Number(tail[++i]);
-    else if (a === "--max-loops") out.maxLoops = Number(tail[++i]);
-    else out.rest.push(a);
+    if (a === undefined) continue;
+    switch (a) {
+      case "--parent": out.parent = flagValue(tail, i, a); i += 1; break;
+      case "--dir": out.dir = flagValue(tail, i, a); i += 1; break;
+      case "--agent": out.agent = flagValue(tail, i, a); i += 1; break;
+      case "--min": out.min = numericFlagValue(tail, i, a); i += 1; break;
+      case "--stale-ms": out.staleMs = numericFlagValue(tail, i, a); i += 1; break;
+      case "--cooldown-ms": out.cooldownMs = numericFlagValue(tail, i, a); i += 1; break;
+      case "--keep": out.keep = numericFlagValue(tail, i, a); i += 1; break;
+      case "--max-loops": out.maxLoops = numericFlagValue(tail, i, a); i += 1; break;
+      default:
+        // Unknown long flags fail loud before free text begins, so a typo'd flag is not
+        // silently swallowed into a structured command or pollutes the first goal token.
+        // Once free text has started (add/start/done), `--words` are user text and pass.
+        if (a.startsWith("--") && (STRUCTURED_COMMANDS.has(out.cmd) || (FREE_TEXT_COMMANDS.has(out.cmd) && out.rest.length === 0))) {
+          throw new Error(`unknown flag: ${a}`);
+        }
+        out.rest.push(a);
+    }
   }
+  if (NO_ARG_COMMANDS.has(out.cmd) && out.rest.length > 0) throw new Error(`${out.cmd} takes no arguments`);
+  if (out.cmd === "drop" && out.rest.length !== 1) throw new Error("loop drop needs a goal id");
   return out;
 }
 
 function usage(): void {
-  console.log(`loop — a queue that keeps the parent worker fed.
+  process.stdout.write(`loop — a queue that keeps the parent worker fed.
 
 Commands:
   init --parent <ses_id> [--dir <loop-dir>] [--min 3] [--stale-ms 600000] [--cooldown-ms 120000] [--agent general] [--max-loops 5]
@@ -51,7 +82,7 @@ Commands:
   compact [--keep 20]     Trim old done goals and planner markers.
 
 All commands accept --dir <loop-dir> to point at a queue other than <cwd>/${".term/loop"}.
-Run from the repo that has .term/loop/config.json.`);
+Run from the repo that has .term/loop/config.json.` + "\n");
 }
 
 function main(): void {
@@ -61,10 +92,18 @@ function main(): void {
     return;
   }
 
+  // Reject unknown commands before any config load/write, so a typo reports usage
+  // instead of a misleading "no config" error in a fresh directory.
+  if (!KNOWN_COMMANDS.has(args.cmd)) {
+    usage();
+    process.exitCode = 1;
+    return;
+  }
+
   if (args.cmd === "init") {
     if (!args.parent) throw new Error("loop init needs --parent <session-id>");
     const cfg = initConfig(initArgs(args));
-    console.log(`loop: initialized ${cfg.dir} for parent ${cfg.parent}`);
+    process.stdout.write(`loop: initialized ${cfg.dir} for parent ${cfg.parent}` + "\n");
     return;
   }
 
@@ -75,7 +114,7 @@ function main(): void {
     const cfg = initConfig(initArgs(args));
     const engine = new Engine(cfg, new LiveOpenCode());
     const { id, decision } = engine.start(objective);
-    console.log(`loop: started ${id} — ${objective}`);
+    process.stdout.write(`loop: started ${id} — ${objective}` + "\n");
     printDecision(decision);
     return;
   }
@@ -87,7 +126,7 @@ function main(): void {
     const text = args.rest.join(" ").trim();
     if (!text) throw new Error("loop add needs goal text");
     const r = engine.add(text);
-    console.log(`loop: ${r.added ? "added" : "duplicate"} ${r.id} — ${text}`);
+    process.stdout.write(`loop: ${r.added ? "added" : "duplicate"} ${r.id} — ${text}` + "\n");
     return;
   }
 
@@ -108,27 +147,27 @@ function main(): void {
     const id = args.rest[0];
     if (!id) throw new Error("loop drop needs a goal id");
     Q.drop(engine.queuePath, id, Date.now(), "dropped");
-    console.log(`loop: dropped ${id}`);
+    process.stdout.write(`loop: dropped ${id}` + "\n");
     return;
   }
 
   if (args.cmd === "stop" || args.cmd === "clear") {
     Q.stop(engine.queuePath, Date.now(), "stopped");
-    console.log("loop: stopped — pending goals dropped; the loop is closed until the next start.");
+    process.stdout.write("loop: stopped — pending goals dropped; the loop is closed until the next start." + "\n");
     return;
   }
 
   if (args.cmd === "status") {
     const s = engine.status();
-    console.log(`loop: queued=${s.queued} active=${s.active} done=${s.done} dropped=${s.dropped}`);
-    console.log(`loop: completed=${s.done}/${s.maxLoops} remaining=${s.remaining}${s.complete ? " (complete)" : ""}${s.stopped ? " (stopped)" : ""}`);
-    console.log(`loop: queue=${s.goalFile}`);
+    process.stdout.write(`loop: queued=${s.queued} active=${s.active} done=${s.done} dropped=${s.dropped}` + "\n");
+    process.stdout.write(`loop: completed=${s.done}/${s.maxLoops} remaining=${s.remaining}${s.complete ? " (complete)" : ""}${s.stopped ? " (stopped)" : ""}` + "\n");
+    process.stdout.write(`loop: queue=${s.goalFile}` + "\n");
     return;
   }
 
   if (args.cmd === "compact") {
     const r = Q.compact(engine.queuePath, args.keep ?? 20);
-    console.log(`loop: compacted — kept ${r.kept}, removed ${r.removed}`);
+    process.stdout.write(`loop: compacted — kept ${r.kept}, removed ${r.removed}` + "\n");
     return;
   }
 
@@ -149,8 +188,8 @@ function initArgs(args: Args) {
 }
 
 function printDecision(d: Decision): void {
-  console.log(`loop: ${d.action} — ${d.reason}`);
-  if (d.goal) console.log(`loop: goal ${d.goal.id}: ${d.goal.text}`);
+  process.stdout.write(`loop: ${d.action} — ${d.reason}` + "\n");
+  if (d.goal) process.stdout.write(`loop: goal ${d.goal.id}: ${d.goal.text}` + "\n");
 }
 
 try {

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs"
 import { startDaemon } from "./daemon.ts"
 import { runMcpServer } from "./mcp.ts"
 import { withReadOnly } from "./store.ts"
-import { recentContext, searchContext, getEventDetail } from "./retrieval.ts"
+import { recentContext, searchContext, getEventDetail, parseSince } from "./retrieval.ts"
 import { normalizeShellEvent } from "./events.ts"
 import { dbPath as defaultDbPath, socketPath as defaultSocketPath } from "./paths.ts"
 import { loadConfig } from "./config.ts"
@@ -78,6 +78,50 @@ const flagNumber = (args: ParsedArgs, name: string): number | undefined => {
 
 const printJson = (value: unknown): void => {
   process.stdout.write(`${JSON.stringify(value)}\n`)
+}
+
+const RETRIEVAL_FLAGS: readonly string[] = ["limit", "source", "repo", "since", "db"]
+
+/**
+ * Flag-shape validation shared by the retrieval/daemon/status commands, mirroring the MCP
+ * inner-arg checks: an unknown or valueless flag must fail loud instead of silently
+ * defaulting. `source`/`since` are exempt from the empty-string rule (absent/empty = unset,
+ * as before); every other allowed flag is a value flag, so `--flag` with no following value
+ * (parsed as boolean `true`) or `--flag=` is a missing-value error.
+ */
+const flagShapeError = (args: ParsedArgs, allowedFlags: readonly string[], numericFlags: readonly string[]): string | undefined => {
+  for (const name of args.flags.keys()) {
+    if (!allowedFlags.includes(name)) return `unknown flag: --${name}`
+  }
+  for (const name of allowedFlags) {
+    const flagValue = args.flags.get(name)
+    if (flagValue === undefined) continue
+    if (flagValue === true) return `--${name} needs a value`
+    if (flagValue === "" && name !== "source" && name !== "since") return `--${name} needs a value`
+    if (numericFlags.includes(name) && !Number.isFinite(Number(flagValue))) return `--${name} needs a number`
+  }
+  return undefined
+}
+
+/** `source`/`since` shape for recent/search, mirroring the MCP checks; empty means unset. */
+const retrievalShapeError = (args: ParsedArgs): string | undefined => {
+  const shapeError = flagShapeError(args, RETRIEVAL_FLAGS, ["limit"])
+  if (shapeError) return shapeError
+  const source = flagString(args, "source")
+  if (source !== undefined && source !== "" && source !== "fs" && source !== "shell") return `invalid --source: expected "fs" or "shell"`
+  const since = flagString(args, "since")
+  if (since !== undefined && since.trim() !== "" && parseSince(since) === undefined) return "invalid --since: expected ISO-8601, epoch ms, or relative like 30m/1h/7d"
+  return undefined
+}
+
+const jsonError = (message: string): number => {
+  printJson({ error: message })
+  return 2
+}
+
+const stderrError = (message: string): number => {
+  process.stderr.write(`local-context: ${message}\n`)
+  return 2
 }
 
 /** Trace a failed read-only store read on stderr (stdout stays pure JSON): a corrupt store must not read as "no events". */
@@ -171,6 +215,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       printJson({ name: "local-context", version: VERSION })
       return 0
     case "daemon": {
+      const shapeError = flagShapeError(args, ["watch", "socket", "db", "debounce-ms"], ["debounce-ms"]) ?? (args.positional.length > 0 ? "daemon takes no arguments" : undefined)
+      if (shapeError) return stderrError(shapeError)
       const watchRoots = args.repeated.get("watch") ?? []
       const daemon = await startDaemon({
         watchRoots: watchRoots.filter((w) => w !== ""),
@@ -196,6 +242,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       return 0
     }
     case "recent": {
+      const shapeError = retrievalShapeError(args) ?? (args.positional.length > 0 ? "recent takes no arguments" : undefined)
+      if (shapeError) return jsonError(shapeError)
       const db = flagString(args, "db") ?? defaultDbPath()
       printJson(
         withReadOnly(
@@ -214,6 +262,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       return 0
     }
     case "search": {
+      const shapeError = retrievalShapeError(args)
+      if (shapeError) return jsonError(shapeError)
       const query = args.positional.join(" ")
       if (query.trim() === "") {
         printJson({ error: "search requires a non-empty query" })
@@ -238,26 +288,39 @@ export async function main(argv: readonly string[]): Promise<number> {
       return 0
     }
     case "get": {
+      const shapeError = flagShapeError(args, ["db"], [])
+      if (shapeError) return jsonError(shapeError)
+      if (args.positional.length > 1) return jsonError("get takes exactly one event id")
       const idRaw = args.positional[0]
       const id = idRaw === undefined ? Number.NaN : Number(idRaw)
-      if (!Number.isInteger(id)) {
-        printJson({ error: "get requires an integer event id" })
-        return 2
-      }
+      if (!Number.isInteger(id) || id < 1) return jsonError("get requires an integer event id")
       const db = flagString(args, "db") ?? defaultDbPath()
       printJson(withReadOnly(db, (handle) => getEventDetail(handle, id), null, reportStoreReadError))
       return 0
     }
-    case "mcp":
+    case "mcp": {
+      const shapeError = flagShapeError(args, ["db"], []) ?? (args.positional.length > 0 ? "mcp takes no arguments" : undefined)
+      if (shapeError) return stderrError(shapeError)
       await runMcpServer(flagString(args, "db") ?? defaultDbPath())
       return 0
+    }
     case "emit-shell":
+      // Deliberately unvalidated: the hook contract is nonblocking, always exits 0, and a
+      // bad event is dropped silently rather than failing the user's shell command.
       await emitShell(args)
       return 0
-    case "shell-hook":
-      shellHook(args.positional[0] ?? "bash")
+    case "shell-hook": {
+      const shapeError = flagShapeError(args, [], [])
+      if (shapeError) return stderrError(shapeError)
+      if (args.positional.length > 1) return stderrError("shell-hook takes at most one argument (bash|zsh)")
+      const shell = args.positional[0] ?? "bash"
+      if (shell !== "bash" && shell !== "zsh") return stderrError(`shell-hook: expected bash or zsh, got ${shell}`)
+      shellHook(shell)
       return 0
+    }
     case "status": {
+      const shapeError = flagShapeError(args, ["db", "socket"], []) ?? (args.positional.length > 0 ? "status takes no arguments" : undefined)
+      if (shapeError) return stderrError(shapeError)
       const db = flagString(args, "db") ?? defaultDbPath()
       const socketPath = flagString(args, "socket") ?? defaultSocketPath()
       const count = withReadOnly(db, (handle) => (handle.query("SELECT count(*) AS n FROM events").get() as { n: number }).n, 0, reportStoreReadError)
