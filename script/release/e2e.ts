@@ -23,14 +23,24 @@ import { GoalRpc } from "../../src/runtime/rpc.ts"
 import { parseModelArg, resolveModel, buildIntendedConfig, decideConfigAction, refuseConfigMessage, goalExitCode, pollWithRetry, findFreePort, exitAfterFlush } from "./e2e-lib.ts"
 
 const TIMEOUT_MS = 10 * 60_000
-const [projectArg, rawModelArg, conditionArg] = process.argv.slice(2)
-if (!projectArg) throw new Error("usage: bun script/release/e2e.ts <empty-project-dir> [provider/model] [condition]")
+const userArgs = process.argv.slice(2)
+const E2E_USAGE = "usage: bun script/release/e2e.ts <empty-project-dir> [provider/model] [condition]"
+// Shape errors exit 2 before resolveModel or any config/server work; runtime guards below still throw.
+if (userArgs.length === 1 && (userArgs[0] === "-h" || userArgs[0] === "--help")) {
+  console.log(E2E_USAGE)
+  process.exit(0)
+}
+if (userArgs.length === 0 || userArgs.length > 3 || userArgs[0]!.startsWith("-")) {
+  console.error(E2E_USAGE)
+  process.exit(2)
+}
+const [projectArg, rawModelArg, conditionArg] = userArgs
 const modelArg = resolveModel(rawModelArg, process.env.E2E_MODEL)
 // The model must be "provider/model" — a bare word used to parse as provider "openroute" + id
 // "openrouter" (and a trailing slash as an empty model id), failing much later with an opaque server error.
 const { providerID, modelID } = parseModelArg(modelArg)
 
-const project = path.resolve(projectArg)
+const project = path.resolve(projectArg!)
 const pluginRoot = path.resolve(import.meta.dir, "..", "..")
 // OS-assigned free loopback port: a random draw from a fixed window collided across parallel runs.
 const port = await findFreePort()

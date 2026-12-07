@@ -25,8 +25,9 @@
  *   tabs help                              print this reference
  *
  * Add `--no-tui` to `new`/`open` to create or prompt a session without attaching the terminal
- * (useful for agents working in the background). Run this from the project directory you want
- * the tab to belong to; tabs are scoped to cwd.
+ * (useful for agents working in the background). Prompt words starting with `-` need `--`
+ * before them (e.g. `tabs new Title -- -prompt`); `--no-tui` is the only option token.
+ * Run this from the project directory you want the tab to belong to; tabs are scoped to cwd.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -297,33 +298,55 @@ function parseTargetArgs(rest: string[]): { target: string; prompt: string; atta
   return { target, prompt, attach };
 }
 
+const TABS_USAGE = "usage: tabs [list|count|new <title> [prompt]|open <id|title|#N> [prompt]|help] [--no-tui] [-- <verbatim prompt>]";
+const NEW_USAGE = "usage: tabs new <title> [prompt] [--no-tui] [-- <verbatim prompt>]";
+const OPEN_USAGE = "usage: tabs open <id|title|#N> [prompt] [--no-tui] [-- <verbatim prompt>]";
+
+/** Shape errors exit 2 with usage on stderr; runtime failures keep throwing from below. */
+function usageExit(message: string): never {
+  console.error(message);
+  process.exit(2);
+}
+
+/** Reject option-section tokens (before `--`) other than the exact `--no-tui`, before any roster/create call. */
+function rejectBadOptions(rest: string[], usage: string): void {
+  const sep = rest.indexOf("--");
+  const options = sep === -1 ? rest : rest.slice(0, sep);
+  if (options.some((token) => token.startsWith("-") && token !== "--no-tui")) usageExit(usage);
+}
+
 function main(): void {
   const [command = "list", ...rest] = process.argv.slice(2);
   switch (command) {
     case "list":
+      if (rest.length > 0) usageExit(TABS_USAGE);
       return printRoster();
     case "count": {
+      if (rest.length > 0) usageExit(TABS_USAGE);
       const { tabs } = roster();
       console.log(String(tabs.length));
       return;
     }
     case "new": {
+      rejectBadOptions(rest, NEW_USAGE);
       const { target: title, prompt, attach } = parseTargetArgs(rest);
-      if (!title) throw new Error("usage: tabs new <title> [prompt] [--no-tui] [-- <verbatim prompt>]");
+      if (!title) usageExit(NEW_USAGE);
       return newTab(title, prompt, attach);
     }
     case "open": {
+      rejectBadOptions(rest, OPEN_USAGE);
       const { target, prompt, attach } = parseTargetArgs(rest);
-      if (!target) throw new Error("usage: tabs open <id|title|#N> [prompt] [--no-tui] [-- <verbatim prompt>]");
+      if (!target) usageExit(OPEN_USAGE);
       return openTab(target, prompt, attach);
     }
     case "help":
     case "--help":
     case "-h":
+      if (rest.length > 0) usageExit(TABS_USAGE);
       console.log(readFileSync(join(import.meta.dir, "tabs.ts"), "utf8").split("*/")[0]!.replace(/^\/\*\*\s*/, ""));
       return;
     default:
-      throw new Error(`unknown command "${command}" — try 'bun run tabs help'`);
+      usageExit(`${TABS_USAGE}\nunknown command "${command}" — try 'bun run tabs help'`);
   }
 }
 

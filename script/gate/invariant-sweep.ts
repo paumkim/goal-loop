@@ -86,6 +86,16 @@ export function collectChangedPaths(cwd = process.cwd(), base?: string): string[
 }
 
 function main(): void {
+  const argv = process.argv.slice(2)
+  const usage = "usage: bun script/gate/invariant-sweep.ts"
+  if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+    console.log(usage)
+    return
+  }
+  if (argv.length > 0) {
+    console.error(usage)
+    process.exit(2)
+  }
   try {
     const failures = diagnose(collectChangedPaths(process.cwd(), resolveInvariantBase(process.env.GOAL_INVARIANT_BASE)))
     if (failures.length > 0) {

@@ -142,7 +142,17 @@ export function formatSummary(summary: DiagnosticsSummary, dir: string): string 
 }
 
 function main(): void {
-  const dir = process.argv[2] ?? join(import.meta.dir, "..", "..", ".term", "goal-loop", "diagnostics")
+  const argv = process.argv.slice(2)
+  const usage = "usage: bun script/diag/diagnostics-summary.ts [directory]"
+  if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+    console.log(usage)
+    return
+  }
+  if (argv.length > 1 || (argv[0]?.startsWith("-") ?? false)) {
+    console.error(usage)
+    process.exit(2)
+  }
+  const dir = argv[0] ?? join(import.meta.dir, "..", "..", ".term", "goal-loop", "diagnostics")
   const artifacts = loadArtifacts(dir, (file, error) => {
     console.error(`warning: skipped diagnostic artifact ${file}: ${error instanceof Error ? error.message : String(error)}`)
   })

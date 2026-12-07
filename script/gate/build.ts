@@ -33,8 +33,12 @@ for (let index = 0; index < args.length; index += 1) {
   if (arg === "--check") {
     check = true
   } else if (arg === "--target") {
+    if (targetValue !== undefined) {
+      console.error("usage: bun script/gate/build.ts [--check] [--target <file>] (duplicate --target)")
+      process.exit(1)
+    }
     const targetArgValue = args[index + 1]
-    if (targetArgValue === undefined) {
+    if (targetArgValue === undefined || targetArgValue.startsWith("-")) {
       console.error("usage: bun script/gate/build.ts [--check] [--target <file>] (--target requires a value)")
       process.exit(1)
     }

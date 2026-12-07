@@ -176,6 +176,16 @@ function collectTestFiles(dir: string, out: string[] = []): string[] {
 }
 
 function main(): void {
+  const argv = process.argv.slice(2)
+  const usage = "usage: bun script/gate/src-read-lint.ts"
+  if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+    console.log(usage)
+    return
+  }
+  if (argv.length > 0) {
+    console.error(usage)
+    process.exit(2)
+  }
   const files: Record<string, string> = {}
   for (const full of collectTestFiles(join(ROOT, "test"))) {
     files[relative(ROOT, full).split("\\").join("/")] = readFileSync(full, "utf8")

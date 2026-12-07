@@ -8,10 +8,25 @@
  *   2. a control whose ON branch works but whose OFF branch does not (one-sided wiring), e.g. the mirror flag.
  *
  * Run: bun script/gate/wiring-audit.ts
- * Exit 0 = every check passed; exit 1 = at least one check failed (details on stdout).
+ * Exit 0 = every check passed (or sole -h/--help); exit 1 = at least one check failed (details on stdout);
+ * exit 2 = usage error (any other argv, usage on stderr).
  */
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
+
+// Validate argv before the scan below: this script takes no arguments.
+if (import.meta.main) {
+  const argv = process.argv.slice(2)
+  const usage = "usage: bun script/gate/wiring-audit.ts"
+  if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+    console.log(usage)
+    process.exit(0)
+  }
+  if (argv.length > 0) {
+    console.error(usage)
+    process.exit(2)
+  }
+}
 
 const ROOT = join(import.meta.dir, "..", "..")
 const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8")
