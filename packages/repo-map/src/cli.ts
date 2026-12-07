@@ -46,7 +46,13 @@ process.stdout.on("error", (error: NodeJS.ErrnoException) => {
   throw error
 })
 
-const valueOf = (flag: string, value: string | undefined): string => value ?? fail(`${flag} needs a value`)
+// A flag value may not be absent or another `--flag`: consuming `--json` as the
+// query would silently drop the intended flag. Single-dash values (negative
+// numbers) are still values; positiveOf rejects them where that matters.
+const valueOf = (flag: string, value: string | undefined): string => {
+  if (value === undefined || value.startsWith("--")) return fail(`${flag} needs a value`)
+  return value
+}
 
 const positiveOf = (flag: string, value: string | undefined): number => {
   const parsed = Number(valueOf(flag, value))
@@ -104,8 +110,22 @@ const parseFlags = (args: readonly string[]): Flags => {
   return flags
 }
 
+const COMMANDS = ["map", "files", "pack"] as const
+
 const main = (): void => {
-  const [command = "map", ...rest] = process.argv.slice(2)
+  const argv = process.argv.slice(2)
+  const [first] = argv
+  if (first === "-h" || first === "--help") {
+    process.stdout.write(USAGE)
+    return
+  }
+  // Flags-first invocation (`repo-map --json`) defaults to `map` with every
+  // argument parsed as an option, so a leading flag is not a bogus command.
+  const flagsFirst = first?.startsWith("-") ?? false
+  const command = flagsFirst || first === undefined ? "map" : first
+  const rest = flagsFirst ? argv : argv.slice(1)
+  // Validate the command before scanning: a typo must fail without building a map.
+  if (!(COMMANDS as readonly string[]).includes(command)) fail(`unknown command: ${command}`)
   const flags = parseFlags(rest)
   const root = resolve(flags.root)
   if (!existsSync(root) || !statSync(root).isDirectory()) fail(`not a directory: ${root}`)
@@ -119,8 +139,6 @@ const main = (): void => {
     }
     return
   }
-  if (command !== "files" && command !== "pack") fail(`unknown command: ${command}`)
-
   const changed = flags.diff ? listChangedFiles(root) : []
   const importsByPath = buildImportGraph(root, map.files)
   const selection = selectFiles({

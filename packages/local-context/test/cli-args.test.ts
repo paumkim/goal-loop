@@ -1,0 +1,115 @@
+import { afterAll, describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const CLI = join(import.meta.dir, "..", "src", "cli.ts")
+
+// Validation runs before the DB is opened, so a nonexistent path still exercises
+// the full arg-shape checks; valid calls fall through to the empty-page fallback.
+const dir = mkdtempSync(join(tmpdir(), "lc-cli-args-"))
+const missingDb = join(dir, "missing.db")
+
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+interface RunResult {
+  readonly status: number | null
+  readonly stdout: string
+  readonly stderr: string
+}
+
+const runCli = (args: readonly string[]): RunResult => {
+  const result = spawnSync("bun", [CLI, ...args, "--db", missingDb], { encoding: "utf8", timeout: 30_000 })
+  return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
+}
+
+const runShellHook = (args: readonly string[]): RunResult => {
+  const result = spawnSync("bun", [CLI, "shell-hook", ...args], { encoding: "utf8", timeout: 30_000 })
+  return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
+}
+
+describe("local-context CLI argument validation", () => {
+  test("recent rejects an unparseable --since before opening the DB", () => {
+    const run = runCli(["recent", "--since", "garbage"])
+    expect(run.status).toBe(2)
+    expect(run.stdout).toContain("invalid --since")
+  })
+
+  test("recent rejects an unknown --source", () => {
+    const run = runCli(["recent", "--source", "bogus"])
+    expect(run.status).toBe(2)
+    expect(run.stdout).toContain("invalid --source")
+  })
+
+  test("recent rejects a typo'd flag as unknown", () => {
+    const run = runCli(["recent", "--limt", "2"])
+    expect(run.status).toBe(2)
+    expect(run.stdout).toContain("unknown flag: --limt")
+  })
+
+  test("recent --limit with no value (followed by --db) exits 2", () => {
+    const run = runCli(["recent", "--limit"])
+    expect(run.status).toBe(2)
+    expect(run.stdout).toContain("--limit needs a value")
+  })
+
+  test("recent --limit abc exits 2 instead of silently defaulting", () => {
+    const run = runCli(["recent", "--limit", "abc"])
+    expect(run.status).toBe(2)
+    expect(run.stdout).toContain("--limit needs a number")
+  })
+
+  test("get rejects non-positive and non-integer ids", () => {
+    for (const id of ["0", "-1", "1.9", "abc"]) {
+      const run = runCli(["get", id])
+      expect(run.status).toBe(2)
+      expect(run.stdout).toContain("get requires an integer event id")
+    }
+  })
+
+  test("get rejects extra positional arguments", () => {
+    const run = runCli(["get", "1", "extra"])
+    expect(run.status).toBe(2)
+    expect(run.stdout).toContain("get takes exactly one event id")
+  })
+
+  test("recent rejects positional junk", () => {
+    const run = runCli(["recent", "extra-junk"])
+    expect(run.status).toBe(2)
+    expect(run.stdout).toContain("recent takes no arguments")
+  })
+
+  test("shell-hook rejects an unknown shell instead of silently printing the bash hook", () => {
+    const run = runShellHook(["zhs"])
+    expect(run.status).toBe(2)
+    expect(run.stderr).toContain("expected bash or zsh")
+    expect(run.stdout).toBe("")
+  })
+
+  test("recent --since 1h is valid and exits 0 on a missing DB", () => {
+    const run = runCli(["recent", "--since", "1h"])
+    expect(run.status).toBe(0)
+    expect(JSON.parse(run.stdout) as { context_notice: string; count: number; truncated: boolean; events: unknown[] }).toEqual({ context_notice: "", count: 0, truncated: false, events: [] })
+  })
+
+  test("search with no query stays an error", () => {
+    const run = runCli(["search"])
+    expect(run.status).toBe(2)
+    expect(run.stdout).toContain("search requires a non-empty query")
+  })
+
+  test("daemon rejects a non-numeric --debounce-ms without starting", () => {
+    const run = runCli(["daemon", "--debounce-ms", "abc"])
+    expect(run.status).toBe(2)
+    expect(run.stderr).toContain("--debounce-ms needs a number")
+  })
+
+  test("emit-shell stays lenient: unknown flags are dropped, exit stays 0", () => {
+    const result = spawnSync("bun", [CLI, "emit-shell", "--bogus", "x", "--socket", join(dir, "absent.sock")], {
+      encoding: "utf8",
+      timeout: 30_000,
+    })
+    expect(result.status).toBe(0)
+  })
+})
