@@ -4188,6 +4188,26 @@
       "submittedAt": "2026-12-07T09:05:52Z",
       "mergedAt": "2026-12-07T09:08:23Z",
       "mergedInto": "dev"
+    },
+    "root-cli-args-shape-validate": {
+      "agent": "build",
+      "paths": "bin/goal-loop.mjs,packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,packages/coordinator/bin/advancement-checklist,test/release/cli-installer.test.ts,test/script/updates.test.ts,test/coordinator/coordinator-cli-args.test.ts,packages/coordinator/test/advancement-checklist.test.ts,packages/coordinator/README.md",
+      "branch": "wt/root-cli-args-shape-validate",
+      "worktree": "worktree/wt-root-cli-args-shape-validate",
+      "status": "done",
+      "createdAt": "2026-12-07T09:14:17Z",
+      "activityAt": "2026-12-07T09:22:34Z",
+      "activity": "submitted root-cli-args-shape-validate — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T09:14:17Z",
+      "submittedAt": "2026-12-07T09:22:34Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-07T09:22:34Z",
+      "forcedScopeFiles": [
+        "SPEC.md"
+      ],
+      "mergedAt": "2026-12-07T09:25:06Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
