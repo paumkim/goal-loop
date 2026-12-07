@@ -64,7 +64,12 @@ export function formatFailures(failures: readonly string[]): string {
 }
 
 function main(): void {
-  const write = process.argv.includes("--write")
+  const args = process.argv.slice(2)
+  const write = args.length === 1 && args[0] === "--write"
+  if (args.length > 0 && !write) {
+    console.error("usage: bun script/gate/version-pins.ts [--write]")
+    process.exit(2)
+  }
   const parsed: unknown = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
   const version =
     typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as { version?: unknown }).version : undefined

@@ -5464,11 +5464,29 @@ var parseNotice = (value) => {
   return { sessionID, kind, level, title, message };
 };
 
+// src/core/parse/goal.ts
+var CLEAR_ALIASES = new Set(["clear", "stop", "off", "reset", "none", "cancel"]);
+// src/core/parse/bool.ts
+var BOOL_TRUE = ["1", "true", "yes", "on"];
+var BOOL_FALSE = ["0", "false", "no", "off"];
+function parseBool(value) {
+  if (typeof value === "boolean")
+    return value;
+  if (typeof value !== "string")
+    return;
+  const token = value.trim().toLowerCase();
+  if (BOOL_TRUE.includes(token))
+    return true;
+  if (BOOL_FALSE.includes(token))
+    return false;
+  return;
+}
 // src/core/judging/mirror.ts
 var fileFor = (dir, sessionID) => {
   const safe = sessionID.replace(/[^a-zA-Z0-9_-]/g, "_");
   return join2(dir, `${safe}.json`);
 };
+var mirrorEnabledForEnv = (value) => parseBool(value) !== false;
 var createGoalMirror = (dir = join2(tmpdir(), "goal-loop-mirror")) => {
   const ensured = new Set;
   const write = (snapshot) => {
@@ -7829,7 +7847,11 @@ var app_default = Plugin.define({
       dropTerminal,
       refreshFromStorage: (sessionID) => refreshFromStorage(sessionID)
     });
-    const goalMirror = process.env.OPENCODE_GOAL_MIRROR === "0" ? undefined : createGoalMirror();
+    const mirrorEnv = process.env.OPENCODE_GOAL_MIRROR;
+    if (mirrorEnv !== undefined && mirrorEnv.trim() !== "" && parseBool(mirrorEnv) === undefined) {
+      logUiError("OPENCODE_GOAL_MIRROR has unrecognized value; mirror remains enabled", new Error(JSON.stringify(mirrorEnv)));
+    }
+    const goalMirror = mirrorEnabledForEnv(mirrorEnv) ? createGoalMirror() : undefined;
     const refreshFromStorage = createStorageRefresher({
       readMirror: (sessionID) => goalMirror?.read(sessionID, context.location?.directory),
       mirrorPresent: goalMirror ? (sessionID) => goalMirror.has(sessionID) : undefined,

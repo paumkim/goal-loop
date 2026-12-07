@@ -464,7 +464,12 @@ const watchDirs = (root: string): string[] => {
 };
 
 const main = (): void => {
-  const cmd = process.argv[2] ?? "once";
+  const argv = process.argv.slice(2);
+  if (argv.length > 1) {
+    console.error("usage: bun script/gate/docs-watch.ts once|watch|log|check");
+    process.exit(2);
+  }
+  const cmd = argv[0] ?? "once";
   let root: string;
   try {
     root = repoRoot();

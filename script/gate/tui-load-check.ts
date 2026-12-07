@@ -11,8 +11,12 @@ import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { formatValue } from "../../src/core/errors/index.ts"
 
-const target = process.argv[2]
-if (!target) throw new Error("usage: bun script/gate/tui-load-check.ts <tui entry>")
+const args = process.argv.slice(2)
+if (args.length !== 1 || args[0]!.startsWith("-")) {
+  console.error("usage: bun script/gate/tui-load-check.ts <tui entry>")
+  process.exit(2)
+}
+const target = args[0]!
 
 ensurePluginRuntime()
 ensureRuntimePluginSupport({ additional: { "@opencode/plugin/tui": { Plugin, PluginContextProvider, usePlugin } }, preserve: provides })

@@ -21,7 +21,7 @@ import { BackgroundTracker } from "../runtime/background.ts"
 import { AutoCompactor } from "../runtime/compactor.ts"
 import { GoalController } from "../runtime/controller.ts"
 import { Evaluator } from "../runtime/evaluator.ts"
-import { createGoalMirror } from "../core/judging/mirror.ts"
+import { createGoalMirror, mirrorEnabledForEnv } from "../core/judging/mirror.ts"
 import { systemClock, type EmitterPort, type Logger, type SessionPort } from "../runtime/ports.ts"
 import { GoalStore } from "../runtime/store.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
@@ -242,8 +242,14 @@ export default Plugin.define({
     const config = resolveConfig(ctx.options, process.env, (error) => log.warn("goal config has invalid shape; using defaults", { error: String(error) }))
     const lifetime = new AbortController()
     // Env flag: `1/true/yes/on` (case-insensitive) enables; anything else is off.
-    // Probe mode makes plugin storage read-only.
-    const probe = parseBool(process.env.OPENCODE_GOAL_PROBE) === true
+    // Probe mode makes plugin storage read-only. Garbage values fall back to off (preserved
+    // behavior) but leave a trace; blank reads as unset, silently.
+    const probeRaw = process.env.OPENCODE_GOAL_PROBE
+    const probeParsed = parseBool(probeRaw)
+    const probe = probeParsed === true
+    if (probeRaw !== undefined && probeRaw.trim() !== "" && probeParsed === undefined) {
+      log.warn("OPENCODE_GOAL_PROBE has unrecognized value; probe mode stays off", { value: probeRaw })
+    }
     // Nested headless children are workers of a live goal owner. They share its directory and plugin
     // storage, so arming a goal there would start a second evaluator on the same work with a different
     // judge prefix and digest. The owner's live TUI judge stays the only verdict authority.
@@ -451,8 +457,18 @@ export default Plugin.define({
     const quiet = (error: unknown) => log.warn("goal event emit failed", { error: String(error) })
     emitTab = (sessionID) => void rpc.events.emit("tab", { sessionID }).catch(quiet)
     // Backstop mirror of the latest snapshot: the TUI reads it when both RPC paths are wedged (see core/mirror.ts).
-    // Disabled in probe mode (read-only storage) and by OPENCODE_GOAL_MIRROR=0; best-effort, never throws.
-    const mirrorEnabled = !probe && process.env.OPENCODE_GOAL_MIRROR !== "0"
+    // Disabled in probe mode (read-only storage) and by a canonical false spelling (0/false/no/off, any
+    // case, trimmed) in OPENCODE_GOAL_MIRROR; garbage/empty/unset keep it enabled (warned below).
+    // Best-effort, never throws.
+    const mirrorEnv = process.env.OPENCODE_GOAL_MIRROR
+    const mirrorEnabled = !probe && mirrorEnabledForEnv(mirrorEnv)
+    if (!probe && mirrorEnv !== undefined && mirrorEnv.trim() !== "" && parseBool(mirrorEnv) === undefined) {
+      try {
+        log.warn("OPENCODE_GOAL_MIRROR has unrecognized value; mirror remains enabled", { value: mirrorEnv })
+      } catch {
+        // The never-throws contract outranks the log line.
+      }
+    }
     const mirror = mirrorEnabled ? createGoalMirror() : undefined
     emit = {
       changed: (sessionID, goal) => {

@@ -9,7 +9,7 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test"
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync, readFileSync, existsSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createGoalMirror } from "../../src/core/judging/mirror.ts"
+import { createGoalMirror, mirrorEnabledForEnv } from "../../src/core/judging/mirror.ts"
 import { applySnapshot, type GoalSnapshotCacheEntry } from "../../src/core/telemetry/entries.ts"
 import { pillModel } from "../../src/core/ui/hud.ts"
 import { isGoalSnapshot, parseChangedEvent } from "../../src/core/coordinator/wire.ts"
@@ -237,6 +237,20 @@ describe("createGoalMirror", () => {
     expect(readdirSync(dir)[0]).toMatch(/^[a-zA-Z0-9_.-]+\.json$/)
     // And the same hostile ID round-trips deterministically.
     expect(mirror.read("../evil/../ses", "/tmp/m")?.sessionID).toBe("../evil/../ses")
+  })
+})
+
+describe("mirrorEnabledForEnv", () => {
+  test("canonical false spellings disable the mirror (any case, trimmed)", () => {
+    for (const spelling of ["0", "false", "no", "off", "FALSE", "False", " OFF ", " 0 ", " No "]) {
+      expect(mirrorEnabledForEnv(spelling)).toBe(false)
+    }
+  })
+
+  test("garbage, empty, and unset values keep the mirror enabled (legacy posture)", () => {
+    for (const spelling of [undefined, "", "   ", "garbage", "2", "1", "true", "yes", "on"]) {
+      expect(mirrorEnabledForEnv(spelling)).toBe(true)
+    }
   })
 })
 

@@ -105,7 +105,13 @@ export function packFileCount(parsed: unknown): number {
 
 function main(): void {
   const argv = process.argv.slice(2);
-  const legacyWrite = argv.includes("--write");
+  // Validate argv before either probe: a typo'd flag must fail loud here, not run the
+  // pack/test probes and report success. `--write` stays accepted as the legacy no-op.
+  if (argv.length > 1 || (argv.length === 1 && argv[0] !== "--write")) {
+    console.error("usage: bun script/gate/spec-check.ts [--write]");
+    process.exit(2);
+  }
+  const legacyWrite = argv[0] === "--write";
   const probeErrors: string[] = [];
 
   // files: npm pack --dry-run --json -> [{ files: [...] }]

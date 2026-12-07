@@ -69,7 +69,7 @@ export const REGION_START = "<!-- per-slug-workstreams:start -->";
 export const REGION_END = "<!-- per-slug-workstreams:end -->";
 const startOf = (slug: string) => `<!-- workstream:${slug}:start -->`;
 const endOf = (slug: string) => `<!-- workstream:${slug}:end -->`;
-const validSlug = (slug: string) => Boolean(slug) && !/[^A-Za-z0-9._-]/.test(slug);
+export const validSlug = (slug: string) => Boolean(slug) && !/[^A-Za-z0-9._-]/.test(slug);
 
 /** Offsets of the single writable region; throws when it is missing or inverted. */
 function regionBounds(spec: string): { start: number; end: number } {
@@ -228,13 +228,32 @@ function autoArchive(spec: string, protectSlug: string): string {
   return archival.spec;
 }
 
+const USAGE = "usage: bun script/diag/spec-anchors.ts <ensure|append|archive|list|check> ...\n  ensure <slug>\n  append <slug> <file>\n  archive\n  list\n  check";
+
 function main(): void {
-  const [command, ...rest] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const [command, ...rest] = args;
+  // `-h`/`--help` as the sole argument prints usage and exits 0 (the rearm precedent); every other
+  // argv shape error is usage on stderr with exit 2, validated before SPEC.md is even read.
+  if (args.length === 1 && (command === "-h" || command === "--help")) {
+    console.log(USAGE);
+    return;
+  }
+  const arity: Readonly<Record<string, number>> = { ensure: 1, append: 2, archive: 0, list: 0, check: 0 };
+  const expected = command === undefined ? undefined : arity[command];
+  if (expected === undefined || rest.length !== expected) {
+    console.error(USAGE);
+    process.exit(2);
+  }
+  if ((command === "ensure" || command === "append") && (rest[0]!.startsWith("-") || !validSlug(rest[0]!))) {
+    console.error(USAGE);
+    process.exit(2);
+  }
   const spec = readFileSync(SPEC, "utf8");
   switch (command) {
     case "ensure": {
       const slug = rest[0];
-      if (!slug) throw new Error("usage: spec-anchors ensure <slug>");
+      if (!slug) { console.error(USAGE); process.exit(2); }
       const ensured = ensureAnchor(spec, slug);
       const next = autoArchive(ensured, slug);
       if (next !== spec) writeFileSync(SPEC, next);
@@ -243,7 +262,7 @@ function main(): void {
     }
     case "append": {
       const [slug, file] = rest;
-      if (!slug || !file) throw new Error("usage: spec-anchors append <slug> <file>");
+      if (!slug || !file) { console.error(USAGE); process.exit(2); }
       const content = readFileSync(file, "utf8");
       const next = autoArchive(appendAnchor(spec, slug, content), slug);
       if (next !== spec) writeFileSync(SPEC, next);
@@ -269,7 +288,8 @@ function main(): void {
       return;
     }
     default:
-      throw new Error("usage: spec-anchors <ensure|append|archive|list|check> ...");
+      console.error(USAGE);
+      process.exit(2);
   }
 }
 

@@ -188,7 +188,12 @@ const realFs: CacheFs = {
 }
 
 function main(): void {
-  const apply = process.argv.includes("--apply")
+  const argv = process.argv.slice(2)
+  if (argv.length > 1 || (argv.length === 1 && argv[0] !== "--apply")) {
+    console.error("usage: bun script/diag/clear-caches.ts [--apply]")
+    process.exit(2)
+  }
+  const apply = argv[0] === "--apply"
   const home = process.env.HOME
   if (!home) throw new Error("HOME is not set")
 
