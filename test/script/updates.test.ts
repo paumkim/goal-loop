@@ -102,6 +102,19 @@ describe("update preferences (plugins[].options.update)", () => {
       expect(text).toContain('"model": "test/model"');
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
+
+  test("writeUpdatePrefs rejects an invalid channel/mode and leaves the config unchanged", () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home };
+    try {
+      fixture(f);
+      const before = readFileSync(f.file, "utf8");
+      expect(() => writeUpdatePrefs([], opts, { channel: "beta", mode: "auto" } as never)).toThrow(/channel.*beta/);
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+      expect(() => writeUpdatePrefs([], opts, { channel: "main", mode: "maybe" } as never)).toThrow(/mode.*maybe/);
+      expect(readFileSync(f.file, "utf8")).toBe(before);
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
 });
 
 describe("channel ref resolution", () => {
@@ -135,6 +148,13 @@ describe("channel ref resolution", () => {
 
   test("an unusable GitHub response fails closed with a clear error", async () => {
     await expect(resolveLatestRef("dev", { fetch: stubFetch({ "/commits/dev": { sha: "not-a-sha" } }) } as never)).rejects.toThrow("no usable sha");
+  });
+
+  test("an unknown channel fails before any fetch, naming the channel", async () => {
+    let calls = 0;
+    const fetchStub = async () => { calls++; throw new Error("fetch must not be called"); };
+    await expect(resolveLatestRef("beta" as never, { fetch: fetchStub } as never)).rejects.toThrow("beta");
+    expect(calls).toBe(0);
   });
 });
 
@@ -257,6 +277,17 @@ describe("channel and update mode", () => {
       // An explicit option still wins over the ref-derived channel.
       fixture(f, "github:paumkim/goal-loop#dev", { update: { channel: "main", mode: "off" } });
       expect(readUpdatePrefs([], opts)).toEqual({ channel: "main", mode: "off" });
+    } finally { rmSync(f.home, { recursive: true, force: true }); }
+  });
+
+  test("an invalid stored channel does not block the pin-derived channel", () => {
+    const f = fakeHome();
+    const opts = { env: envFor(f.home, f.xdg), cwd: f.home };
+    try {
+      fixture(f, "github:paumkim/goal-loop#dev", { update: { channel: "experimental" } });
+      expect(readUpdatePrefs([], opts)).toEqual({ channel: "dev", mode: "auto" });
+      fixture(f, "github:paumkim/goal-loop#dev", { update: { channel: 42 } });
+      expect(readUpdatePrefs([], opts)).toEqual({ channel: "dev", mode: "auto" });
     } finally { rmSync(f.home, { recursive: true, force: true }); }
   });
 
