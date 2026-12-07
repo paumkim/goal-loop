@@ -4428,6 +4428,26 @@
       "submittedAt": "2026-12-07T13:17:58Z",
       "mergedAt": "2026-12-07T13:20:50Z",
       "mergedInto": "dev"
+    },
+    "unreadable-head-branch-unknown": {
+      "agent": "build",
+      "paths": "src/core/coordinator/git.ts,src/core/foundation/workflow.ts,test/coordinator/git.test.ts,test/core/maintenance-scaffold.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/unreadable-head-branch-unknown",
+      "worktree": "worktree/wt-unreadable-head-branch-unknown",
+      "status": "done",
+      "createdAt": "2026-12-07T13:28:23Z",
+      "activityAt": "2026-12-07T13:35:48Z",
+      "activity": "submitted unreadable-head-branch-unknown — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T13:28:23Z",
+      "submittedAt": "2026-12-07T13:35:48Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-07T13:35:48Z",
+      "forcedScopeFiles": [
+        "test/coordinator/bootstrap.test.ts"
+      ],
+      "mergedAt": "2026-12-07T13:38:39Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
