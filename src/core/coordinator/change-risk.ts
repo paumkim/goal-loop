@@ -132,7 +132,8 @@ function isCiReleasePath(p: PreparedPath): boolean {
   if (b === ".gitlab-ci.yml" || b === ".gitlab-ci.yaml" || b.startsWith(".gitlab-ci")) return true
   if (n.includes(".circleci/") || n.includes(".buildkite/")) return true
   if (/^azure-pipelines/i.test(b) || /^\.travis/i.test(b) || /^appveyor/i.test(b) || /^\.drone/i.test(b) || /^\.woodpecker/i.test(b)) return true
-  if (n.includes("/.changeset/") || n.includes("/.changesets/")) return true
+  // Root-level .changeset/config.json is the canonical location, so the leading separator is optional.
+  if (/(^|\/)\.changesets?\//.test(n)) return true
   if (/^\.releaserc/i.test(b) || /^release[-_.]/i.test(b) || /^publish[-_.]/i.test(b)) return true
   const { segs } = p
   if (segs.includes("release") && (segs.includes("scripts") || segs.includes("ci") || segs.includes(".github") || b.includes("release"))) return true
