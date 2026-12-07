@@ -4243,6 +4243,21 @@
       "submittedAt": "2026-12-07T09:51:13Z",
       "mergedAt": "2026-12-07T09:53:56Z",
       "mergedInto": "dev"
+    },
+    "script-argv-last-mile": {
+      "agent": "build",
+      "paths": "script/diag/model-switch.ts,script/diag/coordinator-bench.ts,script/diag/rearm.ts,script/diag/backlog-harvest.ts,script/diag/clear-caches.ts,script/gate/docs-watch.ts,script/gate/version-pins.ts,script/gate/spec-check.ts,script/gate/bloat-budget.ts,script/gate/codequality.ts,script/gate/tui-load-check.ts,script/check-boundaries.mjs,script/render/render-card.tsx,script/render/render-pill.tsx,script/render/render-slot.tsx,script/render/render-dialog.tsx,script/render/render-history.tsx,test/script/script-argv-last-mile.test.ts,test/script/render-scripts.test.ts,test/script/model-switch.test.ts,test/script/coordinator-bench.test.ts,test/script/check-boundaries.test.ts",
+      "branch": "wt/script-argv-last-mile",
+      "worktree": "worktree/wt-script-argv-last-mile",
+      "status": "done",
+      "createdAt": "2026-12-07T09:58:36Z",
+      "activityAt": "2026-12-07T10:05:34Z",
+      "activity": "submitted script-argv-last-mile — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T09:58:37Z",
+      "submittedAt": "2026-12-07T10:05:34Z",
+      "mergedAt": "2026-12-07T10:08:23Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
