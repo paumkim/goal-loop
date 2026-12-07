@@ -573,6 +573,25 @@ export default Plugin.define({
       synthetic: async (input) => {
         await ctx.session.synthetic(input as Parameters<typeof ctx.session.synthetic>[0])
       },
+      // The wake follows the session's live model. A model that failed under the loop is
+      // replaced from the same catalog the HUD reads, and a manual switch clears its mark.
+      models: {
+        current: async (sessionID) => (await ctx.session.get({ sessionID })).model,
+        list: async () => {
+          const { data } = await ctx.model.list()
+          return data.map((model) => ({
+            providerID: model.providerID,
+            id: model.id,
+            ...(model.status ? { status: model.status } : {}),
+            ...(typeof model.enabled === "boolean" ? { enabled: model.enabled } : {}),
+            tools: model.capabilities?.tools,
+          }))
+        },
+        switchTo: async (sessionID, model) => {
+          await ctx.session.switchModel({ sessionID, model })
+        },
+      },
+      notify: (sessionID, notice) => emitter.notice({ sessionID, kind: "loop", level: notice.level, title: notice.title, message: notice.message }),
       log,
     })
     // The TUI idle timer reads this over RPC: watcher state plus the probe blocker this closure owns.
@@ -642,6 +661,10 @@ export default Plugin.define({
     startEventPump({
       ctx, log, probe, lifetime, controller, background, compactor,
       onSessionReport: (sessionID) => workWatcher.noteReport(sessionID),
+      // Work-loop model health: a failed wake turn and a model switch both reach the watcher,
+      // so it can rotate away from a dead model and never override a manual selection.
+      onSessionFailure: (sessionID, error) => workWatcher.noteFailure(sessionID, error),
+      onSessionModelSelected: (sessionID, model) => workWatcher.noteModelSelected(sessionID, model),
       // These session-keyed maps otherwise keep an entry for every session that ever existed;
       // a deleted session's dedupe keys, pending wake retry, reset marks and idle blocker can
       // never be read again.

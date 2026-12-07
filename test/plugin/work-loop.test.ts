@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { MARKER } from "../../src/core/prompts.ts"
+import type { ModelRef } from "../../src/core/foundation/types.ts"
 import { RECAP_MAX_CHARS } from "../../src/index.ts"
 import { BELT_STEPS, beltStepFor, HANDOFF_PATH, WORK_RECAP, handleWorkDirective, workRecap, workStartText, workStopText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
+import type { WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workIdleText } from "../../src/core/ui/hud.ts"
 import { repository, context } from "./helpers"
 
@@ -834,5 +836,197 @@ describe("the prompt hook triggers on bare `work`", () => {
       await hooks.prompt(event)
       expect(event.prompt.text).toBe("work on the parser")
     })
+  })
+})
+
+describe("createWorkLoopWatcher (adaptive wake model)", () => {
+  type Notice = { level: "info" | "warning"; title: string; message: string }
+  const usage = { status: 429, message: "rate limit exceeded" }
+  const credit = { status: 402, message: "insufficient credits" }
+
+  const harness = () => {
+    let now = 1_000_000
+    let current: ModelRef = { providerID: "p1", id: "m1" }
+    let catalog: WorkModelInfo[] = [
+      { providerID: "p1", id: "m1", status: "active", enabled: true, tools: true },
+      { providerID: "p2", id: "m2", status: "active", enabled: true, tools: true },
+    ]
+    const sent: string[] = []
+    const notices: Notice[] = []
+    const switches: ModelRef[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      models: {
+        current: async () => current,
+        list: async () => catalog,
+        switchTo: async (_sessionID, model) => {
+          switches.push(model)
+          current = model
+        },
+      },
+      notify: (_sessionID, notice) => notices.push(notice),
+    })
+    return {
+      watcher,
+      sent,
+      notices,
+      switches,
+      setCurrent: (model: ModelRef) => {
+        current = model
+      },
+      setCatalog: (models: WorkModelInfo[]) => {
+        catalog = models
+      },
+      /** One complete idle minute, then the tick that spends it. */
+      wake: async () => {
+        await watcher.tick()
+        now += WORK_IDLE_MS
+        await watcher.tick()
+      },
+    }
+  }
+
+  test("one rate-limit strike keeps the model; the second rotates before the next wake", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    await h.wake()
+    expect(h.sent).toHaveLength(1)
+    h.watcher.noteFailure("ses_1", usage)
+    await h.wake()
+    expect(h.switches).toHaveLength(0)
+    expect(h.sent).toHaveLength(2)
+    h.watcher.noteFailure("ses_1", usage)
+    await h.wake()
+    expect(h.switches).toEqual([{ providerID: "p2", id: "m2" }])
+    expect(h.sent).toHaveLength(3)
+    expect(h.notices[0]).toMatchObject({ level: "info", title: "Work loop switched model" })
+  })
+
+  test("a credit failure rotates on the first strike", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.watcher.noteFailure("ses_1", credit)
+    await h.wake()
+    expect(h.switches).toEqual([{ providerID: "p2", id: "m2" }])
+    expect(h.sent).toHaveLength(2)
+  })
+
+  test("a manual selection clears the block and is never overridden", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.watcher.noteFailure("ses_1", credit) // marks p1
+    h.setCurrent({ providerID: "p3", id: "m3" })
+    h.watcher.noteModelSelected("ses_1", { providerID: "p3", id: "m3" })
+    await h.wake()
+    expect(h.switches).toHaveLength(0)
+    expect(h.sent).toHaveLength(2)
+  })
+
+  test("no usable model parks the wake, notifies once, and resumes after a selection", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.setCatalog([{ providerID: "p1", id: "m1", status: "active", enabled: true, tools: true }])
+    h.watcher.noteFailure("ses_1", credit)
+    await h.wake() // no candidate: park instead of waking the dead model
+    expect(h.sent).toHaveLength(1)
+    expect(h.notices.at(-1)).toMatchObject({ level: "warning", title: "Work loop parked" })
+    await h.wake() // still parked: no send, no repeat notice
+    expect(h.sent).toHaveLength(1)
+    expect(h.notices).toHaveLength(1)
+    h.setCatalog([
+      { providerID: "p1", id: "m1", status: "active", enabled: true, tools: true },
+      { providerID: "p2", id: "m2", status: "active", enabled: true, tools: true },
+    ])
+    h.setCurrent({ providerID: "p2", id: "m2" })
+    h.watcher.noteModelSelected("ses_1", { providerID: "p2", id: "m2" })
+    await h.wake()
+    expect(h.sent).toHaveLength(2)
+  })
+
+  test("a successful report clears the failure mark", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    await h.wake()
+    h.watcher.noteFailure("ses_1", credit)
+    h.watcher.noteReport("ses_1")
+    await h.wake()
+    expect(h.switches).toHaveLength(0)
+  })
+
+  test("health survives a reload: the marked model is rotated on the restored arm", async () => {
+    const map = new Map<string, unknown>()
+    const storage = {
+      map,
+      get: async (key: string) => map.get(key),
+      set: async (key: string, value: unknown) => {
+        map.set(key, value)
+      },
+      remove: async (key: string) => {
+        map.delete(key)
+      },
+      scan: async (options: { prefix: string; after?: string; limit?: number }) => ({
+        entries: [...map.entries()]
+          .filter(([key]) => key.startsWith(options.prefix) && (options.after === undefined || key > options.after))
+          .sort(([a], [b]) => (a < b ? -1 : 1))
+          .slice(0, options.limit ?? 200)
+          .map(([key, value]) => ({ key, value })),
+      }),
+    }
+    const clock = { now: 1_000_000 }
+    let current: ModelRef = { providerID: "p1", id: "m1" }
+    const switches: ModelRef[] = []
+    const sent: string[] = []
+    const models = {
+      current: async () => current,
+      list: async () => [
+        { providerID: "p1", id: "m1", status: "active", enabled: true, tools: true },
+        { providerID: "p2", id: "m2", status: "active", enabled: true, tools: true },
+      ],
+      switchTo: async (_sessionID: string, model: ModelRef) => {
+        switches.push(model)
+        current = model
+      },
+    }
+    const first = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      models,
+    })
+    first.arm("ses_1")
+    await first.tick()
+    clock.now += WORK_IDLE_MS
+    await first.tick() // sends on p1/m1
+    first.noteFailure("ses_1", credit) // marks provider p1 durably
+    await new Promise((resolve) => setTimeout(resolve, 0)) // let the write chain settle
+
+    const second = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      models,
+    })
+    await second.hydrate()
+    await second.tick() // stamps a fresh idle clock from the restored arm
+    clock.now += WORK_IDLE_MS
+    await second.tick() // the restored mark rotates to p2/m2 and wakes
+    expect(switches).toEqual([{ providerID: "p2", id: "m2" }])
+    expect(sent).toHaveLength(2)
   })
 })

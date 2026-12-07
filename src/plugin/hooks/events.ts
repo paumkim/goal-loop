@@ -1,5 +1,6 @@
 /** Event pump: subscribes to the server event stream and captures per-session reports. */
 import type { Plugin } from "@opencode/plugin"
+import type { FailureInfo, ModelRef } from "../../core/foundation/types.ts"
 import type { Logger } from "../../runtime/ports.ts"
 import type { GoalController } from "../../runtime/controller.ts"
 import type { BackgroundTracker } from "../../runtime/background.ts"
@@ -25,6 +26,13 @@ export interface EventPumpDeps {
    */
   readonly onSessionReport?: (sessionID: string) => void
   /**
+   * A session turn failed with the provider's error. The work-loop watcher rotates away from a
+   * model whose quota, credit or availability is gone; other failures are ignored there.
+   */
+  readonly onSessionFailure?: (sessionID: string, error: FailureInfo | undefined) => void
+  /** The session selected a model (manual switch or the work loop's own rotation). */
+  readonly onSessionModelSelected?: (sessionID: string, model: ModelRef) => void
+  /**
    * A session was deleted; wiring-owned session-keyed maps drop their entries for it, so they do
    * not grow one entry per deleted session for the life of the plugin. The pump's own report
    * dedupe mark is forgotten regardless of whether this callback is wired.
@@ -33,7 +41,7 @@ export interface EventPumpDeps {
 }
 
 export function startEventPump(deps: EventPumpDeps): void {
-  const { ctx, log, probe, lifetime, controller, background, compactor, onSessionReport, onSessionDeleted } = deps
+  const { ctx, log, probe, lifetime, controller, background, compactor, onSessionReport, onSessionFailure, onSessionModelSelected, onSessionDeleted } = deps
   // ---- event pump with reconnect
   const route = createRouter({ controller, background, log, compactor })
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
@@ -59,8 +67,40 @@ export function startEventPump(deps: EventPumpDeps): void {
       log.warn("session cleanup callback failed", { sessionID, error: String(error) })
     }
   }
-  const captureSessionReport = async (event: ServerEvent): Promise<void> => {
-    if (probe || !terminalTypes.has(event.type)) return
+  /**
+   * Forward the provider error of a failed turn to the work-loop watcher. It attributes the
+   * error to the wake it sent and rotates only on model-level classes; everything else is its
+   * call. A throwing callback must never take the event pump down.
+   */
+  const forwardSessionFailure = (event: ServerEvent): void => {
+    if (event.type !== "session.execution.failed" || !onSessionFailure) return
+    const data = event.data as { sessionID?: unknown; error?: unknown } | undefined
+    const sessionID = typeof data?.sessionID === "string" ? data.sessionID : ""
+    if (!sessionID) return
+    try {
+      onSessionFailure(sessionID, data?.error as FailureInfo | undefined)
+    } catch (error) {
+      log.warn("session failure callback failed", { sessionID, error: String(error) })
+    }
+  }
+  /** Forward a model selection so the work loop adopts it instead of overriding it. */
+  const forwardModelSelected = (event: ServerEvent): void => {
+    if (event.type !== "session.model.selected" || !onSessionModelSelected) return
+    const data = event.data as { sessionID?: unknown; model?: unknown } | undefined
+    const sessionID = typeof data?.sessionID === "string" ? data.sessionID : ""
+    const model = data?.model as { id?: unknown; providerID?: unknown; variant?: unknown } | undefined
+    if (!sessionID || typeof model?.id !== "string" || typeof model?.providerID !== "string") return
+    try {
+      onSessionModelSelected(sessionID, {
+        id: model.id,
+        providerID: model.providerID,
+        ...(typeof model.variant === "string" ? { variant: model.variant } : {}),
+      })
+    } catch (error) {
+      log.warn("session model callback failed", { sessionID, error: String(error) })
+    }
+  }
+  const captureSessionReport = async (event: ServerEvent): Promise<void> => {    if (probe || !terminalTypes.has(event.type)) return
     const data = event.data as { sessionID?: unknown } | undefined
     const sessionID = typeof data?.sessionID === "string" ? data.sessionID : ""
     if (!sessionID) return
@@ -100,6 +140,8 @@ export function startEventPump(deps: EventPumpDeps): void {
           backoff = 500
           route(event as ServerEvent)
           forgetDeletedSession(event as ServerEvent)
+          forwardSessionFailure(event as ServerEvent)
+          forwardModelSelected(event as ServerEvent)
           await captureSessionReport(event as ServerEvent)
         }
       } catch (error) {
