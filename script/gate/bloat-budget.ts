@@ -53,18 +53,18 @@ export const measure = (root: string): Caps => {
 
 export const overages = (current: Caps, caps: Caps): Overage[] =>
   METRICS.flatMap((metric) => {
-    const value = current[metric]
+    const measured = current[metric]
     const cap = caps[metric]
-    return value > cap ? [{ metric, value, cap, over: value - cap }] : []
+    return measured > cap ? [{ metric, value: measured, cap, over: measured - cap }] : []
   })
 
 const format = (current: Caps, caps: Caps): string =>
   [
     "bloat-budget (value / cap):",
     ...METRICS.map((metric) => {
-      const value = current[metric]
+      const measured = current[metric]
       const cap = caps[metric]
-      return `  ${(value > cap ? "OVER" : "ok").padEnd(4)} ${metric.padEnd(14)} ${String(value).padStart(8)} / ${String(cap).padStart(8)}`
+      return `  ${(measured > cap ? "OVER" : "ok").padEnd(4)} ${metric.padEnd(14)} ${String(measured).padStart(8)} / ${String(cap).padStart(8)}`
     }),
   ].join("\n")
 
