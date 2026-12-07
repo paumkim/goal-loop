@@ -3642,16 +3642,17 @@
       "mergedInto": "dev"
     },
     "residual-src-read-gate-sweep": {
-      "agent": "build",
-      "paths": "test/core/name-fields.test.ts,test/plugin/loop-admission-contract.test.ts,test/runtime/headless-background.test.ts,test/runtime/legacy-loop-absent.test.ts,test/tui/tui-error-surface.test.ts,script/gate/wiring-audit.ts,script/gate/src-read-lint.ts,script/README.md,SPEC.md,docs/changelog.html,docs/improvement-backlog.json",
+      "agent": "subq-savant",
+      "paths": "test/core/name-fields.test.ts,test/plugin/loop-admission-contract.test.ts,test/runtime/headless-background.test.ts,test/runtime/legacy-loop-absent.test.ts,test/tui/tui-error-surface.test.ts,test/script/wiring-audit-residual.test.ts,script/gate/wiring-audit.ts,script/gate/src-read-lint.ts,script/README.md,SPEC.md,docs/changelog.html,docs/improvement-backlog.json",
       "branch": "wt/residual-src-read-gate-sweep",
       "worktree": "worktree/wt-residual-src-read-gate-sweep",
-      "status": "claimed",
-      "createdAt": "2026-12-06T22:50:10Z",
-      "activityAt": "2026-12-06T22:50:10Z",
-      "activity": "claimed residual-src-read-gate-sweep — ready for work",
-      "session": "ses_db299dc0bffe5c3JrGcnWaX6XV",
-      "sessionAt": "2026-12-06T22:50:10Z"
+      "status": "done",
+      "createdAt": "2026-12-07T00:22:45Z",
+      "activityAt": "2026-12-07T00:22:45Z",
+      "activity": "submitted residual-src-read-gate-sweep — awaiting merge",
+      "submittedAt": "2026-12-07T00:22:45Z",
+      "mergedAt": "2026-12-07T00:24:54Z",
+      "mergedInto": "dev"
     },
     "live-repo-map": {
       "agent": "subq-savant",
