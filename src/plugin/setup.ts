@@ -27,7 +27,7 @@ import { GoalStore } from "../runtime/store.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { registerAgents } from "./agents.ts"
 import { queueStatus, startQueueLoop, stopQueueLoop, type QueueStartInput, type QueueStartResult } from "./goal-loop/queue-adapter.ts"
-import { createSetupWorkWatcher, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
+import { createSetupWorkWatcher, WORK_IDLE_MS, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createBareLoopHandler, registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
 
@@ -518,7 +518,10 @@ export default Plugin.define({
           return false
         }
         try {
-          if (await hostSessionBusy(ctx, sessionID)) {
+          // Bounded: a compaction-aborted reset turn never stamps host `idle`, so an unbounded
+          // busy>idle would block the wake forever. Live executions are still caught above by
+          // `controller.isExecuting` and below by the background tracker.
+          if (await hostSessionBusy(ctx, sessionID, { nowMs: systemClock.now(), staleAfterMs: WORK_IDLE_MS })) {
             noteIdleBlocker(sessionID, "host-busy")
             return false
           }

@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { startStandbyWatcher } from "../../src/plugin/hooks/standby.ts"
+import { hostSessionBusy, startStandbyWatcher } from "../../src/plugin/hooks/standby.ts"
 import { mergeTurnWakeText } from "../../src/core/coordinator/coordinator-wait.ts"
 
 const BIN = "coordinator"
@@ -198,5 +198,36 @@ describe("merge-turn wake honors host-authoritative execution state", () => {
       expect(await suite.run()).toHaveLength(0)
       expect(suite.warnings).toHaveLength(2)
     } finally { suite.cleanup() }
+  })
+})
+
+describe("hostSessionBusy stale bound (work watcher probe)", () => {
+  const NOW = 1_000_000
+  const BOUND = 60_000
+  const ctxWithStamps = (time: unknown) =>
+    ({
+      session: { get: async () => ({ time }) },
+    }) as any
+
+  test("a fresh busy stamp still blocks, bound or not", async () => {
+    const ctx = ctxWithStamps({ busy: NOW - 1_000, idle: NOW - 5_000 })
+    expect(await hostSessionBusy(ctx, "ses_1", { nowMs: NOW, staleAfterMs: BOUND })).toBe(true)
+    expect(await hostSessionBusy(ctx, "ses_1")).toBe(true)
+  })
+
+  test("a busy stamp older than the bound does not block when the caller passes the bound", async () => {
+    // The compaction-aborted reset turn: busy > idle forever, yet nothing is executing.
+    expect(await hostSessionBusy(ctxWithStamps({ busy: NOW - 120_000, idle: NOW - 125_000 }), "ses_1", { nowMs: NOW, staleAfterMs: BOUND })).toBe(false)
+    expect(await hostSessionBusy(ctxWithStamps({ busy: NOW - 120_000 }), "ses_1", { nowMs: NOW, staleAfterMs: BOUND })).toBe(false)
+  })
+
+  test("without the bound an old busy stamp still blocks (standby merge-wait semantics)", async () => {
+    expect(await hostSessionBusy(ctxWithStamps({ busy: NOW - 3_600_000, idle: NOW - 3_605_000 }), "ses_1")).toBe(true)
+  })
+
+  test("a completed execution never blocks, bound or not", async () => {
+    const ctx = ctxWithStamps({ busy: NOW - 5_000, idle: NOW - 1_000 })
+    expect(await hostSessionBusy(ctx, "ses_1", { nowMs: NOW, staleAfterMs: BOUND })).toBe(false)
+    expect(await hostSessionBusy(ctx, "ses_1")).toBe(false)
   })
 })

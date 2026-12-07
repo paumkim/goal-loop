@@ -89,8 +89,19 @@ function stamp(value: unknown): number | undefined {
  * in-memory probes still decide on hosts without this record. A rejecting read propagates:
  * folding it to "not busy" here would bypass callers' fail-closed probe handling and could
  * wake a session the host actually has in flight, with no log line anywhere.
+ *
+ * A stale bound (`staleAfterMs` + `nowMs`, opt-in) discounts a busy stamp older than the bound:
+ * an execution ended by a compaction abort never stamps `idle`, so `busy > idle` would otherwise
+ * block callers forever after a reset turn. Only callers with in-memory execution probes of their
+ * own may pass it (the work watcher checks the controller and the background tracker first); the
+ * standby watcher omits it, because a session blocked in a long `merge-next --wait` shell carries a
+ * legitimately old busy stamp that is the only signal it is still executing.
  */
-export async function hostSessionBusy(ctx: Plugin.Context, sessionID: string): Promise<boolean> {
+export async function hostSessionBusy(
+  ctx: Plugin.Context,
+  sessionID: string,
+  opts?: { readonly nowMs?: number; readonly staleAfterMs?: number },
+): Promise<boolean> {
   const get = (ctx.session as { get?: unknown }).get
   if (typeof get !== "function") return false
   const info = await (get as (arg: { sessionID: string }) => Promise<unknown>).call(ctx.session, { sessionID })
@@ -98,7 +109,9 @@ export async function hostSessionBusy(ctx: Plugin.Context, sessionID: string): P
   const busy = stamp(time?.busy)
   if (busy === undefined) return false
   const idle = stamp(time?.idle)
-  return idle === undefined || busy > idle
+  if (idle !== undefined && busy <= idle) return false
+  if (opts?.staleAfterMs !== undefined && opts.nowMs !== undefined && opts.nowMs - busy > opts.staleAfterMs) return false
+  return true
 }
 
 export function startStandbyWatcher(deps: StandbyWatcherDeps): ReturnType<typeof setInterval> {
