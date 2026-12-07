@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { resolveConfig } from "../../src/core/foundation/config.ts"
-import { appendLearningEntry, buildGoalTerminalLearningEntry, buildSessionOutcomeLearningEntry, formatRecentLearnings, readLearningEntriesTail, readLoggedTerminalGoalIDs, readRecentLearnings, serializeLearningEntry } from "../../src/core/telemetry/learning-log.ts"
+import { appendLearningEntry, buildGoalTerminalLearningEntry, buildSessionOutcomeLearningEntry, formatRecentLearnings, parseLearningEntries, readLearningEntriesTail, readLoggedTerminalGoalIDs, readRecentLearnings, serializeLearningEntry } from "../../src/core/telemetry/learning-log.ts"
 import type { GoalRecord, UsageSnapshot } from "../../src/core/foundation/types.ts"
 import { recentLearningsForPrompt, type LearningHost } from "../../src/runtime/controller/learning.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
@@ -229,6 +229,66 @@ describe("learning-log core", () => {
       throw new Error("hook failed")
     })
     expect(ids.size).toBe(0)
+  })
+
+  test("malformed journal lines are traced once through onError; whitespace-prefixed entries still count", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-ids-shape-"))
+    dirs.push(dir)
+    const file = join(dir, "learnings.jsonl")
+    await Bun.write(file, [
+      JSON.stringify(buildGoalTerminalLearningEntry(baseRecord({ id: "done" }))),
+      `  ${JSON.stringify(buildGoalTerminalLearningEntry(baseRecord({ id: "spaced" })))}`,
+      "{broken json",
+      "42",
+      "[]",
+      "",
+    ].join("\n"))
+    const reported: unknown[] = []
+    const ids = readLoggedTerminalGoalIDs(file, (error) => {
+      reported.push(error)
+    })
+    expect([...ids].sort()).toEqual(["done", "spaced"])
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("learning journal has invalid shape: 3 malformed line(s)")
+    // A throwing hook is fenced for the shape report too.
+    expect([...readLoggedTerminalGoalIDs(file, () => {
+      throw new Error("hook failed")
+    })].sort()).toEqual(["done", "spaced"])
+  })
+
+  test("parseLearningEntries reports malformed/non-object lines once and fences a throwing hook", () => {
+    const valid = serializeLearningEntry(buildGoalTerminalLearningEntry(baseRecord({ id: "done" })))
+    const text = [valid, "{bad", "42", "[]", JSON.stringify({ kind: "future_kind", ts: "2026-01-01T00:00:00.000Z" })].join("\n")
+    const reported: unknown[] = []
+    const entries = parseLearningEntries(text, (error) => {
+      reported.push(error)
+    })
+    expect(entries).toHaveLength(1)
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("learning journal has invalid shape: 3 malformed line(s)")
+    expect(parseLearningEntries(text, () => {
+      throw new Error("hook failed")
+    })).toHaveLength(1)
+    expect(parseLearningEntries(text)).toHaveLength(1) // no callback: silent as before
+  })
+
+  test("tail and recent readers trace malformed lines once through onError", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-shape-"))
+    dirs.push(dir)
+    const file = join(dir, "learnings.jsonl")
+    await Bun.write(file, [serializeLearningEntry(buildGoalTerminalLearningEntry(baseRecord({ id: "done" }))), "{bad", "42"].join("\n") + "\n")
+    const tailReported: unknown[] = []
+    expect(readLearningEntriesTail(file, undefined, (error) => {
+      tailReported.push(error)
+    })).toHaveLength(1)
+    expect(tailReported).toHaveLength(1)
+    expect(String(tailReported[0])).toContain("learning journal has invalid shape: 2 malformed line(s)")
+    const recentReported: unknown[] = []
+    expect(readRecentLearnings(file, 6, (error) => {
+      recentReported.push(error)
+    })).toHaveLength(1)
+    expect(recentReported).toHaveLength(1)
+    expect(String(recentReported[0])).toContain("learning journal has invalid shape: 2 malformed line(s)")
   })
 
   test("buildSessionOutcomeLearningEntry captures session-level outcome and lesson", () => {
