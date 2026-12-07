@@ -69,6 +69,8 @@ export function hasJq(): boolean {
 
 interface StartupScaffoldOptions {
   readonly projectRoot: string
+  /** Absolute plugin root, if known; the clean-code-habits skill seeds from here. */
+  readonly pluginRoot?: string
   /** Learning log path from config (relative to project root or absolute). */
   readonly learningPath?: string
 }
@@ -81,14 +83,14 @@ interface StartupScaffoldOptions {
  * goal dirs with a clear note. Always idempotent, never overwrites, never throws.
  */
 export function ensureStartupScaffold(options: StartupScaffoldOptions): WorkflowLayoutResult {
-  const { projectRoot, learningPath } = options
+  const { projectRoot, pluginRoot, learningPath } = options
   try {
     // A presence-unknown `.git` (ELOOP/EACCES) still takes the git path: every write below
     // is tri-state/`wx`-guarded, while runtime-only would skip the whole workflow scaffold.
     if (!presentOrUnknown(join(projectRoot, ".git"))) {
-      return ensureRuntimeOnlyStartup({ projectRoot, learningPath })
+      return ensureRuntimeOnlyStartup({ projectRoot, pluginRoot, learningPath })
     }
-    return ensureGitRepoStartup({ projectRoot, learningPath })
+    return ensureGitRepoStartup({ projectRoot, pluginRoot, learningPath })
   } catch (error) {
     return { created: [], existing: [], notes: [`startup scaffold failed: ${String(error)}`] }
   }
