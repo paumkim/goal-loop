@@ -311,6 +311,43 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent).toHaveLength(0)
   })
 
+  test("a corrupt persisted arm warns once and does not disarm the in-memory arm", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => clock.now,
+      isIdle: async () => true,
+      send: async (sessionID, text) => {
+        sent.push({ sessionID, text })
+      },
+      log: {
+        warn: (message, fields) => {
+          warnings.push({ message, fields })
+        },
+      },
+    })
+    watcher.arm("ses_1")
+    await flushWrites()
+    storage.map.set("work/v1/ses_1", { nope: true })
+    await watcher.hydrate()
+    await watcher.hydrate()
+    // Corruption is not a deliberate stop(): the live arm survives, and the repeat hydrate stays silent.
+    expect(watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false })
+    expect(warnings).toEqual([
+      { message: "goal work-loop state record invalid", fields: { sessionID: "ses_1", error: "Error: goal work-loop record has invalid shape" } },
+    ])
+    // A later valid record clears the dedupe, so corrupting it again warns again.
+    storage.map.set("work/v1/ses_1", { version: 1, sessionID: "ses_1", reportSeen: true, armedAtMs: clock.now })
+    await watcher.hydrate()
+    storage.map.set("work/v1/ses_1", { nope: true })
+    await watcher.hydrate()
+    expect(warnings).toHaveLength(2)
+  })
+
   test("two instances sharing storage send the wake once: the first claims it before sending", async () => {
     const storage = fakeStorage()
     const clock = { now: 1_000_000 }

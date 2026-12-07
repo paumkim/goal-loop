@@ -66,13 +66,15 @@ describe("GoalStore.loadLiveAll with the restore directory filter", () => {
     expect(found.map((entry) => entry.sessionID).sort()).toEqual(["ses_a", "ses_b"])
   })
 
-  test("skips malformed records instead of failing the restore", async () => {
+  test("skips malformed records instead of failing the restore, but reports them once", async () => {
     const storage = new MemoryStorage()
-    const store = new GoalStore(storage, () => {})
+    const errors: unknown[] = []
+    const store = new GoalStore(storage, (error) => errors.push(error))
     storage.data.set(keyFor("ses_broken"), { nope: true })
     storage.data.set(keyFor("ses_ok"), record({ sessionID: "ses_ok", status: "paused" }))
     const found = await liveIn(store, "/work/project")
     expect(found.map((entry) => entry.sessionID)).toEqual(["ses_ok"])
+    expect(errors.map(String)).toEqual(["Error: goal record has invalid shape"])
   })
 
   test("returns nothing when no directory matches", async () => {
@@ -150,14 +152,26 @@ describe("GoalStore.load", () => {
     expect(await store.load("ses_1")).toBeUndefined()
   })
 
-  test("missing and malformed values are not reported as read failures", async () => {
+  test("missing values stay silent; a malformed value is reported once until a valid record clears it", async () => {
     const storage = new MemoryStorage()
     const errors: unknown[] = []
     const store = new GoalStore(storage, (error) => errors.push(error))
     storage.data.set(keyFor("ses_broken"), { nope: true })
     expect(await store.load("ses_none")).toBeUndefined()
     expect(await store.load("ses_broken")).toBeUndefined()
-    expect(errors).toEqual([])
+    expect(await store.load("ses_broken")).toBeUndefined()
+    expect(errors.map(String)).toEqual(["Error: goal record has invalid shape"])
+    // The scan paths share the same dedupe: re-seeing the same corrupt record there stays silent.
+    await store.loadLiveAll()
+    await store.pruneAllDirectories(Date.now())
+    expect(errors).toHaveLength(1)
+    // A valid record clears the memory, so corrupting it again reports afresh.
+    await store.save(record({ sessionID: "ses_broken" }))
+    await store.flush()
+    expect((await store.load("ses_broken"))?.sessionID).toBe("ses_broken")
+    storage.data.set(keyFor("ses_broken"), { nope: true })
+    expect(await store.load("ses_broken")).toBeUndefined()
+    expect(errors.map(String)).toEqual(["Error: goal record has invalid shape", "Error: goal record has invalid shape"])
   })
 })
 
