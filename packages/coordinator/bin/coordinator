@@ -956,6 +956,55 @@ do_claim() {
   printf 'claimed %s worktree %s\n' "$branch" "$worktree"
 }
 
+
+# One-step takeover of a stale CLAIMED lease: re-claims with the recorded paths so a
+# fresh session/agent can resume a dead session's worktree without retyping scope.
+# Submitted/done leases stay refused (do_claim --force guards them); worktree bytes
+# and commits are untouched because claim reuses the existing branch/worktree.
+do_pickup() {
+  need_jq
+  ensure_state
+  read_config
+  local slug="" agent=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --agent)
+        [ $# -ge 2 ] || { printf 'error: --agent requires a value\n' >&2; return 2; }
+        agent="$2"; shift 2 ;;
+      --agent=*) agent="${1#--agent=}"; shift ;;
+      -h|--help)
+        printf 'usage: coordinator pickup <slug> --agent <you>\n'
+        printf '\n  Reclaim a stale CLAIMED lease with its recorded paths (claim --force under the hood).\n'
+        printf '  Submitted or done leases are refused. Prints the resume steps for the worktree.\n'
+        return 0 ;;
+      --*)
+        printf 'error: unknown flag %s\n' "$1" >&2; return 2 ;;
+      *)
+        if [ -n "$slug" ]; then printf 'error: unexpected argument %s\n' "$1" >&2; return 2; fi
+        slug="$1"; shift ;;
+    esac
+  done
+  if [ -z "$slug" ] || [ -z "$agent" ]; then
+    printf 'usage: coordinator pickup <slug> --agent <you>\n' >&2
+    return 2
+  fi
+  local status paths
+  status=$(lease_field "$slug" status "")
+  if [ -z "$status" ]; then
+    printf 'error: no lease for %s (see coordinator peers/status)\n' "$slug" >&2
+    return 1
+  fi
+  paths=$(lease_claimed_paths "$slug")
+  if [ -z "$paths" ]; then
+    printf 'error: lease %s records no paths; reclaim manually: coordinator claim %s --agent %s --paths <scope> --force\n' "$slug" "$slug" "$agent" >&2
+    return 1
+  fi
+  printf 'pickup: reclaiming %s lease %s (recorded paths: %s)\n' "$status" "$slug" "$paths"
+  do_claim "$slug" --agent "$agent" --paths "$paths" --force || return $?
+  printf 'resume: cd %s/%s/wt-%s\n' "$MAIN_ROOT" "$WORKTREE_DIR" "$slug"
+  printf '  inspect uncommitted work (git status), run .agents/skills/clean-code-habits/scripts/code-hygiene.sh on touched paths, and bun run check before submit\n'
+}
+
 do_heartbeat() {
   need_jq
   ensure_state
@@ -1959,11 +2008,7 @@ do_doctor() {
       fi
       if [ "$idle" -ge "$LEASE_IDLE_WARN_SECONDS" ]; then
         stale_claimed=$((stale_claimed + 1))
-        if [ -n "$lpaths" ]; then
-          reclaim="coordinator claim $slug --agent <you> --paths $lpaths --force"
-        else
-          reclaim="coordinator claim $slug --agent <you> --force"
-        fi
+        reclaim="coordinator pickup $slug --agent <you>"
         say_warn "stale-claimed-lease" "claimed lease $slug $idle_desc (threshold $((LEASE_IDLE_WARN_SECONDS / 3600))h) may belong to a dead session: run coordinator release $slug to abandon it, or $reclaim to take it over (nothing was released automatically)"
       fi
     fi
@@ -2374,8 +2419,9 @@ do_peers() {
 }
 
 show_help() {
-  printf 'usage: coordinator <claim|heartbeat|submit|release|merge-next|merge-done|merge-abort|merge-status|await-merge|migrate-worktree-dir|status|queue|checklist|doctor|identify|peers> [--help]\n'
+  printf 'usage: coordinator <claim|pickup|heartbeat|submit|release|merge-next|merge-done|merge-abort|merge-status|await-merge|migrate-worktree-dir|status|queue|checklist|doctor|identify|peers> [--help]\n'
   printf '  claim <task> --agent <you> --paths <scope> [--force]   claim a wt/<slug> lease (existing lease and overlapping live paths need --force)\n'
+  printf '  pickup <slug> --agent <you>                      reclaim a stale claimed lease with its recorded paths; prints resume steps (hygiene + check before submit)\n'
   printf '  heartbeat [--note "<text>"] [--slug <lease>]          stamp the live lease activity time and optional "what I am working on" note (peers shows active vs idle)\n'
   printf '  submit [--force]                                    submit the current wt/<slug> claimed lease; commits are checked against the claimed paths and uncommitted files are refused (--force overrides both, logged to the lease)\n'
   printf '  release <slug> [--force]                            release a claimed lease that will never be submitted (idle or abandoned): done, worktree removed, dirty bytes saved to a ref, a branch with commits kept\n'
@@ -2400,6 +2446,8 @@ main() {
   case "$cmd" in
     claim)
       shift; do_claim "$@" ;;
+    pickup)
+      shift; do_pickup "$@" ;;
     heartbeat)
       shift; do_heartbeat "$@" ;;
     submit)

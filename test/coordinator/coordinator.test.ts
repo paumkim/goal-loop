@@ -750,11 +750,41 @@ describe("coordinator release", () => {
     expect(stale).toHaveLength(1)
     expect(stale[0].level).toBe("warn")
     expect(stale[0].message).toContain("coordinator release stale-doctor")
-    expect(stale[0].message).toContain("coordinator claim stale-doctor --agent <you> --paths src/,docs/ --force")
+    expect(stale[0].message).toContain("coordinator pickup stale-doctor --agent <you>")
     expect(lease("stale-doctor").status).toBe("claimed")
     expect(lease("stale-doctor").activityAt).toBe("2020-01-01T00:00:00Z")
   })
+})
 
+describe("pickup takes over a stale claimed lease with its recorded paths", () => {
+  test("reclaims the lease for a new agent without touching worktree bytes", () => {
+    setup("true")
+    expect(run(dir, ["claim", "stale-pickup", "--agent", "old", "--paths", "src/,docs/"]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-stale-pickup")
+    writeFileSync(join(wt, "wip.txt"), "uncommitted\n")
+    const picked = run(dir, ["pickup", "stale-pickup", "--agent", "new"])
+    expect(picked.status).toBe(0)
+    expect(picked.stdout).toContain("recorded paths: src/,docs/")
+    expect(picked.stdout).toContain("code-hygiene.sh")
+    expect(lease("stale-pickup").agent).toBe("new")
+    expect(lease("stale-pickup").paths).toBe("src/,docs/")
+    expect(lease("stale-pickup").status).toBe("claimed")
+    // The dead session's uncommitted work is still there to resume.
+    expect(readFileSync(join(wt, "wip.txt"), "utf8")).toBe("uncommitted\n")
+  })
+
+  test("refuses unknown and done leases", () => {
+    setup("true")
+    expect(run(dir, ["pickup", "no-such-lease", "--agent", "new"]).status).toBe(1)
+    expect(run(dir, ["claim", "done-pickup", "--agent", "old", "--paths", "."]).status).toBe(0)
+    expect(run(dir, ["release", "done-pickup"]).status).toBe(0)
+    const again = run(dir, ["pickup", "done-pickup", "--agent", "new"])
+    expect(again.status).toBe(1)
+    expect(again.stderr).toContain("cannot overwrite")
+  })
+})
+
+describe("doctor --json healthy object", () => {
   test("doctor --json emits one machine-readable object in the healthy case", () => {
     setup("true")
     const doc = run(dir, ["doctor", "--json"])
