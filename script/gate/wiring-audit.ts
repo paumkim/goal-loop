@@ -133,6 +133,98 @@ check(
   !/on that wake, run/.test(plannerSrc) && !/drain the merge queue/.test(waitSrc),
   "no retired poll-the-queue directive in the agent flow or the gate",
 )
+// ---- 7. retired surfaces stay retired; setup-closure wiring stays connected ----------------------------
+// Negative/exhaustiveness invariants migrated here from the residual src-read test pins
+// (residual-src-read-gate-sweep): a behavioral test can red only on code it exercises, so retired-symbol
+// absence, legacy-name absence and per-file log-site counts are mechanical source assertions — this
+// script's job. Reachable behavior stays in tests (plugin ids via the default exports, loop admission
+// via injected deps, registry/planner via capture harnesses); what has no harness is pinned here.
+const stripComments = (raw: string): string => raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
+const absentWords = (id: string, files: readonly string[], words: readonly string[], strip = false): void => {
+  const hits: string[] = []
+  for (const file of files) {
+    const text = strip ? stripComments(read(file)) : read(file)
+    for (const word of words) if (new RegExp(`\\b${word.replace(/[.*+?^${"}"}()|[\]\\]/g, "\\$&")}\\b`).test(text)) hits.push(`${file}:${word}`)
+  }
+  check(id, hits.length === 0, hits.length ? `still present: ${hits.join(", ")}` : `${words.length} retired term(s) absent from ${files.length} file(s)`)
+}
+absentWords("retired-headless-symbols-absent", ["src/runtime/background.ts", "src/plugin/hooks/tools.ts", "src/plugin/host-hooks.ts"], [
+  "noteHeadless", "settleHeadless", "headlessCount", "headlessToolSignal", "headlessReportName",
+  "headlessReportNameFromText", "HEADLESS_DISPATCH_TOOLS", "HeadlessToolEvent", "HeadlessToolSignal",
+  "headless_run", "headless_prompt", "headless_wait", "headless_stop",
+])
+absentWords("retired-legacy-loop-symbols-absent", ["src/runtime/controller/core.ts", "src/runtime/evaluator.ts", "src/runtime/compactor.ts"], [
+  "loopAdvance", "armFromPrompt", "onCompactionLanded", "nextGoal", "summarize", "compactAtBoundary", "isBusy", "passGate",
+])
+absentWords("retired-identifier-vocabulary-absent", [
+  "src/index.ts", "src/runtime/evaluator.ts", "src/core/judging/evaluator-agent.ts", "src/core/prompts.ts",
+  "src/plugin/setup.ts", "src/plugin/harness/index.ts", "src/core/prompts/evaluator.ts", "src/core/ui/hud.ts", "src/agents/registry.ts",
+], ["judgeChildren", "pluginJudgeIDs", "spawnJudge", "judgeGenerate", "asJudgeError", "armScope", "PLANNER_AGENT_ID", "plannerChildren"])
+{
+  const legacyHits: string[] = []
+  for (const file of ["src/plugin/setup.ts", "src/tui/app.tsx", "src/core/judging/mirror.ts"]) {
+    const text = read(file)
+    for (const term of ["opencode-goal.tui", "opencode-goal-mirror", 'PLUGIN_ID = "opencode-goal"']) if (text.includes(term)) legacyHits.push(`${file}:${term}`)
+  }
+  check("legacy-product-names-absent", legacyHits.length === 0, legacyHits.length ? `still present: ${legacyHits.join(", ")}` : "no pre-rename product name in setup/app/mirror sources")
+  const present: Array<[string, string]> = [
+    ["src/plugin/setup.ts", "evaluatorChildren"], ["src/plugin/setup.ts", "nativeVerdict"], ["src/plugin/setup.ts", "spawnEvaluator"],
+    ["src/runtime/evaluator.ts", "evaluatorGenerate"], ["src/agents/prompts/evaluator.ts", "armPlanScope"],
+    ["src/agents/planner.ts", "PLAN_COMPLETION_KIND"], ["src/plugin/harness/index.ts", "PLAN_COMPLETION_KIND"],
+    ["src/core/foundation/config.ts", "OPENCODE_GOAL_"],
+  ]
+  const missing = present.filter(([file, term]) => !read(file).includes(term)).map(([file, term]) => `${file}:${term}`)
+  check("evaluator-wiring-present", missing.length === 0, missing.length ? `missing: ${missing.join(", ")}` : `${present.length} evaluator wiring terms present`)
+}
+{
+  const commandSrc = read("src/plugin/goal-loop/command.ts")
+  const rawSrc = read("src/plugin/goal-loop/raw-directive.ts")
+  const sharedSrc = read("src/plugin/commands/shared.ts")
+  const registrySrc = read("src/agents/registry.ts")
+  const armCalls = sharedSrc.match(/await arm\s*\(\{/g)?.length ?? 0
+  const problems: string[] = []
+  for (const [name, src] of [["command.ts", commandSrc], ["raw-directive.ts", rawSrc]] as const) {
+    if (!/startQueueLoop\s*\(/.test(src)) problems.push(`${name}: no startQueueLoop(`)
+    if (!src.includes("maxLoops")) problems.push(`${name}: no maxLoops`)
+    if (/\barm\s*\(/.test(src)) problems.push(`${name}: still calls arm(`)
+  }
+  if (armCalls !== 1) problems.push(`shared.ts: ${armCalls} await arm({ call(s), need exactly 1`)
+  if (!sharedSrc.includes("executeArming")) problems.push("shared.ts: no executeArming")
+  const updates = registrySrc.match(/editor\.update\(/g)?.length ?? 0
+  if (updates !== 1) problems.push(`registry.ts: ${updates} editor.update( call(s), need exactly 1`)
+  if (!registrySrc.includes('agent.name = asAgentName("Evaluator")')) problems.push("registry.ts: Evaluator name missing")
+  if (!registrySrc.includes("agent.hidden = false")) problems.push("registry.ts: visible-agent flag missing")
+  check("loop-admission-wiring", problems.length === 0, problems.length ? problems.join("; ") : "both /loop paths start the queue loop; one /goal arm({ kernel; one visible Evaluator")
+}
+{
+  const appText = stripComments(["src/tui/app.tsx", "src/tui/actions.ts", "src/tui/app-helpers.ts"].map(read).join("\n"))
+  const mountText = stripComments(read("src/tui/mount.tsx"))
+  const problems: string[] = []
+  if (/error\.stack/.test(appText)) problems.push("app/actions/helpers render error.stack")
+  if (/String\(error instanceof Error \? error : error\)/.test(appText)) problems.push("tautological raw-error String() in a toast")
+  if (/safeToast\(\{ title: "(?!goal plugin notice handler failed)[^"]*failed"/.test(appText)) problems.push("a failed-action toast bypasses toastError")
+  if (appText.includes("catch {}")) problems.push("app/actions/helpers swallow a fault in an empty catch")
+  const fallback = appText.slice(appText.indexOf("<ErrorBoundary"), appText.indexOf("</ErrorBoundary>"))
+  if (!fallback.includes('logUiError("dialog render failed", error)')) problems.push("ErrorBoundary fallback lost its full-error log call")
+  if (!fallback.includes("{userFacingError(error)}")) problems.push("ErrorBoundary fallback lost its plain user line")
+  if (mountText.includes("catch {}")) problems.push("mount swallows a fault in an empty catch")
+  if (mountText.includes("MENU_WIRING")) problems.push("mount regained the always-true MENU_WIRING guard")
+  if (mountText.includes("wiring.copy")) problems.push("mount regained wiring.copy")
+  const counted: Array<[string, number, RegExp | string]> = [
+    ["src/tui/hud/card.tsx", 5, /catch \{\s*\}/],
+    ["src/tui/dialog/status/body.tsx", 11, "catch {"],
+    ["src/tui/session-cache.ts", 3, "catch {"],
+    ["src/tui/rpc-pump-setup.ts", 4, "catch {"],
+    ["src/tui/history/index.tsx", 2, /catch \{\s*\}/],
+  ]
+  for (const [file, expected, silent] of counted) {
+    const text = stripComments(read(file))
+    const found = text.match(/logUiError\(/g)?.length ?? 0
+    if (found !== expected) problems.push(`${file}: ${found} logUiError site(s), need exactly ${expected}`)
+    if (typeof silent === "string" ? text.includes(silent) : silent.test(text)) problems.push(`${file}: silent empty catch`)
+  }
+  check("tui-error-surface-guards", problems.length === 0, problems.length ? problems.join("; ") : "no raw stack/tautology/silent catch; ErrorBoundary slice and per-file log counts hold")
+}
 // ---- report -------------------------------------------------------------------------------------------
 for (const c of checks) console.log(`${c.ok ? "PASS" : "FAIL"}  ${c.id.padEnd(34)} ${c.detail}`)
 const failed = checks.filter((c) => !c.ok).length

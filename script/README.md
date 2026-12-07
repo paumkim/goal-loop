@@ -15,7 +15,7 @@ lives in exactly one group below and is linked from this file.
 | `spec-check.ts` | Compute pack/test counts at gate time; never writes a marker. |
 | `tui-load-check.ts` | Load the built TUI entry to catch wiring errors a typecheck misses. |
 | `version-pins.ts` | Fail when README/install/CLI release pins drift from `package.json`. |
-| `wiring-audit.ts` | Pin config fields, env vars and command/route wiring to real consumers. |
+| `wiring-audit.ts` | Pin config fields, env vars and command/route wiring to real consumers; retired surfaces, legacy names and TUI error guards stay retired. |
 
 `bun run check` is the single entry point. CI and `coordinator merge-next` both call it, so a
 change that bypasses a local run still meets the same gate before landing.
