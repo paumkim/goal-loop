@@ -4258,6 +4258,21 @@
       "submittedAt": "2026-12-07T10:05:34Z",
       "mergedAt": "2026-12-07T10:08:23Z",
       "mergedInto": "dev"
+    },
+    "coordinator-dispatcher-argv": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,test/coordinator/coordinator-cli-args.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/coordinator-dispatcher-argv",
+      "worktree": "worktree/wt-coordinator-dispatcher-argv",
+      "status": "done",
+      "createdAt": "2026-12-07T10:14:36Z",
+      "activityAt": "2026-12-07T10:21:30Z",
+      "activity": "submitted coordinator-dispatcher-argv — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T10:14:36Z",
+      "submittedAt": "2026-12-07T10:21:30Z",
+      "mergedAt": "2026-12-07T10:24:20Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
