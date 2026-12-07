@@ -4,20 +4,28 @@
  * The rename touched the product, package, plugin ids, CLI file and mirror dir. Every field that names
  * the product must agree with the one shipped identity, so this suite pins the fields that can drift
  * independently: `package.json` `name`, the lockfile workspace `name`, the `bin` map (including the
- * legacy alias), the server/TUI plugin ids (source and shipped `dist/tui.js`), the mirror directory,
- * the docs search index, and the documented option floors against `resolveConfig()`.
+ * legacy alias), the server/TUI plugin ids (the shipped default exports, plus `dist/tui.js`), the
+ * default mirror directory (a real write/read roundtrip), the docs search index, and the documented
+ * option floors against `resolveConfig()`.
  *
  * Deliberate legacy names are NOT asserted away: `OPENCODE_GOAL_*` env vars, the `opencode-goal` bin
  * alias, `PLUGIN_PACKAGE = "opencode-goalv2"` and the pre-rename GitHub repo slug are the
  * back-compat surface.
  *
- * Formally kept pin (residual-src-read-test-pins): the name/id literals below live in setup
- * closures, and retired-identifier absence is an invariant no behavioral test can red.
+ * Retired-identifier absence and evaluator-wiring presence in the sources are mechanical invariants
+ * with no behavioral harness; they live in the wiring-audit gate (script/gate/wiring-audit.ts:
+ * retired-identifier-vocabulary-absent, legacy-product-names-absent, evaluator-wiring-present), not
+ * here. This suite reads only shipped artifacts and docs as text.
  */
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync, statSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { resolveConfig } from "../../src/core/foundation/config.ts"
+import type { GoalSnapshot, UsageSnapshot } from "../../src/core/foundation/types.ts"
+import { createGoalMirror } from "../../src/core/judging/mirror.ts"
+import serverPlugin from "../../src/plugin/setup.ts"
+import tuiPlugin from "../../src/tui/app.tsx"
 const ROOT = join(import.meta.dir, "..", "..")
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8")
 const pkg = JSON.parse(read("package.json")) as {
@@ -26,6 +34,7 @@ const pkg = JSON.parse(read("package.json")) as {
   bin: Record<string, string>
   files: string[]
 }
+const zero: UsageSnapshot = { cost: 0, input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
 describe("name fields", () => {
   test("package.json names the package goal-loop", () => {
     expect(pkg.name).toBe("goal-loop")
@@ -42,14 +51,42 @@ describe("name fields", () => {
     expect(read("bin/goal-loop.mjs")).toContain(`const FALLBACK_VERSION = "${pkg.version}"`)
     expect(pkg.files).toContain("install.sh")
   })
-  test("plugin ids are goal-loop (server) and goal-loop.tui (TUI), in source and shipped dist", () => {
-    expect(read("src/plugin/setup.ts")).toContain('const PLUGIN_ID = "goal-loop"')
-    expect(read("src/tui/app.tsx")).toContain('id: "goal-loop.tui"')
+  test("plugin ids are goal-loop (server) and goal-loop.tui (TUI), via the shipped default exports and dist", () => {
+    expect((serverPlugin as unknown as { id: string }).id).toBe("goal-loop")
+    expect((tuiPlugin as unknown as { id: string }).id).toBe("goal-loop.tui")
     expect(read("dist/tui.js")).toContain("goal-loop.tui")
     expect(read("dist/tui.js")).not.toContain("opencode-goal.tui")
   })
-  test("the mirror directory is goal-loop-mirror in code and in the config docs", () => {
-    expect(read("src/core/judging/mirror.ts")).toContain('join(tmpdir(), "goal-loop-mirror")')
+  test("the mirror directory is goal-loop-mirror: the default mirror writes there, and the config docs say so", () => {
+    const mirror = createGoalMirror()
+    const sessionID = "ses_namefields_mirror"
+    const snapshot: GoalSnapshot = {
+      version: 1,
+      id: "goal-namefields",
+      sessionID,
+      directory: "/tmp/m",
+      condition: "ship it",
+      status: "achieved",
+      reason: "met: shipped",
+      setAt: 1_800_000_000_000,
+      startedAt: 1_800_000_000_000,
+      turns: 1,
+      stall: 0,
+      retries: 0,
+      checkins: 0,
+      baseline: zero,
+      history: [],
+      elapsedMs: 0,
+      evaluating: false,
+      waiting: false,
+    }
+    try {
+      mirror.write(snapshot)
+      expect(existsSync(join(tmpdir(), "goal-loop-mirror", `${sessionID}.json`))).toBe(true)
+      expect(mirror.read(sessionID, "/tmp/m")?.condition).toBe("ship it")
+    } finally {
+      mirror.remove(sessionID)
+    }
     expect(read("docs/config.html")).toContain("/goal-loop-mirror/")
   })
   test("the docs search index advertises the goal-loop CLI, not a removed npm global install", () => {
@@ -87,12 +124,12 @@ describe("SPEC naming declaration", () => {
       expect(namingBlock, `${legacy} is declared legacy`).toContain(legacy)
       expect(namingBlock, `${legacy} maps to ${current}`).toContain(current)
     }
+    // The current names exist behaviorally above: the shipped TUI plugin id, the default mirror dir.
     expect(existsSync(join(ROOT, "bin/goal-loop.mjs"))).toBe(true)
-    expect(read("src/tui/app.tsx")).toContain("goal-loop.tui")
-    expect(read("src/core/judging/mirror.ts")).toContain("goal-loop-mirror")
+    expect((tuiPlugin as unknown as { id: string }).id).toBe("goal-loop.tui")
   })
-  test("shipped code carries no pre-rename product name outside the declared legacy surface", () => {
-    for (const file of ["src/plugin/setup.ts", "src/tui/app.tsx", "src/core/judging/mirror.ts", "dist/tui.js", "bin/goal-loop.mjs"]) {
+  test("shipped artifacts carry no pre-rename product name outside the declared legacy surface", () => {
+    for (const file of ["dist/tui.js", "bin/goal-loop.mjs"]) {
       const text = read(file)
       expect(text, file).not.toContain("opencode-goal.tui")
       expect(text, file).not.toContain("opencode-goal-mirror")
@@ -103,7 +140,7 @@ describe("SPEC naming declaration", () => {
     expect(pkg.bin["opencode-goal"]).toBe("./bin/goal-loop.mjs")
     expect(read("bin/goal-loop.mjs")).toContain('export const PLUGIN_PACKAGE = "opencode-goalv2"')
     expect(read("bin/goal-loop.mjs")).toContain("github:paumkim/goal-loop#v")
-    expect(read("src/core/foundation/config.ts")).toContain("OPENCODE_GOAL_")
+    // The OPENCODE_GOAL_ env prefix itself is pinned in the sources by the wiring-audit gate.
   })
 
   test("evaluator vocabulary: judge is a prose verb, checking is UI-only, identifiers use evaluator", () => {
@@ -111,36 +148,7 @@ describe("SPEC naming declaration", () => {
     expect(namingBlock).toContain("prose verb")
     expect(namingBlock).toContain("`checking` is the literal TUI label")
     expect(namingBlock).toContain("armPlanScope")
-    // Cover the split implementation homes too: the old facades cannot contain these identifiers.
-    for (const file of [
-      "src/index.ts",
-      "src/runtime/evaluator.ts",
-      "src/core/judging/evaluator-agent.ts",
-      "src/core/prompts.ts",
-      "src/plugin/setup.ts",
-      "src/plugin/harness/index.ts",
-      "src/core/prompts/evaluator.ts",
-      "src/core/ui/hud.ts",
-    ]) {
-      const text = read(file)
-      expect(text, `${file}: judgeChildren`).not.toMatch(/\bjudgeChildren\b/)
-      expect(text, `${file}: pluginJudgeIDs`).not.toMatch(/\bpluginJudgeIDs\b/)
-      expect(text, `${file}: spawnJudge`).not.toMatch(/\bspawnJudge\b/)
-      expect(text, `${file}: judgeGenerate`).not.toMatch(/\bjudgeGenerate\b/)
-      expect(text, `${file}: asJudgeError`).not.toMatch(/\basJudgeError\b/)
-      expect(text, `${file}: armScope`).not.toMatch(/\barmScope\b/)
-      expect(text, `${file}: PLANNER_AGENT_ID`).not.toMatch(/\bPLANNER_AGENT_ID\b/)
-      expect(text, `${file}: plannerChildren`).not.toMatch(/\bplannerChildren\b/)
-    }
-    // One agent identity: the arm-time plan is a completion kind on the Evaluator child, not a second agent.
-    expect(read("src/agents/registry.ts")).not.toContain("PLANNER_AGENT_ID")
-    expect(read("src/agents/planner.ts")).toContain("PLAN_COMPLETION_KIND")
-    expect(read("src/plugin/harness/index.ts")).toContain("PLAN_COMPLETION_KIND")
-    expect(read("src/plugin/setup.ts")).toContain("evaluatorChildren")
-    expect(read("src/plugin/setup.ts")).toContain("nativeVerdict")
-    expect(read("src/plugin/setup.ts")).toContain("spawnEvaluator")
-    expect(read("src/plugin/setup.ts")).not.toContain("pluginEvaluatorIDs")
-    expect(read("src/runtime/evaluator.ts")).toContain("evaluatorGenerate")
-    expect(read("src/agents/prompts/evaluator.ts")).toContain("armPlanScope")
+    // Identifier absence/presence in the sources is mechanical and pinned in the wiring-audit gate
+    // (retired-identifier-vocabulary-absent, evaluator-wiring-present).
   })
 })
