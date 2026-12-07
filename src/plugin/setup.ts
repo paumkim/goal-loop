@@ -267,7 +267,7 @@ export default Plugin.define({
       // .term in that subfolder. resolveProjectRoot returns the repo root for a subfolder and the
       // directory itself outside a repo, so the runtime-only path still applies there.
       const projectRoot = resolveProjectRoot(ctx.location.directory)
-      const startup = ensureStartupScaffold({ projectRoot, learningPath: config.learning.path })
+      const startup = ensureStartupScaffold({ projectRoot, pluginRoot, learningPath: config.learning.path })
       if (startup.created.length > 0 || startup.notes.length > 0) {
         log.info("startup scaffold", { created: startup.created, existing: startup.existing, notes: startup.notes })
       } else {

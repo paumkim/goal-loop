@@ -675,7 +675,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
  * Git-only pieces (coordinator layout, `dev` branch) wait for a real repository.
  * Never fails goal arming.
  */
-export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectRoot" | "learningPath">): WorkflowLayoutResult {
+export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectRoot" | "learningPath" | "pluginRoot">): WorkflowLayoutResult {
   const { projectRoot, learningPath } = options
   const created: string[] = []
   const existing: string[] = []

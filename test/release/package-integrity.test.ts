@@ -30,11 +30,14 @@ const FORBIDDEN: readonly RegExp[] = [
   /(^|\/)worktree(\/|$)/,
   /(^|\/)worktrees(\/|$)/, // legacy dir must not leak into the tarball either
   /(^|\/)node_modules(\/|$)/,
-  /(^|\/)scripts(\/|$)/,
+  /(^|\/)scripts(\/|$)/, // dev script dirs must not leak in; the shipped skill payload under .agents/skills/clean-code-habits/scripts is exempted in forbiddenIn below
   /(^|\/)opencode\.jsonc?$/,
   /\.test\.tsx?$/,
 ]
-const forbiddenIn = (paths: readonly string[]): string[] => paths.filter((path) => FORBIDDEN.some((pattern) => pattern.test(path)))
+const forbiddenIn = (paths: readonly string[]): string[] =>
+  paths.filter(
+    (path) => !path.startsWith(".agents/skills/clean-code-habits/") && FORBIDDEN.some((pattern) => pattern.test(path)),
+  )
 
 const packPaths = (args: string[]): { filename: string; paths: string[] } => {
   const out = execFileSync("npm", ["pack", "--ignore-scripts", "--json", ...args], {
@@ -122,7 +125,7 @@ describe("package integrity", () => {
     // The coordinator siblings are load-bearing, not optional extras: bin/coordinator
     // sources merge-next.sh and opencode-sessions.sh from its own directory and invokes
     // advancement-checklist from there, so a tarball missing any of them breaks merge-next.
-    for (const required of ["LICENSE", "README.md", "package.json", "index.ts", "tui.ts", "rpc.ts", "dist/tui.js", "bin/goal-loop.mjs", "install.sh", "packages/coordinator/bin/coordinator", "packages/coordinator/bin/merge-next.sh", "packages/coordinator/bin/opencode-sessions.sh", "packages/coordinator/bin/advancement-checklist", "packages/coordinator/README.md"]) {
+    for (const required of ["LICENSE", "README.md", "package.json", "index.ts", "tui.ts", "rpc.ts", "dist/tui.js", "bin/goal-loop.mjs", "install.sh", "packages/coordinator/bin/coordinator", "packages/coordinator/bin/merge-next.sh", "packages/coordinator/bin/opencode-sessions.sh", "packages/coordinator/bin/advancement-checklist", "packages/coordinator/README.md", ".agents/skills/clean-code-habits/SKILL.md", ".agents/skills/clean-code-habits/scripts/code-hygiene.sh"]) {
       expect(paths, `tarball is missing ${required}`).toContain(required)
     }
     // Deliberately relaxed: the exact tarball count is computed fresh by `script/gate/spec-check.ts`

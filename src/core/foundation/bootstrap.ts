@@ -10,7 +10,7 @@
  * setup/goal arming cannot crash.
  */
 import { spawnSync } from "node:child_process"
-import { statSync } from "node:fs"
+import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { ensureGitRepoStartup, ensureRuntimeOnlyStartup, type WorkflowLayoutResult } from "./workflow.ts"
 
@@ -69,6 +69,8 @@ export function hasJq(): boolean {
 
 interface StartupScaffoldOptions {
   readonly projectRoot: string
+  /** Absolute plugin root, if known; the clean-code-habits skill seeds from here. */
+  readonly pluginRoot?: string
   /** Learning log path from config (relative to project root or absolute). */
   readonly learningPath?: string
 }
@@ -80,15 +82,74 @@ interface StartupScaffoldOptions {
  * artifacts. Outside git repos provisions the same docs blueprint plus runtime-only
  * goal dirs with a clear note. Always idempotent, never overwrites, never throws.
  */
+/**
+ * Seed the clean-code-habits skill (SKILL.md + hygiene script + references) from
+ * the plugin checkout into the project, create-if-missing only. This is what makes
+ * the cleancode merge gate reproducible on a clean machine: the shipped plugin
+ * carries the skill, bootstrap lands it in each repo, and the advancement
+ * checklist finds the script where it expects it. No plugin root -> silent skip
+ * (direct unit calls); a plugin root without the skill -> traced note.
+ */
+const seedCleanCodeSkill = (
+  projectRoot: string,
+  pluginRoot: string | undefined,
+  created: string[],
+  existing: string[],
+  notes: string[],
+): void => {
+  if (!pluginRoot) return
+  const relDir = join(".agents", "skills", "clean-code-habits")
+  const sourceDir = join(pluginRoot, relDir)
+  if (!presentOrUnknown(sourceDir)) {
+    notes.push(`clean-code-habits skill not found under plugin root ${pluginRoot}; cleancode gate script not seeded`)
+    return
+  }
+  const walk = (dir: string, prefix: string): void => {
+    for (const name of readdirSync(dir)) {
+      const full = join(dir, name)
+      const rel = prefix ? `${prefix}/${name}` : name
+      if (statSync(full).isDirectory()) {
+        walk(full, rel)
+        continue
+      }
+      const label = `.agents/skills/clean-code-habits/${rel}`
+      const dest = join(projectRoot, relDir, rel)
+      if (presentOrUnknown(dest)) {
+        existing.push(label)
+        continue
+      }
+      mkdirSync(dirname(dest), { recursive: true })
+      try {
+        const content = readFileSync(full, "utf8")
+        writeFileSync(dest, content.endsWith("\n") ? content : `${content}\n`, { encoding: "utf8", flag: "wx" })
+        created.push(label)
+      } catch (error) {
+        if ((error as { code?: unknown } | null)?.code === "EEXIST") existing.push(label)
+        else throw error
+      }
+      if (rel.endsWith(".sh") && presentOrUnknown(dest)) {
+        try {
+          chmodSync(dest, 0o755)
+        } catch {
+          // Best effort: the checklist invokes via bash when needed; never fail startup.
+        }
+      }
+    }
+  }
+  walk(sourceDir, "")
+}
+
 export function ensureStartupScaffold(options: StartupScaffoldOptions): WorkflowLayoutResult {
-  const { projectRoot, learningPath } = options
+  const { projectRoot, pluginRoot, learningPath } = options
   try {
     // A presence-unknown `.git` (ELOOP/EACCES) still takes the git path: every write below
     // is tri-state/`wx`-guarded, while runtime-only would skip the whole workflow scaffold.
-    if (!presentOrUnknown(join(projectRoot, ".git"))) {
-      return ensureRuntimeOnlyStartup({ projectRoot, learningPath })
-    }
-    return ensureGitRepoStartup({ projectRoot, learningPath })
+    const base = !presentOrUnknown(join(projectRoot, ".git"))
+      ? ensureRuntimeOnlyStartup({ projectRoot, pluginRoot, learningPath })
+      : ensureGitRepoStartup({ projectRoot, pluginRoot, learningPath })
+    const result: WorkflowLayoutResult = { created: [...base.created], existing: [...base.existing], notes: [...base.notes] }
+    seedCleanCodeSkill(projectRoot, pluginRoot, result.created as string[], result.existing as string[], result.notes as string[])
+    return result
   } catch (error) {
     return { created: [], existing: [], notes: [`startup scaffold failed: ${String(error)}`] }
   }
