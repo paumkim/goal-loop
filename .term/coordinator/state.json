@@ -3778,6 +3778,21 @@
       ],
       "mergedAt": "2026-12-07T02:38:01Z",
       "mergedInto": "dev"
+    },
+    "src-read-pin-residuals": {
+      "agent": "build",
+      "paths": "test/,script/,docs/,SPEC.md",
+      "branch": "wt/src-read-pin-residuals",
+      "worktree": "worktree/wt-src-read-pin-residuals",
+      "status": "done",
+      "createdAt": "2026-12-07T02:43:27Z",
+      "activityAt": "2026-12-07T02:48:37Z",
+      "activity": "submitted src-read-pin-residuals — awaiting merge",
+      "session": "ses_db1bf3851ffepmCVAkTiiYouPp",
+      "sessionAt": "2026-12-07T02:43:27Z",
+      "submittedAt": "2026-12-07T02:48:37Z",
+      "mergedAt": "2026-12-07T02:51:04Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
