@@ -3836,6 +3836,19 @@
       "submittedAt": "2026-12-07T03:51:09Z",
       "mergedAt": "2026-12-07T03:53:33Z",
       "mergedInto": "dev"
+    },
+    "stale-pickup": {
+      "agent": "subq-savant",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,packages/coordinator/README.md,SPEC.md,docs/changelog.html",
+      "branch": "wt/stale-pickup",
+      "worktree": "worktree/wt-stale-pickup",
+      "status": "done",
+      "createdAt": "2026-12-07T04:01:25Z",
+      "activityAt": "2026-12-07T04:01:25Z",
+      "activity": "submitted stale-pickup — awaiting merge",
+      "submittedAt": "2026-12-07T04:01:25Z",
+      "mergedAt": "2026-12-07T04:03:47Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
