@@ -108,9 +108,19 @@ export const createGoalMirror = (dir: string = join(tmpdir(), "goal-loop-mirror"
     try {
       const raw = readFileSync(fileFor(dir, sessionID), "utf8")
       const parsed = parseGoalSnapshot(JSON.parse(raw))
-      if (!parsed) return undefined
-      // A record whose sessionID disagrees with the requested one is corrupt, not usable optimism.
-      if (parsed.sessionID !== sessionID) return undefined
+      if (!parsed) {
+        // Well-formed JSON with the wrong snapshot shape is corrupt like malformed JSON, not the
+        // ordinary absent mirror (ENOENT above): warn once per distinct failure instead of folding
+        // silently to "no goal" on every tick with no trace.
+        warnReadFailureOnce(sessionID, new Error("goal mirror record has invalid shape"))
+        return undefined
+      }
+      // A record whose sessionID disagrees with the requested one is corrupt, not usable optimism —
+      // and not silence either: it warns once per distinct failure, like every other corrupt read.
+      if (parsed.sessionID !== sessionID) {
+        warnReadFailureOnce(sessionID, new Error("goal mirror record sessionID mismatch"))
+        return undefined
+      }
       // Same directory discipline as the `changed` intake: a foreign project's record never paints here.
       if (directory && !sameDirectory(parsed.directory, directory)) return undefined
       readFailureBySession.delete(sessionID)

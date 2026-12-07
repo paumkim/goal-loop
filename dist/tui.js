@@ -5521,10 +5521,14 @@ var createGoalMirror = (dir = join2(tmpdir(), "goal-loop-mirror")) => {
     try {
       const raw = readFileSync(fileFor(dir, sessionID), "utf8");
       const parsed = parseGoalSnapshot(JSON.parse(raw));
-      if (!parsed)
+      if (!parsed) {
+        warnReadFailureOnce(sessionID, new Error("goal mirror record has invalid shape"));
         return;
-      if (parsed.sessionID !== sessionID)
+      }
+      if (parsed.sessionID !== sessionID) {
+        warnReadFailureOnce(sessionID, new Error("goal mirror record sessionID mismatch"));
         return;
+      }
       if (directory && !sameDirectory(parsed.directory, directory))
         return;
       readFailureBySession.delete(sessionID);
