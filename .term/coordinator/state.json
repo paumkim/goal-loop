@@ -4518,6 +4518,26 @@
       ],
       "mergedAt": "2026-12-07T14:40:26Z",
       "mergedInto": "dev"
+    },
+    "coordinator-shell-folds-remaining": {
+      "agent": "tinsel-alpha",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/opencode-sessions.sh,test/coordinator,packages/coordinator/test,SPEC.md",
+      "branch": "wt/coordinator-shell-folds-remaining",
+      "worktree": "worktree/wt-coordinator-shell-folds-remaining",
+      "status": "done",
+      "createdAt": "2026-12-07T14:45:57Z",
+      "activityAt": "2026-12-07T14:53:40Z",
+      "activity": "submitted coordinator-shell-folds-remaining — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T14:45:57Z",
+      "submittedAt": "2026-12-07T14:53:40Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-07T14:53:40Z",
+      "forcedScopeFiles": [
+        "packages/coordinator/bin/merge-next.sh"
+      ],
+      "mergedAt": "2026-12-07T14:56:46Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
