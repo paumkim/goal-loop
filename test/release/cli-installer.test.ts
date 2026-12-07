@@ -357,6 +357,63 @@ describe("runCli (exit codes and messages)", () => {
     expect(r.code).toBe(0);
     expect(r.stdout).toMatch(/\d+\.\d+\.\d+/);
   });
+
+  test("status --dry-run exits 2 instead of silently ignoring the flag", async () => {
+    const home = fakeHome();
+    const r = await runCli(["status", "--dry-run"], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("--dry-run only applies to install, uninstall, update, channel and updates");
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("unknown flag beats --help: --bogus --help exits 2", async () => {
+    const r = await runCli(["--bogus", "--help"], { env: envFor(fakeHome()), cwd: tmpdir() });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("unknown flag --bogus (try: goal-loop --help)");
+  });
+
+  test("unknown command beats --help: bogus --help exits 2", async () => {
+    const r = await runCli(["bogus", "--help"], { env: envFor(fakeHome()), cwd: tmpdir() });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("unknown command 'bogus' (try: goal-loop --help)");
+  });
+
+  test("unexpected argument beats --help: status junk --help exits 2", async () => {
+    const r = await runCli(["status", "junk", "--help"], { env: envFor(fakeHome()), cwd: tmpdir() });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("unexpected argument junk (try: goal-loop --help)");
+  });
+
+  test("status --help still prints usage and exits 0", async () => {
+    const r = await runCli(["status", "--help"], { env: envFor(fakeHome()), cwd: tmpdir() });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("goal-loop status");
+  });
+
+  test("--version is only honored as the sole argument", async () => {
+    for (const argv of [["status", "--version"], ["channel", "--version"], ["channel", "-v"]]) {
+      const r = await runCli(argv, { env: envFor(fakeHome()), cwd: tmpdir() });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("--version only applies on its own");
+    }
+    const sole = await runCli(["-v"], { env: envFor(fakeHome()), cwd: tmpdir() });
+    expect(sole.code).toBe(0);
+    expect(sole.stdout).toMatch(/\d+\.\d+\.\d+/);
+  });
+
+  test("unknown flag beats --version: --bogus --version exits 2 on --bogus", async () => {
+    const r = await runCli(["--bogus", "--version"], { env: envFor(fakeHome()), cwd: tmpdir() });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("unknown flag --bogus");
+  });
+
+  test("--global with --project exits 2 as a usage error", async () => {
+    const home = fakeHome();
+    const r = await runCli(["status", "--global", "--project"], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("--global and --project are mutually exclusive");
+    rmSync(home, { recursive: true, force: true });
+  });
 });
 
 describe("uninstall with a missing entry and a pre-install backup", () => {

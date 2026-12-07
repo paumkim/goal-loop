@@ -289,6 +289,27 @@ describe("advancement-checklist", () => {
     expect(okMap(rec).cleancode).toBe("no")
   })
 
+  test("more than five arguments exits 2 with usage instead of ignoring the extra", () => {
+    const { dir, old, next } = fixture()
+    const r = spawnSync("bash", [helper, dir, old, next, "my-lease", "yes", "extra"], { encoding: "utf8" })
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain("usage: advancement-checklist")
+  })
+
+  test("a green value other than yes or no exits 2 with usage", () => {
+    const { dir, old, next } = fixture()
+    const r = spawnSync("bash", [helper, dir, old, next, "my-lease", "maybe"], { encoding: "utf8" })
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain("usage: advancement-checklist")
+  })
+
+  test("a flag-like repo argument exits 2 with usage instead of an all-no verdict", () => {
+    const { old, next } = fixture()
+    const r = spawnSync("bash", [helper, "--help", old, next, "my-lease", "yes"], { encoding: "utf8" })
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain("usage: advancement-checklist")
+  })
+
   test("a failed declaration points at docs/changelog.html and the line to edit", () => {
     const { dir, old } = fixture()
     writeFileSync(join(dir, "docs", "changelog.html"), "<html><!-- changes:start --><!-- changes:end --></html>\n")

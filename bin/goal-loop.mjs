@@ -1244,16 +1244,10 @@ export function status(args, opts = {}) {
 
 export async function runCli(argv, opts = {}) {
   const args = [...argv];
-  if (args.includes("--help") || args.includes("-h")) {
-    return { code: 0, stdout: usage(), stderr: "" };
-  }
-  if (args.includes("--version") || args.includes("-v")) {
-    return { code: 0, stdout: `goal-loop ${VERSION}\n`, stderr: "" };
-  }
-  const flags = new Set(["--global", "--project", "--dry-run", "--restore", "--self", "--check"]);
+  const flags = new Set(["--global", "--project", "--dry-run", "--restore", "--self", "--check", "--help", "--version"]);
   const unknownFlag = args.find((a) => a.startsWith("--") && !flags.has(a));
   if (unknownFlag) return { code: 2, stdout: "", stderr: `goal-loop: unknown flag ${unknownFlag} (try: goal-loop --help)\n` };
-  const positional = args.filter((a) => !a.startsWith("--"));
+  const positional = args.filter((a) => !a.startsWith("--") && a !== "-h" && a !== "-v");
   const cmd = positional[0] ?? "install";
   const wantsArg = cmd === "channel" || cmd === "updates";
   if (positional.length > (wantsArg ? 2 : 1)) {
@@ -1270,6 +1264,19 @@ export async function runCli(argv, opts = {}) {
   }
   if (args.includes("--check") && cmd !== "update" && cmd !== "channel") {
     return { code: 2, stdout: "", stderr: `goal-loop: --check only applies to update and channel\n` };
+  }
+  if (args.includes("--dry-run") && cmd !== "install" && cmd !== "uninstall" && cmd !== "update" && cmd !== "channel" && cmd !== "updates") {
+    return { code: 2, stdout: "", stderr: `goal-loop: --dry-run only applies to install, uninstall, update, channel and updates\n` };
+  }
+  if (args.includes("--global") && args.includes("--project")) {
+    return { code: 2, stdout: "", stderr: `goal-loop: --global and --project are mutually exclusive\n` };
+  }
+  if (args.includes("--help") || args.includes("-h")) {
+    return { code: 0, stdout: usage(), stderr: "" };
+  }
+  if (args.includes("--version") || args.includes("-v")) {
+    if (args.length === 1) return { code: 0, stdout: `goal-loop ${VERSION}\n`, stderr: "" };
+    return { code: 2, stdout: "", stderr: `goal-loop: --version only applies on its own\n` };
   }
   try {
     if (cmd === "install") return install(args, opts);

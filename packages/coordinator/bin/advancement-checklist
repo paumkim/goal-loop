@@ -14,9 +14,26 @@ new="${3:-}"
 slug="${4:-}"
 green="${5:-no}"
 
+if [ "$#" -gt 5 ]; then
+  printf 'usage: advancement-checklist <repo> <old-ref> <new-ref> <slug> <green:yes|no>\n' >&2
+  exit 2
+fi
+case "${1:-}" in
+  -*)
+    printf 'usage: advancement-checklist <repo> <old-ref> <new-ref> <slug> <green:yes|no>\n' >&2
+    exit 2 ;;
+esac
 if [ -z "$repo" ] || [ -z "$old" ] || [ -z "$new" ] || [ -z "$slug" ]; then
   printf 'usage: advancement-checklist <repo> <old-ref> <new-ref> <slug> <green:yes|no>\n' >&2
   exit 2
+fi
+if [ "$#" -ge 5 ]; then
+  case "${5:-}" in
+    yes|no) ;;
+    *)
+      printf 'usage: advancement-checklist <repo> <old-ref> <new-ref> <slug> <green:yes|no>\n' >&2
+      exit 2 ;;
+  esac
 fi
 if ! command -v jq >/dev/null 2>&1; then
   printf 'error: jq is required for the advancement checklist\n' >&2
