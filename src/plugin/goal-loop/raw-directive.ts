@@ -42,7 +42,7 @@ export async function handleGoalLoopDirective(event: GoalLoopPromptEvent, deps: 
     // Stop the queue loop itself, not just the /goal evaluator state.
     stopQueueLoop(event.sessionID, ctx.location.directory)
     controller.clear(event.sessionID)
-    controller.onUserPrompt(event.sessionID)
+    await controller.onUserPrompt(event.sessionID)
     event.prompt.text = "The goal loop was cleared; pending goals were dropped and the queue loop is stopped. Acknowledge briefly and do not set a new goal."
     return true
   }
@@ -64,14 +64,14 @@ export async function handleGoalLoopDirective(event: GoalLoopPromptEvent, deps: 
   const objectiveChars = objective !== "" && finiteLimit ? [...objective].length : 0
   if (objectiveChars > config.maxConditionChars) {
     controller.noteConditionTooLong(event.sessionID, objectiveChars, config.maxConditionChars)
-    controller.onUserPrompt(event.sessionID)
+    await controller.onUserPrompt(event.sessionID)
     return true
   }
   if (objective === "") {
     // Bare directive (/loop, /loop-<N> with no objective): update check (or status when off).
     if (goalLoop.invalidCount !== undefined) controller.noteInvalidLoopCount(event.sessionID, goalLoop.invalidCount)
     const action = await handleBareLoop(event.sessionID)
-    controller.onUserPrompt(event.sessionID)
+    await controller.onUserPrompt(event.sessionID)
     event.prompt.text = action === "update"
       ? "A goal-loop update check was requested; acknowledge briefly and do not set a goal."
       : "Show the current goal loop status."

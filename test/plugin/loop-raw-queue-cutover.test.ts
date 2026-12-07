@@ -4,7 +4,7 @@ import { handleGoalLoopDirective } from "../../src/plugin/goal-loop/raw-directiv
 import type { RawDirectiveDeps } from "../../src/plugin/goal-loop/raw-directive.ts"
 import type { QueueStartInput } from "../../src/plugin/goal-loop/queue-adapter.ts"
 
-function harness(nestedHeadless = false) {
+function harness(nestedHeadless = false, onUserPrompt: () => Promise<void> | void = () => {}) {
   const starts: QueueStartInput[] = []
   const cleared: string[] = []
   const stopped: string[] = []
@@ -13,7 +13,7 @@ function harness(nestedHeadless = false) {
     config: { maxLoops: 5, maxConditionChars: 2000 },
     controller: {
       clear: (id: string) => cleared.push(id),
-      onUserPrompt: () => {},
+      onUserPrompt,
       noteConditionTooLong: () => {},
       noteInvalidLoopCount: () => {},
     },
@@ -71,6 +71,24 @@ describe("raw /loop directive queue cutover", () => {
     expect(text).not.toBe("clear")
     expect(text).toContain("acknowledged")
   });
+
+  test("every early-return /loop branch awaits the onUserPrompt durable commit", async () => {
+    // The host awaits the prompt hook before admitting the prompt: a fire-and-forget resume commit
+    // can land after admission. Each branch returns early, so each must await it itself.
+    for (const text of ["/loop clear", "/loop", `/loop ${"x".repeat(2100)}`]) {
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      const { run } = harness(false, () => gate)
+      const pending = run(text)
+      const raced = await Promise.race([
+        pending.then(() => "settled" as const),
+        new Promise<"pending">((resolve) => setTimeout(() => resolve("pending"), 30)),
+      ])
+      expect(raced).toBe("pending")
+      release()
+      expect((await pending).handled).toBe(true)
+    }
+  })
 
   test("a throwing bridge is reported, not swallowed as a start", async () => {
     const deps = {

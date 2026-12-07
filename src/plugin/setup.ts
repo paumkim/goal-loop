@@ -143,15 +143,16 @@ export function createVerifier() {
         detached: true,
       })
       let output = ""
-      // One streaming decoder so a multi-byte sequence split across chunks is not corrupted.
-      const decoder = new TextDecoder()
-      const append = (chunk: Uint8Array) => {
-        output = (output + decoder.decode(chunk, { stream: true })).slice(-MAX)
+      const append = (text: string) => {
+        output = (output + text).slice(-MAX)
       }
       const readers: Array<ReadableStreamDefaultReader<Uint8Array>> = []
       // Both streams are drained concurrently: an unread pipe fills the OS buffer and blocks the child.
       const read = async (stream: typeof child.stdout) => {
         if (!stream) return
+        // One streaming decoder per stream: stdout and stderr chunks interleave, so a shared decoder
+        // would let one stream complete the other's split multi-byte sequence and corrupt both.
+        const decoder = new TextDecoder()
         const reader = stream.getReader()
         readers.push(reader)
         try {
@@ -159,7 +160,7 @@ export function createVerifier() {
             const { done, value } = await reader.read()
             if (done) break
             if (value) {
-              append(value)
+              append(decoder.decode(value, { stream: true }))
               armSilenceTimer()
             }
           }
