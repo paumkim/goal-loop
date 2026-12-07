@@ -22,6 +22,25 @@ describe("loadConfig failures", () => {
     }
   })
 
+  test("a parseable config with a non-object root falls back to defaults but reports through onError", () => {
+    const dir = tempDir()
+    try {
+      const path = join(dir, "config.json")
+      for (const raw of ['["/tmp"]', '"/tmp"', "42", "null"]) {
+        writeFileSync(path, raw)
+        const errors: unknown[] = []
+        expect(loadConfig(path, (error) => errors.push(error))).toEqual({})
+        expect(errors).toHaveLength(1)
+        expect(String(errors[0])).toContain("local-context config has invalid shape")
+      }
+      // A throwing hook is fenced off for the shape branch too.
+      writeFileSync(path, '["/tmp"]')
+      expect(loadConfig(path, () => { throw new Error("reporter exploded") })).toEqual({})
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("a missing config file stays silent, like an absent config always has", () => {
     const dir = tempDir()
     try {

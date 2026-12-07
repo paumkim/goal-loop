@@ -289,11 +289,18 @@ export function detectCoordinator(root: string, pluginBin?: string, onError?: (e
   let worktreeDir = "worktree"
   try {
     const raw = readFileSync(configPath, "utf8")
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    if (typeof parsed.devBranch === "string" && parsed.devBranch.trim() !== "") devBranch = parsed.devBranch.trim()
-    if (typeof parsed.worktreeDir === "string" && parsed.worktreeDir.trim() !== "") worktreeDir = parsed.worktreeDir.trim()
+    const parsed: unknown = JSON.parse(raw)
+    // A non-object root (array/scalar/null) has no devBranch/worktreeDir to read: failing the
+    // shape here routes it through the same traced fallback below instead of silently defaulting
+    // (only null previously threw into the catch by accident).
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new Error("coordinator config has invalid shape: expected a JSON object")
+    }
+    const config = parsed as Record<string, unknown>
+    if (typeof config.devBranch === "string" && config.devBranch.trim() !== "") devBranch = config.devBranch.trim()
+    if (typeof config.worktreeDir === "string" && config.worktreeDir.trim() !== "") worktreeDir = config.worktreeDir.trim()
   } catch (error) {
-    // Config unreadable or malformed: detection still holds on markers alone, but the
+    // Config unreadable, malformed, or wrong-shaped: detection still holds on markers alone, but the
     // fallback defaults (`dev` branch / `worktree` dir) must not pass silently — a custom
     // devBranch or worktreeDir in that config would be lost with no trace. A missing config
     // (ENOENT/ENOTDIR, detection came from state plus a bin) is the ordinary marker-only

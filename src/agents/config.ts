@@ -30,26 +30,32 @@ export function defaultConfigPaths(home = homedir()): string[] {
   return ["opencode.jsonc", "opencode.json"].map((name) => join(home, ".config", "opencode", name))
 }
 /**
- * Minimal JSONC reader: strip comments and trailing commas, then JSON.parse. Unparseable input reads as `{}`
+ * Minimal JSONC reader: strip comments and trailing commas, then JSON.parse. Unparseable input — or
+ * parseable JSON whose root is not an object — reads as `{}`
  * — the same fold as a missing file — but surfaces through `onError` first, mirroring `readHostBackground`'s
  * read-failure reporting: a malformed user config otherwise reads as "unset", so an explicit
  * `background: false` silently never activates its wrapper and nobody learns why. A throwing `onError`
  * hook is fenced off, mirroring the store's error hook.
  */
 export function parseJsonc(raw: string, onError?: (error: unknown) => void): Record<string, unknown> {
+  const reportError = (error: unknown): void => {
+    try {
+      onError?.(error)
+    } catch {
+      // A throwing error hook must not break the config read.
+    }
+  }
   const stripped = raw
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1")
     .replace(/,\s*([}\]])/g, "$1")
   try {
     const parsed: unknown = JSON.parse(stripped)
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+    reportError(new Error("host config has invalid shape: expected a JSON object"))
+    return {}
   } catch (error) {
-    try {
-      onError?.(error)
-    } catch {
-      // A throwing error hook must not break the config read.
-    }
+    reportError(error)
     return {}
   }
 }

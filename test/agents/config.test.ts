@@ -79,6 +79,21 @@ describe("config defaults", () => {
     expect(parseJsonc(JSON.stringify({ shell: { background: false } }), onError)).toEqual({ shell: { background: false } })
     expect(reported).toHaveLength(1)
   })
+  test("a parseable config with a non-object root is reported through onError and reads as empty; a throwing hook is fenced", () => {
+    // Valid JSON whose root is an array/scalar/null is not a user config object: folding it
+    // silently to {} read exactly like "unset", losing an explicit background:false with no trace.
+    for (const raw of ['["shell"]', '"shell"', "42", "null", "true"]) {
+      const reported: unknown[] = []
+      expect(parseJsonc(raw, (error) => reported.push(error))).toEqual({})
+      expect(reported).toHaveLength(1)
+      expect(String(reported[0])).toContain("host config has invalid shape")
+    }
+    expect(parseJsonc('["shell"]', () => { throw new Error("hook failed") })).toEqual({})
+    // A valid object (even empty) stays silent.
+    const reported: unknown[] = []
+    expect(parseJsonc("{}", (error) => reported.push(error))).toEqual({})
+    expect(reported).toEqual([])
+  })
   test("a malformed first config file is reported and the next path still applies", () => {
     const malformed = fixture("opencode.jsonc", "{ not json")
     const fallback = fixture("opencode.json", JSON.stringify({ subagent: { background: false } }))

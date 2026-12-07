@@ -15,8 +15,8 @@ export interface LocalContextConfig {
 
 /**
  * A missing config is the ordinary case (the path is probed by default) and stays silent; any
- * other read failure — or unparseable content — also falls back to defaults, but surfaces through
- * `onError` first. Without that trace a malformed config reads as "unset": `watchRoots` and the
+ * other read failure — or unparseable or non-object-root content — also falls back to defaults,
+ * but surfaces through `onError` first. Without that trace a malformed config reads as "unset": `watchRoots` and the
  * user's `redactPatterns` silently vanish, so the daemon watches nothing and capture is stored
  * without the redaction the user asked for. A throwing `onError` hook is fenced off, mirroring
  * the store's error hook.
@@ -39,7 +39,10 @@ export function loadConfig(path: string = configPath(), onError?: (error: unknow
   }
   try {
     const parsed: unknown = JSON.parse(raw)
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {}
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      reportLoadError(new Error("local-context config has invalid shape: expected a JSON object"))
+      return {}
+    }
     const configRecord = parsed as Record<string, unknown>
     const watchRoots = Array.isArray(configRecord["watchRoots"])
       ? configRecord["watchRoots"].filter((v): v is string => typeof v === "string" && v !== "")
