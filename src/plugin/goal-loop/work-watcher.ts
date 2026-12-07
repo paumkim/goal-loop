@@ -180,10 +180,12 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     const signature = String(new Error("goal work-loop record has invalid shape"))
     if (lastInvalidRecordError.get(sessionID) === signature) return
     lastInvalidRecordError.set(sessionID, signature)
-    deps.log?.warn("goal work-loop state record invalid", { sessionID, error: signature })
+    log.warn("goal work-loop state record invalid", { sessionID, error: signature })
   }
   /** Per-session write chains: transitions land in storage in the order they happened here. */
   const chains = new Map<string, Promise<void>>()
+  /** Defaulted once: every report site is a plain call, not an optional-chain decision. */
+  const log = deps.log ?? { warn: (): void => {} }
   let ticking = false
   const probeTimeoutMs = deps.probeTimeoutMs ?? WORK_PROBE_TIMEOUT_MS
   /** Race one host probe/send against the bound; a timeout rejects so the tick can move on and retry. */
@@ -208,7 +210,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       .catch(() => {})
       .then(write)
       .catch((error) => {
-        deps.log?.warn("goal work-loop state persist failed", { sessionID, error: String(error) })
+        log.warn("goal work-loop state persist failed", { sessionID, error: String(error) })
       })
       .finally(() => {
         if (chains.get(sessionID) === next) chains.delete(sessionID)
@@ -267,7 +269,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         }
       }
     } catch (error) {
-      deps.log?.warn("goal work-loop state restore failed", { error: String(error) })
+      log.warn("goal work-loop state restore failed", { error: String(error) })
     }
   }
   const arm = (sessionID: string): void => {
@@ -282,7 +284,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     try {
       deps.notify?.(sessionID, notice)
     } catch (error) {
-      deps.log?.warn("goal work-loop notice failed", { error: String(error) })
+      log.warn("goal work-loop notice failed", { error: String(error) })
     }
   }
   /** Park wakes and tell the user once per outage, not once per re-check. */
@@ -307,11 +309,11 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       if (isNotFoundError(error)) {
         sessions.delete(sessionID)
         removeState(sessionID)
-        deps.log?.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: String(error) })
+        log.warn("goal work-loop model read failed: session not found, disarmed", { sessionID, error: String(error) })
         return { ok: false }
       }
       // A host read failure is not proof the model is dead: keep the existing wake behavior.
-      deps.log?.warn("goal work-loop model read failed", { sessionID, error: String(error) })
+      log.warn("goal work-loop model read failed", { sessionID, error: String(error) })
       return { ok: true }
     }
     if (!current) return { ok: true }
@@ -331,7 +333,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     try {
       catalog = await bounded(models.list())
     } catch (error) {
-      deps.log?.warn("goal work-loop model catalog read failed", { sessionID, error: String(error) })
+      log.warn("goal work-loop model catalog read failed", { sessionID, error: String(error) })
       if (sessions.get(sessionID) !== state) return { ok: false }
       park(sessionID, state, now + PARK_RECHECK_MS, "Could not read the model catalog; the loop stays armed and retries in 15 minutes.")
       return { ok: false }
@@ -345,7 +347,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       try {
         await bounded(models.switchTo(sessionID, next))
       } catch (error) {
-        deps.log?.warn("goal work-loop model switch failed", { sessionID, model: modelKey(next), error: String(error) })
+        log.warn("goal work-loop model switch failed", { sessionID, model: modelKey(next), error: String(error) })
         if (sessions.get(sessionID) !== state) return { ok: false }
         state.health = {
           ...state.health,
@@ -365,112 +367,123 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     park(sessionID, state, earliest, `No usable model (${key}: ${mark.reason}). The loop stays armed; top up the account or select a model.`)
     return { ok: false }
   }
+  /** One idle probe, reported once per unchanged failure run (it runs on every tick). */
+  const probeIdle = async (sessionID: string): Promise<boolean> => {
+    try {
+      const idle = await bounded(deps.isIdle(sessionID))
+      lastIdleProbeError.delete(sessionID)
+      return idle
+    } catch (error) {
+      const fingerprint = String(error)
+      if (lastIdleProbeError.get(sessionID) !== fingerprint) {
+        lastIdleProbeError.set(sessionID, fingerprint)
+        log.warn("goal work-loop idle probe failed", { sessionID, error: fingerprint })
+      }
+      return false
+    }
+  }
+  /** Track the idle clock; true exactly when a full idle minute is owed a wake. */
+  const idleMinuteElapsed = (sessionID: string, state: WorkWatchState, idle: boolean, now: number): boolean => {
+    if (!idle) {
+      if (state.idleSince !== undefined) {
+        state.idleSince = undefined
+        void saveState(sessionID, state)
+      }
+      return false
+    }
+    if (state.idleSince === undefined) {
+      state.idleSince = now
+      void saveState(sessionID, state)
+    }
+    return now - state.idleSince >= WORK_IDLE_MS
+  }
+  /** The wake debt as it was before the claim, so a failed send can put it back. */
+  interface WakeClaim {
+    readonly reportSeen: boolean
+    readonly idleSince: number | undefined
+    readonly stepIndex: number
+  }
+  /**
+   * The send failed. A deleted session is disarmed for good; a model-level rejection counts a
+   * strike and waits a full idle minute instead of hammering the same dead model; anything else
+   * restores the owed wake for the next tick.
+   */
+  const settleFailedWake = (sessionID: string, state: WorkWatchState, modelKey: string | undefined, claim: WakeClaim, error: unknown): void => {
+    if (isNotFoundError(error)) {
+      sessions.delete(sessionID)
+      removeState(sessionID)
+      log.warn("goal work-loop wake failed: session not found, disarmed", { sessionID, error: String(error) })
+      return
+    }
+    const current = sessions.get(sessionID)
+    // stop()/arm() may have replaced the state while the send was in flight: restoring the
+    // old debt into a newer arm would make it wake immediately with stale evidence.
+    if (current !== state) {
+      log.warn("goal work-loop wake failed", { sessionID, error: String(error) })
+      return
+    }
+    const modelFailure = modelKey === undefined ? undefined : classifyWorkModelFailure(failureInfoOf(error))
+    if (modelFailure !== undefined && modelKey !== undefined) {
+      current.health = recordFailure(current.health, modelKey, modelFailure, deps.now())
+      current.reportSeen = current.reportSeen || claim.reportSeen
+      current.idleSince = deps.now()
+      current.stepIndex = claim.stepIndex
+      void saveState(sessionID, current)
+      log.warn("goal work-loop wake failed on model error", { sessionID, model: modelKey, error: String(error) })
+      return
+    }
+    // Keep anything newer that landed during the failed send (a fresh report, a new idle stamp).
+    // The step rolls back too: the wake never landed, so its step must be re-offered, not skipped.
+    current.reportSeen = current.reportSeen || claim.reportSeen
+    current.idleSince = current.idleSince ?? claim.idleSince
+    current.stepIndex = claim.stepIndex
+    current.health = settleWake(current.health)
+    void saveState(sessionID, current)
+    log.warn("goal work-loop wake failed", { sessionID, error: String(error) })
+  }
+  /** Claim the owed wake, send it, and settle a failure without dropping the debt. */
+  const dispatchWake = async (sessionID: string, state: WorkWatchState, modelKey: string | undefined): Promise<void> => {
+    const stepIndex = state.stepIndex
+    const text = state.reportSeen ? workStartText(sessionID, { legacyCleanup: false, stepIndex }) : workRetryText(sessionID, stepIndex)
+    const claim: WakeClaim = { reportSeen: state.reportSeen, idleSince: state.idleSince, stepIndex }
+    state.reportSeen = false
+    state.idleSince = undefined
+    state.stepIndex = stepIndex + 1
+    // Attribute a failure of this wake to the model that carries it.
+    if (modelKey !== undefined) state.health = beginWake(state.health, modelKey)
+    // persist() already warns when a write settles as failed; this bound is the only surface
+    // for a write that never settles, where the claim silently lapsing would let a second
+    // instance send the same wake. The send still proceeds: the in-memory claim prevents a
+    // same-instance duplicate, and a wedged store must not wedge the wake itself.
+    await bounded(saveState(sessionID, state)).catch((error) => {
+      log.warn("goal work-loop wake claim persist failed", { sessionID, error: String(error) })
+    })
+    try {
+      await bounded(deps.send(sessionID, text))
+    } catch (error) {
+      settleFailedWake(sessionID, state, modelKey, claim, error)
+    }
+  }
   const tick = async (): Promise<void> => {
     if (!deps.enabled || ticking) return
     ticking = true
     try {
       await bounded(hydrate()).catch((error) => {
-        deps.log?.warn("goal work-loop state restore timed out", { error: String(error) })
+        log.warn("goal work-loop state restore timed out", { error: String(error) })
       })
       const now = deps.now()
       for (const sessionID of [...sessions.keys()]) {
         // Parked: skip every host read until the block lifts. A model selection or a
         // successful report clears the block earlier, so a manual switch is never delayed.
         if ((sessions.get(sessionID)?.health.blockedUntilMs ?? 0) > now) continue
-        let idle = false
-        try {
-          idle = await bounded(deps.isIdle(sessionID))
-          lastIdleProbeError.delete(sessionID)
-        } catch (error) {
-          // A failed or hung activity check must never wake; retry next tick. Report once per
-          // unchanged failure run: this probe runs on every tick, so a down host read would
-          // otherwise spam one line per tick for the whole outage.
-          const fingerprint = String(error)
-          if (lastIdleProbeError.get(sessionID) !== fingerprint) {
-            lastIdleProbeError.set(sessionID, fingerprint)
-            deps.log?.warn("goal work-loop idle probe failed", { sessionID, error: fingerprint })
-          }
-          idle = false
-        }
+        const idle = await probeIdle(sessionID)
         // Re-read after the await: `stop` (or a re-`arm`) may have landed while we waited.
         const state = sessions.get(sessionID)
-        if (!state) continue
-        if (!idle) {
-          if (state.idleSince !== undefined) {
-            state.idleSince = undefined
-            void saveState(sessionID, state)
-          }
-          continue
-        }
-        if (state.idleSince === undefined) {
-          state.idleSince = now
-          void saveState(sessionID, state)
-        }
-        if (now - state.idleSince < WORK_IDLE_MS) continue
+        if (!state || !idleMinuteElapsed(sessionID, state, idle, now)) continue
         const gate = await ensureWakeModel(sessionID, state, now)
-        if (!gate.ok) continue
         // The model gate awaits host calls: a stop()/re-arm during them must not wake the old arm.
-        if (sessions.get(sessionID) !== state) continue
-        const stepIndex = state.stepIndex
-        const text = state.reportSeen ? workStartText(sessionID, { legacyCleanup: false, stepIndex }) : workRetryText(sessionID, stepIndex)
-        // Claim before sending: clear the owed wake durably first, so a second instance ticking
-        // the same record cannot send a duplicate. A failed send restores the debt below.
-        // The belt step advances with the claim: this wake owns its step, the next wake rotates.
-        const owedReportSeen = state.reportSeen
-        const owedIdleSince = state.idleSince
-        const owedStepIndex = state.stepIndex
-        state.reportSeen = false
-        state.idleSince = undefined
-        state.stepIndex = stepIndex + 1
-        // Attribute a failure of this wake to the model that carries it.
-        if (gate.modelKey !== undefined) state.health = beginWake(state.health, gate.modelKey)
-        // persist() already warns when a write settles as failed; this bound is the only surface
-        // for a write that never settles, where the claim silently lapsing would let a second
-        // instance send the same wake. The send still proceeds: the in-memory claim prevents a
-        // same-instance duplicate, and a wedged store must not wedge the wake itself.
-        await bounded(saveState(sessionID, state)).catch((error) => {
-          deps.log?.warn("goal work-loop wake claim persist failed", { sessionID, error: String(error) })
-        })
-        try {
-          await bounded(deps.send(sessionID, text))
-        } catch (error) {
-          // Shared classifier, not a String(error) regex: a plain-object host error
-          // ({status: 404}) stringifies to "[object Object]" and would miss,
-          // retrying a deleted session every tick forever (the lifecycle precedent).
-          if (isNotFoundError(error)) {
-            // The session is gone: a persisted arm for it would retry forever. Disarm for good.
-            sessions.delete(sessionID)
-            removeState(sessionID)
-            deps.log?.warn("goal work-loop wake failed: session not found, disarmed", { sessionID, error: String(error) })
-            continue
-          }
-          // Keep the debt: restore the owed wake so the next tick retries it.
-          const current = sessions.get(sessionID)
-          // stop()/arm() may have replaced the state while the send was in flight: restoring the
-          // old wake debt into a newer arm would make it wake immediately with stale evidence.
-          if (current === state) {
-            const modelFailure = gate.modelKey === undefined ? undefined : classifyWorkModelFailure(failureInfoOf(error))
-            if (modelFailure !== undefined && gate.modelKey !== undefined) {
-              // A model-level rejection is not retried every tick against the same dead model:
-              // count the strike and wait a full idle minute (or the park) before the next try.
-              current.health = recordFailure(current.health, gate.modelKey, modelFailure, deps.now())
-              current.reportSeen = current.reportSeen || owedReportSeen
-              current.idleSince = deps.now()
-              current.stepIndex = owedStepIndex
-              void saveState(sessionID, current)
-              deps.log?.warn("goal work-loop wake failed on model error", { sessionID, model: gate.modelKey, error: String(error) })
-              continue
-            }
-            // Keep anything newer that landed during the failed send (a fresh report, a new idle stamp).
-            // The step rolls back too: the wake never landed, so its step must be re-offered, not skipped.
-            current.reportSeen = current.reportSeen || owedReportSeen
-            current.idleSince = current.idleSince ?? owedIdleSince
-            current.stepIndex = owedStepIndex
-            current.health = settleWake(current.health)
-            void saveState(sessionID, current)
-          }
-          deps.log?.warn("goal work-loop wake failed", { sessionID, error: String(error) })
-        }
+        if (!gate.ok || sessions.get(sessionID) !== state) continue
+        await dispatchWake(sessionID, state, gate.modelKey)
       }
     } finally {
       ticking = false

@@ -67,36 +67,27 @@ export interface WorkModelFailure {
   readonly immediate: boolean
 }
 
+/** Failure classes worth rotating a model for; keys are the shared classifier's labels. */
+const FAILURE_RULES: Readonly<Record<string, Omit<WorkModelFailure, "cooldownMs"> & { readonly fallbackMs: number }>> = {
+  "rate or usage limit": { scope: "model", reason: "usage limit", fallbackMs: USAGE_COOLDOWN_MS, immediate: false },
+  "credit balance exhausted": { scope: "provider", reason: "credit balance", fallbackMs: CREDIT_COOLDOWN_MS, immediate: true },
+  "model not available": { scope: "model", reason: "model unavailable", fallbackMs: MODEL_GONE_COOLDOWN_MS, immediate: true },
+  "authentication failure": { scope: "provider", reason: "authentication failure", fallbackMs: CREDIT_COOLDOWN_MS, immediate: true },
+}
+
 /** Classify a failed turn or send; reuses the controller's provider classifier so both agree on quota. */
 export function classifyWorkModelFailure(error: FailureInfo | undefined): WorkModelFailure | undefined {
   const { label, retryAfterMs } = classifyFailure(error)
-  switch (label) {
-    case "rate or usage limit":
-      return { scope: "model", reason: "usage limit", cooldownMs: retryAfterMs ?? USAGE_COOLDOWN_MS, immediate: false }
-    case "credit balance exhausted":
-      return { scope: "provider", reason: "credit balance", cooldownMs: retryAfterMs ?? CREDIT_COOLDOWN_MS, immediate: true }
-    case "model not available":
-      return { scope: "model", reason: "model unavailable", cooldownMs: retryAfterMs ?? MODEL_GONE_COOLDOWN_MS, immediate: true }
-    case "authentication failure":
-      return { scope: "provider", reason: "authentication failure", cooldownMs: retryAfterMs ?? CREDIT_COOLDOWN_MS, immediate: true }
-    default:
-      return undefined
-  }
+  const rule = FAILURE_RULES[label]
+  if (!rule) return undefined
+  return { scope: rule.scope, reason: rule.reason, immediate: rule.immediate, cooldownMs: retryAfterMs ?? rule.fallbackMs }
 }
 
 /** Fold an unknown thrown value into the provider shape the classifier reads. */
 export function failureInfoOf(error: unknown): FailureInfo | undefined {
-  if (typeof error === "string") return { message: error }
-  if (typeof error !== "object" || error === null) return undefined
-  const record = error as { type?: unknown; message?: unknown; status?: unknown; code?: unknown; retryAfterMs?: unknown }
-  return {
-    ...(typeof record.type === "string" ? { type: record.type } : {}),
-    ...(typeof record.message === "string" ? { message: record.message } : {}),
-    ...(typeof record.status === "number" ? { status: record.status } : {}),
-    ...(typeof record.code === "string" ? { code: record.code } : {}),
-    ...(typeof record.retryAfterMs === "number" ? { retryAfterMs: record.retryAfterMs } : {}),
-    raw: error,
-  }
+  // A host error object already carries message/status/code/retryAfterMs; the classifier
+  // reads them structurally and ignores anything else, so no field-by-field copy is needed.
+  return typeof error === "string" ? { message: error } : typeof error === "object" && error !== null ? (error as FailureInfo) : undefined
 }
 
 /** The live mark keeping `ref` out of rotation, if any. */

@@ -49,7 +49,6 @@ export function startEventPump(deps: EventPumpDeps): void {
     log,
     compactor,
     onExecutionFailed: onSessionFailure,
-    onModelSelected: onSessionModelSelected,
   })
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
   // sessionID -> identity of the last terminal event whose report was *persisted*. Keying on the turn's
@@ -74,7 +73,24 @@ export function startEventPump(deps: EventPumpDeps): void {
       log.warn("session cleanup callback failed", { sessionID, error: String(error) })
     }
   }
-  const captureSessionReport = async (event: ServerEvent): Promise<void> => {    if (probe || !terminalTypes.has(event.type)) return
+  /** A model selection (manual switch or the work loop's own rotation) is adopted by the work loop. */
+  const forwardModelSelected = (event: ServerEvent): void => {
+    if (event.type !== "session.model.selected" || !onSessionModelSelected) return
+    const data = (event.data ?? {}) as Record<string, unknown>
+    const model = (data.model ?? {}) as Record<string, unknown>
+    if (typeof data.sessionID !== "string" || typeof model.id !== "string" || typeof model.providerID !== "string") return
+    try {
+      onSessionModelSelected(data.sessionID, {
+        id: model.id,
+        providerID: model.providerID,
+        variant: typeof model.variant === "string" ? model.variant : undefined,
+      })
+    } catch (error) {
+      log.warn("session model callback failed", { sessionID: data.sessionID, error: String(error) })
+    }
+  }
+  const captureSessionReport = async (event: ServerEvent): Promise<void> => {
+    if (probe || !terminalTypes.has(event.type)) return
     const data = event.data as { sessionID?: unknown } | undefined
     const sessionID = typeof data?.sessionID === "string" ? data.sessionID : ""
     if (!sessionID) return
@@ -114,6 +130,7 @@ export function startEventPump(deps: EventPumpDeps): void {
           backoff = 500
           route(event as ServerEvent)
           forgetDeletedSession(event as ServerEvent)
+          forwardModelSelected(event as ServerEvent)
           await captureSessionReport(event as ServerEvent)
         }
       } catch (error) {

@@ -573,25 +573,14 @@ export default Plugin.define({
       synthetic: async (input) => {
         await ctx.session.synthetic(input as Parameters<typeof ctx.session.synthetic>[0])
       },
-      // The wake follows the session's live model. A model that failed under the loop is
+      // The wake follows the session's live model: a model that failed under the loop is
       // replaced from the same catalog the HUD reads, and a manual switch clears its mark.
       models: {
         current: async (sessionID) => (await ctx.session.get({ sessionID })).model,
-        list: async () => {
-          const { data } = await ctx.model.list()
-          return data.map((model) => ({
-            providerID: model.providerID,
-            id: model.id,
-            ...(model.status ? { status: model.status } : {}),
-            ...(typeof model.enabled === "boolean" ? { enabled: model.enabled } : {}),
-            tools: model.capabilities?.tools,
-          }))
-        },
-        switchTo: async (sessionID, model) => {
-          await ctx.session.switchModel({ sessionID, model })
-        },
+        list: async () => (await ctx.model.list()).data.map((m) => ({ providerID: m.providerID, id: m.id, status: m.status, enabled: m.enabled, tools: m.capabilities?.tools })),
+        switchTo: (sessionID, model) => ctx.session.switchModel({ sessionID, model }),
       },
-      notify: (sessionID, notice) => emitter.notice({ sessionID, kind: "loop", level: notice.level, title: notice.title, message: notice.message }),
+      notify: (sessionID, notice) => emitter.notice({ sessionID, kind: "loop", ...notice }),
       log,
     })
     // The TUI idle timer reads this over RPC: watcher state plus the probe blocker this closure owns.
