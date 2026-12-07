@@ -4368,6 +4368,21 @@
       "submittedAt": "2026-12-07T11:59:43Z",
       "mergedAt": "2026-12-07T12:02:41Z",
       "mergedInto": "dev"
+    },
+    "unknown-not-definitive-residuals": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/opencode-sessions.sh,script/gate/docs-auto.ts,src/plugin/goal-loop/work-watcher.ts,packages/local-context/src/daemon.ts,test/coordinator/coordinator-merge-safety.test.ts,test/coordinator/docs-auto.test.ts,test/coordinator/coordinator-lease-races.test.ts,test/plugin/work-loop.test.ts,packages/coordinator/test/opencode-sessions.test.ts,packages/local-context/test/daemon-store-errors.test.ts,SPEC.md,docs/changelog.html,dist/tui.js",
+      "branch": "wt/unknown-not-definitive-residuals",
+      "worktree": "worktree/wt-unknown-not-definitive-residuals",
+      "status": "done",
+      "createdAt": "2026-12-07T12:13:17Z",
+      "activityAt": "2026-12-07T12:21:19Z",
+      "activity": "submitted unknown-not-definitive-residuals — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T12:13:17Z",
+      "submittedAt": "2026-12-07T12:21:19Z",
+      "mergedAt": "2026-12-07T12:38:10Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
