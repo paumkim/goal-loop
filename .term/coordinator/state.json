@@ -3949,13 +3949,15 @@
       "paths": "src/core/coordinator/coordinator-wait.ts,test/coordinator/coordinator-wait.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/coordinator-state-shape-trace",
       "worktree": "worktree/wt-coordinator-state-shape-trace",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-07T06:15:57Z",
       "activityAt": "2026-12-07T06:19:10Z",
       "activity": "submitted coordinator-state-shape-trace — awaiting merge",
       "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
       "sessionAt": "2026-12-07T06:15:57Z",
-      "submittedAt": "2026-12-07T06:19:10Z"
+      "submittedAt": "2026-12-07T06:19:10Z",
+      "mergedAt": "2026-12-07T06:27:29Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
