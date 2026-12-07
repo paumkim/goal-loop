@@ -4634,6 +4634,33 @@
       "submittedAt": "2026-12-07T16:34:13Z",
       "mergedAt": "2026-12-07T16:36:58Z",
       "mergedInto": "dev"
+    },
+    "work-handoff-note": {
+      "agent": "tinsel-alpha-free",
+      "paths": "src/plugin/goal-loop/work-directive.ts,src/plugin/hooks/tools.ts,src/plugin/setup.ts,src/plugin/commands/reset-context.ts,src/core/parse/work.ts,GLOSSARY.md,SPEC.md,docs/changelog.html,test/plugin/work-loop.test.ts,test/plugin/reset.test.ts",
+      "branch": "wt/work-handoff-note",
+      "worktree": "worktree/wt-work-handoff-note",
+      "status": "done",
+      "createdAt": "2026-12-07T16:44:15Z",
+      "activityAt": "2026-12-07T16:47:55Z",
+      "activity": "submitted work-handoff-note — awaiting merge",
+      "session": "ses_daea0fbb0ffeYiMVs37nG2sw1g",
+      "sessionAt": "2026-12-07T16:44:15Z",
+      "submittedAt": "2026-12-07T16:47:55Z",
+      "mergedAt": "2026-12-07T16:50:45Z",
+      "mergedInto": "dev"
+    },
+    "head-unknown-verify-gate": {
+      "agent": "tinsel-alpha",
+      "paths": "src/core/coordinator/git.ts,src/core/evidence/verify-matrix.ts,src/runtime/controller/verify.ts,src/core/foundation/workflow.ts,test/coordinator/git.test.ts,test/runtime/verify.test.ts,test/coordinator/bootstrap.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/head-unknown-verify-gate",
+      "worktree": "worktree/wt-head-unknown-verify-gate",
+      "status": "claimed",
+      "createdAt": "2026-12-07T16:45:36Z",
+      "activityAt": "2026-12-07T16:45:36Z",
+      "activity": "claimed head-unknown-verify-gate — ready for work",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T16:45:36Z"
     }
   },
   "mergeLock": null,
