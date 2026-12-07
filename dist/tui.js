@@ -1581,17 +1581,20 @@ import { execFileSync as execFileSync3 } from "child_process";
 var SIGN_TIMEOUT_MS = 1e4;
 function gitSignProbe(cwd) {
   return (sha) => {
+    let type;
     try {
-      execFileSync3("git", ["-C", cwd, "cat-file", "-e", sha], { stdio: "ignore", timeout: SIGN_TIMEOUT_MS });
+      type = execFileSync3("git", ["-C", cwd, "cat-file", "-t", sha], { stdio: ["ignore", "pipe", "ignore"], timeout: SIGN_TIMEOUT_MS }).toString().trim();
     } catch {
       return "unknown";
     }
+    if (type !== "commit")
+      return "unknown";
     try {
       execFileSync3("git", ["-C", cwd, "verify-commit", sha], { stdio: "ignore", timeout: SIGN_TIMEOUT_MS });
       return true;
     } catch (error) {
       const status = error?.status;
-      return typeof status === "number" ? false : "unknown";
+      return status === 1 ? false : "unknown";
     }
   };
 }
@@ -1611,7 +1614,7 @@ function signReportMarkdown(goal, sign, nowMs, directory) {
     title: "# Goal record signatures",
     columnHeader: "under seal",
     countsLine: `- Under seal (git verified): ${sign.verified} \xB7 not under seal: ${sign.unverified} \xB7 unknown: ${sign.unknown}`,
-    footer: "A signature attests integrity only as strongly as the key and the trust configured at the probed directory \u2014 git decides by its own rules. `verified` means git's configured rules accepted the commit's signature, nothing more, nothing less. Anything else \u2014 an unsigned commit, an expired or untrusted key, a bad signature \u2014 is `not under seal`, never proof of forgery; most commits are unsigned, and git's thresholds differ across machines and time. An unresolvable object has no signature to judge and reads `unknown`, never `not under seal`. Unknown means git could not answer (no binary, not a repository, unparseable sha, timed out) \u2014 never counted as \u201Cno\u201D. Existence is not ancestry, ancestry is not content, content is not intent \u2014 the EC and ED reports are the other halves, and none substitutes for another. This report asks one question, per sha, of the repository at the directory named above, at generation time \u2014 it says nothing about the key's origin, the author's intent, the commit's content, or the working tree's cleanliness.",
+    footer: "A signature attests integrity only as strongly as the key and the trust configured at the probed directory \u2014 git decides by its own rules. `verified` means git's configured rules accepted the commit's signature, nothing more, nothing less. Anything else \u2014 an unsigned commit, an expired or untrusted key, a bad signature \u2014 is `not under seal`, never proof of forgery; most commits are unsigned, and git's thresholds differ across machines and time. An unresolvable or non-commit object has no signature to judge and reads `unknown`, never `not under seal`. Unknown means git could not answer (no binary, not a repository, unparseable sha, timed out) \u2014 never counted as \u201Cno\u201D. Existence is not ancestry, ancestry is not content, content is not intent \u2014 the EC and ED reports are the other halves, and none substitutes for another. This report asks one question, per sha, of the repository at the directory named above, at generation time \u2014 it says nothing about the key's origin, the author's intent, the commit's content, or the working tree's cleanliness.",
     positive: "verified",
     negative: "unverified"
   }, nowMs, directory);

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -8,6 +9,7 @@ import {
   ensureGoalRuntimeLayout,
   ensureStartupScaffold,
   ensureWorkflowDocs,
+  hasJq,
   maintainerTemplate,
   pluginRootFromMeta,
   resolveCoordinatorBin,
@@ -360,5 +362,26 @@ describe("ensureStartupScaffold", () => {
     const second = ensureStartupScaffold({ projectRoot: root, pluginRoot })
     expect(second.created).not.toContain(".agents/skills/clean-code-habits/SKILL.md")
     expect(readFileSync(seeded, "utf8")).toBe("# my edited skill\n")
+  })
+})
+
+describe("hasJq", () => {
+  test("true when jq is on PATH, false when sh answers but jq is absent, unknown when sh cannot spawn", () => {
+    const saved = process.env.PATH
+    try {
+      expect(hasJq()).toBe(true)
+      // A PATH holding only sh: the probe runs and proves jq absent.
+      const shPath = spawnSync("sh", ["-c", "command -v sh"], { encoding: "utf8" }).stdout.trim()
+      const binOnly = scratch()
+      symlinkSync(shPath, join(binOnly, "sh"))
+      process.env.PATH = binOnly
+      expect(hasJq()).toBe(false)
+      // No sh at all: presence was never tested, so the answer is unknown, not "not found".
+      // (PATH="" would not do: execvp falls back to the default search path and sh answers.)
+      process.env.PATH = "/nonexistent-goal-loop-jq-test"
+      expect(hasJq()).toBe("unknown")
+    } finally {
+      process.env.PATH = saved
+    }
   })
 })

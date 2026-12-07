@@ -72,6 +72,9 @@ describe("workflow scaffold presence probes", () => {
     loopSymlink(join(root, "package.json"))
     const result = ensureMaintenanceScaffold(root)
     expect(result.notes.some((note) => note.includes("package.json") && note.includes("could not be read or updated"))).toBe(true)
+    // The AGENTS.md check command is chosen from the same unreadable file: that guess is
+    // traced too, not presented as a proved absence of scripts.check.
+    expect(result.notes.some((note) => note.includes("package.json") && note.includes("check command unknown"))).toBe(true)
     expect(result.created).not.toContain("package.json")
     expect(lstatSync(join(root, "package.json")).isSymbolicLink()).toBe(true)
   })

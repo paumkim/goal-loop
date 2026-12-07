@@ -1,14 +1,20 @@
 /**
  * Unit tests for the record-under-seal module — the dossier tab's sign row and the
- * `goal.dossier.sign` palette twin. The probe is injected everywhere: no test spawns git,
- * no test depends on a repository. What is pinned here is the contract — only the shas the
+ * `goal.dossier.sign` palette twin. The probe is injected everywhere except one real-git
+ * describe at the end, which pins the exit/type taxonomy only real git can distinguish.
+ * What is pinned here is the contract — only the shas the
  * record quotes are attested, dedupe is first-appearance order with the quoting evaluated turns
  * listed, an unanswerable probe is `unknown` and never folded into `not under seal`, a probe
  * that throws degrades one row to `unknown` instead of sinking the sweep, and the report/ack
  * strings say exactly what the signature sweep found, no more.
  */
 import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import {
+  gitSignProbe,
   signRecord,
   signReportMarkdown,
   signAckSegment,
@@ -179,5 +185,43 @@ describe("signAckSegment", () => {
   test("a record with no quoted shas says so, never paints a pass", () => {
     expect(ack(0, 0, 0, 0, false)).toBe(" (no shas to attest)")
     expect(ack(0, 0, 0, 0, true)).toBe(" (no shas)")
+  })
+})
+
+describe("gitSignProbe (real git)", () => {
+  // The one place the probe is not injected: only real git distinguishes exit 1 on a commit
+  // (signature did not verify) from a non-commit object (no signature to judge, also exit 1).
+  const git = (dir: string, args: string[]) => {
+    const spawned = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" })
+    expect(spawned.status).toBe(0)
+    return spawned.stdout.trim()
+  }
+
+  test("outside a repository every sha is unknown, never not under seal", () => {
+    const dir = mkdtempSync(join(tmpdir(), "goal-sign-nonrepo-"))
+    try {
+      expect(gitSignProbe(dir)("a".repeat(40))).toBe("unknown")
+      expect(gitSignProbe(dir)("not-a-sha")).toBe("unknown")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("an unsigned commit is false; tree/blob/missing objects are unknown, never false", () => {
+    const dir = mkdtempSync(join(tmpdir(), "goal-sign-repo-"))
+    try {
+      git(dir, ["init", "-q", "-b", "dev"])
+      writeFileSync(join(dir, "f.txt"), "hi\n")
+      git(dir, ["add", "."])
+      git(dir, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"])
+      const probe = gitSignProbe(dir)
+      expect(probe(git(dir, ["rev-parse", "HEAD"]))).toBe(false)
+      expect(probe(git(dir, ["rev-parse", "HEAD^{tree}"]))).toBe("unknown")
+      expect(probe(git(dir, ["rev-parse", "HEAD:f.txt"]))).toBe("unknown")
+      expect(probe("a".repeat(40))).toBe("unknown")
+      expect(probe("not-a-sha")).toBe("unknown")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

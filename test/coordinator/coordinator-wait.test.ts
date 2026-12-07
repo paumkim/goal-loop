@@ -283,17 +283,16 @@ describe("coordinator standby", () => {
     }
   })
 
-  test("an unreadable on-disk merge-lock holder is reported and still yields no recorded holder", async () => {
-    // The holder folds to "no merge running" like an absent lock, so a failure there must surface:
-    // silently, it could wake a session into a merge that is actually in progress.
+  test("an unreadable on-disk merge-lock holder is reported and fails closed (no state, no wake)", async () => {
+    // An unreadable holder is unknown, not "no merge running": folding it to mergeLock null
+    // would wake the FIFO head into a running merge. Like an unreadable state file: no state.
     const dir = await mkdtemp(join(tmpdir(), "coordinator-wait-"))
     try {
       const path = join(dir, "state.json")
       await writeFile(path, JSON.stringify(state()))
       await mkdir(join(dir, ".merge-lock", "holder"), { recursive: true })
       const reported: unknown[] = []
-      const locked = (await readCoordinatorState(path, (error) => reported.push(error)))!
-      expect(locked.mergeLock).toBeNull()
+      expect(await readCoordinatorState(path, (error) => reported.push(error))).toBeUndefined()
       expect(reported).toHaveLength(1)
       expect(String(reported[0])).toContain("EISDIR")
     } finally {

@@ -30,36 +30,41 @@ import type { GoalSnapshot } from "../foundation/types.ts"
 import { recordAckSegment, recordSummaryLine, renderRecordReport, sweepRecordMentions } from "./record-attestation.ts"
 import type { RecordCheckShape } from "./record-attestation.ts"
 
-/** The probe contract: true = git verified a signature on the commit at the probed directory, false = git answered and the signature did not verify (object present, verify-commit exit non-zero), "unknown" = git could not answer (or there is no object to judge). */
+/** The probe contract: true = git verified a signature on the commit at the probed directory, false = git answered and the signature did not verify (commit object, verify-commit exit 1), "unknown" = git could not answer (or there is no commit object to judge). */
 export type SignProbe = (sha: string) => boolean | "unknown"
 
 const SIGN_TIMEOUT_MS = 10_000
 
 /**
- * The real probe: one `git cat-file -e <sha>` then one `git verify-commit <sha>` per sha. The
- * existence step first because verify-commit cannot distinguish "the signature did not verify"
- * from "there is no commit to verify" from exit status alone — an unresolvable object reads
- * `unknown`, never `not under seal`. Numeric exit 0 from verify-commit means the signature
- * verified under git's configured rules; any numeric exit means git answered and the signature
- * did not verify; a spawn failure or timeout is `unknown`, categorically not `not under seal`.
+ * The real probe: one `git cat-file -t <sha>` then, for a commit object only, one
+ * `git verify-commit <sha>` per sha. The type step first because verify-commit exit 1 alone
+ * cannot distinguish "the signature did not verify" from "there is no commit to verify" — on
+ * git 2.56 a tree/blob object and an unsigned commit both exit 1 — so a non-commit or
+ * unresolvable object reads `unknown`, never `not under seal`. Exit 0 from verify-commit means
+ * the signature verified under git's configured rules; exit 1 means git answered and the
+ * signature did not verify; every other outcome (exit 128 fatal, a spawn failure, a timeout)
+ * is `unknown`, categorically not `not under seal`.
  */
 export function gitSignProbe(cwd: string): SignProbe {
   return (sha: string): boolean | "unknown" => {
+    let type: string
     try {
-      execFileSync("git", ["-C", cwd, "cat-file", "-e", sha], { stdio: "ignore", timeout: SIGN_TIMEOUT_MS })
+      type = execFileSync("git", ["-C", cwd, "cat-file", "-t", sha], { stdio: ["ignore", "pipe", "ignore"], timeout: SIGN_TIMEOUT_MS }).toString().trim()
     } catch {
       // The commit is invisible from here (or git could not answer) — the signature question has
       // no subject. Honest answer: unknown, never folded into "not under seal".
       return "unknown"
     }
+    if (type !== "commit") return "unknown"
     try {
       execFileSync("git", ["-C", cwd, "verify-commit", sha], { stdio: "ignore", timeout: SIGN_TIMEOUT_MS })
       return true
     } catch (error) {
       const status = (error as { status?: number | null } | undefined)?.status
-      // A numeric exit means git ran and the signature did not verify — unsigned, expired key,
-      // untrusted key, bad signature: all land in the same bucket, by design, and the report says so.
-      return typeof status === "number" ? false : "unknown"
+      // Exit 1 means git ran on a commit object and the signature did not verify — unsigned,
+      // expired key, untrusted key, bad signature: all land in the same bucket, by design, and
+      // the report says so. Any other exit (128 fatal) means git could not answer.
+      return status === 1 ? false : "unknown"
     }
   }
 }
@@ -105,7 +110,7 @@ export function signReportMarkdown(goal: GoalSnapshot, sign: SignVerification, n
       title: "# Goal record signatures",
       columnHeader: "under seal",
       countsLine: `- Under seal (git verified): ${sign.verified} · not under seal: ${sign.unverified} · unknown: ${sign.unknown}`,
-      footer: "A signature attests integrity only as strongly as the key and the trust configured at the probed directory — git decides by its own rules. `verified` means git's configured rules accepted the commit's signature, nothing more, nothing less. Anything else — an unsigned commit, an expired or untrusted key, a bad signature — is `not under seal`, never proof of forgery; most commits are unsigned, and git's thresholds differ across machines and time. An unresolvable object has no signature to judge and reads `unknown`, never `not under seal`. Unknown means git could not answer (no binary, not a repository, unparseable sha, timed out) — never counted as “no”. Existence is not ancestry, ancestry is not content, content is not intent — the EC and ED reports are the other halves, and none substitutes for another. This report asks one question, per sha, of the repository at the directory named above, at generation time — it says nothing about the key's origin, the author's intent, the commit's content, or the working tree's cleanliness.",
+      footer: "A signature attests integrity only as strongly as the key and the trust configured at the probed directory — git decides by its own rules. `verified` means git's configured rules accepted the commit's signature, nothing more, nothing less. Anything else — an unsigned commit, an expired or untrusted key, a bad signature — is `not under seal`, never proof of forgery; most commits are unsigned, and git's thresholds differ across machines and time. An unresolvable or non-commit object has no signature to judge and reads `unknown`, never `not under seal`. Unknown means git could not answer (no binary, not a repository, unparseable sha, timed out) — never counted as “no”. Existence is not ancestry, ancestry is not content, content is not intent — the EC and ED reports are the other halves, and none substitutes for another. This report asks one question, per sha, of the repository at the directory named above, at generation time — it says nothing about the key's origin, the author's intent, the commit's content, or the working tree's cleanliness.",
       positive: "verified",
       negative: "unverified",
     },

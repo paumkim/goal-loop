@@ -4,7 +4,7 @@
  * Pure layout decisions and template content live here; all fs writes are intentional, idempotent,
  * and never overwrite existing user content. Callers wire this from bootstrap/setup entrypoints.
  */
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { branchExists, findRepository, headSha } from "../coordinator/git.ts"
 import { isRecord } from "../coordinator/wire.ts"
@@ -469,15 +469,15 @@ export interface MaintenanceScaffoldResult {
   readonly notes: string[]
 }
 
-/** Read a package.json `scripts.check` value if present. Never throws. */
-function packageCheckScript(projectRoot: string): string | undefined {
-  const path = join(projectRoot, "package.json")
-  if (!existsSync(path)) return undefined
+/** Read a package.json `scripts.check` if present. Never throws; a proved-absent file stays
+ * silent, any other failure traces in `notes` (the fallback command must not pass as proved). */
+function packageCheckScript(projectRoot: string, notes: string[]): string | undefined {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"))
+    const parsed: unknown = JSON.parse(readFileSync(join(projectRoot, "package.json"), "utf8"))
     const check = isRecord(parsed) && isRecord(parsed.scripts) ? parsed.scripts.check : undefined
     return typeof check === "string" ? check : undefined
-  } catch {
+  } catch (error) {
+    if (!provesAbsence(error)) notes.push(`package.json: could not be read, check command unknown (${String(error)}); assuming no scripts.check`)
     return undefined
   }
 }
@@ -536,10 +536,8 @@ function ensurePackageCheckScript(projectRoot: string, notes: string[]): "added"
     writeFileSync(path, updated, "utf8")
     return "added"
   } catch (error) {
-    // Only a proved-absent package.json is the ordinary no-package case and stays silent; an
-    // `existsSync` pre-check would read a presence-unknown file as missing and skip this trace.
-    // Any other failure leaves the file unchanged and traced in `notes` instead of silently
-    // skipping the boundary script the scaffold just pointed AGENTS.md at.
+    // Only a proved-absent package.json stays silent (an `existsSync` pre-check would read a
+    // presence-unknown file as missing); any other failure is traced, file unchanged.
     if (provesAbsence(error)) return "missing"
     notes.push(`package.json: could not be read or updated (${String(error)}), scripts.check:boundaries not added`)
     return "failed"
@@ -561,7 +559,7 @@ export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaff
   ensureFile(join(projectRoot, "docs/adr/0001-vertical-slice-boundaries.md"), "docs/adr/0001-vertical-slice-boundaries.md", adrVerticalSliceTemplate(), created, existing)
   ensureFile(join(projectRoot, "script/check-boundaries.mjs"), "script/check-boundaries.mjs", boundaryCheckTemplate(), created, existing)
 
-  const checkCommand = packageCheckScript(projectRoot) ? "npm run check" : "node script/check-boundaries.mjs"
+  const checkCommand = packageCheckScript(projectRoot, notes) ? "npm run check" : "node script/check-boundaries.mjs"
   const agentsPath = join(projectRoot, "AGENTS.md")
   let agents = ""
   let agentsUnreadable = false

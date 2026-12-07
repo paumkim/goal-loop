@@ -231,14 +231,19 @@ function reportReadFailure(error: unknown, onError?: (error: unknown) => void): 
   }
 }
 
-/** Read a non-empty lock record line; an absent or empty file means no recorded holder. */
-async function readLockLine(path: string, onError?: (error: unknown) => void): Promise<string | undefined> {
+/**
+ * Read a non-empty lock record line, tri-state: the holder text, `null` when the file proves
+ * absent or empty (no recorded holder), or `undefined` when the file exists but cannot be
+ * read — presence unknown, which must never fold into "no merge running".
+ */
+async function readLockLine(path: string, onError?: (error: unknown) => void): Promise<string | null | undefined> {
   try {
     const text = (await readFile(path, "utf8")).trim()
-    return text === "" ? undefined : text
+    return text === "" ? null : text
   } catch (error) {
     reportReadFailure(error, onError)
-    return undefined
+    const code = (error as { code?: unknown } | null)?.code
+    return code === "ENOENT" || code === "ENOTDIR" ? null : undefined
   }
 }
 
@@ -250,11 +255,13 @@ async function readLockLine(path: string, onError?: (error: unknown) => void): P
  */
 async function onDiskMergeLock(statePath: string, onError?: (error: unknown) => void): Promise<unknown> {
   const dataDir = dirname(statePath)
-  return (
-    (await readLockLine(join(dataDir, ".merge-lock", "holder"), onError)) ??
-    (await readLockLine(join(dataDir, ".merge-lock-file"), onError)) ??
-    null
-  )
+  // An unreadable holder (`undefined`) short-circuits to unknown: falling through to the
+  // legacy record, or to `null`, would read a possibly-held lock as free and wake its head.
+  const holder = await readLockLine(join(dataDir, ".merge-lock", "holder"), onError)
+  if (holder !== null) return holder
+  const legacy = await readLockLine(join(dataDir, ".merge-lock-file"), onError)
+  if (legacy !== null) return legacy
+  return null
 }
 
 /**
@@ -322,7 +329,10 @@ export async function readCoordinatorState(
       reportReadFailure(new Error("coordinator state has invalid shape: mergeLock is not an object or string"), onError)
     }
     // A recorded `mergeLock` wins; otherwise fall back to the on-disk lock `merge-next` actually holds.
+    // An unreadable on-disk holder is unknown, not free: fail closed with no state (no wake),
+    // exactly like an unreadable state file above, instead of folding to `mergeLock: null`.
     const mergeLock = recordedLock !== null ? recordedLock : await onDiskMergeLock(statePath, onError)
+    if (mergeLock === undefined) return undefined
     return {
       ...(value as CoordinatorState),
       ...(validLeases !== undefined ? { leases: validLeases as CoordinatorState["leases"] } : {}),
