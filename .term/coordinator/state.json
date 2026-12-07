@@ -3958,6 +3958,26 @@
       "submittedAt": "2026-12-07T06:19:10Z",
       "mergedAt": "2026-12-07T06:27:29Z",
       "mergedInto": "dev"
+    },
+    "mirror-shape-trace": {
+      "agent": "main",
+      "paths": "src/core/judging/mirror.ts,test/tui/mirror.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/mirror-shape-trace",
+      "worktree": "worktree/wt-mirror-shape-trace",
+      "status": "done",
+      "createdAt": "2026-12-07T06:29:16Z",
+      "activityAt": "2026-12-07T06:32:35Z",
+      "activity": "submitted mirror-shape-trace — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T06:29:17Z",
+      "submittedAt": "2026-12-07T06:32:35Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-07T06:32:35Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-12-07T06:35:01Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
