@@ -68,6 +68,7 @@
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
 <!-- behavior-change: changelog-archive — automated merge-next note for changelog-archive: 3 tracked files changed; commits: test(docs): ratchet the changelog behavior-change archive; changed paths: docs/changelog.html, specs/archive/changelog-behavior-changes.html, test/docs/changelog-archive.test.ts; no manual docs editing required -->
 <!-- changes:start -->
+<tr><td><code>2026-12-06 21:08 UTC</code></td><td>feat(gate): add codequality complexity caps for src</td><td>commit</td></tr>
 <tr><td><code>2026-12-06 20:48 UTC</code></td><td>src-read-pin-residuals: migrate the last two src-read pin suites — judge pin becomes a compile-time parent assertion plus a falsy-parent behavioral test, goal-trigger pin becomes docs-only, and the dead dispatch fallback / retired wake-guard absence move to wiring-audit checks; src-read inventory 9 -&gt; 7</td><td>commit</td></tr>
 <tr><td><code>2026-12-06 20:22 UTC</code></td><td>stale-lease-doctor-warning: doctor warns on claimed leases idle past 24h with exact release/claim --force commands (warn-only, never releases); US-delimited lease scan so empty fields cannot shift columns</td><td>commit</td></tr>
 <tr><td><code>2026-12-06 19:59 UTC</code></td><td>test(docs): ratchet the changelog behavior-change archive</td><td>commit</td></tr>
@@ -97,7 +98,6 @@
 <tr><td><code>2026-12-06 12:18 UTC</code></td><td>merge-next-extractions: decompose do_merge_next into named phases (merge_next_parse_args, fifo_head/merge_next_wait_for_fifo_head, merge_next_preflight, merge_next_docs_fold, merge_next_gate, merge_next_land), extract finish_merged_lease bookkeeping into commit_merged_lease_bookkeeping, and move release_merge_lock/fail to top-level helpers preserving bash dynamic scoping, trap codes and byte-identical messages — closes all eight merge-next-*-extract backlog items with evidence, with SPEC anchor and behavior-change changelog note</td><td>commit</td></tr>
 <tr><td><code>2026-12-06 11:58 UTC</code></td><td>src-read-test-pins-migration: replace judge and command-separation source-text pins with behavioral tests and a structural import-graph check, shrink goal-trigger pin to its no-equivalent residuals, and add script/gate/src-read-lint.ts (wired into bun run check) inventorying every test file that reads src/ as text with a reason and owning backlog id per entry — closes judge-wiring-source-pins-behavioral, command-separation-source-pins and src-read-test-lint, with residual pins owned by the new residual-src-read-test-pins item</td><td>commit</td></tr>
 <tr><td><code>2026-12-06 11:03 UTC</code></td><td>decompose-open-backlog-items: split the two archived open findings into lease-sized live backlog items</td><td>commit</td></tr>
-<tr><td><code>2026-12-06 10:47 UTC</code></td><td>met-verdict-no-retrigger: response-shaped judge met lands turn 1, no wasted turn</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>

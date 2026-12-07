@@ -9,6 +9,7 @@ lives in exactly one group below and is linked from this file.
 | Script | Job |
 | --- | --- |
 | `bloat-budget.ts` | Hard caps on tracked files, tests, markdown and source lines, and changelog bytes; over cap forces cleanup or a deliberate raise. |
+| `codequality.ts` | Zero-dependency complexity caps for `src/` (cognitive/cyclomatic, nesting, path estimate, exits, function count); `report` prints the table. |
 | `build.ts` | Compile `src/tui.tsx` into `dist/tui.js`; `--check` fails on a stale artifact. |
 | `docs-watch.ts` | Derive changelog rows and page stamps; `check` fails when they are stale. |
 | `docs-auto.ts` | Insert a factual `behavior-change: <slug>` note when absent, ensure a per-slug SPEC anchor, and auto-archive the oldest per-slug SPEC blocks to `specs/archive/workstreams.md` when SPEC.md exceeds its 2,070-line cap; `coordinator merge-next` calls it on the merged tree, commits the result, then runs `docs-watch.ts once`. No hand editing required. |
