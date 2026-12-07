@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { REGION_END, REGION_START } from "../../script/diag/spec-anchors.ts"
-import { applyAutoDocs, deriveNote, hasBehaviorChange, insertBehaviorChange, isRelevantSubject } from "../../script/gate/docs-auto.ts"
+import { applyAutoDocs, deriveNote, hasBehaviorChange, insertBehaviorChange, isRelevantSubject, NOTE_MAX } from "../../script/gate/docs-auto.ts"
 
 const SCRIPT = join(import.meta.dir, "..", "..", "script", "gate", "docs-auto.ts")
 const GIT_ENV = {
@@ -87,6 +87,14 @@ describe("deriveNote", () => {
     expect(note).toContain("no non-docs commit subject available")
     expect(note).toContain("no tracked file change")
     expect(note).toContain("changed paths: none")
+  })
+
+  test("caps a huge note so a merge cannot grow the changelog without bound", () => {
+    const subjects = Array.from({ length: 3 }, () => `feat: ${"very long subject ".repeat(20)}`)
+    const paths = Array.from({ length: 40 }, (_, index) => `packages/some/deep/path/file-${index}.ts`)
+    const note = deriveNote("a-very-long-slug", subjects, paths)
+    expect(note.length).toBeLessThanOrEqual(NOTE_MAX)
+    expect(note.endsWith("…")).toBe(true)
   })
 })
 

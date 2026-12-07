@@ -85,6 +85,17 @@ export const isRelevantSubject = (subject: string): boolean => {
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
+/** Hard ceiling for a generated note: the changelog is a log, not a second SPEC. */
+export const NOTE_MAX = 320;
+
+/** Trim at the last word boundary so a cap never splits a path or a word in half. */
+const capNote = (note: string): string => {
+  if (note.length <= NOTE_MAX) return note;
+  const cut = note.slice(0, NOTE_MAX - 1);
+  const boundary = cut.lastIndexOf(" ");
+  return `${(boundary > 0 ? cut.slice(0, boundary) : cut).trimEnd()}…`;
+};
+
 /**
  * Factual note derived from git only. `subjects` are non-docs commit subjects in base..HEAD;
  * `changedPaths` are tracked paths in base..HEAD. No semantic claims are invented.
@@ -101,7 +112,7 @@ export function deriveNote(slug: string, subjects: readonly string[], changedPat
   const pathSummary = shownPaths.length
     ? `changed paths: ${shownPaths.join(", ")}${changedPaths.length > shownPaths.length ? `, +${changedPaths.length - shownPaths.length} more` : ""}`
     : "changed paths: none";
-  return `automated merge-next note for ${slug}: ${fileSummary}; ${subjectSummary}; ${pathSummary}; no manual docs editing required`;
+  return capNote(`automated merge-next note for ${slug}: ${fileSummary}; ${subjectSummary}; ${pathSummary}; no manual docs editing required`);
 }
 
 /**
