@@ -297,8 +297,26 @@ export function detectCoordinator(root: string, pluginBin?: string, onError?: (e
       throw new Error("coordinator config has invalid shape: expected a JSON object")
     }
     const config = parsed as Record<string, unknown>
-    if (typeof config.devBranch === "string" && config.devBranch.trim() !== "") devBranch = config.devBranch.trim()
-    if (typeof config.worktreeDir === "string" && config.worktreeDir.trim() !== "") worktreeDir = config.worktreeDir.trim()
+    // A present-but-wrong-shaped field is not "unset": `devBranch: 42` or a blank worktreeDir
+    // silently fell back to the defaults, retargeting merges at the wrong branch/dir with no
+    // trace. Absent stays silent; each invalid field keeps its default while a valid sibling
+    // still applies.
+    const invalidFields: string[] = []
+    if ("devBranch" in config) {
+      if (typeof config.devBranch === "string" && config.devBranch.trim() !== "") devBranch = config.devBranch.trim()
+      else invalidFields.push("devBranch")
+    }
+    if ("worktreeDir" in config) {
+      if (typeof config.worktreeDir === "string" && config.worktreeDir.trim() !== "") worktreeDir = config.worktreeDir.trim()
+      else invalidFields.push("worktreeDir")
+    }
+    if (invalidFields.length > 0) {
+      try {
+        onError?.(new Error(`coordinator config has invalid shape: ${invalidFields.join(", ")} must be a non-empty string`))
+      } catch {
+        // A throwing error hook must not break detection.
+      }
+    }
   } catch (error) {
     // Config unreadable, malformed, or wrong-shaped: detection still holds on markers alone, but the
     // fallback defaults (`dev` branch / `worktree` dir) must not pass silently — a custom

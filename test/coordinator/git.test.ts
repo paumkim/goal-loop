@@ -303,6 +303,33 @@ describe("resolveCommitPolicy", () => {
     writeFileSync(join(root, ".term/coordinator/config.json"), '["dev"]')
     expect(detectCoordinator(root, undefined, () => { throw new Error("hook boom") })?.worktreeDir).toBe("worktree")
   })
+  test("wrong-shaped devBranch/worktreeDir fields are traced once and keep defaults while a valid sibling applies", () => {
+    const root = repo(["dev"], "dev")
+    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    // `devBranch: 42` previously read as unset and silently took the default branch.
+    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":42,"worktreeDir":"wt-fields"}')
+    const errors: unknown[] = []
+    const detected = detectCoordinator(root, undefined, (error) => errors.push(error))
+    expect(detected?.devBranch).toBeUndefined()
+    expect(detected?.worktreeDir).toBe("wt-fields")
+    expect(errors).toHaveLength(1)
+    expect(String(errors[0])).toContain("coordinator config has invalid shape")
+    expect(String(errors[0])).toContain("devBranch")
+    // Both fields invalid (blank string, null): one report naming both, both defaults kept.
+    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":"  ","worktreeDir":null}')
+    const both = detectCoordinator(root, undefined, (error) => errors.push(error))
+    expect(both?.devBranch).toBeUndefined()
+    expect(both?.worktreeDir).toBe("worktree")
+    expect(errors).toHaveLength(2)
+    expect(String(errors[1])).toContain("devBranch, worktreeDir")
+    // Absent fields stay silent; a throwing hook is fenced off for the field branch too.
+    writeFileSync(join(root, ".term/coordinator/config.json"), '{"worktreeDir":"wt"}')
+    expect(detectCoordinator(root, undefined, (error) => errors.push(error))?.worktreeDir).toBe("wt")
+    expect(errors).toHaveLength(2)
+    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":42}')
+    expect(detectCoordinator(root, undefined, () => { throw new Error("hook boom") })?.worktreeDir).toBe("worktree")
+  })
   test("an unreadable coordinator config is traced via onError", () => {
     const root = repo(["dev"], "dev")
     // A directory where the config file should be: the read fails with EISDIR even where root ignores modes.

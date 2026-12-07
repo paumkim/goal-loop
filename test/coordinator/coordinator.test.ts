@@ -208,6 +208,18 @@ describe("malformed coordinator JSON fails closed instead of reading as empty", 
     }
   })
 
+  test("a config with wrong-shaped fields warns and falls back to defaults for those fields only", () => {
+    setup("true")
+    // jq -r previously rendered devBranch: 42 as the branch "42" and an object checkCommand as
+    // executable text, with no trace; the valid worktreeDir sibling must not be named or dropped.
+    writeFileSync(join(dir, ".term/coordinator/config.json"), JSON.stringify({ devBranch: 42, worktreeDir: "wt-fields", checkCommand: { x: 1 } }))
+    const result = run(dir, ["status", "--json"])
+    expect(result.status).toBe(0)
+    expect(result.stderr).toContain("config.json has invalid shape: devBranch, checkCommand must be a string")
+    expect(JSON.parse(result.stdout).leases).toEqual({})
+    expect(readFileSync(join(dir, ".term/coordinator/config.json"), "utf8")).toContain('"devBranch":42')
+  })
+
   test("a malformed advancement ledger is an error, not 'no records yet'", () => {
     setup("true")
     writeFileSync(join(dir, ".term/coordinator/advancement.jsonl"), "{ not json\n")

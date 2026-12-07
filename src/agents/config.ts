@@ -62,18 +62,41 @@ export function parseJsonc(raw: string, onError?: (error: unknown) => void): Rec
 const booleanAt = (value: unknown): boolean | undefined => (typeof value === "boolean" ? value : undefined)
 /**
  * One background toggle from a parsed config object. The explicit section key wins; the legacy
- * `experimental.<kind>_background` alias is the fallback. Anything but a boolean reads as unset.
+ * `experimental.<kind>_background` alias is the fallback. A present-but-non-boolean value (or a
+ * non-object section) reads as unset but surfaces through `onError` first: `background: "false"`
+ * otherwise silently never activates its wrapper, and nobody learns why. The alias still salvages
+ * when the section value is invalid. Absent stays silent, like any unset key.
  */
-export function readBackgroundKey(config: Record<string, unknown>, kind: "subagent" | "shell"): HostBackground {
+export function readBackgroundKey(config: Record<string, unknown>, kind: "subagent" | "shell", onError?: (error: unknown) => void): HostBackground {
+  const reportShapeError = (field: string, expected: string): void => {
+    try {
+      onError?.(new Error(`host config has invalid shape: ${field} must be ${expected}`))
+    } catch {
+      // A throwing error hook must not break the config read.
+    }
+  }
   const section = config[kind]
-  if (section && typeof section === "object") {
-    const value = booleanAt((section as Record<string, unknown>).background)
-    if (value !== undefined) return value
+  if (section !== null && typeof section === "object" && !Array.isArray(section)) {
+    const record = section as Record<string, unknown>
+    if ("background" in record) {
+      const value = booleanAt(record.background)
+      if (value !== undefined) return value
+      reportShapeError(`${kind}.background`, "a boolean")
+    }
+  } else if (section !== undefined) {
+    reportShapeError(kind, "an object")
   }
   const experimental = config.experimental
-  if (experimental && typeof experimental === "object") {
-    const value = booleanAt((experimental as Record<string, unknown>)[`${kind}_background`])
-    if (value !== undefined) return value
+  if (experimental !== null && typeof experimental === "object" && !Array.isArray(experimental)) {
+    const key = `${kind}_background`
+    const record = experimental as Record<string, unknown>
+    if (key in record) {
+      const value = booleanAt(record[key])
+      if (value !== undefined) return value
+      reportShapeError(`experimental.${key}`, "a boolean")
+    }
+  } else if (experimental !== undefined) {
+    reportShapeError("experimental", "an object")
   }
   return undefined
 }
@@ -113,8 +136,8 @@ export function readHostBackground(
       continue
     }
     const config = parseJsonc(raw, options.onError)
-    if (subagent === undefined) subagent = readBackgroundKey(config, "subagent")
-    if (shell === undefined) shell = readBackgroundKey(config, "shell")
+    if (subagent === undefined) subagent = readBackgroundKey(config, "subagent", options.onError)
+    if (shell === undefined) shell = readBackgroundKey(config, "shell", options.onError)
   }
   return { subagent, shell }
 }
