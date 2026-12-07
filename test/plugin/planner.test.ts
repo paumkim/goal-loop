@@ -521,6 +521,47 @@ describe("a planning generation cannot overlap another generation on the shared 
   })
 })
 
+describe("harness child parent contract", () => {
+  test("a parentless harness child does not type-check", () => {
+    type SpawnArgs = Parameters<typeof spawnHostChild>[0]
+    // @ts-expect-error parentID is required: there is no parentless harness child.
+    const parentless: SpawnArgs = {} as Omit<SpawnArgs, "parentID">
+    expect(typeof parentless).toBe("object")
+  })
+
+  test("a falsy parent id is forwarded to the host, never dropped by a truthiness spread", async () => {
+    const created: any[] = []
+    const runs: any[] = []
+    const host: any = {
+      location: { directory: "/tmp" },
+      session: {
+        create: async (input: any) => { created.push(input); return { id: "ses_child" } },
+        prompt: async () => {},
+      },
+    }
+    const spawned = spawnHostChild({
+      host,
+      cache: new Map(),
+      active: new Set(),
+      noteInternal: () => {},
+      sessionID: "ses_owner",
+      agentID: "evaluator",
+      title: "Evaluator",
+      model: { providerID: "provider", id: "model" },
+      parentID: "",
+      text: "verdict",
+      signal: new AbortController().signal,
+      observe: (run: any) => { runs.push(run) },
+      promptRejected: () => {},
+    })
+    await waitFor(() => runs.length === 1)
+    // Empty is falsy: `...(parentID ? { parentID } : {})` would silently create a root session.
+    expect(created[0]).toHaveProperty("parentID", "")
+    runs[0]!.finish("done")
+    await spawned
+  })
+})
+
 describe("a short /goal body still parks the parent while the planner synthesizes", () => {
   test("even a single-line goal distils on the shared child before the directive reaches the parent", async () => {
     const directory = repository()

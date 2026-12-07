@@ -1,5 +1,5 @@
 /**
- * The residual src-read migration moved five test files' mechanical invariants into
+ * The src-read migrations moved several test files' mechanical invariants into
  * `script/gate/wiring-audit.ts`. Those checks are the only guard for absence/count invariants no
  * behavioral test can red on, so pin that they exist and pass: a later edit that drops a check
  * would otherwise silently shrink the audit with the gate still green.
@@ -19,6 +19,8 @@ const MIGRATED_CHECKS = [
   "evaluator-wiring-present",
   "loop-admission-wiring",
   "tui-error-surface-guards",
+  "harness-dispatch-single-owner",
+  "retired-wake-guard-absent",
 ] as const
 
 describe("wiring-audit residual src-read migration", () => {

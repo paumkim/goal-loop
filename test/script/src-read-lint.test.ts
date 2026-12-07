@@ -92,10 +92,10 @@ describe("src-read inventory", () => {
 
   test("an allowlist entry whose file stops reading src/ is stale and fails", () => {
     const tree = cleanTree()
-    delete tree["test/plugin/judge.test.ts"]
+    delete tree["test/plugin/command-separation.test.ts"]
     const failures = diagnose(tree)
     expect(failures).toHaveLength(1)
-    expect(failures[0]).toContain("test/plugin/judge.test.ts")
+    expect(failures[0]).toContain("test/plugin/command-separation.test.ts")
     expect(failures[0]).toContain("stale")
   })
 

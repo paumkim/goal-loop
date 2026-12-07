@@ -445,33 +445,11 @@ describe("verdicts are delegated to a first-class evaluator agent (CXXX)", () =>
     evaluatorChildBySession.delete("ses_1")
   })
 
-  test("harness child wiring invariants with no behavioral equivalent stay pinned in source", () => {
+  test("the shipped example config does not enable subagent_depth", () => {
+    // subagent_depth would nest a depth-2 judge child under the evaluator. The example file is
+    // never loaded by tests, so its contents stay a direct read (not a src/ read).
     const root = join(import.meta.dir, "..", "..")
-    const read = (path: string) => readFileSync(join(root, path), "utf8")
-    // Behavioral coverage owns the live paths and is not re-pinned as source text here: the judge
-    // end-to-end test asserts one created child parented to the worker with no synthetic report, the
-    // planner end-to-end test asserts the arm plan and verdict share that one parented child, the
-    // spawnHostChild unit tests assert the create shape, owner-cache reuse and internal registration
-    // (default and PLAN_COMPLETION_KIND override), the hooks context tests strip evaluator and plan
-    // synthetic reports from the worker, harness-idle-wake asserts evaluatorContext's internal-id
-    // digest filter directly, and the dispose test above asserts the child cache is cleared. Each was
-    // mutation-checked red without its wiring during the source-pin migration.
-    // Kept pins: invariants no behavioral test can red.
-    // 1. The shared creator requires a parent at compile time with no conditional/parentless branch,
-    //    so a standalone judge child cannot be introduced by omitting the field. Today's call sites
-    //    passing a parent are behavioral; making the field optional alone would stay green.
-    const child = read("src/plugin/host-child.ts")
-    expect(child).toContain("parentID: string")
-    expect(child).not.toContain("parentID?: string")
-    expect(child).not.toMatch(/\.\.\.\(parentID \?/)
-    // 2. The event router must not resurrect the retired wake guard that judged a turn on evaluator
-    //    completion. Router tests stub internalAgentOf as undefined, so a reintroduced guard would
-    //    never fire there; its absence is the invariant.
-    expect(read("src/runtime/events.ts")).not.toContain("internalAgent === EVALUATOR_AGENT_ID")
-    // 3. The shipped example config must not enable subagent_depth, which would nest a depth-2 judge
-    //    child under the evaluator. The example file is never loaded by tests, so no behavioral
-    //    equivalent exists for its contents.
-    expect(read("opencode.json.example")).not.toContain("subagent_depth")
+    expect(readFileSync(join(root, "opencode.json.example"), "utf8")).not.toContain("subagent_depth")
   })
 
 
