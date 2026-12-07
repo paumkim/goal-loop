@@ -56,15 +56,16 @@ export const HANDOFF_PATH = ".goal-loop/handoff.md"
 
 /**
  * The empty-belt rotation: one existing machine check per step, in wake order. `run` is the
- * exact command for the step (the hygiene script by its unique name — full path in AGENTS.md —
- * to hold the recap cap). The watcher owns the step index; the cycle only executes the step
- * its recap names. Cadence is deliberately absent here: steps replace idle time, never stretch it.
+ * exact command for the step, resolved from the project root (repo-relative path or package
+ * script) so a cold session never has to guess a PATH; the recap cap still holds at every
+ * step. The watcher owns the step index; the cycle only executes the step its recap names.
+ * Cadence is deliberately absent here: steps replace idle time, never stretch it.
  */
 export const BELT_STEPS: readonly { readonly id: string; readonly run: string }[] = [
   { id: "harvest", run: "bun script/diag/backlog-harvest.ts --candidates" },
-  { id: "doctor", run: "coordinator doctor --json" },
-  { id: "hygiene-core", run: "code-hygiene.sh src/core" },
-  { id: "hygiene-runtime-plugin", run: "code-hygiene.sh src/runtime src/plugin" },
+  { id: "doctor", run: "packages/coordinator/bin/coordinator doctor --json" },
+  { id: "hygiene-core", run: "bun run hygiene src/core" },
+  { id: "hygiene-runtime-plugin", run: "bun run hygiene src/runtime src/plugin" },
   { id: "diag", run: "bun run diag" },
   { id: "docs-watch", run: "bun script/gate/docs-watch.ts check" },
 ]
