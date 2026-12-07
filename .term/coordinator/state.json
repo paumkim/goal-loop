@@ -3913,6 +3913,33 @@
       "submittedAt": "2026-12-07T05:53:58Z",
       "mergedAt": "2026-12-07T05:56:27Z",
       "mergedInto": "dev"
+    },
+    "standby-wake-mailbox-drain": {
+      "agent": "main",
+      "paths": "src/plugin/hooks/standby.ts,src/plugin/goal-loop/work-watcher.ts,test/coordinator/coordinator-wake-recovery.test.ts,test/coordinator/standby-reentrancy.test.ts,test/plugin/standby-host-busy.test.ts,test/plugin/work-loop.test.ts,test/plugin/setup.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/standby-wake-mailbox-drain",
+      "worktree": "worktree/wt-standby-wake-mailbox-drain",
+      "status": "done",
+      "createdAt": "2026-12-07T06:08:31Z",
+      "activityAt": "2026-12-07T06:11:46Z",
+      "activity": "submitted standby-wake-mailbox-drain — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T06:08:31Z",
+      "submittedAt": "2026-12-07T06:11:46Z",
+      "mergedAt": "2026-12-07T06:14:13Z",
+      "mergedInto": "dev"
+    },
+    "work-wake-busy-guard": {
+      "agent": "main",
+      "paths": "src/plugin/setup.ts,src/plugin/hooks/standby.ts,src/runtime/background.ts,test/plugin/work-wake-busy.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/work-wake-busy-guard",
+      "worktree": "worktree/wt-work-wake-busy-guard",
+      "status": "claimed",
+      "createdAt": "2026-12-07T06:10:48Z",
+      "activityAt": "2026-12-07T06:10:48Z",
+      "activity": "claimed work-wake-busy-guard — ready for work",
+      "session": "ses_db0e32d4affew0gbz8bhHawdTz",
+      "sessionAt": "2026-12-07T06:10:48Z"
     }
   },
   "mergeLock": null,
