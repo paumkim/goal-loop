@@ -3877,6 +3877,27 @@
       "submittedAt": "2026-12-07T04:56:00Z",
       "mergedAt": "2026-12-07T04:58:14Z",
       "mergedInto": "dev"
+    },
+    "boundaries-import-graph-test": {
+      "agent": "build",
+      "paths": "script/check-boundaries.mjs,test/script/check-boundaries.test.ts,src/core/errors/user-facing.ts,src/tui/error.ts,src/plugin/goal-loop/bare.ts,docs/adr/0001-vertical-slice-boundaries.md,CONVENTIONS.md,SPEC.md,docs/changelog.html,package.json",
+      "branch": "wt/boundaries-import-graph-test",
+      "worktree": "worktree/wt-boundaries-import-graph-test",
+      "status": "done",
+      "createdAt": "2026-12-07T05:21:53Z",
+      "activityAt": "2026-12-07T05:32:40Z",
+      "activity": "submitted boundaries-import-graph-test — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T05:21:53Z",
+      "submittedAt": "2026-12-07T05:32:40Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-07T05:32:40Z",
+      "forcedScopeFiles": [
+        "dist/tui.js",
+        "test/script/gate-diag-presence-probes.test.ts"
+      ],
+      "mergedAt": "2026-12-07T05:35:00Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
