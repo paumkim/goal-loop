@@ -1176,8 +1176,17 @@ do_merge_abort() {
     # state_write_filter requires the state lock; without it a concurrent claim/submit that lands
     # during our read-modify-write is erased by the mv.
     state_lock
-    state_write_filter '.mergeLock = null' 2>/dev/null || true
+    # state_write_filter exits the shell on failure, so `|| true` never caught it and
+    # 2>/dev/null hid its error: the process died mid-report with the lock still recorded.
+    # Run it in a subshell, unlock, then warn and fail — never claim the lock was cleared.
+    local _clear_rc=0
+    ( state_write_filter '.mergeLock = null' ) || _clear_rc=1
     state_unlock
+    if [ "$_clear_rc" -ne 0 ]; then
+      printf 'warning: could not clear the merge lock in coordinator state for %s; recorded mergeLock kept — clear it once no merge is running (coordinator merge-status)\n' "$slug" >&2
+      printf 'lease %s stays submitted\n' "$slug"
+      exit 1
+    fi
     printf 'cleared stale merge lock for %s\n' "$slug"
   fi
   printf 'lease %s stays submitted\n' "$slug"

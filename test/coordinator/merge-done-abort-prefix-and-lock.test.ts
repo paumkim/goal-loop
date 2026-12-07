@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -78,6 +78,26 @@ describe("merge-done / merge-abort slug + lock cleanup", () => {
     const result = run(dir, ["merge-abort", "foo"])
     expect(result.status).toBe(0)
     expect(state().mergeLock).toBeNull()
+  })
+
+  test("merge-abort warns and keeps the recorded lock when clearing it fails", () => {
+    setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", pid: 999999, startedAt: "2026-12-01T10:00:00Z" })
+    git(dir, ["branch", "wt/foo", "dev"])
+    const shimDir = join(dir, "jq-shim")
+    mkdirSync(shimDir, { recursive: true })
+    const realJq = spawnSync("sh", ["-c", "command -v jq"], { encoding: "utf8" }).stdout.trim()
+    writeFileSync(join(shimDir, "jq"), `#!/bin/sh\ncase "$*" in *".mergeLock = null"*) exit 5;; esac\nexec "${realJq}" "$@"\n`)
+    chmodSync(join(shimDir, "jq"), 0o755)
+    const abortResult = spawnSync(SCRIPT, ["merge-abort", "foo"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...GIT_ENV, PATH: `${shimDir}:${process.env.PATH ?? ""}` },
+    })
+    expect(abortResult.status).toBe(1)
+    expect(abortResult.stderr).toContain("could not clear the merge lock")
+    expect(abortResult.stdout).not.toContain("cleared stale merge lock")
+    expect(abortResult.stdout).toContain("lease foo stays submitted")
+    expect(state().mergeLock.slug).toBe("foo")
   })
 
   test("merge-abort does not clear a merge lock owned by another slug", () => {

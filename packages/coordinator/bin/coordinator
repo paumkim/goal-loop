@@ -26,14 +26,23 @@ find_root() {
   git rev-parse --show-toplevel 2>/dev/null || pwd
 }
 
+MAIN_ROOT_GUESSED=0
 find_main_root() {
   local main
   # Paths can contain spaces; take the whole line after "worktree ", not just field 2.
   main=$(git worktree list --porcelain 2>/dev/null | awk '/^worktree /{sub(/^worktree /, ""); print; exit}')
   if [ -n "${main:-}" ] && [ -d "$main" ]; then
-    printf '%s\n' "$main"
+    MAIN_ROOT="$main"
   else
-    find_root
+    MAIN_ROOT=$(find_root)
+    # A failed or empty worktree list is unknown. Outside any repo, find_root's $PWD
+    # fallback is the designed state-dir root (read-only sweeps run over plain .term dirs).
+    # Inside a repo it is unsafe: this toplevel may be a linked worktree, and the state
+    # root is the MAIN tree the failed list could not name. Record that guess so
+    # ensure_state refuses instead of initializing/reading .term/coordinator here.
+    if git rev-parse --show-toplevel >/dev/null 2>&1; then
+      MAIN_ROOT_GUESSED=1
+    fi
   fi
 }
 
@@ -60,7 +69,8 @@ committed_tree_has() {
   [ -n "$listing" ]
 }
 
-MAIN_ROOT=$(find_main_root)
+MAIN_ROOT=""
+find_main_root
 ROOT=$(find_root)
 DATA_DIR="$MAIN_ROOT/.term/coordinator"
 CONFIG_FILE="$DATA_DIR/config.json"
@@ -223,6 +233,10 @@ require_valid_state_json() {
 }
 
 ensure_state() {
+  if [ "${MAIN_ROOT_GUESSED:-0}" -eq 1 ]; then
+    printf 'error: could not determine the main worktree (git worktree list gave no usable main worktree); refusing to guess a repository root for coordinator state — run from a git working tree\n' >&2
+    exit 1
+  fi
   mkdir -p "$DATA_DIR"
   # `-e`/`-f` follow symlinks and miss a looped (ELOOP) or dangling state link, reading it as
   # absent; pair with `-L` or the install below mv-replaces an existing registry entry.
@@ -2150,7 +2164,7 @@ do_queue() {
     return 1
   fi
   if [ "$json" -eq 1 ]; then
-    local body="" row_json pos subm waited eta
+    local body="" row_json pos subm waited eta now_s subm_s
     # Frame rows as JSON, not TSV: jq @tsv escapes backslashes/tabs/newlines inside a value and a
     # `read` pass cannot unescape them, silently corrupting agent/branch names. A JSON object per
     # line round-trips every byte. Rows are built with jq and the array with jq, never by hand.
@@ -2170,8 +2184,10 @@ do_queue() {
       [ -z "$row_json" ] && continue
       pos=$(jq -r '.pos' <<<"$row_json")
       subm=$(jq -r '.subm' <<<"$row_json")
-      waited=$(( $(now_epoch) - $(iso_to_epoch "$subm") ))
-      [ "$waited" -lt 0 ] && waited=0
+      # iso_to_epoch folds an unparseable stamp to the 0 sentinel; now-0 printed a ~55-year
+      # wait. Unknown age reads waited 0, the merge-status convention.
+      now_s=$(now_epoch); subm_s=$(iso_to_epoch "$subm")
+      if [ "$now_s" -le 0 ] || [ "$subm_s" -le 0 ]; then waited=0; else waited=$(( now_s - subm_s )); [ "$waited" -lt 0 ] && waited=0; fi
       eta=$(( pos * avg ))
       # Never interpolate self-declared strings into JSON by hand: an agent name containing a quote
       # used to inject whole new fields into the machine-readable queue. jq encodes them.
@@ -2192,9 +2208,9 @@ do_queue() {
   while IFS=$'\t' read -r pos subm branch agent idx; do
     [ -z "$pos" ] && continue
     n=$((n+1))
-    local waited eta
-    waited=$(( $(now_epoch) - $(iso_to_epoch "$subm") ))
-    [ "$waited" -lt 0 ] && waited=0
+    local waited eta now_s subm_s
+    now_s=$(now_epoch); subm_s=$(iso_to_epoch "$subm")
+    if [ "$now_s" -le 0 ] || [ "$subm_s" -le 0 ]; then waited=0; else waited=$(( now_s - subm_s )); [ "$waited" -lt 0 ] && waited=0; fi
     eta=$(( pos * avg ))
     printf '  %s. %s (agent %s, submitted %s, waiting %sm, eta ~%sm)\n' "$pos" "$branch" "$(plain_text "$agent")" "$subm" "$((waited/60))" "$((eta/60))"
   done <<<"$entries"
@@ -2336,6 +2352,10 @@ do_doctor() {
   local slug lstatus raw last_active lpaths wtrel wtabs
   local now_ts
   now_ts=$(now_epoch)
+  # now_epoch folds a failed date read to 0; idle would clip to 0 and read fresh. An
+  # unknown current time must warn, not prove staleness either way.
+  local now_unknown=0
+  [ "$now_ts" -eq 0 ] && now_unknown=1
   while IFS=$'\x1f' read -r slug lstatus raw last_active lpaths; do
     [ -z "$slug" ] && continue
     # A claimed lease idle past the TTL is probably a dead session holding a worktree, but it
@@ -2406,11 +2426,20 @@ do_doctor() {
   if [ "$lease_rows_ok" -eq 1 ]; then
     [ "$done_dangling" -eq 0 ] && say_ok "done-lease-worktree-clean" "no done lease retains its worktree"
     [ "$live_missing" -eq 0 ] && say_ok "live-lease-worktree-present" "all live leases have their worktree"
-    [ "$stale_claimed" -eq 0 ] && say_ok "claimed-lease-fresh" "no claimed lease idle beyond $((LEASE_IDLE_WARN_SECONDS / 3600))h"
+    if [ "$now_unknown" -eq 1 ]; then
+      say_warn "claimed-lease-time-unknown" "could not read the current time (date failed); claimed-lease staleness unknown"
+    elif [ "$stale_claimed" -eq 0 ]; then
+      say_ok "claimed-lease-fresh" "no claimed lease idle beyond $((LEASE_IDLE_WARN_SECONDS / 3600))h"
+    fi
   fi
 
-  # 4. node_modules: dangling symlinks in any worktree
-  local dangling=0
+  # 4. node_modules: dangling symlinks in any worktree. Capture the list first: in process
+  # substitution its failure is invisible, and zero iterations read as a proved-clean tree.
+  local dangling=0 wt_list="" wt_list_ok=1
+  if ! wt_list=$(git -C "$MAIN_ROOT" worktree list --porcelain 2>/dev/null); then
+    wt_list_ok=0
+    say_fail "node-modules-symlink" "could not list worktrees (git worktree list failed); dangling-symlink check skipped"
+  fi
   while IFS= read -r wtline; do
     case "$wtline" in worktree\ *) ;; *) continue ;; esac
     local wt="${wtline#worktree }"
@@ -2418,8 +2447,8 @@ do_doctor() {
       dangling=$((dangling+1))
       say_fail "node-modules-symlink" "dangling node_modules symlink in $wt"
     fi
-  done < <(git -C "$MAIN_ROOT" worktree list --porcelain 2>/dev/null)
-  [ "$dangling" -eq 0 ] && say_ok "node-modules-symlinks-clean" "no dangling node_modules symlinks"
+  done <<<"$wt_list"
+  [ "$wt_list_ok" -eq 1 ] && [ "$dangling" -eq 0 ] && say_ok "node-modules-symlinks-clean" "no dangling node_modules symlinks"
 
   # 5. SPEC marker vs reality. The probe runs the full bun test suite and npm pack dry-run
   # (~50s on a large tree); --quick skips only this probe, every structural check still runs.

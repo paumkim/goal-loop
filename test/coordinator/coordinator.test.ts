@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, symlinkSync } from "node:fs"
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, symlinkSync, chmodSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -997,6 +997,68 @@ describe("unreadable coordinator state fails closed (coordinator-state-read-unkn
     const poisonedQueueJson = run(dir, ["queue", "--json"])
     expect(poisonedQueueJson.status).toBe(1)
     expect(poisonedQueueJson.stdout).not.toContain('"queue"')
+  })
+})
+
+describe("unreadable root, time, and inventory reads are unknown, never guessed (coordinator-shell-residual-unknowns)", () => {
+  const shimPath = (name: string, body: string) => {
+    const shimDir = join(dir, "shim")
+    mkdirSync(shimDir, { recursive: true })
+    const shimFile = join(shimDir, name)
+    writeFileSync(shimFile, body)
+    chmodSync(shimFile, 0o755)
+    return `${shimDir}:${process.env.PATH ?? ""}`
+  }
+  const realBin = (n: string) => spawnSync("sh", ["-c", `command -v ${n}`], { encoding: "utf8" }).stdout.trim()
+  const runPath = (args: string[], path: string) =>
+    spawnSync(SCRIPT, args, { cwd: dir, encoding: "utf8", env: { ...GIT_ENV, PATH: path } })
+
+  test("a failed worktree list in a linked worktree refuses instead of treating the link as the state root", () => {
+    setup("true")
+    const linkWt = join(dir, "link-wt")
+    git(dir, ["worktree", "add", "-q", "--detach", linkWt, "HEAD"])
+    const shimmedPath = shimPath("git", `#!/bin/sh\ncase "$*" in *"worktree list"*) exit 1;; esac\nexec "${realBin("git")}" "$@"\n`)
+    const statusResult = spawnSync(SCRIPT, ["status"], { cwd: linkWt, encoding: "utf8", env: { ...GIT_ENV, PATH: shimmedPath } })
+    expect(statusResult.status).toBe(1)
+    expect(statusResult.stderr).toContain("could not determine the main worktree")
+  })
+
+  test("queue reports waited 0 for an unparseable submittedAt instead of now minus epoch 0", () => {
+    setup("true")
+    claimCommitSubmit("q-bogus", { "q.txt": "q\n" }, "2026-11-02T10:00:00+00:00")
+    const statePath = join(dir, ".term/coordinator/state.json")
+    const st = JSON.parse(readFileSync(statePath, "utf8"))
+    st.leases["q-bogus"].submittedAt = "not-a-date"
+    writeFileSync(statePath, JSON.stringify(st) + "\n")
+    const queueResult = run(dir, ["queue", "--json"])
+    expect(queueResult.status, queueResult.stderr).toBe(0)
+    const parsed = JSON.parse(queueResult.stdout)
+    expect(parsed.queue).toHaveLength(1)
+    expect(parsed.queue[0].waitedSeconds).toBe(0)
+  })
+
+  test("doctor warns instead of reporting claimed-lease-fresh when the current time cannot be read", () => {
+    setup("true")
+    expect(run(dir, ["claim", "now-blind", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const shimmedPath = shimPath("date", `#!/bin/sh\ncase "$*" in "-u +%s") exit 1;; esac\nexec "${realBin("date")}" "$@"\n`)
+    const doc = runPath(["doctor", "--json", "--quick"], shimmedPath)
+    expect(doc.status, doc.stderr).toBe(0)
+    const parsed = JSON.parse(doc.stdout)
+    expect(parsed.checks.some((c: { name: string; level: string }) => c.name === "claimed-lease-time-unknown" && c.level === "warn")).toBe(true)
+    expect(parsed.checks.some((c: { name: string; level: string }) => c.name === "claimed-lease-fresh" && c.level === "ok")).toBe(false)
+  })
+
+  test("doctor fails the dangling-symlink check when the worktree list cannot be read", () => {
+    setup("true")
+    const shimmedPath = shimPath(
+      "git",
+      `#!/bin/sh\ncase "$*" in *"worktree list"*) if [ "\${1:-}" = "-C" ]; then exit 1; fi;; esac\nexec "${realBin("git")}" "$@"\n`,
+    )
+    const doc = runPath(["doctor", "--json", "--quick"], shimmedPath)
+    expect(doc.status).toBe(1)
+    const parsed = JSON.parse(doc.stdout)
+    expect(parsed.checks.some((c: { name: string; message: string }) => c.name === "node-modules-symlink" && c.message.includes("could not list worktrees"))).toBe(true)
+    expect(parsed.checks.some((c: { name: string }) => c.name === "node-modules-symlinks-clean")).toBe(false)
   })
 })
 
