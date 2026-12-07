@@ -4038,6 +4038,21 @@
       "submittedAt": "2026-12-07T07:19:52Z",
       "mergedAt": "2026-12-07T07:22:13Z",
       "mergedInto": "dev"
+    },
+    "loop-opencode-shape-validate": {
+      "agent": "build",
+      "paths": "packages/loop/src/opencode.ts,packages/loop/test/opencode.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/loop-opencode-shape-validate",
+      "worktree": "worktree/wt-loop-opencode-shape-validate",
+      "status": "done",
+      "createdAt": "2026-12-07T07:23:20Z",
+      "activityAt": "2026-12-07T07:24:34Z",
+      "activity": "submitted loop-opencode-shape-validate — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T07:23:20Z",
+      "submittedAt": "2026-12-07T07:24:34Z",
+      "mergedAt": "2026-12-07T07:26:57Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
