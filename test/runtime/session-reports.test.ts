@@ -352,6 +352,32 @@ describe("automatic session reports in the plugin", () => {
     }
   })
 
+  test("a present-but-invalid limit or sessionID is an error, never a silent default digest (regression)", async () => {
+    const { ctx, tools, map } = fakeContext("Short report.", ["session.execution.succeeded"], { eventID: "invalid-args" })
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      await waitFor(() => [...map.keys()].some((key) => key.startsWith(SESSION_REPORT_PREFIX)))
+      const reports = tools.find((tool: any) => tool.name === "goal_session_reports")
+      // limit:"3" used to fold to the default 8 and serve a digest the caller believed was bounded to 3.
+      const badLimit = await reports.execute({ limit: "3" }, toolContext("ses_parent"))
+      expect(badLimit.content).toContain("`limit` must be a finite number")
+      expect(badLimit.content).not.toContain("digests")
+      expect(badLimit.content).not.toContain("Short report.")
+      const nanLimit = await reports.execute({ limit: Number.NaN }, toolContext("ses_parent"))
+      expect(nanLimit.content).toContain("`limit` must be a finite number")
+      // sessionID:42 used to fold to "" and serve the digest instead of naming the stored sessions.
+      const badSession = await reports.execute({ sessionID: 42 }, toolContext("ses_parent"))
+      expect(badSession.content).toContain("`sessionID` must be a string")
+      expect(badSession.content).toContain("ses_worker")
+      expect(badSession.content).not.toContain("digests")
+      // Absent args keep the proved defaults: no limit still serves the digest.
+      const plain = await reports.execute({}, toolContext("ses_parent"))
+      expect(plain.content).toContain("digests")
+    } finally {
+      await dispose()
+    }
+  })
+
   test("sessionID returns the full stored report, not the 240-char digest", async () => {
     const text = `HEAD ${"x".repeat(500)} TAIL`
     const { ctx, tools, map } = fakeContext(text, ["session.execution.succeeded"], { eventID: "full-report" })

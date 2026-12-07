@@ -183,6 +183,23 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     }
   })
 
+  test("a present-but-non-boolean ack is refused before sending instead of waking the recipient (regression)", async () => {
+    const { ctx, calls, storage } = context(repository())
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      // ack:"true" used to fold to false by the `=== true` check: the message was sent AND woke the
+      // recipient — the exact ping-pong the ack exists to prevent.
+      const badAck = await send.execute({ to: "ses_parent_B", text: "Confirmed", ack: "true" }, toolContext("ses_worker_A"))
+      expect(String(badAck.content)).toContain("`ack` must be a boolean")
+      expect(String(badAck.content)).toContain("not sent")
+      expect(storage.has("goal/msg/v1/ses_parent_B")).toBe(false)
+      expect(calls.prompts).toHaveLength(0)
+    } finally {
+      await dispose()
+    }
+  })
+
   test("an ack leaves a pending wake retry intact for the next real message", async () => {
     const { ctx, calls, sessionParents } = context(repository())
     sessionParents.set("ses_worker_B", "ses_parent_B")

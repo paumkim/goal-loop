@@ -57,8 +57,13 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
       async execute(input, toolContext) {
         const to = typeof (input as { to?: unknown }).to === "string" ? (input as { to: string }).to.trim() : ""
         const text = typeof (input as { text?: unknown }).text === "string" ? (input as { text: string }).text : ""
-        const ack = (input as { ack?: unknown }).ack === true
+        const rawAck = (input as { ack?: unknown }).ack
+        const ack = rawAck === true
         if (!to || !text.trim()) return { content: "goal_msg_send needs a non-empty `to` session id and `text`." }
+        // A present-but-non-boolean ack (ack:"true", ack:1) folded to false below: the message was sent
+        // AND woke the recipient — the ping-pong an ack exists to prevent. Refuse before any lookup/send.
+        if (rawAck !== undefined && typeof rawAck !== "boolean")
+          return { content: "goal_msg_send `ack` must be a boolean when given; message not sent." }
         // One address function on both sides: goal_msg_read and the unread hint drain `agentIdFor(sessionID)`.
         // Start the sender lookup, then batch the recipient lookup only on the normal path — a judge message
         // never uses the recipient address and should not pay for a second host read.
@@ -186,6 +191,12 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
           return { content: `Session reports unavailable: storage scan failed (${loadedReports.failure}).` }
         const reports = loadedReports.reports
         const requested = (input as { sessionID?: unknown }).sessionID
+        // A present-but-non-string sessionID folded to "" and served the digest, as if no session was
+        // asked for. Name the stored sessions instead, like the unknown-string path below.
+        if (requested !== undefined && typeof requested !== "string") {
+          const known = reports.map((r) => r.sessionID).join(", ")
+          return { content: `goal_session_reports \`sessionID\` must be a string when given. Known sessions: ${known || "none"}.` }
+        }
         const sessionID = typeof requested === "string" ? requested.trim() : ""
         if (sessionID) {
           const report = reports.find((r) => r.sessionID === sessionID)
@@ -203,7 +214,11 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
           }
         }
         const value = (input as { limit?: unknown }).limit
-        const limit = typeof value === "number" && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : 8
+        // A present-but-invalid limit ("3", NaN, Infinity, null) folded to the default 8: a digest the
+        // caller believed bounded to their number was served at a size they never chose. Absent stays 8.
+        if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value)))
+          return { content: "goal_session_reports `limit` must be a finite number when given." }
+        const limit = typeof value === "number" ? Math.max(1, Math.floor(value)) : 8
         const digest = renderSessionReports(reports, limit)
         if (!digest) return { content: "No session reports yet." }
         const header =
@@ -232,12 +247,17 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         if (!title) return { content: "tab_new needs a non-empty `title`." }
         // Probe mode is read-only; refuse before creating anything so a probing agent cannot mutate host state.
         if (probe) return { content: "tab_new is unavailable in probe (read-only) mode; no tab was created." }
+        // A present-but-non-string prompt folded to "" AFTER session.create: the tab existed and the
+        // prompt was silently dropped. Validate before creating anything.
+        const rawPrompt = (input as { prompt?: unknown }).prompt
+        if (rawPrompt !== undefined && typeof rawPrompt !== "string")
+          return { content: "tab_new `prompt` must be a string when given; no tab was created." }
+        const prompt = typeof rawPrompt === "string" ? rawPrompt : ""
         // Root cause of a new tab landing on a fixed default model: session.create was called without `model`,
         // so the host applied its global default instead of the calling session's current model. Inherit it.
         const model = await inheritedSessionModel(ctx, toolContext?.sessionID, log)
         // In-process host call: `parentID: null` forces a top-level tab rather than a subagent child.
         const info = await ctx.session.create({ title, location: { directory: ctx.location.directory }, parentID: null, ...(model ? { model } : {}) })
-        const prompt = typeof (input as { prompt?: unknown }).prompt === "string" ? (input as { prompt: string }).prompt : ""
         if (prompt.trim()) await ctx.session.prompt({ sessionID: info.id, text: prompt, delivery: "queue" })
         // Surface the new session as a real tab in the TUI strip. Best-effort: a failed emit must not fail the tool.
         try {
