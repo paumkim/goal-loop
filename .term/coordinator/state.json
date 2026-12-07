@@ -4619,6 +4619,21 @@
       "submittedAt": "2026-12-07T16:20:35Z",
       "mergedAt": "2026-12-07T16:23:22Z",
       "mergedInto": "dev"
+    },
+    "standby-restore-unknown": {
+      "agent": "tinsel-alpha",
+      "paths": "src/core/coordinator/coordinator-wait.ts,src/plugin/hooks/messaging.ts,src/plugin/hooks/standby.ts,src/plugin/setup.ts,test/coordinator/coordinator-wait.test.ts,test/plugin/messaging.test.ts,test/coordinator/coordinator-wake-recovery.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/standby-restore-unknown",
+      "worktree": "worktree/wt-standby-restore-unknown",
+      "status": "done",
+      "createdAt": "2026-12-07T16:28:37Z",
+      "activityAt": "2026-12-07T16:34:13Z",
+      "activity": "submitted standby-restore-unknown — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T16:28:37Z",
+      "submittedAt": "2026-12-07T16:34:13Z",
+      "mergedAt": "2026-12-07T16:36:58Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
