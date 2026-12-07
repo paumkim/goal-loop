@@ -190,6 +190,18 @@ describe("never destroy uncommitted work (requirement 1)", () => {
     expect(savedRefs()).toEqual([])
     expect(readdirSync(join(dir, "worktree")).filter((f) => f === "wt-exempt")).toEqual([])
   })
+
+  test("merge-next refuses malformed state before touching dev", () => {
+    setup("true")
+    claimCommitSubmit("malformed-state", { "committed.txt": "in\n" }, "2026-11-02T10:00:00+00:00")
+    const devBefore = git(dir, ["rev-parse", "dev"]).trim()
+    writeFileSync(join(dir, ".term/coordinator/state.json"), "{ not json")
+    const result = run(dir, ["merge-next", "malformed-state"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("malformed")
+    expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
+    expect(existsSync(join(dir, "committed.txt"))).toBe(false)
+  })
 })
 
 describe("two-phase merge, no silent force (requirement 2)", () => {

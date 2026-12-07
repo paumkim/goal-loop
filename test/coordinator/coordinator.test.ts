@@ -136,6 +136,99 @@ describe("presence-unknown coordinator shell paths fail loudly instead of readin
   })
 })
 
+describe("malformed coordinator JSON fails closed instead of reading as empty", () => {
+  // Every jq fallback in the shell coordinator reads a parse failure as empty,
+  // default, or "clear": corrupt state reported zero leases and a free merge
+  // lock at exit 0, and claim created a worktree it then could not record.
+  const corruptState = (content: string) => {
+    if (dir) rmSync(dir, { recursive: true, force: true })
+    setup("true")
+    const statePath = join(dir, ".term/coordinator/state.json")
+    writeFileSync(statePath, content)
+    return statePath
+  }
+
+  test("malformed state is an error on every entry point, never an empty/clear report", () => {
+    const statePath = corruptState("{ not json")
+    for (const args of [
+      ["status"],
+      ["status", "--json"],
+      ["merge-status"],
+      ["queue"],
+      ["recover"],
+      ["doctor", "--json"],
+      ["peers", "--json"],
+    ]) {
+      const result = run(dir, args)
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain("state.json")
+      expect(result.stderr).toContain("malformed")
+      expect(result.stdout).not.toContain("submitted: 0 done: 0")
+      expect(result.stdout).not.toContain('"ok":true')
+      expect(result.stdout).not.toContain("clear — no merge in progress")
+      expect(result.stdout.trim()).not.toBe("[]")
+    }
+    // The corrupt bytes are left exactly as found for inspection, never replaced.
+    expect(readFileSync(statePath, "utf8")).toBe("{ not json")
+  })
+
+  test("state that parses but is not a registry object is malformed too", () => {
+    for (const content of ["[]\n", '{"leases":[]}\n', '{"version":1}\n', ""]) {
+      const statePath = corruptState(content)
+      const result = run(dir, ["status", "--json"])
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain("malformed")
+      expect(readFileSync(statePath, "utf8")).toBe(content)
+    }
+  })
+
+  test("claim refuses malformed state before creating any worktree", () => {
+    const statePath = corruptState("{ not json")
+    const result = run(dir, ["claim", "no-orphan", "--agent", "t", "--paths", "."])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("malformed")
+    expect(result.stdout).not.toContain("clear — no merge in progress")
+    expect(existsSync(join(dir, "worktree", "wt-no-orphan"))).toBe(false)
+    expect(readFileSync(statePath, "utf8")).toBe("{ not json")
+  })
+
+  test("a malformed config warns that defaults are in use instead of silently defaulting", () => {
+    for (const content of ["{ not json", "[]\n"]) {
+      if (dir) rmSync(dir, { recursive: true, force: true })
+      setup("true")
+      writeFileSync(join(dir, ".term/coordinator/config.json"), content)
+      const result = run(dir, ["status", "--json"])
+      expect(result.status).toBe(0)
+      expect(result.stderr).toContain("config.json")
+      expect(result.stderr).toContain("malformed")
+      expect(result.stderr).toContain("using defaults")
+      expect(JSON.parse(result.stdout).leases).toEqual({})
+      // The corrupt bytes are left exactly as found.
+      expect(readFileSync(join(dir, ".term/coordinator/config.json"), "utf8")).toBe(content)
+    }
+  })
+
+  test("a malformed advancement ledger is an error, not 'no records yet'", () => {
+    setup("true")
+    writeFileSync(join(dir, ".term/coordinator/advancement.jsonl"), "{ not json\n")
+    const plain = run(dir, ["checklist"])
+    expect(plain.status).toBe(1)
+    expect(plain.stderr).toContain("advancement ledger")
+    expect(plain.stderr).toContain("malformed")
+    const json = run(dir, ["checklist", "--json"])
+    expect(json.status).toBe(1)
+    expect(json.stdout.trim()).not.toBe("[]")
+  })
+
+  test("an empty advancement ledger is still an empty history, not malformed", () => {
+    setup("true")
+    writeFileSync(join(dir, ".term/coordinator/advancement.jsonl"), "")
+    const result = run(dir, ["checklist", "--json"])
+    expect(result.status).toBe(0)
+    expect(JSON.parse(result.stdout)).toEqual([])
+  })
+})
+
 describe("git status failure is unknown, never clean", () => {
   // Looping the worktree git index: rev-parse still succeeds, git status fails (ELOOP).
   const loopGitIndex = (wt: string) => {

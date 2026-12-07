@@ -83,6 +83,11 @@ read_config() {
   fi
   if [ -f "$CONFIG_FILE" ]; then
     if command -v jq >/dev/null 2>&1; then
+      # A malformed config must not silently select every default (same rule as the
+      # present-but-unreadable warning above): name it, or the defaults pass as config.
+      if ! jq -e 'type == "object"' "$CONFIG_FILE" >/dev/null 2>&1; then
+        printf 'warning: coordinator config %s is malformed (expected a JSON object); using defaults (devBranch=%s, worktreeDir=%s, sharedPaths=%s)\n' "$CONFIG_FILE" "$DEV_BRANCH" "$WORKTREE_DIR" "$SHARED_PATHS" >&2
+      fi
       DEV_BRANCH=$(jq -r '.devBranch // "dev"' "$CONFIG_FILE" 2>/dev/null || printf 'dev')
       WORKTREE_DIR=$(jq -r '.worktreeDir // "worktree"' "$CONFIG_FILE" 2>/dev/null || printf 'worktree')
       CHECK_COMMAND=$(jq -r '.checkCommand // ""' "$CONFIG_FILE" 2>/dev/null || printf '')
@@ -165,6 +170,18 @@ need_jq() {
   fi
 }
 
+# Fail closed on a corrupt registry. Every later jq read falls back to an empty
+# value, a default, or "clear", so a malformed state file would report zero
+# leases and no merge in progress while claim still created worktrees that
+# could not be recorded. The initialized registry always carries a leases
+# object, so anything else is corruption, not a field to default.
+require_valid_state_json() {
+  if ! jq -e 'type == "object" and (.leases | type == "object")' "$STATE_FILE" >/dev/null 2>&1; then
+    printf 'error: coordinator state %s is malformed (expected a JSON object with a leases object); refusing to continue\n' "$STATE_FILE" >&2
+    exit 1
+  fi
+}
+
 ensure_state() {
   mkdir -p "$DATA_DIR"
   # `-e`/`-f` follow symlinks and miss a looped (ELOOP) or dangling state link, reading it as
@@ -192,6 +209,7 @@ ensure_state() {
     fi
     state_unlock
   fi
+  require_valid_state_json
 }
 
 # One mutex for every state write/read-modify-write: $DATA_DIR/.state.lock.
@@ -1623,10 +1641,18 @@ do_checklist() {
     return 0
   fi
   local records
+  # A malformed line is corruption, not an empty history: jq -s fails, and the old
+  # `|| printf '[]'` reported "no records yet" (or [] as JSON) for a corrupt ledger.
   if [ -n "$slug" ]; then
-    records=$(jq -s -c --arg s "$slug" '[.[] | select(.slug == $s)]' "$ADVANCEMENT_LEDGER" 2>/dev/null || printf '[]')
+    records=$(jq -s -c --arg s "$slug" '[.[] | select(.slug == $s)]' "$ADVANCEMENT_LEDGER" 2>/dev/null) || {
+      printf 'error: advancement ledger %s is malformed (expected JSON lines)\n' "$ADVANCEMENT_LEDGER" >&2
+      return 1
+    }
   else
-    records=$(jq -s -c '.[-1:] // []' "$ADVANCEMENT_LEDGER" 2>/dev/null || printf '[]')
+    records=$(jq -s -c '.[-1:] // []' "$ADVANCEMENT_LEDGER" 2>/dev/null) || {
+      printf 'error: advancement ledger %s is malformed (expected JSON lines)\n' "$ADVANCEMENT_LEDGER" >&2
+      return 1
+    }
   fi
   if [ "$json" -eq 1 ]; then
     printf '%s\n' "$records"
