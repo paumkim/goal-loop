@@ -95,6 +95,7 @@
 <!-- behavior-change: proactive-empty-belt-hunt — a clean empty-belt step no longer ends the work cycle: the recap's BELT line now reads `hit→claim, clean→hunt` and NEXT requires ONE evidenced gap (missing feature, uncovered edge, dead path) to be claimed before an exhausted hunt may report `1 short line, hash+why`. The never-manufacture-churn guard is unchanged, so the hunt must carry evidence. WAKE and HANDOFF lines were tightened to keep every belt step inside the 900-char reset cap (worst step 895); pinned by test/plugin/work-loop.test.ts. -->
 <!-- behavior-change: belt-step-command-paths — every belt step now names a command that resolves from the project root instead of a bare tool name that may not be on PATH: the doctor step uses packages/coordinator/bin/coordinator and both hygiene slices use a new `hygiene` package script for the clean-code-habits script. All six recaps still fit the 900-char cap; pinned by test/plugin/work-loop.test.ts. -->
 <!-- changes:start -->
+<tr><td><code>2026-12-07 16:54 UTC</code></td><td>belt-step-command-paths: belt steps name commands that resolve from the project root</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 16:11 UTC</code></td><td>proactive-empty-belt-hunt: a clean belt step hunts one evidenced gap before reporting none</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 15:11 UTC</code></td><td>work-wake-model-adapt: simplify the wake gate and keep the quality budgets green</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 14:44 UTC</code></td><td>work-wake-model-adapt: compact the model health record and raise the source-line budget for it</td><td>commit</td></tr>
@@ -124,11 +125,10 @@
 <tr><td><code>2026-12-07 07:48 UTC</code></td><td>runtime-read-unknowns: a failed runtime read is unknown, not proved absent or zero</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 07:35 UTC</code></td><td>unreadable-head-branch-unknown: unreadable HEAD/config names and creates no branch</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 07:17 UTC</code></td><td>pagination-cursor-advance: non-advancing cursors are unknown, never forever</td><td>commit</td></tr>
-<tr><td><code>2026-12-07 07:01 UTC</code></td><td>coordinator-unknown-time: unknown lock time stops reading as ancient time</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-07 16:11 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-07 16:54 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
