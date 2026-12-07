@@ -40,6 +40,28 @@ describe("MCP read-only server", () => {
     expect(handleMessage({ jsonrpc: "2.0", method: "notifications/initialized" }, ":memory:")).toBeUndefined()
   })
 
+  test("shape-invalid requests get an invalid-request error instead of a silent drop or crash", () => {
+    for (const bad of [null, 42, "ping", [], true]) {
+      const res = handleMessage(bad, ":memory:")!
+      expect(res["id"]).toBeNull()
+      expect((res["error"] as { code: number }).code).toBe(-32600)
+    }
+    const badMethod = handleMessage({ jsonrpc: "2.0", id: 7, method: 42 }, ":memory:")!
+    expect(badMethod["id"]).toBe(7)
+    expect((badMethod["error"] as { code: number }).code).toBe(-32600)
+  })
+
+  test("tools/call with non-object params or arguments gets invalid-params, not unknown-tool/defaults", () => {
+    for (const params of [42, "x", [], null]) {
+      const res = handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params }, ":memory:")!
+      expect((res["error"] as { code: number }).code).toBe(-32602)
+    }
+    const badArgs = handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "recent_context", arguments: "x" } }, ":memory:")!
+    expect((badArgs["error"] as { code: number }).code).toBe(-32602)
+    const arrayArgs = handleMessage({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "recent_context", arguments: [] } }, ":memory:")!
+    expect((arrayArgs["error"] as { code: number }).code).toBe(-32602)
+  })
+
   test("tools/call recent_context / search_context / get_event", () => {
     const { dir, path } = makeDb()
     try {
