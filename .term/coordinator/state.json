@@ -4128,6 +4128,21 @@
       "submittedAt": "2026-12-07T08:03:58Z",
       "mergedAt": "2026-12-07T08:14:19Z",
       "mergedInto": "dev"
+    },
+    "core-config-state-shape-trace": {
+      "agent": "build",
+      "paths": "src/core/foundation/config.ts,src/core/coordinator/coordinator-wait.ts,src/plugin/setup.ts,test/core/config.test.ts,test/coordinator/coordinator-wait.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/core-config-state-shape-trace",
+      "worktree": "worktree/wt-core-config-state-shape-trace",
+      "status": "done",
+      "createdAt": "2026-12-07T08:19:19Z",
+      "activityAt": "2026-12-07T08:21:38Z",
+      "activity": "submitted core-config-state-shape-trace — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T08:19:19Z",
+      "submittedAt": "2026-12-07T08:21:38Z",
+      "mergedAt": "2026-12-07T08:24:11Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
