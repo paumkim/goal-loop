@@ -99,3 +99,86 @@ describe("config regression: an empty env model", () => {
     expect(resolveConfig({ evaluator: { model: "a/b" } }, { OPENCODE_GOAL_MODEL: "nope" }).evaluator.model).toBeUndefined()
   })
 })
+
+describe("config field shapes: present-but-invalid traces once per field, absent/blank/clamped stay silent", () => {
+  const traced = (options: Record<string, unknown>, env: Record<string, string | undefined> = {}) => {
+    const reported: string[] = []
+    const config = resolveConfig(options, env, (error) => reported.push(String(error)))
+    return { config, reported }
+  }
+
+  test("wrong-shaped sections trace and read as empty while valid siblings still resolve", () => {
+    const { config, reported } = traced({ evaluator: "session", learning: 42, update: ["dev"], maxTurns: 5 })
+    expect(config.maxTurns).toBe(5)
+    expect(config.evaluator.mode).toBe("session")
+    expect(config.learning.enabled).toBe(true)
+    expect(config.update.channel).toBe("main")
+    expect(reported).toHaveLength(3)
+    expect(reported.join("\n")).toContain('"evaluator"')
+    expect(reported.join("\n")).toContain('"learning"')
+    expect(reported.join("\n")).toContain('"update"')
+  })
+
+  test("wrong-typed scalar fields trace and keep their defaults; numeric strings and clamped finite values do not", () => {
+    const bad = traced({ maxTurns: "abc", stallTurns: Number.NaN, systemReminder: "yes", requireCommit: 1, evaluator: { consensus: "two", maxTranscriptChars: "20000" } })
+    expect(bad.config.maxTurns).toBe(0)
+    expect(bad.config.stallTurns).toBe(0)
+    expect(bad.config.systemReminder).toBe(false)
+    expect(bad.config.commit.enabled).toBe(true)
+    expect(bad.config.evaluator.consensus).toBe(1)
+    expect(bad.config.evaluator.maxTranscriptChars).toBe(20_000)
+    expect(bad.reported).toHaveLength(5)
+    const good = traced({ maxTurns: -4, stallTurns: "7", evaluator: { consensus: 2 } })
+    expect(good.config.maxTurns).toBe(0)
+    expect(good.config.stallTurns).toBe(7)
+    expect(good.config.evaluator.consensus).toBe(2)
+    expect(good.reported).toEqual([])
+  })
+
+  test("invalid enum/branch/model/coordinator values trace; a throwing hook is fenced", () => {
+    const { config, reported } = traced({ commitBranch: "two words", coordinator: "maybe", evaluator: { mode: "turbo", model: 42 }, update: { channel: "deev", mode: "sometimes" } })
+    expect(config.commit.branch).toBe("dev")
+    expect(config.commit.coordinator).toBe("auto")
+    expect(config.evaluator.model).toBeUndefined()
+    expect(config.update).toEqual({ channel: "main", mode: "auto" })
+    expect(reported.length).toBeGreaterThanOrEqual(5)
+    expect(() => resolveConfig({ evaluator: "x" }, {}, () => { throw new Error("hook exploded") })).not.toThrow()
+  })
+
+  test("an invalid env int traces and falls through to the valid configured value instead of shadowing it with the default", () => {
+    const { config, reported } = traced({ maxLoops: 9 }, { OPENCODE_GOAL_MAX_LOOPS: "abc", OPENCODE_GOAL_MAX_TURNS: "" })
+    expect(config.maxLoops).toBe(9)
+    expect(reported.some((line) => line.includes('"maxLoops"'))).toBe(true)
+    expect(reported.some((line) => line.includes('"maxTurns"'))).toBe(false)
+  })
+
+  test("absent, blank env, and clamped values report nothing", () => {
+    const { reported } = traced(
+      { evaluator: { verifyCommand: "bun run check", verifyTimeoutMs: 123_000, verifyProfile: "broad", verifyConcurrency: 4 }, learning: { path: "custom/learnings.jsonl" }, maxTurns: 0 },
+      { OPENCODE_GOAL_VERIFY_COMMAND: "", OPENCODE_GOAL_VERIFY_TIMEOUT_MS: "  ", OPENCODE_GOAL_VERIFY_PROFILE: "", OPENCODE_GOAL_VERIFY_CONCURRENCY: "", OPENCODE_GOAL_LEARNING_LOG_PATH: "", OPENCODE_GOAL_MODEL: "" },
+    )
+    expect(reported).toEqual([])
+  })
+
+  test("dropped or salvaged verify checks trace per entry while valid siblings still run", () => {
+    const { config, reported } = traced({
+      evaluator: {
+        verifyChecks: [
+          { command: 42 },
+          "not-a-check",
+          { command: "bun run ok", type: "bogus", when: "sometimes", evidence: "artifact", artifactPatterns: [42, ""] },
+          { command: "bun run fine", evidence: "artifact", artifactPatterns: "docs/** || src/**" },
+        ],
+      },
+    })
+    expect(config.evaluator.verifyChecks).toEqual([
+      expect.objectContaining({ command: "bun run fine", evidence: "artifact", artifactPatterns: ["docs/**", "src/**"] }),
+    ])
+    expect(reported.join("\n")).toContain("verifyChecks[0].command")
+    expect(reported.join("\n")).toContain("verifyChecks[1]")
+    expect(reported.join("\n")).toContain("verifyChecks[2]")
+    const nonArray = traced({ evaluator: { verifyChecks: { command: "bun run check" } } })
+    expect(nonArray.config.evaluator.verifyChecks).toEqual([])
+    expect(nonArray.reported.join("\n")).toContain('"evaluator.verifyChecks"')
+  })
+})

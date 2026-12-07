@@ -281,10 +281,53 @@ export async function readCoordinatorState(
       reportReadFailure(new Error("coordinator state has invalid shape: leases is not an object"), onError)
       return undefined
     }
+    let validLeases: Record<string, unknown> | undefined
+    if (leases !== undefined) {
+      // Per-entry shape is the root check one level down: a non-record entry, or a FIFO-relevant
+      // field (`status`/`submittedAt`/`createdAt`) present but not a string, silently filters or
+      // mis-sorts in `fifoHead`/`isMergeTurn` (a numeric stamp read as "" sorts to the head) — the
+      // parked session reads "not your turn" forever with no trace. Drop the invalid entries, count
+      // them once per read, and keep every valid sibling; the return below swaps in the cleaned map.
+      validLeases = {}
+      let invalidLeaseCount = 0
+      for (const [slug, lease] of Object.entries(leases as Record<string, unknown>)) {
+        if (typeof lease !== "object" || lease === null || Array.isArray(lease)) {
+          invalidLeaseCount++
+          continue
+        }
+        const record = lease as Record<string, unknown>
+        if (
+          (record.status !== undefined && typeof record.status !== "string") ||
+          (record.submittedAt !== undefined && typeof record.submittedAt !== "string") ||
+          (record.createdAt !== undefined && typeof record.createdAt !== "string")
+        ) {
+          invalidLeaseCount++
+          continue
+        }
+        validLeases[slug] = lease
+      }
+      if (invalidLeaseCount > 0) {
+        reportReadFailure(new Error(`coordinator state has invalid shape: ${invalidLeaseCount} lease record(s) are invalid`), onError)
+      }
+    }
     const recordedLock = (value as { mergeLock?: unknown }).mergeLock ?? null
+    // Legal recorded locks are null, a legacy slug string, or a holder object. Any other type is
+    // truthy in `isMergeTurn`, deferring the wake forever with no trace — report it; the value is
+    // kept, so the wake still fails closed exactly as before.
+    if (
+      recordedLock !== null &&
+      typeof recordedLock !== "string" &&
+      (typeof recordedLock !== "object" || Array.isArray(recordedLock))
+    ) {
+      reportReadFailure(new Error("coordinator state has invalid shape: mergeLock is not an object or string"), onError)
+    }
     // A recorded `mergeLock` wins; otherwise fall back to the on-disk lock `merge-next` actually holds.
     const mergeLock = recordedLock !== null ? recordedLock : await onDiskMergeLock(statePath, onError)
-    return { ...(value as CoordinatorState), mergeLock }
+    return {
+      ...(value as CoordinatorState),
+      ...(validLeases !== undefined ? { leases: validLeases as CoordinatorState["leases"] } : {}),
+      mergeLock,
+    }
   } catch (error) {
     reportReadFailure(error, onError)
     return undefined

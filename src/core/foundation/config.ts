@@ -146,15 +146,71 @@ export function parseModelRef(value: unknown): ModelRef | undefined {
   return { providerID: path.slice(0, slash), id: path.slice(slash + 1), ...(variant ? { variant } : {}) }
 }
 
-const int = (value: unknown, fallback: number, min: number, max = Number.MAX_SAFE_INTEGER) => {
-  const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value
-  return typeof n === "number" && Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback
+/** Fenced invalid-field trace for options/env values (see `resolveConfig`): absent and blank values stay silent (unset), present-but-invalid values report once and keep the same fallback. */
+type InvalidFieldReport = (message: string) => void
+
+const reportInvalidField = (report: InvalidFieldReport | undefined, field: string, expected: string): void => {
+  try {
+    report?.(`goal config option "${field}" has invalid shape: expected ${expected}`)
+  } catch {
+    // A throwing error hook must not break config resolution.
+  }
 }
 
-const bool = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback)
+/** Blank means unset for every field reader: `undefined` and empty/whitespace strings never trace and never shadow a valid lower-priority source. */
+const isUnsetField = (value: unknown): boolean =>
+  value === undefined || (typeof value === "string" && value.trim() === "")
 
-/** A free-form string option: trimmed; anything else falls back. */
-const str = (value: unknown, fallback: string) => (typeof value === "string" && value.trim() ? value.trim() : fallback)
+/** The finite number a present int field carries (numeric strings count — env vars are strings), or undefined when absent, blank, or invalid. */
+const intNumber = (value: unknown): number | undefined => {
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined
+  if (typeof value === "string" && value.trim() !== "") {
+    const n = Number(value)
+    return Number.isFinite(n) ? n : undefined
+  }
+  return undefined
+}
+
+const clampIntValue = (n: number, min: number, max: number): number => Math.min(max, Math.max(min, Math.floor(n)))
+
+/** One int field: a finite value clamps (valid shape, no trace); a present-but-invalid value traces and falls back. */
+const readInt = (value: unknown, fallback: number, min: number, max = Number.MAX_SAFE_INTEGER, field?: string, report?: InvalidFieldReport): number => {
+  const n = intNumber(value)
+  if (n !== undefined) return clampIntValue(n, min, max)
+  if (field && !isUnsetField(value)) reportInvalidField(report, field, "a finite number")
+  return fallback
+}
+
+/**
+ * First valid int across layered sources (env over options): an unset source is skipped silently and a
+ * present-but-invalid source traces once and falls through, so a typo'd env value cannot shadow a valid
+ * configured value by silently resolving to the default.
+ */
+const readIntFrom = (sources: readonly unknown[], fallback: number, min: number, max: number, field: string, report: InvalidFieldReport): number => {
+  let reported = false
+  for (const value of sources) {
+    const n = intNumber(value)
+    if (n !== undefined) return clampIntValue(n, min, max)
+    if (!reported && !isUnsetField(value)) {
+      reportInvalidField(report, field, "a finite number")
+      reported = true
+    }
+  }
+  return fallback
+}
+
+const readBool = (value: unknown, fallback: boolean, field?: string, report?: InvalidFieldReport): boolean => {
+  if (typeof value === "boolean") return value
+  if (field && value !== undefined) reportInvalidField(report, field, "a boolean")
+  return fallback
+}
+
+/** A free-form string option: trimmed and non-blank wins; blank reads as unset (silent); any other present value traces and falls back. */
+const readStr = (value: unknown, fallback: string, field?: string, report?: InvalidFieldReport): string => {
+  if (typeof value === "string" && value.trim()) return value.trim()
+  if (field && value !== undefined && typeof value !== "string") reportInvalidField(report, field, "a non-empty string")
+  return fallback
+}
 
 /**
  * First source with a non-empty value — the model-resolution posture. A blank/whitespace env
@@ -164,34 +220,68 @@ const str = (value: unknown, fallback: string) => (typeof value === "string" && 
 const firstNonEmpty = (...sources: unknown[]): unknown =>
   sources.find((v) => (typeof v === "string" ? v.trim() !== "" : v != null))
 
-/** A constrained string option: trimmed; anything outside the allowed set falls back. */
-const choice = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T => {
+/** A constrained string option: trimmed; anything outside the allowed set falls back (present-and-non-blank traces, blank reads as unset). */
+const readChoice = <T extends string>(value: unknown, allowed: readonly T[], fallback: T, field?: string, report?: InvalidFieldReport): T => {
   const trimmed = typeof value === "string" ? value.trim() : ""
-  return (allowed as readonly string[]).includes(trimmed) ? trimmed as T : fallback
+  if ((allowed as readonly string[]).includes(trimmed)) return trimmed as T
+  if (field && !isUnsetField(value)) reportInvalidField(report, field, `one of ${allowed.join(", ")}`)
+  return fallback
 }
 
-/** A branch name: a non-empty string with no whitespace. */
-const branch = (value: unknown, fallback: string) => {
-  if (typeof value !== "string") return fallback
-  const trimmed = value.trim()
-  return trimmed && !/\s/.test(trimmed) ? trimmed : fallback
+/** A branch name from layered sources: first valid (non-blank, no whitespace) wins; a present-but-invalid source traces once and falls through. */
+const readBranchFrom = (sources: readonly unknown[], fallback: string, field: string, report: InvalidFieldReport): string => {
+  let reported = false
+  for (const value of sources) {
+    if (typeof value === "string") {
+      const trimmed = value.trim()
+      if (trimmed !== "" && !/\s/.test(trimmed)) return trimmed
+    }
+    if (!reported && !isUnsetField(value)) {
+      reportInvalidField(report, field, "a branch name without whitespace")
+      reported = true
+    }
+  }
+  return fallback
+}
+
+/** A nested options section: absent reads as empty (silent); a present non-object (arrays included) traces and reads as empty so its sibling sections still resolve. */
+const readSection = (value: unknown, field: string, report: InvalidFieldReport): Record<string, unknown> => {
+  if (value === undefined) return {}
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) return value as Record<string, unknown>
+  reportInvalidField(report, field, "an object")
+  return {}
 }
 
 
 
-function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number): VerifyCheckConfig[] {
-  if (!Array.isArray(value)) return []
+function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number, report?: InvalidFieldReport): VerifyCheckConfig[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) {
+    reportInvalidField(report, "evaluator.verifyChecks", "an array of checks")
+    return []
+  }
   const out: VerifyCheckConfig[] = []
   // Generated ids must not collide with an explicit id (or another generated id): resolveVerifyChecks
   // dedupes first-wins by id, so a collision silently drops an otherwise-valid required check.
   const usedIds = new Set<string>()
-  for (const item of value) {
-    if (typeof item !== "object" || item === null) continue
+  for (const [index, item] of value.entries()) {
+    const field = `evaluator.verifyChecks[${index}]`
+    if (typeof item !== "object" || item === null || Array.isArray(item)) {
+      reportInvalidField(report, field, "a check object")
+      continue
+    }
     const v = item as Record<string, unknown>
     const command = typeof v.command === "string" ? v.command.trim() : ""
-    if (!command) continue
-    const typeRaw = typeof v.type === "string" ? v.type.trim().toLowerCase() : "custom"
+    if (!command) {
+      // A dropped entry is a required check that will never run: trace it instead of letting a
+      // `met` verdict be accepted with no check having run and no record why the check vanished.
+      reportInvalidField(report, `${field}.command`, "a non-empty string")
+      continue
+    }
+    const typeRaw = typeof v.type === "string" ? v.type.trim().toLowerCase() : ""
+    if (v.type !== undefined && !VERIFY_CHECK_TYPES.has(typeRaw)) reportInvalidField(report, `${field}.type`, "a known check type")
     const type = (VERIFY_CHECK_TYPES.has(typeRaw) ? typeRaw : "custom") as VerifyCheckType
+    if (v.id !== undefined && typeof v.id !== "string") reportInvalidField(report, `${field}.id`, "a string")
     const idRaw = typeof v.id === "string" ? v.id.trim() : ""
     // Explicit ids go through the same collision guard as generated ones: resolveVerifyChecks
     // dedupes first-wins, so a repeated explicit id would silently drop an otherwise-valid check.
@@ -202,18 +292,29 @@ function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number): VerifyChe
       while (usedIds.has(`${base}-${suffix}`)) suffix++
       id = `${base}-${suffix}`
     }
+    if (v.when !== undefined && v.when !== "always" && v.when !== "broad") reportInvalidField(report, `${field}.when`, '"always" or "broad"')
     const when = v.when === "broad" ? "broad" : "always"
+    if (v.required !== undefined && typeof v.required !== "boolean") reportInvalidField(report, `${field}.required`, "a boolean")
     const required = v.required === false ? false : true
-    const timeoutMs = int(v.timeoutMs, fallbackTimeoutMs, 0)
+    const timeoutMs = readInt(v.timeoutMs, fallbackTimeoutMs, 0, Number.MAX_SAFE_INTEGER, `${field}.timeoutMs`, report)
+    if (v.label !== undefined && typeof v.label !== "string") reportInvalidField(report, `${field}.label`, "a string")
     const label = typeof v.label === "string" && v.label.trim() ? v.label.trim() : undefined
+    if (v.evidence !== undefined && v.evidence !== "artifact" && v.evidence !== "either" && v.evidence !== "command") reportInvalidField(report, `${field}.evidence`, '"command", "artifact", or "either"')
     const evidence = v.evidence === "artifact" || v.evidence === "either" ? (v.evidence as "artifact" | "either") : "command"
-    const artifactPatterns = Array.isArray(v.artifactPatterns)
-      ? (v.artifactPatterns as unknown[]).filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean)
-      : typeof v.artifactPatterns === "string" && v.artifactPatterns.trim()
-        ? v.artifactPatterns.split("||").map((x) => x.trim()).filter(Boolean)
-        : []
-    // artifact/either checks require at least one pattern; malformed definitions are dropped deterministically.
-    if ((evidence === "artifact" || evidence === "either") && artifactPatterns.length === 0) continue
+    let artifactPatterns: string[] = []
+    if (Array.isArray(v.artifactPatterns)) {
+      artifactPatterns = v.artifactPatterns.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean)
+      if (artifactPatterns.length !== v.artifactPatterns.length) reportInvalidField(report, `${field}.artifactPatterns`, "non-empty strings")
+    } else if (typeof v.artifactPatterns === "string" && v.artifactPatterns.trim()) {
+      artifactPatterns = v.artifactPatterns.split("||").map((x) => x.trim()).filter(Boolean)
+    } else if (v.artifactPatterns !== undefined) {
+      reportInvalidField(report, `${field}.artifactPatterns`, "an array of patterns or a ||-joined string")
+    }
+    // artifact/either checks require at least one pattern; malformed definitions are dropped deterministically — now with a trace, since the drop unenforces the check.
+    if ((evidence === "artifact" || evidence === "either") && artifactPatterns.length === 0) {
+      reportInvalidField(report, field, "at least one artifact pattern for artifact evidence")
+      continue
+    }
     usedIds.add(id)
     out.push({
       id, type, command, timeoutMs, required, when,
@@ -225,12 +326,12 @@ function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number): VerifyChe
   return out
 }
 
-function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<Record<string, string | undefined>>) {
-  const verifyCommand = str(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_COMMAND, evaluator.verifyCommand), "")
-  const verifyTimeoutMs = int(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_TIMEOUT_MS, evaluator.verifyTimeoutMs), DEFAULTS.verifyTimeoutMs, 0)
-  const verifyProfile = str(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_PROFILE, evaluator.verifyProfile), DEFAULTS.verifyProfile)
-  const verifyConcurrency = int(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_CONCURRENCY, evaluator.verifyConcurrency), DEFAULTS.verifyConcurrency, 1, 8)
-  const explicit = parseVerifyChecks(evaluator.verifyChecks, verifyTimeoutMs)
+function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<Record<string, string | undefined>>, report: InvalidFieldReport) {
+  const verifyCommand = readStr(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_COMMAND, evaluator.verifyCommand), "", "evaluator.verifyCommand", report)
+  const verifyTimeoutMs = readIntFrom([env.OPENCODE_GOAL_VERIFY_TIMEOUT_MS, evaluator.verifyTimeoutMs], DEFAULTS.verifyTimeoutMs, 0, Number.MAX_SAFE_INTEGER, "evaluator.verifyTimeoutMs", report)
+  const verifyProfile = readStr(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_PROFILE, evaluator.verifyProfile), DEFAULTS.verifyProfile, "evaluator.verifyProfile", report)
+  const verifyConcurrency = readIntFrom([env.OPENCODE_GOAL_VERIFY_CONCURRENCY, evaluator.verifyConcurrency], DEFAULTS.verifyConcurrency, 1, 8, "evaluator.verifyConcurrency", report)
+  const explicit = parseVerifyChecks(evaluator.verifyChecks, verifyTimeoutMs, report)
   const verifyChecks = explicit.length > 0
     ? explicit
     : verifyCommand
@@ -256,67 +357,95 @@ function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<R
 export function resolveConfig(
   options: Readonly<Record<string, unknown>> = {},
   env: Readonly<Record<string, string | undefined>> = {},
+  onError?: (error: unknown) => void,
 ): GoalConfig {
-  const evaluator = (typeof options.evaluator === "object" && options.evaluator !== null ? options.evaluator : {}) as Record<string, unknown>
+  // Present-but-invalid options/env values trace through the fenced `onError` hook (once per field) and
+  // keep today's fallbacks and sibling salvage; absent and blank values stay silent, and finite values
+  // that merely clamp are valid shape. Without a hook the resolution is byte-identical to before.
+  const report: InvalidFieldReport = (message) => {
+    try {
+      onError?.(new Error(message))
+    } catch {
+      // A throwing error hook must not break config resolution.
+    }
+  }
+  const evaluator = readSection(options.evaluator, "evaluator", report)
   // empty/whitespace strings read as unset — the `str`/`int` posture. The first non-empty source wins, exactly
   // as before; a sentinel value in that source switches the judge from pinned to parent-inherited.
   const rawModel = [env.OPENCODE_GOAL_MODEL, evaluator.model, options.model].find((v) => (typeof v === "string" ? v.trim() !== "" : v != null))
   const inheritModel = isInheritModelValue(rawModel)
   const model = inheritModel ? undefined : parseModelRef(rawModel)
+  if (rawModel !== undefined && !inheritModel && model === undefined) reportInvalidField(report, "evaluator.model", "a provider/model string or object")
+  if (evaluator.mode !== undefined && evaluator.mode !== "session" && evaluator.mode !== "independent" && evaluator.mode !== "auto") reportInvalidField(report, "evaluator.mode", '"session", "independent", or "auto"')
   const requested = evaluator.mode === "session" || evaluator.mode === "independent" ? evaluator.mode : "auto"
   const configured = model !== undefined || inheritModel
   const mode = requested === "auto" ? (configured ? "independent" : "session") : requested === "independent" && !configured ? "session" : requested
-  const verify = resolveVerifyMatrix(evaluator, env)
-  const learning = (typeof options.learning === "object" && options.learning !== null ? options.learning : {}) as Record<string, unknown>
-  const learningEnabled = envBool(env.OPENCODE_GOAL_LEARNING_LOG, bool(learning.enabled ?? options.learningLog, true))
-  const learningPath = str(firstNonEmpty(env.OPENCODE_GOAL_LEARNING_LOG_PATH, learning.path, options.learningLogPath), DEFAULTS.learningPath)
-  const update = (typeof options.update === "object" && options.update !== null ? options.update : {}) as Record<string, unknown>
+  const verify = resolveVerifyMatrix(evaluator, env, report)
+  const learning = readSection(options.learning, "learning", report)
+  const learningEnabled = envBool(env.OPENCODE_GOAL_LEARNING_LOG, readBool(learning.enabled ?? options.learningLog, true, "learning.enabled", report), "OPENCODE_GOAL_LEARNING_LOG", report)
+  const learningPath = readStr(firstNonEmpty(env.OPENCODE_GOAL_LEARNING_LOG_PATH, learning.path, options.learningLogPath), DEFAULTS.learningPath, "learning.path", report)
+  const update = readSection(options.update, "update", report)
   return {
     evaluator: {
       mode,
       ...(model ? { model } : {}),
       inheritModel,
-      maxTranscriptChars: int(evaluator.maxTranscriptChars, DEFAULTS.maxTranscriptChars, 4_000),
-      maxOutputTokens: int(evaluator.maxOutputTokens, DEFAULTS.maxOutputTokens, 256),
-      timeoutMs: int(evaluator.timeoutMs, DEFAULTS.timeoutMs, 0),
+      maxTranscriptChars: readInt(evaluator.maxTranscriptChars, DEFAULTS.maxTranscriptChars, 4_000, Number.MAX_SAFE_INTEGER, "evaluator.maxTranscriptChars", report),
+      maxOutputTokens: readInt(evaluator.maxOutputTokens, DEFAULTS.maxOutputTokens, 256, Number.MAX_SAFE_INTEGER, "evaluator.maxOutputTokens", report),
+      timeoutMs: readInt(evaluator.timeoutMs, DEFAULTS.timeoutMs, 0, Number.MAX_SAFE_INTEGER, "evaluator.timeoutMs", report),
       verifyCommand: verify.verifyCommand,
       verifyTimeoutMs: verify.verifyTimeoutMs,
       verifyChecks: verify.verifyChecks,
       verifyProfile: verify.verifyProfile,
       verifyConcurrency: verify.verifyConcurrency,
-      consensus: int(evaluator.consensus, DEFAULTS.consensus, 1, 2) as 1 | 2,
+      consensus: readInt(evaluator.consensus, DEFAULTS.consensus, 1, 2, "evaluator.consensus", report) as 1 | 2,
     },
-    maxTurns: int(env.OPENCODE_GOAL_MAX_TURNS ?? options.maxTurns, DEFAULTS.maxTurns, 0),
-    stallTurns: int(options.stallTurns, DEFAULTS.stallTurns, 0),
-    checkinMinutes: int(env.OPENCODE_GOAL_CHECKIN_MINUTES ?? options.checkinMinutes, DEFAULTS.checkinMinutes, 0),
-    maxIdleCheckins: int(options.maxIdleCheckins, DEFAULTS.maxIdleCheckins, 0),
-    maxRetries: int(env.OPENCODE_GOAL_MAX_RETRIES ?? options.maxRetries, DEFAULTS.maxRetries, 0),
-    maxConditionChars: int(options.maxConditionChars, DEFAULTS.maxConditionChars, 0),
-    systemReminder: bool(options.systemReminder, false),
-    maxLoops: int(env.OPENCODE_GOAL_MAX_LOOPS ?? options.maxLoops, DEFAULTS.maxLoops, 1, 100),
+    maxTurns: readIntFrom([env.OPENCODE_GOAL_MAX_TURNS, options.maxTurns], DEFAULTS.maxTurns, 0, Number.MAX_SAFE_INTEGER, "maxTurns", report),
+    stallTurns: readInt(options.stallTurns, DEFAULTS.stallTurns, 0, Number.MAX_SAFE_INTEGER, "stallTurns", report),
+    checkinMinutes: readIntFrom([env.OPENCODE_GOAL_CHECKIN_MINUTES, options.checkinMinutes], DEFAULTS.checkinMinutes, 0, Number.MAX_SAFE_INTEGER, "checkinMinutes", report),
+    maxIdleCheckins: readInt(options.maxIdleCheckins, DEFAULTS.maxIdleCheckins, 0, Number.MAX_SAFE_INTEGER, "maxIdleCheckins", report),
+    maxRetries: readIntFrom([env.OPENCODE_GOAL_MAX_RETRIES, options.maxRetries], DEFAULTS.maxRetries, 0, Number.MAX_SAFE_INTEGER, "maxRetries", report),
+    maxConditionChars: readInt(options.maxConditionChars, DEFAULTS.maxConditionChars, 0, Number.MAX_SAFE_INTEGER, "maxConditionChars", report),
+    systemReminder: readBool(options.systemReminder, false, "systemReminder", report),
+    maxLoops: readIntFrom([env.OPENCODE_GOAL_MAX_LOOPS, options.maxLoops], DEFAULTS.maxLoops, 1, 100, "maxLoops", report),
     learning: {
       enabled: learningEnabled,
       path: learningPath,
     },
     update: {
-      channel: choice(update.channel, ["main", "dev"], DEFAULTS.updateChannel),
-      mode: choice(update.mode, ["auto", "off"], DEFAULTS.updateMode),
+      channel: readChoice(update.channel, ["main", "dev"], DEFAULTS.updateChannel, "update.channel", report),
+      mode: readChoice(update.mode, ["auto", "off"], DEFAULTS.updateMode, "update.mode", report),
     },
     commit: {
-      enabled: envBool(env.OPENCODE_GOAL_REQUIRE_COMMIT, bool(options.requireCommit, true)),
-      branch: branch(env.OPENCODE_GOAL_COMMIT_BRANCH ?? options.commitBranch, DEFAULTS.commitBranch),
-      coordinator: parseCoordinator(env.OPENCODE_GOAL_COORDINATOR ?? options.coordinator),
+      enabled: envBool(env.OPENCODE_GOAL_REQUIRE_COMMIT, readBool(options.requireCommit, true, "requireCommit", report), "OPENCODE_GOAL_REQUIRE_COMMIT", report),
+      branch: readBranchFrom([env.OPENCODE_GOAL_COMMIT_BRANCH, options.commitBranch], DEFAULTS.commitBranch, "commitBranch", report),
+      coordinator: parseCoordinatorFrom([env.OPENCODE_GOAL_COORDINATOR, options.coordinator], report),
     },
   }
 }
 
-/** Coordinator option: `"auto"` (default, detect from repo), `true` (force), `false` (off). */
-function parseCoordinator(value: unknown): "auto" | boolean {
-  if (value === undefined || value === "auto" || value === "") return "auto"
-  return parseBool(value) ?? "auto"
+/** Coordinator option: `"auto"` (default, detect from repo), `true` (force), `false` (off). Layered env-over-options: blank reads as unset; a present-but-unrecognized source traces once and falls through. */
+function parseCoordinatorFrom(sources: readonly unknown[], report: InvalidFieldReport): "auto" | boolean {
+  let reported = false
+  for (const value of sources) {
+    if (isUnsetField(value) || value === "auto") continue
+    const parsed = parseBool(value)
+    if (parsed !== undefined) return parsed
+    if (!reported) {
+      reportInvalidField(report, "coordinator", '"auto", a boolean, or a boolean spelling')
+      reported = true
+    }
+  }
+  return "auto"
 }
 
-/** An environment flag: "1", "true", "yes" and "on" are true, "0", "false", "no" and "off" are false. */
-function envBool(value: string | undefined, fallback: boolean) {
-  return (value === undefined ? undefined : parseBool(value)) ?? fallback
+/** An environment flag: "1", "true", "yes" and "on" are true, "0", "false", "no" and "off" are false. Blank reads as unset; a present-but-unrecognized value traces and falls back. */
+function envBool(value: string | undefined, fallback: boolean, field?: string, report?: InvalidFieldReport) {
+  if (value === undefined || value.trim() === "") return fallback
+  const parsed = parseBool(value)
+  if (parsed === undefined) {
+    if (field) reportInvalidField(report, field, "a boolean spelling")
+    return fallback
+  }
+  return parsed
 }
