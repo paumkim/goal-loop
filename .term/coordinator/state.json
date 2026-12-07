@@ -3758,6 +3758,26 @@
       "submittedAt": "2026-12-07T01:55:51Z",
       "mergedAt": "2026-12-07T02:04:13Z",
       "mergedInto": "dev"
+    },
+    "stale-lease-doctor-warning": {
+      "agent": "build",
+      "paths": "packages/coordinator/,test/coordinator/",
+      "branch": "wt/stale-lease-doctor-warning",
+      "worktree": "worktree/wt-stale-lease-doctor-warning",
+      "status": "done",
+      "createdAt": "2026-12-07T02:08:40Z",
+      "activityAt": "2026-12-07T02:22:25Z",
+      "activity": "submitted stale-lease-doctor-warning — awaiting merge",
+      "session": "ses_db1bf3851ffepmCVAkTiiYouPp",
+      "sessionAt": "2026-12-07T02:08:40Z",
+      "submittedAt": "2026-12-07T02:22:25Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-07T02:22:25Z",
+      "forcedScopeFiles": [
+        "SPEC.md"
+      ],
+      "mergedAt": "2026-12-07T02:38:01Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
