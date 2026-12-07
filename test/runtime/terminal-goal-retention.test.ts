@@ -71,3 +71,30 @@ describe("in-memory terminal-goal retention", () => {
     for (let i = 0; i < total; i++) expect(h.controller.get(`ses_mem_under_${i}`)?.status).toBe("achieved")
   })
 })
+
+describe("peek reads: unknown is not proved absent", () => {
+  test("peekSnapshot rejects when the storage load fails, and still answers null for a proved-absent record", async () => {
+    const storage = new MemoryStorage()
+    const env = harness({}, storage)
+    // Proved absent: the get resolves undefined.
+    expect(await env.controller.peekSnapshot("ses_none")).toBeNull()
+    // Unknown: the get rejects — answering null here told the TUI the goal was gone.
+    storage.get = async () => { throw new Error("storage unavailable") }
+    await expect(env.controller.peekSnapshot("ses_none")).rejects.toThrow("storage unavailable")
+  })
+
+  test("peekList rejects when the storage scan fails instead of answering a proved-empty list", async () => {
+    const storage = new MemoryStorage()
+    const env = harness({}, storage)
+    expect(await env.controller.peekList()).toEqual([])
+    storage.scan = async () => { throw new Error("storage unavailable") }
+    await expect(env.controller.peekList()).rejects.toThrow("storage unavailable")
+  })
+
+  test("hasRecord folds a failed load to false — its only caller fails open on false (keeps the report)", async () => {
+    const storage = new MemoryStorage()
+    const env = harness({}, storage)
+    storage.get = async () => { throw new Error("storage unavailable") }
+    await expect(env.controller.hasRecord("ses_none")).resolves.toBe(false)
+  })
+})

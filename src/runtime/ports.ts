@@ -94,6 +94,11 @@ export interface VerifierPort {
 }
 
 export interface BackgroundPort {
+  /**
+   * Background work for a session. REJECTS when the check itself cannot be answered (e.g. a
+   * parent lookup failed): unknown work is not zero work. Callers fail closed on rejection
+   * (defer/retry the verdict, treat the session as not idle) — never guess 0.
+   */
   busy(sessionID: string): Promise<BackgroundWork>
 }
 

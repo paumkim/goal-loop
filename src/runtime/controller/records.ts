@@ -47,10 +47,16 @@ export function live(host: RecordsHost, sessionID: string): GoalRecord | undefin
   return record && isLive(record.status) ? record : undefined
 }
 
-/** Whether this session ever armed a goal, live or terminal. The durable read is needed after a restart. */
+/**
+ * Whether this session ever armed a goal, live or terminal. The durable read is needed after a restart.
+ * A failed load folds to false: the only caller (report dedupe in host-hooks) fails open on false —
+ * a parent with no proved goal keeps the child's report, which is the safe side — and the failure
+ * still leaves its trace (store onError + bestEffort's debug line), so false here is a guess with
+ * an audit trail, never a silent one. Gates that cannot guess (peek) propagate instead.
+ */
 export async function hasRecord(host: RecordsHost, sessionID: string): Promise<boolean> {
   if (host.goals.has(sessionID)) return true
-  return (await host.deps.store.load(sessionID)) !== undefined
+  return (await bestEffort(host, host.deps.store.load(sessionID), "goal load", { sessionID })) !== undefined
 }
 
 /** True when this process adopted/created a terminal record for the session. */
@@ -134,15 +140,24 @@ export async function peekSnapshot(
 ): Promise<GoalSnapshot | null> {
   const inMemory = host.goals.get(sessionID)
   if (inMemory) return snapshotRecord(host, inMemory, host.runtimes.get(sessionID), spend, contextSize, contextLimit)
-  const stored = await bestEffort(host, host.deps.store.load(sessionID), "goal load", { sessionID })
+  // No bestEffort fold: a failed load is unknown, not a proved absence. Answering null here made
+  // the RPC layer report "no goal" for a transient failure, and the TUI intake evicted the live
+  // entry on it. The rejection propagates; the RPC handler warns and rejects to the client, whose
+  // stale guard keeps the cached snapshot and retries.
+  const stored = await host.deps.store.load(sessionID)
   if (!stored) return null
   if (!sameDirectory(stored.directory, directoryFor(host, sessionID))) return null
   return snapshotRecord(host, stored, undefined, spend, contextSize, contextLimit)
 }
 
-/** Live records this instance owns: its setup directory plus sessions the host has since moved. */
+/**
+ * Live records this instance owns: its setup directory plus sessions the host has since moved.
+ * A failed scan propagates (unknown, not a proved-empty store): restore's caller catches and
+ * logs at setup, and peekList's RPC caller rejects to the TUI stale flag — neither may read
+ * the failure as "no goals anywhere".
+ */
 export async function liveRecordsVisibleHere(host: RecordsHost): Promise<GoalRecord[]> {
-  const all = await host.deps.store.loadLiveAll().catch(() => [])
+  const all = await host.deps.store.loadLiveAll()
   return all.filter((record) => {
     if (sameDirectory(record.directory, host.deps.directory)) return true
     const current = host.directories.get(record.sessionID)

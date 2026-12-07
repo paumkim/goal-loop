@@ -7,8 +7,8 @@ interface BackgroundDeps {
   readonly now?: () => number
   /**
    * Optional: a rejecting parent lookup is reported here (once per session per failure run)
-   * instead of folding silently to "not a descendant". Absent in tests/probes that construct
-   * the tracker without a host logger; the fallback to undefined is unchanged either way.
+   * and then rejects `busy()` — unknown ancestry is not "not a descendant". Absent in
+   * tests/probes that construct the tracker without a host logger; the rejection is unchanged.
    */
   readonly log?: Logger
 }
@@ -169,20 +169,22 @@ export class BackgroundTracker implements BackgroundPort {
       return parent
     } catch (error) {
       // Not cached: a failed lookup must not mark a subagent as a root forever. It must
-      // still leave a trace: folding to undefined makes this session read as "not a
-      // descendant", so busy() undercounts it and a verdict can land while it runs.
-      // Report once per session until a lookup succeeds (or the session is created/deleted
-      // and may fail afresh); busy() runs per turn, so an unchanged repeat stays silent.
+      // still leave a trace — and it must NOT fold to undefined: that reads as "not a
+      // descendant", so busy() undercounts to 0 and a verdict can land while the worker runs.
+      // Unknown rejects instead; every busy() gate already fails closed on a rejected check
+      // (defer/retry at evaluation, not-idle at the standby/idle probes). Report once per
+      // session until a lookup succeeds (or the session is created/deleted and may fail
+      // afresh); busy() runs per turn, so an unchanged repeat stays silent.
       if (!this.parentLookupFailures.has(sessionID)) {
         this.parentLookupFailures.add(sessionID)
         try {
           this.deps.log?.warn("background parent lookup failed", { sessionID, error: String(error) })
         } catch {
-          // Fenced: reporting runs in the lookup's catch; a throwing logger must not turn
-          // the benign undefined fallback into a thrown busy() error.
+          // Fenced: reporting runs in the lookup's catch; a throwing logger must not mask
+          // the lookup failure this throws.
         }
       }
-      return undefined
+      throw error
     }
   }
 }

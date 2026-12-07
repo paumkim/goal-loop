@@ -75,34 +75,39 @@ describe("goal RPC handlers", () => {
     expect(await handlers(s).get({ sessionID: "ses_test" })).toEqual({ goal: snapshot() })
   })
 
-  test("get returns goal: null when peek throws", async () => {
+  test("get rejects when peek throws — unknown is not goal: null", async () => {
+    // goal: null is the proved-absent answer the TUI intake acts on (evicts the live entry,
+    // releases the HUD arm). A failed read must reject instead, so the stale guard keeps the
+    // cached entry and retries; only a proved no-record peek may answer null.
     const s = stub()
     s.explode.peekSnapshot = true
-    expect(await handlers(s).get({ sessionID: "ses_test" })).toEqual({ goal: null })
+    await expect(handlers(s).get({ sessionID: "ses_test" })).rejects.toThrow("peek exploded")
   })
 
-  test("get returns goal: null when the storage read inside peek fails AND spend fails — the double failure path", async () => {
+  test("get rejects when the storage read inside peek fails AND spend fails — the double failure path", async () => {
     const s = stub({ restored: true })
     s.explode.spend = true
     s.explode.peekSnapshot = true
-    expect(await handlers(s).get({ sessionID: "ses_test" })).toEqual({ goal: null })
+    await expect(handlers(s).get({ sessionID: "ses_test" })).rejects.toThrow("peek exploded")
   })
 
-  test("get returns goal: null even if the peek computation explodes; spend failure alone still yields a goal", async () => {
+  test("get rejects if the peek computation explodes; spend failure alone still yields a goal", async () => {
     const s = stub({ restored: true })
     s.explode.peekSnapshot = true
-    expect(await handlers(s).get({ sessionID: "ses_test" })).toEqual({ goal: null })
+    await expect(handlers(s).get({ sessionID: "ses_test" })).rejects.toThrow("peek exploded")
     const spendOnly = stub({ restored: true })
     spendOnly.explode.spend = true
     expect(await handlers(spendOnly).get({ sessionID: "ses_test" })).toEqual({ goal: snapshot() })
   })
 
-  test("list returns the peeked goals, [] on failure, [] when empty — without any restore call", async () => {
+  test("list returns the peeked goals, [] when empty, and rejects on failure — without any restore call", async () => {
+    // goals: [] on failure read as a proved-empty list: the TUI dialog cleared its last-known
+    // foreign goals and dropped the stale flag. Unknown must reject so the stale flag stands.
     const s = stub({ restored: true })
     expect(await handlers(s).list()).toEqual({ goals: [snapshot()] })
     const broken = stub()
     broken.explode.peekList = true
-    expect(await handlers(broken).list()).toEqual({ goals: [] })
+    await expect(handlers(broken).list()).rejects.toThrow("peek list exploded")
     const empty = stub()
     expect(await handlers(empty).list()).toEqual({ goals: [] })
   })
@@ -133,7 +138,7 @@ describe("goal RPC handlers", () => {
     expect(await handlers(s).clear({})).toEqual({ cleared: false })
   })
 
-  test("work returns the watcher snapshot, null when unarmed/absent, and null (never a throw) on failure", async () => {
+  test("work returns the watcher snapshot, null when unarmed/absent, and rejects on failure", async () => {
     const s = stub()
     const snapshotWork = { armed: true, idleSinceMs: 5000, reportSeen: true }
     const withWork = createRpcHandlers({ controller: s, log: silentLog, workStatus: (sessionID) => (sessionID === "ses_test" ? snapshotWork : undefined) })
@@ -141,13 +146,14 @@ describe("goal RPC handlers", () => {
     expect(await withWork.work({ sessionID: "ses_other" })).toEqual({ work: null })
     // No workStatus dep at all (lightweight constructions) answers null.
     expect(await handlers(s).work({ sessionID: "ses_test" })).toEqual({ work: null })
-    // A throwing status source degrades to null; malformed input never calls it.
+    // A throwing status source rejects (the TUI poller keeps its last paint on rejection);
+    // malformed input never calls it and still answers null.
     const broken = createRpcHandlers({
       controller: s,
       log: silentLog,
       workStatus: () => { throw new Error("watcher exploded") },
     })
-    expect(await broken.work({ sessionID: "ses_test" })).toEqual({ work: null })
+    await expect(broken.work({ sessionID: "ses_test" })).rejects.toThrow("watcher exploded")
     for (const input of [undefined, null, {}, { sessionID: "" }, { sessionID: 42 }]) {
       expect(await withWork.work(input)).toEqual({ work: null })
     }
@@ -274,12 +280,11 @@ describe("get failure logging", () => {
     ])
   })
 
-  test("a failed peek is warned and still folds to goal: null", async () => {
+  test("a failed peek is warned and rejects instead of folding to goal: null", async () => {
     const { warnings, log } = capturingLog()
     const s = stub()
     s.explode.peekSnapshot = true
-    const out = await createRpcHandlers({ controller: s, log }).get({ sessionID: "ses_test" })
-    expect(out).toEqual({ goal: null })
+    await expect(createRpcHandlers({ controller: s, log }).get({ sessionID: "ses_test" })).rejects.toThrow("peek exploded")
     expect(warnings).toEqual([{ message: "goal rpc get peek failed", extra: { error: "peek exploded" } }])
   })
 
@@ -301,6 +306,6 @@ describe("get failure logging", () => {
     expect((await createRpcHandlers({ controller: spendDown, log: throwingLog }).get({ sessionID: "ses_test" })).goal?.sessionID).toBe("ses_test")
     const peekDown = stub()
     peekDown.explode.peekSnapshot = true
-    expect(await createRpcHandlers({ controller: peekDown, log: throwingLog }).get({ sessionID: "ses_test" })).toEqual({ goal: null })
+    await expect(createRpcHandlers({ controller: peekDown, log: throwingLog }).get({ sessionID: "ses_test" })).rejects.toThrow("peek exploded")
   })
 })
