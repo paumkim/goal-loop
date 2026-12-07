@@ -847,7 +847,7 @@ function errorMessage(error) {
   return String(error);
 }
 
-// src/tui/error.ts
+// src/core/errors/user-facing.ts
 var USER_ERROR_MAX_LENGTH = 200;
 var STACK_FRAME = /^\s*at\s+/;
 var ERROR_PREFIX = /^(?:[A-Za-z][A-Za-z0-9]*Error):\s*/;
@@ -870,7 +870,6 @@ function userFacingError(error, maxLength = USER_ERROR_MAX_LENGTH) {
   const width = Number.isFinite(maxLength) && maxLength > 1 ? Math.floor(maxLength) : USER_ERROR_MAX_LENGTH;
   return friendly.length > width ? `${friendly.slice(0, width - 1)}\u2026` : friendly;
 }
-
 // src/tui/dialog/status/body.tsx
 import { createElement as _$createElement9, setProp as _$setProp9, insert as _$insert9, effect as _$effect9, insertNode as _$insertNode8, createComponent as _$createComponent5, createTextNode as _$createTextNode7, memo as _$memo8 } from "@opentui/solid";
 import { For as For4, Show as Show4, createEffect, createMemo, createSignal as createSignal4, onCleanup as onCleanup3, untrack } from "solid-js";

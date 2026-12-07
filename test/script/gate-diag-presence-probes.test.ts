@@ -242,14 +242,17 @@ describe("gate CLI looped paths fail before side effects", () => {
   });
 });
 
-describe("boundary starters detect a looped stack manifest", () => {
-  test("script/check-boundaries.mjs treats a looped package.json as JS, not unknown", () => {
+describe("boundary checks under a looped stack manifest", () => {
+  // The repo checker is a real src/-graph check now, not the stack-detecting starter (the
+  // scaffolded template below still is): with no src/ under cwd it fails closed, looped manifest
+  // or not, instead of reporting a detected stack and exiting 0.
+  test("script/check-boundaries.mjs fails closed when no src/ graph is found", () => {
     const dir = scratch("boundaries-presence-");
     try {
       looped(join(dir, "package.json"));
       const run = spawnSync(process.execPath, [join(GATE_DIR, "check-boundaries.mjs")], { cwd: dir, encoding: "utf8" });
-      expect(run.status).toBe(0);
-      expect(run.stdout).toContain("detected stack: js");
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("no src/ directory");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

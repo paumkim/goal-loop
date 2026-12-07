@@ -18,7 +18,7 @@ Hard rules. Follow these unless the current task explicitly overrides a rule.
    `script/check-boundaries.mjs` and any `check` script) and paste fresh output in the handoff.
 
 ## Boundary enforcement per stack
-Wire the real tool for the detected stack; `script/check-boundaries.mjs` prints the exact next step.
+In this repo the check is real, not a starter: `script/check-boundaries.mjs` (node, no dependencies) builds the src/ import graph and exits non-zero on a forbidden edge; `test/script/check-boundaries.test.ts` pins it with mutation fixtures, and `bun run check:boundaries` runs it standalone. The table below is the generic menu the old starter used to print for other stacks.
 
 | Stack | Tool | Where to configure |
 | --- | --- | --- |
@@ -36,3 +36,7 @@ without a linter and encodes the same rule as the table above.
 - Check command: `bun run check`.
 - Layout: `src/core` is pure (fs reads only), `src/runtime` is stateful, `src/plugin` wires the host,
   and `packages/loop` and `packages/coordinator` are separate packages behind their own entry points.
+- Boundaries enforced on the graph: `core < runtime/agents < plugin/tui`; plugin<->tui and
+  runtime<->agents never import each other; type-only imports may cross upward only to
+  `src/runtime/ports` and `src/runtime/messaging`; the four core->agents thin facades are the only
+  inventoried value exceptions (a stale one fails the check). See `script/check-boundaries.mjs`.
