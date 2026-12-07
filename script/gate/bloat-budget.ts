@@ -1,0 +1,92 @@
+#!/usr/bin/env bun
+/**
+ * bloat-budget: hard caps on repo growth, checked like any other gate.
+ *
+ * A cap is a ceiling, not a target. Headroom is deliberate so ordinary leases do not thrash
+ * on merge; hitting one is the signal to spend a lease on cleanup instead of raising it.
+ * Raising a cap is a normal reviewed diff, which is exactly where bloat should become
+ * visible.
+ *
+ * Metrics read the tracked tree only, so the number is identical in a worktree, a merge
+ * scratch tree and CI.
+ */
+import { execFileSync } from "node:child_process"
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const ROOT = join(import.meta.dir, "..", "..")
+const CAPS_FILE = join(import.meta.dir, "bloat-budget.json")
+
+export const METRICS = ["trackedFiles", "testFiles", "markdownLines", "sourceLines", "changelogBytes"] as const
+export type Metric = (typeof METRICS)[number]
+export type Caps = Record<Metric, number>
+
+export interface Overage {
+  readonly metric: Metric
+  readonly value: number
+  readonly cap: number
+  readonly over: number
+}
+
+const git = (root: string, args: readonly string[]): string =>
+  execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+
+const lineCount = (text: string): number => {
+  if (text.length === 0) return 0
+  return text.split("\n").length - (text.endsWith("\n") ? 1 : 0)
+}
+
+export const measure = (root: string): Caps => {
+  const files = git(root, ["ls-files", "-z"]).split("\0").filter((file) => file.length > 0)
+  const read = (path: string): string => readFileSync(join(root, path), "utf8")
+  const sumLines = (paths: readonly string[]): number =>
+    paths.reduce((total, path) => total + lineCount(read(path)), 0)
+  const changelog = join(root, "docs/changelog.html")
+  return {
+    trackedFiles: files.length,
+    testFiles: files.filter((file) => /\.test\.tsx?$/.test(file)).length,
+    markdownLines: sumLines(files.filter((file) => file.endsWith(".md"))),
+    sourceLines: sumLines(files.filter((file) => file.startsWith("src/"))),
+    changelogBytes: existsSync(changelog) ? Buffer.byteLength(readFileSync(changelog)) : 0,
+  }
+}
+
+export const overages = (current: Caps, caps: Caps): Overage[] =>
+  METRICS.flatMap((metric) => {
+    const measured = current[metric]
+    const cap = caps[metric]
+    return measured > cap ? [{ metric, value: measured, cap, over: measured - cap }] : []
+  })
+
+const format = (current: Caps, caps: Caps): string =>
+  [
+    "bloat-budget (value / cap):",
+    ...METRICS.map((metric) => {
+      const measured = current[metric]
+      const cap = caps[metric]
+      return `  ${(measured > cap ? "OVER" : "ok").padEnd(4)} ${metric.padEnd(14)} ${String(measured).padStart(8)} / ${String(cap).padStart(8)}`
+    }),
+  ].join("\n")
+
+function main(): void {
+  const [command = "check"] = process.argv.slice(2)
+  if (command !== "check" && command !== "report") {
+    console.error("usage: bun script/gate/bloat-budget.ts [check|report]")
+    process.exit(2)
+  }
+  const caps = JSON.parse(readFileSync(CAPS_FILE, "utf8")) as Caps
+  const current = measure(ROOT)
+  console.log(format(current, caps))
+  if (command === "report") return
+  const over = overages(current, caps)
+  if (over.length === 0) {
+    console.log("bloat-budget: ok (all metrics under cap)")
+    return
+  }
+  console.error("bloat-budget: over cap:")
+  for (const item of over) console.error(`  - ${item.metric}: ${item.value} > ${item.cap} (+${item.over})`)
+  console.error("  spend a cleanup lease to shrink it, or raise the cap deliberately in script/gate/bloat-budget.json")
+  process.exit(1)
+}
+
+if (import.meta.main) main()
