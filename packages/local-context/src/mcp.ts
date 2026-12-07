@@ -4,7 +4,7 @@
  * Nothing is injected automatically; output only ever answers an explicit call.
  */
 import { withReadOnly } from "./store.ts"
-import { recentContext, searchContext, getEventDetail, type ContextPage, type ContextEventDetail } from "./retrieval.ts"
+import { recentContext, searchContext, getEventDetail, parseSince, type ContextPage, type ContextEventDetail } from "./retrieval.ts"
 import { dbPath as defaultDbPath } from "./paths.ts"
 
 export const MCP_SERVER_NAME = "local-context"
@@ -78,10 +78,27 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const asString = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined)
 const asPositiveInt = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? Math.floor(value) : undefined)
+const normalizeId = (value: unknown): string | number | null =>
+  typeof value === "string" || (typeof value === "number" && Number.isFinite(value)) ? value : null
+const sourceError = (value: unknown): string | undefined =>
+  typeof value === "string" && value !== "" && value !== "fs" && value !== "shell"
+    ? `\`source\` must be "fs" or "shell"; got ${JSON.stringify(value)}.`
+    : undefined
+const sinceError = (value: unknown): string | undefined => {
+  if (value === undefined || value === null) return undefined
+  if (typeof value === "string" && value.trim() === "") return undefined
+  if ((typeof value === "string" || (typeof value === "number" && Number.isFinite(value))) && parseSince(value) !== undefined) return undefined
+  return "invalid `since`: expected ISO-8601, epoch ms, or relative like 30m/1h/7d."
+}
 
 export function callTool(name: string, args: Record<string, unknown>, dbFile: string): ContextPage | ContextEventDetail | null | { error: string } {
+  if (!isRecord(args)) args = {}
   switch (name) {
-    case "recent_context":
+    case "recent_context": {
+      const badSource = sourceError(args["source"])
+      if (badSource) return { error: badSource }
+      const badSince = sinceError(args["since"])
+      if (badSince) return { error: badSince }
       return withReadOnly(
         dbFile,
         (db) =>
@@ -94,9 +111,14 @@ export function callTool(name: string, args: Record<string, unknown>, dbFile: st
         { context_notice: "", count: 0, truncated: false, events: [] },
         reportStoreReadError,
       )
+    }
     case "search_context": {
       const query = asString(args["query"])
       if (!query) return { error: "search_context requires a non-empty `query`." }
+      const badSource = sourceError(args["source"])
+      if (badSource) return { error: badSource }
+      const badSince = sinceError(args["since"])
+      if (badSince) return { error: badSince }
       return withReadOnly(
         dbFile,
         (db) =>
@@ -112,8 +134,8 @@ export function callTool(name: string, args: Record<string, unknown>, dbFile: st
       )
     }
     case "get_event": {
-      const id = asPositiveInt(args["id"])
-      if (id === undefined) return { error: "get_event requires an integer `id`." }
+      const id = args["id"]
+      if (typeof id !== "number" || !Number.isInteger(id) || id < 1) return { error: "get_event requires an integer `id`." }
       return withReadOnly(dbFile, (db) => getEventDetail(db, id), null, reportStoreReadError)
     }
     default:
@@ -128,10 +150,10 @@ export function handleMessage(message: unknown, dbFile: string): Record<string, 
   }
   const request = message as JsonRpcRequest
   if (request.method !== undefined && typeof request.method !== "string") {
-    return { jsonrpc: "2.0", id: request.id ?? null, error: { code: -32600, message: "invalid request: method must be a string" } }
+    return { jsonrpc: "2.0", id: normalizeId(request.id), error: { code: -32600, message: "invalid request: method must be a string" } }
   }
   const method = request.method ?? ""
-  const id = request.id ?? null
+  const id = normalizeId(request.id)
   const isNotification = request.id === undefined
   if (method.startsWith("notifications/")) return undefined
   if (isNotification && method !== "ping") return undefined
@@ -156,7 +178,8 @@ export function handleMessage(message: unknown, dbFile: string): Record<string, 
         return error(-32602, "invalid params: tools/call params must be an object")
       }
       const params = (request.params ?? {}) as { name?: unknown; arguments?: unknown }
-      const name = typeof params.name === "string" ? params.name : ""
+      if (typeof params.name !== "string") return error(-32602, "invalid params: tools/call requires a string `name`")
+      const name = params.name
       if (params.arguments !== undefined && !isRecord(params.arguments)) {
         return error(-32602, "invalid params: tools/call arguments must be an object")
       }

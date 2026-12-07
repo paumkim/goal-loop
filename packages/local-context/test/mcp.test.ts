@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import { EVENTS_SCHEMA } from "../src/store.ts"
-import { handleMessage, TOOLS, MCP_SERVER_NAME, runMcpServer } from "../src/mcp.ts"
+import { callTool, handleMessage, TOOLS, MCP_SERVER_NAME, runMcpServer } from "../src/mcp.ts"
 
 const makeDb = (): { dir: string; path: string } => {
   const dir = mkdtempSync(join(tmpdir(), "lc-mcp-"))
@@ -85,6 +85,51 @@ describe("MCP read-only server", () => {
     expect((noQuery["result"] as { isError: boolean }).isError).toBe(true)
     const unknown = handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "nope", arguments: {} } }, ":memory:")!
     expect((unknown["result"] as { isError: boolean }).isError).toBe(true)
+  })
+
+  test("get_event requires a positive integer id", () => {
+    for (const id of [1.9, 0, -1, "1"]) {
+      const res = handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_event", arguments: { id } } }, ":memory:")!
+      expect((res["result"] as { isError: boolean }).isError).toBe(true)
+    }
+  })
+
+  test("invalid source/since values -> isError; valid ones still work", () => {
+    const { dir, path } = makeDb()
+    try {
+      const call = (name: string, args: Record<string, unknown>) =>
+        handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, path)!
+      const isError = (res: Record<string, unknown>) => (res["result"] as { isError: boolean }).isError
+
+      expect(isError(call("recent_context", { source: "bogus" }))).toBe(true)
+      expect(isError(call("search_context", { query: "ls", source: "bogus" }))).toBe(true)
+      expect(isError(call("recent_context", { source: "shell" }))).toBe(false)
+
+      expect(isError(call("recent_context", { since: "garbage" }))).toBe(true)
+      expect(isError(call("search_context", { query: "ls", since: "garbage" }))).toBe(true)
+      expect(isError(call("recent_context", { since: true }))).toBe(true)
+      expect(isError(call("recent_context", { since: null }))).toBe(false)
+      expect(isError(call("recent_context", { since: "1h" }))).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("tools/call without a string name -> -32602; object request id -> response id null", () => {
+    const noName = handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {} }, ":memory:")!
+    expect((noName["error"] as { code: number }).code).toBe(-32602)
+    const ping = handleMessage({ jsonrpc: "2.0", id: {}, method: "ping" }, ":memory:")!
+    expect(ping["id"]).toBeNull()
+  })
+
+  test("callTool treats non-record args as {} instead of crashing", () => {
+    const { dir, path } = makeDb()
+    try {
+      const out = callTool("recent_context", null as never, path) as unknown as { events: unknown[] }
+      expect(out.events).toHaveLength(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   test("missing DB -> empty results, not crash", () => {

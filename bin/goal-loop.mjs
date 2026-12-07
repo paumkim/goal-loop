@@ -86,7 +86,7 @@ export const PLUGIN_PACKAGE = "opencode-goalv2"; // legacy spec; kept for uninst
 // A standalone copy (installed by install.sh) has no package.json next to it, so the
 // version is baked in here too. test/cli-installer.test.ts pins both to be equal.
 const FALLBACK_VERSION = "1.2.0";
-const VERSION = typeof PKG.version === "string" ? PKG.version : FALLBACK_VERSION;
+const VERSION = typeof PKG?.version === "string" && /^v?\d+\.\d+\.\d+/.test(PKG.version) ? PKG.version.replace(/^v/, "") : FALLBACK_VERSION;
 export const PLUGIN_SPEC = `github:paumkim/goal-loop#v${VERSION}`;
 const SPECS = [PLUGIN_SPEC, PLUGIN_PACKAGE];
 // The repository was renamed from opencode-goalv2 to goal-loop after v1.1.0. Configs the
@@ -999,11 +999,17 @@ export function readUpdatePrefs(args, opts = {}) {
   // A manually pinned `#dev` or SHA ref carries its channel in the pin itself. Without this
   // fallback, `channel` is derived but discarded, so `status` lies ("channel: main") and a bare
   // `/loop` update rewrites a dev pin to a stable tag, silently kicking the user off dev.
-  if (state.channel && !state.options?.update?.channel) prefs.channel = state.channel;
+  if (state.channel && !CHANNELS.includes(state.options?.update?.channel)) prefs.channel = state.channel;
   return prefs;
 }
 
 export function writeUpdatePrefs(args, opts, prefs) {
+  if (prefs?.channel !== undefined && !CHANNELS.includes(prefs.channel)) {
+    throw new CliError(`invalid update channel: ${JSON.stringify(prefs.channel)} (expected one of: ${CHANNELS.join(", ")})`);
+  }
+  if (prefs?.mode !== undefined && !UPDATE_MODES.includes(prefs.mode)) {
+    throw new CliError(`invalid update mode: ${JSON.stringify(prefs.mode)} (expected one of: ${UPDATE_MODES.join(", ")})`);
+  }
   const state = readPluginState(args, opts);
   if (!state.spec) throw new CliError(`goal-loop is not installed in ${state.scope.file}; run 'goal-loop install' first`);
   const bak = commitStateChange(state, state.spec, { ...state.options, update: normalizePrefs(prefs) });
@@ -1015,7 +1021,7 @@ async function fetchJson(url, opts) {
   const impl = opts.fetch ?? globalThis.fetch;
   if (typeof impl !== "function") throw new Error("no fetch implementation available");
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? DEFAULT_UPDATE_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), typeof opts.timeoutMs === "number" && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_UPDATE_TIMEOUT_MS);
   try {
     const response = await impl(url, {
       headers: { "User-Agent": `goal-loop/${VERSION}`, Accept: "application/vnd.github+json" },
@@ -1071,6 +1077,7 @@ function compareSemver(a, b) {
  * A tag list is primary because releases are pushed manually and can lag the newest stable tag.
  */
 export async function resolveLatestRef(channel, opts = {}) {
+  if (!CHANNELS.includes(channel)) throw new Error(`unknown update channel: ${channel} (expected one of: ${CHANNELS.join(", ")})`);
   if (channel === "dev") {
     const url = `${GITHUB_API}/commits/dev`;
     const data = await fetchJson(url, opts);
