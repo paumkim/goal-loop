@@ -11,11 +11,7 @@ export const runGit = (root: string, args: readonly string[]): string =>
     stdio: ["ignore", "pipe", "pipe"],
   })
 
-const nonEmptyLines = (output: string): string[] =>
-  output
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
+const nulPaths = (output: string): string[] => output.split("\0").filter((path) => path.length > 0)
 
 /** Tracked files plus untracked-but-not-ignored files: the exact working tree, not HEAD. */
 export const listRepoFiles = (root: string): string[] => {
@@ -27,21 +23,26 @@ export const listRepoFiles = (root: string): string[] => {
   return [...seen].sort()
 }
 
-/** Files with uncommitted edits, staged or not, plus untracked files. Empty on a clean tree. */
+/**
+ * Files with uncommitted edits, staged or not, plus untracked files. Empty on a clean tree.
+ *
+ * Every probe uses `-z`: without it git C-quotes paths containing tab, newline or
+ * non-ASCII bytes, and a line trim would destroy leading/trailing-space names.
+ * Only the HEAD probe may fail (a fresh repo has no HEAD); any other probe
+ * failure propagates instead of folding to a clean tree.
+ */
 export const listChangedFiles = (root: string): string[] => {
   const changed = new Set<string>()
-  const probes: readonly (readonly string[])[] = [
-    ["diff", "--name-only", "HEAD"],
-    ["diff", "--name-only"],
-    ["diff", "--name-only", "--cached"],
-    ["ls-files", "--others", "--exclude-standard"],
-  ]
-  for (const args of probes) {
-    try {
-      for (const path of nonEmptyLines(runGit(root, args))) changed.add(path)
-    } catch {
-      // No HEAD yet (fresh repo) is the only expected failure; the other probes still cover it.
-    }
+  const collect = (args: readonly string[]): void => {
+    for (const path of nulPaths(runGit(root, args))) changed.add(path)
   }
+  try {
+    collect(["diff", "--name-only", "-z", "HEAD"])
+  } catch {
+    // No HEAD yet (fresh repo) is the only expected failure; the other probes still cover it.
+  }
+  collect(["diff", "--name-only", "-z"])
+  collect(["diff", "--name-only", "--cached", "-z"])
+  collect(["ls-files", "--others", "--exclude-standard", "-z"])
   return [...changed].sort()
 }

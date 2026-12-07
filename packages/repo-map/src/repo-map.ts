@@ -1,5 +1,5 @@
 /** Builds the live structural map: working-tree paths plus declaration signatures, no bodies. */
-import { readFileSync, statSync } from "node:fs"
+import { lstatSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { listRepoFiles } from "./git.ts"
 import { detectLanguage, extractSymbols } from "./languages.ts"
@@ -9,26 +9,43 @@ import type { FileSymbol, RepoFile, RepoMap, RepoMapOptions } from "./types.ts"
 const MAX_SYMBOL_FILE_BYTES = 1_000_000
 
 export const buildRepoMap = (root: string, options: RepoMapOptions = {}): RepoMap => {
-  const maxFiles = options.maxFiles ?? 2000
-  const maxSymbolsPerFile = options.maxSymbolsPerFile ?? 40
+  // Clamp at zero: slice(0, -1) would keep all-but-last instead of nothing.
+  const maxFiles = Math.max(0, options.maxFiles ?? 2000)
+  const maxSymbolsPerFile = Math.max(0, options.maxSymbolsPerFile ?? 40)
   const paths = listRepoFiles(root)
   const files: RepoFile[] = []
   const symbols: FileSymbol[] = []
   let truncated = paths.length > maxFiles
   for (const path of paths.slice(0, maxFiles)) {
     const language = detectLanguage(path)
+    const full = join(root, path)
     let bytes = 0
     try {
-      bytes = statSync(join(root, path)).size
+      bytes = statSync(full).size
     } catch {
-      continue // Tracked but deleted in the working tree.
+      // stat follows links, so a dangling/looping symlink and an unreadable
+      // directory component land here too. Only an lstat ENOENT proves the
+      // tracked path is actually gone; anything else stays in the map,
+      // flagged truncated, rather than vanishing as if deleted.
+      try {
+        bytes = lstatSync(full).size
+      } catch (linkError) {
+        if ((linkError as NodeJS.ErrnoException).code === "ENOENT") continue
+        bytes = 0
+      }
+      files.push({ path, language, bytes })
+      truncated = true
+      continue
     }
     files.push({ path, language, bytes })
     if (!language || bytes > MAX_SYMBOL_FILE_BYTES) continue
     let content: string
     try {
-      content = readFileSync(join(root, path), "utf8")
+      content = readFileSync(full, "utf8")
     } catch {
+      // Listed but unreadable (permissions, race with a delete): its symbols
+      // are unknown, not absent, so the map is incomplete.
+      truncated = true
       continue
     }
     const found = extractSymbols(language, path, content)

@@ -74,6 +74,9 @@ export const buildImportGraph = (root: string, files: readonly RepoFile[]): Map<
     try {
       content = readFileSync(join(root, file.path), "utf8")
     } catch {
+      // Unreadable, not dependency-free: keep an explicit entry so absence
+      // stays reserved for the policy skips above (unsupported, oversize).
+      graph.set(file.path, [])
       continue
     }
     const dependencies = new Set<string>()
