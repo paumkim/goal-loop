@@ -232,7 +232,7 @@ describe("ensureStartupScaffold", () => {
     ensureStartupScaffold({ projectRoot: root })
     expect(readFileSync(join(root, ".git", "refs", "heads", "dev"), "utf8").trim()).toBe("b".repeat(40))
   })
-  test("a malformed coordinator config leaves a trace in notes and still defaults to dev", () => {
+  test("a malformed coordinator config leaves a trace in notes and creates no dev branch", () => {
     const root = plainRepo()
     mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
@@ -242,9 +242,10 @@ describe("ensureStartupScaffold", () => {
     const result = ensureStartupScaffold({ projectRoot: root })
     expect(result.notes.some((n) => n.includes(".term/coordinator/config.json") && n.includes("could not be read"))).toBe(true)
     expect(readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).toBe("{ not json")
-    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(true)
+    // The configured branch is unknown, so no default branch is created beside it.
+    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
   })
-  test("a coordinator config with a non-object root leaves a trace in notes and still defaults to dev", () => {
+  test("a coordinator config with a non-object root leaves a trace in notes and creates no dev branch", () => {
     const root = plainRepo()
     mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
@@ -256,9 +257,9 @@ describe("ensureStartupScaffold", () => {
     const result = ensureStartupScaffold({ projectRoot: root })
     expect(result.notes.some((n) => n.includes(".term/coordinator/config.json") && n.includes("has invalid shape"))).toBe(true)
     expect(readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).toBe('["custom"]')
-    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(true)
+    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
   })
-  test("a wrong-shaped devBranch field leaves a trace in notes and still defaults to dev", () => {
+  test("a wrong-shaped devBranch field leaves a trace in notes and creates no dev branch", () => {
     const root = plainRepo()
     mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
@@ -270,7 +271,7 @@ describe("ensureStartupScaffold", () => {
     const result = ensureStartupScaffold({ projectRoot: root })
     expect(result.notes.some((n) => n.includes(".term/coordinator/config.json") && n.includes("devBranch has invalid shape"))).toBe(true)
     expect(readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).toBe('{"devBranch":42}')
-    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(true)
+    expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
   })
   test("an unreadable coordinator config leaves a trace in notes", () => {
     const root = plainRepo()

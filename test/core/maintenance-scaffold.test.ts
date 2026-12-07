@@ -269,18 +269,65 @@ describe("this repo's committed scaffold wiring", () => {
 })
 
 describe("startup integration", () => {
+  /** A git fixture whose HEAD resolves to a real loose ref, so ensureGitBranch has a SHA to create branches at. */
+  const gitRepoWithHead = (): string => {
+    const root = gitRepo()
+    mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
+    writeFileSync(join(root, ".git", "refs", "heads", "main"), `${"0".repeat(40)}\n`)
+    writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+    return root
+  }
+
+  test("a malformed coordinator config creates no dev branch (unknown is not the seeded default)", () => {
+    const root = gitRepoWithHead()
+    mkdirSync(join(root, ".term", "coordinator"), { recursive: true })
+    writeFileSync(join(root, ".term", "coordinator", "config.json"), "{ not json")
+    const startup = ensureStartupScaffold({ projectRoot: root })
+    // Falling back to "dev" here created a branch the repository's real config never named.
+    expect(startup.created).not.toContain(".git/refs/heads/dev")
+    expect(() => readFileSync(join(root, ".git", "refs", "heads", "dev"), "utf8")).toThrow()
+    expect(startup.notes.some((note) => note.includes("config.json") && note.includes("could not be read"))).toBe(true)
+    expect(startup.notes.join(" ")).not.toContain('using "dev" branch')
+  })
+
+  test("a coordinator config with an invalid devBranch creates no dev branch", () => {
+    const root = gitRepoWithHead()
+    mkdirSync(join(root, ".term", "coordinator"), { recursive: true })
+    writeFileSync(join(root, ".term", "coordinator", "config.json"), '{"devBranch":42}\n')
+    const startup = ensureStartupScaffold({ projectRoot: root })
+    expect(startup.created).not.toContain(".git/refs/heads/dev")
+    expect(() => readFileSync(join(root, ".git", "refs", "heads", "dev"), "utf8")).toThrow()
+    expect(startup.notes.some((note) => note.includes("config.json") && note.includes("has invalid shape"))).toBe(true)
+  })
+
+  test("a coordinator config naming a custom devBranch still creates that branch", () => {
+    const root = gitRepoWithHead()
+    mkdirSync(join(root, ".term", "coordinator"), { recursive: true })
+    writeFileSync(join(root, ".term", "coordinator", "config.json"), '{"devBranch":"integration","worktreeDir":"worktree"}\n')
+    const startup = ensureStartupScaffold({ projectRoot: root })
+    expect(startup.created).toContain(".git/refs/heads/integration")
+    expect(readFileSync(join(root, ".git", "refs", "heads", "integration"), "utf8").trim()).toBe("0".repeat(40))
+  })
+
+  test("a missing coordinator config is seeded and still creates the default dev branch", () => {
+    const root = gitRepoWithHead()
+    const startup = ensureStartupScaffold({ projectRoot: root })
+    expect(startup.created).toContain(".term/coordinator/config.json")
+    expect(startup.created).toContain(".git/refs/heads/dev")
+  })
+
   test("git startup provisions the maintenance scaffold", () => {
     const root = gitRepo()
-    const result = ensureStartupScaffold({ projectRoot: root })
-    for (const rel of SCAFFOLD_FILES) expect(result.created).toContain(rel)
+    const startup = ensureStartupScaffold({ projectRoot: root })
+    for (const rel of SCAFFOLD_FILES) expect(startup.created).toContain(rel)
   })
 
   test("non-git dirs seed the maintenance scaffold too (blueprint first, git pieces later)", () => {
     const root = scratch()
-    const result = ensureStartupScaffold({ projectRoot: root })
-    expect(result.notes.join(" ")).toContain("runtime-only")
+    const startup = ensureStartupScaffold({ projectRoot: root })
+    expect(startup.notes.join(" ")).toContain("runtime-only")
     for (const rel of SCAFFOLD_FILES) {
-      expect(result.created).toContain(rel)
+      expect(startup.created).toContain(rel)
       expect(readFileSync(join(root, rel), "utf8").length).toBeGreaterThan(0)
     }
   })
