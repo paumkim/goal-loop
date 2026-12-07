@@ -269,9 +269,9 @@ export default Plugin.define({
       // The coordinator CLI anchors state at the main checkout (`git worktree list` first entry), not at the
       // current worktree. A session moved into wt/<slug> must read the same live state file the CLI writes,
       // or its standby record never sees its own submitted lease reach the FIFO head.
-      if (repository) coordinatorStatePath = join(coordinatorRoot(repository), ".term/coordinator/state.json")
+      if (repository) coordinatorStatePath = join(coordinatorRoot(repository), ".goal-loop/coordinator/state.json")
       // Anchor the scaffold at the git root: launching from a subfolder (e.g. docs/) must not create
-      // .term in that subfolder. resolveProjectRoot returns the repo root for a subfolder and the
+      // .goal-loop in that subfolder. resolveProjectRoot returns the repo root for a subfolder and the
       // directory itself outside a repo, so the runtime-only path still applies there.
       const projectRoot = resolveProjectRoot(ctx.location.directory)
       const startup = ensureStartupScaffold({ projectRoot, pluginRoot, learningPath: config.learning.path })

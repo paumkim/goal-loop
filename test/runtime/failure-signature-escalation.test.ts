@@ -91,7 +91,7 @@ describe("repeated failure-signature escalation", () => {
     expect(h.calls.synthetic).toHaveLength(2)
   })
 
-  test("persists a diagnostic artifact under .term/goal-loop/diagnostics/ and cites it in the steer", async () => {
+  test("persists a diagnostic artifact under .goal-loop/diagnostics/ and cites it in the steer", async () => {
     const dir = await mkdtemp(join(tmpdir(), "goal-loop-ctrl-diag-"))
     try {
       const h = harness({}, new MemoryStorage(), { required: false, branch: "dev", reason: "test" }, dir)
@@ -109,7 +109,7 @@ describe("repeated failure-signature escalation", () => {
       expect(goal.status).toBe("active")
       expect(goal.pauseCause).toBeUndefined()
 
-      const diagDir = join(dir, ".term", "goal-loop", "diagnostics")
+      const diagDir = join(dir, ".goal-loop", "diagnostics")
       const files = await readdir(diagDir)
       expect(files.length).toBe(1)
       const steer = h.calls.synthetic[2]!
@@ -136,7 +136,7 @@ describe("repeated failure-signature escalation", () => {
 
   test("a Windows-style fixture directory writes no diagnostic artifact into this checkout", async () => {
     // The default harness directory is "C:/work/project". On POSIX it is not a real path: anchoring it at
-    // the repo root made repeated-failure escalation write .term/goal-loop/diagnostics/ into this checkout.
+    // the repo root made repeated-failure escalation write .goal-loop/diagnostics/ into this checkout.
     const logs: Array<{ message: string; extra?: unknown }> = []
     const h = harness({ log: {
       info() {},

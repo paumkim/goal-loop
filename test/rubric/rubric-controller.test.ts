@@ -154,7 +154,7 @@ function tempGitRepo(): string {
   writeFileSync(join(git, "HEAD"), "ref: refs/heads/dev\n")
   mkdirSync(join(dir, "packages/coordinator/bin"), { recursive: true })
   writeFileSync(join(dir, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
-  mkdirSync(join(dir, ".term/coordinator"), { recursive: true })
+  mkdirSync(join(dir, ".goal-loop/coordinator"), { recursive: true })
   return dir
 }
 
@@ -178,7 +178,7 @@ describe("rubric plugin fixes", () => {
 
   test("#12 a restore scan that sees a just-parked record does not count it twice", async () => {
     const directory = tempGitRepo()
-    const statePath = join(directory, ".term/coordinator/state.json")
+    const statePath = join(directory, ".goal-loop/coordinator/state.json")
     const leases = { "lease-a": { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" } }
     writeFileSync(statePath, JSON.stringify({ leases, mergeLock: { holder: "other" } }))
 

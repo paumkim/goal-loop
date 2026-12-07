@@ -40,14 +40,14 @@ describe("commit rules follow a session move", () => {
 
 describe("plugin setup", () => {
   test("a fresh coordinator repository resolves to the coordinator flow on first /goal", async () => {
-    // First-run bootstrap creates .term/coordinator, so a fresh coordinator repo is coordinator-detected.
+    // First-run bootstrap creates .goal-loop/coordinator, so a fresh coordinator repo is coordinator-detected.
     const directory = coordinatorRepository()
     const { ctx, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {
       expect(calls.commands.map((command) => command.name)).toContain("goal")
-      expect(existsSync(join(directory, ".term/coordinator/config.json"))).toBe(true)
-      expect(existsSync(join(directory, ".term/coordinator/state.json"))).toBe(true)
+      expect(existsSync(join(directory, ".goal-loop/coordinator/config.json"))).toBe(true)
+      expect(existsSync(join(directory, ".goal-loop/coordinator/state.json"))).toBe(true)
       const goal = calls.commands.find((command) => command.name === "goal")
       await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
       const directive = calls.prompts.at(-1)
@@ -122,7 +122,7 @@ describe("plugin setup", () => {
   test("a lease that is already the merge head parks nothing and sends no merge wake", async () => {
     const directory = coordinatorRepository()
     const { ctx, calls, storage } = context(directory)
-    const statePath = join(directory, ".term/coordinator/state.json")
+    const statePath = join(directory, ".goal-loop/coordinator/state.json")
     const watcher = captureStandbyTick(ctx, storage)
     let dispose: (() => Promise<void>) | undefined
     try {
@@ -158,7 +158,7 @@ describe("plugin setup", () => {
         dispose = await (plugin as any).setup(ctx)
         watcher.restore()
         writeFileSync(
-          join(directory, ".term/coordinator/state.json"),
+          join(directory, ".goal-loop/coordinator/state.json"),
           JSON.stringify({
             leases: {
               ahead: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" },
@@ -171,7 +171,7 @@ describe("plugin setup", () => {
         storage.set(standbyKey("ses_1", "mine"), { slug: "mine", address: "ses_1", at: Date.now() })
         // Let `ahead` land so `mine` would be at its merge turn if the watcher were running.
         writeFileSync(
-          join(directory, ".term/coordinator/state.json"),
+          join(directory, ".goal-loop/coordinator/state.json"),
           JSON.stringify({ leases: { mine: { status: "submitted", submittedAt: "2026-11-26T01:00:00Z" } }, mergeLock: null }),
         )
         const before = calls.prompts.length
@@ -220,7 +220,7 @@ describe("plugin setup", () => {
   test("the heartbeat wakes only the head lease and keeps a session parked on its other lease", async () => {
     const directory = coordinatorRepository()
     const { ctx, calls, storage } = context(directory)
-    const statePath = join(directory, ".term/coordinator/state.json")
+    const statePath = join(directory, ".goal-loop/coordinator/state.json")
     // The watcher is a 2s interval; capture its callback so the test drives one tick deterministically.
     const realSetInterval = globalThis.setInterval
     let tick: (() => void) | undefined
@@ -308,15 +308,15 @@ describe("plugin setup", () => {
     const { main, worktree } = coordinatorWorktree()
     // The main checkout is where the CLI writes submitted leases. The worktree's own copy never sees them.
     writeFileSync(
-      join(main, ".term/coordinator/state.json"),
+      join(main, ".goal-loop/coordinator/state.json"),
       JSON.stringify({
         leases: { mine: { status: "submitted", submittedAt: "2026-11-27T10:50:00Z", session: "ses_worker" } },
         mergeLock: null,
       }),
     )
     // A stale copy inside the worktree must not shadow the main checkout's live state.
-    mkdirSync(join(worktree, ".term/coordinator"), { recursive: true })
-    writeFileSync(join(worktree, ".term/coordinator/state.json"), JSON.stringify({ leases: {}, mergeLock: null }))
+    mkdirSync(join(worktree, ".goal-loop/coordinator"), { recursive: true })
+    writeFileSync(join(worktree, ".goal-loop/coordinator/state.json"), JSON.stringify({ leases: {}, mergeLock: null }))
     const { ctx, calls, storage } = context(worktree)
     const watcher = captureStandbyTick(ctx, storage)
     let dispose: (() => Promise<void>) | undefined
@@ -342,7 +342,7 @@ describe("plugin setup", () => {
 
   test("a worktree session parked on a queued lease is woken at its merge turn", async () => {
     const { main, worktree } = coordinatorWorktree()
-    const statePath = join(main, ".term/coordinator/state.json")
+    const statePath = join(main, ".goal-loop/coordinator/state.json")
     const leases = {
       ahead: { status: "submitted", submittedAt: "2026-11-27T10:00:00Z" },
       mine: { status: "submitted", submittedAt: "2026-11-27T10:50:00Z" },
@@ -388,7 +388,7 @@ describe("plugin setup", () => {
   test("a refused wake for a parked worker is retried only to the real ses session, not a parent alias", async () => {
     const { main, worktree } = coordinatorWorktree()
     writeFileSync(
-      join(main, ".term/coordinator/state.json"),
+      join(main, ".goal-loop/coordinator/state.json"),
       JSON.stringify({
         leases: {
           ahead: { status: "submitted", submittedAt: "2026-11-27T10:00:00Z" },
@@ -413,7 +413,7 @@ describe("plugin setup", () => {
       expect(storage.get(standbyKey("ses_worker", "mine"))).toMatchObject({ address: "ses_worker" })
 
       writeFileSync(
-        join(main, ".term/coordinator/state.json"),
+        join(main, ".goal-loop/coordinator/state.json"),
         JSON.stringify({ leases: { mine: { status: "submitted", submittedAt: "2026-11-27T10:50:00Z" } }, mergeLock: null }),
       )
       watcher.tick()
@@ -434,14 +434,14 @@ describe("plugin setup", () => {
     try {
       // Bootstrap seeds the coordinator backbone automatically: a fresh repo must not
       // wait for a marker before agents can claim/merge safely.
-      expect(existsSync(join(directory, ".term/coordinator/config.json"))).toBe(true)
-      expect(existsSync(join(directory, ".term/coordinator/state.json"))).toBe(true)
+      expect(existsSync(join(directory, ".goal-loop/coordinator/config.json"))).toBe(true)
+      expect(existsSync(join(directory, ".goal-loop/coordinator/state.json"))).toBe(true)
       expect(existsSync(join(directory, "worktree"))).toBe(true)
-      expect(existsSync(join(directory, ".term/goal-loop"))).toBe(true)
+      expect(existsSync(join(directory, ".goal-loop"))).toBe(true)
       expect(existsSync(join(directory, "SPEC.md"))).toBe(true)
       expect(existsSync(join(directory, "MAINTAINER.md"))).toBe(true)
       expect(existsSync(join(directory, "docs/README.md"))).toBe(true)
-      expect(readFileSync(join(directory, ".gitignore"), "utf8")).toContain(".term/goal-loop/")
+      expect(readFileSync(join(directory, ".gitignore"), "utf8")).toContain(".goal-loop/")
       const goal = calls.commands.find((command) => command.name === "goal")
       await goal.execute({ sessionID: "ses_1", prompt: { text: "all tests pass" }, delivery: "steer" })
       const directive = calls.prompts.at(-1)
@@ -451,7 +451,7 @@ describe("plugin setup", () => {
       await dispose?.()
     }
   })
-  test("bootstrap from a subfolder creates .term only at the repository root", async () => {
+  test("bootstrap from a subfolder creates .goal-loop only at the repository root", async () => {
     const root = repository()
     const docs = join(root, "docs")
     mkdirSync(docs, { recursive: true })
@@ -460,12 +460,12 @@ describe("plugin setup", () => {
     const dispose = await (plugin as any).setup(ctx)
     try {
       // Repo root gets the full scaffold including the coordinator backbone.
-      expect(existsSync(join(root, ".term/coordinator/config.json"))).toBe(true)
-      expect(existsSync(join(root, ".term/coordinator/state.json"))).toBe(true)
-      expect(existsSync(join(root, ".term/goal-loop"))).toBe(true)
+      expect(existsSync(join(root, ".goal-loop/coordinator/config.json"))).toBe(true)
+      expect(existsSync(join(root, ".goal-loop/coordinator/state.json"))).toBe(true)
+      expect(existsSync(join(root, ".goal-loop"))).toBe(true)
       expect(existsSync(join(root, "worktree"))).toBe(true)
-      // The launch subfolder must never receive its own .term or worktree/.
-      expect(existsSync(join(docs, ".term"))).toBe(false)
+      // The launch subfolder must never receive its own .goal-loop or worktree/.
+      expect(existsSync(join(docs, ".goal-loop"))).toBe(false)
       expect(existsSync(join(docs, "worktree"))).toBe(false)
       expect(existsSync(join(docs, "SPEC.md"))).toBe(false)
       // The commit rule still resolves the coordinator at the repo root, not the subfolder.

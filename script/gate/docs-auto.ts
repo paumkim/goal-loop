@@ -6,7 +6,7 @@
  * mechanical, factual doc work so agents do not hand-edit generated docs:
  *   - insert `<!-- behavior-change: <slug> — <note> -->` into docs/changelog.html when no
  *     `behavior-change: <slug>` declaration exists (agent-authored notes and folded
- *     .term/changelog-pending notes are preserved, never duplicated);
+ *     .goal-loop/changelog-pending notes are preserved, never duplicated);
  *   - ensure SPEC.md has a balanced per-slug workstream anchor `<!-- workstream:<slug>:start/end -->`
  *     inside `<!-- per-slug-workstreams:start/end -->`, without rewriting existing prose;
  *   - when SPEC.md exceeds the spec-role-split line cap, archive the oldest non-empty

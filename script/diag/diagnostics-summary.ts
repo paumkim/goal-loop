@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * diagnostics-summary: read-only report over .term/goal-loop/diagnostics/*.json.
+ * diagnostics-summary: read-only report over .goal-loop/diagnostics/*.json.
  *
  * Every repeated-failure escalation persists an artifact there. This turns the raw trail into the
  * recurring patterns it contains: how many artifacts, which signatures/streak counts recur, which
@@ -8,7 +8,7 @@
  * deletes — the artifacts stay the durable evidence behind the report.
  *
  * Usage: bun script/diag/diagnostics-summary.ts [directory]
- *   Defaults to <repo>/ .term/goal-loop/diagnostics (repo root inferred from this script's location).
+ *   Defaults to <repo>/ .goal-loop/diagnostics (repo root inferred from this script's location).
  */
 import { readFileSync, readdirSync, statSync } from "node:fs"
 import { join } from "node:path"
@@ -152,7 +152,7 @@ function main(): void {
     console.error(usage)
     process.exit(2)
   }
-  const dir = argv[0] ?? join(import.meta.dir, "..", "..", ".term", "goal-loop", "diagnostics")
+  const dir = argv[0] ?? join(import.meta.dir, "..", "..", ".goal-loop", "diagnostics")
   const artifacts = loadArtifacts(dir, (file, error) => {
     console.error(`warning: skipped diagnostic artifact ${file}: ${error instanceof Error ? error.message : String(error)}`)
   })

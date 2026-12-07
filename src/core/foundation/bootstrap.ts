@@ -12,6 +12,7 @@
 import { spawnSync } from "node:child_process"
 import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
+import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
 import { ensureGitRepoStartup, ensureRuntimeOnlyStartup, type WorkflowLayoutResult } from "./workflow.ts"
 
 /** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown, which counts as present here. */
@@ -150,10 +151,17 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
   try {
     // A presence-unknown `.git` (ELOOP/EACCES) still takes the git path: every write below
     // is tri-state/`wx`-guarded, while runtime-only would skip the whole workflow scaffold.
+    // Migrate a legacy `.term/` layout before seeding anything new, so migrated
+    // coordinator files read as existing, never shadowed by fresh defaults.
+    const migrated = migrateLegacyTermDir(projectRoot)
     const base = !presentOrUnknown(join(projectRoot, ".git"))
       ? ensureRuntimeOnlyStartup({ projectRoot, pluginRoot, learningPath })
       : ensureGitRepoStartup({ projectRoot, pluginRoot, learningPath })
-    const result: WorkflowLayoutResult = { created: [...base.created], existing: [...base.existing], notes: [...base.notes] }
+    const result: WorkflowLayoutResult = {
+      created: [...base.created],
+      existing: [...base.existing, ...migrated.moved],
+      notes: [...base.notes, ...(migrated.moved.length > 0 ? [`migrated legacy .term/ layout to .goal-loop/: ${migrated.moved.join(", ")}`] : [])],
+    }
     seedCleanCodeSkill(projectRoot, pluginRoot, result.created as string[], result.existing as string[], result.notes as string[])
     return result
   } catch (error) {
@@ -173,5 +181,6 @@ export {
   ensureWorkflowDocs,
   glossaryTemplate,
   maintainerTemplate,
+  migrateLegacyTermDir,
   specTemplate,
 } from "./workflow.ts"

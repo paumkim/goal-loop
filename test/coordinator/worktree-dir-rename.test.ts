@@ -33,17 +33,17 @@ const git = (cwd: string, args: string[], date?: string) =>
 let dir: string
 
 const run = (cwd: string, args: string[]) => spawnSync(SCRIPT, args, { cwd, encoding: "utf8", env: GIT_ENV })
-const state = () => JSON.parse(readFileSync(join(dir, ".term", "coordinator", "state.json"), "utf8"))
+const state = () => JSON.parse(readFileSync(join(dir, ".goal-loop", "coordinator", "state.json"), "utf8"))
 const writeState = (value: unknown) =>
-  writeFileSync(join(dir, ".term", "coordinator", "state.json"), JSON.stringify(value) + "\n")
+  writeFileSync(join(dir, ".goal-loop", "coordinator", "state.json"), JSON.stringify(value) + "\n")
 
 const setup = (worktreeDir = "worktree") => {
   dir = mkdtempSync(join(tmpdir(), "coordinator-wt-dir-"))
   git(dir, ["init", "-q", "-b", "dev"])
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", scripts: { check: "true" } }) + "\n")
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-  writeFileSync(join(dir, ".term/coordinator/config.json"), JSON.stringify({ devBranch: "dev", worktreeDir }) + "\n")
-  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), JSON.stringify({ devBranch: "dev", worktreeDir }) + "\n")
+  writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, ["add", "-A"])
   git(dir, ["commit", "-q", "-m", "initial"], "2026-11-01T10:00:00+00:00")
 }
@@ -80,6 +80,8 @@ describe("worktree/ rename: no stale worktrees defaults or paths", () => {
     expect(bin).not.toContain('"worktrees/wt-')
     expect(bin).not.toContain('"$MAIN_ROOT/worktrees/')
 
+    // This repo's tracked coordinator config still lives at the legacy path until the
+    // companion lease moves the tracked files; runtime code already reads .goal-loop/.
     const config = JSON.parse(readRepo(".term/coordinator/config.json"))
     expect(config.worktreeDir).toBe("worktree")
 
@@ -134,7 +136,7 @@ describe("legacy fallback and migration", () => {
     git(wt, ["add", "-A"])
     git(wt, ["commit", "-q", "-m", "work"], "2026-11-02T10:00:00+00:00")
     // Simulate the code upgrade: config now selects the new dir, the lease still lives in the old one.
-    writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+    writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
     const sub = run(wt, ["submit"])
     expect(sub.status).toBe(0)
     expect(state().leases["oldpath"].worktree).toBe("worktrees/wt-oldpath")
@@ -149,7 +151,7 @@ describe("legacy fallback and migration", () => {
     expect(result.stdout).toContain("migrated worktree dir: worktrees -> worktree")
     expect(existsSync(join(dir, "worktree", "wt-migrated"))).toBe(true)
     expect(existsSync(join(dir, "worktrees", "wt-migrated"))).toBe(false)
-    expect(JSON.parse(readFileSync(join(dir, ".term/coordinator/config.json"), "utf8")).worktreeDir).toBe("worktree")
+    expect(JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/config.json"), "utf8")).worktreeDir).toBe("worktree")
     expect(state().leases["migrated"].worktree).toBe("worktree/wt-migrated")
     expect(git(dir, ["worktree", "list", "--porcelain"])).toContain(`worktree ${join(dir, "worktree", "wt-migrated")}`)
   })
@@ -160,7 +162,7 @@ describe("legacy fallback and migration", () => {
     // A self-referential symlink: `[ -f ]` reads it absent, so the config rewrite was
     // silently skipped after the move — success printed over a config still pointing
     // at the legacy dir. The migration must refuse before touching the tree.
-    const configPath = join(dir, ".term/coordinator/config.json")
+    const configPath = join(dir, ".goal-loop/coordinator/config.json")
     rmSync(configPath)
     symlinkSync(configPath, configPath)
     const result = run(dir, ["migrate-worktree-dir"])

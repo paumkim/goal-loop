@@ -47,9 +47,9 @@ const setup = (withState = true) => {
   git(dir, ["init", "-q", "-b", "dev"])
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", scripts: { check: "true" } }) + "\n")
   writeFileSync(join(dir, "tracked.txt"), "base\n")
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-  writeFileSync(join(dir, ".term/coordinator/config.json"), JSON.stringify({ devBranch: "dev", worktreeDir: "worktree" }) + "\n")
-  if (withState) writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), JSON.stringify({ devBranch: "dev", worktreeDir: "worktree" }) + "\n")
+  if (withState) writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, ["add", "-A"])
   git(dir, ["commit", "-q", "-m", "initial"], "2026-11-01T10:00:00+00:00")
 }
@@ -65,9 +65,9 @@ const claimCommitSubmit = (slug: string, files: Record<string, string>) => {
 }
 
 const lease = (slug: string) =>
-  JSON.parse(readFileSync(join(dir, ".term", "coordinator", "state.json"), "utf8")).leases[slug]
+  JSON.parse(readFileSync(join(dir, ".goal-loop", "coordinator", "state.json"), "utf8")).leases[slug]
 
-const dataDir = () => join(dir, ".term", "coordinator")
+const dataDir = () => join(dir, ".goal-loop", "coordinator")
 
 describe("concurrency audit: merge lock lifecycle", () => {
   test("merge-status dead-pid recommendation and merge-next reclaim use the same staleness predicate", () => {

@@ -8,6 +8,8 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import { branchExists, findRepository, headShaState } from "../coordinator/git.ts"
 import { isRecord } from "../coordinator/wire.ts"
+import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
+export { migrateLegacyTermDir }
 
 export interface WorkflowLayoutResult {
   readonly created: string[]
@@ -327,14 +329,15 @@ export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   "worktree/",
   // Legacy: worktrees left by pre-migration leases stay ignored until migrate-worktree-dir moves them.
   "worktrees/",
-  ".term/goal-loop/",
-  ".term/coordinator/*.lock",
-  ".term/coordinator/.claim-lock-file",
-  ".term/coordinator/.merge-lock-file",
-  ".term/coordinator/.claim-lock/",
-  ".term/coordinator/.merge-lock/",
-  ".term/coordinator/.state-stash.*",
-  ".term/coordinator/.state.*",
+  ".goal-loop/learnings.jsonl",
+  ".goal-loop/diagnostics/",
+  ".goal-loop/coordinator/*.lock",
+  ".goal-loop/coordinator/.claim-lock-file",
+  ".goal-loop/coordinator/.merge-lock-file",
+  ".goal-loop/coordinator/.claim-lock/",
+  ".goal-loop/coordinator/.merge-lock/",
+  ".goal-loop/coordinator/.state-stash.*",
+  ".goal-loop/coordinator/.state.*",
 ]
 
 interface StartupOptions {
@@ -353,15 +356,16 @@ interface StartupOptions {
 export function ensureGoalRuntimeLayout(projectRoot: string, learningPath?: string): { created: string[]; existing: string[] } {
   const created: string[] = []
   const existing: string[] = []
-  const runtimeDir = join(projectRoot, ".term", "goal-loop")
-  ensureDir(runtimeDir, ".term/goal-loop", created, existing)
+  migrateLegacyTermDir(projectRoot) // legacy `.term/` layout moves first; see legacy-term-migration.ts
+  const runtimeDir = join(projectRoot, ".goal-loop")
+  ensureDir(runtimeDir, ".goal-loop", created, existing)
   if (learningPath && learningPath.trim()) {
     const abs = isAbsolute(learningPath) ? learningPath : resolve(projectRoot, learningPath)
     // Ensure the parent directory of the configured learning file exists (may differ from default).
     const parent = dirname(abs)
     if (parent.startsWith(resolve(projectRoot))) {
       const rel = parent.slice(resolve(projectRoot).length).replace(/^\/+/, "") || "."
-      if (rel !== ".term/goal-loop" && rel !== ".term" && rel !== ".") {
+      if (rel !== ".goal-loop" && rel !== ".") {
         if (pathPresence(parent) !== "absent") existing.push(rel)
         else {
           mkdirSync(parent, { recursive: true })
@@ -383,27 +387,27 @@ export function ensureGoalRuntimeLayout(projectRoot: string, learningPath?: stri
 function ensureCoordinatorWorkplaceLayout(projectRoot: string): { created: string[]; existing: string[] } {
   const created: string[] = []
   const existing: string[] = []
-  const coordDir = join(projectRoot, ".term", "coordinator")
+  const coordDir = join(projectRoot, ".goal-loop", "coordinator")
   const worktreeDir = join(projectRoot, "worktree")
-  ensureDir(coordDir, ".term/coordinator", created, existing)
+  ensureDir(coordDir, ".goal-loop/coordinator", created, existing)
   ensureDir(worktreeDir, "worktree", created, existing)
-  ensureFile(join(coordDir, "config.json"), ".term/coordinator/config.json", JSON.stringify({ devBranch: "dev", worktreeDir: "worktree" }), created, existing)
-  ensureFile(join(coordDir, "state.json"), ".term/coordinator/state.json", JSON.stringify({ version: 1, leases: {}, mergeLock: null }), created, existing)
+  ensureFile(join(coordDir, "config.json"), ".goal-loop/coordinator/config.json", JSON.stringify({ devBranch: "dev", worktreeDir: "worktree" }), created, existing)
+  ensureFile(join(coordDir, "state.json"), ".goal-loop/coordinator/state.json", JSON.stringify({ version: 1, leases: {}, mergeLock: null }), created, existing)
   return { created, existing }
 }
 
-/** `devBranch` from `.term/coordinator/config.json`: `dev` when absent or unnamed, `undefined`
+/** `devBranch` from `.goal-loop/coordinator/config.json`: `dev` when absent or unnamed, `undefined`
  * when present but unreadable/malformed/invalid — the configured branch is unknown, and
  * creating the default ref beside it would prove nothing. */
 function coordinatorDevBranch(projectRoot: string, notes: string[]): string | undefined {
   try {
-    const config: unknown = JSON.parse(readFileSync(join(projectRoot, ".term", "coordinator", "config.json"), "utf8"))
+    const config: unknown = JSON.parse(readFileSync(join(projectRoot, ".goal-loop", "coordinator", "config.json"), "utf8"))
     // A non-object root, or a present-but-invalid devBranch, has no usable branch to read:
     // trace it like the malformed case below and create nothing, instead of the default `dev`.
     const record = typeof config === "object" && config !== null && !Array.isArray(config) ? config as Record<string, unknown> : undefined
     if (!record || ("devBranch" in record && !(typeof record.devBranch === "string" && record.devBranch.trim()))) {
       const shapeError = new Error(record ? "devBranch has invalid shape: expected a non-empty string" : "coordinator config has invalid shape: expected a JSON object")
-      notes.push(`.term/coordinator/config.json: has invalid shape (${String(shapeError)}), integration branch unknown; creating none`)
+      notes.push(`.goal-loop/coordinator/config.json: has invalid shape (${String(shapeError)}), integration branch unknown; creating none`)
       return undefined
     }
     if (typeof record.devBranch === "string" && record.devBranch.trim()) return record.devBranch.trim()
@@ -411,7 +415,7 @@ function coordinatorDevBranch(projectRoot: string, notes: string[]): string | un
     // A missing config is the ordinary plain-repo case and stays silent. Any other failure
     // leaves a trace and creates no branch: the configured branch may have been something else.
     if (!provesAbsence(error)) {
-      notes.push(`.term/coordinator/config.json: could not be read (${String(error)}), integration branch unknown; creating none`)
+      notes.push(`.goal-loop/coordinator/config.json: could not be read (${String(error)}), integration branch unknown; creating none`)
       return undefined
     }
   }
@@ -649,16 +653,13 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     if (pathPresence(join(projectRoot, ".git")) === "absent") {
       return { created: [], existing: [], notes: ["not a git repository"] }
     }
-    // Seed the coordinator workplace layout in every git repo: it is the safety
-    // backbone (leases, worktrees, merge gate) an agent needs before it can work
-    // safely here, so a fresh project gets it automatically instead of waiting for
-    // a marker nobody would know to create. Create-if-missing only.
+    // Seed the coordinator workplace layout in every git repo (the safety backbone:
+    // leases, worktrees, merge gate). Create-if-missing only.
     const coord = ensureCoordinatorWorkplaceLayout(projectRoot)
     created.push(...coord.created)
     existing.push(...coord.existing)
 
-    // The coordinator workflow expects a `dev` integration branch. Create it at current HEAD when missing;
-    // never switch branches, rename `main`, or move an existing ref. No commits yet -> nothing to point at.
+    // Create the `dev` integration branch at HEAD when missing; never switch/rename/move refs. No commits yet -> nothing to point at.
     const devBranch = coordinatorDevBranch(projectRoot, notes)
     if (devBranch !== undefined && ensureGitBranch(projectRoot, devBranch, notes)) {
       created.push(`.git/refs/heads/${devBranch}`)
@@ -677,11 +678,8 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
 }
 
 /**
- * Provision startup outside a git repo: goal runtime dirs plus the full docs
- * blueprint (SPEC.md, maintainer/glossary/conventions, boundary script, gitignore),
- * so a brand-new project directory gets its safety-net paperwork immediately.
+ * Provision startup outside a git repo: goal runtime dirs plus the full docs blueprint.
  * Git-only pieces (coordinator layout, `dev` branch) wait for a real repository.
- * Never fails goal arming.
  */
 export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectRoot" | "learningPath" | "pluginRoot">): WorkflowLayoutResult {
   const { projectRoot, learningPath } = options

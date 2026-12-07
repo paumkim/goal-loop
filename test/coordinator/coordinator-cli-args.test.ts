@@ -32,9 +32,9 @@ const setup = () => {
   dir = mkdtempSync(join(tmpdir(), "coordinator-cli-args-"))
   git(dir, ["init", "-q", "-b", "dev"])
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", scripts: { check: "true" } }) + "\n")
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
-  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, ["add", "-A"])
   git(dir, ["commit", "-q", "-m", "initial"])
 }
@@ -44,7 +44,7 @@ afterEach(() => {
   dir = ""
 })
 
-const leases = () => JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8")).leases
+const leases = () => JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8")).leases
 
 describe("coordinator queue argument validation", () => {
   test("queue --bogus exits 1 naming the unknown option", () => {

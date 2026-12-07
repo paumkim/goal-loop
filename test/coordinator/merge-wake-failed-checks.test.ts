@@ -149,14 +149,14 @@ describe("standby watcher uses failed-check wording", () => {
   test("a recorded NO advancement verdict re-wakes with fix-first wording, not merge-now", async () => {
     const dir = mkdtempSync(join(tmpdir(), "merge-wake-failed-"))
     try {
-      mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-      const statePath = join(dir, ".term/coordinator/state.json")
+      mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+      const statePath = join(dir, ".goal-loop/coordinator/state.json")
       writeFileSync(statePath, JSON.stringify({
         version: 1,
         leases: { lease: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z", agent: "ses_owner" } },
         mergeLock: null,
       }))
-      writeFileSync(join(dir, ".term/coordinator/advancement.jsonl"), `${JSON.stringify(record("lease", "no", [check("tested", "no"), check("green", "yes")]), null, 2)}\n`)
+      writeFileSync(join(dir, ".goal-loop/coordinator/advancement.jsonl"), `${JSON.stringify(record("lease", "no", [check("tested", "no"), check("green", "yes")]), null, 2)}\n`)
 
       const prompts: Array<{ sessionID: string; text: string; delivery: string }> = []
       const storage = new Map<string, unknown>()

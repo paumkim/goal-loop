@@ -24,9 +24,9 @@ const setup = () => {
   git(dir, ["init", "-q", "-b", "dev"])
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", scripts: { check: "true" } }) + "\n")
   writeFileSync(join(dir, "tracked.txt"), "base\n")
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
-  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, ["add", "-A"])
   git(dir, ["commit", "-q", "-m", "initial"],)
 }
@@ -36,12 +36,12 @@ afterEach(() => {
 })
 
 const lease = (slug: string) =>
-  JSON.parse(readFileSync(join(dir, ".term", "coordinator", "state.json"), "utf8")).leases[slug] as Record<string, unknown>
+  JSON.parse(readFileSync(join(dir, ".goal-loop", "coordinator", "state.json"), "utf8")).leases[slug] as Record<string, unknown>
 
 /** Hold the real merge-lock flock with a live holder, like a peer running merge-next. */
 const holdLock = (seconds: number) => {
-  const lockFile = join(dir, ".term", "coordinator", ".merge-lock-file")
-  const holder = join(dir, ".term", "coordinator", ".merge-lock", "holder")
+  const lockFile = join(dir, ".goal-loop", "coordinator", ".merge-lock-file")
+  const holder = join(dir, ".goal-loop", "coordinator", ".merge-lock", "holder")
   mkdirSync(join(holder, ".."), { recursive: true })
   return Bun.spawn(["bash", "-c",
     `exec 9<>${lockFile}; flock 9; printf 'slug=peer branch=wt/peer pid=%s started=%s\\n' "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ${holder}; sleep ${seconds}; rm -f ${holder}`,

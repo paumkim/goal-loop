@@ -283,12 +283,12 @@ describe("resolveCommitPolicy", () => {
   })
   test("a coordinator repo with an unreadable HEAD and no proved target switches the rule off instead of naming the absent requested branch", () => {
     const root = repo(["main"], "main")
-    mkdirSync(join(root, ".term", "coordinator"), { recursive: true })
+    mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })
     // Detection holds on the markers; the config names no devBranch, so the target would
     // fall through branchExists (absent) and currentBranch (unreadable reads the same as
     // detached there) to the requested branch this repository proved it does not have.
-    writeFileSync(join(root, ".term/coordinator/config.json"), '{"worktreeDir":"worktree"}')
-    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"worktreeDir":"worktree"}')
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     rmSync(join(root, ".git", "HEAD"))
     loopSymlink(join(root, ".git", "HEAD"))
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, root)
@@ -299,10 +299,10 @@ describe("resolveCommitPolicy", () => {
 
   test("a coordinator repo whose config names the dev branch keeps coordinator mode even when HEAD is unreadable", () => {
     const root = repo(["main"], "main")
-    mkdirSync(join(root, ".term", "coordinator"), { recursive: true })
+    mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })
     // The config proves the merge target on its own; HEAD is never consulted for it.
-    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":"integration","worktreeDir":"worktree"}')
-    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":"integration","worktreeDir":"worktree"}')
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     rmSync(join(root, ".git", "HEAD"))
     loopSymlink(join(root, ".git", "HEAD"))
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, root)
@@ -323,9 +323,9 @@ describe("resolveCommitPolicy", () => {
 
   test("a coordinator repo resolves to coordinator mode on auto", () => {
     const root = repo(["dev", "main"], "dev")
-    mkdirSync(join(root, ".term", "coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}')
-    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}')
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     mkdirSync(join(root, "packages/coordinator/bin"), { recursive: true })
     writeFileSync(join(root, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, root)
@@ -338,9 +338,9 @@ describe("resolveCommitPolicy", () => {
   })
   test("a linked worktree reads the coordinator policy from the main checkout", () => {
     const root = repo(["dev"], "dev")
-    mkdirSync(join(root, ".term", "coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktrees"}')
-    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktrees"}')
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     const worktree = join(root, "worktree", "wt-lease")
     const gitDir = join(root, ".git", "worktrees", "lease")
     mkdirSync(gitDir, { recursive: true })
@@ -356,18 +356,18 @@ describe("resolveCommitPolicy", () => {
   })
   test("detectCoordinator needs two markers", () => {
     const root = repo(["dev"], "dev")
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":"dev"}')
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev"}')
     expect(detectCoordinator(root)).toBeUndefined()
-    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     expect(detectCoordinator(root)?.devBranch).toBe("dev")
     expect(dirname(root)).not.toBe(root)
   })
   test("presence-unknown coordinator markers still detect a coordinator repo, traced via onError", () => {
     const root = repo(["dev"], "dev")
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
-    loopSymlink(join(root, ".term/coordinator/config.json"))
-    loopSymlink(join(root, ".term/coordinator/state.json"))
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
+    loopSymlink(join(root, ".goal-loop/coordinator/config.json"))
+    loopSymlink(join(root, ".goal-loop/coordinator/state.json"))
     const errors: unknown[] = []
     const detected = detectCoordinator(root, undefined, (error) => errors.push(error))
     // existsSync reads both looped markers as absent and downgraded the repo to direct-commit
@@ -377,9 +377,9 @@ describe("resolveCommitPolicy", () => {
   })
   test("a malformed coordinator config is traced via onError and detection falls back to defaults", () => {
     const root = repo(["dev"], "dev")
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term/coordinator/config.json"), "{ not json")
-    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), "{ not json")
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     const errors: unknown[] = []
     const detected = detectCoordinator(root, undefined, (error) => errors.push(error))
     // Detection still holds on the markers alone, but the unreadable devBranch/worktreeDir
@@ -392,12 +392,12 @@ describe("resolveCommitPolicy", () => {
   })
   test("a coordinator config with a non-object root is traced via onError and detection falls back to defaults", () => {
     const root = repo(["dev"], "dev")
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     // Parseable JSON that is not a config object (array/scalar/null) previously read its
     // devBranch/worktreeDir as absent and took the defaults with no trace at all.
     for (const raw of ['["dev"]', '"dev"', "42", "null"]) {
-      writeFileSync(join(root, ".term/coordinator/config.json"), raw)
+      writeFileSync(join(root, ".goal-loop/coordinator/config.json"), raw)
       const errors: unknown[] = []
       const detected = detectCoordinator(root, undefined, (error) => errors.push(error))
       expect(detected?.worktreeDir).toBe("worktree")
@@ -406,15 +406,15 @@ describe("resolveCommitPolicy", () => {
       expect(String(errors[0])).toContain("coordinator config has invalid shape")
     }
     // A throwing hook is fenced off for the shape branch too: detection still holds.
-    writeFileSync(join(root, ".term/coordinator/config.json"), '["dev"]')
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '["dev"]')
     expect(detectCoordinator(root, undefined, () => { throw new Error("hook boom") })?.worktreeDir).toBe("worktree")
   })
   test("wrong-shaped devBranch/worktreeDir fields are traced once and keep defaults while a valid sibling applies", () => {
     const root = repo(["dev"], "dev")
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     // `devBranch: 42` previously read as unset and silently took the default branch.
-    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":42,"worktreeDir":"wt-fields"}')
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":42,"worktreeDir":"wt-fields"}')
     const errors: unknown[] = []
     const detected = detectCoordinator(root, undefined, (error) => errors.push(error))
     expect(detected?.devBranch).toBeUndefined()
@@ -423,24 +423,24 @@ describe("resolveCommitPolicy", () => {
     expect(String(errors[0])).toContain("coordinator config has invalid shape")
     expect(String(errors[0])).toContain("devBranch")
     // Both fields invalid (blank string, null): one report naming both, both defaults kept.
-    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":"  ","worktreeDir":null}')
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":"  ","worktreeDir":null}')
     const both = detectCoordinator(root, undefined, (error) => errors.push(error))
     expect(both?.devBranch).toBeUndefined()
     expect(both?.worktreeDir).toBe("worktree")
     expect(errors).toHaveLength(2)
     expect(String(errors[1])).toContain("devBranch, worktreeDir")
     // Absent fields stay silent; a throwing hook is fenced off for the field branch too.
-    writeFileSync(join(root, ".term/coordinator/config.json"), '{"worktreeDir":"wt"}')
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"worktreeDir":"wt"}')
     expect(detectCoordinator(root, undefined, (error) => errors.push(error))?.worktreeDir).toBe("wt")
     expect(errors).toHaveLength(2)
-    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":42}')
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":42}')
     expect(detectCoordinator(root, undefined, () => { throw new Error("hook boom") })?.worktreeDir).toBe("worktree")
   })
   test("an unreadable coordinator config is traced via onError", () => {
     const root = repo(["dev"], "dev")
     // A directory where the config file should be: the read fails with EISDIR even where root ignores modes.
-    mkdirSync(join(root, ".term/coordinator/config.json"), { recursive: true })
-    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    mkdirSync(join(root, ".goal-loop/coordinator/config.json"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     const errors: unknown[] = []
     const detected = detectCoordinator(root, undefined, (error) => errors.push(error))
     expect(detected?.worktreeDir).toBe("worktree")
@@ -448,8 +448,8 @@ describe("resolveCommitPolicy", () => {
   })
   test("a missing coordinator config stays silent when detection comes from state plus a plugin bin", () => {
     const root = repo(["dev"], "dev")
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     const pluginBin = join(scratch(), "coordinator")
     writeFileSync(pluginBin, "#!/bin/sh\n")
     const errors: unknown[] = []
@@ -460,9 +460,9 @@ describe("resolveCommitPolicy", () => {
   })
   test("resolveCommitPolicy traces an unreadable coordinator config via onError", () => {
     const root = repo(["dev"], "dev")
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term/coordinator/config.json"), "{ not json")
-    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), "{ not json")
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     const errors: unknown[] = []
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: "auto" }, root, undefined, (error) => errors.push(error))
     expect(policy.mode).toBe("coordinator")
@@ -482,9 +482,9 @@ describe("resolveCommitPolicy", () => {
   })
   test("coordinator: false disables coordinator mode even with markers", () => {
     const root = repo(["dev", "main"], "dev")
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":"dev"}')
-    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev"}')
+    writeFileSync(join(root, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
     const policy = resolveCommitPolicy({ enabled: true, branch: "dev", coordinator: false }, root)
     expect(policy.mode).toBe("direct")
     expect(policy.branch).toBe("dev")

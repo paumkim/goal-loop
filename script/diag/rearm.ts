@@ -101,7 +101,7 @@ const main = async (): Promise<void> => {
   section("git branch --show-current", ["git", "branch", "--show-current"], repoRoot)
 
   const coordinatorBin = join(repoRoot, "packages", "coordinator", "bin", "coordinator")
-  const coordinatorConfig = join(repoRoot, ".term", "coordinator", "config.json")
+  const coordinatorConfig = join(repoRoot, ".goal-loop", "coordinator", "config.json")
   if (presentOrUnknown(coordinatorBin) && presentOrUnknown(coordinatorConfig)) {
     section("coordinator status --json", [coordinatorBin, "status", "--json"], repoRoot)
     section("git worktree list", ["git", "worktree", "list"], repoRoot)

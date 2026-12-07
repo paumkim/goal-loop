@@ -62,7 +62,7 @@ if [ "$changed_unknown" = yes ]; then
 fi
 
 # The declaration is a new behavior-change entry for this lease in the changelog.
-# merge-next folds .term/changelog-pending/<slug>.md into the page before this gate.
+# merge-next folds .goal-loop/changelog-pending/<slug>.md into the page before this gate.
 # Match with bash pattern globbing, NOT `printf | grep -q`: under `set -o pipefail` a
 # `grep -q` that exits on its first match makes `printf` die of SIGPIPE (rc 141), which
 # flips this check to a false "no" once the changelog exceeds the pipe buffer (~64 KiB).
@@ -125,7 +125,7 @@ removed_paths=$(git -C "$repo" diff --name-status "$old" "$new" 2>/dev/null | aw
 changed_src=$(printf '%s\n' "$changed_files" | grep -Ev "$test_pattern|$gate_pattern|^$" | head -5 | paste -sd, -)
 
 fix_changed="the branch makes no tracked change vs ${old}; commit your work, then re-run: coordinator merge-next"
-fix_declared="add '<!-- behavior-change: ${slug} — <what changed> -->' to docs/changelog.html:${decl_line} (beside the newest behavior-change comment), or put the same note in .term/changelog-pending/${slug}.md; commit, then re-run: coordinator merge-next"
+fix_declared="add '<!-- behavior-change: ${slug} — <what changed> -->' to docs/changelog.html:${decl_line} (beside the newest behavior-change comment), or put the same note in .goal-loop/changelog-pending/${slug}.md; commit, then re-run: coordinator merge-next"
 fix_tested="no test file changed; add a test under test/ (e.g. test/<area>/<name>.test.ts) that pins this change. Changed non-test files: ${changed_src:-none}"
 fix_preserved="restore the deleted tests or gate scripts: ${removed_paths:-unknown}. The gate refuses a change that shrinks the source test or gate-script file count."
 fix_green="run 'bun run check' on the merged tree and fix the first failure it prints, then re-run: coordinator merge-next"

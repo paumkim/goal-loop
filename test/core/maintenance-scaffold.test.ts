@@ -38,7 +38,7 @@ describe("this repo's committed scaffold wiring", () => {
   })
 
   test(".gitignore ignores the loop daemon's runtime directory", () => {
-    expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".term/loop/")
+    expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".goal-loop/loop/")
   })
 })
 
@@ -280,8 +280,8 @@ describe("startup integration", () => {
 
   test("a malformed coordinator config creates no dev branch (unknown is not the seeded default)", () => {
     const root = gitRepoWithHead()
-    mkdirSync(join(root, ".term", "coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term", "coordinator", "config.json"), "{ not json")
+    mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop", "coordinator", "config.json"), "{ not json")
     const startup = ensureStartupScaffold({ projectRoot: root })
     // Falling back to "dev" here created a branch the repository's real config never named.
     expect(startup.created).not.toContain(".git/refs/heads/dev")
@@ -292,8 +292,8 @@ describe("startup integration", () => {
 
   test("a coordinator config with an invalid devBranch creates no dev branch", () => {
     const root = gitRepoWithHead()
-    mkdirSync(join(root, ".term", "coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term", "coordinator", "config.json"), '{"devBranch":42}\n')
+    mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop", "coordinator", "config.json"), '{"devBranch":42}\n')
     const startup = ensureStartupScaffold({ projectRoot: root })
     expect(startup.created).not.toContain(".git/refs/heads/dev")
     expect(() => readFileSync(join(root, ".git", "refs", "heads", "dev"), "utf8")).toThrow()
@@ -302,8 +302,8 @@ describe("startup integration", () => {
 
   test("a coordinator config naming a custom devBranch still creates that branch", () => {
     const root = gitRepoWithHead()
-    mkdirSync(join(root, ".term", "coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term", "coordinator", "config.json"), '{"devBranch":"integration","worktreeDir":"worktree"}\n')
+    mkdirSync(join(root, ".goal-loop", "coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop", "coordinator", "config.json"), '{"devBranch":"integration","worktreeDir":"worktree"}\n')
     const startup = ensureStartupScaffold({ projectRoot: root })
     expect(startup.created).toContain(".git/refs/heads/integration")
     expect(readFileSync(join(root, ".git", "refs", "heads", "integration"), "utf8").trim()).toBe("0".repeat(40))
@@ -312,7 +312,7 @@ describe("startup integration", () => {
   test("a missing coordinator config is seeded and still creates the default dev branch", () => {
     const root = gitRepoWithHead()
     const startup = ensureStartupScaffold({ projectRoot: root })
-    expect(startup.created).toContain(".term/coordinator/config.json")
+    expect(startup.created).toContain(".goal-loop/coordinator/config.json")
     expect(startup.created).toContain(".git/refs/heads/dev")
   })
 

@@ -79,7 +79,7 @@ const EXCLUDED_PATHS = new Set([
 ])
 
 /** Path prefixes that contain definitions/runtime bookkeeping rather than source debt. */
-const EXCLUDED_PREFIXES = ["docs/audits/", "script/", ".term/", "worktree/", "node_modules/", "dist/"]
+const EXCLUDED_PREFIXES = ["docs/audits/", "script/", ".goal-loop/", ".term/", "worktree/", "node_modules/", "dist/"]
 
 /** Lockfiles carry integrity hashes whose base64 payloads can contain marker-shaped tokens. */
 const LOCKFILES = new Set(["bun.lock", "bun.lockb", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"])

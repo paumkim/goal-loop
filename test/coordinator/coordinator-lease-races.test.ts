@@ -29,9 +29,9 @@ const setup = (checkScript = "true") => {
   dir = mkdtempSync(join(tmpdir(), "coordinator-races-"))
   git(dir, ["init", "-q", "-b", "dev"])
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", scripts: { check: checkScript } }) + "\n")
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
-  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, ["add", "-A"])
   git(dir, ["commit", "-q", "-m", "initial"], "2026-11-01T10:00:00+00:00")
 }
@@ -51,7 +51,7 @@ const claimCommitSubmit = (slug: string, files: Record<string, string>, date: st
 }
 
 const lease = (slug: string) =>
-  JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8")).leases[slug]
+  JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8")).leases[slug]
 
 /** A `git` shim on PATH that fails only invocations matching `pattern` (exit 128), else delegates. */
 const failingGitShim = (pattern: string): Record<string, string> => {
@@ -77,7 +77,7 @@ describe("coordinator lease race fixes", () => {
     )
     const codes = await Promise.all(procs.map((p) => p.exited))
     for (const c of codes) expect(c).toBe(0)
-    const state = JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
+    const state = JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8"))
     for (let i = 0; i < N; i++) {
       expect(state.leases[`slug-${i}`]).toMatchObject({
         agent: `a${i}`,
@@ -121,7 +121,7 @@ describe("coordinator lease race fixes", () => {
     ]
     const codes = await Promise.all(ops.map((p) => p.exited))
     for (const c of codes) expect(c).toBe(0)
-    const state = JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
+    const state = JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8"))
     for (let i = 0; i < 4; i++) {
       expect(state.leases[`a${i}`]?.status).toBe("submitted")
       expect(state.leases[`b${i}`]?.status).toBe("claimed")
@@ -148,7 +148,7 @@ describe("coordinator lease race fixes", () => {
     const [c1, c2] = await Promise.all([claim.exited, submit.exited])
     expect(c1).toBe(0)
     expect(c2).toBe(0)
-    const state = JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
+    const state = JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8"))
     expect(state.leases["c"]?.status).toBe("claimed")
     expect(state.leases["s"]?.status).toBe("submitted")
   })
@@ -233,7 +233,7 @@ describe("coordinator lease race fixes", () => {
   test("after any merge, a previously deleted committed key does not reappear in state.json", () => {
     setup("true")
     // Commit state.json on dev with a dead key present.
-    const sf = join(dir, ".term", "coordinator", "state.json")
+    const sf = join(dir, ".goal-loop", "coordinator", "state.json")
     const st = JSON.parse(readFileSync(sf, "utf8"))
     st.leases["dead"] = {
       agent: "x",
@@ -244,7 +244,7 @@ describe("coordinator lease race fixes", () => {
       createdAt: "2026-01-01T00:00:00Z",
     }
     writeFileSync(sf, JSON.stringify(st, null, 2) + "\n")
-    git(dir, ["add", ".term/coordinator/state.json"])
+    git(dir, ["add", ".goal-loop/coordinator/state.json"])
     git(dir, ["commit", "-q", "-m", "commit dead key"])
 
     // Remove dead key from live state (no branch exists, so it must not be resurrected).
@@ -419,17 +419,17 @@ describe("coordinator lease race fixes", () => {
     // Model a peer merge mid-flight: the live state file is the reset committed copy
     // (no target lease), the pre-merge snapshot stash has both leases submitted, and
     // the merge lock is held by a short-lived peer that restores live state on release.
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     const snapshot = JSON.parse(readFileSync(statePath, "utf8"))
     snapshot.leases.old.submittedAt = "2026-11-02T10:00:00Z"
     snapshot.leases.target.submittedAt = "2026-11-02T10:01:00Z"
-    const stashPath = join(dir, ".term/coordinator/.state-stash.testpeer")
+    const stashPath = join(dir, ".goal-loop/coordinator/.state-stash.testpeer")
     writeFileSync(stashPath, JSON.stringify(snapshot) + "\n")
     const live = JSON.parse(JSON.stringify(snapshot))
     delete live.leases.target
     writeFileSync(statePath, JSON.stringify(live) + "\n")
 
-    const lockDir = join(dir, ".term/coordinator/.merge-lock")
+    const lockDir = join(dir, ".goal-loop/coordinator/.merge-lock")
     mkdirSync(lockDir, { recursive: true })
     const peer = Bun.spawn(
       ["bash", "-c", `sleep 0.3; cp ${JSON.stringify(stashPath)} ${JSON.stringify(statePath)}; rm -rf ${JSON.stringify(lockDir)}`],
@@ -474,7 +474,7 @@ describe("coordinator lease race fixes", () => {
 
     // state.json is a shared, submit-exempt file: an agent can commit this field through the
     // normal claim/submit flow. A `../` value once made release stash an unrelated repo's work.
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     const state = JSON.parse(readFileSync(statePath, "utf8"))
     state.leases.alpha.worktree = `../${basename(victim)}`
     writeFileSync(statePath, JSON.stringify(state))
@@ -519,11 +519,11 @@ describe("coordinator lease race fixes", () => {
     const secret = "TOP-SECRET-DO-NOT-PUBLISH"
     writeFileSync(join(secretDir, "secret.md"), `${secret}\n`)
     const wt = join(dir, "worktree", "wt-symlink-note")
-    expect(run(dir, ["claim", "symlink-note", "--agent", "t", "--paths", "src/**,.term/changelog-pending/**"]).status).toBe(0)
+    expect(run(dir, ["claim", "symlink-note", "--agent", "t", "--paths", "src/**,.goal-loop/changelog-pending/**"]).status).toBe(0)
     mkdirSync(join(wt, "src"), { recursive: true })
     writeFileSync(join(wt, "src/note.ts"), "export {}\n")
-    mkdirSync(join(wt, ".term", "changelog-pending"), { recursive: true })
-    symlinkSync(join(secretDir, "secret.md"), join(wt, ".term/changelog-pending/symlink-note.md"))
+    mkdirSync(join(wt, ".goal-loop", "changelog-pending"), { recursive: true })
+    symlinkSync(join(secretDir, "secret.md"), join(wt, ".goal-loop/changelog-pending/symlink-note.md"))
     git(wt, ["add", "-A"])
     git(wt, ["commit", "-q", "-m", "symlink note"])
     expect(run(wt, ["submit"]).status).toBe(0)
@@ -541,7 +541,7 @@ describe("unreadable coordinator state fails closed (coordinator-state-read-unkn
   test("claim --force refuses over a lease record it cannot read instead of overwriting it", () => {
     setup("true")
     expect(run(dir, ["claim", "alpha", "--agent", "t", "--paths", "."]).status).toBe(0)
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     const state = JSON.parse(readFileSync(statePath, "utf8"))
     state.leases.alpha = "junk"
     writeFileSync(statePath, JSON.stringify(state) + "\n")
@@ -554,7 +554,7 @@ describe("unreadable coordinator state fails closed (coordinator-state-read-unkn
   test("the overlap check refuses when another lease's claimed paths cannot be read", () => {
     setup("true")
     expect(run(dir, ["claim", "first", "--agent", "t", "--paths", "src/shared"]).status).toBe(0)
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     const state = JSON.parse(readFileSync(statePath, "utf8"))
     state.leases.first = "junk"
     writeFileSync(statePath, JSON.stringify(state) + "\n")

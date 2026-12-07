@@ -337,8 +337,8 @@ describe("formatLearningsForPrompt", () => {
 describe("telemetry prompt integration", () => {
   test("the controller injects the telemetry block into a continuation prompt from one log read", async () => {
     const dir = await track()
-    const logPath = join(dir, ".term", "goal-loop", "learnings.jsonl")
-    mkdirSync(join(dir, ".term", "goal-loop"), { recursive: true })
+    const logPath = join(dir, ".goal-loop", "learnings.jsonl")
+    mkdirSync(join(dir, ".goal-loop"), { recursive: true })
     writeFileSync(logPath, [
       serializeLearningEntry(base({ goalID: "seeded", ts: "2026-01-01T00:00:00.000Z" })),
       serializeLearningEntry(verdict("missing verifier output", "2026-01-01T00:02:00.000Z")),
@@ -349,7 +349,7 @@ describe("telemetry prompt integration", () => {
     const prompts: string[] = []
     const verdicts: EvaluationResult[] = [{ verdict: "not_met", reason: "still not done" }]
     const controller = new GoalController({
-      config: resolveConfig({ learning: { enabled: true, path: ".term/goal-loop/learnings.jsonl" } }),
+      config: resolveConfig({ learning: { enabled: true, path: ".goal-loop/learnings.jsonl" } }),
       directory: dir,
       commit: { required: false, branch: "dev", reason: "test" },
       clock: new FakeClock(),

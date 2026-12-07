@@ -29,9 +29,9 @@ const setup = (checkScript: string) => {
   dir = mkdtempSync(join(tmpdir(), "coordinator-test-"))
   git(dir, ["init", "-q", "-b", "dev"])
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", scripts: { check: checkScript } }) + "\n")
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
-  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, ["add", "-A"])
   git(dir, ["commit", "-q", "-m", "initial"], "2026-11-01T10:00:00+00:00")
 }
@@ -40,9 +40,9 @@ const setup = (checkScript: string) => {
 const setupNoManifest = () => {
   dir = mkdtempSync(join(tmpdir(), "coordinator-test-"))
   git(dir, ["init", "-q", "-b", "dev"])
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
-  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, ["add", "-A"])
   git(dir, ["commit", "-q", "-m", "initial"], "2026-11-01T10:00:00+00:00")
 }
@@ -63,14 +63,14 @@ const claimCommitSubmit = (slug: string, files: Record<string, string>, date: st
 }
 
 const lease = (slug: string) =>
-  JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8")).leases[slug]
+  JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8")).leases[slug]
 
 const fileOnDev = (path: string) => spawnSync("git", ["-C", dir, "show", `dev:${path}`], { encoding: "utf8" })
 
 describe("coordinator state initialization", () => {
   test("ensure_state never replaces a presence-unknown state file with an empty registry", () => {
     setup("true")
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     rmSync(statePath)
     // A self-referential symlink: `[ -f ]`/`[ -e ]` follow it, fail with ELOOP, and read as
     // "no state file yet" — so the first-initialization path mv-installed an empty
@@ -78,6 +78,36 @@ describe("coordinator state initialization", () => {
     symlinkSync(statePath, statePath)
     run(dir, ["status"])
     expect(lstatSync(statePath).isSymbolicLink()).toBe(true)
+  })
+
+  test("legacy .term/coordinator state migrates to .goal-loop/coordinator on first run", () => {
+    dir = mkdtempSync(join(tmpdir(), "coordinator-test-"))
+    git(dir, ["init", "-q", "-b", "dev"])
+    mkdirSync(join(dir, ".term/coordinator"), { recursive: true })
+    writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+    writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null,"marker":"legacy-state"}\n')
+    const r = run(dir, ["status"])
+    expect(r.status).toBe(0)
+    expect(r.stderr).toContain("migrated coordinator state from .term/coordinator to .goal-loop/coordinator")
+    expect(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8")).toContain("legacy-state")
+    expect(existsSync(join(dir, ".term/coordinator"))).toBe(false)
+  })
+
+  test("an existing .goal-loop state wins over a colliding legacy entry; missing entries still move", () => {
+    dir = mkdtempSync(join(tmpdir(), "coordinator-test-"))
+    git(dir, ["init", "-q", "-b", "dev"])
+    mkdirSync(join(dir, ".goal-loop/coordinator"), { recursive: true })
+    writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null,"marker":"current-state"}\n')
+    mkdirSync(join(dir, ".term/coordinator"), { recursive: true })
+    writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null,"marker":"legacy-state"}\n')
+    writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+    writeFileSync(join(dir, ".term/coordinator/advancement.jsonl"), "{}\n")
+    const r = run(dir, ["status"])
+    expect(r.status).toBe(0)
+    expect(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8")).toContain("current-state")
+    expect(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8")).toContain("legacy-state")
+    expect(existsSync(join(dir, ".goal-loop/coordinator/config.json"))).toBe(true)
+    expect(existsSync(join(dir, ".goal-loop/coordinator/advancement.jsonl"))).toBe(true)
   })
 })
 
@@ -91,7 +121,7 @@ describe("presence-unknown coordinator shell paths fail loudly instead of readin
 
   test("a looped config warns that defaults are in use instead of silently defaulting", () => {
     setup("true")
-    loopAt(join(dir, ".term/coordinator/config.json"))
+    loopAt(join(dir, ".goal-loop/coordinator/config.json"))
     const result = run(dir, ["status", "--json"])
     expect(result.status).toBe(0)
     expect(result.stderr).toContain("coordinator config")
@@ -102,7 +132,7 @@ describe("presence-unknown coordinator shell paths fail loudly instead of readin
 
   test("a looped advancement ledger is an error, not 'no checklist records yet'", () => {
     setup("true")
-    loopAt(join(dir, ".term/coordinator/advancement.jsonl"))
+    loopAt(join(dir, ".goal-loop/coordinator/advancement.jsonl"))
     const plain = run(dir, ["checklist"])
     expect(plain.status).toBe(1)
     expect(plain.stderr).toContain("advancement ledger")
@@ -143,7 +173,7 @@ describe("malformed coordinator JSON fails closed instead of reading as empty", 
   const corruptState = (content: string) => {
     if (dir) rmSync(dir, { recursive: true, force: true })
     setup("true")
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     writeFileSync(statePath, content)
     return statePath
   }
@@ -196,7 +226,7 @@ describe("malformed coordinator JSON fails closed instead of reading as empty", 
     for (const content of ["{ not json", "[]\n"]) {
       if (dir) rmSync(dir, { recursive: true, force: true })
       setup("true")
-      writeFileSync(join(dir, ".term/coordinator/config.json"), content)
+      writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), content)
       const result = run(dir, ["status", "--json"])
       expect(result.status).toBe(0)
       expect(result.stderr).toContain("config.json")
@@ -204,7 +234,7 @@ describe("malformed coordinator JSON fails closed instead of reading as empty", 
       expect(result.stderr).toContain("using defaults")
       expect(JSON.parse(result.stdout).leases).toEqual({})
       // The corrupt bytes are left exactly as found.
-      expect(readFileSync(join(dir, ".term/coordinator/config.json"), "utf8")).toBe(content)
+      expect(readFileSync(join(dir, ".goal-loop/coordinator/config.json"), "utf8")).toBe(content)
     }
   })
 
@@ -212,17 +242,17 @@ describe("malformed coordinator JSON fails closed instead of reading as empty", 
     setup("true")
     // jq -r previously rendered devBranch: 42 as the branch "42" and an object checkCommand as
     // executable text, with no trace; the valid worktreeDir sibling must not be named or dropped.
-    writeFileSync(join(dir, ".term/coordinator/config.json"), JSON.stringify({ devBranch: 42, worktreeDir: "wt-fields", checkCommand: { x: 1 } }))
+    writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), JSON.stringify({ devBranch: 42, worktreeDir: "wt-fields", checkCommand: { x: 1 } }))
     const result = run(dir, ["status", "--json"])
     expect(result.status).toBe(0)
     expect(result.stderr).toContain("config.json has invalid shape: devBranch, checkCommand must be a string")
     expect(JSON.parse(result.stdout).leases).toEqual({})
-    expect(readFileSync(join(dir, ".term/coordinator/config.json"), "utf8")).toContain('"devBranch":42')
+    expect(readFileSync(join(dir, ".goal-loop/coordinator/config.json"), "utf8")).toContain('"devBranch":42')
   })
 
   test("a malformed advancement ledger is an error, not 'no records yet'", () => {
     setup("true")
-    writeFileSync(join(dir, ".term/coordinator/advancement.jsonl"), "{ not json\n")
+    writeFileSync(join(dir, ".goal-loop/coordinator/advancement.jsonl"), "{ not json\n")
     const plain = run(dir, ["checklist"])
     expect(plain.status).toBe(1)
     expect(plain.stderr).toContain("advancement ledger")
@@ -234,7 +264,7 @@ describe("malformed coordinator JSON fails closed instead of reading as empty", 
 
   test("an empty advancement ledger is still an empty history, not malformed", () => {
     setup("true")
-    writeFileSync(join(dir, ".term/coordinator/advancement.jsonl"), "")
+    writeFileSync(join(dir, ".goal-loop/coordinator/advancement.jsonl"), "")
     const result = run(dir, ["checklist", "--json"])
     expect(result.status).toBe(0)
     expect(JSON.parse(result.stdout)).toEqual([])
@@ -338,7 +368,7 @@ describe("worktree path present but not a directory is unknown, never absent", (
 
   test("doctor fails on an orphaned merge-lock path that is present but not a directory", () => {
     setup("true")
-    const lockDir = join(dir, ".term", "coordinator", ".merge-lock")
+    const lockDir = join(dir, ".goal-loop", "coordinator", ".merge-lock")
     rmSync(lockDir, { recursive: true, force: true })
     symlinkSync(lockDir, lockDir)
     const doc = run(dir, ["doctor", "--json", "--quick"])
@@ -382,7 +412,7 @@ describe("coordinator merge-next", () => {
 
   test("config checkCommand gates a repo that has no check script", () => {
     setupNoManifest()
-    writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree","checkCommand":"test -f NEVER"}\n')
+    writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree","checkCommand":"test -f NEVER"}\n')
     git(dir, ["add", "-A"])
     git(dir, ["commit", "-q", "-m", "configure gate"], "2026-11-01T10:05:00+00:00")
     const wt = claimCommitSubmit("config-gate", { FILE: "x\n" }, "2026-11-02T10:00:00+00:00")
@@ -486,25 +516,25 @@ describe("coordinator merge-next", () => {
     expect(remaining).not.toContain("merge-check-stale-1")
   })
 
-  test("a branch recording only .term/coordinator/state.json merges cleanly through the gate", () => {
+  test("a branch recording only .goal-loop/coordinator/state.json merges cleanly through the gate", () => {
     setup("true")
     // The bookkeeping branch carries a fabricated record for a PREVIOUS merge — never the lease
     // being merged now (exactly like the real-world record-leases branch).
-    const committed = JSON.parse(git(dir, ["show", "dev:.term/coordinator/state.json"]))
+    const committed = JSON.parse(git(dir, ["show", "dev:.goal-loop/coordinator/state.json"]))
     committed.leases["old-record"] = { agent: "t", paths: ".", branch: "wt/old-record", worktree: "worktree/wt-old-record", status: "done", mergedInto: "dev" }
-    const wtRc = claimCommitSubmit("record-clean", { ".term/coordinator/state.json": JSON.stringify(committed, null, 2) }, "2026-11-02T10:00:00+00:00")
+    const wtRc = claimCommitSubmit("record-clean", { ".goal-loop/coordinator/state.json": JSON.stringify(committed, null, 2) }, "2026-11-02T10:00:00+00:00")
     const result = run(wtRc, ["merge-next"])
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("merged into dev")
     // dev gained the bookkeeping entry from the branch...
-    expect(fileOnDev(".term/coordinator/state.json").stdout).toContain("\"old-record\"")
+    expect(fileOnDev(".goal-loop/coordinator/state.json").stdout).toContain("\"old-record\"")
     // ...and the exempt dirt (this lease's submitted record) survived the merge, now flipped to done.
-    const after = JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
+    const after = JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8"))
     expect(after.leases["record-clean"].status).toBe("done")
     expect(after.leases["record-clean"].mergedInto).toBe("dev")
     expect(after.leases["record-clean"].submittedAt).toBeTruthy()
     // No stash files leak into the coordinator directory.
-    expect(readdirSync(join(dir, ".term", "coordinator")).filter((f: string) => f.startsWith(".state-stash."))).toEqual([])
+    expect(readdirSync(join(dir, ".goal-loop", "coordinator")).filter((f: string) => f.startsWith(".state-stash."))).toEqual([])
   })
 
   test("merge-next auto-commits the state.json bookkeeping on dev", () => {
@@ -515,26 +545,26 @@ describe("coordinator merge-next", () => {
     // The lease-flip commit lands on dev itself; the main worktree carries no state.json dirt anymore.
     const log = git(dir, ["log", "--oneline", "-3", "dev"])
     expect(log).toContain("chore(coordinator): record bookkeep lease done after merge")
-    expect(fileOnDev(".term/coordinator/state.json").stdout).toContain('"bookkeep"')
-    expect(fileOnDev(".term/coordinator/state.json").stdout).toContain('"done"')
-    const status = spawnSync("git", ["-C", dir, "status", "--porcelain", "--", ".term/coordinator/state.json"], { encoding: "utf8", env: GIT_ENV }).stdout
+    expect(fileOnDev(".goal-loop/coordinator/state.json").stdout).toContain('"bookkeep"')
+    expect(fileOnDev(".goal-loop/coordinator/state.json").stdout).toContain('"done"')
+    const status = spawnSync("git", ["-C", dir, "status", "--porcelain", "--", ".goal-loop/coordinator/state.json"], { encoding: "utf8", env: GIT_ENV }).stdout
     expect(status).toBe("")
   })
 
   test("a failing merged result restores the exempt state.json dirt and keeps the lease submitted", () => {
     setup("false")
-    const committed = JSON.parse(git(dir, ["show", "dev:.term/coordinator/state.json"]))
+    const committed = JSON.parse(git(dir, ["show", "dev:.goal-loop/coordinator/state.json"]))
     committed.leases["old-record"] = { agent: "t", paths: ".", branch: "wt/old-record", worktree: "worktree/wt-old-record", status: "done", mergedInto: "dev" }
-    const wtRf = claimCommitSubmit("record-fail", { ".term/coordinator/state.json": JSON.stringify(committed, null, 2) }, "2026-11-02T10:00:00+00:00")
+    const wtRf = claimCommitSubmit("record-fail", { ".goal-loop/coordinator/state.json": JSON.stringify(committed, null, 2) }, "2026-11-02T10:00:00+00:00")
     const devBefore = git(dir, ["rev-parse", "dev"]).trim()
     const result = run(wtRf, ["merge-next"])
     expect(result.status).toBe(1)
     expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
-    const after = JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
+    const after = JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8"))
     expect(after.leases["record-fail"].status).toBe("submitted")
     expect(after.leases["record-fail"].submittedAt).toBeTruthy()
-    expect(fileOnDev(".term/coordinator/state.json").stdout).not.toContain("\"old-record\"")
-    expect(readdirSync(join(dir, ".term", "coordinator")).filter((f: string) => f.startsWith(".state-stash."))).toEqual([])
+    expect(fileOnDev(".goal-loop/coordinator/state.json").stdout).not.toContain("\"old-record\"")
+    expect(readdirSync(join(dir, ".goal-loop", "coordinator")).filter((f: string) => f.startsWith(".state-stash."))).toEqual([])
     // and no scratch branches survive the failed gate.
     expect(git(dir, ["branch", "--list", "merge-check-*"]).trim()).toBe("")
   })
@@ -583,9 +613,9 @@ describe("coordinator scope parsing and scratch selection", () => {
     git(dir, ["commit", "-q", "-m", "root two"], "2026-11-02T10:00:00+00:00")
     git(dir, ["checkout", "-q", "main"])
     git(dir, ["merge", "-q", "--no-edit", "--allow-unrelated-histories", "-m", "merge two roots", "other"])
-    mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-    writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
-    writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+    mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+    writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+    writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
     git(dir, ["add", "-A"])
     git(dir, ["commit", "-q", "-m", "unrelated-history merge fixture"], "2026-11-03T10:00:00+00:00")
     expect(run(dir, ["claim", "multiroot", "--agent", "t", "--paths", "SPEC.md"]).status).toBe(0)
@@ -750,7 +780,7 @@ describe("coordinator release", () => {
   test("doctor warns on a claimed lease idle past the TTL and never releases it", () => {
     setup("true")
     expect(run(dir, ["claim", "stale-doctor", "--agent", "t", "--paths", "src/,docs/"]).status).toBe(0)
-    const stateFile = join(dir, ".term", "coordinator", "state.json")
+    const stateFile = join(dir, ".goal-loop", "coordinator", "state.json")
     const state = JSON.parse(readFileSync(stateFile, "utf8"))
     state.leases["stale-doctor"].activityAt = "2020-01-01T00:00:00Z"
     writeFileSync(stateFile, JSON.stringify(state) + "\n")
@@ -836,7 +866,7 @@ describe("doctor --json healthy object", () => {
   test("doctor --json keeps tabs and newlines inside a check message", () => {
     setup("true")
     // An orphan merge lock reports its holder verbatim; git/text errors routinely carry both.
-    const lockDir = join(dir, ".term", "coordinator", ".merge-lock")
+    const lockDir = join(dir, ".goal-loop", "coordinator", ".merge-lock")
     mkdirSync(lockDir, { recursive: true })
     writeFileSync(join(lockDir, "holder"), "agent\tquoted\nsecond line")
     const doc = run(dir, ["doctor", "--json", "--quick"])
@@ -857,7 +887,7 @@ describe("doctor --json healthy object", () => {
   test("doctor still fails on a live lease with a non-canonical worktree path", () => {
     setup("true")
     expect(run(dir, ["claim", "unsafe-live", "--agent", "t", "--paths", "."]).status).toBe(0)
-    const stateFile = join(dir, ".term", "coordinator", "state.json")
+    const stateFile = join(dir, ".goal-loop", "coordinator", "state.json")
     const state = JSON.parse(readFileSync(stateFile, "utf8"))
     state.leases["unsafe-live"].worktree = "worktrees/wt-unsafe-live"
     writeFileSync(stateFile, JSON.stringify(state) + "\n")
@@ -871,7 +901,7 @@ describe("doctor --json healthy object", () => {
     setup("true")
     claimCommitSubmit("stale-done", { d: "y\n" }, "2026-11-02T10:00:00+00:00")
     git(dir, ["worktree", "remove", join(dir, "worktree", "wt-stale-done")])
-    const stateFile = join(dir, ".term", "coordinator", "state.json")
+    const stateFile = join(dir, ".goal-loop", "coordinator", "state.json")
     const state = JSON.parse(readFileSync(stateFile, "utf8"))
     state.leases["stale-done"].status = "done"
     state.leases["stale-done"].worktree = "worktrees/wt-stale-done"
@@ -904,7 +934,7 @@ describe("doctor --json healthy object", () => {
 
   test("status --json --all batches many done leases without dropping them", () => {
     setup("true")
-    const statePath = join(dir, ".term", "coordinator", "state.json")
+    const statePath = join(dir, ".goal-loop", "coordinator", "state.json")
     const state = JSON.parse(readFileSync(statePath, "utf8"))
     for (let i = 0; i < 60; i++) {
       state.leases[`bulk-${i}`] = {
@@ -952,7 +982,7 @@ describe("coordinator help discoverability", () => {
 describe("unreadable coordinator state fails closed (coordinator-state-read-unknowns)", () => {
   const poisonState = () => {
     writeFileSync(
-      join(dir, ".term/coordinator/state.json"),
+      join(dir, ".goal-loop/coordinator/state.json"),
       JSON.stringify({ version: 1, leases: { poison: "junk" }, mergeLock: null }) + "\n",
     )
   }
@@ -1026,7 +1056,7 @@ describe("unreadable root, time, and inventory reads are unknown, never guessed 
   test("queue reports waited 0 for an unparseable submittedAt instead of now minus epoch 0", () => {
     setup("true")
     claimCommitSubmit("q-bogus", { "q.txt": "q\n" }, "2026-11-02T10:00:00+00:00")
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     const st = JSON.parse(readFileSync(statePath, "utf8"))
     st.leases["q-bogus"].submittedAt = "not-a-date"
     writeFileSync(statePath, JSON.stringify(st) + "\n")
@@ -1064,7 +1094,7 @@ describe("unreadable root, time, and inventory reads are unknown, never guessed 
 
 describe("unreadable lease field reads fail closed (coordinator-lease-field-unknowns)", () => {
   const poisonLease = (slug: string) => {
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     const state = JSON.parse(readFileSync(statePath, "utf8"))
     state.leases[slug] = "junk"
     writeFileSync(statePath, JSON.stringify(state) + "\n")

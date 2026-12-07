@@ -98,8 +98,8 @@ function paginatedScan(stored: Map<string, unknown>) {
 describe("standby watcher tick reentrancy", () => {
   test("an overlapping tick does not double-wake one merge turn", async () => {
     const directory = repository()
-    mkdirSync(join(directory, ".term/coordinator"), { recursive: true })
-    const statePath = join(directory, ".term/coordinator/state.json")
+    mkdirSync(join(directory, ".goal-loop/coordinator"), { recursive: true })
+    const statePath = join(directory, ".goal-loop/coordinator/state.json")
     const mine = { status: "submitted", submittedAt: "2026-11-26T01:00:00Z" }
     writeFileSync(statePath, JSON.stringify({
       leases: { ahead: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" }, mine },
@@ -151,8 +151,8 @@ describe("standby watcher tick reentrancy", () => {
 
   test("non-ses standby addresses are rejected without poisoning shared kv", async () => {
     const directory = repository()
-    mkdirSync(join(directory, ".term/coordinator"), { recursive: true })
-    const statePath = join(directory, ".term/coordinator/state.json")
+    mkdirSync(join(directory, ".goal-loop/coordinator"), { recursive: true })
+    const statePath = join(directory, ".goal-loop/coordinator/state.json")
     writeFileSync(statePath, JSON.stringify({ leases: { mine: { status: "submitted" } }, mergeLock: null }))
     const { ctx, calls, storage, stop } = context(directory)
     const watcher = captureTick(ctx, 0)
@@ -179,8 +179,8 @@ describe("standby watcher tick reentrancy", () => {
 
   test("a shape-invalid standby record under a real ses key warns before it is dropped", async () => {
     const directory = repository()
-    mkdirSync(join(directory, ".term/coordinator"), { recursive: true })
-    const statePath = join(directory, ".term/coordinator/state.json")
+    mkdirSync(join(directory, ".goal-loop/coordinator"), { recursive: true })
+    const statePath = join(directory, ".goal-loop/coordinator/state.json")
     writeFileSync(statePath, JSON.stringify({ leases: { mine: { status: "submitted" } }, mergeLock: null }))
     const { ctx, calls, storage, stop } = context(directory)
     const watcher = captureTick(ctx, 0)
@@ -208,8 +208,8 @@ describe("standby watcher tick reentrancy", () => {
 
   test("an invalid parent alias cannot retarget a real ses merge-turn wake", async () => {
     const directory = repository()
-    mkdirSync(join(directory, ".term/coordinator"), { recursive: true })
-    const statePath = join(directory, ".term/coordinator/state.json")
+    mkdirSync(join(directory, ".goal-loop/coordinator"), { recursive: true })
+    const statePath = join(directory, ".goal-loop/coordinator/state.json")
     writeFileSync(statePath, JSON.stringify({
       leases: {
         ahead: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" },
@@ -253,8 +253,8 @@ describe("standby watcher tick reentrancy", () => {
 
   test("a standby record past page one still wakes its merge turn", async () => {
     const directory = repository()
-    mkdirSync(join(directory, ".term/coordinator"), { recursive: true })
-    const statePath = join(directory, ".term/coordinator/state.json")
+    mkdirSync(join(directory, ".goal-loop/coordinator"), { recursive: true })
+    const statePath = join(directory, ".goal-loop/coordinator/state.json")
     writeFileSync(statePath, JSON.stringify({
       leases: {
         mine: { status: "submitted", submittedAt: "2026-11-26T00:00:00Z" },
@@ -289,8 +289,8 @@ describe("standby watcher tick reentrancy", () => {
 
   test("a standby scan torn mid-pagination discards the tick instead of acting on page one", async () => {
     const directory = repository()
-    mkdirSync(join(directory, ".term/coordinator"), { recursive: true })
-    const statePath = join(directory, ".term/coordinator/state.json")
+    mkdirSync(join(directory, ".goal-loop/coordinator"), { recursive: true })
+    const statePath = join(directory, ".goal-loop/coordinator/state.json")
     writeFileSync(statePath, JSON.stringify({ leases: { old: { status: "done" } }, mergeLock: null }))
     const { ctx, calls, storage, stop } = context(directory)
     const doneKey = standbyKey("ses_first", "old")

@@ -56,7 +56,7 @@ export function findRepository(start: string): Repository | undefined {
  * The checkout that owns coordinator state, matching the coordinator CLI's `find_main_root`.
  *
  * A linked worktree's `.git` pointer resolves to `<main>/.git/worktrees/<name>`, and that directory's
- * `commondir` points back to `<main>/.git`. The CLI reads and writes `.term/coordinator/state.json`
+ * `commondir` points back to `<main>/.git`. The CLI reads and writes `.goal-loop/coordinator/state.json`
  * at the main checkout; the worktree's own copy is only a committed snapshot. A plugin that anchors at
  * `findRepository(...).root` while a session sits in a worktree reads a state file that never sees
  * submitted leases, so a parked worker is never woken for its merge turn. Best effort: a repository
@@ -99,20 +99,20 @@ function commonDir(gitDir: string): string | undefined {
 }
 
 /**
- * Resolve the directory that owns repo-scoped artifacts (`.term/...`) for a working directory.
+ * Resolve the directory that owns repo-scoped artifacts (`.goal-loop/...`) for a working directory.
  *
  * When `directory` is a subfolder of a git repository, this returns the repository root — never the
  * subfolder. Outside a repository it returns the resolved directory itself. Keeping this in one place
  * is what makes the plugin distinguish "launched from the repo root" from "launched from a subfolder":
- * every `.term` writer (bootstrap scaffold, learning log, failure diagnostics) anchors here, so a
- * first run started under `docs/` still creates `.term` at the project root and never scatters copies
+ * every `.goal-loop` writer (bootstrap scaffold, learning log, failure diagnostics) anchors here, so a
+ * first run started under `docs/` still creates `.goal-loop` at the project root and never scatters copies
  * into nested folders.
  */
 export function resolveProjectRoot(directory: string): string {
   // A Windows drive path on a POSIX host is a foreign/test-fixture path, not a directory we can inspect.
   // Resolving it relative to cwd walks into this checkout's .git, so every repo-scoped writer that anchors
   // here (failure diagnostics, learning journal, scaffold) lands in the host repository instead. Return the
-  // path untouched: the downstream fixture guards reject it, and no .term artifact leaks into the host repo.
+  // path untouched: the downstream fixture guards reject it, and no .goal-loop artifact leaks into the host repo.
   if (isWindowsDrivePathOnPosix(directory)) return directory
   return findRepository(directory)?.root ?? resolve(directory)
 }
@@ -372,8 +372,8 @@ interface CoordinatorDetection {
 }
 
 export function detectCoordinator(root: string, pluginBin?: string, onError?: (error: unknown) => void): CoordinatorDetection | undefined {
-  const configPath = join(root, ".term", "coordinator", "config.json")
-  const statePath = join(root, ".term", "coordinator", "state.json")
+  const configPath = join(root, ".goal-loop", "coordinator", "config.json")
+  const statePath = join(root, ".goal-loop", "coordinator", "state.json")
   const projectBin = join(root, "packages", "coordinator", "bin", "coordinator")
   // Unknown presence counts as present: a looped/unreadable marker is still a marker, and
   // reading all of them as absent silently downgraded a coordinator repo to direct-commit mode.

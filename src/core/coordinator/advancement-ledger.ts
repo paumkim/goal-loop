@@ -1,5 +1,5 @@
 /**
- * Read-only view of the coordinator's append-only advancement ledger (`.term/coordinator/advancement.jsonl`).
+ * Read-only view of the coordinator's append-only advancement ledger (`.goal-loop/coordinator/advancement.jsonl`).
  * `merge-next` appends one verdict per merge attempt; records are pretty-printed JSON concatenated in a
  * stream, not strict JSONL, and a later record for a slug supersedes an earlier one.
  */

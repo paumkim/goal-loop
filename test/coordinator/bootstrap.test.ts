@@ -11,6 +11,7 @@ import {
   ensureWorkflowDocs,
   hasJq,
   maintainerTemplate,
+  migrateLegacyTermDir,
   pluginRootFromMeta,
   resolveCoordinatorBin,
   specTemplate,
@@ -82,19 +83,19 @@ describe("isFuzzyCondition", () => {
 })
 
 describe("ensureGoalRuntimeLayout", () => {
-  test("creates .term/goal-loop and is idempotent", () => {
+  test("creates .goal-loop and is idempotent", () => {
     const root = plainRepo()
     const first = ensureGoalRuntimeLayout(root)
-    expect(first.created).toContain(".term/goal-loop")
+    expect(first.created).toContain(".goal-loop")
     const second = ensureGoalRuntimeLayout(root)
-    expect(second.existing).toContain(".term/goal-loop")
-    expect(second.created).not.toContain(".term/goal-loop")
+    expect(second.existing).toContain(".goal-loop")
+    expect(second.created).not.toContain(".goal-loop")
   })
   test("ensures parent dir for custom learning path inside project", () => {
     const root = plainRepo()
-    const result = ensureGoalRuntimeLayout(root, ".term/custom/learnings.jsonl")
-    expect(result.created).toContain(".term/custom")
-    expect(() => readFileSync(join(root, ".term/custom/learnings.jsonl"), "utf8")).toThrow()
+    const result = ensureGoalRuntimeLayout(root, ".goal-loop/custom/learnings.jsonl")
+    expect(result.created).toContain(".goal-loop/custom")
+    expect(() => readFileSync(join(root, ".goal-loop/custom/learnings.jsonl"), "utf8")).toThrow()
   })
 })
 
@@ -126,13 +127,13 @@ describe("appendGitignoreRules", () => {
   test("appends only missing rules and never removes existing ones", () => {
     const root = scratch()
     writeFileSync(join(root, ".gitignore"), "node_modules\nworktree/\n")
-    const result = appendGitignoreRules(root, ["worktree/", ".term/goal-loop/", "node_modules"])
-    expect(result.added).toEqual([".term/goal-loop/"])
+    const result = appendGitignoreRules(root, ["worktree/", ".goal-loop/", "node_modules"])
+    expect(result.added).toEqual([".goal-loop/"])
     const content = readFileSync(join(root, ".gitignore"), "utf8")
     expect(content).toContain("node_modules")
     expect(content).toContain("worktree/")
-    expect(content).toContain(".term/goal-loop/")
-    const again = appendGitignoreRules(root, ["worktree/", ".term/goal-loop/", "node_modules"])
+    expect(content).toContain(".goal-loop/")
+    const again = appendGitignoreRules(root, ["worktree/", ".goal-loop/", "node_modules"])
     expect(again.added).toEqual([])
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toBe(content)
   })
@@ -185,27 +186,30 @@ describe("appendGitignoreRules", () => {
 describe("ensureStartupScaffold", () => {
   test("provisions full workflow scaffold including coordinator layout in a fresh git repo (idempotent, no overwrites)", () => {
     const root = plainRepo()
-    const first = ensureStartupScaffold({ projectRoot: root, learningPath: ".term/goal-loop/learnings.jsonl" })
+    const first = ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
     // Every git repo gets the coordinator backbone automatically: a fresh project must
     // not wait for a marker nobody would know to create before agents can work safely.
-    expect(first.created).toContain(".term/coordinator/config.json")
-    expect(first.created).toContain(".term/coordinator/state.json")
+    expect(first.created).toContain(".goal-loop/coordinator/config.json")
+    expect(first.created).toContain(".goal-loop/coordinator/state.json")
     expect(first.created).toContain("worktree")
-    expect(first.created).toContain(".term/goal-loop")
+    // `.goal-loop/` is the shared parent: the coordinator layout creates it implicitly
+    // (listed via its coordinator child), so the runtime layout then finds it existing.
+    expect(first.created).toContain(".goal-loop/coordinator")
+    expect(first.existing).toContain(".goal-loop")
     expect(first.created).toContain("SPEC.md")
     expect(first.created).toContain("docs/README.md")
     expect(first.created).toContain("MAINTAINER.md")
-    expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".term/goal-loop/")
+    expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".goal-loop/")
 
     // Custom content is never overwritten; gaps were already filled by the first run.
     writeFileSync(join(root, "SPEC.md"), "# Custom\n")
-    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":"main","worktreeDir":"wt"}')
-    const second = ensureStartupScaffold({ projectRoot: root, learningPath: ".term/goal-loop/learnings.jsonl" })
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":"main","worktreeDir":"wt"}')
+    const second = ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
     expect(second.created).toEqual([])
     expect(readFileSync(join(root, "SPEC.md"), "utf8")).toBe("# Custom\n")
-    expect(JSON.parse(readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).devBranch).toBe("main")
+    expect(JSON.parse(readFileSync(join(root, ".goal-loop/coordinator/config.json"), "utf8")).devBranch).toBe("main")
 
-    const third = ensureStartupScaffold({ projectRoot: root, learningPath: ".term/goal-loop/learnings.jsonl" })
+    const third = ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
     expect(third.created).toEqual([])
   })
   test("creates a dev branch at HEAD when missing, never touching the checked-out branch or main", () => {
@@ -237,11 +241,11 @@ describe("ensureStartupScaffold", () => {
     mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
     writeFileSync(join(root, ".git", "refs", "heads", "main"), `${"a".repeat(40)}\n`)
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term/coordinator/config.json"), "{ not json")
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), "{ not json")
     const result = ensureStartupScaffold({ projectRoot: root })
-    expect(result.notes.some((n) => n.includes(".term/coordinator/config.json") && n.includes("could not be read"))).toBe(true)
-    expect(readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).toBe("{ not json")
+    expect(result.notes.some((n) => n.includes(".goal-loop/coordinator/config.json") && n.includes("could not be read"))).toBe(true)
+    expect(readFileSync(join(root, ".goal-loop/coordinator/config.json"), "utf8")).toBe("{ not json")
     // The configured branch is unknown, so no default branch is created beside it.
     expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
   })
@@ -250,13 +254,13 @@ describe("ensureStartupScaffold", () => {
     mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
     writeFileSync(join(root, ".git", "refs", "heads", "main"), `${"a".repeat(40)}\n`)
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
     // Parseable JSON that is not a config object previously took devBranch as absent and
     // created the default dev branch with no trace (null already threw into the catch).
-    writeFileSync(join(root, ".term/coordinator/config.json"), '["custom"]')
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '["custom"]')
     const result = ensureStartupScaffold({ projectRoot: root })
-    expect(result.notes.some((n) => n.includes(".term/coordinator/config.json") && n.includes("has invalid shape"))).toBe(true)
-    expect(readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).toBe('["custom"]')
+    expect(result.notes.some((n) => n.includes(".goal-loop/coordinator/config.json") && n.includes("has invalid shape"))).toBe(true)
+    expect(readFileSync(join(root, ".goal-loop/coordinator/config.json"), "utf8")).toBe('["custom"]')
     expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
   })
   test("a wrong-shaped devBranch field leaves a trace in notes and creates no dev branch", () => {
@@ -264,21 +268,21 @@ describe("ensureStartupScaffold", () => {
     mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
     writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
     writeFileSync(join(root, ".git", "refs", "heads", "main"), `${"a".repeat(40)}\n`)
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
     // A non-string devBranch previously read as absent and created the default dev branch
     // instead of the configured one, with no trace.
-    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":42}')
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":42}')
     const result = ensureStartupScaffold({ projectRoot: root })
-    expect(result.notes.some((n) => n.includes(".term/coordinator/config.json") && n.includes("devBranch has invalid shape"))).toBe(true)
-    expect(readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).toBe('{"devBranch":42}')
+    expect(result.notes.some((n) => n.includes(".goal-loop/coordinator/config.json") && n.includes("devBranch has invalid shape"))).toBe(true)
+    expect(readFileSync(join(root, ".goal-loop/coordinator/config.json"), "utf8")).toBe('{"devBranch":42}')
     expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
   })
   test("an unreadable coordinator config leaves a trace in notes", () => {
     const root = plainRepo()
     // A directory where the config file should be: the read fails with EISDIR, not ENOENT.
-    mkdirSync(join(root, ".term/coordinator/config.json"), { recursive: true })
+    mkdirSync(join(root, ".goal-loop/coordinator/config.json"), { recursive: true })
     const result = ensureStartupScaffold({ projectRoot: root })
-    expect(result.notes.some((n) => n.includes(".term/coordinator/config.json") && n.includes("could not be read"))).toBe(true)
+    expect(result.notes.some((n) => n.includes(".goal-loop/coordinator/config.json") && n.includes("could not be read"))).toBe(true)
   })
   test("an unreadable .gitignore leaves a trace in startup notes and stays unchanged", () => {
     const root = plainRepo()
@@ -292,7 +296,7 @@ describe("ensureStartupScaffold", () => {
   test("a missing coordinator config stays silent (the ordinary plain-repo case)", () => {
     const root = plainRepo()
     const result = ensureStartupScaffold({ projectRoot: root })
-    expect(result.notes.some((n) => n.includes(".term/coordinator/config.json"))).toBe(false)
+    expect(result.notes.some((n) => n.includes(".goal-loop/coordinator/config.json"))).toBe(false)
   })
   test("an unreadable HEAD leaves a trace in notes and creates no dev branch", () => {
     const root = plainRepo()
@@ -345,7 +349,7 @@ describe("ensureStartupScaffold", () => {
     const root = scratch()
     const result = ensureStartupScaffold({ projectRoot: root })
     expect(result.notes.join(" ")).toContain("runtime-only")
-    expect(result.created).toContain(".term/goal-loop")
+    expect(result.created).toContain(".goal-loop")
     // A brand-new project directory gets its paperwork immediately, not just runtime dirs.
     expect(result.created).toContain("SPEC.md")
     expect(result.created).toContain("docs/README.md")
@@ -353,9 +357,9 @@ describe("ensureStartupScaffold", () => {
     expect(result.created).toContain("GLOSSARY.md")
     expect(result.created).toContain("CONVENTIONS.md")
     expect(result.created).toContain(".gitignore")
-    expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".term/goal-loop/")
+    expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".goal-loop/")
     // Git/coordinator pieces still wait for a real repository.
-    expect(() => readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).toThrow()
+    expect(() => readFileSync(join(root, ".goal-loop/coordinator/config.json"), "utf8")).toThrow()
     expect(existsSync(join(root, "worktree"))).toBe(false)
   })
   test("a presence-unknown .git still gets the git scaffold instead of runtime-only setup", () => {
@@ -370,24 +374,24 @@ describe("ensureStartupScaffold", () => {
   })
   test("fills gaps in an existing setup without overwriting", () => {
     const root = plainRepo()
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
-    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}')
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}')
     writeFileSync(join(root, "SPEC.md"), "# Existing\n")
     const result = ensureStartupScaffold({ projectRoot: root })
-    expect(result.created).toContain(".term/coordinator/state.json")
+    expect(result.created).toContain(".goal-loop/coordinator/state.json")
     expect(result.created).toContain("worktree")
     expect(result.created).toContain("MAINTAINER.md")
-    expect(result.existing).toContain(".term/coordinator/config.json")
+    expect(result.existing).toContain(".goal-loop/coordinator/config.json")
     expect(readFileSync(join(root, "SPEC.md"), "utf8")).toBe("# Existing\n")
-    expect(JSON.parse(readFileSync(join(root, ".term/coordinator/config.json"), "utf8"))).toEqual({ devBranch: "dev", worktreeDir: "worktree" })
+    expect(JSON.parse(readFileSync(join(root, ".goal-loop/coordinator/config.json"), "utf8"))).toEqual({ devBranch: "dev", worktreeDir: "worktree" })
   })
   test("seeds coordinator layout when only the vendored coordinator binary is present", () => {
     const root = plainRepo()
     mkdirSync(join(root, "packages/coordinator/bin"), { recursive: true })
     writeFileSync(join(root, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
     const result = ensureStartupScaffold({ projectRoot: root })
-    expect(result.created).toContain(".term/coordinator/config.json")
-    expect(result.created).toContain(".term/coordinator/state.json")
+    expect(result.created).toContain(".goal-loop/coordinator/config.json")
+    expect(result.created).toContain(".goal-loop/coordinator/state.json")
     expect(result.created).toContain("worktree")
   })
   test("seeds the shipped clean-code-habits skill from the plugin root, never overwriting", () => {
@@ -426,5 +430,47 @@ describe("hasJq", () => {
     } finally {
       process.env.PATH = saved
     }
+  })
+})
+
+describe("migrateLegacyTermDir (.term -> .goal-loop)", () => {
+  test("moves the legacy layout and preserves migrated coordinator files over fresh defaults", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":"integration","worktreeDir":"wt"}\n')
+    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{"mig":{"status":"done"}},"mergeLock":null}\n')
+    mkdirSync(join(root, ".term/goal-loop/diagnostics"), { recursive: true })
+    writeFileSync(join(root, ".term/goal-loop/learnings.jsonl"), '{"lesson":"legacy"}\n')
+    writeFileSync(join(root, ".term/goal-loop/diagnostics/d.json"), "{}\n")
+    mkdirSync(join(root, ".term/loop"), { recursive: true })
+    writeFileSync(join(root, ".term/loop/queue.jsonl"), "{}\n")
+    writeFileSync(join(root, ".term/.gitignore"), "node_modules\n")
+    const result = ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
+    // Migrated files read as existing, never as fresh defaults seeded beside the legacy copies.
+    expect(JSON.parse(readFileSync(join(root, ".goal-loop/coordinator/config.json"), "utf8")).devBranch).toBe("integration")
+    expect(readFileSync(join(root, ".goal-loop/coordinator/state.json"), "utf8")).toContain('"mig"')
+    expect(readFileSync(join(root, ".goal-loop/learnings.jsonl"), "utf8")).toContain("legacy")
+    expect(existsSync(join(root, ".goal-loop/diagnostics/d.json"))).toBe(true)
+    expect(existsSync(join(root, ".goal-loop/loop/queue.jsonl"))).toBe(true)
+    expect(existsSync(join(root, ".term"))).toBe(false)
+    expect(result.notes.some((n) => n.includes("migrated legacy .term/ layout"))).toBe(true)
+    // Idempotent: a second pass finds nothing left to move.
+    expect(migrateLegacyTermDir(root).moved).toEqual([])
+  })
+
+  test("a colliding destination is never overwritten; the legacy entry stays for a human", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".term/goal-loop/diagnostics"), { recursive: true })
+    writeFileSync(join(root, ".term/goal-loop/learnings.jsonl"), "legacy\n")
+    writeFileSync(join(root, ".term/goal-loop/diagnostics/d.json"), "{}\n")
+    mkdirSync(join(root, ".goal-loop"), { recursive: true })
+    writeFileSync(join(root, ".goal-loop/learnings.jsonl"), "current\n")
+    const { moved } = migrateLegacyTermDir(root)
+    expect(readFileSync(join(root, ".goal-loop/learnings.jsonl"), "utf8")).toBe("current\n")
+    expect(readFileSync(join(root, ".term/goal-loop/learnings.jsonl"), "utf8")).toBe("legacy\n")
+    // Non-colliding siblings still move, and the legacy root survives the collision.
+    expect(moved).toContain(".goal-loop/diagnostics")
+    expect(existsSync(join(root, ".goal-loop/diagnostics/d.json"))).toBe(true)
+    expect(existsSync(join(root, ".term"))).toBe(true)
   })
 })
