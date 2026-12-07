@@ -4323,6 +4323,21 @@
       ],
       "mergedAt": "2026-12-07T11:12:48Z",
       "mergedInto": "dev"
+    },
+    "coordinator-shell-space-empty": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,install.sh,test/coordinator/coordinator-cli-args.test.ts,test/coordinator/coordinator-lease-races.test.ts,test/release/cli-installer.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/coordinator-shell-space-empty",
+      "worktree": "worktree/wt-coordinator-shell-space-empty",
+      "status": "done",
+      "createdAt": "2026-12-07T11:19:47Z",
+      "activityAt": "2026-12-07T11:23:57Z",
+      "activity": "submitted coordinator-shell-space-empty — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T11:19:47Z",
+      "submittedAt": "2026-12-07T11:23:57Z",
+      "mergedAt": "2026-12-07T11:26:54Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
