@@ -17,8 +17,9 @@ Use vertical slices with a single-direction import rule:
   imports another feature's internals; a cross-feature call goes through that feature's `index.ts`.
 - `shared` holds cross-cutting utilities and imports no `app` or `features` code.
 
-The rule is enforced by the stack's boundary tool (see `CONVENTIONS.md`);
-`script/check-boundaries.mjs` prints the wiring for the detected stack.
+For this tree the layers are `src/core` (shared) < `src/runtime` + `src/agents` < `src/plugin` + `src/tui`; the two sibling pairs never import each other, and upward type-only imports may target only the contract modules `src/runtime/ports` and `src/runtime/messaging`.
+
+The rule is enforced by `script/check-boundaries.mjs`, which builds the src/ import graph and exits non-zero on any forbidden edge (`bun run check:boundaries`); `test/script/check-boundaries.test.ts` pins it with mutation fixtures. The four documented core facades that re-export the agents implementation are inventoried exceptions in the checker, and a stale exception fails the check.
 
 ## Consequences
 - Slices stay independently changeable and testable.

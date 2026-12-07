@@ -3,7 +3,7 @@ import type { Plugin } from "@opencode/plugin"
 import type { GoalConfig } from "../../core/foundation/config.ts"
 import type { GoalController } from "../../runtime/controller.ts"
 import type { EmitterPort } from "../../runtime/ports.ts"
-import { userFacingError } from "../../tui/error.ts"
+import { userFacingError } from "../../core/errors/user-facing.ts"
 import { update as cliUpdate } from "../../../bin/goal-loop.mjs"
 
 export interface BareLoopDeps {
