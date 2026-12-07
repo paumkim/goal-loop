@@ -4008,6 +4008,21 @@
       "submittedAt": "2026-12-07T06:56:20Z",
       "mergedAt": "2026-12-07T06:58:45Z",
       "mergedInto": "dev"
+    },
+    "package-json-shape-trace": {
+      "agent": "build",
+      "paths": "src/core/foundation/workflow.ts,test/core/maintenance-scaffold.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/package-json-shape-trace",
+      "worktree": "worktree/wt-package-json-shape-trace",
+      "status": "done",
+      "createdAt": "2026-12-07T07:03:16Z",
+      "activityAt": "2026-12-07T07:04:31Z",
+      "activity": "submitted package-json-shape-trace — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T07:03:16Z",
+      "submittedAt": "2026-12-07T07:04:31Z",
+      "mergedAt": "2026-12-07T07:15:59Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
