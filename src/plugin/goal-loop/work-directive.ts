@@ -42,8 +42,8 @@ export const WORK_AUTOMATION_NAME = "Work Loop"
  * every idle minute, so one tiny item per wake turns a single audit into dozens of leases.
  */
 export const WORK_RECAP = [
-  "STATE: work loop armed — autonomous mode; reset on purpose.",
-  "NEXT: own one full cycle now, no asking: inspect backlog/history, specs, tests, tree/instructions; confirm clean+green baseline; claim ONE batched lease per theme/subsystem — all related items/sites (behavior fixes first, pure logging last), never a lone tiny slice if siblings remain. Fix → regression test → land via coordinator; report verified facts vs assumptions. Nothing safe: 1 short line, hash+why; never manufacture churn.",
+  "STATE: work loop armed, autonomous; reset.",
+  "NEXT: own one full cycle now, no asking: inspect backlog/specs/tests/tree; clean+green baseline; claim ONE batched lease per theme/subsystem — all related items (behavior fixes first, pure logging last), never a lone tiny slice if siblings remain; resume an existing claimed lease. Fix → regression test → hygiene → land via coordinator; report verified facts vs assumptions. Nothing safe: 1 short line, hash+why; never manufacture churn.",
   "WAKE: watcher re-triggers after 1 minute completely idle post-report (none → retry). Typing `stop` disarms.",
 ].join("\n")
 
@@ -53,7 +53,7 @@ export const WORK_RECAP = [
  * one-time chore. The watcher's self-wake passes `false`: repeating a tool search for an automation
  * design that no longer exists, once a minute forever, is pure churn in every cycle prompt.
  */
-export function workStartText(sessionID: string, options: { readonly legacyCleanup?: boolean } = {}): string {
+export function workStartText(_sessionID: string, options: { readonly legacyCleanup?: boolean } = {}): string {
   if (options.legacyCleanup === false) {
     return `Work loop wake: your last cycle produced a summary report and the session has been completely idle for 1 minute. You are autonomous now — no check-ins, no permission-seeking. This turn, in order:
 1. Call goal_reset_context with exactly this recap:
@@ -62,7 +62,7 @@ ${WORK_RECAP}
 ---
 2. Stop there — do not start the cycle in this turn; the post-reset turn owns it end-to-end.`
   }
-  return `Work loop trigger (\`work\`) received for session ${sessionID}. You are autonomous now — no check-ins, no permission-seeking. This turn, in order:
+  return `Work loop trigger (\`work\`) received. You are autonomous now — no check-ins, no permission-seeking. This turn, in order:
 1. Delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool).
 2. Call goal_reset_context with exactly this recap:
 ---
@@ -72,8 +72,8 @@ ${WORK_RECAP}
 }
 
 /** The rewritten prompt for a `stop`: delete any legacy wake automation, which leaves nothing armed. */
-export function workStopText(sessionID: string): string {
-  return `Work loop stop received for session ${sessionID}: delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool), then reply one line that the work loop is stopped. No other work.`
+export function workStopText(_sessionID: string): string {
+  return `Work loop stop received: delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool), then reply one line that the work loop is stopped. No other work.`
 }
 
 /**
@@ -82,8 +82,8 @@ export function workStopText(sessionID: string): string {
  * silently stop. Runs the cycle in the still-carried context — deliberately no reset, the
  * context is the cycle's own working memory.
  */
-export function workRetryText(sessionID: string): string {
-  return `Work loop retry wake for session ${sessionID}: the last turn went idle without a genuine completion report. You are autonomous now — continue the current cycle in this turn, no reset (this context is your working memory), no check-ins:
+export function workRetryText(_sessionID: string): string {
+  return `Work loop retry wake: the last turn went idle without a genuine completion report. You are autonomous now — continue the current cycle in this turn, no reset (this context is your working memory), no check-ins:
 ---
 ${WORK_RECAP.split("\n").slice(1).join("\n")}
 ---
