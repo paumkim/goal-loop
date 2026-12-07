@@ -1,15 +1,21 @@
 /**
  * Unit tests for the record-on-trial module — the dossier tab's verify row and the
- * `goal.dossier.verify` palette twin. The probe is injected everywhere: no test spawns git,
- * no test depends on a repository. What is pinned here is the contract — only the shas the
+ * `goal.dossier.verify` palette twin. The probe is injected everywhere except the
+ * `gitCatFileProbe` describe, which spawns git against throwaway directories only (its whole
+ * point is git's real exit statuses). What is pinned here is the contract — only the shas the
  * record quotes are checked, dedupe is first-appearance order with the quoting evaluated turns
  * listed, an unanswerable probe is `unknown` and never folded into `missing`, a probe that
  * throws degrades one row to `unknown` instead of sinking the sweep, and the report/ack
  * strings say exactly what the sweep found, no more.
  */
 import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import {
   recordShaMentions,
+  gitCatFileProbe,
   verifyRecord,
   verifyReportMarkdown,
   verifyAckSegment,
@@ -114,6 +120,32 @@ describe("verifyRecord", () => {
   test("an empty record verifies to nothing — zero counts, no checks, honest", () => {
     const v = verifyRecord(goal(undefined), present)
     expect([v.unique, v.mentions, v.present, v.missing, v.unknown]).toEqual([0, 0, 0, 0, 0])
+  })
+})
+
+describe("gitCatFileProbe (real git)", () => {
+  // The one place the probe is not injected: only real git distinguishes exit 1 (answered,
+  // object absent) from exit 128 (could not answer), which is exactly the fold under test.
+  test("outside a repository every sha is unknown, never missing", () => {
+    const nonRepoDir = mkdtempSync(join(tmpdir(), "goal-verify-nonrepo-"))
+    try {
+      expect(gitCatFileProbe(nonRepoDir)("a".repeat(40))).toBe("unknown")
+      expect(gitCatFileProbe(nonRepoDir)("not-a-sha")).toBe("unknown")
+    } finally {
+      rmSync(nonRepoDir, { recursive: true, force: true })
+    }
+  })
+
+  test("inside a repository a missing valid sha is false, an unparseable one unknown", () => {
+    const repoDir = mkdtempSync(join(tmpdir(), "goal-verify-repo-"))
+    try {
+      const repoInit = spawnSync("git", ["init", "-q", repoDir])
+      expect(repoInit.status).toBe(0)
+      expect(gitCatFileProbe(repoDir)("a".repeat(40))).toBe(false)
+      expect(gitCatFileProbe(repoDir)("not-a-sha")).toBe("unknown")
+    } finally {
+      rmSync(repoDir, { recursive: true, force: true })
+    }
   })
 })
 

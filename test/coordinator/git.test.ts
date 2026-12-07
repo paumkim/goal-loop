@@ -184,6 +184,11 @@ describe("branchExists", () => {
     // threw EEXIST into the startup catch and aborted the rest of the scaffold pass.
     expect(branchExists(join(root, ".git"), "dev")).toBe(true)
   })
+  test("a readable empty packed-refs proves no branch there, unlike an unstatable one", () => {
+    const root = repo([], "main")
+    writeFileSync(join(root, ".git", "packed-refs"), "")
+    expect(branchExists(join(root, ".git"), "dev")).toBe(false)
+  })
   test("a presence-unknown packed-refs counts as possibly holding the branch", () => {
     const root = repo([], "main")
     loopSymlink(join(root, ".git", "packed-refs"))

@@ -158,8 +158,10 @@ export function branchExists(gitDir: string, branch: string): boolean {
     }
     const packedPath = join(dir, "packed-refs")
     const packed = read(packedPath)
-    if (!packed) {
+    if (packed === undefined) {
       // Same unknown-presence rule: an unstatable packed-refs might be holding this branch.
+      // A readable-but-empty packed-refs is proved contents, not unknown presence: it holds
+      // no branch, so it falls through the line loop below and answers false.
       if (presentOrUnknown(packedPath)) return true
       continue
     }

@@ -1454,7 +1454,7 @@ function gitCatFileProbe(cwd) {
       return true;
     } catch (error) {
       const status = error?.status;
-      if (typeof status === "number")
+      if (status === 1)
         return false;
       return "unknown";
     }

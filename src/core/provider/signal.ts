@@ -121,7 +121,7 @@ export function readProviderSignal(error: unknown, headers?: unknown, now = Date
   const code = firstString(record.code, nested?.code)
   const type = firstString(record.type, record.name, nested?.type)
   const message = firstString(record.message, nested?.message, record.detail, record.error, record.reason)
-  const retryAfterMs = status === undefined ? fromHeaders : (fromHeaders ?? asRetryAfterMs(record.retryAfterMs))
+  const retryAfterMs = fromHeaders ?? asRetryAfterMs(record.retryAfterMs) ?? asRetryAfterMs(nested?.retryAfterMs)
   return {
     ...(status !== undefined ? { status } : {}),
     ...(code !== undefined ? { code } : {}),

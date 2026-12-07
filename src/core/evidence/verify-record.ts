@@ -31,9 +31,10 @@ const GIT_TIMEOUT_MS = 10_000
 
 /**
  * The real probe: one `git cat-file -e` per sha. The record holds a handful of shas; one process each
- * keeps the probe synchronous, synchronous callers happy, and the failure taxonomy trivial — a numeric
- * exit status means git answered (0 exists, anything else does not resolve, including a non-hex sha);
- * a spawn failure or a timeout means git could not answer at all and the row is `unknown`.
+ * keeps the probe synchronous, synchronous callers happy, and the failure taxonomy trivial — exit 0
+ * means the object exists and exit 1 means git answered and it does not resolve; every other outcome
+ * (exit 128 for a non-repository or an unparseable sha, a spawn failure, a timeout) means git could
+ * not answer and the row is `unknown`, mirroring `gitAncestorProbe`/`gitSignProbe`.
  */
 export function gitCatFileProbe(cwd: string): RecordProbe {
   return (sha: string): boolean | "unknown" => {
@@ -42,7 +43,7 @@ export function gitCatFileProbe(cwd: string): RecordProbe {
       return true
     } catch (error) {
       const status = (error as { status?: number | null } | undefined)?.status
-      if (typeof status === "number") return false
+      if (status === 1) return false
       return "unknown"
     }
   }

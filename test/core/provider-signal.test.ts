@@ -26,6 +26,17 @@ describe("readProviderSignal retryAfterMs", () => {
     expect(readProviderSignal({ status: 429 }, { "retry-after": "150ms" }).retryAfterMs).toBe(150)
   })
 
+  test("a retryAfterMs field is honored even when no status was found", () => {
+    expect(readProviderSignal({ retryAfterMs: 5000 }).retryAfterMs).toBe(5000)
+    expect(readProviderSignal({ retryAfterMs: 0 }).retryAfterMs).toBe(0)
+  })
+
+  test("a nested error.retryAfterMs is honored, top level wins over nested", () => {
+    expect(readProviderSignal({ error: { retryAfterMs: 7000 } }).retryAfterMs).toBe(7000)
+    expect(readProviderSignal({ status: 429, error: { retryAfterMs: 7000 } }).retryAfterMs).toBe(7000)
+    expect(readProviderSignal({ status: 429, retryAfterMs: 5000, error: { retryAfterMs: 7000 } }).retryAfterMs).toBe(5000)
+  })
+
   test("a retry-after header wins over a retryAfterMs field", () => {
     expect(readProviderSignal({ status: 429, retryAfterMs: 5000 }, { "retry-after": "1" }).retryAfterMs).toBe(1000)
   })
