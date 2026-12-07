@@ -247,12 +247,13 @@ describe("startup integration", () => {
     for (const rel of SCAFFOLD_FILES) expect(result.created).toContain(rel)
   })
 
-  test("non-git dirs keep runtime-only behavior (no maintenance scaffold)", () => {
+  test("non-git dirs seed the maintenance scaffold too (blueprint first, git pieces later)", () => {
     const root = scratch()
     const result = ensureStartupScaffold({ projectRoot: root })
     expect(result.notes.join(" ")).toContain("runtime-only")
     for (const rel of SCAFFOLD_FILES) {
-      expect(() => readFileSync(join(root, rel), "utf8")).toThrow()
+      expect(result.created).toContain(rel)
+      expect(readFileSync(join(root, rel), "utf8").length).toBeGreaterThan(0)
     }
   })
 })
