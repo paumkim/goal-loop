@@ -218,7 +218,7 @@ export const isGoalSnapshot = (value: unknown): value is GoalSnapshot => {
   if (!isFiniteNumber(value.setAt) || !isFiniteNumber(value.startedAt)) return false
   if (value.endedAt !== undefined && !isFiniteNumber(value.endedAt)) return false
   if (!isFiniteNumber(value.turns) || !isFiniteNumber(value.stall) || !isFiniteNumber(value.retries) || !isFiniteNumber(value.checkins)) return false
-  if (!isUsageSnapshot(value.baseline)) return false
+  if (value.baseline !== undefined && !isUsageSnapshot(value.baseline)) return false
   if (value.final !== undefined && !isUsageSnapshot(value.final)) return false
   if (!Array.isArray(value.history) || !value.history.every(isVerdictEntry)) return false
   if (!isFiniteNumber(value.elapsedMs) || !isBoolean(value.evaluating) || !isBoolean(value.waiting)) return false

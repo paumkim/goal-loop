@@ -30,6 +30,71 @@ describe("context meter snapshot fields", () => {
     expect(withFigures[0]?.spend?.cost).toBe(6) // 7 vs the arm-time baseline of 1
   })
 
+  test("a failed arm-time usage read leaves spend unknown until the first successful read seeds the baseline", async () => {
+    const env = harness()
+    let calls = 0
+    let current = { cost: 5, input: 500, output: 50, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
+    env.setUsageFn(async () => {
+      calls++
+      if (calls === 1) throw new Error("usage down")
+      return current
+    })
+    await env.set()
+    expect(env.controller.get(SID)?.baseline).toBeUndefined()
+    // Unknown, never zero-seeded: the pre-arm cumulative usage is not this goal's spend.
+    expect(await env.controller.spend(SID)).toBeUndefined()
+    env.changes.length = 0
+    current = { cost: 7, input: 700, output: 70, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
+    env.verdicts.push(notMet("keep going"))
+    await env.turn()
+    // The first successful read seeds the baseline; that turn's spend since arm stays unknown.
+    expect(env.requests[0]?.spend).toBeUndefined()
+    expect(env.changes.some((c) => c?.spend !== undefined)).toBe(false)
+    expect(env.controller.get(SID)?.baseline?.cost).toBe(7)
+    await flush()
+    expect((await env.store.load(SID))?.baseline?.cost).toBe(7)
+    current = { cost: 10, input: 1000, output: 100, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
+    env.verdicts.push(notMet("keep going"))
+    await env.turn()
+    expect(env.requests[1]?.spend?.cost).toBe(3)
+    expect((await env.controller.spend(SID))?.cost).toBe(3)
+  })
+
+  test("a goal that finishes before the baseline is ever seeded reports no settled spend", async () => {
+    const env = harness()
+    let calls = 0
+    env.setUsageFn(async () => {
+      calls++
+      if (calls <= 2) throw new Error("usage down") // arm read + evaluation read
+      return { cost: 9, input: 900, output: 90, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
+    })
+    await env.set()
+    env.verdicts.push(met("done"))
+    await env.turn()
+    await flush()
+    expect(env.controller.get(SID)?.status).toBe("achieved")
+    expect(env.changes.at(-1)?.spend).toBeUndefined()
+    expect(await env.controller.spend(SID)).toBeUndefined()
+  })
+
+  test("restore with a still-failing usage read keeps an unseeded baseline unknown", async () => {
+    const env = harness()
+    let calls = 0
+    env.setUsageFn(async () => {
+      calls++
+      if (calls === 1) throw new Error("usage down")
+      return { cost: 5, input: 500, output: 50, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
+    })
+    await env.set()
+    await flush()
+    const restored = harness({}, env.storage)
+    restored.setUsageFn(async () => {
+      throw new Error("usage down")
+    })
+    await restored.controller.restore({ resume: false })
+    expect(restored.controller.get(SID)?.baseline).toBeUndefined()
+  })
+
   test("the terminal achieved snapshot carries the settled spend AND the last measured context figure", async () => {
     const h = harness()
     h.setEstimateContext(async () => 99_001)

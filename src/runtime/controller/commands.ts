@@ -7,7 +7,6 @@ import { formatStatus, statusLabel } from "../../core/ui/format.ts"
 import { parseGoalCommand } from "../../core/parse.ts"
 import * as Prompt from "../../core/prompts.ts"
 import {
-  EMPTY_USAGE,
   isLive,
   type CommitPolicy,
   type GoalRecord,
@@ -74,7 +73,9 @@ export async function arm(host: CommandsHost, input: { sessionID: string; condit
   if (previous) host.finish(previous, "cleared", "Replaced by a new goal.")
   const now = host.deps.clock.now()
   const measured = await host.bestEffort(host.deps.session.usage(sessionID), "usage", { sessionID })
-  const baseline = measured ?? EMPTY_USAGE
+  // A failed arm-time read leaves the baseline absent (unknown, seeded by the first successful
+  // read in evaluation) — zero-seeding it here reported the session's whole pre-arm cumulative
+  // usage as this goal's spend. A resolved reading is the proved baseline, zero included.
   const record: GoalRecord = {
     version: 1,
     id: host.newId(),
@@ -88,7 +89,7 @@ export async function arm(host: CommandsHost, input: { sessionID: string; condit
     stall: 0,
     retries: 0,
     checkins: 0,
-    baseline,
+    ...(measured ? { baseline: measured } : {}),
     history: [],
   }
   host.goals.set(sessionID, record)
@@ -157,7 +158,6 @@ export function showPlanning(host: CommandsHost, sessionID: string, condition: s
     stall: 0,
     retries: 0,
     checkins: 0,
-    baseline: EMPTY_USAGE,
     history: [],
     elapsedMs: 0,
     evaluating: false,

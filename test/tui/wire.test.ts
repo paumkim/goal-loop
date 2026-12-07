@@ -97,6 +97,12 @@ describe("parseGoalSnapshot", () => {
     expect(parseGoalSnapshot({ ...snapshot(), queued: null })).toBeUndefined()
   })
 
+  test("accepts a snapshot whose baseline is absent (the arm-time usage read failed)", () => {
+    const parsed = parseGoalSnapshot(broken((d) => void delete d.baseline))
+    expect(parsed?.sessionID).toBe("ses_test")
+    expect(parsed?.baseline).toBeUndefined()
+  })
+
   test("rejects each broken required field", () => {
     const cases: Array<[string, Record<string, unknown>]> = [
       ["not a record", {}],
@@ -108,7 +114,6 @@ describe("parseGoalSnapshot", () => {
       ["unknown status", broken((d) => void (d.status = "running"))],
       ["non-numeric setAt", broken((d) => void (d.setAt = "1000"))],
       ["non-numeric turns", broken((d) => void (d.turns = "2"))],
-      ["missing baseline", broken((d) => void delete d.baseline)],
       ["baseline with a string cost", broken((d) => void ((d.baseline as Record<string, unknown>).cost = "0.5"))],
       ["history entry with an unknown verdict", broken((d) => void (d.history = [{ turn: 1, verdict: "done", reason: "r", at: 1 }]))],
       ["history entry with a non-numeric turn", broken((d) => void (d.history = [{ turn: "1", verdict: "met", reason: "r", at: 1 }]))],

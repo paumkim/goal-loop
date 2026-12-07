@@ -218,6 +218,9 @@ export async function spend(host: RecordsHost, sessionID: string): Promise<Usage
   // In-memory first; an unadopted session falls back to the stored record so the ledger still answers.
   const record = host.goals.get(sessionID) ?? await bestEffort(host, host.deps.store.load(sessionID), "goal load", { sessionID })
   if (!record) return undefined
+  // No proved baseline (the arm-time read failed and none has seeded yet): spend is unknown,
+  // never the cumulative reading itself. The spend field is simply omitted (telemetry contract).
+  if (!record.baseline) return undefined
   if (record.final) return diffUsage(record.final, record.baseline)
   const usage = await bestEffort(host, host.deps.session.usage(sessionID), "usage", { sessionID })
   return usage && diffUsage(usage, record.baseline)

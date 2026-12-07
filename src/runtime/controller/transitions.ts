@@ -191,7 +191,7 @@ export function finish(host: TransitionsHost, record: GoalRecord, status: Exclud
       const figures = host.runtimes.get(record.sessionID)?.figures
       host.deps.emitter.changed(
         record.sessionID,
-        host.snapshot(record.sessionID, diffUsage(usage, record.baseline), figures?.contextSize, figures?.contextLimit),
+        host.snapshot(record.sessionID, record.baseline ? diffUsage(usage, record.baseline) : undefined, figures?.contextSize, figures?.contextLimit),
       )
     })
     .catch((error) => host.deps.log.warn("final spend snapshot failed", { sessionID: record.sessionID, error: errorMessage(error) }))

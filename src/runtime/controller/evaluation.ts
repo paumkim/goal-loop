@@ -136,7 +136,18 @@ export async function evaluate(
     logStaleDrop(host, record, runtime, epoch, "before evaluation")
     return
   }
-  const spendSinceBaseline = usage ? diffUsage(usage, record.baseline) : undefined
+  // Seed-on-first-successful-read: a record armed while its usage read failed has no baseline
+  // (unknown, never zero-seeded). This reading becomes the baseline and this turn's spend since
+  // arm stays undefined — the elapsed interval is unmeasured, so claiming either the cumulative
+  // total (pre-arm usage) or zero would be a fabricated figure.
+  let spendSinceBaseline: UsageSnapshot | undefined
+  if (usage) {
+    if (record.baseline) spendSinceBaseline = diffUsage(usage, record.baseline)
+    else {
+      record.baseline = usage
+      void host.commit(record)
+    }
+  }
   runtime.figures = {
     ...(spendSinceBaseline !== undefined ? { spend: spendSinceBaseline } : {}),
     ...(ctxSize !== undefined ? { contextSize: ctxSize } : {}),
