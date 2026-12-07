@@ -4775,12 +4775,13 @@
       "paths": "src/plugin/goal-loop/work-watcher.ts,src/plugin/goal-loop/work-directive.ts,script/diag/backlog-harvest.ts,test/plugin/work-loop.test.ts,test/script/backlog-harvest.test.ts,test/script/script-argv-last-mile.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html",
       "branch": "wt/empty-belt-rotation",
       "worktree": "worktree/wt-empty-belt-rotation",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-07T18:45:55Z",
-      "activityAt": "2026-12-07T18:45:55Z",
-      "activity": "claimed empty-belt-rotation — ready for work",
+      "activityAt": "2026-12-07T18:53:57Z",
+      "activity": "submitted empty-belt-rotation — awaiting merge",
       "session": "ses_daea0fbb0ffeYiMVs37nG2sw1g",
-      "sessionAt": "2026-12-07T18:45:55Z"
+      "sessionAt": "2026-12-07T18:45:55Z",
+      "submittedAt": "2026-12-07T18:53:57Z"
     },
     "tools-invalid-args-trace": {
       "agent": "tinsel-alpha",
@@ -4802,7 +4803,7 @@
       "paths": ".goal-loop/**,.term/**,test/coordinator/worktree-dir-rename.test.ts,packages/coordinator/bin/coordinator,SPEC.md,docs/changelog.html,specs/archive/workstreams.md",
       "branch": "wt/tracked-term-to-goal-loop",
       "worktree": "worktree/wt-tracked-term-to-goal-loop",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-07T18:37:29Z",
       "activityAt": "2026-12-07T18:41:16Z",
       "activity": "submitted tracked-term-to-goal-loop — awaiting merge",
@@ -4813,7 +4814,9 @@
       "forcedScopeAt": "2026-12-07T18:41:16Z",
       "forcedScopeFiles": [
         "test/coordinator/coordinator.test.ts"
-      ]
+      ],
+      "mergedAt": "2026-12-07T19:31:53Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
