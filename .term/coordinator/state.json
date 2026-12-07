@@ -4709,6 +4709,21 @@
       "submittedAt": "2026-12-07T17:45:36Z",
       "mergedAt": "2026-12-07T17:48:23Z",
       "mergedInto": "dev"
+    },
+    "jsonl-torn-tail-append": {
+      "agent": "tinsel-alpha",
+      "paths": "packages/loop/src/queue.ts,src/core/telemetry/learning-log.ts,src/core/telemetry/file-log.ts,packages/loop/test/queue.test.ts,test/runtime/learning-log.test.ts,test/runtime/file-log.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/jsonl-torn-tail-append",
+      "worktree": "worktree/wt-jsonl-torn-tail-append",
+      "status": "done",
+      "createdAt": "2026-12-07T17:52:57Z",
+      "activityAt": "2026-12-07T17:57:09Z",
+      "activity": "submitted jsonl-torn-tail-append — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T17:52:57Z",
+      "submittedAt": "2026-12-07T17:57:09Z",
+      "mergedAt": "2026-12-07T17:59:57Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
