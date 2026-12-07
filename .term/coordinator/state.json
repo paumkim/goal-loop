@@ -4751,6 +4751,21 @@
       "activity": "claimed migrate-term-to-goal-loop — ready for work",
       "session": "ses_dae500d93ffe6h8zEgs6LO4P15",
       "sessionAt": "2026-12-07T18:07:32Z"
+    },
+    "bin-malformed-config-folds": {
+      "agent": "tinsel-alpha",
+      "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/bin-malformed-config-folds",
+      "worktree": "worktree/wt-bin-malformed-config-folds",
+      "status": "done",
+      "createdAt": "2026-12-07T18:20:22Z",
+      "activityAt": "2026-12-07T18:24:59Z",
+      "activity": "submitted bin-malformed-config-folds — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T18:20:22Z",
+      "submittedAt": "2026-12-07T18:24:59Z",
+      "mergedAt": "2026-12-07T18:27:55Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
