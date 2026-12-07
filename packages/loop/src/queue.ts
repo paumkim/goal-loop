@@ -26,6 +26,9 @@ export interface Event {
 
 export type Goal = Event;
 
+/** Every state a writer can append; `load` rejects anything else as shape-invalid. */
+const GOAL_STATES: ReadonlySet<string> = new Set(["queued", "active", "done", "dropped", "planner", "stopped"]);
+
 /** Sentinel id for the stop marker. Never a real goal: goalId() is a hex content hash. */
 export const STOP_ID = "__loop_stopped__";
 
@@ -53,6 +56,21 @@ function readRaw(path: string): string {
   }
 }
 
+/** Shape gate for one parsed queue line: every writer above appends the full Event shape, so a parseable line missing `text`/`at`, with an unknown `state`, or with a non-string optional field is corruption, not a goal — skipping it keeps the last valid event for its id instead of dispatching undefined text or sorting by NaN. */
+function isEvent(value: unknown): value is Event {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const e = value as Record<string, unknown>;
+  return (
+    typeof e.id === "string" && e.id !== "" &&
+    typeof e.text === "string" &&
+    typeof e.state === "string" && GOAL_STATES.has(e.state) &&
+    typeof e.at === "number" && Number.isFinite(e.at) &&
+    (e.reason === undefined || typeof e.reason === "string") &&
+    (e.summary === undefined || typeof e.summary === "string") &&
+    (e.worker === undefined || typeof e.worker === "string")
+  );
+}
+
 export function load(path: string): Goal[] {
   const latest = new Map<string, Goal>();
   for (const line of readRaw(path).split("\n")) {
@@ -63,7 +81,7 @@ export function load(path: string): Goal[] {
     } catch {
       continue; // corrupt line: skip, never crash
     }
-    if (!e || typeof e.id !== "string" || typeof e.state !== "string") continue;
+    if (!isEvent(e)) continue;
     latest.set(e.id, e); // last event for an id wins
   }
   return [...latest.values()];
