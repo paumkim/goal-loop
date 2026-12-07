@@ -836,15 +836,19 @@ module_of() {
   esac
 }
 
-# One read of a lease field with an explicit default. The default is emitted when the
-# field is absent or jq cannot read the state file, matching every caller's old fallback.
-# The optional fourth argument overrides the state file read (submit reads the merge's
-# pre-merge snapshot while the live file is reset to HEAD; see merge_state_snapshot).
+# One read of a lease field with an explicit default. The default is emitted only when
+# the read proves the field absent (jq rc 0: no such lease/field, or a null value).
+# A failed read (rc non-zero: unreadable/corrupt state, or a lease record that is not
+# an object) propagates rc instead — unknown is never the default, because callers key
+# ownership, branch, and worktree decisions off these values and a defaulted branch
+# ("wt/<slug>") or an empty status would read as a proved answer. Every caller checks
+# rc and refuses on failure. The optional fourth argument overrides the state file
+# read (submit reads the merge's pre-merge snapshot while the live file is reset to
+# HEAD; see merge_state_snapshot).
 lease_field() {
   local slug="$1" field="$2" default="${3-}" source="${4:-$STATE_FILE}"
   jq -r --arg s "$slug" --arg f "$field" --arg d "$default" \
-    '.leases[$s][$f] // (if $d == "" then empty else $d end)' "$source" 2>/dev/null \
-    || printf '%s' "$default"
+    '.leases[$s][$f] // (if $d == "" then empty else $d end)' "$source" 2>/dev/null
 }
 
 # While a merge runs, the live state file is reset to the committed copy and the
@@ -1089,12 +1093,18 @@ do_pickup() {
     return 2
   fi
   local status paths
-  status=$(lease_field "$slug" status "")
+  if ! status=$(lease_field "$slug" status ""); then
+    printf 'error: could not read lease %s from coordinator state (state read failed)\n' "$slug" >&2
+    return 1
+  fi
   if [ -z "$status" ]; then
     printf 'error: no lease for %s (see coordinator peers/status)\n' "$slug" >&2
     return 1
   fi
-  paths=$(lease_claimed_paths "$slug")
+  if ! paths=$(lease_claimed_paths "$slug"); then
+    printf 'error: could not read the claimed paths of lease %s from coordinator state (state read failed)\n' "$slug" >&2
+    return 1
+  fi
   if [ -z "$paths" ]; then
     printf 'error: lease %s records no paths; reclaim manually: coordinator claim %s --agent %s --paths <scope> --force\n' "$slug" "$slug" "$agent" >&2
     return 1
@@ -1179,7 +1189,11 @@ do_heartbeat() {
   release_heartbeat_lock() { state_unlock; trap - EXIT; }
   trap 'release_heartbeat_lock' EXIT
   local status
-  status=$(lease_field "$slug" status)
+  if ! status=$(lease_field "$slug" status); then
+    printf 'error: could not read lease %s from coordinator state (state read failed)\n' "$slug" >&2
+    release_heartbeat_lock
+    return 1
+  fi
   if [ -z "$status" ]; then
     printf 'error: no lease for %s\n' "$slug" >&2
     release_heartbeat_lock
@@ -1263,16 +1277,50 @@ do_submit() {
   # file) between the preflight above and this lock. If the snapshot is already
   # restored away, fall back to the live file, which then carries this lease.
   [ "$lease_source" = "$STATE_FILE" ] && lease_source=$(merge_state_snapshot)
-  status=$(lease_field "$slug" status "" "$lease_source")
-  if [ -z "$status" ] && [ "$lease_source" != "$STATE_FILE" ]; then
+  if ! status=$(lease_field "$slug" status "" "$lease_source"); then
+    # Snapshot read failed (restored away mid-submit, or unreadable): the live file is
+    # the fallback, but only a proved answer there counts — unread everywhere refuses.
+    if [ "$lease_source" != "$STATE_FILE" ]; then
+      lease_source="$STATE_FILE"
+      if ! status=$(lease_field "$slug" status "" "$lease_source"); then
+        printf 'error: could not read lease %s from coordinator state (state read failed); refusing to submit over unread state\n' "$slug" >&2
+        release_submit_lock
+        exit 1
+      fi
+    else
+      printf 'error: could not read lease %s from coordinator state (state read failed); refusing to submit over unread state\n' "$slug" >&2
+      release_submit_lock
+      exit 1
+    fi
+  elif [ -z "$status" ] && [ "$lease_source" != "$STATE_FILE" ]; then
     lease_source="$STATE_FILE"
-    status=$(lease_field "$slug" status "" "$lease_source")
+    if ! status=$(lease_field "$slug" status "" "$lease_source"); then
+      printf 'error: could not read lease %s from coordinator state (state read failed); refusing to submit over unread state\n' "$slug" >&2
+      release_submit_lock
+      exit 1
+    fi
   fi
-  lease_branch=$(lease_field "$slug" branch "" "$lease_source")
-  lease_worktree=$(lease_field "$slug" worktree "" "$lease_source")
+  if ! lease_branch=$(lease_field "$slug" branch "" "$lease_source"); then
+    printf 'error: could not read the branch of lease %s from coordinator state (state read failed); refusing to submit over unread state\n' "$slug" >&2
+    release_submit_lock
+    exit 1
+  fi
+  if ! lease_worktree=$(lease_field "$slug" worktree "" "$lease_source"); then
+    printf 'error: could not read the worktree of lease %s from coordinator state (state read failed); refusing to submit over unread state\n' "$slug" >&2
+    release_submit_lock
+    exit 1
+  fi
   warn_legacy_lease_path "$lease_worktree"
-  lease_agent=$(lease_field "$slug" agent "" "$lease_source")
-  claimed_paths=$(lease_claimed_paths "$slug" "$lease_source")
+  if ! lease_agent=$(lease_field "$slug" agent "" "$lease_source"); then
+    printf 'error: could not read the agent of lease %s from coordinator state (state read failed); refusing to submit over unread state\n' "$slug" >&2
+    release_submit_lock
+    exit 1
+  fi
+  if ! claimed_paths=$(lease_claimed_paths "$slug" "$lease_source"); then
+    printf 'error: could not read the claimed paths of lease %s from coordinator state (state read failed); refusing to submit over unread state\n' "$slug" >&2
+    release_submit_lock
+    exit 1
+  fi
   if [ -z "$status" ]; then
     printf 'error: no claimed lease for %s (run claim first)\n' "$slug" >&2
     release_submit_lock
@@ -1371,11 +1419,27 @@ do_submit() {
   state_lock
   trap 'release_submit_lock' EXIT
   [ "$lease_source" = "$STATE_FILE" ] && lease_source=$(merge_state_snapshot)
-  status=$(lease_field "$slug" status "" "$lease_source")
-  if [ -z "$status" ] && [ "$lease_source" != "$STATE_FILE" ]; then
+  if ! status=$(lease_field "$slug" status "" "$lease_source"); then
+    if [ "$lease_source" != "$STATE_FILE" ]; then
+      lease_source="$STATE_FILE"
+      if ! status=$(lease_field "$slug" status "" "$lease_source"); then
+        printf 'error: could not read lease %s from coordinator state (state read failed); refusing to submit over unread state\n' "$slug" >&2
+        release_submit_lock
+        exit 1
+      fi
+    else
+      printf 'error: could not read lease %s from coordinator state (state read failed); refusing to submit over unread state\n' "$slug" >&2
+      release_submit_lock
+      exit 1
+    fi
+  elif [ -z "$status" ] && [ "$lease_source" != "$STATE_FILE" ]; then
     # Snapshot already restored away: the live file carries this lease again.
     lease_source="$STATE_FILE"
-    status=$(lease_field "$slug" status "" "$lease_source")
+    if ! status=$(lease_field "$slug" status "" "$lease_source"); then
+      printf 'error: could not read lease %s from coordinator state (state read failed); refusing to submit over unread state\n' "$slug" >&2
+      release_submit_lock
+      exit 1
+    fi
   fi
   # Private copy of the snapshot for the write below: the merge's restore deletes
   # the stash outside this lock, so the published path can vanish mid-submit.
@@ -1388,11 +1452,23 @@ do_submit() {
       [ -n "$snap_copy" ] && rm -f "$snap_copy"
       snap_copy=""
       lease_source="$STATE_FILE"
-      status=$(lease_field "$slug" status "" "$lease_source")
+      if ! status=$(lease_field "$slug" status "" "$lease_source"); then
+        printf 'error: could not read lease %s from coordinator state (state read failed); refusing to submit over unread state\n' "$slug" >&2
+        release_submit_lock
+        exit 1
+      fi
     fi
   fi
-  lease_branch=$(lease_field "$slug" branch "" "$lease_source")
-  lease_worktree=$(lease_field "$slug" worktree "" "$lease_source")
+  if ! lease_branch=$(lease_field "$slug" branch "" "$lease_source"); then
+    printf 'error: could not read the branch of lease %s from coordinator state (state read failed); refusing to submit over unread state\n' "$slug" >&2
+    release_submit_lock
+    exit 1
+  fi
+  if ! lease_worktree=$(lease_field "$slug" worktree "" "$lease_source"); then
+    printf 'error: could not read the worktree of lease %s from coordinator state (state read failed); refusing to submit over unread state\n' "$slug" >&2
+    release_submit_lock
+    exit 1
+  fi
   warn_legacy_lease_path "$lease_worktree"
   if [ "$status" != "claimed" ] || [ "$lease_branch" != "$branch" ] || { [ -n "$lease_worktree" ] && [ "$lease_worktree" != "$cur_worktree_rel" ] && [ "$lease_worktree" != "$expected_worktree" ]; }; then
     printf 'error: lease %s changed or does not match the current worktree; re-run submit\n' "$slug" >&2
@@ -1469,7 +1545,11 @@ do_release() {
   release_release_lock() { state_unlock; trap - EXIT; }
   trap 'release_release_lock' EXIT
   local status branch wt_rel wt_abs recorded
-  status=$(lease_field "$slug" status)
+  if ! status=$(lease_field "$slug" status); then
+    printf 'error: could not read lease %s from coordinator state (state read failed)\n' "$slug" >&2
+    release_release_lock
+    exit 1
+  fi
   if [ -z "$status" ]; then
     printf 'error: no lease for %s\n' "$slug" >&2
     release_release_lock
@@ -1486,8 +1566,16 @@ do_release() {
     exit 1
   fi
 
-  branch=$(lease_field "$slug" branch "wt/$slug")
-  recorded=$(lease_field "$slug" worktree)
+  if ! branch=$(lease_field "$slug" branch "wt/$slug"); then
+    printf 'error: could not read the branch of lease %s from coordinator state (state read failed)\n' "$slug" >&2
+    release_release_lock
+    exit 1
+  fi
+  if ! recorded=$(lease_field "$slug" worktree); then
+    printf 'error: could not read the worktree of lease %s from coordinator state (state read failed)\n' "$slug" >&2
+    release_release_lock
+    exit 1
+  fi
   if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
     printf 'error: lease %s records a worktree outside %s/; refusing to touch it\n' "$slug" "$WORKTREE_DIR" >&2
     release_release_lock
@@ -1724,7 +1812,12 @@ preflight_merge_risks() {
   touched_count=$(printf '%s' "$touched" | grep -c . || true)
   printf 'preflight: merge touches %s file(s)\n' "${touched_count:-0}"
   printf '%s\n' "$touched" | sed 's/^/  /'
-  others=$(jq -r '.leases | to_entries | map(select(.value.status != "done")) | .[].key' "$state_src" 2>/dev/null || true)
+  local others_read_ok=1
+  if ! others=$(jq -r '.leases | to_entries | map(select(.value.status != "done")) | .[].key' "$state_src" 2>/dev/null); then
+    others=""
+    others_read_ok=0
+    printf 'preflight: warning: could not read non-done leases from coordinator state (state read failed); overlap warnings skipped\n' >&2
+  fi
   for other in $others; do
     [ "$other" = "$slug" ] && continue
     ostatus=$(jq -r --arg o "$other" '.leases[$o].status' "$state_src" 2>/dev/null || printf '?')
@@ -1741,7 +1834,7 @@ preflight_merge_risks() {
       printf 'preflight: WARNING: lease %s (agent %s, status %s, paths %s) overlaps this merge — it will need a rebase onto %s and a re-run of its checks after this merge lands\n' "$other" "$(plain_text "$agency")" "$ostatus" "$(plain_text "$opaths")" "$DEV_BRANCH" >&2
     fi
   done
-  [ "$overlap_found" = "0" ] && printf 'preflight: no non-done lease overlaps this merge\n'
+  [ "$others_read_ok" -eq 1 ] && [ "$overlap_found" = "0" ] && printf 'preflight: no non-done lease overlaps this merge\n'
 
   # Semantic risk: a literal path-overlap check cannot see two leases touching different files of the same module
   # (shared APIs, shared test surface). Warn — never block — so the submitting agents know to re-validate.
@@ -1761,7 +1854,7 @@ preflight_merge_risks() {
       printf 'preflight: SEMANTIC-RISK: lease %s (agent %s) shares module(s) %s with this merge; re-run its checks after this merge lands\n' "$other" "$agency" "$shared" >&2
     fi
   done
-  [ "$semantic_found" = "0" ] && printf 'preflight: no shared-module semantic risk with active leases\n'
+  [ "$others_read_ok" -eq 1 ] && [ "$semantic_found" = "0" ] && printf 'preflight: no shared-module semantic risk with active leases\n'
 }
 
 # Append one verdict to the local coordinator ledger. Append-only; the merge lock already
@@ -2509,7 +2602,11 @@ do_identify() {
   release_identify_lock() { state_unlock; trap - EXIT; }
   trap 'release_identify_lock' EXIT
   local status clash
-  status=$(lease_field "$slug" status)
+  if ! status=$(lease_field "$slug" status); then
+    printf 'error: could not read lease %s from coordinator state (state read failed)\n' "$slug" >&2
+    release_identify_lock
+    return 1
+  fi
   if [ -z "$status" ]; then
     printf 'error: no lease for %s\n' "$slug" >&2
     release_identify_lock
@@ -2522,9 +2619,13 @@ do_identify() {
   fi
   # One messaging address per live agent. Two leases sharing an inbox would cross-wire
   # replies and make the room look smaller than it is.
-  clash=$(jq -r --arg s "$slug" --arg session "$session" \
+  if ! clash=$(jq -r --arg s "$slug" --arg session "$session" \
     '[.leases | to_entries[] | select(.key != $s and .value.status != "done" and .value.session == $session) | .key] | join(",")' \
-    "$STATE_FILE" 2>/dev/null || true)
+    "$STATE_FILE" 2>/dev/null); then
+    printf 'error: could not read leases from coordinator state (state read failed); refusing to register a session over unread state\n' >&2
+    release_identify_lock
+    return 1
+  fi
   if [ -n "$clash" ]; then
     printf 'error: session %s is already registered by %s\n' "$session" "$clash" >&2
     release_identify_lock
