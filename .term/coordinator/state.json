@@ -4448,6 +4448,26 @@
       ],
       "mergedAt": "2026-12-07T13:38:39Z",
       "mergedInto": "dev"
+    },
+    "runtime-read-unknowns": {
+      "agent": "build",
+      "paths": "src/runtime/background.ts,src/runtime/store.ts,src/runtime/controller/records.ts,src/runtime/rpc-handlers.ts,test/runtime/background-tracker.test.ts,test/runtime/store.test.ts,test/core/rpc-handlers.test.ts,test/runtime/terminal-goal-retention.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/runtime-read-unknowns",
+      "worktree": "worktree/wt-runtime-read-unknowns",
+      "status": "done",
+      "createdAt": "2026-12-07T13:43:44Z",
+      "activityAt": "2026-12-07T13:49:04Z",
+      "activity": "submitted runtime-read-unknowns — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T13:43:44Z",
+      "submittedAt": "2026-12-07T13:49:04Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-07T13:49:04Z",
+      "forcedScopeFiles": [
+        "src/runtime/ports.ts"
+      ],
+      "mergedAt": "2026-12-07T13:51:55Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
