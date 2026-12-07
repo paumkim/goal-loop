@@ -106,12 +106,18 @@ export const MAX_BUSY_RETRIES = 5
  * a user-launched server) carry no such marker. A nested worker shares the goal owner's working
  * directory and plugin storage, so arming a goal there would run a second evaluator on the same
  * work — with a different judge prefix and digest — while the goal owner's live judge is already
- * the single verdict authority. Absent or unparseable markers are treated as top-level.
+ * the single verdict authority. An absent marker is proved top-level; a present-but-unparseable
+ * marker (garbage, negative, blank, or non-string) is unknown and reads as nested — abstaining
+ * from judging is the safe direction, since a second judge on the owner's work is worse than a
+ * missed local verdict.
  */
 export function isNestedHeadless(env: NodeJS.ProcessEnv = process.env): boolean {
   const raw = env.OPENCODE_HEADLESS_DEPTH
-  if (typeof raw !== "string" || !/^\d+$/.test(raw.trim())) return false
-  return Number.parseInt(raw.trim(), 10) > 0
+  if (raw === undefined) return false
+  if (typeof raw !== "string") return true
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) return true
+  return Number.parseInt(trimmed, 10) > 0
 }
 
 /**
