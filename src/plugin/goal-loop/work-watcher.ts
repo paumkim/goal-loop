@@ -108,6 +108,14 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   const sessions = new Map<string, WorkWatchState>()
   /** String() of the last reported idle-probe failure per session; an identical repeat stays silent until a probe succeeds. */
   const lastIdleProbeError = new Map<string, string>()
+  /** String() of the last reported invalid-record failure per session; hydrate runs every tick, so one corrupt record must not spam. A valid record (or a clean scan) clears it. */
+  const lastInvalidRecordError = new Map<string, string>()
+  const warnInvalidRecordOnce = (sessionID: string): void => {
+    const signature = String(new Error("goal work-loop record has invalid shape"))
+    if (lastInvalidRecordError.get(sessionID) === signature) return
+    lastInvalidRecordError.set(sessionID, signature)
+    deps.log?.warn("goal work-loop state record invalid", { sessionID, error: signature })
+  }
   /** Per-session write chains: transitions land in storage in the order they happened here. */
   const chains = new Map<string, Promise<void>>()
   let ticking = false
@@ -159,12 +167,21 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     if (!deps.storage) return
     try {
       const stored = new Map<string, WorkWatchState>()
+      let sawInvalid = false
       let after: string | undefined
       do {
         const page = await deps.storage.scan({ prefix: RECORD_PREFIX, limit: 200, ...(after ? { after } : {}) })
         for (const entry of page.entries) {
           const record = parseRecord(entry.key, entry.value)
-          if (record) stored.set(record.sessionID, { reportSeen: record.reportSeen, idleSince: record.idleSinceMs, armedAtMs: record.armedAtMs })
+          if (record) {
+            stored.set(record.sessionID, { reportSeen: record.reportSeen, idleSince: record.idleSinceMs, armedAtMs: record.armedAtMs })
+            lastInvalidRecordError.delete(record.sessionID)
+          } else {
+            // A present-but-corrupt record is not proof of a deliberate stop (which removes the
+            // key): warn once, and below skip the deletion sweep so the live arm survives.
+            sawInvalid = true
+            warnInvalidRecordOnce(entry.key.slice(RECORD_PREFIX.length))
+          }
         }
         after = page.next
       } while (after)
@@ -172,8 +189,13 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       for (const [sessionID, state] of stored) {
         if (!chains.has(sessionID)) sessions.set(sessionID, state)
       }
-      for (const sessionID of [...sessions.keys()]) {
-        if (!stored.has(sessionID) && !chains.has(sessionID)) sessions.delete(sessionID)
+      if (!sawInvalid) {
+        // A clean scan proves absence: it re-arms the invalid-record report, and disarms sessions
+        // whose record is gone (the deliberate stop path removes the key before this scan).
+        lastInvalidRecordError.clear()
+        for (const sessionID of [...sessions.keys()]) {
+          if (!stored.has(sessionID) && !chains.has(sessionID)) sessions.delete(sessionID)
+        }
       }
     } catch (error) {
       deps.log?.warn("goal work-loop state restore failed", { error: String(error) })
@@ -182,6 +204,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   const arm = (sessionID: string): void => {
     if (!isSessionId(sessionID)) return
     lastIdleProbeError.delete(sessionID)
+    lastInvalidRecordError.delete(sessionID)
     const state: WorkWatchState = { reportSeen: false, idleSince: undefined, armedAtMs: deps.now() }
     sessions.set(sessionID, state)
     void saveState(sessionID, state)

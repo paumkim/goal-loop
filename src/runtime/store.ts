@@ -35,6 +35,17 @@ function isRecord(value: unknown): value is GoalRecord {
  */
 export class GoalStore {
   private readonly chains = new Map<string, Promise<void>>()
+  /** Signature of the last shape-invalid report per session: reads run on RPC/tick cadence, so one corrupt record must not spam onError. A valid or missing record clears it. */
+  private readonly malformedBySession = new Map<string, string>()
+
+  /** Report a present-but-malformed record once per session (missing stays silent): corrupt folds to "absent" like the mirror, but must leave a trace. */
+  private reportMalformedOnce(sessionID: string): void {
+    const error = new Error("goal record has invalid shape")
+    const signature = String(error)
+    if (this.malformedBySession.get(sessionID) === signature) return
+    this.malformedBySession.set(sessionID, signature)
+    this.observeError(error)
+  }
 
   constructor(
     private readonly storage: StoragePort,
@@ -53,7 +64,7 @@ export class GoalStore {
     return this.enqueue(sessionID, () => this.storage.remove(keyFor(sessionID)))
   }
 
-  /** Reads one record; undefined when missing or malformed. A failed read also folds to undefined, but surfaces through onError first. */
+  /** Reads one record; undefined when missing or malformed. A failed read also folds to undefined, but surfaces through onError first; a malformed value is reported once, a missing one never. */
   async load(sessionID: string): Promise<GoalRecord | undefined> {
     let stored: unknown
     try {
@@ -64,7 +75,16 @@ export class GoalStore {
       this.observeError(error)
       return undefined
     }
-    return isRecord(stored) ? stored : undefined
+    if (stored === undefined) {
+      this.malformedBySession.delete(sessionID)
+      return undefined
+    }
+    if (!isRecord(stored)) {
+      this.reportMalformedOnce(sessionID)
+      return undefined
+    }
+    this.malformedBySession.delete(sessionID)
+    return stored
   }
 
   /** Fenced error-hook call shared by reads and queued writes: a throwing hook must never break either path. */
@@ -99,7 +119,11 @@ export class GoalStore {
     do {
       const page = await this.storage.scan({ prefix: PREFIX, limit: 200, ...(after ? { after } : {}) })
       for (const entry of page.entries) {
-        if (!isRecord(entry.value)) continue
+        if (!isRecord(entry.value)) {
+          this.reportMalformedOnce(entry.key.slice(PREFIX.length))
+          continue
+        }
+        this.malformedBySession.delete(entry.value.sessionID)
         const dir = entry.value.directory
         const list = byDirectory.get(dir)
         if (list) list.push(entry.value)
@@ -146,7 +170,14 @@ export class GoalStore {
     try {
       do {
         const page = await this.storage.scan({ prefix: PREFIX, limit: 200, ...(after ? { after } : {}) })
-        for (const entry of page.entries) if (isRecord(entry.value) && isLive(entry.value.status)) found.push(entry.value)
+        for (const entry of page.entries) {
+          if (!isRecord(entry.value)) {
+            this.reportMalformedOnce(entry.key.slice(PREFIX.length))
+            continue
+          }
+          this.malformedBySession.delete(entry.value.sessionID)
+          if (isLive(entry.value.status)) found.push(entry.value)
+        }
         after = page.next
       } while (after)
     } catch (error) {
