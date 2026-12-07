@@ -93,6 +93,10 @@ const flagShapeError = (args: ParsedArgs, allowedFlags: readonly string[], numer
   for (const name of args.flags.keys()) {
     if (!allowedFlags.includes(name)) return `unknown flag: --${name}`
   }
+  // A repeated valued flag silently last-wins; only daemon --watch is repeatable.
+  for (const name of allowedFlags) {
+    if (name !== "watch" && (args.repeated.get(name)?.length ?? 0) > 1) return `--${name} given twice`
+  }
   for (const name of allowedFlags) {
     const flagValue = args.flags.get(name)
     if (flagValue === undefined) continue
@@ -208,10 +212,12 @@ export async function main(argv: readonly string[]): Promise<number> {
     case "help":
     case "--help":
     case "-h":
+      if (rest.length > 0) return stderrError("-h/--help must be the only argument")
       process.stdout.write(HELP)
       return 0
     case "--version":
     case "version":
+      if (rest.length > 0) return stderrError("--version must be the only argument")
       printJson({ name: "local-context", version: VERSION })
       return 0
     case "daemon": {

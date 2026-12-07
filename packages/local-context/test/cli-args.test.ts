@@ -24,6 +24,13 @@ const runCli = (args: readonly string[]): RunResult => {
   return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
 }
 
+// Raw spawn without the appended --db, for help/version cases where any extra
+// token (including --db) must count as an extra argument.
+const rawRun = (args: readonly string[]): RunResult => {
+  const spawned = spawnSync("bun", [CLI, ...args], { encoding: "utf8", timeout: 30_000 })
+  return { status: spawned.status, stdout: spawned.stdout ?? "", stderr: spawned.stderr ?? "" }
+}
+
 const runShellHook = (args: readonly string[]): RunResult => {
   const result = spawnSync("bun", [CLI, "shell-hook", ...args], { encoding: "utf8", timeout: 30_000 })
   return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
@@ -103,6 +110,43 @@ describe("local-context CLI argument validation", () => {
     const run = runCli(["daemon", "--debounce-ms", "abc"])
     expect(run.status).toBe(2)
     expect(run.stderr).toContain("--debounce-ms needs a number")
+  })
+
+  test("recent with a duplicate --limit exits 2 instead of silently last-winning", () => {
+    const run = runCli(["recent", "--limit", "1", "--limit", "9"])
+    expect(run.status).toBe(2)
+    expect(run.stdout).toContain("given twice")
+  })
+
+  test("status with a duplicate --socket exits 2 on stderr", () => {
+    const run = runCli(["status", "--socket", "a", "--socket", "b"])
+    expect(run.status).toBe(2)
+    expect(run.stderr).toContain("given twice")
+  })
+
+  test("help with extra arguments exits 2 instead of printing help", () => {
+    for (const args of [["--help", "extra"], ["help", "extra"]]) {
+      const run = rawRun(args)
+      expect(run.status).toBe(2)
+      expect(run.stderr).toContain("must be the only argument")
+      expect(run.stdout).toBe("")
+    }
+  })
+
+  test("--version with extra arguments exits 2 instead of printing the version", () => {
+    const run = rawRun(["--version", "extra"])
+    expect(run.status).toBe(2)
+    expect(run.stderr).toContain("must be the only argument")
+    expect(run.stdout).toBe("")
+  })
+
+  test("sole --help and --version still exit 0", () => {
+    const helpRun = rawRun(["--help"])
+    expect(helpRun.status).toBe(0)
+    expect(helpRun.stdout).toContain("local-context")
+    const versionRun = rawRun(["--version"])
+    expect(versionRun.status).toBe(0)
+    expect(versionRun.stdout).toContain('"version"')
   })
 
   test("emit-shell stays lenient: unknown flags are dropped, exit stays 0", () => {

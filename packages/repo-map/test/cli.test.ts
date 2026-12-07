@@ -73,6 +73,44 @@ describe("repo-map CLI argument validation", () => {
     }
   })
 
+  test("duplicate valued flags exit 2 instead of silently last-winning", () => {
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      const rootRun = runCli(fixture.root, ["map", "--root", fixture.root, "--root", fixture.root])
+      expect(rootRun.status).toBe(2)
+      expect(rootRun.stderr).toContain("given twice")
+      const budgetRun = runCli(fixture.root, ["map", "--budget", "100", "--budget", "200"])
+      expect(budgetRun.status).toBe(2)
+      expect(budgetRun.stderr).toContain("given twice")
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("help with extra arguments exits 2 instead of printing usage", () => {
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      for (const args of [["--help", "extra"], ["map", "--json", "--help"]]) {
+        const run = runCli(fixture.root, args)
+        expect(run.status).toBe(2)
+        expect(run.stderr).toContain("must be the only argument")
+      }
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("map --help as the sole flag still prints usage and exits 0", () => {
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      const run = runCli(fixture.root, ["map", "--help"])
+      expect(run.status).toBe(0)
+      expect(run.stdout).toContain("usage: repo-map")
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   test("flags-first invocation defaults to the map command", () => {
     const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
     try {
