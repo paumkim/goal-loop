@@ -43,7 +43,8 @@ function warningsDuring(run: () => void): string[] {
   const warnings: string[] = []
   const original = console.warn
   console.warn = (...args: unknown[]): void => {
-    warnings.push(args.map(String).join(" "))
+    // Serialize object args (the mirror warn carries {sessionID, error}) so detail assertions can see them.
+    warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg) ?? String(arg))).join(" "))
   }
   try {
     run()
@@ -141,6 +142,38 @@ describe("createGoalMirror", () => {
     writeFileSync(join(dir, "ses_m.json"), "{ not json", "utf8")
     const second = warningsDuring(() => expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined())
     expect(second.filter((line) => line.includes("goal mirror read failed")).length).toBe(1)
+  })
+
+  test("a shape-invalid mirror record warns once per distinct failure, like malformed JSON", () => {
+    const mirror = createGoalMirror(dir)
+    // Well-formed JSON whose snapshot shape is wrong: this used to fold silently to "absent" while
+    // malformed JSON warned, so a corrupt-shape mirror read as no-goal with no trace.
+    writeFileSync(join(dir, "ses_m.json"), JSON.stringify({ version: 1, sessionID: "ses_m", status: "achieved" }), "utf8")
+    const first = warningsDuring(() => {
+      expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined()
+      expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined()
+    })
+    expect(first.filter((line) => line.includes("goal mirror read failed")).length).toBe(1)
+    expect(first.some((line) => line.includes("invalid shape"))).toBe(true)
+    // Recovery re-arms the warning, same posture as the malformed-JSON path.
+    mirror.write(record())
+    expect(mirror.read("ses_m", "/tmp/m")?.status).toBe("active")
+    writeFileSync(join(dir, "ses_m.json"), JSON.stringify({ version: 1, sessionID: "ses_m", status: "achieved" }), "utf8")
+    const second = warningsDuring(() => expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined())
+    expect(second.filter((line) => line.includes("goal mirror read failed")).length).toBe(1)
+  })
+
+  test("a mirror record carrying another session's ID warns instead of passing as absent", () => {
+    const mirror = createGoalMirror(dir)
+    // The record is well-shaped but corrupt for this file: its sessionID disagrees with the
+    // requested session, and that used to fold silently to "no goal" with no trace.
+    writeFileSync(join(dir, "ses_m.json"), JSON.stringify(record({ sessionID: "ses_other" })), "utf8")
+    const warnings = warningsDuring(() => {
+      expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined()
+      expect(mirror.read("ses_m", "/tmp/m")).toBeUndefined()
+    })
+    expect(warnings.filter((line) => line.includes("goal mirror read failed")).length).toBe(1)
+    expect(warnings.some((line) => line.includes("sessionID mismatch"))).toBe(true)
   })
 
   test("an unreadable mirror (a directory at the file path) warns instead of passing as absent", () => {
