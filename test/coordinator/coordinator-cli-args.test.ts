@@ -225,3 +225,211 @@ describe("coordinator empty = value validation", () => {
     expect(JSON.parse(result.stdout).leases).toEqual({})
   })
 })
+
+describe("coordinator duplicate valued-flag validation", () => {
+  test("claim with a duplicated --agent exits 1 and creates no lease (space and = forms)", () => {
+    setup()
+    const space = run(dir, ["claim", "task", "--agent", "a", "--agent", "b", "--paths", "src"])
+    expect(space.status).toBe(1)
+    expect(space.stderr).toContain("--agent given twice")
+    expect(leases()).toEqual({})
+    const mixed = run(dir, ["claim", "task", "--agent", "a", "--agent=b", "--paths", "src"])
+    expect(mixed.status).toBe(1)
+    expect(mixed.stderr).toContain("--agent given twice")
+    expect(leases()).toEqual({})
+  })
+
+  test("claim with a duplicated --paths exits 1 and creates no lease", () => {
+    setup()
+    const result = run(dir, ["claim", "task", "--agent", "a", "--paths", "src/x", "--paths", "src/y"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("--paths given twice")
+    expect(leases()).toEqual({})
+  })
+
+  test("pickup with a duplicated --agent exits 2 and leaves the lease agent unchanged", () => {
+    setup()
+    const claimed = run(dir, ["claim", "s1", "--agent", "orig", "--paths", "src/x"])
+    expect(claimed.status).toBe(0)
+    const result = run(dir, ["pickup", "s1", "--agent", "a", "--agent", "b"])
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain("--agent given twice")
+    expect(leases().s1.agent).toBe("orig")
+  })
+
+  test("heartbeat with a duplicated --note or --slug exits 2", () => {
+    setup()
+    const claimed = run(dir, ["claim", "s1", "--agent", "orig", "--paths", "src/x"])
+    expect(claimed.status).toBe(0)
+    const note = run(dir, ["heartbeat", "--slug", "s1", "--note", "n1", "--note", "n2"])
+    expect(note.status).toBe(2)
+    expect(note.stderr).toContain("--note given twice")
+    const slug = run(dir, ["heartbeat", "--slug", "s1", "--slug", "s1"])
+    expect(slug.status).toBe(2)
+    expect(slug.stderr).toContain("--slug given twice")
+  })
+
+  test("identify with a duplicated --slug exits 2", () => {
+    setup()
+    const claimed = run(dir, ["claim", "s1", "--agent", "orig", "--paths", "src/x"])
+    expect(claimed.status).toBe(0)
+    const result = run(dir, ["identify", "ses_1", "--slug", "s1", "--slug", "s1"])
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain("--slug given twice")
+  })
+
+  test("checklist with a duplicated --slug exits 1", () => {
+    setup()
+    const result = run(dir, ["checklist", "--slug", "a", "--slug", "b"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("--slug given twice")
+  })
+
+  test("await-merge with a duplicated --timeout exits 1", () => {
+    setup()
+    const result = run(dir, ["await-merge", "--timeout", "5", "--timeout", "9"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("--timeout given twice")
+  })
+
+  test("merge-next with a duplicated --target exits 1 before any lease lookup", () => {
+    setup()
+    const result = run(dir, ["merge-next", "--target", "aaa", "--target", "bbb"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("--target given twice")
+    expect(result.stderr).not.toContain("no lease")
+  })
+})
+
+describe("coordinator flag-eaten value validation", () => {
+  test("pickup --agent with a flag-like value exits 2 before the reclaiming print", () => {
+    setup()
+    const claimed = run(dir, ["claim", "s1", "--agent", "orig", "--paths", "src/x"])
+    expect(claimed.status).toBe(0)
+    const result = run(dir, ["pickup", "s1", "--agent", "--bogus"])
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain("--agent requires a value")
+    expect(result.stdout).not.toContain("reclaiming")
+    expect(leases().s1.agent).toBe("orig")
+  })
+
+  test("heartbeat --note with a flag-like value exits 1", () => {
+    setup()
+    const claimed = run(dir, ["claim", "s1", "--agent", "orig", "--paths", "src/x"])
+    expect(claimed.status).toBe(0)
+    const result = run(dir, ["heartbeat", "--slug", "s1", "--note", "--slug"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("--note requires a value")
+  })
+
+  test("heartbeat --note <v> still records the activity note", () => {
+    setup()
+    const claimed = run(dir, ["claim", "s1", "--agent", "orig", "--paths", "src/x"])
+    expect(claimed.status).toBe(0)
+    const result = run(dir, ["heartbeat", "--slug", "s1", "--note", "hello"])
+    expect(result.status).toBe(0)
+    expect(leases().s1.activity).toBe("hello")
+  })
+
+  test("identify --slug with a flag-like value exits 1", () => {
+    setup()
+    const claimed = run(dir, ["claim", "s1", "--agent", "orig", "--paths", "src/x"])
+    expect(claimed.status).toBe(0)
+    const result = run(dir, ["identify", "ses_1", "--slug", "--bogus"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("--slug requires a value")
+  })
+})
+
+describe("coordinator await-merge timeout bounds", () => {
+  test("await-merge --timeout rejects a value too long for bash arithmetic", () => {
+    setup()
+    const result = run(dir, ["await-merge", "--timeout", "99999999999999999999999"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("--timeout must be a non-negative integer")
+  })
+
+  test("await-merge --timeout with a small value still exits 0 when the lock is clear", () => {
+    setup()
+    const result = run(dir, ["await-merge", "--timeout", "1"])
+    expect(result.status).toBe(0)
+    expect(JSON.parse(result.stdout).mergeInProgress).toBe(false)
+  })
+})
+
+describe("coordinator sole-help validation", () => {
+  test("claim --help with extra arguments exits 1 in either order", () => {
+    setup()
+    const first = run(dir, ["claim", "--help", "extra"])
+    expect(first.status).toBe(1)
+    expect(first.stderr).toContain("must be the only argument")
+    const second = run(dir, ["claim", "task", "--agent", "a", "--help"])
+    expect(second.status).toBe(1)
+    expect(second.stderr).toContain("must be the only argument")
+    expect(leases()).toEqual({})
+  })
+
+  test("claim --help alone prints usage and exits 0", () => {
+    setup()
+    const result = run(dir, ["claim", "--help"])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("usage: coordinator claim")
+  })
+
+  test("doctor --help extra exits 2", () => {
+    setup()
+    const result = run(dir, ["doctor", "--help", "extra"])
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain("must be the only argument")
+  })
+
+  test("peers --help extra exits 2", () => {
+    setup()
+    const result = run(dir, ["peers", "--help", "extra"])
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain("must be the only argument")
+  })
+
+  test("status --help --json exits 1", () => {
+    setup()
+    const result = run(dir, ["status", "--help", "--json"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("must be the only argument")
+  })
+
+  test("queue --json --help exits 1", () => {
+    setup()
+    const result = run(dir, ["queue", "--json", "--help"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("must be the only argument")
+  })
+
+  test("merge-done some-slug --help exits 1", () => {
+    setup()
+    const result = run(dir, ["merge-done", "some-slug", "--help"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("must be the only argument")
+  })
+
+  test("submit --force --help exits 1", () => {
+    setup()
+    const result = run(dir, ["submit", "--force", "--help"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("must be the only argument")
+  })
+
+  test("top-level --help extra exits 1 with usage on stderr", () => {
+    setup()
+    const result = run(dir, ["--help", "extra"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("must be the only argument")
+    expect(result.stderr).toContain("usage: coordinator")
+  })
+
+  test("top-level --help alone prints usage and exits 0", () => {
+    setup()
+    const result = run(dir, ["--help"])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("usage: coordinator")
+  })
+})
