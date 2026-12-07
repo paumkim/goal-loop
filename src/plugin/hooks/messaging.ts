@@ -97,11 +97,12 @@ export function setupMessaging(deps: MessagingDeps) {
       .catch((error) => log.warn("goal standby restore failed", { error: String(error) }))
   }
   const agentIdFor = async (sessionID: string): Promise<string> => {
-    // A failed lookup falls back to the session's own address below, so a send still lands — but
-    // silently addressing mail to the child instead of its parent is a misdelivery nobody can see.
+    // A failed lookup is unknown, not the session's own address: falling back to the child's id filed
+    // mail under the child, where its parent (the only reader) would never drain it, while the sender
+    // was told it landed. Reject instead so every caller fails loud and writes nothing.
     const info = await ctx.session.get({ sessionID }).catch((error) => {
       log.warn("goal agent session lookup failed", { sessionID, error: String(error) })
-      return undefined
+      throw error
     }) as { parentID?: unknown } | undefined
     const parent = info?.parentID
     return typeof parent === "string" && parent !== "" && parent !== sessionID ? parent : sessionID

@@ -446,7 +446,7 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     }
   })
 
-  test("a failed session lookup is warned, and the caller still falls back to its own address", async () => {
+  test("a failed session lookup is warned and rejects instead of falling back to its own address", async () => {
     const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
     const messaging = setupMessaging({
       ctx: {
@@ -477,9 +477,102 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
         throw new Error("not used")
       },
     } as any)
-    // The fallback is the point: a lookup failure must not break the send, only name itself in the log.
-    expect(await messaging.agentIdFor("ses_worker")).toBe("ses_worker")
+    // A failed lookup is unknown, not the session's own address: callers must fail loud rather than
+    // silently filing mail under the child instead of its parent.
+    await expect(messaging.agentIdFor("ses_worker")).rejects.toThrow("host session lookup down")
     expect(warnings).toEqual([{ message: "goal agent session lookup failed", fields: { sessionID: "ses_worker", error: "Error: host session lookup down" } }])
+  })
+
+  test("goal_msg_send writes nothing when the sender address lookup fails", async () => {
+    const { ctx, calls, storage, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_A", "ses_parent_A")
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    const realGet = (ctx.session as any).get
+    ;(ctx.session as any).get = async (input: any) => {
+      if (input?.sessionID === "ses_worker_A") throw new Error("host session lookup down")
+      return realGet(input)
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const sendOutcome = await send.execute({ to: "ses_worker_B", text: "must not land" }, toolContext("ses_worker_A"))
+      expect(String(sendOutcome.content)).toContain("could not resolve")
+      expect(String(sendOutcome.content)).toContain("not sent")
+      expect([...storage.keys()].some((key: string) => key.startsWith("goal/msg/"))).toBe(false)
+      expect(calls.prompts).toHaveLength(0)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("goal_msg_send writes nothing when the recipient address lookup fails", async () => {
+    const { ctx, calls, storage, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_A", "ses_parent_A")
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    const realGet = (ctx.session as any).get
+    ;(ctx.session as any).get = async (input: any) => {
+      if (input?.sessionID === "ses_worker_B") throw new Error("host session lookup down")
+      return realGet(input)
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const sendOutcome = await send.execute({ to: "ses_worker_B", text: "must not land" }, toolContext("ses_worker_A"))
+      expect(String(sendOutcome.content)).toContain("could not resolve")
+      expect(String(sendOutcome.content)).toContain("not sent")
+      // Filing under the worker's own key would strand the mail: its parent never drains that inbox.
+      expect([...storage.keys()].some((key: string) => key.startsWith("goal/msg/"))).toBe(false)
+      expect(calls.prompts).toHaveLength(0)
+    } finally {
+      await dispose()
+    }
+  })
+
+  test("goal_msg_send to the judge refuses when the sender address lookup fails", async () => {
+    const { ctx, calls, sessionParents } = context(repository())
+    sessionParents.set("ses_judge", "ses_owner")
+    const { evaluatorChildBySession } = await import("../../src/harness.ts")
+    evaluatorChildBySession.set("ses_owner", "ses_judge")
+    const realGet = (ctx.session as any).get
+    ;(ctx.session as any).get = async (input: any) => {
+      if (input?.sessionID === "ses_owner") throw new Error("host session lookup down")
+      return realGet(input)
+    }
+    ;(ctx as any).event = { subscribe: async function* () {} }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const sendOutcome = await send.execute({ to: "ses_judge", text: "what is the answer?" }, toolContext("ses_owner"))
+      expect(String(sendOutcome.content)).toContain("could not resolve")
+      expect(String(sendOutcome.content)).not.toContain("Judge replied")
+      expect(calls.prompts.some((p: any) => p.sessionID === "ses_judge")).toBe(false)
+    } finally {
+      evaluatorChildBySession.delete("ses_owner")
+      await dispose()
+    }
+  })
+
+  test("goal_msg_read refuses instead of answering an empty inbox when the address lookup fails", async () => {
+    const { ctx, calls, storage, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    storage.set("goal/msg/v1/ses_parent_B", [
+      { id: "held-1", from: "ses_parent_A", to: "ses_parent_B", text: "held mail", at: 1 },
+    ])
+    const realGet = (ctx.session as any).get
+    ;(ctx.session as any).get = async (input: any) => {
+      if (input?.sessionID === "ses_worker_B") throw new Error("host session lookup down")
+      return realGet(input)
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      const readOutcome = await read.execute({}, toolContext("ses_worker_B"))
+      expect(String(readOutcome.content)).toContain("could not resolve")
+      expect(String(readOutcome.content)).not.toContain("No messages")
+      expect(storage.has("goal/msg/v1/ses_parent_B")).toBe(true)
+    } finally {
+      await dispose()
+    }
   })
 
   test("probe mode stores no message and wakes no parent", async () => {
