@@ -4338,6 +4338,21 @@
       "submittedAt": "2026-12-07T11:23:57Z",
       "mergedAt": "2026-12-07T11:26:54Z",
       "mergedInto": "dev"
+    },
+    "core-unknown-fold-siblings": {
+      "agent": "build",
+      "paths": "src/core/evidence/sign-record.ts,src/core/coordinator/coordinator-wait.ts,src/core/coordinator/git.ts,src/core/foundation/workflow.ts,src/core/foundation/bootstrap.ts,src/plugin/setup.ts,test/core/sign-record.test.ts,test/coordinator/coordinator-wait.test.ts,test/coordinator/git.test.ts,test/core/workflow-presence-probes.test.ts,test/coordinator/bootstrap.test.ts,SPEC.md,docs/changelog.html,dist/tui.js",
+      "branch": "wt/core-unknown-fold-siblings",
+      "worktree": "worktree/wt-core-unknown-fold-siblings",
+      "status": "done",
+      "createdAt": "2026-12-07T11:48:00Z",
+      "activityAt": "2026-12-07T11:48:03Z",
+      "activity": "submitted core-unknown-fold-siblings — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T11:48:00Z",
+      "submittedAt": "2026-12-07T11:48:03Z",
+      "mergedAt": "2026-12-07T11:51:01Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
