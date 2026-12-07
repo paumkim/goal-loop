@@ -948,3 +948,54 @@ describe("coordinator help discoverability", () => {
     expect(help.stdout).toContain("--json emits {ok,failures,checks:[{name,level,message}]}")
   })
 })
+
+describe("unreadable coordinator state fails closed (coordinator-state-read-unknowns)", () => {
+  const poisonState = () => {
+    writeFileSync(
+      join(dir, ".term/coordinator/state.json"),
+      JSON.stringify({ version: 1, leases: { poison: "junk" }, mergeLock: null }) + "\n",
+    )
+  }
+
+  test("doctor fails its lease inventory instead of reporting every worktree check ok", () => {
+    setup("true")
+    poisonState()
+    const poisonedDoctor = run(dir, ["doctor", "--json", "--quick"])
+    expect(poisonedDoctor.status).toBe(1)
+    const parsed = JSON.parse(poisonedDoctor.stdout)
+    expect(parsed.ok).toBe(false)
+    expect(parsed.checks.some((c: { name: string; level: string }) =>
+      c.name === "lease-inventory" && c.level === "fail")).toBe(true)
+    expect(parsed.checks.some((c: { message: string }) =>
+      c.message.includes("all live leases have their worktree"))).toBe(false)
+  })
+
+  test("status refuses instead of printing zero counts over unreadable state", () => {
+    setup("true")
+    poisonState()
+    const poisonedStatus = run(dir, ["status"])
+    expect(poisonedStatus.status).toBe(1)
+    expect(poisonedStatus.stderr).toContain("could not read lease counts")
+    expect(poisonedStatus.stdout).not.toContain("submitted: 0")
+  })
+
+  test("status --json refuses instead of printing an empty lease set over unreadable state", () => {
+    setup("true")
+    poisonState()
+    const poisonedStatusJson = run(dir, ["status", "--json"])
+    expect(poisonedStatusJson.status).toBe(1)
+    expect(poisonedStatusJson.stderr).toContain("could not read leases")
+  })
+
+  test("queue refuses instead of printing an empty queue over unreadable state", () => {
+    setup("true")
+    poisonState()
+    const poisonedQueue = run(dir, ["queue"])
+    expect(poisonedQueue.status).toBe(1)
+    expect(poisonedQueue.stderr).toContain("could not read submitted leases")
+    expect(poisonedQueue.stdout).not.toContain("(empty)")
+    const poisonedQueueJson = run(dir, ["queue", "--json"])
+    expect(poisonedQueueJson.status).toBe(1)
+    expect(poisonedQueueJson.stdout).not.toContain('"queue"')
+  })
+})

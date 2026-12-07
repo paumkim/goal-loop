@@ -775,11 +775,17 @@ check_overlap() {
   local force="${3:-0}"
   [ -z "$new_paths" ] && return 0
   local others other other_paths
-  others=$(jq -r '.leases | keys[] // empty' "$STATE_FILE" 2>/dev/null || true)
+  if ! others=$(jq -r '.leases | keys[] // empty' "$STATE_FILE" 2>/dev/null); then
+    printf 'error: could not read existing leases from coordinator state; refusing to claim without the overlap check\n' >&2
+    return 1
+  fi
   local other
   for other in $others; do
     [ "$other" = "$cur_slug" ] && continue
-    other_paths=$(jq -r --arg o "$other" '.leases[$o].paths // empty' "$STATE_FILE" 2>/dev/null || true)
+    if ! other_paths=$(jq -r --arg o "$other" '.leases[$o].paths // empty' "$STATE_FILE" 2>/dev/null); then
+      printf 'error: could not read the claimed paths of lease %s; refusing to claim without the overlap check\n' "$other" >&2
+      return 1
+    fi
     [ -z "$other_paths" ] && continue
     # overlap is only advisory against *live* leases; done leases never block a claim
     local other_status
@@ -968,8 +974,16 @@ do_claim() {
 
   # guard overwrite: re-checked inside the state lock
   local exists existing_status
-  exists=$(jq -r --arg s "$slug" 'if .leases[$s] then "yes" else "no" end' "$STATE_FILE" 2>/dev/null || printf 'no')
-  existing_status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null || printf '')
+  if ! exists=$(jq -r --arg s "$slug" 'if .leases[$s] then "yes" else "no" end' "$STATE_FILE" 2>/dev/null); then
+    printf 'error: could not read lease %s from coordinator state; refusing to claim over unread state\n' "$slug" >&2
+    release_claim_lock
+    exit 1
+  fi
+  if ! existing_status=$(jq -r --arg s "$slug" '.leases[$s].status // empty' "$STATE_FILE" 2>/dev/null); then
+    printf 'error: could not read the status of lease %s; refusing to claim over unread state\n' "$slug" >&2
+    release_claim_lock
+    exit 1
+  fi
   if [ "$force" -eq 0 ]; then
     if [ "$exists" = "yes" ]; then
       printf 'error: lease for %s already exists; use --force to overwrite\n' "$slug" >&2
@@ -1883,9 +1897,15 @@ do_status() {
     local lock_slug selected overrides="" slug wtrel raw un
     lock_slug=$(merge_lock_slug)
     if [ "$all" -eq 1 ]; then
-      selected=$(jq -r '.leases | to_entries[] | [.key, (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null || true)
+      if ! selected=$(jq -r '.leases | to_entries[] | [.key, (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null); then
+        printf 'error: could not read leases from coordinator state\n' >&2
+        return 1
+      fi
     else
-      selected=$(jq -r '.leases | to_entries[] | select(.value.status != "done") | [.key, (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null || true)
+      if ! selected=$(jq -r '.leases | to_entries[] | select(.value.status != "done") | [.key, (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null); then
+        printf 'error: could not read leases from coordinator state\n' >&2
+        return 1
+      fi
     fi
     while IFS=$'\t' read -r slug raw; do
       [ -z "$slug" ] && continue
@@ -1901,7 +1921,8 @@ do_status() {
       fi
       overrides+="$slug"$'\t'"$un"$'\n'
     done <<<"$selected"
-    jq -c --arg root "$MAIN_ROOT" --arg lock "$lock_slug" --arg all "$all" --arg overrides "$overrides" '
+    local status_json
+    if ! status_json=$(jq -c --arg root "$MAIN_ROOT" --arg lock "$lock_slug" --arg all "$all" --arg overrides "$overrides" '
       ($overrides | split("\n") | map(select(length > 0)) | map(split("\t"))
         | map({key: .[0], value: .[1]}) | from_entries) as $dirty
       | .leases as $L
@@ -1925,12 +1946,22 @@ do_status() {
           ),
           mergeLock: (.mergeLock // null)
         }
-    ' "$STATE_FILE"
+    ' "$STATE_FILE"); then
+      printf 'error: could not read leases from coordinator state\n' >&2
+      return 1
+    fi
+    printf '%s\n' "$status_json"
     return 0
   fi
   local submitted done
-  submitted=$(jq '[.leases[] | select(.status=="submitted")] | length' "$STATE_FILE" 2>/dev/null || printf '0')
-  done=$(jq '[.leases[] | select(.status=="done")] | length' "$STATE_FILE" 2>/dev/null || printf '0')
+  if ! submitted=$(jq '[.leases[] | select(.status=="submitted")] | length' "$STATE_FILE" 2>/dev/null); then
+    printf 'error: could not read lease counts from coordinator state\n' >&2
+    return 1
+  fi
+  if ! done=$(jq '[.leases[] | select(.status=="done")] | length' "$STATE_FILE" 2>/dev/null); then
+    printf 'error: could not read lease counts from coordinator state\n' >&2
+    return 1
+  fi
   local lock_slug
   lock_slug=$(merge_lock_slug)
   if [ -n "$lock_slug" ]; then
@@ -1962,7 +1993,7 @@ do_queue() {
                | if length > 0 then (add / length | floor) else 120 end' "$STATE_FILE" 2>/dev/null || printf '120')
   [ "${avg:-0}" -lt 30 ] 2>/dev/null && avg=30
   local entries
-  entries=$(jq -r '[ .leases | to_entries[] | select(.value.status=="submitted") ]
+  if ! entries=$(jq -r '[ .leases | to_entries[] | select(.value.status=="submitted") ]
                    | sort_by(.value.submittedAt // .value.createdAt // "")
                    | to_entries[]
                    | [ (.key + 1),
@@ -1970,21 +2001,27 @@ do_queue() {
                        (.value.value.branch // ("wt/" + .value.key)),
                        (.value.value.agent // "?"),
                        .value.key ]
-                   | @tsv' "$STATE_FILE" 2>/dev/null || true)
+                   | @tsv' "$STATE_FILE" 2>/dev/null); then
+    printf 'error: could not read submitted leases from coordinator state\n' >&2
+    return 1
+  fi
   if [ "$json" -eq 1 ]; then
     local body="" row_json pos subm waited eta
     # Frame rows as JSON, not TSV: jq @tsv escapes backslashes/tabs/newlines inside a value and a
     # `read` pass cannot unescape them, silently corrupting agent/branch names. A JSON object per
     # line round-trips every byte. Rows are built with jq and the array with jq, never by hand.
     local rows
-    rows=$(jq -c '[ .leases | to_entries[] | select(.value.status=="submitted") ]
+    if ! rows=$(jq -c '[ .leases | to_entries[] | select(.value.status=="submitted") ]
                    | sort_by(.value.submittedAt // .value.createdAt // "")
                    | [ to_entries[]
                        | {pos:(.key+1),
                           subm:(.value.value.submittedAt // .value.value.createdAt // ""),
                           branch:(.value.value.branch // ("wt/" + .value.key)),
                           agent:(.value.value.agent // "?"),
-                          idx:.value.key} ]' "$STATE_FILE" 2>/dev/null || printf '[]')
+                          idx:.value.key} ]' "$STATE_FILE" 2>/dev/null); then
+      printf 'error: could not read submitted leases from coordinator state\n' >&2
+      return 1
+    fi
     while IFS= read -r row_json; do
       [ -z "$row_json" ] && continue
       pos=$(jq -r '.pos' <<<"$row_json")
@@ -2042,20 +2079,30 @@ do_recover() {
     esac
   done
 
-  local locked rows bin
+  local locked rows bin locked_json
   bin=$(basename "$0")
-  locked=$(merge_status_json 2>/dev/null | jq -r '.mergeInProgress // false' 2>/dev/null || printf 'false')
+  if ! locked_json=$(merge_status_json 2>/dev/null); then
+    printf 'error: could not read the merge lock status; refusing to report a due lease on unknown lock state\n' >&2
+    return 1
+  fi
+  if ! locked=$(printf '%s' "$locked_json" | jq -r '.mergeInProgress // false' 2>/dev/null); then
+    printf 'error: could not read the merge lock status; refusing to report a due lease on unknown lock state\n' >&2
+    return 1
+  fi
   if [ "$locked" = "true" ]; then
     rows='[]'
   else
-    rows=$(jq -c --arg bin "$bin" '[ [ .leases | to_entries[] | select(.value.status == "submitted") ]
+    if ! rows=$(jq -c --arg bin "$bin" '[ [ .leases | to_entries[] | select(.value.status == "submitted") ]
         | sort_by(.value.submittedAt // .value.createdAt // "")
         | .[0] | select(. != null)
         | { slug: .key,
             branch: (.value.branch // ("wt/" + .key)),
             agent: (.value.agent // ""),
             submittedAt: (.value.submittedAt // .value.createdAt // ""),
-            command: ($bin + " merge-next --wait --target " + .key) } ]' "$STATE_FILE" 2>/dev/null || printf '[]')
+            command: ($bin + " merge-next --wait --target " + .key) } ]' "$STATE_FILE" 2>/dev/null); then
+      printf 'error: could not read submitted leases from coordinator state; refusing to report no due lease on unread state\n' >&2
+      return 1
+    fi
   fi
 
   if [ "$json" -eq 1 ]; then
@@ -2135,8 +2182,12 @@ do_doctor() {
   # loop spawned two jq processes per lease (~10s for 700 done leases) just to read status/path.
   # Fields are joined with US (0x1f), not a tab: tab is IFS whitespace, so bash collapses a run of
   # tabs and shifts every later field when worktree/activity/paths is empty.
-  local lease_rows
-  lease_rows=$(jq -r '.leases | to_entries[] | [.key, (.value.status // "claimed"), (.value.worktree // ""), (.value.activityAt // .value.createdAt // ""), (.value.paths // "")] | join("\u001f")' "$STATE_FILE" 2>/dev/null || true)
+  local lease_rows lease_rows_ok=1
+  if ! lease_rows=$(jq -r '.leases | to_entries[] | [.key, (.value.status // "claimed"), (.value.worktree // ""), (.value.activityAt // .value.createdAt // ""), (.value.paths // "")] | join("\u001f")' "$STATE_FILE" 2>/dev/null); then
+    lease_rows_ok=0
+    lease_rows=""
+    say_fail "lease-inventory" "could not read the lease inventory from coordinator state (state read failed); worktree checks skipped"
+  fi
   local done_dangling=0 live_missing=0 stale_claimed=0
   local slug lstatus raw last_active lpaths wtrel wtabs
   local now_ts
@@ -2208,9 +2259,11 @@ do_doctor() {
       fi
     fi
   done <<<"$lease_rows"
-  [ "$done_dangling" -eq 0 ] && say_ok "done-lease-worktree-clean" "no done lease retains its worktree"
-  [ "$live_missing" -eq 0 ] && say_ok "live-lease-worktree-present" "all live leases have their worktree"
-  [ "$stale_claimed" -eq 0 ] && say_ok "claimed-lease-fresh" "no claimed lease idle beyond $((LEASE_IDLE_WARN_SECONDS / 3600))h"
+  if [ "$lease_rows_ok" -eq 1 ]; then
+    [ "$done_dangling" -eq 0 ] && say_ok "done-lease-worktree-clean" "no done lease retains its worktree"
+    [ "$live_missing" -eq 0 ] && say_ok "live-lease-worktree-present" "all live leases have their worktree"
+    [ "$stale_claimed" -eq 0 ] && say_ok "claimed-lease-fresh" "no claimed lease idle beyond $((LEASE_IDLE_WARN_SECONDS / 3600))h"
+  fi
 
   # 4. node_modules: dangling symlinks in any worktree
   local dangling=0
@@ -2304,8 +2357,14 @@ do_migrate_worktree_dir() {
   # Never disturb another session's live worktree: refuse by default. With the explicit
   # compatibility flag, move the directory but keep the old path alive via a symlink and
   # leave those lease records pointing at the path that still works for their owner.
-  local blockers
-  blockers=$(jq -r --arg d "$legacy/" '.leases | to_entries[] | select(.value.status != "done") | select((.value.worktree // "") | startswith($d)) | .key' "$STATE_FILE" 2>/dev/null || true)
+  local blockers=""
+  if ! blockers=$(jq -r --arg d "$legacy/" '.leases | to_entries[] | select(.value.status != "done") | select((.value.worktree // "") | startswith($d)) | .key' "$STATE_FILE" 2>/dev/null); then
+    if [ "$compat" -eq 0 ]; then
+      printf 'error: could not read leases from coordinator state; refusing to migrate without the live-lease check (nothing moved)\n' >&2
+      return 1
+    fi
+    blockers=""
+  fi
   if [ -n "$blockers" ] && [ "$compat" -eq 0 ]; then
     printf 'error: active leases still use %s/: %s\n' "$legacy" "$(printf '%s' "$blockers" | tr '\n' ' ')" >&2
     printf 'recovery: let those leases merge/release, then re-run migrate-worktree-dir (or use --with-live-leases to keep their old paths working via a symlink)\n' >&2

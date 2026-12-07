@@ -235,3 +235,18 @@ describe("legacy fallback and migration", () => {
     expect(existsSync(join(dir, "worktree"))).toBe(false)
   })
 })
+
+describe("migrate-worktree-dir on unreadable state (coordinator-state-read-unknowns)", () => {
+  test("migration refuses when the live-lease blocker read fails instead of moving anyway", () => {
+    setup()
+    seedWorktree("migrated", "worktrees/wt-migrated", "claimed")
+    const poisoned = state()
+    poisoned.leases["migrated"] = "junk"
+    writeState(poisoned)
+    const poisonedMigrate = run(dir, ["migrate-worktree-dir"])
+    expect(poisonedMigrate.status).toBe(1)
+    expect(poisonedMigrate.stderr).toContain("could not read leases")
+    expect(poisonedMigrate.stdout).not.toContain("migrated worktree dir")
+    expect(existsSync(join(dir, "worktrees", "wt-migrated"))).toBe(true)
+  })
+})
