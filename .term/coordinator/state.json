@@ -4143,6 +4143,21 @@
       "submittedAt": "2026-12-07T08:21:38Z",
       "mergedAt": "2026-12-07T08:24:11Z",
       "mergedInto": "dev"
+    },
+    "diag-gate-shape-trace": {
+      "agent": "build",
+      "paths": "script/diag/tabs.ts,script/diag/model-switch.ts,script/diag/clear-caches.ts,script/diag/diagnostics-summary.ts,script/diag/backlog-harvest.ts,script/gate/docs-watch.ts,script/gate/invariant-sweep.ts,script/gate/build.ts,script/gate/spec-check.ts,test/script/gate-diag-presence-probes.test.ts,test/script/model-switch.test.ts,test/script/clear-caches-safety.test.ts,test/script/backlog-harvest.test.ts,test/script/diagnostics-summary.test.ts,test/docs/docs-watch.test.ts,test/script/invariant-sweep.test.ts,test/script/build-freshness.test.ts,test/spec/spec-check.test.ts",
+      "branch": "wt/diag-gate-shape-trace",
+      "worktree": "worktree/wt-diag-gate-shape-trace",
+      "status": "done",
+      "createdAt": "2026-12-07T08:27:45Z",
+      "activityAt": "2026-12-07T08:34:44Z",
+      "activity": "submitted diag-gate-shape-trace — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T08:27:45Z",
+      "submittedAt": "2026-12-07T08:34:44Z",
+      "mergedAt": "2026-12-07T08:45:45Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
