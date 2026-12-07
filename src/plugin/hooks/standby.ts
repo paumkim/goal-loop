@@ -91,17 +91,24 @@ function stamp(value: unknown): number | undefined {
  * folding it to "not busy" here would bypass callers' fail-closed probe handling and could
  * wake a session the host actually has in flight, with no log line anywhere.
  *
- * A stale bound (`staleAfterMs` + `nowMs`, opt-in) discounts a busy stamp older than the bound:
- * an execution ended by a compaction abort never stamps `idle`, so `busy > idle` would otherwise
- * block callers forever after a reset turn. Only callers with in-memory execution probes of their
- * own may pass it (the work watcher checks the controller and the background tracker first); the
- * standby watcher omits it, because a session blocked in a long `merge-next --wait` shell carries a
- * legitimately old busy stamp that is the only signal it is still executing.
+ * Two opt-in discounts, neither of which the standby watcher passes (a session blocked in a long
+ * `merge-next --wait` shell carries a legitimately old busy stamp that is the only signal it is
+ * still executing):
+ *   - `endedAfterMs`: the caller observed this execution's terminal event at/after the busy stamp
+ *     (the background tracker's last-end stamp). The execution demonstrably ended here, so a
+ *     still-`busy > idle` stamp is abort residue — an execution ended by a compaction abort never
+ *     stamps `idle` — not a live turn. This is the discount the work watcher uses: it keys on an
+ *     observed end, never on the stamp's age.
+ *   - `staleAfterMs` + `nowMs`: discounts a busy stamp older than the bound. Retained for its
+ *     pinned callers/tests; the work watcher no longer passes it, because age does not separate a
+ *     dead stamp from a live long execution — between tool calls both in-memory probes read idle
+ *     (the controller drops its running marker 400ms after the last stream delta; the tracker only
+ *     sees shells/subagents), so an age discount wakes live turns older than the bound.
  */
 export async function hostSessionBusy(
   ctx: Plugin.Context,
   sessionID: string,
-  opts?: { readonly nowMs?: number; readonly staleAfterMs?: number },
+  opts?: { readonly nowMs?: number; readonly staleAfterMs?: number; readonly endedAfterMs?: number },
 ): Promise<boolean> {
   const get = (ctx.session as { get?: unknown }).get
   if (typeof get !== "function") return false
@@ -111,6 +118,7 @@ export async function hostSessionBusy(
   if (busy === undefined) return false
   const idle = stamp(time?.idle)
   if (idle !== undefined && busy <= idle) return false
+  if (opts?.endedAfterMs !== undefined && busy <= opts.endedAfterMs) return false
   if (opts?.staleAfterMs !== undefined && opts.nowMs !== undefined && opts.nowMs - busy > opts.staleAfterMs) return false
   return true
 }

@@ -3,6 +3,8 @@ import type { BackgroundPort, BackgroundWork, Logger } from "./ports.ts"
 interface BackgroundDeps {
   /** Parent session ID, or undefined for a root session. */
   parentOf(sessionID: string): Promise<string | undefined>
+  /** Clock for execution-end stamps; defaults to `Date.now`. Tests pass a fake. */
+  readonly now?: () => number
   /**
    * Optional: a rejecting parent lookup is reported here (once per session per failure run)
    * instead of folding silently to "not a descendant". Absent in tests/probes that construct
@@ -20,6 +22,8 @@ const MAX_DEPTH = 6
  */
 export class BackgroundTracker implements BackgroundPort {
   private readonly running = new Set<string>()
+  /** Last terminal-event time per session whose execution this instance saw end; cleared when a new execution starts. */
+  private readonly endedAt = new Map<string, number>()
   private readonly shells = new Map<string, string>()
   private readonly parents = new Map<string, string | null>()
   /** Sessions whose last parent lookup failed and was already reported; cleared on success, creation, or deletion so a later failure reports again. */
@@ -51,10 +55,34 @@ export class BackgroundTracker implements BackgroundPort {
 
   executionStarted(sessionID: string) {
     this.running.add(sessionID)
+    this.endedAt.delete(sessionID)
   }
 
   executionEnded(sessionID: string) {
     this.running.delete(sessionID)
+    this.endedAt.set(sessionID, this.deps.now?.() ?? Date.now())
+  }
+
+  /**
+   * True while an execution is in flight for the session itself, per terminal events only. Unlike the
+   * controller's `running` marker — deleted 400ms after the last stream delta by the stream-idle judge
+   * trigger and never re-added within the same execution — stream gaps and running tools do not clear
+   * this: only `execution.succeeded`/`failed`/`interrupted` do. Per-instance like every tracker signal:
+   * an execution that started before this instance loaded is invisible here (the host busy stamp is the
+   * reload-proof signal for that span).
+   */
+  executionInFlight(sessionID: string): boolean {
+    return this.running.has(sessionID)
+  }
+
+  /**
+   * When this instance last saw the session's execution end (terminal event), if it observed one and no
+   * newer execution has started since. Lets a caller discount a host busy stamp that predates this end:
+   * the execution demonstrably finished here, so a still-`busy > idle` host stamp is the abort residue
+   * (the host never stamped `idle`), not a live turn.
+   */
+  lastExecutionEndedAt(sessionID: string): number | undefined {
+    return this.endedAt.get(sessionID)
   }
 
   sessionCreated(sessionID: string, parentID: string | undefined) {
@@ -64,6 +92,7 @@ export class BackgroundTracker implements BackgroundPort {
 
   sessionDeleted(sessionID: string) {
     this.running.delete(sessionID)
+    this.endedAt.delete(sessionID)
     this.parents.delete(sessionID)
     this.parentLookupFailures.delete(sessionID)
     this.forgetInternal(sessionID)
