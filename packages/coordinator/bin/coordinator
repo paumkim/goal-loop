@@ -863,18 +863,24 @@ do_claim() {
         force=1; shift ;;
       --agent)
         [ $# -ge 2 ] || { printf 'error: --agent requires a value\n' >&2; exit 1; }
+        case "${2:-}" in --*) printf 'error: --agent requires a value\n' >&2; exit 1 ;; esac
         agent="${2:-}"; shift 2 ;;
       --agent=*)
-        agent="${1#--agent=}"; shift ;;
+        agent="${1#--agent=}"
+        [ -n "$agent" ] || { printf 'error: --agent requires a value\n' >&2; exit 1; }
+        shift ;;
       --paths)
         [ $# -ge 2 ] || { printf 'error: --paths requires a value\n' >&2; exit 1; }
+        case "${2:-}" in --*) printf 'error: --paths requires a value\n' >&2; exit 1 ;; esac
         paths="${2:-}"; shift 2 ;;
       --paths=*)
-        paths="${1#--paths=}"; shift ;;
+        paths="${1#--paths=}"
+        [ -n "$paths" ] || { printf 'error: --paths requires a value\n' >&2; exit 1; }
+        shift ;;
       --)
         shift ;;
       -*)
-        printf 'warning: unknown flag %s\n' "$1" >&2; shift ;;
+        printf 'error: unknown flag %s\n' "$1" >&2; exit 1 ;;
       *)
         if [ -z "$task" ]; then task="$1"; else task="$task $1"; fi; shift ;;
     esac
@@ -1042,7 +1048,10 @@ do_heartbeat() {
       --note) [ $# -ge 2 ] || { printf 'error: --note requires a value\n' >&2; exit 1; }; note="${2:-}"; shift 2 ;;
       --note=*) note="${1#--note=}"; shift ;;
       --slug) [ $# -ge 2 ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }; slug="${2:-}"; shift 2 ;;
-      --slug=*) slug="${1#--slug=}"; shift ;;
+      --slug=*)
+        slug="${1#--slug=}"
+        [ -n "$slug" ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }
+        shift ;;
       -h|--help)
         printf 'usage: coordinator heartbeat [--note "<text>"] [--slug <lease>]\n'
         printf '\n  Stamp the current time (and optionally what you are working on) on your live lease so\n'
@@ -1122,7 +1131,7 @@ do_submit() {
       --force)
         force=1; shift ;;
       -*)
-        printf 'warning: unknown flag %s\n' "$1" >&2; shift ;;
+        printf 'error: unknown flag %s\n' "$1" >&2; exit 1 ;;
       *)
         printf 'error: unexpected argument %s\n' "$1" >&2; exit 1 ;;
     esac
@@ -1700,7 +1709,12 @@ do_checklist() {
     case "$1" in
       --slug)
         [ $# -ge 2 ] || { printf 'error: --slug needs a value\n' >&2; return 1; }
+        case "${2:-}" in --*) printf 'error: --slug needs a value\n' >&2; return 1 ;; esac
         slug="$2"; shift 2 ;;
+      --slug=*)
+        slug="${1#--slug=}"
+        [ -n "$slug" ] || { printf 'error: --slug needs a value\n' >&2; return 1; }
+        shift ;;
       --json) json=1; shift ;;
       --help|-h)
         printf 'usage: coordinator checklist [--slug <slug>] [--json]\n'
@@ -1833,7 +1847,13 @@ do_queue() {
   ensure_state
   read_config
   local json=0
-  [ "${1:-}" = "--json" ] && json=1
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --json) json=1; shift ;;
+      -h|--help) show_help; return 0 ;;
+      *) printf 'unknown queue option: %s\n' "$1" >&2; return 1 ;;
+    esac
+  done
   local avg
   avg=$(jq -r '[ .leases[] | select(.status=="done" and .mergedAt and .submittedAt)
                  | ((.mergedAt|fromdateiso8601) - (.submittedAt|fromdateiso8601)) ]
@@ -2272,7 +2292,9 @@ do_identify() {
         [ $# -ge 2 ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }
         slug="${2:-}"; shift 2 ;;
       --slug=*)
-        slug="${1#--slug=}"; shift ;;
+        slug="${1#--slug=}"
+        [ -n "$slug" ] || { printf 'error: --slug requires a value\n' >&2; exit 1; }
+        shift ;;
       -*)
         printf 'error: unknown identify flag %s\n' "$1" >&2; return 2 ;;
       *)

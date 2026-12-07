@@ -78,6 +78,7 @@ fail() {
 # scope: do_merge_next declares them before the call). Returns 2 after printing
 # usage for --help; every error path exits 1 exactly as the inline loop did.
 merge_next_parse_args() {
+  local positional_slug=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --help|-h)
@@ -99,14 +100,22 @@ merge_next_parse_args() {
       --force)
         force=1; shift ;;
       --target)
-        [ $# -ge 2 ] || { printf 'error: --target requires a value\n' >&2; exit 1; }; target="${2:-}"; explicit_target=1; shift 2 ;;
+        [ $# -ge 2 ] || { printf 'error: --target requires a value\n' >&2; exit 1; }
+        case "${2:-}" in --*) printf 'error: --target requires a value\n' >&2; exit 1 ;; esac
+        [ -z "$positional_slug" ] || { printf 'error: --target cannot be combined with a positional slug\n' >&2; exit 1; }
+        target="${2:-}"; explicit_target=1; shift 2 ;;
       --target=*)
-        target="${1#--target=}"; explicit_target=1; shift ;;
+        target="${1#--target=}"
+        [ -n "$target" ] || { printf 'error: --target requires a value\n' >&2; exit 1; }
+        [ -z "$positional_slug" ] || { printf 'error: --target cannot be combined with a positional slug\n' >&2; exit 1; }
+        explicit_target=1; shift ;;
       -*)
         printf 'error: unknown flag %s\n' "$1" >&2
         exit 1 ;;
       *)
-        if [ -z "$target" ]; then target="$1"; explicit_target=1; else
+        if [ -z "$target" ] && [ -z "$positional_slug" ]; then
+          positional_slug="$1"; target="$1"; explicit_target=1
+        else
           printf 'error: unexpected argument %s\n' "$1" >&2
           exit 1
         fi
@@ -902,7 +911,19 @@ do_merge_done() {
   need_jq
   ensure_state
   read_config
-  local slug="${1:-}"
+  local slug=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -h|--help)
+        printf 'usage: coordinator merge-done <slug>\n'
+        return 0 ;;
+      -*)
+        printf 'error: unknown flag %s\n' "$1" >&2; exit 1 ;;
+      *)
+        if [ -n "$slug" ]; then printf 'error: unexpected argument %s\n' "$1" >&2; exit 1; fi
+        slug="$1"; shift ;;
+    esac
+  done
   if [ -z "$slug" ]; then
     printf 'usage: coordinator merge-done <slug>\n' >&2
     exit 1
@@ -958,7 +979,19 @@ do_merge_abort() {
   need_jq
   ensure_state
   read_config
-  local slug="${1:-}"
+  local slug=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -h|--help)
+        printf 'usage: coordinator merge-abort <slug>\n'
+        return 0 ;;
+      -*)
+        printf 'error: unknown flag %s\n' "$1" >&2; exit 1 ;;
+      *)
+        if [ -n "$slug" ]; then printf 'error: unexpected argument %s\n' "$1" >&2; exit 1; fi
+        slug="$1"; shift ;;
+    esac
+  done
   if [ -z "$slug" ]; then
     printf 'usage: coordinator merge-abort <slug>\n' >&2
     exit 1
