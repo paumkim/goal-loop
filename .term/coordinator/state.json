@@ -4068,6 +4068,21 @@
       "submittedAt": "2026-12-07T07:30:17Z",
       "mergedAt": "2026-12-07T07:32:42Z",
       "mergedInto": "dev"
+    },
+    "mcp-request-shape-validate": {
+      "agent": "build",
+      "paths": "packages/local-context/src/mcp.ts,packages/local-context/test/mcp.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/mcp-request-shape-validate",
+      "worktree": "worktree/wt-mcp-request-shape-validate",
+      "status": "done",
+      "createdAt": "2026-12-07T07:34:42Z",
+      "activityAt": "2026-12-07T07:35:55Z",
+      "activity": "submitted mcp-request-shape-validate — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T07:34:42Z",
+      "submittedAt": "2026-12-07T07:35:55Z",
+      "mergedAt": "2026-12-07T07:38:45Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
