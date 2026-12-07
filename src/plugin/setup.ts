@@ -50,10 +50,11 @@ export const COLD_REPLAY = { summary: "", metadata: { recent: "" } }
 /**
  * Hard cap on the agent-written handoff recap used by `goal_reset_context`. The agent supplies the recap itself so
  * the plugin never grows a summary; bounding it keeps a reset from re-inflating the context prefill. Counts code
- * points, like the condition-length gate in the parser.
+ * points, like the condition-length gate in the parser. 900 (not 600) since the work-loop recap also carries the
+ * one-shot passing-note instruction; per-cycle facts beyond that belong in `.goal-loop/handoff.md`, not the recap.
  */
 export const RECAP_MAX_LINES = 10
-export const RECAP_MAX_CHARS = 600
+export const RECAP_MAX_CHARS = 900
 
 /**
  * Budget for the *native* evaluator child's evidence digest. Deliberately far below the generation judge's

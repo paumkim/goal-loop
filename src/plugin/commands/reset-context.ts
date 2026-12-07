@@ -7,11 +7,11 @@ import type { CommandDeps, CommandExecuteArgs } from "./shared.ts"
  * command and setup.ts owns the tool; both are checked before anything is marked for compaction.
  */
 const RESET_RECAP_MAX_LINES = 10
-const RESET_RECAP_MAX_CHARS = 600
+const RESET_RECAP_MAX_CHARS = 900
 
 /** The recap contract the command advertises: the same five fields agents are told to write. */
 export const RESET_DESCRIPTION = (): string =>
-  "Drop this session's context in place, keeping the same session ID. Optional argument: a compact recap (10 lines / 600 chars) with STATE:, DIAGNOSIS:, MODEL:, ACTION: and NEXT: fields; with no argument the next turn starts cold."
+  "Drop this session's context in place, keeping the same session ID. Optional argument: a compact recap (10 lines / 900 chars) with STATE:, DIAGNOSIS:, MODEL:, ACTION: and NEXT: fields; with no argument the next turn starts cold."
 
 export async function executeResetContextCommand(args: CommandExecuteArgs, deps: CommandDeps): Promise<void> {
   const { session, resetPending, emit } = deps

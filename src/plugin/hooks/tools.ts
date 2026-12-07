@@ -107,7 +107,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
     })
     editor.add({
       name: "goal_reset_context",
-      description: "Drop this session's older context in place and carry forward only a short recap you write yourself. `recap` is required and capped at 10 lines / 600 chars.",
+      description: "Drop this session's older context in place and carry forward only a short recap you write yourself. `recap` is required and capped at 10 lines / 900 chars; before resetting, if the next turn needs facts the recap cannot carry, write `.goal-loop/handoff.md` in the project directory (overwrite, ≤15 lines; top `After: <short HEAD>·<date>`; bullets Done/Watch out/Noted for later) — the next context reads and deletes it, never appended or carried forward.",
       input: {
         type: "object",
         properties: {

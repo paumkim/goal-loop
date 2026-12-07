@@ -61,7 +61,7 @@ describe("/reset-context drops context in place", () => {
       const command = calls.commands.find((command: any) => command.name === "reset-context")
       let threw = false
       try {
-        await command.execute({ sessionID: "ses_1", prompt: { text: "x".repeat(601) }, delivery: "steer" })
+        await command.execute({ sessionID: "ses_1", prompt: { text: "x".repeat(RECAP_MAX_CHARS + 1) }, delivery: "steer" })
       } catch {
         threw = true
       }
