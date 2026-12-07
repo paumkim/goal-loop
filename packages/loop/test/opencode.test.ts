@@ -74,6 +74,36 @@ describe("LiveOpenCode sessionExists pagination", () => {
     expect(api.sessionExists("ses_missing")).toBe(false);
   });
 
+  test("a repeating pagination cursor throws instead of reading as 'does not exist'", () => {
+    // A server that keeps answering the same next cursor has not proved the
+    // session absent: the search never advanced past the first page.
+    const api = new LiveOpenCode("opencode", () => JSON.stringify({ data: [{ id: "ses_a" }], cursor: { next: "p2" } }));
+    expect(() => api.sessionExists("ses_missing")).toThrow(/session\.list pagination cursor did not advance/);
+  });
+
+  test("a cycling pagination cursor throws instead of reading as 'does not exist'", () => {
+    const pages: Record<string, string> = {
+      "": "p2",
+      p2: "p3",
+      p3: "p2",
+    };
+    const api = new LiveOpenCode("opencode", (args) => {
+      const cursor = args.find((a) => a.startsWith("cursor="))?.slice("cursor=".length) ?? "";
+      return JSON.stringify({ data: [{ id: "ses_a" }], cursor: { next: pages[cursor] } });
+    });
+    expect(() => api.sessionExists("ses_missing")).toThrow(/session\.list pagination cursor did not advance/);
+  });
+
+  test("pagination that never terminates within the page budget throws instead of reading as 'does not exist'", () => {
+    let calls = 0;
+    const api = new LiveOpenCode("opencode", () => {
+      calls++;
+      return JSON.stringify({ data: [{ id: "ses_a" }], cursor: { next: `p${calls}` } });
+    });
+    expect(() => api.sessionExists("ses_missing")).toThrow(/session\.list pagination did not terminate/);
+    expect(calls).toBe(100);
+  });
+
   test("an API error throws instead of being read as 'does not exist'", () => {
     const api = new LiveOpenCode("opencode", () => {
       throw new Error("opencode api exit 1: boom");

@@ -105,6 +105,16 @@ describe("GoalStore.loadLiveAll with the restore directory filter", () => {
     expect(await store.loadLiveAll()).toEqual([])
   })
 
+  test("a scan cursor that does not advance folds to the traced torn-scan outcome, not an endless loop", async () => {
+    const storage = new MemoryStorage()
+    const errors: unknown[] = []
+    const store = new GoalStore(storage, (error) => errors.push(error))
+    storage.scan = async () => ({ entries: [{ key: keyFor("ses_ok"), value: record({ sessionID: "ses_ok" }) }], next: "cursor" })
+    expect(await store.loadLiveAll()).toEqual([])
+    expect(errors).toHaveLength(1)
+    expect(String(errors[0])).toContain("scan cursor did not advance")
+  })
+
   test("a scan torn on a later page discards earlier pages instead of reading as complete", async () => {
     const failure = new Error("storage unavailable")
     const storage = new MemoryStorage()
@@ -247,6 +257,15 @@ describe("GoalStore.pruneAllDirectories with confirmed learning outcomes", () =>
     expect(report.droppedLogged).toBe(0)
     expect(report.pruned).toBe(0)
     expect(storage.data.has(keyFor("ses_fresh"))).toBe(true)
+  })
+})
+
+describe("GoalStore.pruneAllDirectories with a non-advancing scan cursor", () => {
+  test("throws instead of looping forever; callers catch and warn (pruning on a torn scan reads as complete)", async () => {
+    const storage = new MemoryStorage()
+    const store = new GoalStore(storage, () => {})
+    storage.scan = async () => ({ entries: [], next: "cursor" })
+    await expect(store.pruneAllDirectories(100_000)).rejects.toThrow(/scan cursor did not advance/)
   })
 })
 

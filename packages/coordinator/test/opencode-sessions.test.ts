@@ -48,9 +48,13 @@ async function startFakeOpencode(opts: {
   password?: string
   failActive?: boolean
   cursor?: unknown
+  /** Per-page replies for /api/session, indexed by request count (the last entry repeats). */
+  pageSessions?: Record<string, unknown>[][]
+  cursorSequence?: unknown[]
 }): Promise<Fake> {
   const password = opts.password ?? "pw"
   const expected = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`
+  let sessionPages = 0
   const server = createServer((req, res) => {
     if (req.headers.authorization !== expected) {
       res.writeHead(401, { "content-type": "application/json" })
@@ -68,8 +72,13 @@ async function startFakeOpencode(opts: {
       return
     }
     if (req.url?.startsWith("/api/session")) {
+      const pageIndex = sessionPages++
+      const sequence = opts.cursorSequence
+      const cursor = sequence
+        ? sequence[Math.min(pageIndex, sequence.length - 1)]
+        : opts.cursor !== undefined ? opts.cursor : { previous: null, next: null }
       res.writeHead(200, { "content-type": "application/json" })
-      res.end(JSON.stringify({ data: opts.sessions ?? [], cursor: opts.cursor !== undefined ? opts.cursor : { previous: null, next: null } }))
+      res.end(JSON.stringify({ data: opts.pageSessions?.[pageIndex] ?? opts.sessions ?? [], cursor }))
       return
     }
     res.writeHead(404)
@@ -184,6 +193,62 @@ describe("opencode_session_roster", () => {
     const dir = makeTmp()
     const xdg = join(dir, "xdg")
     const fake = await startFakeOpencode({ sessions: [session("ses_a")], cursor: "oops-string" })
+    registerService(xdg, fake.url, "pw")
+
+    const out = await roster(xdg)
+    expect(out.available).toBe(false)
+    expect(out.live).toBe(0)
+  })
+
+  test("a legitimately advancing cursor still paginates to exhaustion", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({
+      pageSessions: [[session("ses_a")], [session("ses_b")]],
+      cursorSequence: [{ previous: null, next: "p2" }, { previous: "p2", next: null }],
+    })
+    registerService(xdg, fake.url, "pw")
+
+    const out = await roster(xdg)
+    expect(out.available).toBe(true)
+    expect(out.live).toBe(2)
+  })
+
+  test("a repeating pagination cursor discards the candidate instead of looping forever", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({
+      sessions: [session("ses_a")],
+      cursorSequence: [{ next: "again" }, { next: "again" }],
+    })
+    registerService(xdg, fake.url, "pw")
+
+    const out = await roster(xdg)
+    expect(out.available).toBe(false)
+    expect(out.live).toBe(0)
+  })
+
+  test("a cycling pagination cursor discards the candidate instead of looping forever", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({
+      sessions: [session("ses_a")],
+      cursorSequence: [{ next: "p2" }, { next: "p3" }, { next: "p2" }],
+    })
+    registerService(xdg, fake.url, "pw")
+
+    const out = await roster(xdg)
+    expect(out.available).toBe(false)
+    expect(out.live).toBe(0)
+  })
+
+  test("an ever-advancing cursor past the page cap discards the candidate instead of paging forever", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({
+      sessions: [session("ses_a")],
+      cursorSequence: Array.from({ length: 150 }, (_, i) => ({ next: `c${i}` })),
+    })
     registerService(xdg, fake.url, "pw")
 
     const out = await roster(xdg)

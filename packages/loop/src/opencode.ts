@@ -45,6 +45,7 @@ export class LiveOpenCode implements OpenCode {
    *  the cursor, and stop as soon as the id is found. Errors throw (they are not "does not exist"). */
   sessionExists(sessionID: string): boolean {
     let cursor: string | undefined;
+    const seenCursors = new Set<string>();
     for (let page = 0; page < 100; page++) {
       const args = ["session.list", "--param", "limit=1000"];
       if (cursor) args.push("--param", `cursor=${cursor}`);
@@ -64,9 +65,18 @@ export class LiveOpenCode implements OpenCode {
       else if (cursorValue.next === undefined || cursorValue.next === null) next = undefined;
       else if (typeof cursorValue.next !== "string") throw new Error(`session.list returned invalid shape: ${out.slice(0, 200)}`);
       else next = cursorValue.next;
-      if (!next || next === cursor) return false;
+      if (!next) return false;
+      // A repeating/cycling cursor never advances the search: throwing (not
+      // "does not exist") keeps the engine on its unknown path, like every
+      // other session.list failure above.
+      if (next === cursor || seenCursors.has(next)) {
+        throw new Error(`session.list pagination cursor did not advance: ${next}`);
+      }
+      seenCursors.add(next);
       cursor = next;
     }
-    return false;
+    // 100 advancing pages without finding the session still proves nothing:
+    // the search ran out of budget before it ran out of pages.
+    throw new Error("session.list pagination did not terminate within 100 pages");
   }
 }

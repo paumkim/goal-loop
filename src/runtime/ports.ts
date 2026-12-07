@@ -107,6 +107,23 @@ export interface StoragePort {
   }>
 }
 
+/**
+ * The next cursor for a paginated `StoragePort.scan`, or `undefined` on the last page.
+ * A cursor that repeats the one just used — or any cursor already handed out by this
+ * scan (a cycle) — is a malfunctioning scan, not exhaustion: following it would loop
+ * forever re-reading the same pages. Throwing lets each caller's existing failure path
+ * own the outcome (warn-and-keep, torn-scan discard, report failure) instead of the
+ * scan itself folding a hang into a definitive empty/complete answer.
+ */
+export function advanceScanCursor(after: string | undefined, next: string | undefined, seen: Set<string>): string | undefined {
+  if (!next) return undefined;
+  if (next === after || seen.has(next)) {
+    throw new Error(`storage scan cursor did not advance: ${JSON.stringify(next)}`);
+  }
+  seen.add(next);
+  return next;
+}
+
 export interface EmitterPort {
   changed(sessionID: string, goal: GoalSnapshot | null): void
   notice(notice: Notice): void
