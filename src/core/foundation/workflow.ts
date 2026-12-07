@@ -378,23 +378,6 @@ export function ensureGoalRuntimeLayout(projectRoot: string, learningPath?: stri
   return { created, existing }
 }
 
-/**
- * Whether this repository already carries a coordinator marker: an existing
- * `.term/coordinator/config.json` or `state.json`, or the coordinator binary vendored
- * under `packages/coordinator/bin`. A plain repository has none of these, and seeding
- * the layout there would create the very files `detectCoordinator` keys on — converting
- * an ordinary repo into a coordinator repo (and flipping its commit policy) merely
- * because the plugin started in it.
- */
-function hasCoordinatorMarker(projectRoot: string): boolean {
-  // Unknown presence counts as a marker: the layout it unlocks only creates missing files.
-  return (
-    pathPresence(join(projectRoot, ".term", "coordinator", "config.json")) !== "absent" ||
-    pathPresence(join(projectRoot, ".term", "coordinator", "state.json")) !== "absent" ||
-    pathPresence(join(projectRoot, "packages", "coordinator", "bin", "coordinator")) !== "absent"
-  )
-}
-
 /** Ensure coordinator/workplace layout in a git repo (create-if-missing, never overwrite). */
 function ensureCoordinatorWorkplaceLayout(projectRoot: string): { created: string[]; existing: string[] } {
   const created: string[] = []
@@ -618,6 +601,34 @@ export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaff
 }
 
 /**
+ * Docs blueprint shared by git and runtime-only startup: workflow docs, the
+ * maintenance scaffold, and runtime gitignore rules. Idempotent, never overwrites;
+ * the maintenance scaffold stays best-effort so its failure blocks nothing else.
+ */
+function seedDocsBlueprint(projectRoot: string, created: string[], existing: string[], notes: string[]): void {
+  const docs = ensureWorkflowDocs(projectRoot)
+  created.push(...docs.created)
+  existing.push(...docs.existing)
+
+  try {
+    const maintenance = ensureMaintenanceScaffold(projectRoot)
+    created.push(...maintenance.created)
+    existing.push(...maintenance.existing)
+    notes.push(...maintenance.notes)
+  } catch (error) {
+    notes.push(`maintenance scaffold error: ${String(error)}`)
+  }
+
+  const gi = appendGitignoreRules(projectRoot, RUNTIME_GITIGNORE_RULES, notes)
+  if (gi.added.length > 0) {
+    created.push(".gitignore")
+    notes.push(`gitignore: added ${gi.added.join(", ")}`)
+  } else {
+    existing.push(".gitignore")
+  }
+}
+
+/**
  * Provision the full startup scaffold for a git repository. Idempotent, never overwrites user content.
  * Safe to call on every bootstrap/run.
  */
@@ -630,15 +641,13 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     if (pathPresence(join(projectRoot, ".git")) === "absent") {
       return { created: [], existing: [], notes: ["not a git repository"] }
     }
-    // Seed (or fill gaps in) the coordinator layout only for a repository that already
-    // carries a coordinator marker. A plain repo gets no `.term/coordinator` here: those
-    // files are what `detectCoordinator` keys on, so creating them unconditionally would
-    // convert any repo the plugin starts in into a coordinator repo.
-    if (hasCoordinatorMarker(projectRoot)) {
-      const coord = ensureCoordinatorWorkplaceLayout(projectRoot)
-      created.push(...coord.created)
-      existing.push(...coord.existing)
-    }
+    // Seed the coordinator workplace layout in every git repo: it is the safety
+    // backbone (leases, worktrees, merge gate) an agent needs before it can work
+    // safely here, so a fresh project gets it automatically instead of waiting for
+    // a marker nobody would know to create. Create-if-missing only.
+    const coord = ensureCoordinatorWorkplaceLayout(projectRoot)
+    created.push(...coord.created)
+    existing.push(...coord.existing)
 
     // The coordinator workflow expects a `dev` integration branch. Create it at current HEAD when missing;
     // never switch branches, rename `main`, or move an existing ref. No commits yet -> nothing to point at.
@@ -652,27 +661,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     created.push(...runtime.created)
     existing.push(...runtime.existing)
 
-    const docs = ensureWorkflowDocs(projectRoot)
-    created.push(...docs.created)
-    existing.push(...docs.existing)
-
-    // Maintenance scaffold is best-effort and isolated: a failure here must not block the rest.
-    try {
-      const maintenance = ensureMaintenanceScaffold(projectRoot)
-      created.push(...maintenance.created)
-      existing.push(...maintenance.existing)
-      notes.push(...maintenance.notes)
-    } catch (error) {
-      notes.push(`maintenance scaffold error: ${String(error)}`)
-    }
-
-    const gi = appendGitignoreRules(projectRoot, RUNTIME_GITIGNORE_RULES, notes)
-    if (gi.added.length > 0) {
-      created.push(".gitignore")
-      notes.push(`gitignore: added ${gi.added.join(", ")}`)
-    } else {
-      existing.push(".gitignore")
-    }
+    seedDocsBlueprint(projectRoot, created, existing, notes)
   } catch (error) {
     notes.push(`startup scaffold error: ${String(error)}`)
   }
@@ -680,8 +669,11 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
 }
 
 /**
- * Provision runtime-only startup outside a git repo (or when git-specific layout is not applicable).
- * Ensures goal runtime dirs and never fails goal arming.
+ * Provision startup outside a git repo: goal runtime dirs plus the full docs
+ * blueprint (SPEC.md, maintainer/glossary/conventions, boundary script, gitignore),
+ * so a brand-new project directory gets its safety-net paperwork immediately.
+ * Git-only pieces (coordinator layout, `dev` branch) wait for a real repository.
+ * Never fails goal arming.
  */
 export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectRoot" | "learningPath">): WorkflowLayoutResult {
   const { projectRoot, learningPath } = options
@@ -692,6 +684,7 @@ export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectR
     const runtime = ensureGoalRuntimeLayout(projectRoot, learningPath)
     created.push(...runtime.created)
     existing.push(...runtime.existing)
+    seedDocsBlueprint(projectRoot, created, existing, notes)
   } catch (error) {
     notes.push(`runtime startup error: ${String(error)}`)
   }

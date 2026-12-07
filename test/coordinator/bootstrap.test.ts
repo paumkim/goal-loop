@@ -181,28 +181,25 @@ describe("appendGitignoreRules", () => {
 })
 
 describe("ensureStartupScaffold", () => {
-  test("provisions full workflow scaffold in a fresh git repo without seeding coordinator state (idempotent, no overwrites)", () => {
+  test("provisions full workflow scaffold including coordinator layout in a fresh git repo (idempotent, no overwrites)", () => {
     const root = plainRepo()
     const first = ensureStartupScaffold({ projectRoot: root, learningPath: ".term/goal-loop/learnings.jsonl" })
-    // A plain repo carries no coordinator marker, so startup must not create the layout
-    // detectCoordinator keys on — that would convert any repo into a coordinator repo.
-    expect(first.created).not.toContain(".term/coordinator/config.json")
-    expect(first.created).not.toContain(".term/coordinator/state.json")
-    expect(first.created).not.toContain("worktree")
-    expect(existsSync(join(root, ".term/coordinator"))).toBe(false)
-    expect(existsSync(join(root, "worktree"))).toBe(false)
+    // Every git repo gets the coordinator backbone automatically: a fresh project must
+    // not wait for a marker nobody would know to create before agents can work safely.
+    expect(first.created).toContain(".term/coordinator/config.json")
+    expect(first.created).toContain(".term/coordinator/state.json")
+    expect(first.created).toContain("worktree")
     expect(first.created).toContain(".term/goal-loop")
     expect(first.created).toContain("SPEC.md")
     expect(first.created).toContain("docs/README.md")
     expect(first.created).toContain("MAINTAINER.md")
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".term/goal-loop/")
 
-    // Once a coordinator marker exists, startup fills the layout gaps without overwriting.
+    // Custom content is never overwritten; gaps were already filled by the first run.
     writeFileSync(join(root, "SPEC.md"), "# Custom\n")
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
     writeFileSync(join(root, ".term/coordinator/config.json"), '{"devBranch":"main","worktreeDir":"wt"}')
     const second = ensureStartupScaffold({ projectRoot: root, learningPath: ".term/goal-loop/learnings.jsonl" })
-    expect(second.created).toEqual(["worktree", ".term/coordinator/state.json"])
+    expect(second.created).toEqual([])
     expect(readFileSync(join(root, "SPEC.md"), "utf8")).toBe("# Custom\n")
     expect(JSON.parse(readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).devBranch).toBe("main")
 
@@ -271,13 +268,22 @@ describe("ensureStartupScaffold", () => {
     ensureStartupScaffold({ projectRoot: root })
     expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
   })
-  test("degrades gracefully outside a git repo (runtime-only setup)", () => {
+  test("outside a git repo, seeds the docs blueprint plus runtime dirs (no git/coordinator pieces)", () => {
     const root = scratch()
     const result = ensureStartupScaffold({ projectRoot: root })
     expect(result.notes.join(" ")).toContain("runtime-only")
     expect(result.created).toContain(".term/goal-loop")
-    expect(() => readFileSync(join(root, "SPEC.md"), "utf8")).toThrow()
+    // A brand-new project directory gets its paperwork immediately, not just runtime dirs.
+    expect(result.created).toContain("SPEC.md")
+    expect(result.created).toContain("docs/README.md")
+    expect(result.created).toContain("MAINTAINER.md")
+    expect(result.created).toContain("GLOSSARY.md")
+    expect(result.created).toContain("CONVENTIONS.md")
+    expect(result.created).toContain(".gitignore")
+    expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".term/goal-loop/")
+    // Git/coordinator pieces still wait for a real repository.
     expect(() => readFileSync(join(root, ".term/coordinator/config.json"), "utf8")).toThrow()
+    expect(existsSync(join(root, "worktree"))).toBe(false)
   })
   test("a presence-unknown .git still gets the git scaffold instead of runtime-only setup", () => {
     const root = scratch()

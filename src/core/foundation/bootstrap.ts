@@ -2,10 +2,12 @@
  * Cold-start bootstrap for startup/workflow layout.
  *
  * On first bootstrap in a git repo (and safely on subsequent runs), provisions an idempotent
- * workflow scaffold: coordinator/workplace layout (only in repos that already carry a coordinator
- * marker), goal runtime dirs, workflow docs/templates, and
- * gitignore rules for runtime artifacts. Everything is best effort and idempotent: existing files
- * are never overwritten, and failures are swallowed so plugin setup/goal arming cannot crash.
+ * workflow scaffold: coordinator/workplace layout, goal runtime dirs, workflow
+ * docs/templates, and gitignore rules for runtime artifacts. Outside a git repo the
+ * docs blueprint and runtime dirs still seed immediately; only git/coordinator
+ * pieces wait for a real repository. Everything is best effort and idempotent:
+ * existing files are never overwritten, and failures are swallowed so plugin
+ * setup/goal arming cannot crash.
  */
 import { spawnSync } from "node:child_process"
 import { statSync } from "node:fs"
@@ -73,10 +75,9 @@ interface StartupScaffoldOptions {
 
 /**
  * Full startup scaffold for plugin bootstrap / goal arming. In git repos provisions the coordinator
- * workplace layout only when a coordinator marker already exists (`.term/coordinator/config.json`
- * or `state.json`, or the vendored `packages/coordinator/bin/coordinator`), goal runtime dirs,
- * workflow docs/templates (SPEC.md, docs/README.md, MAINTAINER.md),
- * and appends missing gitignore rules for runtime artifacts. Outside git repos provisions runtime-only
+ * workplace layout, goal runtime dirs, workflow docs/templates (SPEC.md,
+ * docs/README.md, MAINTAINER.md), and appends missing gitignore rules for runtime
+ * artifacts. Outside git repos provisions the same docs blueprint plus runtime-only
  * goal dirs with a clear note. Always idempotent, never overwrites, never throws.
  */
 export function ensureStartupScaffold(options: StartupScaffoldOptions): WorkflowLayoutResult {
