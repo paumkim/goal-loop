@@ -46,6 +46,8 @@ async function startFakeOpencode(opts: {
   sessions?: Record<string, unknown>[]
   active?: Record<string, unknown>
   password?: string
+  failActive?: boolean
+  cursor?: unknown
 }): Promise<Fake> {
   const password = opts.password ?? "pw"
   const expected = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`
@@ -56,13 +58,18 @@ async function startFakeOpencode(opts: {
       return
     }
     if (req.url?.startsWith("/api/session/active")) {
+      if (opts.failActive) {
+        res.writeHead(500, { "content-type": "application/json" })
+        res.end(JSON.stringify({ message: "active endpoint broken" }))
+        return
+      }
       res.writeHead(200, { "content-type": "application/json" })
       res.end(JSON.stringify({ data: opts.active ?? {} }))
       return
     }
     if (req.url?.startsWith("/api/session")) {
       res.writeHead(200, { "content-type": "application/json" })
-      res.end(JSON.stringify({ data: opts.sessions ?? [], cursor: { previous: null, next: null } }))
+      res.end(JSON.stringify({ data: opts.sessions ?? [], cursor: opts.cursor !== undefined ? opts.cursor : { previous: null, next: null } }))
       return
     }
     res.writeHead(404)
@@ -158,6 +165,30 @@ describe("opencode_session_roster", () => {
     expect(out.live).toBe(0)
     expect(out.idle).toBe(0)
     expect(typeof out.reason).toBe("string")
+  })
+
+  test("a failed active read degrades to unavailable instead of reporting every session idle", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({ sessions: [session("ses_a")], failActive: true })
+    registerService(xdg, fake.url, "pw")
+
+    const out = await roster(xdg)
+    expect(out.available).toBe(false)
+    expect(out.live).toBe(0)
+    expect(out.idle).toBe(0)
+    expect(typeof out.reason).toBe("string")
+  })
+
+  test("a malformed pagination cursor discards the candidate instead of truncating the roster", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({ sessions: [session("ses_a")], cursor: "oops-string" })
+    registerService(xdg, fake.url, "pw")
+
+    const out = await roster(xdg)
+    expect(out.available).toBe(false)
+    expect(out.live).toBe(0)
   })
 
   test("no registration and no server => available:false with a plain reason, never a failure", async () => {

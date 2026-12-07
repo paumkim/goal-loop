@@ -122,4 +122,38 @@ describe("daemon event insert failures", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  test("invalid and overlong socket lines are dropped with one deduped trace each, never the raw line", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lc-daemon-insert-"))
+    const socketPath = join(dir, "shell.sock")
+    const dbPath = join(dir, "context.db")
+    const errors: unknown[] = []
+    const daemon = await startDaemon({ socketPath, dbPath, watchRoots: [], onError: (error) => { errors.push(error) } })
+    let stopped = false
+    try {
+      await sendLine(socketPath, "not json SECRET_TOKEN_XYZ")
+      await waitFor(() => errors.length === 1)
+      expect(String(errors[0])).toContain("did not normalize")
+      expect(String(errors[0])).not.toContain("SECRET_TOKEN_XYZ")
+      // A second garbage line is the same kind: dropped, but not reported again.
+      await sendLine(socketPath, "still not json")
+      await sleep(150)
+      expect(errors).toHaveLength(1)
+
+      await sendLine(socketPath, "x".repeat(70_000))
+      await waitFor(() => errors.length === 2)
+      expect(String(errors[1])).toContain("exceeded")
+
+      // Capture continues: a valid event after the drops still lands.
+      await sendLine(socketPath, shellLine("kept-event"))
+      await sleep(150)
+      await daemon.stop()
+      stopped = true
+      expect(eventCount(dbPath)).toBe(1)
+      expect(errors).toHaveLength(2)
+    } finally {
+      if (!stopped) await daemon.stop()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

@@ -26,6 +26,7 @@
  * rehydrates from storage before probing.
  */
 import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
+import { isNotFoundError } from "../../core/provider/classify.ts"
 import type { WorkLoopSnapshot } from "../../core/foundation/types.ts"
 import { MARKER } from "../../core/prompts.ts"
 import type { StoragePort } from "../../runtime/ports.ts"
@@ -265,7 +266,10 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         try {
           await bounded(deps.send(sessionID, text))
         } catch (error) {
-          if (/not ?found/i.test(String(error))) {
+          // Shared classifier, not a String(error) regex: a plain-object host error
+          // ({status: 404}) stringifies to "[object Object]" and would miss,
+          // retrying a deleted session every tick forever (the lifecycle precedent).
+          if (isNotFoundError(error)) {
             // The session is gone: a persisted arm for it would retry forever. Disarm for good.
             sessions.delete(sessionID)
             removeState(sessionID)

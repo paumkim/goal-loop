@@ -157,6 +157,35 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(watcher.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: undefined, reportSeen: false })
   })
 
+  test("a plain-object 404 send failure disarms for good; a generic failure keeps the arm", async () => {
+    let now = 1_000_000
+    let sendError: unknown = new Error("prompt failed")
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (sessionID) => {
+        if (sendError !== null) throw sendError
+        sent.push(sessionID)
+      },
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // generic failure: debt restored, arm kept for retry
+    expect(watcher.isArmed("ses_1")).toBe(true)
+
+    // A plain-object host error stringifies to "[object Object]": the old
+    // String(error) regex missed it and retried a deleted session every tick.
+    sendError = { status: 404 }
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(watcher.isArmed("ses_1")).toBe(false)
+    expect(watcher.snapshot("ses_1")).toBeUndefined()
+    expect(sent).toEqual([])
+  })
+
   test("activity inside the idle minute restarts the clock", async () => {
     const h = harness()
     h.watcher.arm("ses_1")

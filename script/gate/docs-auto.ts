@@ -175,17 +175,29 @@ const main = (): void => {
     process.exit(1);
   }
 
+  // A failed git inspection is not "no change": validate the base resolves and
+  // fail before any write instead of committing a false factual note (exit 1,
+  // like the missing-file exits above). A resolving base with an empty diff is
+  // the only legitimate "no tracked file change" summary.
+  try {
+    git(root, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
+  } catch {
+    console.error(`docs-auto: base ref ${base} could not be resolved; nothing to update`);
+    process.exit(1);
+  }
   let changedPaths: string[] = [];
   let subjects: string[] = [];
   try {
     changedPaths = git(root, ["diff", "--name-only", base, "HEAD", "--"]).split("\n").filter(Boolean);
   } catch {
-    /* no base / no history: fall back to an empty factual summary */
+    console.error(`docs-auto: git diff against ${base} failed; nothing to update`);
+    process.exit(1);
   }
   try {
     subjects = git(root, ["log", "--no-merges", "--format=%s", `${base}..HEAD`]).split("\n").filter(Boolean);
   } catch {
-    /* no base / no history */
+    console.error(`docs-auto: git log against ${base} failed; nothing to update`);
+    process.exit(1);
   }
 
   const note = deriveNote(slug, subjects, changedPaths);
