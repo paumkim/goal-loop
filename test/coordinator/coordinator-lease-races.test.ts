@@ -375,6 +375,32 @@ describe("coordinator lease race fixes", () => {
     expect(lease("new").status).toBe("done")
   })
 
+  test("--wait-for-turn with an empty COORDINATOR_WAIT_FOR_TURN_TIMEOUT warns and uses 300", () => {
+    setup("true")
+    expect(run(dir, ["claim", "old", "--agent", "t", "--paths", "old.txt"]).status).toBe(0)
+    const wtOld = join(dir, "worktree", "wt-old")
+    writeFileSync(join(wtOld, "old.txt"), "o\n")
+    git(wtOld, ["add", "-A"])
+    git(wtOld, ["commit", "-q", "-m", "old"], "2026-11-02T10:00:00+00:00")
+    expect(run(wtOld, ["submit"]).status).toBe(0)
+    expect(run(dir, ["claim", "new", "--agent", "t", "--paths", "new.txt"]).status).toBe(0)
+    const wtNew = join(dir, "worktree", "wt-new")
+    writeFileSync(join(wtNew, "new.txt"), "n\n")
+    git(wtNew, ["add", "-A"])
+    git(wtNew, ["commit", "-q", "-m", "new"], "2026-11-02T10:01:00+00:00")
+    expect(run(wtNew, ["submit"]).status).toBe(0)
+
+    // The 300s fallback would hang the test, so kill the wait once the warning lands.
+    const timed = spawnSync(SCRIPT, ["merge-next", "--wait-for-turn"], {
+      cwd: wtNew, encoding: "utf8", timeout: 4000,
+      env: { ...GIT_ENV, COORDINATOR_WAIT_FOR_TURN_TIMEOUT: "" },
+    })
+    const out = `${timed.stderr}${timed.stdout}`
+    expect(out).toContain("COORDINATOR_WAIT_FOR_TURN_TIMEOUT= is not a number; using 300")
+    expect(out).toContain("waiting up to 300s")
+    expect(lease("new").status).toBe("submitted")
+  })
+
   test("--wait queues behind a peer merge instead of reporting its lease missing from the reset live state", async () => {
     setup("true")
     claimCommitSubmit("old", { "old.txt": "o\n" }, "2026-11-02T10:00:00+00:00", "old.txt")

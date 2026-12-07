@@ -152,9 +152,10 @@ merge_next_wait_for_fifo_head() {
   head=$(fifo_head)
   if [ -n "$head" ] && [ "$slug" != "$head" ] && [ "$force" -eq 0 ]; then
     if [ "$wait_for_turn" -eq 1 ]; then
-      local turn_timeout="${COORDINATOR_WAIT_FOR_TURN_TIMEOUT:-300}" turn_deadline
+      local turn_timeout="${COORDINATOR_WAIT_FOR_TURN_TIMEOUT-300}" turn_deadline
       case "$turn_timeout" in
         '')
+          printf 'warning: COORDINATOR_WAIT_FOR_TURN_TIMEOUT=%s is not a number; using 300\n' "$turn_timeout" >&2
           turn_timeout=300 ;;
         *[!0-9]*)
           printf 'warning: COORDINATOR_WAIT_FOR_TURN_TIMEOUT=%s is not a number; using 300\n' "$turn_timeout" >&2
