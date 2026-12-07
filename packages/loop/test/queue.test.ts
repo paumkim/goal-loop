@@ -24,6 +24,29 @@ describe("queue event log", () => {
     expect(Q.nextQueued(p)?.text).toBe("ok");
   });
 
+  test("shape-invalid lines are skipped and never shadow a valid event", () => {
+    const p = join(tmp(), "queue.jsonl");
+    writeFileSync(p, [
+      JSON.stringify({ id: "keep", text: "keep me", state: "queued", at: 1 }),
+      // Shape-invalid later events for the same id must not replace the valid queued one.
+      JSON.stringify({ id: "keep", state: "done" }),
+      "42",
+      '"queued"',
+      "[]",
+      "null",
+      JSON.stringify({ id: "x1", text: "t", state: "bogus", at: 2 }),
+      JSON.stringify({ id: "x2", text: "t", state: "queued" }),
+      JSON.stringify({ id: "x3", text: "t", state: "queued", at: "soon" }),
+      '{"id":"x4","text":"t","state":"queued","at":1e999}',
+      JSON.stringify({ id: "x5", state: "queued", at: 2 }),
+      JSON.stringify({ id: "", text: "t", state: "queued", at: 2 }),
+      JSON.stringify({ id: "x6", text: "t", state: "done", at: 2, summary: 42 }),
+      JSON.stringify({ id: "x7", text: "t", state: "queued", at: 2, reason: null }),
+    ].join("\n") + "\n");
+    expect(Q.load(p)).toEqual([{ id: "keep", text: "keep me", state: "queued", at: 1 }]);
+    expect(Q.nextQueued(p)?.text).toBe("keep me");
+  });
+
   test("missing file yields an empty queue", () => {
     const p = join(tmp(), "queue.jsonl");
     expect(Q.load(p)).toEqual([]);
