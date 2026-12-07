@@ -74,10 +74,15 @@ export function coordinatorRoot(repository: Repository): string {
   return repository.root
 }
 
+/** The common dir the linked-worktree layout proves (`<main>/.git/worktrees/<name>` → `<main>/.git`), when `gitDir` has that shape. */
+function derivedCommonDir(gitDir: string): string | undefined {
+  return basename(dirname(gitDir)) === "worktrees" ? resolve(gitDir, "../..") : undefined
+}
+
 /**
  * The shared git directory named by `gitDir`'s `commondir` file, or undefined when the
- * file proves absent (ordinary checkout) or is empty. A commondir that cannot be read
- * (ELOOP/EACCES) is unknown, never proved absent: in the linked-worktree layout git
+ * file proves absent (ordinary checkout). A commondir that cannot be read (ELOOP/EACCES)
+ * or reads empty is unknown, never proved absent: in the linked-worktree layout git
  * always writes `../..` into `<main>/.git/worktrees/<name>/commondir`, so the common
  * dir is derivable from the shape alone and refs/state still resolve to the main
  * checkout. Any other shape invents nothing and reports no common dir, as before.
@@ -85,12 +90,11 @@ export function coordinatorRoot(repository: Repository): string {
 function commonDir(gitDir: string): string | undefined {
   try {
     const common = readFileSync(join(gitDir, "commondir"), "utf8").trim()
-    if (!common) return undefined
+    if (!common) return derivedCommonDir(gitDir)
     return isAbsolute(common) ? common : resolve(gitDir, common)
   } catch (error) {
     if (provesAbsence(error)) return undefined
-    if (basename(dirname(gitDir)) !== "worktrees") return undefined
-    return resolve(gitDir, "../..")
+    return derivedCommonDir(gitDir)
   }
 }
 
@@ -122,7 +126,9 @@ function repositoryAt(dir: string): Repository | undefined {
     const pointer = readFileSync(marker, "utf8")
     const match = /^gitdir:\s*(.+)$/m.exec(pointer)
     const target = match?.[1]?.trim()
-    if (!target) return undefined
+    // Readable contents with no gitdir pointer (empty/garbage) prove no target: anchor here
+    // rather than walking into the parent repository, exactly as the catch below does.
+    if (!target) return { root: dir, gitDir: marker }
     const gitDir = isAbsolute(target) ? target : resolve(dir, target)
     return presentOrUnknown(gitDir) ? { root: dir, gitDir } : undefined
   } catch {
@@ -133,11 +139,14 @@ function repositoryAt(dir: string): Repository | undefined {
   }
 }
 
+const isSha = (text: string): boolean => /^[0-9a-f]{40}$/i.test(text) || /^[0-9a-f]{64}$/i.test(text)
+
 /**
  * What HEAD says, tri-state-plus: attached to a branch, detached (contents prove it), missing
  * (ENOENT/ENOTDIR proves it), or unreadable for any other reason (ELOOP/EACCES — presence or
- * contents unknown). Callers that must choose a target branch need the distinction: a detached
- * HEAD is a proved state with a known fallback, an unreadable one proves nothing.
+ * contents unknown — or readable contents proving neither shape). Callers that must choose a
+ * target branch need the distinction: a detached HEAD is a proved state with a known fallback,
+ * an unreadable one proves nothing.
  */
 type HeadState = { kind: "branch"; branch: string } | { kind: "detached" | "missing" | "unreadable" }
 
@@ -150,7 +159,10 @@ function headState(gitDir: string): HeadState {
   }
   const match = /^ref:\s*refs\/heads\/(.+)$/m.exec(head.trim())
   const branch = match?.[1]?.trim()
-  return branch ? { kind: "branch", branch } : { kind: "detached" }
+  if (branch) return { kind: "branch", branch }
+  // Only a proved sha is detached; readable contents proving neither shape (empty/garbage
+  // HEAD) are unreadable, never proved detachment.
+  return isSha(head.trim()) ? { kind: "detached" } : { kind: "unreadable" }
 }
 
 /** The branch HEAD points at, or undefined when HEAD is detached or unreadable. */
@@ -223,8 +235,6 @@ function readState(path: string): { kind: "ok"; text: string } | { kind: "absent
     return { kind: provesAbsence(error) ? "absent" : "unknown" }
   }
 }
-
-const isSha = (text: string): boolean => /^[0-9a-f]{40}$/i.test(text) || /^[0-9a-f]{64}$/i.test(text)
 
 export function headShaState(gitDir: string): HeadShaState {
   try {

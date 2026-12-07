@@ -5,7 +5,7 @@
  * and never overwrite existing user content. Callers wire this from bootstrap/setup entrypoints.
  */
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
-import { dirname, isAbsolute, join, resolve } from "node:path"
+import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import { branchExists, findRepository, headShaState } from "../coordinator/git.ts"
 import { isRecord } from "../coordinator/wire.ts"
 
@@ -436,7 +436,7 @@ function ensureGitBranch(projectRoot: string, branch: string, notes?: string[]):
   let refsRoot = gitDir
   try {
     const common = readFileSync(join(gitDir, "commondir"), "utf8").trim()
-    if (common) refsRoot = resolve(gitDir, common)
+    if (common) refsRoot = resolve(gitDir, common); else if (basename(dirname(gitDir)) === "worktrees") { notes?.push(`git: commondir empty, shared refs root unknown; ${branch} branch not created`); return false }
   } catch (error) {
     // Only a proved-absent commondir is the ordinary checkout; an unreadable one leaves the shared refs root unknown.
     if (!provesAbsence(error)) { notes?.push(`git: commondir could not be read, shared refs root unknown; ${branch} branch not created`); return false }

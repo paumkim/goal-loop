@@ -313,6 +313,21 @@ describe("ensureStartupScaffold", () => {
     expect(result.notes.some((n) => n.includes("commondir could not be read") && n.includes("not created"))).toBe(true)
     expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
   })
+  test("an empty commondir in a worktrees gitdir leaves a trace in notes and creates no dev branch", () => {
+    const main = plainRepo()
+    const gitDir = join(main, ".git", "worktrees", "lease")
+    mkdirSync(join(gitDir, "refs", "heads"), { recursive: true })
+    writeFileSync(join(gitDir, "HEAD"), `${"a".repeat(40)}\n`)
+    // A readable-but-empty commondir proves no shared refs root; writing the ref under the
+    // worktree gitdir would strand it where git never lists it while notes claimed success.
+    writeFileSync(join(gitDir, "commondir"), "")
+    const worktree = join(main, "worktree")
+    mkdirSync(worktree, { recursive: true })
+    writeFileSync(join(worktree, ".git"), `gitdir: ${gitDir}\n`)
+    const scaffold = ensureStartupScaffold({ projectRoot: worktree })
+    expect(scaffold.notes.some((n) => n.includes("commondir empty") && n.includes("not created"))).toBe(true)
+    expect(existsSync(join(gitDir, "refs", "heads", "dev"))).toBe(false)
+  })
   test("an unborn HEAD (proved no commits) stays silent: no HEAD note, no dev branch", () => {
     const root = plainRepo()
     mkdirSync(join(root, ".git", "refs", "heads"), { recursive: true })
