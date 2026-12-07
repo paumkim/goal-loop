@@ -4904,6 +4904,33 @@
       "submittedAt": "2026-12-07T23:22:32Z",
       "mergedAt": "2026-12-07T23:25:23Z",
       "mergedInto": "dev"
+    },
+    "protected-root-guard": {
+      "agent": "subq-savant",
+      "paths": "src/core/foundation/protected-root.ts,src/core/foundation/bootstrap.ts,src/runtime/controller/learning.ts,src/core/judging/failure-signature.ts,test/core/protected-root.test.ts,test/coordinator/bootstrap.test.ts,test/runtime/learning-log.test.ts,test/core/failure-signature.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html",
+      "branch": "wt/protected-root-guard",
+      "worktree": "worktree/wt-protected-root-guard",
+      "status": "claimed",
+      "createdAt": "2026-12-07T23:38:24Z",
+      "activityAt": "2026-12-07T23:38:24Z",
+      "activity": "claimed protected-root-guard — ready for work",
+      "session": "ses_dad2df9e3ffebolLAafLMufrIJ",
+      "sessionAt": "2026-12-07T23:38:24Z"
+    },
+    "core-provider-render-signal-edges": {
+      "agent": "build",
+      "paths": "test/core/provider-signal.test.ts,test/core/provider-render.test.ts",
+      "branch": "wt/core-provider-render-signal-edges",
+      "worktree": "worktree/wt-core-provider-render-signal-edges",
+      "status": "done",
+      "createdAt": "2026-12-07T23:38:29Z",
+      "activityAt": "2026-12-07T23:42:30Z",
+      "activity": "submitted core-provider-render-signal-edges — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-07T23:38:29Z",
+      "submittedAt": "2026-12-07T23:42:30Z",
+      "mergedAt": "2026-12-07T23:45:23Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
