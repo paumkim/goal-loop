@@ -260,6 +260,18 @@ describe("summarizeOutcomeTelemetry", () => {
     expect(s.timeToGreen.medianMs).toBe(60_000)
   })
 
+  test("counts a session_outcome-only achieved run toward time-to-green, and a pair only once", () => {
+    const armed = base({ goalID: "g1", ts: "2026-01-01T00:00:00.000Z" })
+    const sessionOnly = base({ kind: "session_outcome", ts: "2026-01-01T00:10:00.000Z", goalID: "g1", status: "achieved", lesson: "session" })
+    const only = summarizeOutcomeTelemetry([armed, sessionOnly])
+    expect(only.timeToGreen.count).toBe(1)
+    expect(only.timeToGreen.medianMs).toBe(10 * 60_000)
+    // The full pair (same ts) is one run, not two durations.
+    const pair = summarizeOutcomeTelemetry([armed, terminal("achieved", "2026-01-01T00:10:00.000Z", "g1"), sessionOnly])
+    expect(pair.timeToGreen.count).toBe(1)
+    expect(pair.timeToGreen.medianMs).toBe(10 * 60_000)
+  })
+
   test("deduplicates goal_terminal against session_outcome and detects recurring conditions", () => {
     const t = terminal("achieved")
     const so = base({ kind: "session_outcome", ts: t.ts, status: "achieved", lesson: "session" })

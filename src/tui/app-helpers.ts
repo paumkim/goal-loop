@@ -200,8 +200,15 @@ export const createDialogNoticeRefresher = (deps: {
   readonly refresh: (sessionID: string) => Promise<boolean>
   readonly currentDialogSession: () => string | undefined
   readonly setNoticeStale: (stale: boolean) => void
+  readonly logError?: (where: string, error: unknown) => void
 }): ((sessionID: string) => void) => (sessionID: string): void => {
-  void deps.refresh(sessionID).then((fresh) => { if (deps.currentDialogSession() === sessionID) deps.setNoticeStale(!fresh) }).catch(() => { if (deps.currentDialogSession() === sessionID) deps.setNoticeStale(true) })
+  const logError = deps.logError ?? logUiError
+  void deps.refresh(sessionID).then((fresh) => { if (deps.currentDialogSession() === sessionID) deps.setNoticeStale(!fresh) }).catch((error) => {
+    // The rejection itself must leave a trace (production refresh rejects on RPC failure); a
+    // resolved false is only "not fresh", which the stale banner already shows.
+    logError("dialog notice refresh failed", error)
+    if (deps.currentDialogSession() === sessionID) deps.setNoticeStale(true)
+  })
 }
 
 /** Re-pull every stale-unproven session, then every stale recently-terminal one (the tick's two loops, unproven first). */
