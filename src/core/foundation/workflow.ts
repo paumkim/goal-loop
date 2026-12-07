@@ -4,7 +4,7 @@
  * Pure layout decisions and template content live here; all fs writes are intentional, idempotent,
  * and never overwrite existing user content. Callers wire this from bootstrap/setup entrypoints.
  */
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { branchExists, findRepository, headSha } from "../coordinator/git.ts"
 
@@ -601,58 +601,14 @@ export function ensureMaintenanceScaffold(projectRoot: string): MaintenanceScaff
 }
 
 /**
- * Seed the clean-code-habits skill (SKILL.md + hygiene script + references) from
- * the plugin checkout into the project, create-if-missing only. This is what makes
- * the cleancode merge gate reproducible on a clean machine: the shipped plugin
- * carries the skill, bootstrap lands it in each repo, and the advancement
- * checklist finds the script where it expects it. No plugin root -> silent skip
- * (direct unit calls); a plugin root without the skill -> traced note.
- */
-function ensureCleanCodeSkill(projectRoot: string, pluginRoot: string | undefined, created: string[], existing: string[], notes: string[]): void {
-  if (!pluginRoot) return
-  const relDir = join(".agents", "skills", "clean-code-habits")
-  const sourceDir = join(pluginRoot, relDir)
-  if (pathPresence(sourceDir) === "absent") {
-    notes.push(`clean-code-habits skill not found under plugin root ${pluginRoot}; cleancode gate script not seeded`)
-    return
-  }
-  const walk = (dir: string, prefix: string): void => {
-    for (const name of readdirSync(dir)) {
-      const full = join(dir, name)
-      const rel = prefix ? `${prefix}/${name}` : name
-      if (statSync(full).isDirectory()) walk(full, rel)
-      else {
-        const dest = join(projectRoot, relDir, rel)
-        ensureFile(dest, `.agents/skills/clean-code-habits/${rel}`, readFileSync(full, "utf8"), created, existing)
-        if (rel.endsWith(".sh") && pathPresence(dest) === "present") {
-          try {
-            chmodSync(dest, 0o755)
-          } catch {
-            // Best effort: the checklist invokes via bash when needed; never fail startup.
-          }
-        }
-      }
-    }
-  }
-  walk(sourceDir, "")
-}
-
-/**
  * Docs blueprint shared by git and runtime-only startup: workflow docs, the
  * maintenance scaffold, and runtime gitignore rules. Idempotent, never overwrites;
  * the maintenance scaffold stays best-effort so its failure blocks nothing else.
  */
-function seedDocsBlueprint(
-  projectRoot: string,
-  pluginRoot: string | undefined,
-  created: string[],
-  existing: string[],
-  notes: string[],
-): void {
+function seedDocsBlueprint(projectRoot: string, created: string[], existing: string[], notes: string[]): void {
   const docs = ensureWorkflowDocs(projectRoot)
   created.push(...docs.created)
   existing.push(...docs.existing)
-  ensureCleanCodeSkill(projectRoot, pluginRoot, created, existing, notes)
 
   try {
     const maintenance = ensureMaintenanceScaffold(projectRoot)
@@ -705,7 +661,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     created.push(...runtime.created)
     existing.push(...runtime.existing)
 
-    seedDocsBlueprint(projectRoot, options.pluginRoot, created, existing, notes)
+    seedDocsBlueprint(projectRoot, created, existing, notes)
   } catch (error) {
     notes.push(`startup scaffold error: ${String(error)}`)
   }
@@ -728,7 +684,7 @@ export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectR
     const runtime = ensureGoalRuntimeLayout(projectRoot, learningPath)
     created.push(...runtime.created)
     existing.push(...runtime.existing)
-    seedDocsBlueprint(projectRoot, options.pluginRoot, created, existing, notes)
+    seedDocsBlueprint(projectRoot, created, existing, notes)
   } catch (error) {
     notes.push(`runtime startup error: ${String(error)}`)
   }
