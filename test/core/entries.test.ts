@@ -24,7 +24,7 @@ describe("goalsEqual", () => {
     ["status", (g) => ({ ...g, status: "achieved" })],
     ["condition", (g) => ({ ...g, condition: g.condition + "!" })],
     ["history length", (g) => ({ ...g, history: [...g.history, g.history[0]!] })],
-    ["nested baseline", (g) => ({ ...g, baseline: { ...g.baseline, cost: 9 } })],
+    ["nested baseline", (g) => ({ ...g, baseline: { ...g.baseline!, cost: 9 } })],
     ["nested history value", (g) => ({ ...g, history: g.history.map((h, i) => (i === 0 ? { ...h, reason: h.reason + "x" } : h)) })],
     ["directory", (g) => ({ ...g, directory: `${g.directory}/sub` })],
   ]

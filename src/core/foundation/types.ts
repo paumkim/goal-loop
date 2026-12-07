@@ -313,7 +313,8 @@ export interface GoalRecord {
   retries: number
   /** Idle check-ins since the last user prompt. */
   checkins: number
-  baseline: UsageSnapshot
+  /** Cumulative usage at arm time, subtracted from later readings for spend. Absent when the arm-time usage read failed: unknown, never a zero placeholder — the first successful read seeds it (see evaluation). */
+  baseline?: UsageSnapshot
   final?: UsageSnapshot
   /** Evaluated turns, oldest first. Retained up to `MAX_VERDICT_HISTORY_ENTRIES` (newest kept); see `historyDropped`. */
   history: VerdictEntry[]

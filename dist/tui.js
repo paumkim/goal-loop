@@ -5393,7 +5393,7 @@ var isGoalSnapshot = (value) => {
     return false;
   if (!isFiniteNumber(value.turns) || !isFiniteNumber(value.stall) || !isFiniteNumber(value.retries) || !isFiniteNumber(value.checkins))
     return false;
-  if (!isUsageSnapshot(value.baseline))
+  if (value.baseline !== undefined && !isUsageSnapshot(value.baseline))
     return false;
   if (value.final !== undefined && !isUsageSnapshot(value.final))
     return false;

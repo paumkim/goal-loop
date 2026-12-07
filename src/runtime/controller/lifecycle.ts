@@ -3,7 +3,7 @@
 // functions over a narrow host; `dispose()` and the drain coalescer stay on the facade because
 // they own its disposal flags and in-flight sweep.
 import { errorMessage, isNotFoundError } from "../../core/errors/index.ts"
-import { EMPTY_USAGE, type GoalRecord, type UsageSnapshot } from "../../core/foundation/types.ts"
+import type { GoalRecord, UsageSnapshot } from "../../core/foundation/types.ts"
 import { readLoggedTerminalGoalIDs } from "../../core/telemetry/learning-log.ts"
 import type { BackgroundWork } from "../ports.ts"
 import type { ControllerDeps, Runtime } from "./state.ts"
@@ -59,7 +59,9 @@ export async function adoptRestored(host: LifecycleHost, record: GoalRecord): Pr
   const resuming = record.status === "active" && (record.pendingEvaluation !== undefined || evaluated)
   Object.assign(record, {
     ...(resuming ? {} : { turns: 0, stall: 0, retries: 0, checkins: 0 }),
-    baseline: usage ?? record.baseline ?? EMPTY_USAGE,
+    // A failed adopt-time read keeps the proved stored baseline; a record armed with no proved
+    // baseline stays absent until evaluation seeds it — never zero-filled here.
+    ...(usage ? { baseline: usage } : {}),
   })
   host.goals.set(record.sessionID, record)
   // Create the runtime up front so tool events that arrive before the first execution-end are counted.
