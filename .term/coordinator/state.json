@@ -3862,6 +3862,21 @@
       "submittedAt": "2026-12-07T04:15:27Z",
       "mergedAt": "2026-12-07T04:17:42Z",
       "mergedInto": "dev"
+    },
+    "work-recap-polish": {
+      "agent": "subq-savant",
+      "paths": "src/plugin/goal-loop/work-directive.ts,test/plugin/work-loop.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/work-recap-polish",
+      "worktree": "worktree/wt-work-recap-polish",
+      "status": "done",
+      "createdAt": "2026-12-07T04:52:41Z",
+      "activityAt": "2026-12-07T04:56:00Z",
+      "activity": "submitted work-recap-polish — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T04:52:41Z",
+      "submittedAt": "2026-12-07T04:56:00Z",
+      "mergedAt": "2026-12-07T04:58:14Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
