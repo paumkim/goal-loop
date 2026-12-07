@@ -394,8 +394,16 @@ function ensureCoordinatorWorkplaceLayout(projectRoot: string): { created: strin
 /** `devBranch` from `.term/coordinator/config.json`, defaulting to `dev`. */
 function coordinatorDevBranch(projectRoot: string, notes: string[]): string {
   try {
-    const config = JSON.parse(readFileSync(join(projectRoot, ".term", "coordinator", "config.json"), "utf8"))
-    if (typeof config.devBranch === "string" && config.devBranch.trim()) return config.devBranch.trim()
+    const config: unknown = JSON.parse(readFileSync(join(projectRoot, ".term", "coordinator", "config.json"), "utf8"))
+    // A non-object root has no devBranch to read: trace it like the malformed case below
+    // instead of silently creating the default `dev` branch (only null previously threw in).
+    if (typeof config !== "object" || config === null || Array.isArray(config)) {
+      const shapeError = new Error("coordinator config has invalid shape: expected a JSON object")
+      notes.push(`.term/coordinator/config.json: has invalid shape (${String(shapeError)}), using "dev" branch`)
+      return "dev"
+    }
+    const devBranch = (config as Record<string, unknown>).devBranch
+    if (typeof devBranch === "string" && devBranch.trim()) return devBranch.trim()
   } catch (error) {
     // A missing config is the ordinary plain-repo case and stays silent. Any other failure
     // (unreadable or malformed) still falls back to the seeded default, but leaves a trace in

@@ -284,6 +284,25 @@ describe("resolveCommitPolicy", () => {
     // A throwing error hook is fenced off: detection still holds.
     expect(detectCoordinator(root, undefined, () => { throw new Error("hook boom") })?.worktreeDir).toBe("worktree")
   })
+  test("a coordinator config with a non-object root is traced via onError and detection falls back to defaults", () => {
+    const root = repo(["dev"], "dev")
+    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
+    writeFileSync(join(root, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}')
+    // Parseable JSON that is not a config object (array/scalar/null) previously read its
+    // devBranch/worktreeDir as absent and took the defaults with no trace at all.
+    for (const raw of ['["dev"]', '"dev"', "42", "null"]) {
+      writeFileSync(join(root, ".term/coordinator/config.json"), raw)
+      const errors: unknown[] = []
+      const detected = detectCoordinator(root, undefined, (error) => errors.push(error))
+      expect(detected?.worktreeDir).toBe("worktree")
+      expect(detected?.devBranch).toBeUndefined()
+      expect(errors).toHaveLength(1)
+      expect(String(errors[0])).toContain("coordinator config has invalid shape")
+    }
+    // A throwing hook is fenced off for the shape branch too: detection still holds.
+    writeFileSync(join(root, ".term/coordinator/config.json"), '["dev"]')
+    expect(detectCoordinator(root, undefined, () => { throw new Error("hook boom") })?.worktreeDir).toBe("worktree")
+  })
   test("an unreadable coordinator config is traced via onError", () => {
     const root = repo(["dev"], "dev")
     // A directory where the config file should be: the read fails with EISDIR even where root ignores modes.
