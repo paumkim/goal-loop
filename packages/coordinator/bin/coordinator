@@ -343,7 +343,20 @@ contained_worktree_rel() {
 }
 
 iso_to_epoch() {
-  date -u -d "$1" +%s 2>/dev/null || printf '0'
+  # GNU date parses with -d; BSD date has no -d and parses with -j -f in the exact
+  # now_iso() shape. Unknown (0) is guarded by every safety consumer (epoch > 0).
+  date -u -d "$1" +%s 2>/dev/null || date -u -j -f "%Y-%m-%dT%H:%M:%SZ" "$1" +%s 2>/dev/null || printf '0'
+}
+
+path_mtime_epoch() {
+  # GNU stat -c %Y, BSD stat -f %m. Validate numeric: a stray word (e.g. a mount
+  # point from a foreign stat dialect) must fold to unknown 0, never into an age.
+  local mtime
+  mtime=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || printf '0')
+  case "${mtime:-0}" in
+    ''|*[!0-9]*) printf '0' ;;
+    *) printf '%s' "$mtime" ;;
+  esac
 }
 
 # Normalize .mergeLock, which may be a legacy string slug or the current object.
@@ -413,8 +426,11 @@ merge_lock_free() {
     # means free. Reporting free here would advertise a live merge as clear.
     local lock_dir="$DATA_DIR/.merge-lock"
     if [ -d "$lock_dir" ] && ! merge_holder_stale "$lock_dir"; then
-      local dir_age=$(( $(now_epoch) - $(stat -c %Y "$lock_dir" 2>/dev/null || printf '0') ))
-      if [ "$dir_age" -le "$STALE_SECONDS" ]; then
+      local dir_mtime
+      dir_mtime=$(path_mtime_epoch "$lock_dir")
+      # Unknown mtime (0) cannot prove the dir past the reclaim window: stay held.
+      # Folding it to an age of ~now would advertise a fresh lock as free.
+      if [ "$dir_mtime" -le 0 ] || [ $(( $(now_epoch) - dir_mtime )) -le "$STALE_SECONDS" ]; then
         { exec 9>&-; } 2>/dev/null || true
         return 1
       fi
@@ -449,7 +465,7 @@ merge_status_json() {
   fi
   if [ "$age" -eq 0 ] && [ -d "$DATA_DIR/.merge-lock" ]; then
     local mtime
-    mtime=$(stat -c %Y "$DATA_DIR/.merge-lock" 2>/dev/null || printf '0')
+    mtime=$(path_mtime_epoch "$DATA_DIR/.merge-lock")
     if [ "${mtime:-0}" -gt 0 ]; then
       age=$(( $(now_epoch) - mtime ))
       [ "$age" -lt 0 ] && age=0
@@ -1621,10 +1637,15 @@ acquire_merge_lock() {
     # The last two match merge-status/await-merge, which otherwise advertise "safe to retry" while
     # merge-next refuses the lock for the remaining minutes.
     if [ -d "$lock_dir" ] && { [ -n "$(find "$lock_dir" -maxdepth 0 -mmin +60 2>/dev/null)" ] || merge_holder_stale "$lock_dir"; }; then
-      local holder reclaimed_age
+      local holder reclaimed_age lock_mtime
       holder=$(cat "$lock_dir/holder" 2>/dev/null || cat "$lock_file" 2>/dev/null || printf 'slug=? (no holder was recorded)')
-      reclaimed_age=$(( ( $(now_epoch) - $(stat -c %Y "$lock_dir" 2>/dev/null || printf '0') ) / 60 ))
-      printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age %s min)\n' "${holder%$'\n'}" "$reclaimed_age" >&2
+      lock_mtime=$(path_mtime_epoch "$lock_dir")
+      if [ "$lock_mtime" -gt 0 ]; then
+        reclaimed_age=$(( ( $(now_epoch) - lock_mtime ) / 60 ))
+        printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age %s min)\n' "${holder%$'\n'}" "$reclaimed_age" >&2
+      else
+        printf 'warning: reclaiming stale merge lock; it held: %s (lock dir age unknown)\n' "${holder%$'\n'}" >&2
+      fi
       # mv is atomic: exactly one contender renames the stale dir aside; the rest fail and exit.
       if mv "$lock_dir" "${lock_dir}.stale.$$" 2>/dev/null; then
         rm -rf "${lock_dir}.stale.$$"

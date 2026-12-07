@@ -1295,5 +1295,75 @@ describe("fail-closed residuals (coordinator-fail-closed)", () => {
     const stale = run(dir, ["merge-status"], { PATH: binDir })
     expect(stale.status).toBe(0)
     expect(JSON.parse(stale.stdout).mergeInProgress).toBe(false)
+
+    // Unknown time must never read as ancient time. `stat -c %Y` is GNU-only and
+    // `date -d` is GNU-only: on a BSD userland both fail, and folding that failure
+    // to epoch 0 advertises a fresh lock as stale ("free") or a fresh start as
+    // 55 years old. Simulate each userland with a PATH shim over the real tools:
+    // the BSD stat shim rejects -c and answers -f %m from the real stat; the BSD
+    // date shim rejects -d and answers -j -f by delegating the actual conversion
+    // to the real (GNU) date. The fail shim rejects every stat.
+    const stampHolder = (startedAt: Date, dirTime: Date) => {
+      writeFileSync(
+        join(lockDir, "holder"),
+        `slug=ghost-merge branch=wt/ghost-merge started=${startedAt.toISOString().replace(/\.\d+Z$/, "Z")}\n`,
+      )
+      utimesSync(lockDir, dirTime, dirTime)
+    }
+    const realStat = spawnSync("sh", ["-c", "command -v stat"], { encoding: "utf8" }).stdout.trim()
+    const realDate = spawnSync("sh", ["-c", "command -v date"], { encoding: "utf8" }).stdout.trim()
+    const statShimDir = join(dir, "bsd-stat-bin")
+    mkdirSync(statShimDir, { recursive: true })
+    writeFileSync(join(statShimDir, "stat"), [
+      "#!/bin/bash",
+      `real_stat="${realStat}"`,
+      'if [ "${FAKE_STAT_MODE:-}" = "fail" ]; then exit 1; fi',
+      'if [ "${FAKE_STAT_MODE:-}" = "bsd" ]; then',
+      '  if [ "$1" = "-c" ]; then exit 1; fi',
+      '  if [ "$1" = "-f" ]; then exec "$real_stat" -c %Y "$3"; fi',
+      "fi",
+      'exec "$real_stat" "$@"',
+      "",
+    ].join("\n"))
+    chmodSync(join(statShimDir, "stat"), 0o755)
+    const dateShimDir = join(dir, "bsd-date-bin")
+    mkdirSync(dateShimDir, { recursive: true })
+    writeFileSync(join(dateShimDir, "date"), [
+      "#!/bin/bash",
+      `real_date="${realDate}"`,
+      "args=(\"$@\")",
+      "for ((i = 0; i < ${#args[@]}; i++)); do",
+      '  if [ "${args[i]}" = "-d" ]; then exit 1; fi',
+      '  if [ "${args[i]}" = "-j" ]; then exec "$real_date" -u -d "${args[i + 3]}" +%s; fi',
+      "done",
+      'exec "$real_date" "$@"',
+      "",
+    ].join("\n"))
+    chmodSync(join(dateShimDir, "date"), 0o755)
+
+    // BSD stat (no -c): a fresh dir still reads held via -f %m, never free via 0.
+    stampHolder(new Date(), new Date())
+    const bsdStatFresh = run(dir, ["merge-status"], { PATH: `${statShimDir}:${binDir}`, FAKE_STAT_MODE: "bsd" })
+    expect(bsdStatFresh.status).toBe(0)
+    expect(JSON.parse(bsdStatFresh.stdout).mergeInProgress).toBe(true)
+
+    // Stat wholly absent: mtime unknown (0) means the age cannot be proved past
+    // the stale window, so a fresh-undated holder still reads held.
+    const statlessFresh = run(dir, ["merge-status"], { PATH: `${statShimDir}:${binDir}`, FAKE_STAT_MODE: "fail" })
+    expect(statlessFresh.status).toBe(0)
+    expect(JSON.parse(statlessFresh.stdout).mergeInProgress).toBe(true)
+
+    // BSD date (no -d): a fresh start parses through -j -f and reads held...
+    stampHolder(new Date(), new Date())
+    const bsdDateFresh = run(dir, ["merge-status"], { PATH: `${dateShimDir}:${binDir}` })
+    expect(bsdDateFresh.status).toBe(0)
+    expect(JSON.parse(bsdDateFresh.stdout).mergeInProgress).toBe(true)
+
+    // ...and a start backdated past the stale window reads free even with a fresh
+    // dir mtime, proving the fallback really parsed the recorded start.
+    stampHolder(twoHoursAgo, new Date())
+    const bsdDateStale = run(dir, ["merge-status"], { PATH: `${dateShimDir}:${binDir}` })
+    expect(bsdDateStale.status).toBe(0)
+    expect(JSON.parse(bsdDateStale.stdout).mergeInProgress).toBe(false)
   })
 })
