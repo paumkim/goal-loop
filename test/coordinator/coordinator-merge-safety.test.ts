@@ -1585,3 +1585,153 @@ describe("unreadable lease field reads fail closed (coordinator-lease-field-unkn
     expect(existsSync(wt)).toBe(true)
   })
 })
+
+describe("unreadable merge-lock slug and holder reads fail closed (coordinator-shell-folds-remaining)", () => {
+  const jqShimFailingSlugReads = () => {
+    const shimDir = join(dir, "jq-shim-slug")
+    mkdirSync(shimDir, { recursive: true })
+    const realJq = spawnSync("sh", ["-c", "command -v jq"], { encoding: "utf8" }).stdout.trim()
+    writeFileSync(
+      join(shimDir, "jq"),
+      `#!/bin/sh\ncase "$*" in *".mergeLock.slug"*) exit 5;; esac\nexec "${realJq}" "$@"\n`,
+    )
+    chmodSync(join(shimDir, "jq"), 0o755)
+    return { PATH: `${shimDir}:${process.env.PATH ?? ""}` }
+  }
+
+  const writeHolder = (slug: string, pid: number) => {
+    const holderDir = join(dir, ".term/coordinator/.merge-lock")
+    mkdirSync(holderDir, { recursive: true })
+    const started = new Date(Date.now() - 10_000).toISOString()
+    writeFileSync(join(holderDir, "holder"), `slug=${slug} branch=wt/${slug} pid=${pid} started=${started}\n`)
+  }
+
+  test("merge-status refuses instead of reporting clear when the lock slug cannot be read", () => {
+    setup("true")
+    const slugRun = run(dir, ["merge-status"], jqShimFailingSlugReads())
+    expect(slugRun.status).toBe(1)
+    expect(slugRun.stderr).toContain("could not read the merge lock slug")
+    expect(slugRun.stdout).not.toContain('"mergeInProgress":false')
+  })
+
+  test("await-merge refuses instead of returning clear when the lock slug cannot be read", () => {
+    setup("true")
+    const awaitRun = run(dir, ["await-merge", "--timeout", "0"], jqShimFailingSlugReads())
+    expect(awaitRun.status).toBe(1)
+    expect(awaitRun.stderr).toContain("could not read the merge lock slug")
+    expect(awaitRun.stdout).not.toContain('"mergeInProgress":false')
+  })
+
+  test("merge-status still reports held from the holder record when the state slug cannot be read", () => {
+    setup("true")
+    writeHolder("holder-proof", process.pid)
+    const holderRun = run(dir, ["merge-status"], jqShimFailingSlugReads())
+    expect(holderRun.status, holderRun.stderr).toBe(0)
+    const parsedHolder = JSON.parse(holderRun.stdout)
+    expect(parsedHolder.mergeInProgress).toBe(true)
+    expect(parsedHolder.holder).toBe("holder-proof")
+  })
+
+  test("merge-status refuses when the holder record is present but unreadable and no slug proves the lock", () => {
+    setup("true")
+    mkdirSync(join(dir, ".term/coordinator/.merge-lock/holder"), { recursive: true })
+    const holderUnreadableRun = run(dir, ["merge-status"])
+    expect(holderUnreadableRun.status).toBe(1)
+    expect(holderUnreadableRun.stderr).toContain("could not read the merge lock holder")
+    expect(holderUnreadableRun.stdout).not.toContain('"mergeInProgress":false')
+  })
+
+  test("merge-status answers stale-clear from the free flock when the holder record is unreadable but state proves the slug", () => {
+    setup("true")
+    mkdirSync(join(dir, ".term/coordinator/.merge-lock/holder"), { recursive: true })
+    const statePath = join(dir, ".term/coordinator/state.json")
+    const state = JSON.parse(readFileSync(statePath, "utf8"))
+    state.mergeLock = { slug: "state-holder", startedAt: "2999-01-01T00:00:00Z" }
+    writeFileSync(statePath, JSON.stringify(state) + "\n")
+    const flockRun = run(dir, ["merge-status"])
+    expect(flockRun.status, flockRun.stderr).toBe(0)
+    const parsedFlock = JSON.parse(flockRun.stdout)
+    expect(parsedFlock.mergeInProgress).toBe(false)
+    expect(parsedFlock.recommendation).toContain("stale state-only merge lock")
+  })
+
+  test("status refuses instead of omitting the merge when the lock slug cannot be read", () => {
+    setup("true")
+    const statusRun = run(dir, ["status"], jqShimFailingSlugReads())
+    expect(statusRun.status).toBe(1)
+    expect(statusRun.stderr).toContain("could not read the merge lock slug")
+    expect(statusRun.stdout).not.toContain("submitted:")
+  })
+
+  test("status --json refuses instead of annotating leases when the lock slug cannot be read", () => {
+    setup("true")
+    const statusJsonRun = run(dir, ["status", "--json"], jqShimFailingSlugReads())
+    expect(statusJsonRun.status).toBe(1)
+    expect(statusJsonRun.stderr).toContain("could not read the merge lock slug")
+    expect(statusJsonRun.stdout).not.toContain('"summary"')
+  })
+
+  test("peers refuses instead of reporting no merge when the lock slug cannot be read", () => {
+    setup("true")
+    const peersEnv = {
+      ...jqShimFailingSlugReads(),
+      XDG_STATE_HOME: join(dir, "xdg"),
+      HOME: join(dir, "home"),
+    }
+    const peersRun = run(dir, ["peers", "--json"], peersEnv)
+    expect(peersRun.status).toBe(1)
+    expect(peersRun.stderr).toContain("could not read the merge lock slug")
+    expect(peersRun.stdout).not.toContain('"mergeInProgress"')
+  })
+
+  test("doctor fails the merge-lock check instead of reporting it clear when the lock slug cannot be read", () => {
+    setup("true")
+    const doctorRun = run(dir, ["doctor", "--json", "--quick"], jqShimFailingSlugReads())
+    expect(doctorRun.status).toBe(1)
+    const doctorParsed = JSON.parse(doctorRun.stdout)
+    const lockCheck = doctorParsed.checks.find((check: { name: string }) => check.name === "merge-lock-unreadable")
+    expect(lockCheck?.level).toBe("fail")
+    expect(doctorParsed.checks.some((check: { name: string }) => check.name === "merge-lock-clear")).toBe(false)
+  })
+
+  test("merge-next lands with a warning, not definitive ok lines, when the touched-file list cannot be read", () => {
+    setup("true")
+    const wtTouched = claimCommitSubmit("touched-target", { "touched.txt": "t\n" }, "2026-11-02T10:00:00+00:00")
+    const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim()
+    const gitShimDir = join(dir, "git-shim-touched")
+    mkdirSync(gitShimDir, { recursive: true })
+    writeFileSync(
+      join(gitShimDir, "git"),
+      `#!/bin/sh\ncase "$*" in *"diff --name-only dev..."*) exit 128;; esac\nexec "${realGit}" "$@"\n`,
+    )
+    chmodSync(join(gitShimDir, "git"), 0o755)
+    const touchedEnv = { PATH: `${gitShimDir}:${process.env.PATH ?? ""}` }
+    const touchedRun = run(wtTouched, ["merge-next", "--target", "touched-target"], touchedEnv)
+    expect(touchedRun.status, touchedRun.stderr).toBe(0)
+    expect(touchedRun.stderr).toContain("could not list the files this merge touches")
+    expect(touchedRun.stdout).not.toContain("no non-done lease overlaps this merge")
+    expect(touchedRun.stdout).not.toContain("no shared-module semantic risk with active leases")
+    expect(lease("touched-target")?.status).toBe("done")
+  })
+
+  test("merge-next lands with a warning, not definitive ok lines, when a peer's claimed paths cannot be read", () => {
+    setup("true")
+    const wtPeerTarget = claimCommitSubmit("peer-target", { "peer.txt": "t\n" }, "2026-11-02T10:00:00+00:00")
+    expect(run(dir, ["claim", "peer-other", "--agent", "other", "--paths", "peer.txt"]).status).toBe(0)
+    const shimDir = join(dir, "jq-shim-paths")
+    mkdirSync(shimDir, { recursive: true })
+    const realJq = spawnSync("sh", ["-c", "command -v jq"], { encoding: "utf8" }).stdout.trim()
+    writeFileSync(
+      join(shimDir, "jq"),
+      `#!/bin/sh\ncase "$*" in *".paths //"*) exit 5;; esac\nexec "${realJq}" "$@"\n`,
+    )
+    chmodSync(join(shimDir, "jq"), 0o755)
+    const peerPathsEnv = { PATH: `${shimDir}:${process.env.PATH ?? ""}` }
+    const peerPathsRun = run(wtPeerTarget, ["merge-next", "--target", "peer-target"], peerPathsEnv)
+    expect(peerPathsRun.status, peerPathsRun.stderr).toBe(0)
+    expect(peerPathsRun.stderr).toContain("could not read the claimed paths of lease peer-other")
+    expect(peerPathsRun.stdout).not.toContain("no non-done lease overlaps this merge")
+    expect(peerPathsRun.stdout).not.toContain("no shared-module semantic risk with active leases")
+    expect(lease("peer-target")?.status).toBe("done")
+  })
+})

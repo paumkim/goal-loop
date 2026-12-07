@@ -114,6 +114,12 @@ async function roster(xdgState: string, extraEnv: Record<string, string> = {}): 
   return JSON.parse(result.stdout)
 }
 
+/** Write a raw body as the service.json registration under `<xdgState>/opencode`. */
+function writeRawRegistration(xdgState: string, body: string): void {
+  mkdirSync(join(xdgState, "opencode"), { recursive: true })
+  writeFileSync(join(xdgState, "opencode", "service.json"), body)
+}
+
 /** Write an OpenCode service registration into `<xdgState>/opencode`. */
 function registerService(xdgState: string, url: string, password: string): void {
   mkdirSync(join(xdgState, "opencode"), { recursive: true })
@@ -263,6 +269,41 @@ describe("opencode_session_roster", () => {
     expect(out.available).toBe(false)
     expect(out.reason).toMatch(/no OpenCode server service/i)
     expect(out.live).toBe(0)
+  })
+
+  test("an unreadable registration file is named unreadable, not reported as no registration", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    writeRawRegistration(xdg, "{not json\n")
+    const out = await roster(xdg)
+    expect(out.available).toBe(false)
+    expect(out.reason).toMatch(/registration found but unreadable/i)
+  })
+  test("a non-object registration file is unreadable, not reported as no registration", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    writeRawRegistration(xdg, '"junk"\n')
+    const out = await roster(xdg)
+    expect(out.available).toBe(false)
+    expect(out.reason).toMatch(/registration found but unreadable/i)
+  })
+  test("an unreadable registration does not shadow a readable one", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    const fake = await startFakeOpencode({ sessions: [session("ses_a")], active: {} })
+    writeRawRegistration(xdg, "{not json\n")
+    writeFileSync(join(xdg, "opencode", "service-local.json"), JSON.stringify({ url: fake.url, password: "pw" }) + "\n")
+    const out = await roster(xdg)
+    expect(out.available).toBe(true)
+    expect(out.live).toBe(1)
+  })
+  test("a registration object without a url still reads as no registration found", async () => {
+    const dir = makeTmp()
+    const xdg = join(dir, "xdg")
+    writeRawRegistration(xdg, '{"id":"svc"}\n')
+    const out = await roster(xdg)
+    expect(out.available).toBe(false)
+    expect(out.reason).toMatch(/no OpenCode server service registration found/i)
   })
 
   test("OPENCODE_SERVER_URL + OPENCODE_PASSWORD override registration files", async () => {
