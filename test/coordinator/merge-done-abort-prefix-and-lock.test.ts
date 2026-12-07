@@ -95,4 +95,31 @@ describe("merge-done / merge-abort slug + lock cleanup", () => {
     expect(result.status).toBe(0)
     expect(state().mergeLock.slug).toBe("foo")
   })
+
+  test("merge-abort refuses to discard the scratch branch of a running merge", () => {
+    setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", pid: process.pid, startedAt: "2026-12-01T10:00:00Z" })
+    git(dir, ["branch", "wt/foo", "dev"])
+    git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
+    const result = run(dir, ["merge-abort", "foo"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("refusing to discard its scratch branch")
+    expect(branches("merge-check-foo-*")).toContain("merge-check-foo-1-aaa")
+    expect(state().mergeLock.slug).toBe("foo")
+  })
+
+  test("merge-abort clears a stale lock under the state lock, so a concurrent claim survives", async () => {
+    setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", pid: 999999, startedAt: "2026-12-01T10:00:00Z" })
+    git(dir, ["branch", "wt/foo", "dev"])
+    // The write-path sleep widens the read-modify-write window: without the state lock the
+    // concurrent claim would land inside it and be erased by the abort's mv.
+    const slow = { ...GIT_ENV, COORDINATOR_TEST_STATE_WRITE_SLEEP: "1" }
+    const abort = Bun.spawn([SCRIPT, "merge-abort", "foo"], { cwd: dir, env: slow, stdout: "pipe", stderr: "pipe" })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const claim = Bun.spawn([SCRIPT, "claim", "racing", "--agent", "t", "--paths", "pr/**"], { cwd: dir, env: GIT_ENV, stdout: "pipe", stderr: "pipe" })
+    const [abortCode, claimCode] = await Promise.all([abort.exited, claim.exited])
+    expect(abortCode).toBe(0)
+    expect(claimCode).toBe(0)
+    expect(state().mergeLock).toBeNull()
+    expect(state().leases.racing?.status).toBe("claimed")
+  })
 })

@@ -971,21 +971,33 @@ do_merge_abort() {
     printf 'error: invalid lease name %s (expected slugify output)\n' "$slug" >&2
     exit 1
   }
-  local scratch wt
-  for scratch in $(git -C "$MAIN_ROOT" branch --format='%(refname:short)' --list "merge-check-${slug}-*"); do
+  # A live merge for this slug owns the scratch branch below: discarding it under the gate would
+  # delete verified work. Read the holder before touching anything.
+  local lock_slug holder_pid
+  lock_slug=$(merge_lock_slug)
+  holder_pid=$(merge_holder_field "$(merge_holder_line)" pid)
+  # a recorded pid in the state mirror also counts as a holder when no holder file exists
+  if [ -z "$holder_pid" ]; then holder_pid=$(jq -r '.mergeLock.pid // empty' "$STATE_FILE" 2>/dev/null || true); fi
+  local scratches scratch wt
+  scratches=$(git -C "$MAIN_ROOT" branch --format='%(refname:short)' --list "merge-check-${slug}-*")
+  if [ -n "$scratches" ] && [ -n "$lock_slug" ] && [ "$lock_slug" = "$slug" ] && [ -n "$holder_pid" ] && merge_holder_alive "$holder_pid"; then
+    printf 'error: a merge for %s is running (holder pid %s); refusing to discard its scratch branch\n' "$slug" "$holder_pid" >&2
+    printf 'recovery: let the merge finish (coordinator merge-status) or interrupt it before aborting\n' >&2
+    exit 1
+  fi
+  for scratch in $scratches; do
     wt="$MAIN_ROOT/$WORKTREE_DIR/wt-${scratch}"
     if present_or_unknown "$wt"; then safe_remove_worktree "$wt" "$scratch" "merge-abort" >/dev/null 2>&1 || true; fi
     git -C "$MAIN_ROOT" branch -D "$scratch" >/dev/null 2>&1 || true
     printf 'discarded %s\n' "$scratch"
   done
   # clear a recorded merge lock left by an interrupted merge for THIS slug when no live holder owns it
-  local lock_slug holder_pid
-  lock_slug=$(merge_lock_slug)
-  holder_pid=$(merge_holder_field "$(merge_holder_line)" pid)
-  # a recorded pid in the state mirror also counts as a holder when no holder file exists
-  if [ -z "$holder_pid" ]; then holder_pid=$(jq -r '.mergeLock.pid // empty' "$STATE_FILE" 2>/dev/null || true); fi
   if [ -n "$lock_slug" ] && [ "$lock_slug" = "$slug" ] && { [ -z "$holder_pid" ] || ! merge_holder_alive "$holder_pid"; }; then
+    # state_write_filter requires the state lock; without it a concurrent claim/submit that lands
+    # during our read-modify-write is erased by the mv.
+    state_lock
     state_write_filter '.mergeLock = null' 2>/dev/null || true
+    state_unlock
     printf 'cleared stale merge lock for %s\n' "$slug"
   fi
   printf 'lease %s stays submitted\n' "$slug"

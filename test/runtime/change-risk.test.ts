@@ -129,6 +129,13 @@ describe("change-risk classifier", () => {
     expect(a.findings.find((f) => f.surface === "ci-release")?.tier).toBe("high")
   })
 
+  test("a root-level changeset config alone is a CI/release surface", () => {
+    // No sibling .github path: the classifier itself must recognize the canonical root location.
+    const a = classifyChangeRisk([".changeset/config.json"])
+    expect(highRiskOnly(a)).toContain("ci-release")
+    expect(classifyChangeRisk([".changesets/config.json"]).findings.find((f) => f.surface === "ci-release")?.tier).toBe("high")
+  })
+
   test("labels data paths as a high-risk sensitive surface", () => {
     const a = classifyChangeRisk(["data/seeds/users.json", "fixtures/orders.json", "backups/prod.dump", "storage/app.sqlite"])
     expect(a.highRisk).toBe(true)
