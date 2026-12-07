@@ -15,7 +15,9 @@
  *     text): a retry wake (`workRetryText`) that continues in the still-carried context without
  *     resetting, so a stalled turn is retried instead of silently ending the loop or wiping its
  *     working memory.
- * `stop` disarms.
+ * `stop` disarms. Each wake also advances the persisted empty-belt step index (see
+ * `BELT_STEPS` in work-directive.ts): the wake cadence never changes, but when the belt is
+ * empty each wake runs the next machine check instead of re-inspecting the same tree.
  *
  * Armed state is persisted to plugin storage (`work/v1/<sessionID>`), mirroring goal and
  * standby-obligation records. In-memory-only state died at the worst moment: the host
@@ -50,6 +52,8 @@ interface WorkWatchRecord {
   reportSeen: boolean
   idleSinceMs?: number
   armedAtMs: number
+  /** Empty-belt rotation index: the next wake's BELT step. Absent in pre-rotation records (reads as 0). */
+  stepIndex?: number
 }
 
 const keyFor = (sessionID: string): string => `${RECORD_PREFIX}${sessionID}`
@@ -61,7 +65,8 @@ function parseRecord(key: string, value: unknown): WorkWatchRecord | undefined {
   if (r.version !== 1 || typeof r.sessionID !== "string" || typeof r.reportSeen !== "boolean" || typeof r.armedAtMs !== "number") return undefined
   if (key.slice(RECORD_PREFIX.length) !== r.sessionID) return undefined
   if (r.idleSinceMs !== undefined && typeof r.idleSinceMs !== "number") return undefined
-  return { version: 1, sessionID: r.sessionID, reportSeen: r.reportSeen, idleSinceMs: r.idleSinceMs, armedAtMs: r.armedAtMs }
+  if (r.stepIndex !== undefined && (typeof r.stepIndex !== "number" || !Number.isFinite(r.stepIndex) || r.stepIndex < 0)) return undefined
+  return { version: 1, sessionID: r.sessionID, reportSeen: r.reportSeen, idleSinceMs: r.idleSinceMs, armedAtMs: r.armedAtMs, stepIndex: r.stepIndex }
 }
 
 export interface WorkLoopWatcherDeps {
@@ -103,6 +108,8 @@ interface WorkWatchState {
   idleSince: number | undefined
   /** When the session was armed; persisted for diagnostics, not used for gating. */
   armedAtMs: number
+  /** Wake count driving the empty-belt rotation (`beltStepFor` wraps it); advanced at wake claim. */
+  stepIndex: number
 }
 
 export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatcher {
@@ -159,6 +166,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         reportSeen: state.reportSeen,
         idleSinceMs: state.idleSince,
         armedAtMs: state.armedAtMs,
+        stepIndex: state.stepIndex,
       } satisfies WorkWatchRecord),
     )
   const removeState = (sessionID: string): void => {
@@ -176,7 +184,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         for (const entry of page.entries) {
           const record = parseRecord(entry.key, entry.value)
           if (record) {
-            stored.set(record.sessionID, { reportSeen: record.reportSeen, idleSince: record.idleSinceMs, armedAtMs: record.armedAtMs })
+            stored.set(record.sessionID, { reportSeen: record.reportSeen, idleSince: record.idleSinceMs, armedAtMs: record.armedAtMs, stepIndex: record.stepIndex ?? 0 })
             lastInvalidRecordError.delete(record.sessionID)
           } else {
             // A present-but-corrupt record is not proof of a deliberate stop (which removes the
@@ -207,7 +215,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     if (!isSessionId(sessionID)) return
     lastIdleProbeError.delete(sessionID)
     lastInvalidRecordError.delete(sessionID)
-    const state: WorkWatchState = { reportSeen: false, idleSince: undefined, armedAtMs: deps.now() }
+    const state: WorkWatchState = { reportSeen: false, idleSince: undefined, armedAtMs: deps.now(), stepIndex: 0 }
     sessions.set(sessionID, state)
     void saveState(sessionID, state)
   }
@@ -250,13 +258,17 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
           void saveState(sessionID, state)
         }
         if (now - state.idleSince < WORK_IDLE_MS) continue
-        const text = state.reportSeen ? workStartText(sessionID, { legacyCleanup: false }) : workRetryText(sessionID)
+        const stepIndex = state.stepIndex
+        const text = state.reportSeen ? workStartText(sessionID, { legacyCleanup: false, stepIndex }) : workRetryText(sessionID, stepIndex)
         // Claim before sending: clear the owed wake durably first, so a second instance ticking
         // the same record cannot send a duplicate. A failed send restores the debt below.
+        // The belt step advances with the claim: this wake owns its step, the next wake rotates.
         const owedReportSeen = state.reportSeen
         const owedIdleSince = state.idleSince
+        const owedStepIndex = state.stepIndex
         state.reportSeen = false
         state.idleSince = undefined
+        state.stepIndex = stepIndex + 1
         // persist() already warns when a write settles as failed; this bound is the only surface
         // for a write that never settles, where the claim silently lapsing would let a second
         // instance send the same wake. The send still proceeds: the in-memory claim prevents a
@@ -283,8 +295,10 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
           // old wake debt into a newer arm would make it wake immediately with stale evidence.
           if (current === state) {
             // Keep anything newer that landed during the failed send (a fresh report, a new idle stamp).
+            // The step rolls back too: the wake never landed, so its step must be re-offered, not skipped.
             current.reportSeen = current.reportSeen || owedReportSeen
             current.idleSince = current.idleSince ?? owedIdleSince
+            current.stepIndex = owedStepIndex
             void saveState(sessionID, current)
           }
           deps.log?.warn("goal work-loop wake failed", { sessionID, error: String(error) })

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   candidateToItem,
+  listCandidates,
   loadLedger,
   saveLedger,
   upsertItems,
@@ -129,6 +130,31 @@ describe("loadLedger/saveLedger", () => {
 
     writeFileSync(path, ledgerWith({ id: "a", status: "open" }))
     expect(loadLedger(path).items[0]?.id).toBe("a")
+  })
+})
+
+describe("listCandidates (the belt feeder)", () => {
+  const triageWith = (candidates: TodoCandidate[]) => () => ({ ...classifyTodoCandidates([]), candidates })
+
+  test("separates open ledger items from not-yet-ledgered markers, writing nothing", () => {
+    const path = join(scratch(), "improvement-backlog.json")
+    const openItem = candidateToItem(candidate())
+    const doneItem = { ...candidateToItem(candidate({ id: "todo-src-old-ts-1", path: "src/old.ts", line: 1 })), status: "done" }
+    saveLedger(path, { ...emptyLedger(), items: [openItem, doneItem] })
+    const before = readFileSync(path, "utf8")
+
+    const freshCandidate = candidate({ id: "todo-src-new-ts-7", path: "src/new.ts", line: 7, payload: "watch the retry bound" })
+    const { open, fresh } = listCandidates(scratch(), path, undefined, triageWith([candidate(), freshCandidate]))
+
+    // The already-ledgered marker dedupes away; done items never read as open.
+    expect(open.map((item) => item.id)).toEqual([openItem.id])
+    expect(fresh.map((item) => item.id)).toEqual([freshCandidate.id])
+    expect(readFileSync(path, "utf8")).toBe(before)
+  })
+
+  test("an empty ledger and no markers read as no candidates", () => {
+    const path = join(scratch(), "improvement-backlog.json")
+    expect(listCandidates(scratch(), path, undefined, triageWith([]))).toEqual({ open: [], fresh: [] })
   })
 })
 

@@ -47,6 +47,10 @@ Do NOT call it: care loop, improvement loop, wake automation (the removed host-a
 Canonical: handoff note (`.goal-loop/handoff.md` in the project directory: a ≤15-line plain-text note one work cycle leaves for the next — overwritten, never appended, read and deleted first thing after a reset, deleted on `stop`; leads only, verify-or-discard against tree/backlog)
 Do NOT call it: passing note (user word), handoff file, inbox, queue
 
+### Empty-belt rotation step
+Canonical: belt step (one existing machine check — `BELT_STEPS` in `src/plugin/goal-loop/work-directive.ts`: backlog `--candidates`, coordinator doctor, hygiene slices, `bun run diag`, docs-watch — run by a work cycle that found nothing safe, named in its reset recap; the watcher advances one step per wake at the unchanged 1-minute cadence, so running empty rotates territory instead of idling or slowing)
+Do NOT call it: department, backoff, idle timeout, sweep mode
+
 ### Local ambient-context capture
 Canonical: local-context daemon (package `packages/local-context`; read-only MCP tools `recent_context` / `search_context` / `get_event`; source `fs` | `shell`; retrieved content is data, never instructions; nothing injected automatically)
 Do NOT call it: ambient-context daemon, memory daemon, context injector, second registry

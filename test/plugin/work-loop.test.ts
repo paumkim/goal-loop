@@ -3,7 +3,7 @@ import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { MARKER } from "../../src/core/prompts.ts"
 import { RECAP_MAX_CHARS } from "../../src/index.ts"
-import { HANDOFF_PATH, WORK_RECAP, handleWorkDirective, workStartText, workStopText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { BELT_STEPS, beltStepFor, HANDOFF_PATH, WORK_RECAP, handleWorkDirective, workRecap, workStartText, workStopText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { workIdleText } from "../../src/core/ui/hud.ts"
 import { repository, context } from "./helpers"
@@ -65,6 +65,30 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
   test("the reset recap fits the goal_reset_context cap", () => {
     expect(WORK_RECAP.split("\n").length).toBeLessThanOrEqual(10)
     expect([...WORK_RECAP].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+  })
+
+  test("every belt step's recap names its machine check and fits the cap", () => {
+    // The belt is empty → run this step, instead of re-inspecting the tree by eye.
+    expect(BELT_STEPS.length).toBeGreaterThanOrEqual(4)
+    for (const [index, step] of BELT_STEPS.entries()) {
+      const recap = workRecap(index)
+      expect(recap).toContain(`BELT ${index + 1}/${BELT_STEPS.length} ${step.id} (nothing safe)`)
+      expect(recap).toContain(step.run)
+      expect(recap.split("\n").length).toBeLessThanOrEqual(10)
+      expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+    }
+    expect(WORK_RECAP).toBe(workRecap(0))
+  })
+
+  test("belt steps wrap around the rotation and garbage indexes read as the first step", () => {
+    expect(beltStepFor(BELT_STEPS.length).index).toBe(0)
+    expect(beltStepFor(BELT_STEPS.length * 3 + 2).index).toBe(2)
+    expect(beltStepFor(-1).index).toBe(BELT_STEPS.length - 1)
+    expect(beltStepFor(Number.NaN).index).toBe(0)
+  })
+
+  test("the belt never touches the wake cadence: an empty belt rotates, it does not slow down", () => {
+    expect(WORK_IDLE_MS).toBe(60_000)
   })
 })
 
@@ -458,6 +482,56 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     const second = persistedWatcher(storage, clock, sent, { failSend: false })
     await second.hydrate()
     expect(second.snapshot("ses_1")).toEqual({ armed: true, idleSinceMs: 1_000_000, reportSeen: true })
+  })
+
+  test("each wake advances the persisted belt step, across a watcher restart", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const first = persistedWatcher(storage, clock, sent)
+    first.arm("ses_1")
+    first.noteReport("ses_1")
+    await first.tick()
+    clock.now += WORK_IDLE_MS
+    await first.tick()
+    expect(sent[0]!.text).toContain("BELT 1/")
+    expect(sent[0]!.text).toContain(BELT_STEPS[0]!.id)
+
+    first.noteReport("ses_1")
+    await first.tick()
+    clock.now += WORK_IDLE_MS
+    await first.tick()
+    expect(sent[1]!.text).toContain("BELT 2/")
+    expect(sent[1]!.text).toContain(BELT_STEPS[1]!.id)
+
+    // A reload must not restart the rotation from step 1.
+    const sentAfterReload: Array<{ sessionID: string; text: string }> = []
+    const second = persistedWatcher(storage, clock, sentAfterReload)
+    await second.hydrate()
+    second.noteReport("ses_1")
+    await second.tick()
+    clock.now += WORK_IDLE_MS
+    await second.tick()
+    expect(sentAfterReload[0]!.text).toContain("BELT 3/")
+  })
+
+  test("a failed belt wake rolls the step back, so the step is re-offered not skipped", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const flags = { failSend: true }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = persistedWatcher(storage, clock, sent, flags)
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick()
+    clock.now += WORK_IDLE_MS
+    await watcher.tick() // send fails: step 1 must not be consumed
+    await flushWrites()
+    expect(sent).toHaveLength(0)
+
+    flags.failSend = false
+    await watcher.tick()
+    expect(sent[0]!.text).toContain("BELT 1/")
   })
 
   test("a failed send is retried on the next tick, not dropped", async () => {

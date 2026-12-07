@@ -7,6 +7,9 @@
  * docs/improvement-backlog.json (created empty when missing) and rewrites it atomically.
  * Existing items win: a candidate whose id or dedupe key is already present is skipped,
  * never reopened or overwritten, so --apply is idempotent.
+ * `--candidates` is the read-only belt feeder: it prints the ledger's open items plus the
+ * markers --apply would add, one per line, and writes nothing — the work cycle's empty-belt
+ * step consumes this instead of re-reading the tree.
  *
  * The classifier lives in src/core/telemetry/todo-candidates.ts; this script only writes.
  */
@@ -178,25 +181,51 @@ export function harvest(
   return { added: result.added, candidates: candidates.length }
 }
 
+/**
+ * The belt feeder's read: ledger items still open, plus the tracked markers --apply would
+ * add (upsertItems only appends, so the fresh tail is exactly the not-yet-ledgered set).
+ * Writes nothing. `triage` is injectable for tests; production defaults to the tracked scan.
+ */
+export function listCandidates(
+  root: string,
+  path: string,
+  onError?: (error: unknown) => void,
+  triage: (root: string, onError?: (error: unknown) => void) => ReturnType<typeof triageTrackedFiles> = triageTrackedFiles,
+): { open: BacklogItem[]; fresh: BacklogItem[] } {
+  const current = loadLedger(path)
+  const existing = Array.isArray(current.items) ? current.items : []
+  const { candidates } = triage(root, onError)
+  const fresh = upsertItems(current, candidates).ledger.items.slice(existing.length)
+  return { open: existing.filter((item) => item.status === "open"), fresh }
+}
+
 if (import.meta.main) {
   const root = join(import.meta.dir, "..", "..")
   const argv = process.argv.slice(2)
+  const usage = "usage: bun script/diag/backlog-harvest.ts [--apply|--candidates]"
   if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
-    console.log("usage: bun script/diag/backlog-harvest.ts [--apply]")
+    console.log(usage)
     process.exit(0)
   }
-  if (argv.length > 1 || (argv.length === 1 && argv[0] !== "--apply")) {
-    console.error("usage: bun script/diag/backlog-harvest.ts [--apply]")
+  if (argv.length > 1 || (argv.length === 1 && argv[0] !== "--apply" && argv[0] !== "--candidates")) {
+    console.error(usage)
     process.exit(2)
   }
-  const apply = argv[0] === "--apply"
   const path = ledgerPath(root)
+  const warn = (error: unknown): void => console.error(`warning: skipped unreadable tracked file: ${String(error)}`)
   try {
-    const { added, candidates } = harvest(root, path, apply, (error) => {
-      console.error(`warning: skipped unreadable tracked file: ${String(error)}`)
-    })
-    console.log(`backlog harvest: ${candidates} actionable marker(s), ${added} new item(s)`)
-    console.log(apply ? `wrote ${path}` : `dry run — re-run with --apply to write ${path}`)
+    if (argv[0] === "--candidates") {
+      const { open, fresh } = listCandidates(root, path, warn)
+      const line = (tag: string, item: BacklogItem): string => `${tag} ${item.id}: ${item.title.replace(/\s+/g, " ").trim()}`
+      for (const item of open) console.log(line("open", item))
+      for (const item of fresh) console.log(line("new", item))
+      console.log(`candidates: ${open.length} open, ${fresh.length} new`)
+    } else {
+      const apply = argv[0] === "--apply"
+      const { added, candidates } = harvest(root, path, apply, warn)
+      console.log(`backlog harvest: ${candidates} actionable marker(s), ${added} new item(s)`)
+      console.log(apply ? `wrote ${path}` : `dry run — re-run with --apply to write ${path}`)
+    }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)
