@@ -9,7 +9,7 @@
 // `queued` and both dispatch the same goal: append-only alone is not atomic,
 // because a check-then-append is a race. A crash leaves only the lock file,
 // which the next writer reclaims once it is stale.
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, openSync, closeSync, unlinkSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, openSync, closeSync, readSync, unlinkSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 
 export type GoalState = "queued" | "active" | "done" | "dropped" | "planner" | "stopped";
@@ -105,9 +105,31 @@ export function load(path: string): Goal[] {
   return [...latest.values()];
 }
 
+/** True when the file's last byte is not "\n" — a crash mid-append left a torn last line. The next
+ *  JSONL append must separate first, or the new event glues onto the torn line and is lost with it
+ *  (a queued goal reads as absent; a `stopped`/`done` marker never lands). Missing/empty needs no
+ *  separator; any other probe failure also reads as none so the append itself surfaces it as before. */
+function tailNeedsSeparator(path: string): boolean {
+  let handle: number | undefined;
+  try {
+    handle = openSync(path, "r");
+    const size = statSync(path).size;
+    if (size === 0) return false;
+    const last = Buffer.alloc(1);
+    readSync(handle, last, 0, 1, size - 1);
+    return last[0] !== 0x0a;
+  } catch {
+    return false;
+  } finally {
+    if (handle !== undefined) {
+      try { closeSync(handle); } catch { /* probe close failure never blocks the append */ }
+    }
+  }
+}
+
 export function append(path: string, ev: Event): void {
   mkdirSync(dirname(path), { recursive: true });
-  appendFileSync(path, JSON.stringify(ev) + "\n");
+  appendFileSync(path, (tailNeedsSeparator(path) ? "\n" : "") + JSON.stringify(ev) + "\n");
 }
 
 function sleepMs(ms: number): void {
@@ -127,7 +149,7 @@ function sleepMs(ms: number): void {
 function withLock<T>(path: string, fn: () => T, timeoutMs = 5_000): T {
   const lockPath = `${path}.lock`;
   const start = Date.now();
-  let fd: number | undefined;
+  let handle: number | undefined;
   const lockFailure = (error: unknown): Error =>
     new Error(`loop queue: could not acquire lock at ${lockPath}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   for (;;) {
@@ -137,7 +159,7 @@ function withLock<T>(path: string, fn: () => T, timeoutMs = 5_000): T {
       throw lockFailure(error);
     }
     try {
-      fd = openSync(lockPath, "wx");
+      handle = openSync(lockPath, "wx");
       break;
     } catch (error) {
       if ((error as { code?: unknown } | null)?.code !== "EEXIST") throw lockFailure(error);
@@ -164,8 +186,8 @@ function withLock<T>(path: string, fn: () => T, timeoutMs = 5_000): T {
     // Only a caller that opened the lock owns the file. The timeout path proceeds unlocked by
     // design, so it must not unlink the live holder's lock: doing so would let a third writer into
     // the critical section while the holder is still running.
-    if (fd !== undefined) {
-      try { closeSync(fd); } catch { /* already closed */ }
+    if (handle !== undefined) {
+      try { closeSync(handle); } catch { /* already closed */ }
       try { unlinkSync(lockPath); } catch { /* already gone */ }
     }
   }

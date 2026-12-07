@@ -185,6 +185,20 @@ describe("learning-log core", () => {
     expect(rows[1]?.reason).toBe("done again")
   })
 
+  test("appendLearningEntry after a torn journal tail keeps the new entry on its own line", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-torn-"))
+    dirs.push(dir)
+    const file = join(dir, "learnings.jsonl")
+    const entry = buildGoalTerminalLearningEntry(baseRecord({ status: "achieved", reason: "done" }), 1_700_000_030_100)
+    // Crash-torn last line (partial JSON, no newline): the next append must separate, not glue.
+    await Bun.write(file, '{"version":1,"ts":"2026-01-01T00:00:00.000Z","kind":"goal_terminal","sess')
+    appendLearningEntry(file, entry)
+    const lines = (await readFile(file, "utf8")).split("\n")
+    expect(lines[0]).toBe('{"version":1,"ts":"2026-01-01T00:00:00.000Z","kind":"goal_terminal","sess')
+    expect(JSON.parse(lines[1] as string)).toMatchObject({ kind: "goal_terminal", status: "achieved" })
+    expect([...readLoggedTerminalGoalIDs(file)]).toEqual([entry.goalID])
+  })
+
   test("readLoggedTerminalGoalIDs confirms only outcomes that reached the journal", async () => {
     const dir = await mkdtemp(join(tmpdir(), "goal-learning-ids-"))
     dirs.push(dir)
