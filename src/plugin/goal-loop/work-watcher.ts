@@ -106,6 +106,8 @@ interface WorkWatchState {
 
 export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatcher {
   const sessions = new Map<string, WorkWatchState>()
+  /** String() of the last reported idle-probe failure per session; an identical repeat stays silent until a probe succeeds. */
+  const lastIdleProbeError = new Map<string, string>()
   /** Per-session write chains: transitions land in storage in the order they happened here. */
   const chains = new Map<string, Promise<void>>()
   let ticking = false
@@ -179,6 +181,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   }
   const arm = (sessionID: string): void => {
     if (!isSessionId(sessionID)) return
+    lastIdleProbeError.delete(sessionID)
     const state: WorkWatchState = { reportSeen: false, idleSince: undefined, armedAtMs: deps.now() }
     sessions.set(sessionID, state)
     void saveState(sessionID, state)
@@ -195,9 +198,16 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         let idle = false
         try {
           idle = await bounded(deps.isIdle(sessionID))
+          lastIdleProbeError.delete(sessionID)
         } catch (error) {
-          // A failed or hung activity check must never wake; retry next tick.
-          deps.log?.warn("goal work-loop idle probe failed", { sessionID, error: String(error) })
+          // A failed or hung activity check must never wake; retry next tick. Report once per
+          // unchanged failure run: this probe runs on every tick, so a down host read would
+          // otherwise spam one line per tick for the whole outage.
+          const fingerprint = String(error)
+          if (lastIdleProbeError.get(sessionID) !== fingerprint) {
+            lastIdleProbeError.set(sessionID, fingerprint)
+            deps.log?.warn("goal work-loop idle probe failed", { sessionID, error: fingerprint })
+          }
           idle = false
         }
         // Re-read after the await: `stop` (or a re-`arm`) may have landed while we waited.
@@ -260,6 +270,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     arm,
     stop: (sessionID) => {
       sessions.delete(sessionID)
+      lastIdleProbeError.delete(sessionID)
       removeState(sessionID)
     },
     noteReport: (sessionID) => {

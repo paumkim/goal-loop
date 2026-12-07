@@ -392,6 +392,39 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(sent).toHaveLength(1)
   })
 
+  test("a failing idle probe is reported once per failure run, and recovery re-arms the report", async () => {
+    let now = 1_000_000
+    let failing = true
+    const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      log: {
+        warn: (message, fields) => {
+          warnings.push({ message, fields })
+        },
+      },
+      isIdle: async () => {
+        if (failing) throw new Error("host read down")
+        return true
+      },
+      send: async () => {},
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    await watcher.tick()
+    // The probe runs every tick; an unchanged outage must not spam one line per tick.
+    expect(warnings).toEqual([{ message: "goal work-loop idle probe failed", fields: { sessionID: "ses_1", error: "Error: host read down" } }])
+
+    failing = false
+    await watcher.tick()
+    expect(warnings).toHaveLength(1)
+
+    failing = true
+    await watcher.tick()
+    expect(warnings).toHaveLength(2)
+  })
+
   test("a hung wake send times out and is retried on the next tick, not wedged", async () => {
     let now = 1_000_000
     let sends = 0

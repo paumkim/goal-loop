@@ -348,12 +348,11 @@ describe("plugin setup", () => {
       expect(wakes[0].text).toContain("as your first and only action")
       expect(storage.has(standbyKey("ses_worker", "mine"))).toBe(false)
 
-      // The wake text is also a durable message in the address the session drains.
+      // The delivered wake's durable mailbox copy is drained after the prompt lands (the prompt text
+      // above already carried the directive), so a later read finds no stale merge directive.
       const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
       const readText = (await read.execute({}, standbyToolContext("ses_worker"))).content
-      expect(readText).toContain("goal-loop: it is your merge turn for lease mine")
-      expect(readText).toContain("Merge now — no pre-checks")
-      expect(readText).not.toContain("[Agent Message]")
+      expect(readText).toBe("No messages for ses_worker.")
     } finally {
       watcher.restore()
       await dispose?.()
