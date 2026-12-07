@@ -102,7 +102,7 @@ merge_next_parse_args() {
         force=1; shift ;;
       --target)
         [ $# -ge 2 ] || { printf 'error: --target requires a value\n' >&2; exit 1; }
-        case "${2:-}" in --*) printf 'error: --target requires a value\n' >&2; exit 1 ;; esac
+        case "${2:-}" in ''|--*) printf 'error: --target requires a value\n' >&2; exit 1 ;; esac
         [ "$_target_seen" -eq 0 ] || { printf 'error: --target given twice\n' >&2; exit 1; }
         _target_seen=1
         [ -z "$positional_slug" ] || { printf 'error: --target cannot be combined with a positional slug\n' >&2; exit 1; }
@@ -118,6 +118,7 @@ merge_next_parse_args() {
         printf 'error: unknown flag %s\n' "$1" >&2
         exit 1 ;;
       *)
+        [ -n "$1" ] || { printf 'error: empty argument\n' >&2; exit 1; }
         if [ -z "$target" ] && [ -z "$positional_slug" ]; then
           positional_slug="$1"; target="$1"; explicit_target=1
         else
@@ -152,7 +153,13 @@ merge_next_wait_for_fifo_head() {
   if [ -n "$head" ] && [ "$slug" != "$head" ] && [ "$force" -eq 0 ]; then
     if [ "$wait_for_turn" -eq 1 ]; then
       local turn_timeout="${COORDINATOR_WAIT_FOR_TURN_TIMEOUT:-300}" turn_deadline
-      case "$turn_timeout" in ''|*[!0-9]*) turn_timeout=300 ;; esac
+      case "$turn_timeout" in
+        '')
+          turn_timeout=300 ;;
+        *[!0-9]*)
+          printf 'warning: COORDINATOR_WAIT_FOR_TURN_TIMEOUT=%s is not a number; using 300\n' "$turn_timeout" >&2
+          turn_timeout=300 ;;
+      esac
       turn_deadline=$(( $(now_epoch) + turn_timeout ))
       printf 'fifo: %s is not the queue head (%s is); waiting up to %ss for the turn\n' "$slug" "$head" "$turn_timeout" >&2
       while :; do

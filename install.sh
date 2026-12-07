@@ -13,7 +13,8 @@
 #   GOAL_LOOP_SOURCE   file path or URL of the CLI (default: the GitHub raw URL)
 #   GOAL_LOOP_REF      git ref to fetch (default: main)
 #   GOAL_LOOP_BIN_DIR  where to put the script (default: $HOME/.local/bin)
-#   GOAL_LOOP_NO_RUN=1 install the CLI only; do not touch the OpenCode config
+#   GOAL_LOOP_NO_RUN=1|true|yes|on install the CLI only; do not touch the
+#     OpenCode config (0|false|no|off runs the install; anything else errors)
 set -eu
 
 REPO="paumkim/goal-loop"
@@ -22,6 +23,50 @@ SOURCE="${GOAL_LOOP_SOURCE:-https://raw.githubusercontent.com/$REPO/$REF/bin/goa
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'goal-loop: %s\n' "$*" >&2; exit 1; }
+
+# Validate argv and GOAL_LOOP_NO_RUN before any side effect (mkdir/download/
+# install): the forwarded flags are exactly `goal-loop install`'s own
+# (--global/--project/--dry-run), so a typo fails here instead of after the
+# binary lands. Duplicate booleans stay accepted, mirroring the CLI.
+if [ "$#" -eq 1 ]; then
+  case "$1" in
+    -h|--help)
+      printf '%s\n' \
+        'usage: install.sh [--global|--project] [--dry-run]' \
+        '' \
+        'Installs the goal-loop CLI, then runs `goal-loop install` with the given flags.' \
+        'GOAL_LOOP_NO_RUN=1|true|yes|on installs the CLI only (default 0).'
+      exit 0 ;;
+  esac
+fi
+seen_global=0
+seen_project=0
+for arg in "$@"; do
+  case "$arg" in
+    '')
+      die "unexpected argument: (empty) (install.sh takes only --global, --project, --dry-run)" ;;
+    -h|--help)
+      die "-h/--help must be the only argument" ;;
+    --global)
+      seen_global=1 ;;
+    --project)
+      seen_project=1 ;;
+    --dry-run)
+      ;;
+    -*)
+      die "unknown flag $arg (try: install.sh --help)" ;;
+    *)
+      die "unexpected argument: $arg (install.sh takes only --global, --project, --dry-run)" ;;
+  esac
+done
+if [ "$seen_global" -eq 1 ] && [ "$seen_project" -eq 1 ]; then
+  die "--global and --project are mutually exclusive"
+fi
+case "$(printf '%s' "${GOAL_LOOP_NO_RUN:-0}" | tr '[:upper:]' '[:lower:]')" in
+  1|true|yes|on) NO_RUN=1 ;;
+  0|false|no|off) NO_RUN=0 ;;
+  *) die "GOAL_LOOP_NO_RUN must be 1/true/yes/on or 0/false/no/off (got: ${GOAL_LOOP_NO_RUN})" ;;
+esac
 
 # Without HOME, `${GOAL_LOOP_BIN_DIR:-$HOME/.local/bin}` becomes /.local/bin —
 # a directory outside any user tree that this script would create as root.
@@ -78,7 +123,7 @@ case ":$PATH:" in
   *) say "note: $BIN_DIR is not on PATH; add it or run $TARGET directly" ;;
 esac
 
-if [ "${GOAL_LOOP_NO_RUN:-0}" = "1" ]; then
+if [ "$NO_RUN" = "1" ]; then
   say "next: goal-loop install"
   exit 0
 fi

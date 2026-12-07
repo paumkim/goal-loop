@@ -131,6 +131,22 @@ describe("coordinator merge-next argument validation", () => {
     expect(result.stderr).toContain("--target requires a value")
   })
 
+  test("merge-next --target with an empty value exits 1 instead of falling back to no target", () => {
+    setup()
+    const spawned = run(dir, ["merge-next", "--target", ""])
+    expect(spawned.status).toBe(1)
+    expect(spawned.stderr).toContain("--target requires a value")
+    expect(spawned.stdout).not.toContain("no submitted tasks")
+  })
+
+  test("merge-next with an empty positional exits 1 instead of falling back to no target", () => {
+    setup()
+    const spawned = run(dir, ["merge-next", ""])
+    expect(spawned.status).toBe(1)
+    expect(spawned.stderr).toContain("empty argument")
+    expect(spawned.stdout).not.toContain("no submitted tasks")
+  })
+
   test("merge-next --target --force exits 1 instead of eating --force as the slug", () => {
     setup()
     const result = run(dir, ["merge-next", "--target", "--force"])
