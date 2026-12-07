@@ -1520,6 +1520,68 @@ describe("coordinator state-read unknowns fail closed (coordinator-state-read-un
   })
 })
 
+describe("landing-gate and bookkeeping reads that cannot answer (landing-gate-unknowns)", () => {
+  const jqShimFailing = (needle: string) => {
+    const shimDir = join(dir, "jq-shim")
+    mkdirSync(shimDir, { recursive: true })
+    const realJq = spawnSync("sh", ["-c", "command -v jq"], { encoding: "utf8" }).stdout.trim()
+    writeFileSync(join(shimDir, "jq"), `#!/bin/sh\ncase "$*" in *"${needle}"*) exit 5;; esac\nexec "${realJq}" "$@"\n`)
+    chmodSync(join(shimDir, "jq"), 0o755)
+    return { PATH: `${shimDir}:${process.env.PATH ?? ""}` }
+  }
+
+  test("bookkeeping warns when committed-only leases cannot be enumerated", () => {
+    setup("true")
+    expect(run(dir, ["claim", "extra", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const extraWt = join(dir, "worktree", "wt-extra")
+    writeFileSync(join(extraWt, "extra.txt"), "e\n")
+    git(extraWt, ["add", "-A"])
+    git(extraWt, ["commit", "-q", "-m", "extra work"], "2026-11-02T10:00:00+00:00")
+    git(dir, ["add", ".term/coordinator/state.json"])
+    git(dir, ["commit", "-q", "-m", "commit extra lease record"], "2026-11-02T10:05:00+00:00")
+    const statePath = join(dir, ".term/coordinator/state.json")
+    const liveState = JSON.parse(readFileSync(statePath, "utf8"))
+    delete liveState.leases.extra
+    writeFileSync(statePath, JSON.stringify(liveState) + "\n")
+    const targetWt = claimCommitSubmit("target", { "target.txt": "t\n" }, "2026-11-02T10:06:00+00:00")
+    const merged = run(targetWt, ["merge-next"], jqShimFailing("keys[]?"))
+    expect(merged.status, merged.stderr).toBe(0)
+    expect(merged.stderr).toContain("could not enumerate committed-only leases")
+    expect(lease("target")?.status).toBe("done")
+  })
+
+  test("a failed mergeLock clear on release warns and keeps the holder evidence", () => {
+    setup("false")
+    const wt = claimCommitSubmit("clear-fail-release", { "landed.txt": "x\n" }, "2026-11-02T10:00:00+00:00", "landed.txt")
+    const merged = run(wt, ["merge-next"], jqShimFailing(".mergeLock = null"))
+    expect(merged.status).toBe(1)
+    expect(merged.stderr).toContain("could not clear the merge lock")
+    expect(existsSync(join(dir, ".term/coordinator/.merge-lock/holder"))).toBe(true)
+    const state = JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
+    expect(state.mergeLock?.slug).toBe("clear-fail-release")
+  })
+
+  test("scratch prune keeps a branch whose commit time cannot be read", () => {
+    setup("true")
+    // Contained in dev and older than the stale window: provably prunable when the
+    // timestamp reads. With the read failing, epoch-0 folding deleted it as "ancient".
+    git(dir, ["branch", "merge-check-old-1", "HEAD~0"])
+    const wt = claimCommitSubmit("prune-keep", { "kept.txt": "k\n" }, "2026-11-02T10:00:00+00:00", "kept.txt")
+    const merged = run(wt, ["merge-next"], failingGitShim("log -1 --format=%ct"))
+    expect(merged.status, merged.stderr).toBe(0)
+    expect(merged.stderr).toContain("could not read the commit time of scratch branch merge-check-old-1; keeping it")
+    expect(git(dir, ["branch", "--list", "merge-check-old-1"]).trim()).toContain("merge-check-old-1")
+  })
+
+  test("scratch prune warns when the scratch branch list cannot be read", () => {
+    setup("true")
+    const wt = claimCommitSubmit("prune-list", { "kept.txt": "k\n" }, "2026-11-02T10:00:00+00:00", "kept.txt")
+    const merged = run(wt, ["merge-next"], failingGitShim("branch --format=%(refname:short) --list merge-check-"))
+    expect(merged.status, merged.stderr).toBe(0)
+    expect(merged.stderr).toContain("could not list scratch branches; prune skipped")
+  })
+})
+
 describe("unreadable lease field reads fail closed (coordinator-lease-field-unknowns)", () => {
   const poisonLease = (slug: string) => {
     const statePath = join(dir, ".term/coordinator/state.json")
