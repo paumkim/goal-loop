@@ -4724,6 +4724,33 @@
       "submittedAt": "2026-12-07T17:57:09Z",
       "mergedAt": "2026-12-07T17:59:57Z",
       "mergedInto": "dev"
+    },
+    "nested-headless-marker-malformed": {
+      "agent": "tinsel-alpha",
+      "paths": "src/core/foundation/config.ts,test/core/config-defaults.test.ts,test/plugin/wake.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/nested-headless-marker-malformed",
+      "worktree": "worktree/wt-nested-headless-marker-malformed",
+      "status": "done",
+      "createdAt": "2026-12-07T18:04:30Z",
+      "activityAt": "2026-12-07T18:08:25Z",
+      "activity": "submitted nested-headless-marker-malformed — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T18:04:30Z",
+      "submittedAt": "2026-12-07T18:08:25Z",
+      "mergedAt": "2026-12-07T18:11:14Z",
+      "mergedInto": "dev"
+    },
+    "migrate-term-to-goal-loop": {
+      "agent": "build",
+      "paths": "src/**,packages/**,test/**,script/**,docs/**,specs/**,bin/**,.gitignore,.term/**,.goal-loop/**,AGENTS.md,README.md,STRUCTURE.md,SPEC.md,GLOSSARY.md,CONTRIBUTING.md,CONVENTIONS.md,MAINTAINER.md,RELEASE-CHECKLIST.md,install.sh,opencode.json.example,index.ts",
+      "branch": "wt/migrate-term-to-goal-loop",
+      "worktree": "worktree/wt-migrate-term-to-goal-loop",
+      "status": "claimed",
+      "createdAt": "2026-12-07T18:07:32Z",
+      "activityAt": "2026-12-07T18:07:32Z",
+      "activity": "claimed migrate-term-to-goal-loop — ready for work",
+      "session": "ses_dae500d93ffe6h8zEgs6LO4P15",
+      "sessionAt": "2026-12-07T18:07:32Z"
     }
   },
   "mergeLock": null,
