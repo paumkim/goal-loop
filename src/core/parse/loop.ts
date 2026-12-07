@@ -11,7 +11,7 @@ interface GoalLoopDirective {
 }
 
 /** `/loop` · `/loop-<N>` · `/loop=<N>` at the very beginning of the message. N must be ASCII digits, 1..1000. */
-const GOAL_LOOP_DIRECTIVE = /^\/loop(?:[-\=]([^\s]*))?(?=[\s]|$)/
+const LOOP_DIRECTIVE = /^\/loop(?:[-\=]([^\s]*))?(?=[\s]|$)/
 
 /**
  * Parse a leading goal-loop directive out of raw prompt text. Returns undefined when the text does not start with one
@@ -21,7 +21,7 @@ const GOAL_LOOP_DIRECTIVE = /^\/loop(?:[-\=]([^\s]*))?(?=[\s]|$)/
  */
 export function parseGoalLoopDirective(raw: string): GoalLoopDirective | undefined {
   const text = raw.replace(/\r\n?/g, "\n").trimStart()
-  const match = GOAL_LOOP_DIRECTIVE.exec(text)
+  const match = LOOP_DIRECTIVE.exec(text)
   if (!match) return undefined
   const objective = text.slice(match[0].length).trim()
   const suffix = match[1]

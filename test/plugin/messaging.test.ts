@@ -695,8 +695,8 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
   })
 
   test("probe mode stores no message and wakes no parent", async () => {
-    const previous = process.env.OPENCODE_GOAL_PROBE
-    process.env.OPENCODE_GOAL_PROBE = "1"
+    const previous = process.env.GOAL_LOOP_PROBE
+    process.env.GOAL_LOOP_PROBE = "1"
     try {
       const { ctx, calls, storage, sessionParents } = context(repository())
       sessionParents.set("ses_worker_A", "ses_parent_A")
@@ -710,8 +710,8 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
         await dispose()
       }
     } finally {
-      if (previous === undefined) delete process.env.OPENCODE_GOAL_PROBE
-      else process.env.OPENCODE_GOAL_PROBE = previous
+      if (previous === undefined) delete process.env.GOAL_LOOP_PROBE
+      else process.env.GOAL_LOOP_PROBE = previous
     }
   })
 })

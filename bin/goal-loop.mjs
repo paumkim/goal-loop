@@ -7,18 +7,13 @@
  *   OpenCode v2 discovers configured plugins from the `plugins` array in its
  *   config file — `"plugins": ["github:paumkim/goal-loop#v1.2.0"]`.
  *   Git package specifiers resolve from the remote via Bun and are cached in
- *   ~/.cache/opencode/npm/git-opencode-goalv2-<hash>/ ; the GitHub release is the
+ *   ~/.cache/opencode/npm/git-goal-loop-<hash>/ ; the GitHub release is the
  *   canonical distribution channel for this package. A `<config>/plugins/*.ts`
  *   directory of direct files also auto-loads, but it cannot express this
  *   reference and would not track releases, so this CLI edits the `plugins`
  *   array instead. `opencode plugin add` wraps the same config edit but
  *   attaches to the background service and offers no backup/restore, so we do
  *   the edit ourselves, surgically, on the config file.
- *   Back-compat: PLUGIN_PACKAGE ("opencode-goalv2") is what older installers
- *   wrote, and installs from before the repository rename carry
- *   github:paumkim/opencode-goalv2#v<tag>. Uninstall and status match all of them,
- *   and install migrates the pre-rename specifier to the current one; an install
- *   made by an old version therefore uninstalls and upgrades cleanly.
  *
  * Config discovery (mirrors the installed binary, v2.3.0):
  *   --global (default): <$XDG_CONFIG_HOME>/opencode/ when set, else
@@ -82,18 +77,11 @@ const PKG = (() => {
   }
 })();
 
-export const PLUGIN_PACKAGE = "opencode-goalv2"; // legacy spec; kept for uninstall/status back-compat
 // A standalone copy (installed by install.sh) has no package.json next to it, so the
 // version is baked in here too. test/cli-installer.test.ts pins both to be equal.
 const FALLBACK_VERSION = "1.2.0";
 const VERSION = typeof PKG?.version === "string" && /^v?\d+\.\d+\.\d+/.test(PKG.version) ? PKG.version.replace(/^v/, "") : FALLBACK_VERSION;
 export const PLUGIN_SPEC = `github:paumkim/goal-loop#v${VERSION}`;
-const SPECS = [PLUGIN_SPEC, PLUGIN_PACKAGE];
-// The repository was renamed from opencode-goalv2 to goal-loop after v1.1.0. Configs the
-// old installer wrote still carry the old slug (GitHub redirects that URL, so those
-// installs keep working). Uninstall/status must recognise them, and install migrates them
-// in place instead of stacking a second entry next to the old one.
-const LEGACY_REPO_SPEC = /^github:paumkim\/opencode-goalv2(?:#.*)?$/;
 // Any pin from the current repository slug — stable tag, floating `dev`, or a pinned commit SHA.
 // Update/channel/status must recognize all three; install/uninstall keep their narrower matchers.
 const CURRENT_REPO_SPEC = /^github:paumkim\/goal-loop(?:#.*)?$/;
@@ -286,13 +274,8 @@ function entrySpec(el) {
   return null;
 }
 
-function isLegacyRepoEntry(el) {
-  const spec = entrySpec(el);
-  return spec !== null && LEGACY_REPO_SPEC.test(spec);
-}
-
 function matchesPluginEntry(el) {
-  return SPECS.some((spec) => elementMatchesSpec(el, spec));
+  return elementMatchesSpec(el, PLUGIN_SPEC);
 }
 
 /**
@@ -352,7 +335,7 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
   // Any pin from this repo counts as installed — the standalone CLI's baked version can lag
   // an updated config, and a second entry would load the plugin twice. The pre-rename slug
   // counts too: GitHub redirects it to the same plugin, so stacking would still double-load.
-  if (arr.elements.some((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el) || isLegacyRepoEntry(el))) return { text, already: true };
+  if (arr.elements.some((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el))) return { text, already: true };
   if (arr.elements.length === 0) {
     const inner = text.slice(arr.start + 1, arr.end - 1);
     const kept = inner.trim();
@@ -458,7 +441,7 @@ function removePluginText(text) {
     const prop = findPluginsProperty(root);
     if (!prop || prop.value.type !== "array") break;
     const arr = prop.value;
-    const el = arr.elements.find((element) => matchesPluginEntry(element) || isLegacyRepoEntry(element) || matchesGoalLoopEntry(element));
+    const el = arr.elements.find((element) => matchesPluginEntry(element) || matchesGoalLoopEntry(element));
     if (!el) break;
     removed = true;
     current = removeLastElement(current, arr, el);
@@ -641,7 +624,7 @@ function backupPluginFree(bak) {
     const prop = findPluginsProperty(root);
     if (!prop) return true; // parsed, no plugins key at all
     if (prop.value.type !== "array") return null; // unverifiable, never auto-restore
-    return !prop.value.elements.some((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el) || isLegacyRepoEntry(el));
+    return !prop.value.elements.some((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el));
   } catch {
     return null; // unparseable backup — never restore from it
   }
@@ -699,56 +682,6 @@ function missingEntryOutcome(file, dryRun) {
 const skeleton = (spec = PLUGIN_SPEC) =>
   `{\n  "$schema": "${SCHEMA_URL}",\n  "plugins": [\n    ${JSON.stringify(spec)}\n  ]\n}\n`;
 
-/**
- * True for entries install must replace with the current spec: the pre-rename github slug
- * (bare string or `{ package }`) and the bare package name v1.1.0 wrote. `matchesPluginEntry`
- * deliberately keeps that bare name for uninstall/status back-compat, so install needs its
- * own predicate to recognise it as a migration instead of an existing install.
- */
-function isLegacyInstallEntry(el) {
-  const spec = entrySpec(el);
-  return spec !== null && (LEGACY_REPO_SPEC.test(spec) || spec === PLUGIN_PACKAGE);
-}
-
-/**
- * Rewrite legacy plugin entries' specifiers in place to PLUGIN_SPEC, leaving every other byte
- * of the entry — especially `options` on the object form — untouched. The old installer
- * deleted the entry and appended a bare spec, silently dropping those options. A config that
- * carried both a legacy and a current entry is collapsed to one: an object form (which can
- * hold options) wins over a bare string, otherwise the first entry wins.
- */
-function migrateLegacyPluginText(text) {
-  let current = text;
-  let changed = false;
-  for (;;) {
-    const root = parseJsonc(current);
-    const prop = findPluginsProperty(root);
-    if (!prop || prop.value.type !== "array") break;
-    const el = prop.value.elements.find(isLegacyInstallEntry);
-    if (!el) break;
-    const pkg = el.type === "object"
-      ? el.properties.find((pr) => pr.key === "package" && pr.value.type === "string")
-      : null;
-    const start = pkg ? pkg.value.start : el.start;
-    const end = pkg ? pkg.value.end : el.end;
-    current = current.slice(0, start) + JSON.stringify(PLUGIN_SPEC) + current.slice(end);
-    changed = true;
-  }
-  if (!changed) return { text, changed: false };
-  for (;;) {
-    const root = parseJsonc(current);
-    const prop = findPluginsProperty(root);
-    if (!prop || prop.value.type !== "array") break;
-    const arr = prop.value;
-    const dupes = arr.elements.filter(matchesGoalLoopEntry);
-    if (dupes.length <= 1) break;
-    const keep = dupes.find((el) => el.type === "object") ?? dupes[0];
-    const drop = [...dupes].reverse().find((el) => el !== keep);
-    current = removeLastElement(current, arr, drop);
-  }
-  return { text: current, changed: true };
-}
-
 export function install(args, opts = {}) {
   const dryRun = args.includes("--dry-run");
   const scope = resolveScope(args, opts);
@@ -765,25 +698,17 @@ export function install(args, opts = {}) {
     return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
   }
   const text = readFileSync(file, "utf8");
-  // A config written by the pre-rename installer carries the old repository slug. Rewrite
-  // the specifier in place so object-form entries keep their options (the old delete-and-add
-  // path dropped them), and treat the bare v1.1.0 package name as a migration too.
-  const migrated = migrateLegacyPluginText(text);
-  const result = addPluginText(migrated.text);
-  if (result.already && !migrated.changed) {
+  const result = addPluginText(text);
+  if (result.already) {
     out.push(`already installed (${file}); nothing to do`);
     return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
   }
   if (!dryRun) {
     const bak = backupFile(file, text); // bytes identical to the edit base
     writeFileAtomic(file, result.text);
-    out.push(migrated.changed
-      ? `updated ${file}: replaced the pre-rename plugin specifier with ${PLUGIN_SPEC}; restart opencode (backup: ${bak})`
-      : `installed ${PLUGIN_SPEC} in ${file}; restart opencode (backup: ${bak})`);
+    out.push(`installed ${PLUGIN_SPEC} in ${file}; restart opencode (backup: ${bak})`);
   } else {
-    out.push(migrated.changed
-      ? `dry-run: would replace the pre-rename plugin specifier with ${PLUGIN_SPEC} in ${file}`
-      : `dry-run: would add ${PLUGIN_SPEC} to ${file}`);
+    out.push(`dry-run: would add ${PLUGIN_SPEC} to ${file}`);
   }
   return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
 }
@@ -982,7 +907,7 @@ function readPluginState(args, opts) {
   const root = parseJsonc(text);
   const prop = findPluginsProperty(root);
   const el = prop?.value?.type === "array"
-    ? prop.value.elements.find((e) => matchesPluginEntry(e) || matchesGoalLoopEntry(e) || isLegacyRepoEntry(e))
+    ? prop.value.elements.find((e) => matchesPluginEntry(e) || matchesGoalLoopEntry(e))
     : undefined;
   if (!el) return { ...empty, text };
   let spec = null;
@@ -1007,7 +932,7 @@ function findGoalLoopNode(text) {
   const root = parseJsonc(text);
   const prop = findPluginsProperty(root);
   return prop?.value?.type === "array"
-    ? prop.value.elements.find((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el) || isLegacyRepoEntry(el)) ?? null
+    ? prop.value.elements.find((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el)) ?? null
     : null;
 }
 
@@ -1252,7 +1177,6 @@ export function status(args, opts = {}) {
   const { file } = scope;
   const out = [`scope:    ${scope.scope}`];
   let installed = false;
-  let legacy = false;
   if (presentOrUnknown(file)) {
     out.push(`config:   ${file}`);
     try {
@@ -1260,7 +1184,6 @@ export function status(args, opts = {}) {
       const prop = findPluginsProperty(root);
       if (prop?.value?.type === "array") {
         installed = prop.value.elements.some((el) => matchesPluginEntry(el) || matchesGoalLoopEntry(el));
-        legacy = prop.value.elements.some(isLegacyRepoEntry);
       }
     } catch (err) {
       if (err instanceof CliError) return { code: 1, stdout: "", stderr: `goal-loop: cannot parse ${file}: ${err.message}\n` };
@@ -1270,7 +1193,6 @@ export function status(args, opts = {}) {
     out.push(`config:   ${file} (does not exist)`);
   }
   if (installed) out.push(`installed: yes (${readPluginState(args, opts).spec ?? PLUGIN_SPEC})`);
-  else if (legacy) out.push("installed: yes (pre-rename github:paumkim/opencode-goalv2 specifier; run `goal-loop install` to update it)");
   else out.push("not installed");
   const prefs = readUpdatePrefs(args, opts);
   out.push(`channel:  ${prefs.channel}`);

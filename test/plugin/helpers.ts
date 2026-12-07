@@ -15,7 +15,7 @@ export const isMessageWake = (prompt: { text?: unknown }): boolean =>
 
 /** A throwaway git repository with a `dev` branch. */
 export function repository(): string {
-  const dir = mkdtempSync(join(tmpdir(), "goal-plugin-"))
+  const dir = mkdtempSync(join(tmpdir(), "goal-loop-"))
   process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
   const git = join(dir, ".git")
   mkdirSync(join(git, "refs", "heads"), { recursive: true })
@@ -25,7 +25,7 @@ export function repository(): string {
 }
 /** A throwaway git repository whose only branch is `branch` (HEAD points there). */
 export function repositoryWithBranch(branch: string): string {
-  const dir = mkdtempSync(join(tmpdir(), "goal-plugin-moved-"))
+  const dir = mkdtempSync(join(tmpdir(), "goal-loop-moved-"))
   process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
   const git = join(dir, ".git")
   mkdirSync(join(git, "refs", "heads"), { recursive: true })

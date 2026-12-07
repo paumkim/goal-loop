@@ -23,7 +23,7 @@ const sessionIDOf = (input: unknown): string => {
 }
 
 /**
- * Builds the RPC handlers for the goal plugin. Malformed input yields the benign fallback
+ * Builds the RPC handlers for goal-loop. Malformed input yields the benign fallback
  * (`goal: null`, `cleared: false`) — a client bug destroys no server-side state. But a failed
  * READ (`get` peek, `list`, `work` status) rejects after warning: `goal: null`/`goals: []` are
  * the proved-absent answers clients act on (the TUI intake evicts a live entry on null, the

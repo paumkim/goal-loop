@@ -3,14 +3,13 @@
  *
  * The rename touched the product, package, plugin ids, CLI file and mirror dir. Every field that names
  * the product must agree with the one shipped identity, so this suite pins the fields that can drift
- * independently: `package.json` `name`, the lockfile workspace `name`, the `bin` map (including the
- * legacy alias), the server/TUI plugin ids (the shipped default exports, plus `dist/tui.js`), the
+ * independently: `package.json` `name`, the lockfile workspace `name`, the `bin` map, the server/TUI
+ * plugin ids (the shipped default exports, plus `dist/tui.js`), the
  * default mirror directory (a real write/read roundtrip), the docs search index, and the documented
  * option floors against `resolveConfig()`.
  *
- * Deliberate legacy names are NOT asserted away: `OPENCODE_GOAL_*` env vars, the `opencode-goal` bin
- * alias, `PLUGIN_PACKAGE = "opencode-goalv2"` and the pre-rename GitHub repo slug are the
- * back-compat surface.
+ * The pre-rename names are historical only: no bin alias, no legacy package spec and no
+ * `OPENCODE_GOAL_*` env prefix survives (see SPEC's naming declaration).
  *
  * Retired-identifier absence and evaluator-wiring presence in the sources are mechanical invariants
  * with no behavioral harness; they live in the wiring-audit gate (script/gate/wiring-audit.ts:
@@ -43,9 +42,8 @@ describe("name fields", () => {
     const locked = /"workspaces":\s*\{\s*"":\s*\{\s*"name":\s*"([^"]+)"/.exec(read("bun.lock"))?.[1]
     expect(locked).toBe(pkg.name)
   })
-  test("bin maps goal-loop to the executable CLI and keeps opencode-goal as an alias", () => {
+  test("bin maps goal-loop to the executable CLI", () => {
     expect(pkg.bin["goal-loop"]).toBe("./bin/goal-loop.mjs")
-    expect(pkg.bin["opencode-goal"]).toBe("./bin/goal-loop.mjs")
     const cli = statSync(join(ROOT, "bin/goal-loop.mjs"))
     expect(cli.mode & 0o111).not.toBe(0)
     expect(read("bin/goal-loop.mjs")).toContain(`const FALLBACK_VERSION = "${pkg.version}"`)
@@ -136,11 +134,11 @@ describe("SPEC naming declaration", () => {
       expect(text, file).not.toContain('PLUGIN_ID = "opencode-goal"')
     }
   })
-  test("the declared legacy surface is still what ships (alias, package spec, env prefix)", () => {
-    expect(pkg.bin["opencode-goal"]).toBe("./bin/goal-loop.mjs")
-    expect(read("bin/goal-loop.mjs")).toContain('export const PLUGIN_PACKAGE = "opencode-goalv2"')
+  test("the pre-rename surface is gone: no bin alias, no package spec, no env prefix", () => {
+    expect(pkg.bin["opencode-goal"]).toBeUndefined()
+    expect(read("bin/goal-loop.mjs")).not.toContain("PLUGIN_PACKAGE")
     expect(read("bin/goal-loop.mjs")).toContain("github:paumkim/goal-loop#v")
-    // The OPENCODE_GOAL_ env prefix itself is pinned in the sources by the wiring-audit gate.
+    // The GOAL_LOOP_ env prefix itself is pinned in the sources by the wiring-audit gate.
   })
 
   test("evaluator vocabulary: judge is a prose verb, checking is UI-only, identifiers use evaluator", () => {

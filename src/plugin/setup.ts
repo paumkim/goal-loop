@@ -239,17 +239,17 @@ export function planScopeFor(
 export default Plugin.define({
   id: PLUGIN_ID,
   async setup(ctx) {
-    const log = withFileSink(createLogger(), process.env.OPENCODE_GOAL_LOG_FILE)
+    const log = withFileSink(createLogger(), process.env.GOAL_LOOP_LOG_FILE)
     const config = resolveConfig(ctx.options, process.env, (error) => log.warn("goal config has invalid shape; using defaults", { error: String(error) }))
     const lifetime = new AbortController()
     // Env flag: `1/true/yes/on` (case-insensitive) enables; anything else is off.
     // Probe mode makes plugin storage read-only. Garbage values fall back to off (preserved
     // behavior) but leave a trace; blank reads as unset, silently.
-    const probeRaw = process.env.OPENCODE_GOAL_PROBE
+    const probeRaw = process.env.GOAL_LOOP_PROBE
     const probeParsed = parseBool(probeRaw)
     const probe = probeParsed === true
     if (probeRaw !== undefined && probeRaw.trim() !== "" && probeParsed === undefined) {
-      log.warn("OPENCODE_GOAL_PROBE has unrecognized value; probe mode stays off", { value: probeRaw })
+      log.warn("GOAL_LOOP_PROBE has unrecognized value; probe mode stays off", { value: probeRaw })
     }
     // Nested headless children are workers of a live goal owner. They share its directory and plugin
     // storage, so arming a goal there would start a second evaluator on the same work with a different
@@ -366,7 +366,7 @@ export default Plugin.define({
       notice: (notice) => emit.notice(notice),
     }
 
-    if (probe) log.warn("probe mode: goal storage is read-only (OPENCODE_GOAL_PROBE); restore() will not persist anything")
+    if (probe) log.warn("probe mode: goal storage is read-only (GOAL_LOOP_PROBE); restore() will not persist anything")
     const store = new GoalStore(ctx.storage, (error) => log.error("goal storage failed", { error: String(error) }), { readOnly: probe })
 
     const messaging = setupMessaging({
@@ -460,13 +460,13 @@ export default Plugin.define({
     emitTab = (sessionID) => void rpc.events.emit("tab", { sessionID }).catch(quiet)
     // Backstop mirror of the latest snapshot: the TUI reads it when both RPC paths are wedged (see core/mirror.ts).
     // Disabled in probe mode (read-only storage) and by a canonical false spelling (0/false/no/off, any
-    // case, trimmed) in OPENCODE_GOAL_MIRROR; garbage/empty/unset keep it enabled (warned below).
+    // case, trimmed) in GOAL_LOOP_MIRROR; garbage/empty/unset keep it enabled (warned below).
     // Best-effort, never throws.
-    const mirrorEnv = process.env.OPENCODE_GOAL_MIRROR
+    const mirrorEnv = process.env.GOAL_LOOP_MIRROR
     const mirrorEnabled = !probe && mirrorEnabledForEnv(mirrorEnv)
     if (!probe && mirrorEnv !== undefined && mirrorEnv.trim() !== "" && parseBool(mirrorEnv) === undefined) {
       try {
-        log.warn("OPENCODE_GOAL_MIRROR has unrecognized value; mirror remains enabled", { value: mirrorEnv })
+        log.warn("GOAL_LOOP_MIRROR has unrecognized value; mirror remains enabled", { value: mirrorEnv })
       } catch {
         // The never-throws contract outranks the log line.
       }

@@ -15,11 +15,11 @@ const OPTIONS = {
 describe("blank env vars do not shadow configured values", () => {
   test("empty env vars preserve configured verify settings and learning path", () => {
     const config = resolveConfig(OPTIONS, {
-      OPENCODE_GOAL_VERIFY_COMMAND: "",
-      OPENCODE_GOAL_VERIFY_TIMEOUT_MS: "",
-      OPENCODE_GOAL_VERIFY_PROFILE: "",
-      OPENCODE_GOAL_VERIFY_CONCURRENCY: "",
-      OPENCODE_GOAL_LEARNING_LOG_PATH: "",
+      GOAL_LOOP_VERIFY_COMMAND: "",
+      GOAL_LOOP_VERIFY_TIMEOUT_MS: "",
+      GOAL_LOOP_VERIFY_PROFILE: "",
+      GOAL_LOOP_VERIFY_CONCURRENCY: "",
+      GOAL_LOOP_LEARNING_LOG_PATH: "",
     })
     expect(config.evaluator.verifyCommand).toBe("bun run check")
     expect(config.evaluator.verifyTimeoutMs).toBe(123_000)
@@ -30,9 +30,9 @@ describe("blank env vars do not shadow configured values", () => {
 
   test("whitespace-only env vars are blank too", () => {
     const config = resolveConfig(OPTIONS, {
-      OPENCODE_GOAL_VERIFY_COMMAND: "   ",
-      OPENCODE_GOAL_VERIFY_PROFILE: "\t",
-      OPENCODE_GOAL_LEARNING_LOG_PATH: " \n ",
+      GOAL_LOOP_VERIFY_COMMAND: "   ",
+      GOAL_LOOP_VERIFY_PROFILE: "\t",
+      GOAL_LOOP_LEARNING_LOG_PATH: " \n ",
     })
     expect(config.evaluator.verifyCommand).toBe("bun run check")
     expect(config.evaluator.verifyProfile).toBe("broad")
@@ -41,8 +41,8 @@ describe("blank env vars do not shadow configured values", () => {
 
   test("a non-empty env var still wins over the configured value", () => {
     const config = resolveConfig(OPTIONS, {
-      OPENCODE_GOAL_VERIFY_COMMAND: "bun run overridden",
-      OPENCODE_GOAL_VERIFY_TIMEOUT_MS: "90000",
+      GOAL_LOOP_VERIFY_COMMAND: "bun run overridden",
+      GOAL_LOOP_VERIFY_TIMEOUT_MS: "90000",
     })
     expect(config.evaluator.verifyCommand).toBe("bun run overridden")
     expect(config.evaluator.verifyTimeoutMs).toBe(90_000)

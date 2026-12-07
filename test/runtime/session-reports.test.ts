@@ -442,8 +442,8 @@ describe("automatic session reports in the plugin", () => {
   })
 
   test("probe mode stores no report", async () => {
-    const previous = process.env.OPENCODE_GOAL_PROBE
-    process.env.OPENCODE_GOAL_PROBE = "1"
+    const previous = process.env.GOAL_LOOP_PROBE
+    process.env.GOAL_LOOP_PROBE = "1"
     try {
       const { ctx, map } = fakeContext("hidden report", ["session.execution.succeeded"])
       const dispose = await (plugin as any).setup(ctx)
@@ -454,8 +454,8 @@ describe("automatic session reports in the plugin", () => {
         await dispose()
       }
     } finally {
-      if (previous === undefined) delete process.env.OPENCODE_GOAL_PROBE
-      else process.env.OPENCODE_GOAL_PROBE = previous
+      if (previous === undefined) delete process.env.GOAL_LOOP_PROBE
+      else process.env.GOAL_LOOP_PROBE = previous
     }
   })
 

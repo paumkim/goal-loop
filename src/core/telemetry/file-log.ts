@@ -2,7 +2,7 @@
  * Opt-in file sink for the plugin's logger.
  *
  * The plugin logs through raw `console.*`, which the host swallows (documented in SPEC): an operator
- * whose goal silently fails to adopt has no log anywhere to look at. `OPENCODE_GOAL_LOG_FILE` names a
+ * whose goal silently fails to adopt has no log anywhere to look at. `GOAL_LOOP_LOG_FILE` names a
  * file every log line is appended to as JSON Lines — one object per line with `ts` (ISO), `level`,
  * `message` and optional `data`. The sink is strictly best-effort: a logging failure never throws into
  * the caller, and the base logger is always called first.
@@ -110,7 +110,7 @@ export function withFileSink(base: Logger, file: string | undefined, options: Fi
 
   // The sink runs on every log line, so a persistently unwritable target must not warn through
   // `base` on every line — nor, as before, drop every line with no trace while the operator
-  // believes `OPENCODE_GOAL_LOG_FILE` is recording. Warn once per distinct failure through the
+  // believes `GOAL_LOOP_LOG_FILE` is recording. Warn once per distinct failure through the
   // base logger (not this wrapper, so no recursion); a successful write clears the memory so a
   // later failure is reported afresh.
   let lastWriteFailure: string | undefined

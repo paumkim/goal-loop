@@ -108,7 +108,7 @@ describe("notice attention notify failures", () => {
     expect(delivery.errors.some((line) => line.includes("goal-loop: notice handler failed"))).toBe(true)
     expect(delivery.errors.some((line) => line.includes("dialog host gone"))).toBe(true)
     expect(delivery.toasts).toHaveLength(1)
-    expect(delivery.toasts[0]).toMatchObject({ title: "goal plugin notice handler failed", message: "see logs", variant: "error" })
+    expect(delivery.toasts[0]).toMatchObject({ title: "goal-loop notice handler failed", message: "see logs", variant: "error" })
   })
 
   test("a foreign non-attention notice never notifies and logs nothing", async () => {

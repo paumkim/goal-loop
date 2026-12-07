@@ -12,7 +12,7 @@ describe("isOpencodeCliCondition", () => {
     expect(isOpencodeCliCondition("make OpenCode's plugin api nicer")).toBe(true)
     expect(isOpencodeCliCondition("wire the tui.jsonc for opencode")).toBe(true)
     expect(isOpencodeCliCondition("check ~/.opencode/bin/opencode --version first")).toBe(true)
-    expect(isOpencodeCliCondition("fix the opencode-goal plugin")).toBe(true)
+    expect(isOpencodeCliCondition("fix the opencode plugin wiring for goal-loop")).toBe(true)
   })
 
   test("does not match other words containing the letters", () => {

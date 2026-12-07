@@ -505,7 +505,7 @@ export const createStatusDialogShower = (deps: {
   } catch (error) {
     logUiError("status dialog failed", error)
     try {
-      deps.showToast({ title: "goal plugin error (dialog)", message: userFacingError(error), variant: "error", duration: TOAST_DIALOG_ERROR_MS })
+      deps.showToast({ title: "goal-loop error (dialog)", message: userFacingError(error), variant: "error", duration: TOAST_DIALOG_ERROR_MS })
     } catch {
       // Even the error toast must not take the plugin down.
     }

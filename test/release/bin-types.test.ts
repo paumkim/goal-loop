@@ -31,7 +31,6 @@ describe("bin/goal-loop.d.mts", () => {
       "runCli",
     ] as const;
     for (const name of functions) expect(typeof cli[name]).toBe("function");
-    expect(typeof cli.PLUGIN_PACKAGE).toBe("string");
     expect(typeof cli.PLUGIN_SPEC).toBe("string");
     expect(result.code).toBe(0);
     expect(scope.scope).toBe("project");

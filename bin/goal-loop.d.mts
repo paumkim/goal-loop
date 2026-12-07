@@ -3,7 +3,6 @@
  * this file ships with the package so TypeScript consumers can type-check
  * imports of the CLI module.
  */
-export const PLUGIN_PACKAGE: string;
 export const PLUGIN_SPEC: string;
 
 export interface ScopeResolution {

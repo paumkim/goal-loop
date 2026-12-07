@@ -1,6 +1,6 @@
 /**
- * Pins the OPENCODE_GOAL_* environment surface to the documents that explain it.
- * Every `OPENCODE_GOAL_*` name read (i.e. referenced anywhere) in src/ must be documented in BOTH
+ * Pins the GOAL_LOOP_* environment surface to the documents that explain it.
+ * Every `GOAL_LOOP_*` name read (i.e. referenced anywhere) in src/ must be documented in BOTH
  * README.md and docs/config.html, and every name documented in either file must actually be referenced
  * in src/ — so the documented env list can never drift in either direction.
  */
@@ -10,11 +10,11 @@ import { join } from "node:path"
 
 const ROOT = join(import.meta.dir, "..", "..")
 
-const TOKEN = /OPENCODE_GOAL_[A-Z0-9_]+/g
+const TOKEN = /GOAL_LOOP_[A-Z0-9_]+/g
 
 const tokensIn = (text: string): Set<string> => new Set(text.match(TOKEN) ?? [])
 
-/** Every OPENCODE_GOAL_* occurrence anywhere under src/ (config.ts reads the option overrides; index.ts reads PROBE). */
+/** Every GOAL_LOOP_* occurrence anywhere under src/ (config.ts reads the option overrides; index.ts reads PROBE). */
 const srcTokens = (): Set<string> => {
   const found = new Set<string>()
   const walk = (dir: string): void => {
@@ -34,7 +34,7 @@ const configHtml = tokensIn(readFileSync(join(ROOT, "docs", "config.html"), "utf
 
 const sorted = (set: Set<string>): string[] => [...set].sort()
 
-describe("OPENCODE_GOAL_* environment variables", () => {
+describe("GOAL_LOOP_* environment variables", () => {
   test("src/ references at least one variable (the suite cannot pass vacuously)", () => {
     expect(src.size).toBeGreaterThanOrEqual(10)
   })

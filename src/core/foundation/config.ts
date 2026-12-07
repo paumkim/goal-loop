@@ -25,15 +25,15 @@ export interface GoalConfig {
     /** `session` reuses the session's model and cached prefix; `independent` uses `model` on a transcript digest. */
     readonly mode: Exclude<EvaluatorMode, "auto">
     readonly model?: ModelRef
-    /** True when the judging model is inherited from the parent session at evaluation time instead of pinned via `model`. Set by the `inherit` sentinel in `evaluator.model` / `OPENCODE_GOAL_MODEL` / `model`. */
+    /** True when the judging model is inherited from the parent session at evaluation time instead of pinned via `model`. Set by the `inherit` sentinel in `evaluator.model` / `GOAL_LOOP_MODEL` / `model`. */
     readonly inheritModel: boolean
     readonly maxTranscriptChars: number
     readonly maxOutputTokens: number
     /** Per-generation wall-clock ceiling for auxiliary judge generations (model lookup, transcript read, consensus second vote). `0` (default) is the native OpenCode agent-session flow: wait for the reused evaluator child's terminal event and let only the caller's abort (user interrupt / session teardown) end the wait — the host provider layer owns silence detection (header/chunk timeouts). A positive value is an opt-in hard cap. */
     readonly timeoutMs: number
-    /** When set, a `met` verdict is not accepted until this command exits 0 (the verifier, not the transcriber). Empty disables. Env OPENCODE_GOAL_VERIFY_COMMAND. Backward-compatible single-check alias. */
+    /** When set, a `met` verdict is not accepted until this command exits 0 (the verifier, not the transcriber). Empty disables. Env GOAL_LOOP_VERIFY_COMMAND. Backward-compatible single-check alias. */
     readonly verifyCommand: string
-    /** Silence window for one verification run, in ms: the command is killed only after this long with no output (the native provider `chunkTimeout` semantics), so total runtime is unbounded while it keeps producing output. `0` disables the window and waits for exit. Env OPENCODE_GOAL_VERIFY_TIMEOUT_MS. */
+    /** Silence window for one verification run, in ms: the command is killed only after this long with no output (the native provider `chunkTimeout` semantics), so total runtime is unbounded while it keeps producing output. `0` disables the window and waits for exit. Env GOAL_LOOP_VERIFY_TIMEOUT_MS. */
     readonly verifyTimeoutMs: number
     /** Profile-aware verification matrix: required command checks run on candidate met verdicts. Legacy `verifyCommand` is synthesized when no explicit checks are provided. */
     readonly verifyChecks: readonly VerifyCheckConfig[]
@@ -333,10 +333,10 @@ function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number, report?: I
 }
 
 function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<Record<string, string | undefined>>, report: InvalidFieldReport) {
-  const verifyCommand = readStr(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_COMMAND, evaluator.verifyCommand), "", "evaluator.verifyCommand", report)
-  const verifyTimeoutMs = readIntFrom([env.OPENCODE_GOAL_VERIFY_TIMEOUT_MS, evaluator.verifyTimeoutMs], DEFAULTS.verifyTimeoutMs, 0, Number.MAX_SAFE_INTEGER, "evaluator.verifyTimeoutMs", report)
-  const verifyProfile = readStr(firstNonEmpty(env.OPENCODE_GOAL_VERIFY_PROFILE, evaluator.verifyProfile), DEFAULTS.verifyProfile, "evaluator.verifyProfile", report)
-  const verifyConcurrency = readIntFrom([env.OPENCODE_GOAL_VERIFY_CONCURRENCY, evaluator.verifyConcurrency], DEFAULTS.verifyConcurrency, 1, 8, "evaluator.verifyConcurrency", report)
+  const verifyCommand = readStr(firstNonEmpty(env.GOAL_LOOP_VERIFY_COMMAND, evaluator.verifyCommand), "", "evaluator.verifyCommand", report)
+  const verifyTimeoutMs = readIntFrom([env.GOAL_LOOP_VERIFY_TIMEOUT_MS, evaluator.verifyTimeoutMs], DEFAULTS.verifyTimeoutMs, 0, Number.MAX_SAFE_INTEGER, "evaluator.verifyTimeoutMs", report)
+  const verifyProfile = readStr(firstNonEmpty(env.GOAL_LOOP_VERIFY_PROFILE, evaluator.verifyProfile), DEFAULTS.verifyProfile, "evaluator.verifyProfile", report)
+  const verifyConcurrency = readIntFrom([env.GOAL_LOOP_VERIFY_CONCURRENCY, evaluator.verifyConcurrency], DEFAULTS.verifyConcurrency, 1, 8, "evaluator.verifyConcurrency", report)
   const explicit = parseVerifyChecks(evaluator.verifyChecks, verifyTimeoutMs, report)
   const verifyChecks = explicit.length > 0
     ? explicit
@@ -351,12 +351,12 @@ function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<R
  * Resolves plugin options (opencode.json `plugins[].options`) with environment overrides. The nested
  * `update: { channel: "main"|"dev", mode: "auto"|"off" }` group is option-only (no env override) so the
  * CLI and the plugin always read the same source of truth from the config file. Env overrides:
- * OPENCODE_GOAL_MODEL, OPENCODE_GOAL_CHECKIN_MINUTES, OPENCODE_GOAL_MAX_TURNS, OPENCODE_GOAL_COMMIT_BRANCH,
- * OPENCODE_GOAL_REQUIRE_COMMIT, OPENCODE_GOAL_COORDINATOR,
- * OPENCODE_GOAL_MAX_LOOPS, OPENCODE_GOAL_MAX_RETRIES, OPENCODE_GOAL_VERIFY_COMMAND, OPENCODE_GOAL_VERIFY_TIMEOUT_MS, OPENCODE_GOAL_VERIFY_PROFILE,
- * OPENCODE_GOAL_VERIFY_CONCURRENCY, OPENCODE_GOAL_LEARNING_LOG, OPENCODE_GOAL_LEARNING_LOG_PATH.
+ * GOAL_LOOP_MODEL, GOAL_LOOP_CHECKIN_MINUTES, GOAL_LOOP_MAX_TURNS, GOAL_LOOP_COMMIT_BRANCH,
+ * GOAL_LOOP_REQUIRE_COMMIT, GOAL_LOOP_COORDINATOR,
+ * GOAL_LOOP_MAX_LOOPS, GOAL_LOOP_MAX_RETRIES, GOAL_LOOP_VERIFY_COMMAND, GOAL_LOOP_VERIFY_TIMEOUT_MS, GOAL_LOOP_VERIFY_PROFILE,
+ * GOAL_LOOP_VERIFY_CONCURRENCY, GOAL_LOOP_LEARNING_LOG, GOAL_LOOP_LEARNING_LOG_PATH.
  *
- * Model sources (`OPENCODE_GOAL_MODEL`, `evaluator.model`, top-level `model`, first non-empty wins) also accept
+ * Model sources (`GOAL_LOOP_MODEL`, `evaluator.model`, top-level `model`, first non-empty wins) also accept
  * the `inherit` sentinel (aliases `session`/`parent`/`current`/`active`, case-insensitive): the judge then uses
  * the parent session's current model instead of a pinned `provider/model` (see `isInheritModelValue`).
  */
@@ -378,7 +378,7 @@ export function resolveConfig(
   const evaluator = readSection(options.evaluator, "evaluator", report)
   // empty/whitespace strings read as unset — the `str`/`int` posture. The first non-empty source wins, exactly
   // as before; a sentinel value in that source switches the judge from pinned to parent-inherited.
-  const rawModel = [env.OPENCODE_GOAL_MODEL, evaluator.model, options.model].find((v) => (typeof v === "string" ? v.trim() !== "" : v != null))
+  const rawModel = [env.GOAL_LOOP_MODEL, evaluator.model, options.model].find((v) => (typeof v === "string" ? v.trim() !== "" : v != null))
   const inheritModel = isInheritModelValue(rawModel)
   const model = inheritModel ? undefined : parseModelRef(rawModel)
   if (rawModel !== undefined && !inheritModel && model === undefined) reportInvalidField(report, "evaluator.model", "a provider/model string or object")
@@ -388,8 +388,8 @@ export function resolveConfig(
   const mode = requested === "auto" ? (configured ? "independent" : "session") : requested === "independent" && !configured ? "session" : requested
   const verify = resolveVerifyMatrix(evaluator, env, report)
   const learning = readSection(options.learning, "learning", report)
-  const learningEnabled = envBool(env.OPENCODE_GOAL_LEARNING_LOG, readBool(learning.enabled ?? options.learningLog, true, "learning.enabled", report), "OPENCODE_GOAL_LEARNING_LOG", report)
-  const learningPath = readStr(firstNonEmpty(env.OPENCODE_GOAL_LEARNING_LOG_PATH, learning.path, options.learningLogPath), DEFAULTS.learningPath, "learning.path", report)
+  const learningEnabled = envBool(env.GOAL_LOOP_LEARNING_LOG, readBool(learning.enabled ?? options.learningLog, true, "learning.enabled", report), "GOAL_LOOP_LEARNING_LOG", report)
+  const learningPath = readStr(firstNonEmpty(env.GOAL_LOOP_LEARNING_LOG_PATH, learning.path, options.learningLogPath), DEFAULTS.learningPath, "learning.path", report)
   const update = readSection(options.update, "update", report)
   return {
     evaluator: {
@@ -406,14 +406,14 @@ export function resolveConfig(
       verifyConcurrency: verify.verifyConcurrency,
       consensus: readInt(evaluator.consensus, DEFAULTS.consensus, 1, 2, "evaluator.consensus", report) as 1 | 2,
     },
-    maxTurns: readIntFrom([env.OPENCODE_GOAL_MAX_TURNS, options.maxTurns], DEFAULTS.maxTurns, 0, Number.MAX_SAFE_INTEGER, "maxTurns", report),
+    maxTurns: readIntFrom([env.GOAL_LOOP_MAX_TURNS, options.maxTurns], DEFAULTS.maxTurns, 0, Number.MAX_SAFE_INTEGER, "maxTurns", report),
     stallTurns: readInt(options.stallTurns, DEFAULTS.stallTurns, 0, Number.MAX_SAFE_INTEGER, "stallTurns", report),
-    checkinMinutes: readIntFrom([env.OPENCODE_GOAL_CHECKIN_MINUTES, options.checkinMinutes], DEFAULTS.checkinMinutes, 0, Number.MAX_SAFE_INTEGER, "checkinMinutes", report),
+    checkinMinutes: readIntFrom([env.GOAL_LOOP_CHECKIN_MINUTES, options.checkinMinutes], DEFAULTS.checkinMinutes, 0, Number.MAX_SAFE_INTEGER, "checkinMinutes", report),
     maxIdleCheckins: readInt(options.maxIdleCheckins, DEFAULTS.maxIdleCheckins, 0, Number.MAX_SAFE_INTEGER, "maxIdleCheckins", report),
-    maxRetries: readIntFrom([env.OPENCODE_GOAL_MAX_RETRIES, options.maxRetries], DEFAULTS.maxRetries, 0, Number.MAX_SAFE_INTEGER, "maxRetries", report),
+    maxRetries: readIntFrom([env.GOAL_LOOP_MAX_RETRIES, options.maxRetries], DEFAULTS.maxRetries, 0, Number.MAX_SAFE_INTEGER, "maxRetries", report),
     maxConditionChars: readInt(options.maxConditionChars, DEFAULTS.maxConditionChars, 0, Number.MAX_SAFE_INTEGER, "maxConditionChars", report),
     systemReminder: readBool(options.systemReminder, false, "systemReminder", report),
-    maxLoops: readIntFrom([env.OPENCODE_GOAL_MAX_LOOPS, options.maxLoops], DEFAULTS.maxLoops, 1, 100, "maxLoops", report),
+    maxLoops: readIntFrom([env.GOAL_LOOP_MAX_LOOPS, options.maxLoops], DEFAULTS.maxLoops, 1, 100, "maxLoops", report),
     learning: {
       enabled: learningEnabled,
       path: learningPath,
@@ -423,9 +423,9 @@ export function resolveConfig(
       mode: readChoice(update.mode, ["auto", "off"], DEFAULTS.updateMode, "update.mode", report),
     },
     commit: {
-      enabled: envBool(env.OPENCODE_GOAL_REQUIRE_COMMIT, readBool(options.requireCommit, true, "requireCommit", report), "OPENCODE_GOAL_REQUIRE_COMMIT", report),
-      branch: readBranchFrom([env.OPENCODE_GOAL_COMMIT_BRANCH, options.commitBranch], DEFAULTS.commitBranch, "commitBranch", report),
-      coordinator: parseCoordinatorFrom([env.OPENCODE_GOAL_COORDINATOR, options.coordinator], report),
+      enabled: envBool(env.GOAL_LOOP_REQUIRE_COMMIT, readBool(options.requireCommit, true, "requireCommit", report), "GOAL_LOOP_REQUIRE_COMMIT", report),
+      branch: readBranchFrom([env.GOAL_LOOP_COMMIT_BRANCH, options.commitBranch], DEFAULTS.commitBranch, "commitBranch", report),
+      coordinator: parseCoordinatorFrom([env.GOAL_LOOP_COORDINATOR, options.coordinator], report),
     },
   }
 }
