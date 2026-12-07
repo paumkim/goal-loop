@@ -4083,6 +4083,21 @@
       "submittedAt": "2026-12-07T07:35:55Z",
       "mergedAt": "2026-12-07T07:38:45Z",
       "mergedInto": "dev"
+    },
+    "gate-config-shape-validate": {
+      "agent": "build",
+      "paths": "script/gate/bloat-budget.ts,script/gate/version-pins.ts,test/script/bloat-budget.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/gate-config-shape-validate",
+      "worktree": "worktree/wt-gate-config-shape-validate",
+      "status": "done",
+      "createdAt": "2026-12-07T07:42:34Z",
+      "activityAt": "2026-12-07T07:45:46Z",
+      "activity": "submitted gate-config-shape-validate — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T07:42:34Z",
+      "submittedAt": "2026-12-07T07:45:46Z",
+      "mergedAt": "2026-12-07T07:48:14Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
