@@ -231,6 +231,24 @@ describe("session report helpers", () => {
     expect(renderSessionReports([])).toBe("")
     expect(renderSessionReports([{ sessionID: "ses_A", at: 1, text: "alpha beta" }], 0)).toBe("")
   })
+
+  test("invalid stored entries are traced once per read and per save, without breaking either", async () => {
+    const { port, map } = memoryStorage()
+    map.set(`${SESSION_REPORT_PREFIX}bad`, { sessionID: "bad", at: "now", text: "x" })
+    map.set(`${SESSION_REPORT_PREFIX}ses_A`, { sessionID: "ses_A", at: 10, text: "alpha   beta" })
+    const reported: unknown[] = []
+    const onError = (error: unknown) => {
+      reported.push(error)
+    }
+    expect(await loadSessionReports(port, onError)).toEqual([{ sessionID: "ses_A", at: 10, text: "alpha   beta" }])
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("invalid shape")
+    await saveSessionReport(port, { sessionID: "ses_B", at: 11, text: "new" }, 60, onError)
+    expect(reported).toHaveLength(2)
+    expect((await loadSessionReports(port)).map((report) => report.sessionID)).toEqual(["ses_B", "ses_A"])
+    // A throwing hook must not break the read.
+    expect(await loadSessionReports(port, () => { throw new Error("hook failed") })).toHaveLength(2)
+  })
 })
 
 describe("automatic session reports in the plugin", () => {

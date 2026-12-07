@@ -24,6 +24,23 @@ describe("queue event log", () => {
     expect(Q.nextQueued(p)?.text).toBe("ok");
   });
 
+  test("corrupt lines warn once per distinct line, not once per read", () => {
+    const p = join(tmp(), "queue.jsonl");
+    writeFileSync(p, 'not json\n{"id":"x","text":"ok","state":"queued","at":1}\n{"id":"y","state":"bogus"}\n');
+    const warnings: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => void warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "));
+    try {
+      expect(Q.load(p)).toHaveLength(1);
+      expect(Q.load(p)).toHaveLength(1);
+      expect(Q.nextQueued(p)?.text).toBe("ok");
+    } finally {
+      console.warn = originalWarn;
+    }
+    expect(warnings.filter((line) => line.includes("unparseable"))).toHaveLength(1);
+    expect(warnings.filter((line) => line.includes("shape-invalid"))).toHaveLength(1);
+  });
+
   test("shape-invalid lines are skipped and never shadow a valid event", () => {
     const p = join(tmp(), "queue.jsonl");
     writeFileSync(p, [

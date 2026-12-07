@@ -99,15 +99,35 @@ describe("agent-to-agent messaging", () => {
     expect(await m.count("ses_target")).toBe(0)
   })
 
-  test("malformed or corrupt stored data is ignored", async () => {
+  test("a non-array inbox fails loud instead of reading as empty or being overwritten", async () => {
     const { port, map } = storage()
     const m = new AgentMessaging(port, clock)
     map.set(m.keyFor("ses_target"), { nope: true })
-    expect(await m.drain("ses_target")).toEqual([])
+    // A fake-empty read made count() defeat the fail-closed unread hint and send() overwrite the inbox.
+    await expect(m.count("ses_target")).rejects.toThrow(/invalid shape/)
+    await expect(m.send("ses_A", "ses_target", "second")).rejects.toThrow(/invalid shape/)
+    expect(map.get(m.keyFor("ses_target"))).toEqual({ nope: true })
+  })
+
+  test("shape-invalid entries inside an array are filtered, valid mail still delivers, and the corruption is traced once per inbox", async () => {
+    const { port, map } = storage()
+    const reported: unknown[] = []
+    const m = new AgentMessaging(port, clock, { onError: (error) => void reported.push(error) })
     map.set(m.keyFor("ses_target"), ["junk", { from: "x", to: "ses_target", text: "y", at: 1, id: "good" }])
+    expect(await m.count("ses_target")).toBe(1)
+    expect(await m.count("ses_target")).toBe(1)
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("invalid")
     const inbox = await m.drain("ses_target") as AgentMessage[]
     expect(inbox).toHaveLength(1)
     expect(inbox[0]!.text).toBe("y")
+  })
+
+  test("a throwing onError hook does not break a salvaged inbox read", async () => {
+    const { port, map } = storage()
+    const m = new AgentMessaging(port, clock, { onError: () => { throw new Error("hook failed") } })
+    map.set(m.keyFor("ses_target"), ["junk", { from: "x", to: "ses_target", text: "y", at: 1, id: "good" }])
+    expect(await m.count("ses_target")).toBe(1)
   })
 
   test("read-only (probe) mode never persists and reports an empty inbox", async () => {
