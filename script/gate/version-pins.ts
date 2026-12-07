@@ -65,8 +65,10 @@ export function formatFailures(failures: readonly string[]): string {
 
 function main(): void {
   const write = process.argv.includes("--write")
-  const version = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version?: string }).version
-  if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
+  const parsed: unknown = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
+  const version =
+    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as { version?: unknown }).version : undefined
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
     console.error("version-pins: package.json has no valid semantic version")
     process.exit(1)
   }

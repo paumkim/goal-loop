@@ -11,7 +11,7 @@
  * scratch tree and CI.
  */
 import { execFileSync } from "node:child_process"
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
 const ROOT = join(import.meta.dir, "..", "..")
@@ -36,18 +36,51 @@ const lineCount = (text: string): number => {
   return text.split("\n").length - (text.endsWith("\n") ? 1 : 0)
 }
 
+/**
+ * Parse the caps file. A missing, non-numeric, negative or non-finite cap would make every
+ * `measured > cap` comparison false and silently unenforce that metric, so an invalid shape
+ * fails loudly instead of passing the gate.
+ */
+export function parseCaps(text: string): Caps {
+  const parsed: unknown = JSON.parse(text)
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("bloat-budget caps have invalid shape: expected a JSON object")
+  }
+  const record = parsed as Record<string, unknown>
+  const caps = {} as Record<Metric, number>
+  for (const metric of METRICS) {
+    const value = record[metric]
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+      throw new Error(`bloat-budget caps have invalid shape: "${metric}" must be a non-negative finite number`)
+    }
+    caps[metric] = value
+  }
+  return caps
+}
+
 export const measure = (root: string): Caps => {
   const files = git(root, ["ls-files", "-z"]).split("\0").filter((file) => file.length > 0)
   const read = (path: string): string => readFileSync(join(root, path), "utf8")
   const sumLines = (paths: readonly string[]): number =>
     paths.reduce((total, path) => total + lineCount(read(path)), 0)
   const changelog = join(root, "docs/changelog.html")
+  // Only a proved-absent changelog counts as zero bytes; a presence-unknown one (looped
+  // symlink, permission) must fail the gate instead of an `existsSync` false reading as 0.
+  const changelogBytes = (): number => {
+    try {
+      return Buffer.byteLength(readFileSync(changelog))
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code
+      if (code === "ENOENT" || code === "ENOTDIR") return 0
+      throw error
+    }
+  }
   return {
     trackedFiles: files.length,
     testFiles: files.filter((file) => /\.test\.tsx?$/.test(file)).length,
     markdownLines: sumLines(files.filter((file) => file.endsWith(".md"))),
     sourceLines: sumLines(files.filter((file) => file.startsWith("src/"))),
-    changelogBytes: existsSync(changelog) ? Buffer.byteLength(readFileSync(changelog)) : 0,
+    changelogBytes: changelogBytes(),
   }
 }
 
@@ -74,7 +107,13 @@ function main(): void {
     console.error("usage: bun script/gate/bloat-budget.ts [check|report]")
     process.exit(2)
   }
-  const caps = JSON.parse(readFileSync(CAPS_FILE, "utf8")) as Caps
+  let caps: Caps
+  try {
+    caps = parseCaps(readFileSync(CAPS_FILE, "utf8"))
+  } catch (error) {
+    console.error(`bloat-budget: caps file has invalid shape (${String(error)})`)
+    process.exit(1)
+  }
   const current = measure(ROOT)
   console.log(format(current, caps))
   if (command === "report") return
