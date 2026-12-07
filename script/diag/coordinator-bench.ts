@@ -25,19 +25,32 @@ import { join, resolve } from "node:path";
 const REPO = join(import.meta.dir, "..", "..");
 const args = process.argv.slice(2);
 
-function flag(name: string, fallback: string): string {
-  const i = args.indexOf(name);
-  if (i < 0) return fallback;
-  const value = args[i + 1];
-  if (!value) throw new Error(`${name} needs a value`);
-  return value;
+function usageExit(): never {
+  console.error("usage: bun script/diag/coordinator-bench.ts [--coordinator <path>] [--leases N] [--runs N]");
+  process.exit(2);
 }
 
-const coordinator = resolve(flag("--coordinator", join(REPO, "packages", "coordinator", "bin", "coordinator")));
-const leases = Number(flag("--leases", "700"));
-const runs = Number(flag("--runs", "3"));
-if (!Number.isInteger(leases) || leases < 1) throw new Error("--leases must be a positive integer");
-if (!Number.isInteger(runs) || runs < 1) throw new Error("--runs must be a positive integer");
+// Allowlist parse loop (space form only): an unknown flag, a positional, a flag-like or empty
+// value, or an `--leases=5`-style token is a usage error exit 2, never a stack or a silent default.
+let coordinatorArg = join(REPO, "packages", "coordinator", "bin", "coordinator");
+let leasesArg = "700";
+let runsArg = "3";
+for (let i = 0; i < args.length; i++) {
+  const name = args[i]!;
+  if (name !== "--coordinator" && name !== "--leases" && name !== "--runs") usageExit();
+  const value = args[i + 1];
+  if (value === undefined || value.trim() === "" || value.startsWith("-")) usageExit();
+  if (name === "--coordinator") coordinatorArg = value;
+  else if (name === "--leases") leasesArg = value;
+  else runsArg = value;
+  i++;
+}
+
+const coordinator = resolve(coordinatorArg);
+const leases = Number(leasesArg);
+const runs = Number(runsArg);
+if (!Number.isInteger(leases) || leases < 1) usageExit();
+if (!Number.isInteger(runs) || runs < 1) usageExit();
 
 const env = {
   ...process.env,

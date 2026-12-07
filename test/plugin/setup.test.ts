@@ -191,6 +191,32 @@ describe("plugin setup", () => {
     }
   })
 
+  test("a garbage OPENCODE_GOAL_PROBE value warns, leaves a trace, and keeps probe mode off", async () => {
+    const previous = process.env.OPENCODE_GOAL_PROBE
+    process.env.OPENCODE_GOAL_PROBE = "garbage"
+    const originalWarn = console.warn
+    const warnings: string[] = []
+    console.warn = (...args: unknown[]) => {
+      warnings.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg) ?? String(arg))).join(" "))
+    }
+    try {
+      const directory = coordinatorRepository()
+      const { ctx } = context(directory)
+      const dispose = await (plugin as any).setup(ctx)
+      try {
+        expect(warnings.some((line) => line.includes("OPENCODE_GOAL_PROBE") && line.includes("unrecognized"))).toBe(true)
+        // Garbage falls back to off (preserved behavior), so the probe-on warning never fires.
+        expect(warnings.some((line) => line.includes("probe mode: goal storage is read-only"))).toBe(false)
+      } finally {
+        await dispose?.()
+      }
+    } finally {
+      console.warn = originalWarn
+      if (previous === undefined) delete process.env.OPENCODE_GOAL_PROBE
+      else process.env.OPENCODE_GOAL_PROBE = previous
+    }
+  })
+
   test("the heartbeat wakes only the head lease and keeps a session parked on its other lease", async () => {
     const directory = coordinatorRepository()
     const { ctx, calls, storage } = context(directory)

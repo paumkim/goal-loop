@@ -24,7 +24,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { archiveOldestBlocks, ensureAnchor, WORKSTREAM_ARCHIVE_PATH } from "../diag/spec-anchors.ts";
+import { archiveOldestBlocks, ensureAnchor, validSlug, WORKSTREAM_ARCHIVE_PATH } from "../diag/spec-anchors.ts";
 import { esc } from "./docs-watch.ts";
 
 /** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
@@ -148,10 +148,19 @@ export function applyAutoDocs(
 }
 
 const main = (): void => {
-  const slug = process.argv[2];
-  const base = process.argv[3] ?? "dev";
-  if (!slug) {
-    console.error("usage: bun script/gate/docs-auto.ts <slug> [base-ref]");
+  const args = process.argv.slice(2);
+  const usage = "usage: bun script/gate/docs-auto.ts <slug> [base-ref]";
+  // `-h`/`--help` as the sole argument prints usage and exits 0 (the rearm precedent); any other
+  // extra, flag-like, or invalid slug is usage on stderr with exit 2, before any read or write —
+  // a flag typo must never become a slug that writes a SPEC anchor and changelog entry.
+  if (args.length === 1 && (args[0] === "-h" || args[0] === "--help")) {
+    console.log(usage);
+    return;
+  }
+  const [slug, baseArg] = args;
+  const base = baseArg ?? "dev";
+  if (!slug || args.length > 2 || slug.startsWith("-") || !validSlug(slug)) {
+    console.error(usage);
     process.exit(2);
   }
   const root = repoRoot();

@@ -72,8 +72,8 @@ pattern("system-reminder-on", "src/plugin/host-hooks.ts", /if \(config\.systemRe
 pattern("consensus-two-branch", "src/runtime/evaluator.ts", /this\.config\.consensus !== 2/)
 
 // The fixed defect: the mirror flag must gate BOTH the server write and the TUI read.
-pattern("mirror-flag-stops-writes", "src/plugin/setup.ts", /OPENCODE_GOAL_MIRROR !== "0"/)
-pattern("mirror-flag-stops-reads", "src/tui/app.tsx", /OPENCODE_GOAL_MIRROR === "0" \? undefined : createGoalMirror\(\)/)
+pattern("mirror-flag-stops-writes", "src/plugin/setup.ts", /mirrorEnabledForEnv\(mirrorEnv\)/)
+pattern("mirror-flag-stops-reads", "src/tui/app.tsx", /mirrorEnabledForEnv\(mirrorEnv\) \? createGoalMirror\(\)/)
 pattern("mirror-read-is-optional", "src/tui/app.tsx", /goalMirror\?\.read\(/)
 
 // ---- 3. command + RPC surface parity ------------------------------------------------------------------

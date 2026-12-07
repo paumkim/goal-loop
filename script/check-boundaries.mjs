@@ -25,7 +25,11 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 
-const root = process.argv[2] ?? process.cwd();
+const argv = process.argv.slice(2);
+if (argv.length > 1 || argv[0]?.startsWith("-")) {
+  fail(["usage: node script/check-boundaries.mjs [root]", `unexpected argument: ${argv.join(" ")}`]);
+}
+const root = argv[0] ?? process.cwd();
 const srcRoot = join(root, "src");
 
 /** Layer rank per src/ subtree. Higher layers may import lower ones. */

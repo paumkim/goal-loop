@@ -180,7 +180,12 @@ export function harvest(
 
 if (import.meta.main) {
   const root = join(import.meta.dir, "..", "..")
-  const apply = process.argv.includes("--apply")
+  const argv = process.argv.slice(2)
+  if (argv.length > 1 || (argv.length === 1 && argv[0] !== "--apply")) {
+    console.error("usage: bun script/diag/backlog-harvest.ts [--apply]")
+    process.exit(2)
+  }
+  const apply = argv[0] === "--apply"
   const path = ledgerPath(root)
   try {
     const { added, candidates } = harvest(root, path, apply, (error) => {

@@ -17,6 +17,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseGoalSnapshot, sameDirectory } from "../coordinator/wire.ts"
 import type { GoalSnapshot } from "../foundation/types.ts"
+import { parseBool } from "../parse.ts"
 
 interface GoalMirror {
   /** Best-effort atomic write; never throws. */
@@ -42,6 +43,13 @@ const fileFor = (dir: string, sessionID: string) => {
   const safe = sessionID.replace(/[^a-zA-Z0-9_-]/g, "_")
   return join(dir, `${safe}.json`)
 }
+
+/**
+ * Shared `OPENCODE_GOAL_MIRROR` predicate for the server write and the TUI read: the canonical
+ * false spellings (`0`/`false`/`no`/`off`, any case, trimmed) disable the mirror on both sides;
+ * garbage, empty, and unset values keep it enabled (the legacy `!=="0"` posture, expanded).
+ */
+export const mirrorEnabledForEnv = (value: string | undefined): boolean => parseBool(value) !== false
 
 export const createGoalMirror = (dir: string = join(tmpdir(), "goal-loop-mirror")): GoalMirror => {
   const ensured = new Set<string>()

@@ -102,8 +102,9 @@ const format = (current: Caps, caps: Caps): string =>
   ].join("\n")
 
 function main(): void {
-  const [command = "check"] = process.argv.slice(2)
-  if (command !== "check" && command !== "report") {
+  const argv = process.argv.slice(2)
+  const [command = "check"] = argv
+  if (argv.length > 1 || (command !== "check" && command !== "report")) {
     console.error("usage: bun script/gate/bloat-budget.ts [check|report]")
     process.exit(2)
   }
