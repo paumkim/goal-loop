@@ -4498,6 +4498,26 @@
       "submittedAt": "2026-12-07T14:22:33Z",
       "mergedAt": "2026-12-07T14:25:29Z",
       "mergedInto": "dev"
+    },
+    "coordinator-lease-field-unknowns": {
+      "agent": "tinsel-alpha",
+      "paths": "packages/coordinator/bin,packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,test/coordinator",
+      "branch": "wt/coordinator-lease-field-unknowns",
+      "worktree": "worktree/wt-coordinator-lease-field-unknowns",
+      "status": "done",
+      "createdAt": "2026-12-07T14:30:37Z",
+      "activityAt": "2026-12-07T14:37:26Z",
+      "activity": "submitted coordinator-lease-field-unknowns — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T14:30:37Z",
+      "submittedAt": "2026-12-07T14:37:26Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-07T14:37:26Z",
+      "forcedScopeFiles": [
+        "SPEC.md"
+      ],
+      "mergedAt": "2026-12-07T14:40:26Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
