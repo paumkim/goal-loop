@@ -4413,6 +4413,21 @@
       "submittedAt": "2026-12-07T13:01:47Z",
       "mergedAt": "2026-12-07T13:04:47Z",
       "mergedInto": "dev"
+    },
+    "pagination-cursor-advance": {
+      "agent": "build",
+      "paths": "packages/loop/src/opencode.ts,packages/loop/test/opencode.test.ts,packages/coordinator/bin/opencode-sessions.sh,packages/coordinator/test/opencode-sessions.test.ts,src/runtime/ports.ts,src/runtime/store.ts,src/runtime/session-reports.ts,src/plugin/goal-loop/work-watcher.ts,test/runtime/store.test.ts,test/runtime/session-reports.test.ts,test/plugin/work-loop.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/pagination-cursor-advance",
+      "worktree": "worktree/wt-pagination-cursor-advance",
+      "status": "done",
+      "createdAt": "2026-12-07T13:12:12Z",
+      "activityAt": "2026-12-07T13:17:58Z",
+      "activity": "submitted pagination-cursor-advance — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T13:12:12Z",
+      "submittedAt": "2026-12-07T13:17:58Z",
+      "mergedAt": "2026-12-07T13:20:50Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
