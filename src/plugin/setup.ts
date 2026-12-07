@@ -27,7 +27,7 @@ import { GoalStore } from "../runtime/store.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { registerAgents } from "./agents.ts"
 import { queueStatus, startQueueLoop, stopQueueLoop, type QueueStartInput, type QueueStartResult } from "./goal-loop/queue-adapter.ts"
-import { createSetupWorkWatcher, WORK_IDLE_MS, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
+import { createSetupWorkWatcher, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { createBareLoopHandler, registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
 
@@ -345,6 +345,7 @@ export default Plugin.define({
     const background = new BackgroundTracker({
       parentOf: async (sessionID) => (await ctx.session.get({ sessionID })).parentID,
       log,
+      now: () => systemClock.now(),
     })
 
     // RPC is registered after the controller exists; events emitted before that are simply dropped.
@@ -518,10 +519,21 @@ export default Plugin.define({
           return false
         }
         try {
-          // Bounded: a compaction-aborted reset turn never stamps host `idle`, so an unbounded
-          // busy>idle would block the wake forever. Live executions are still caught above by
-          // `controller.isExecuting` and below by the background tracker.
-          if (await hostSessionBusy(ctx, sessionID, { nowMs: systemClock.now(), staleAfterMs: WORK_IDLE_MS })) {
+          // Terminal-event-fed in-flight flag: unlike `controller.isExecuting` above (dropped 400ms
+          // after the last stream delta, never re-added within the same execution), stream gaps and
+          // running tools do not clear it — only the execution's own terminal event does.
+          if (background.executionInFlight(sessionID)) {
+            noteIdleBlocker(sessionID, "execution-in-flight")
+            return false
+          }
+          // The host busy stamp is the only signal spanning a whole execution (and the only one that
+          // survives a plugin reload), so its age alone must never discount it: a stamp older than a
+          // minute is a live long turn far more often than abort residue, and between tool calls the
+          // two in-memory probes above/below both read idle — an age discount woke busy sessions on a
+          // 60s loop. Discount only on an observed end: this instance saw the execution's terminal
+          // event at/after the stamp, so a still-`busy > idle` stamp is the compaction-abort residue
+          // (the host never stamped `idle`), not a live turn.
+          if (await hostSessionBusy(ctx, sessionID, { endedAfterMs: background.lastExecutionEndedAt(sessionID) })) {
             noteIdleBlocker(sessionID, "host-busy")
             return false
           }
