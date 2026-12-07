@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test"
+import { existsSync, readFileSync, statSync } from "node:fs"
+import { join } from "node:path"
 import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { MARKER } from "../../src/core/prompts.ts"
@@ -102,6 +104,28 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
 
   test("the belt never touches the wake cadence: an empty belt rotates, it does not slow down", () => {
     expect(WORK_IDLE_MS).toBe(60_000)
+  })
+
+  test("every belt step's command resolves from the project root", () => {
+    // The recap is the whole context after a reset, so a bare tool name that only exists on
+    // some PATHs is a dead step. Each command must resolve to a file in the tree or a script.
+    const root = join(import.meta.dir, "..", "..")
+    const scripts = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts?: Record<string, string> }).scripts ?? {}
+    const isExecutable = (path: string): boolean => {
+      try {
+        return (statSync(join(root, path)).mode & 0o111) !== 0
+      } catch {
+        return false
+      }
+    }
+    const resolves = (run: string): boolean => {
+      const [first, second, third] = run.split(" ")
+      if (first !== "bun") return isExecutable(first!)
+      if (second !== "run") return existsSync(join(root, second!))
+      const target = scripts[third!]?.split(" ")[0]
+      return target !== undefined && (!target.includes("/") || isExecutable(target))
+    }
+    expect(BELT_STEPS.filter((step) => !resolves(step.run)).map((step) => step.id)).toEqual([])
   })
 })
 

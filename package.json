@@ -84,6 +84,7 @@
     "docs:once": "bun script/gate/docs-watch.ts once",
     "rearm": "bun script/diag/rearm.ts",
     "diag": "bun script/diag/diagnostics-summary.ts",
+    "hygiene": ".agents/skills/clean-code-habits/scripts/code-hygiene.sh",
     "tabs": "bun script/diag/tabs.ts",
     "model": "bun script/diag/model-switch.ts",
     "check:dist": "bun script/gate/build.ts --check"
