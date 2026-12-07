@@ -43,12 +43,21 @@ find_main_root() {
 # path. Unknown presence must reach the gate and fail there, never skip it.
 present_or_unknown() { [ -e "$1" ] || [ -L "$1" ]; }
 
-# True when path $2 exists in the committed tree at ref $1. Merge phases use this to tell a
-# branch that DELETED a load-bearing script/manifest (present at the dev tip, absent in the
-# merged tree: fail closed) from a repo that never had one (a non-repo fixture: skip with a
-# notice). A working-tree probe alone cannot distinguish the two.
+# Presence probe for a path in a committed tree, tri-state: 0 = present, 1 = absent,
+# 2 = unknown (the probe itself failed). Merge phases use this to tell a branch that
+# DELETED a load-bearing script/manifest (present at the dev tip, absent in the merged
+# tree: fail closed) from a repo that never had one (a non-repo fixture: skip with a
+# notice). A working-tree probe alone cannot distinguish the two. `ls-tree` is the
+# probe because `cat-file -e` cannot: its absent and bad-ref/corrupt failures both
+# exit 128, so an unreadable dev tip read as "never carried" and its guards skipped.
+# ls-tree answers rc 0 with an empty listing for proved absent, rc 0 with the entry
+# for present, and non-zero for unknown. Callers fail closed on 2.
 committed_tree_has() {
-  git -C "$MAIN_ROOT" cat-file -e "$1:$2" 2>/dev/null
+  local listing
+  if ! listing=$(git -C "$MAIN_ROOT" ls-tree "$1" -- "$2" 2>/dev/null); then
+    return 2
+  fi
+  [ -n "$listing" ]
 }
 
 MAIN_ROOT=$(find_main_root)

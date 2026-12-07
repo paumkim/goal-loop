@@ -241,9 +241,15 @@ merge_next_preflight() {
   fi
 
   # Refuse stale-base leases loudly before any merge work; dev must be untouched on failure.
+  # An unreadable dev tip or merge-base is unknown, not "not stale": folding it to '' used
+  # to skip this guard (and every [ -n "$dev_tip" ] deletion guard downstream) entirely.
   dev_tip=$(git -C "$MAIN_ROOT" rev-parse "$DEV_BRANCH" 2>/dev/null || printf '')
   merge_base=$(git -C "$MAIN_ROOT" merge-base "$DEV_BRANCH" "$branch" 2>/dev/null || printf '')
-  if [ -n "$dev_tip" ] && [ -n "$merge_base" ] && [ "$merge_base" != "$dev_tip" ]; then
+  if [ -z "$dev_tip" ] || [ -z "$merge_base" ]; then
+    fail "could not read the $DEV_BRANCH tip or the merge-base with $branch (git probe failed); refusing to skip the stale-base guard (dev untouched)" \
+      "retry coordinator merge-next once git can read $DEV_BRANCH and $branch in $MAIN_ROOT"
+  fi
+  if [ "$merge_base" != "$dev_tip" ]; then
     recorded=$(lease_field "$slug" worktree)
     if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
       fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
@@ -313,7 +319,14 @@ merge_next_preflight() {
     local wt_head br_head loose
     wt_head=$(git -C "$wt_abs" rev-parse HEAD 2>/dev/null || printf '')
     br_head=$(git -C "$MAIN_ROOT" rev-parse "$branch" 2>/dev/null || printf '')
-    if [ -n "$wt_head" ] && [ -n "$br_head" ] && [ "$wt_head" != "$br_head" ]; then
+    # An unreadable HEAD on either side is unknown drift, not no drift: folding it to ''
+    # used to skip this guard and land the branch while divergent worktree HEAD work was
+    # orphaned by the cleanup that follows.
+    if [ -z "$wt_head" ] || [ -z "$br_head" ]; then
+      fail "could not read the worktree HEAD or the $branch tip for lease $slug; refusing to skip the drift guard (dev untouched)" \
+        "retry coordinator merge-next once git can read HEAD in $wt_abs and $branch in $MAIN_ROOT"
+    fi
+    if [ "$wt_head" != "$br_head" ]; then
       if [ "$auto_rebased" -eq 1 ]; then
         # Expected: we advanced the branch ref in --wait's auto-rebase; the claimant's worktree is
         # intentionally left alone. Its uncommitted bytes are preserved by finish_merged_lease's
@@ -389,7 +402,7 @@ merge_next_docs_fold() {
   # `bun run check` and its script chain includes check:spec, the standalone probe would run
   # the whole suite a second time under the merge lock for the same verdict.
   local spec_note="spec-check: not present in the merged tree; count probe skipped (non-repo fixture or no script/gate/spec-check.ts)"
-  local gate_includes_spec=0
+  local gate_includes_spec=0 tree_rc=1
   if [ "$(resolve_check_cmd "$merge_wt")" = "bun run check" ] && [ -f "$merge_wt/package.json" ]; then
     case "$(jq -r '.scripts.check // ""' "$merge_wt/package.json" 2>/dev/null || printf '')" in
       *check:spec*|*spec-check*) gate_includes_spec=1 ;;
@@ -407,9 +420,17 @@ merge_next_docs_fold() {
   fi
   # A branch that deleted the probe the dev tip carries must not land as a silent skip:
   # only repos that never had script/gate/spec-check.ts (non-repo fixtures) skip here.
-  if [ "$gate_includes_spec" -eq 0 ] && [ "${COORDINATOR_SKIP_SPEC_WRITE:-0}" != "1" ] && [ -n "$dev_tip" ] && ! present_or_unknown "$merge_wt/script/gate/spec-check.ts" && committed_tree_has "$dev_tip" "script/gate/spec-check.ts"; then
-    fail "merged tree lost script/gate/spec-check.ts (present at the dev tip); refusing to skip the spec count probe silently (dev untouched)" \
-      "restore script/gate/spec-check.ts in the branch, or set COORDINATOR_SKIP_SPEC_WRITE=1 to skip the probe deliberately"
+  # An unknown probe answer (rc 2) is neither deletion nor never-carried: refuse on it.
+  if [ "$gate_includes_spec" -eq 0 ] && [ "${COORDINATOR_SKIP_SPEC_WRITE:-0}" != "1" ] && [ -n "$dev_tip" ] && ! present_or_unknown "$merge_wt/script/gate/spec-check.ts"; then
+    committed_tree_has "$dev_tip" "script/gate/spec-check.ts"; tree_rc=$?
+    if [ "$tree_rc" -eq 2 ]; then
+      fail "could not verify whether script/gate/spec-check.ts existed at the $DEV_BRANCH tip (presence probe failed); refusing to skip the spec count probe on an unknown (dev untouched)" \
+        "retry the merge once git can read the $DEV_BRANCH tip, or set COORDINATOR_SKIP_SPEC_WRITE=1 to skip the probe deliberately"
+    fi
+    if [ "$tree_rc" -eq 0 ]; then
+      fail "merged tree lost script/gate/spec-check.ts (present at the dev tip); refusing to skip the spec count probe silently (dev untouched)" \
+        "restore script/gate/spec-check.ts in the branch, or set COORDINATOR_SKIP_SPEC_WRITE=1 to skip the probe deliberately"
+    fi
   fi
   printf '%s\n' "$spec_note"
 
@@ -533,9 +554,16 @@ merge_next_docs_fold() {
   fi
   # Same deletion guard as the spec probe: a branch that deleted docs-watch.ts must not
   # land with regeneration silently skipped; repos that never carried it still skip.
-  if [ "${COORDINATOR_SKIP_DOCS_WATCH:-0}" != "1" ] && [ -n "$dev_tip" ] && ! present_or_unknown "$merge_wt/script/gate/docs-watch.ts" && committed_tree_has "$dev_tip" "script/gate/docs-watch.ts"; then
-    fail "merged tree lost script/gate/docs-watch.ts (present at the dev tip); refusing to skip docs regeneration silently (dev untouched)" \
-      "restore script/gate/docs-watch.ts in the branch, or set COORDINATOR_SKIP_DOCS_WATCH=1 to skip regeneration deliberately"
+  if [ "${COORDINATOR_SKIP_DOCS_WATCH:-0}" != "1" ] && [ -n "$dev_tip" ] && ! present_or_unknown "$merge_wt/script/gate/docs-watch.ts"; then
+    committed_tree_has "$dev_tip" "script/gate/docs-watch.ts"; tree_rc=$?
+    if [ "$tree_rc" -eq 2 ]; then
+      fail "could not verify whether script/gate/docs-watch.ts existed at the $DEV_BRANCH tip (presence probe failed); refusing to skip docs regeneration on an unknown (dev untouched)" \
+        "retry the merge once git can read the $DEV_BRANCH tip, or set COORDINATOR_SKIP_DOCS_WATCH=1 to skip regeneration deliberately"
+    fi
+    if [ "$tree_rc" -eq 0 ]; then
+      fail "merged tree lost script/gate/docs-watch.ts (present at the dev tip); refusing to skip docs regeneration silently (dev untouched)" \
+        "restore script/gate/docs-watch.ts in the branch, or set COORDINATOR_SKIP_DOCS_WATCH=1 to skip regeneration deliberately"
+    fi
   fi
 }
 
@@ -549,15 +577,30 @@ merge_next_gate() {
   # The gate runs on the merged result, not on dev's pre-merge HEAD. The command
   # comes from the target repo (or an explicit override); a repo that declares no
   # check skips the gate with a notice instead of failing every merge.
-  local check_cmd advancement_green=no
+  local check_cmd advancement_green=no tree_rc=1 manifest_present=0
   check_cmd=$(resolve_check_cmd "$merge_wt")
   # A repo that genuinely declares no check may skip the gate; a merged tree that
   # LOST its check script must not land silently. Fail closed before the fast-forward.
   # Losing the manifest itself counts: package.json present at the dev tip but absent
-  # in the merged tree is a deletion, not a repo that never declared a check.
-  if [ -z "$check_cmd" ] && { present_or_unknown "$merge_wt/package.json" || { [ -n "$dev_tip" ] && committed_tree_has "$dev_tip" "package.json"; }; }; then
-    fail "merged result declares no check script; refusing to land (dev untouched)" \
-      "restore scripts.check in the branch's package.json, or set COORDINATOR_CHECK_CMD explicitly"
+  # in the merged tree is a deletion, not a repo that never declared a check. An
+  # unknown probe answer (rc 2) refuses too: it proves neither absence nor presence.
+  if [ -z "$check_cmd" ]; then
+    if present_or_unknown "$merge_wt/package.json"; then
+      manifest_present=1
+    elif [ -n "$dev_tip" ]; then
+      committed_tree_has "$dev_tip" "package.json"; tree_rc=$?
+      if [ "$tree_rc" -eq 2 ]; then
+        fail "could not verify whether package.json existed at the $DEV_BRANCH tip (presence probe failed); refusing to land without a check gate on an unknown (dev untouched)" \
+          "retry the merge once git can read the $DEV_BRANCH tip, or set COORDINATOR_CHECK_CMD explicitly"
+      fi
+      if [ "$tree_rc" -eq 0 ]; then
+        manifest_present=1
+      fi
+    fi
+    if [ "$manifest_present" -eq 1 ]; then
+      fail "merged result declares no check script; refusing to land (dev untouched)" \
+        "restore scripts.check in the branch's package.json, or set COORDINATOR_CHECK_CMD explicitly"
+    fi
   fi
   if [ -n "$check_cmd" ]; then
     if ! (cd "$merge_wt" && eval "$check_cmd" >/dev/null 2>&1); then
@@ -642,12 +685,18 @@ merge_next_land() {
   # Post-merge health pass: a lightweight post-condition on the landed tree. The full gate already ran on the
   # merged result before the fast-forward; this checks that dev actually landed clean and the marker is present.
   # It reports problems but never undoes a successful merge.
-  local health_dirty
-  health_dirty=$(git -C "$MAIN_ROOT" status --porcelain 2>/dev/null | grep -v ' \.term/coordinator/state\.json$' | grep -v ' \.term/coordinator/\.' | grep -v -F " $WORKTREE_DIR/" | grep -c . || true)
-  if [ "${health_dirty:-0}" = "0" ]; then
-    printf 'post-merge: health ok (clean tracked tree; counts computed at gate time)\n'
+  local health_raw health_dirty
+  if health_raw=$(git -C "$MAIN_ROOT" status --porcelain 2>/dev/null); then
+    health_dirty=$(printf '%s\n' "$health_raw" | grep -v ' \.term/coordinator/state\.json$' | grep -v ' \.term/coordinator/\.' | grep -v -F " $WORKTREE_DIR/" | grep -c . || true)
+    if [ "${health_dirty:-0}" = "0" ]; then
+      printf 'post-merge: health ok (clean tracked tree; counts computed at gate time)\n'
+    else
+      printf 'post-merge: WARNING: %s uncommitted change(s) on %s after landing\n' "$health_dirty" "$DEV_BRANCH" >&2
+    fi
   else
-    printf 'post-merge: WARNING: %s uncommitted change(s) on %s after landing\n' "$health_dirty" "$DEV_BRANCH" >&2
+    # A failed status is unknown dirt, not a clean tree: the merge already landed, so
+    # this only traces — but it must never print the definitive health-ok line.
+    printf 'post-merge: WARNING: could not inspect the tracked tree after landing (git status failed)\n' >&2
   fi
 
   # remove the merge worktree first, then delete the scratch branch (a branch checked out
