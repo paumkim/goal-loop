@@ -14,7 +14,7 @@ describe("proactive strategy escalation", () => {
     summary: "repeated not_met gap: same missing evidence",
     strategy: "Narrow the scope to one clause",
     signals: ["diverse_failure", "zero_tool_turn"],
-    diagnostic: "/repo/.term/goal-loop/diagnostics/x.json",
+    diagnostic: "/repo/.goal-loop/diagnostics/x.json",
   }
   test("carries the repeated-signature facts, the rotated strategy, and the diagnostic artifact", () => {
     const text = strategyEscalation(input, COMMIT)
@@ -25,7 +25,7 @@ describe("proactive strategy escalation", () => {
     expect(text).toContain("Failure signature: repeated not_met gap: same missing evidence")
     expect(text).toContain("Recognized no-progress signals: diverse_failure, zero_tool_turn")
     expect(text).toContain("Rotate strategy now: Narrow the scope to one clause")
-    expect(text).toContain("Diagnostic artifact: /repo/.term/goal-loop/diagnostics/x.json")
+    expect(text).toContain("Diagnostic artifact: /repo/.goal-loop/diagnostics/x.json")
     expect(text).toContain("do not stop or wait for a user message")
     expect(text).toContain("`dev` branch")
     expect(text).toContain("</goal-strategy-escalation>")

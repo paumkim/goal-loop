@@ -94,8 +94,8 @@ describe("workflow scaffold presence probes", () => {
     // the layout pass then meets the presence-unknown coordinator dir at ensureDir.
     mkdirSync(join(root, "packages/coordinator/bin"), { recursive: true })
     writeFileSync(join(root, "packages/coordinator/bin/coordinator"), "#!/bin/sh\n")
-    mkdirSync(join(root, ".term"), { recursive: true })
-    loopSymlink(join(root, ".term", "coordinator"))
+    mkdirSync(join(root, ".goal-loop"), { recursive: true })
+    loopSymlink(join(root, ".goal-loop", "coordinator"))
     const result = ensureStartupScaffold({ projectRoot: root })
     expect(result.created).toContain("SPEC.md")
     expect(result.notes.some((note) => note.includes("startup scaffold failed"))).toBe(false)
@@ -104,14 +104,14 @@ describe("workflow scaffold presence probes", () => {
 
   test("a presence-unknown coordinator marker seeds the layout instead of skipping it silently", () => {
     const root = gitRepo()
-    mkdirSync(join(root, ".term/coordinator"), { recursive: true })
-    loopSymlink(join(root, ".term/coordinator/config.json"))
+    mkdirSync(join(root, ".goal-loop/coordinator"), { recursive: true })
+    loopSymlink(join(root, ".goal-loop/coordinator/config.json"))
     const result = ensureStartupScaffold({ projectRoot: root })
     // existsSync reads the looped config as no marker, so the layout (and its state.json)
     // was skipped with no trace although a marker path demonstrably exists.
-    expect(result.created).toContain(".term/coordinator/state.json")
-    expect(result.existing).toContain(".term/coordinator/config.json")
-    expect(lstatSync(join(root, ".term/coordinator/config.json")).isSymbolicLink()).toBe(true)
+    expect(result.created).toContain(".goal-loop/coordinator/state.json")
+    expect(result.existing).toContain(".goal-loop/coordinator/config.json")
+    expect(lstatSync(join(root, ".goal-loop/coordinator/config.json")).isSymbolicLink()).toBe(true)
   })
 
   test("an unreadable commondir does not create a stray dev ref in a worktree git dir", () => {

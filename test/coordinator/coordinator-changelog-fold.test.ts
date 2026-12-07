@@ -33,21 +33,21 @@ const setup = (changelog?: string) => {
   mkdirSync(join(dir, "docs"), { recursive: true })
   if (changelog !== undefined) writeFileSync(join(dir, "docs", "changelog.html"), changelog)
   else writeFileSync(join(dir, "docs", "note.txt"), "no changelog page\n")
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
-  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, ["add", "-A"])
   git(dir, ["commit", "-q", "-m", "initial"])
 }
 
 const claimCommitSubmit = (slug: string, note?: string) => {
-  expect(run(dir, ["claim", slug, "--agent", "t", "--paths", "src/**,.term/changelog-pending/**"]).status).toBe(0)
+  expect(run(dir, ["claim", slug, "--agent", "t", "--paths", "src/**,.goal-loop/changelog-pending/**"]).status).toBe(0)
   const wt = join(dir, "worktree", `wt-${slug}`)
   mkdirSync(join(wt, "src"), { recursive: true })
   writeFileSync(join(wt, "src", "note.ts"), "export {}\n")
   if (note !== undefined) {
-    mkdirSync(join(wt, ".term", "changelog-pending"), { recursive: true })
-    writeFileSync(join(wt, ".term", "changelog-pending", `${slug}.md`), note)
+    mkdirSync(join(wt, ".goal-loop", "changelog-pending"), { recursive: true })
+    writeFileSync(join(wt, ".goal-loop", "changelog-pending", `${slug}.md`), note)
   }
   git(wt, ["add", "-A"])
   git(wt, ["commit", "-q", "-m", `work for ${slug}`])
@@ -56,7 +56,7 @@ const claimCommitSubmit = (slug: string, note?: string) => {
 }
 
 const leaseStatus = (slug: string) =>
-  JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8")).leases[slug].status as string
+  JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8")).leases[slug].status as string
 
 afterEach(() => {
   if (dir) rmSync(dir, { recursive: true, force: true })
@@ -77,7 +77,7 @@ describe("merge-next folds pending notes inside docs/changelog.html", () => {
     expect(page).toContain("second line of the same note")
     expect(page.trimEnd().endsWith("</body></html>")).toBe(true)
     expect(page.indexOf("fold-stays-in-page")).toBeLessThan(page.lastIndexOf("</body></html>"))
-    expect(git(dir, ["ls-tree", "-r", "--name-only", "dev", "--", ".term/changelog-pending/"]).trim()).toBe("")
+    expect(git(dir, ["ls-tree", "-r", "--name-only", "dev", "--", ".goal-loop/changelog-pending/"]).trim()).toBe("")
     expect(leaseStatus("fold-in-page")).toBe("done")
   })
 
@@ -89,7 +89,7 @@ describe("merge-next folds pending notes inside docs/changelog.html", () => {
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("no fold marker")
     expect(git(dir, ["rev-parse", "dev"]).trim()).toBe(devBefore)
-    expect(git(dir, ["show", "wt/fold-no-marker:.term/changelog-pending/fold-no-marker.md"])).toContain("must-not-be-lost")
+    expect(git(dir, ["show", "wt/fold-no-marker:.goal-loop/changelog-pending/fold-no-marker.md"])).toContain("must-not-be-lost")
     expect(leaseStatus("fold-no-marker")).toBe("submitted")
   })
 
@@ -99,10 +99,10 @@ describe("merge-next folds pending notes inside docs/changelog.html", () => {
     const wt = join(dir, "worktree", "wt-loop-note")
     mkdirSync(join(wt, "src"), { recursive: true })
     writeFileSync(join(wt, "src", "note.ts"), "export {}\n")
-    mkdirSync(join(wt, ".term", "changelog-pending"), { recursive: true })
+    mkdirSync(join(wt, ".goal-loop", "changelog-pending"), { recursive: true })
     // Self-symlink: `[ -f ]` follows it and reads absent, so the fold loop used to
     // `continue` before ever reaching the symlinked-note warning.
-    symlinkSync("loop-note.md", join(wt, ".term", "changelog-pending", "loop-note.md"))
+    symlinkSync("loop-note.md", join(wt, ".goal-loop", "changelog-pending", "loop-note.md"))
     git(wt, ["add", "-A"])
     git(wt, ["commit", "-q", "-m", "loop note"])
     expect(run(wt, ["submit"]).status).toBe(0)
@@ -118,8 +118,8 @@ describe("merge-next folds pending notes inside docs/changelog.html", () => {
     const wt = join(dir, "worktree", "wt-loop-pending")
     mkdirSync(join(wt, "src"), { recursive: true })
     writeFileSync(join(wt, "src", "note.ts"), "export {}\n")
-    mkdirSync(join(wt, ".term"), { recursive: true })
-    symlinkSync("changelog-pending", join(wt, ".term", "changelog-pending"))
+    mkdirSync(join(wt, ".goal-loop"), { recursive: true })
+    symlinkSync("changelog-pending", join(wt, ".goal-loop", "changelog-pending"))
     git(wt, ["add", "-A"])
     git(wt, ["commit", "-q", "-m", "loop pending dir"])
     expect(run(wt, ["submit"]).status).toBe(0)

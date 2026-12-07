@@ -62,7 +62,7 @@ describe("queue loop adapter", () => {
     expect(api.prompts.filter((p) => p.session === "ses_parent").length).toBe(1)
     expect(api.prompts[0]!.text).toContain("WORK GOAL")
     expect(api.prompts[0]!.text).toContain("ship it")
-    const q = join(cwd, ".term/loop/queue.jsonl")
+    const q = join(cwd, ".goal-loop/loop/queue.jsonl")
     expect(Q.activeGoal(q)?.id).toBe(id)
   })
 
@@ -73,7 +73,7 @@ describe("queue loop adapter", () => {
     const instruction = api.prompts[0]!.text
     expect(instruction).toContain("packages/loop/bin/loop.mjs")
     expect(instruction).toContain("--dir")
-    expect(instruction).toContain(join(cwd, ".term/loop"))
+    expect(instruction).toContain(join(cwd, ".goal-loop/loop"))
     expect(instruction).toContain("WORK GOAL [")
   })
 
@@ -90,7 +90,7 @@ describe("queue loop adapter", () => {
       sessionExists: () => true,
     }
     expect(() => startQueueLoop({ sessionID: "ses_parent", objective: "g", cwd, api, heartbeatMs: 10 })).toThrow("transport down")
-    const q = join(cwd, ".term/loop/queue.jsonl")
+    const q = join(cwd, ".goal-loop/loop/queue.jsonl")
     expect(Q.count(q, "queued")).toBe(1)
     expect(Q.count(q, "active")).toBe(0)
     failParent = false
@@ -104,7 +104,7 @@ describe("queue loop adapter", () => {
     const cwd = tmp()
     const api = new FakeAPI()
     const { id } = startQueueLoop({ sessionID: "ses_parent", objective: "first", cwd, api, heartbeatMs: 10 })
-    const q = join(cwd, ".term/loop/queue.jsonl")
+    const q = join(cwd, ".goal-loop/loop/queue.jsonl")
     // Finish goal 1 and leave goal 2 queued; only the timer can move it.
     Q.markDone(q, id, Date.now(), "done")
     Q.addGoal(q, "second", Date.now())
@@ -119,10 +119,10 @@ describe("queue loop adapter", () => {
     const api = new FakeAPI()
     const sessionID = "ses_current"
     const { id } = startQueueLoop({ sessionID, objective: "first", cwd, api, heartbeatMs: 0 })
-    const q = join(cwd, ".term/loop/queue.jsonl")
+    const q = join(cwd, ".goal-loop/loop/queue.jsonl")
     Q.markDone(q, id, Date.now(), "done")
     Q.addGoal(q, "second", Date.now())
-    const configPath = join(cwd, ".term/loop/config.json")
+    const configPath = join(cwd, ".goal-loop/loop/config.json")
     const config = JSON.parse(readFileSync(configPath, "utf8")) as { parent: string }
     writeFileSync(configPath, JSON.stringify({ ...config, parent: "ses_other" }))
     api.prompts.length = 0
@@ -138,7 +138,7 @@ describe("queue loop adapter", () => {
     const cwd = tmp()
     const api = new FakeAPI()
     const { id } = startQueueLoop({ sessionID: "ses_parent", objective: "first", cwd, api, heartbeatMs: 0 })
-    const q = join(cwd, ".term/loop/queue.jsonl")
+    const q = join(cwd, ".goal-loop/loop/queue.jsonl")
     // Simulate the worker finishing and the planner adding the next goal.
     Q.markDone(q, id, Date.now(), "done")
     Q.addGoal(q, "second", Date.now())
@@ -153,7 +153,7 @@ describe("queue loop adapter", () => {
     const api = new FakeAPI()
     // Register the dir without dispatching (start resets, so overwrite with the stuck line after).
     startQueueLoop({ sessionID: "ses_parent", objective: "warmup", cwd, api, heartbeatMs: 0 })
-    const q = join(cwd, ".term/loop/queue.jsonl")
+    const q = join(cwd, ".goal-loop/loop/queue.jsonl")
     const id = Q.goalId("review recent changes for bugs.")
     writeFileSync(q, JSON.stringify({ id, text: "review recent changes for bugs.", state: "queued", at: Date.now() }) + "\n")
     api.prompts.length = 0
@@ -166,7 +166,7 @@ describe("queue loop adapter", () => {
     const cwd = tmp()
     const api = new FakeAPI()
     startQueueLoop({ sessionID: "ses_parent", objective: "first", cwd, api, heartbeatMs: 0 })
-    const q = join(cwd, ".term/loop/queue.jsonl")
+    const q = join(cwd, ".goal-loop/loop/queue.jsonl")
     expect(stopQueueLoop("ses_parent", cwd)).toBe(true)
     expect(Q.isStopped(q)).toBe(true)
     Q.addGoal(q, "stray", Date.now())
@@ -183,7 +183,7 @@ describe("queue loop adapter", () => {
     const cwd = tmp()
     const api = new FakeAPI()
     startQueueLoop({ sessionID: "ses_parent", objective: "first", cwd, api, heartbeatMs: 0 })
-    const q = join(cwd, ".term/loop/queue.jsonl")
+    const q = join(cwd, ".goal-loop/loop/queue.jsonl")
     // A directory where the queue file belongs makes Q.stop's append fail with EISDIR: the stop did
     // not land, so folding it to a silent false read as "no queue loop was running" with no trace.
     rmSync(q)
@@ -220,9 +220,9 @@ describe("queue loop adapter", () => {
     const second = startQueueLoop({ sessionID: "ses_parent", objective: "same", cwd, api, heartbeatMs: 0 })
     expect(second.id).toBe(first.id)
     expect(api.prompts.filter((p) => p.session === "ses_parent").length).toBe(1)
-    const q = join(cwd, ".term/loop/queue.jsonl")
+    const q = join(cwd, ".goal-loop/loop/queue.jsonl")
     expect(Q.count(q, "active")).toBe(1)
-    expect(loadConfigFromDir(join(cwd, ".term/loop")).parent).toBe("ses_parent")
+    expect(loadConfigFromDir(join(cwd, ".goal-loop/loop")).parent).toBe("ses_parent")
   })
 
   test("a failed tick is reported once per failure run, loses no goal, and recovery re-arms the report", () => {
@@ -230,7 +230,7 @@ describe("queue loop adapter", () => {
     let failing = false
     const { api } = flagApi(() => failing)
     const { id } = startQueueLoop({ sessionID: "ses_parent", objective: "first", cwd, api, heartbeatMs: 0 })
-    const q = join(cwd, ".term/loop/queue.jsonl")
+    const q = join(cwd, ".goal-loop/loop/queue.jsonl")
     Q.markDone(q, id, Date.now(), "done")
     Q.addGoal(q, "second", Date.now())
 
@@ -268,7 +268,7 @@ describe("queue loop adapter", () => {
       reports.push({ sessionID, error })
     }
     const { id } = startQueueLoop({ sessionID: "ses_parent", objective: "first", cwd, api, heartbeatMs: 10, onTickError })
-    const q = join(cwd, ".term/loop/queue.jsonl")
+    const q = join(cwd, ".goal-loop/loop/queue.jsonl")
     Q.markDone(q, id, Date.now(), "done")
     Q.addGoal(q, "second", Date.now())
 
@@ -290,7 +290,7 @@ describe("queue loop adapter", () => {
     let failing = false
     const { api } = flagApi(() => failing)
     const { id } = startQueueLoop({ sessionID: "ses_parent", objective: "first", cwd, api, heartbeatMs: 0 })
-    const q = join(cwd, ".term/loop/queue.jsonl")
+    const q = join(cwd, ".goal-loop/loop/queue.jsonl")
     Q.markDone(q, id, Date.now(), "done")
     Q.addGoal(q, "second", Date.now())
 

@@ -376,7 +376,7 @@ describe("repeated failure diagnostic artifacts", () => {
     expect(artifact.verificationMissing).toEqual(["tests"])
   })
 
-  test("persistFailureDiagnosticArtifact writes JSON under .term/goal-loop/diagnostics/", async () => {
+  test("persistFailureDiagnosticArtifact writes JSON under .goal-loop/diagnostics/", async () => {
     const dir = await mkdtemp(join(tmpdir(), "goal-loop-diag-"))
     dirs.push(dir)
     const info = notMet("same missing evidence")
@@ -393,8 +393,8 @@ describe("repeated failure diagnostic artifacts", () => {
       condition: "fix it",
     })
     expect(file).toBeDefined()
-    expect(file!).toContain(".term/goal-loop/diagnostics/")
-    const files = await readdir(join(dir, ".term", "goal-loop", "diagnostics"))
+    expect(file!).toContain(".goal-loop/diagnostics/")
+    const files = await readdir(join(dir, ".goal-loop", "diagnostics"))
     expect(files.length).toBe(1)
     expect(files[0]).toContain("ses_diag")
     expect(files[0]).toContain("-repeated-failure.json")
@@ -409,7 +409,7 @@ describe("repeated failure diagnostic artifacts", () => {
   test("a stuck streak overwrites one artifact per (session, signature) instead of one file per turn", async () => {
     const dir = await mkdtemp(join(tmpdir(), "goal-loop-diag-bound-"))
     dirs.push(dir)
-    const diagDir = join(dir, ".term", "goal-loop", "diagnostics")
+    const diagDir = join(dir, ".goal-loop", "diagnostics")
     const write = (reason: string, count: number, turn: number, atMs: number) => {
       const info = notMet(reason)
       return persistFailureDiagnosticArtifact({

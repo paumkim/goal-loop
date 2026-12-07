@@ -25,9 +25,9 @@ let dir: string
 const setup = () => {
   dir = mkdtempSync(join(tmpdir(), "coordinator-submit-scope-"))
   git(dir, ["init", "-q", "-b", "dev"])
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
-  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, ["add", "-A"])
   git(dir, ["commit", "-q", "-m", "initial"])
 }
@@ -37,7 +37,7 @@ afterEach(() => {
 })
 
 const leaseStatus = (slug: string) =>
-  JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8")).leases[slug].status as string
+  JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8")).leases[slug].status as string
 
 describe("submit refuses dirt anywhere in the worktree, not just the caller's directory", () => {
   test("submitting from a nested directory with a dirty file at the worktree root is refused", () => {

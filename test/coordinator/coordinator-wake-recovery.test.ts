@@ -25,9 +25,9 @@ afterEach(() => {
 /** A minimal coordinator repo with a state file and no git history to maintain. */
 const setup = (leases: Record<string, unknown>, mergeLock: unknown = null) => {
   dir = mkdtempSync(join(tmpdir(), "coordinator-recover-"))
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
-  const path = join(dir, ".term/coordinator/state.json")
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  const path = join(dir, ".goal-loop/coordinator/state.json")
   const state = { version: 1, leases, mergeLock }
   writeFileSync(path, JSON.stringify(state))
   return path
@@ -59,14 +59,14 @@ describe("coordinator recover sweep (CLI)", () => {
 
   test("a live merge lock defers the sweep, and an empty queue reports none", () => {
     setup({ head: { status: "submitted", submittedAt: "2026-11-29T10:00:00Z", agent: "ses_owner" } })
-    const lockDir = join(dir, ".term/coordinator/.merge-lock")
+    const lockDir = join(dir, ".goal-loop/coordinator/.merge-lock")
     mkdirSync(lockDir, { recursive: true })
     writeFileSync(join(lockDir, "holder"), `slug=other-merge pid=${process.pid} started=${new Date().toISOString()}\n`)
     expect(JSON.parse(run(["recover", "--json"]).stdout).due).toEqual([])
     expect(run(["recover"]).stdout).toContain("(none)")
     rmSync(lockDir, { recursive: true, force: true })
     expect(JSON.parse(run(["recover", "--json"]).stdout).due).toHaveLength(1)
-    writeFileSync(join(dir, ".term/coordinator/state.json"), JSON.stringify({ version: 1, leases: {}, mergeLock: null }))
+    writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), JSON.stringify({ version: 1, leases: {}, mergeLock: null }))
     expect(JSON.parse(run(["recover", "--json"]).stdout).due).toEqual([])
   })
 

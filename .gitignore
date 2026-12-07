@@ -4,20 +4,23 @@ node_modules
 worktree/
 # legacy: worktrees from before migrate-worktree-dir (old lease paths stay valid)
 worktrees/
-.term/coordinator/*.lock
-.term/coordinator/.claim-lock-file
-.term/coordinator/.merge-lock-file
-.term/coordinator/.claim-lock/
-.term/coordinator/.merge-lock/
-.term/coordinator/.state-stash.*
-.term/coordinator/.state.*
-.term/coordinator/advancement.jsonl
+.goal-loop/coordinator/*.lock
+.goal-loop/coordinator/.claim-lock-file
+.goal-loop/coordinator/.merge-lock-file
+.goal-loop/coordinator/.claim-lock/
+.goal-loop/coordinator/.merge-lock/
+.goal-loop/coordinator/.state-stash.*
+.goal-loop/coordinator/.state.*
+.goal-loop/coordinator/advancement.jsonl
 worktree/wt-*
 .docs-watch-state.json
 .pkgtest-load/
 .package-integrity-test-*/
 opencode.json
-.term/goal-loop/
+.goal-loop/learnings.jsonl
+.goal-loop/diagnostics/
 .agents/tasks/
 # runtime loop session data written by the loop daemon
-.term/loop/
+.goal-loop/loop/
+# Legacy pre-migration runtime root (migrateLegacyTermDir moves it to .goal-loop/); nothing new lands here.
+.term/

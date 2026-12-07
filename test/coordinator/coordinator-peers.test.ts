@@ -32,9 +32,9 @@ function setup(): void {
   dir = mkdtempSync(join(tmpdir(), "coordinator-peers-"))
   git(dir, ["init", "-q", "-b", "dev"])
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", scripts: { check: "true" } }) + "\n")
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-  writeFileSync(join(dir, ".term", "coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
-  writeFileSync(join(dir, ".term", "coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop", "coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".goal-loop", "coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, ["add", "-A"])
   git(dir, ["commit", "-q", "-m", "initial"])
 }
@@ -47,7 +47,7 @@ const claim = (slug: string) => {
   expect(c.status, c.stderr + c.stdout).toBe(0)
   return wtOf(slug)
 }
-const state = () => JSON.parse(readFileSync(join(dir, ".term", "coordinator/state.json"), "utf8"))
+const state = () => JSON.parse(readFileSync(join(dir, ".goal-loop", "coordinator/state.json"), "utf8"))
 const peers = (cwd: string) => {
   const result = run(cwd, ["peers", "--json"])
   expect(result.status).toBe(0)
@@ -137,13 +137,13 @@ describe("coordinator room protocol", () => {
     const alpha = claim("alpha")
     const beta = claim("beta")
     expect(run(beta, ["identify", "ses_beta"]).status).toBe(0)
-    const before = readFileSync(join(dir, ".term", "coordinator/state.json"), "utf8")
+    const before = readFileSync(join(dir, ".goal-loop", "coordinator/state.json"), "utf8")
 
     expect(run(alpha, ["peers", "--json"]).status).toBe(0)
     expect(run(alpha, ["peers"]).status).toBe(0)
     expect(run(dir, ["peers", "--json"]).status).toBe(0)
 
-    expect(readFileSync(join(dir, ".term", "coordinator/state.json"), "utf8")).toBe(before)
+    expect(readFileSync(join(dir, ".goal-loop", "coordinator/state.json"), "utf8")).toBe(before)
   })
 
   test("identify rejects malformed ids, unknown leases and done leases", () => {

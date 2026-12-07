@@ -91,7 +91,7 @@ export const DEFAULTS = {
   updateChannel: "main",
   updateMode: "auto",
   maxLoops: 5,
-  learningPath: ".term/goal-loop/learnings.jsonl",
+  learningPath: ".goal-loop/learnings.jsonl",
   // Effectively unlimited: goals are pasted from the clipboard and can run to whole files, so the default never rejects.
   maxConditionChars: Number.MAX_SAFE_INTEGER,
   commitBranch: "dev",

@@ -150,7 +150,7 @@ function findMainRoot(): string {
 
 export function readWorktreeDir(mainRoot: string, fallbackRoot: string = repoRoot): string {
   for (const root of [...new Set([mainRoot, fallbackRoot])]) {
-    const configFile = join(root, ".term", "coordinator", "config.json")
+    const configFile = join(root, ".goal-loop", "coordinator", "config.json")
     if (!presentOrUnknown(configFile)) continue
     try {
       const value: unknown = JSON.parse(readFileSync(configFile, "utf8"))

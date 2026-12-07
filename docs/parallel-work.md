@@ -31,7 +31,7 @@ The rules below are enforced by the binary, not by trust.
    commits is kept, with the command to rebuild its worktree printed. A lease that still
    holds unsubmitted work needs `release --force`; a submitted lease is refused (use
    `merge-next` or `merge-abort`). Releasing a done lease is a no-op.
-5. **The submitting agent runs `coordinator merge-next`** from the main repo when their lease is ready/next (unless a designated integrator/process is explicitly assigned). Do not wait on an unspecified other actor. Before running it: `queue/status --json` shows your lease submitted and next/unblocked; the worktree has no uncommitted changes and the branch tip contains all intended commits; the main checkout is acceptable for merge-next (exempt `.term/coordinator/state.json` dirt is fine — never hand-edit `dev`). Run the sanctioned path (`merge-next` trial-merge + gate), never `git merge`/commit to `dev` or `main`. "Done"/merged evidence comes from `merge-next` succeeding for that lease.
+5. **The submitting agent runs `coordinator merge-next`** from the main repo when their lease is ready/next (unless a designated integrator/process is explicitly assigned). Do not wait on an unspecified other actor. Before running it: `queue/status --json` shows your lease submitted and next/unblocked; the worktree has no uncommitted changes and the branch tip contains all intended commits; the main checkout is acceptable for merge-next (exempt `.goal-loop/coordinator/state.json` dirt is fine — never hand-edit `dev`). Run the sanctioned path (`merge-next` trial-merge + gate), never `git merge`/commit to `dev` or `main`. "Done"/merged evidence comes from `merge-next` succeeding for that lease.
    `coordinator merge-next` merges the oldest submitted lease into `dev`:
    - builds `merge-check-<slug>-<ts>` from `dev` inside a dedicated
      `worktree/wt-merge-check-<slug>-<ts>` worktree (never the main checkout),
@@ -40,7 +40,7 @@ The rules below are enforced by the binary, not by trust.
      case the standalone run is skipped so the suite runs once under the lock, not twice. Counts
      are COMPUTED at gate time, nothing is stored in SPEC.md, so there is no marker to hand-bump
      or re-count,
-   - folds per-slug notes from `.term/changelog-pending/<slug>.md` into `docs/changelog.html`
+   - folds per-slug notes from `.goal-loop/changelog-pending/<slug>.md` into `docs/changelog.html`
      and deletes them,
    - runs `bun script/gate/docs-auto.ts <slug> <dev-tip>` on the merged tree: inserts a factual
      `<!-- behavior-change: <slug> — ... -->` note when no `behavior-change: <slug>` exists
@@ -132,14 +132,14 @@ Any path that deletes a worktree first stashes the non-exempt dirt — gitignore
 included — into `refs/coordinator/saved/<slug>-<epoch>` (a real stash commit, also listed
 in `git stash list`) and prints recovery commands, e.g.
 `git stash apply refs/coordinator/saved/<slug>-<epoch>`. The exempt dirt is
-`.term/coordinator/state.json` and the reproducible `node_modules` tree: claim and submit
+`.goal-loop/coordinator/state.json` and the reproducible `node_modules` tree: claim and submit
 leave state.json dirty by design, and the merge flow restores it; a dependency install is
 rebuilt, not saved. Your uncommitted work never vanishes with a worktree.
 
 ## Worktree directory: `worktree/` (legacy `worktrees/`)
 
 The default directory is `worktree/` — the coordinator's `WORKTREE_DIR` default, the
-`worktreeDir` value in `.term/coordinator/config.json`, and the scaffold/gitignore rule.
+`worktreeDir` value in `.goal-loop/coordinator/config.json`, and the scaffold/gitignore rule.
 Repos upgraded from `worktrees/` keep working: an old config value or an old lease `worktree`
 path is honoured and produces one warning per repo. `coordinator migrate-worktree-dir
 [--dry-run]` moves the physical directory to the configured dir, runs `git worktree repair`
@@ -177,7 +177,7 @@ reclaims it under that same flock. Do not build a parallel lock system: `merge-s
 
 ## Reading state during a peer's merge
 
-A merge stashes the exempt live dirt and resets `.term/coordinator/state.json` to the committed
+A merge stashes the exempt live dirt and resets `.goal-loop/coordinator/state.json` to the committed
 copy for the trial merge, then restores the live snapshot when the merge finishes (green or red).
 During that window `coordinator status --json` and `coordinator queue` can transiently omit a
 lease that was just claimed or submitted, or report a lease back as `claimed` after its submit.
@@ -191,14 +191,14 @@ once, so derive the label from your lease slug instead of guessing the next Roma
 
 ## Shared artifacts
 
-Some files are shared by everyone: `.term/coordinator/state.json`, `docs/changelog.html`
-and `.term/changelog-pending` (defaults), plus whatever the repo adds to `sharedPaths` in
-`.term/coordinator/config.json` (comma-separated scopes). Shared files never fail the submit
+Some files are shared by everyone: `.goal-loop/coordinator/state.json`, `docs/changelog.html`
+and `.goal-loop/changelog-pending` (defaults), plus whatever the repo adds to `sharedPaths` in
+`.goal-loop/coordinator/config.json` (comma-separated scopes). Shared files never fail the submit
 scope check. You do not need to hand-edit `docs/changelog.html`, write a manual `behavior-change`
 note, or run `spec-anchors`: merge-next auto-generates a factual `behavior-change: <slug>` entry,
 ensures the per-slug SPEC anchor on the merged tree, and auto-archives the oldest per-slug blocks
 to `specs/archive/workstreams.md` when SPEC.md exceeds its 2,070-line cap. Optional manual control is still available:
-write your note to `.term/changelog-pending/<slug>.md` (merge-next folds it in; your note wins over
+write your note to `.goal-loop/changelog-pending/<slug>.md` (merge-next folds it in; your note wins over
 the generated one) or append your own prose to `<!-- workstream:<slug>:start/end -->`. SPEC.md
 prose is append-only at per-slug anchors (`bun script/diag/spec-anchors.ts ensure <slug>` /
 `append <slug> <file>`); counts are not stored there, so there is no marker to share or re-count.
@@ -259,7 +259,7 @@ what did not hold; every verdict was checked against `packages/coordinator/bin/c
 | `submit` takes no slug argument | Accurate | It derives the slug from the current `wt/<slug>` branch; any positional arg is `unexpected argument`. |
 | `merge-next` needs an explicit target from the main repo | Accurate, now discoverable | From the main repo, pass `--target <slug>` (or the bare slug); from a `wt/<slug>` worktree it defaults to your own lease. Top-level `--help` now lists `[<slug>|--target <slug>]`. |
 | `dev` can move while you work | Accurate; now automated | Plain `merge-next` still fails with `merge-base(...) is not dev tip`, `dev` untouched. `merge-next --wait` instead drains the lock, auto-rebases your branch onto current dev in a throwaway worktree, then gates the merged tree (the only gate run) and lands it. A conflict prints the exact recovery. |
-| Rebase conflicts cluster in `SPEC.md` / `docs/changelog.html` | Fixed at the source | SPEC.md prose is append-only at per-slug anchors (`bun script/diag/spec-anchors.ts ensure <slug>`); changelog notes go to `.term/changelog-pending/<slug>.md`, which merge-next folds in. Parallel commits touch disjoint files, and `--wait` rebase lands them. No marker to re-count. Caveat: for `src/core`/`src/runtime` changes `check:invariant` still requires `SPEC.md` and `docs/changelog.html` in the same change set; merge-next auto-generates both on the merged tree (`script/gate/docs-auto.ts` + `docs-watch.ts once`) so no hand editing is needed, though meaningful agent-authored prose is still welcome and wins. |
+| Rebase conflicts cluster in `SPEC.md` / `docs/changelog.html` | Fixed at the source | SPEC.md prose is append-only at per-slug anchors (`bun script/diag/spec-anchors.ts ensure <slug>`); changelog notes go to `.goal-loop/changelog-pending/<slug>.md`, which merge-next folds in. Parallel commits touch disjoint files, and `--wait` rebase lands them. No marker to re-count. Caveat: for `src/core`/`src/runtime` changes `check:invariant` still requires `SPEC.md` and `docs/changelog.html` in the same change set; merge-next auto-generates both on the merged tree (`script/gate/docs-auto.ts` + `docs-watch.ts once`) so no hand editing is needed, though meaningful agent-authored prose is still welcome and wins. |
 | `merge-next` lands the oldest submitted lease | Now enforced | Non-head leases are refused with a FIFO error; use `--wait-for-turn` to wait for your turn or `--force` to override. `queue --json` shows positions. |
 | The SPEC gate reads a stored marker | Obsolete | `script/gate/spec-check.ts` computes file/test counts at gate time; nothing is stored in SPEC.md and `--write` is a no-op. |
 | A submitted lease cannot be re-submitted | Accurate; conclusion was too hedged | **Do not re-submit.** After `git rebase dev` the `wt/<slug>` branch itself is rewritten, so its tip is the rebased commit and `merge-next` tracks it — no re-submit, no release/re-claim. `submit` refuses a `submitted` lease (`expected claimed`); release + re-claim only if you are abandoning that work. |
@@ -270,7 +270,7 @@ Two omissions worth remembering:
   too, so there is no drift. Drift requires a detached HEAD or a branch reset; `merge-next` refuses it
   (`dev` untouched) with `git reset --hard <branch>` as the discard path. The recovery no longer advises
   the impossible "re-submit".
-- **The main checkout must be clean** apart from exempt `.term/coordinator/state.json` dirt before
+- **The main checkout must be clean** apart from exempt `.goal-loop/coordinator/state.json` dirt before
   `merge-next`; the preflight also names overlapping in-flight leases and `SEMANTIC-RISK` module
   neighbours so you can re-run their checks after your merge lands.
 

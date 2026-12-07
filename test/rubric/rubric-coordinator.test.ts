@@ -38,9 +38,9 @@ const setup = () => {
   dir = mkdtempSync(join(tmpdir(), "rubric-coordinator-"))
   git(dir, ["init", "-q", "-b", "dev"])
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", scripts: { check: "true" } }) + "\n")
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
-  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, ["add", "-A"])
   git(dir, ["commit", "-q", "-m", "initial"], "2026-11-01T10:00:00+00:00")
 }
@@ -84,7 +84,7 @@ describe("rubric: doctor reports corrupted state", () => {
   test("a live lease with no recorded worktree path is a failure", () => {
     setup()
     writeFileSync(
-      join(dir, ".term/coordinator/state.json"),
+      join(dir, ".goal-loop/coordinator/state.json"),
       JSON.stringify({ version: 1, leases: { "empty-wt": { status: "claimed", paths: ".", worktree: "" } }, mergeLock: null }),
     )
     const doc = run(dir, ["doctor", "--json", "--quick"])
@@ -96,8 +96,8 @@ describe("rubric: doctor reports corrupted state", () => {
 
   test("an orphaned merge-lock directory is a failure when no lock is recorded", () => {
     setup()
-    mkdirSync(join(dir, ".term/coordinator/.merge-lock"), { recursive: true })
-    writeFileSync(join(dir, ".term/coordinator/.merge-lock/holder"), "slug=orphan pid=1 started=2026-11-01T10:00:00Z\n")
+    mkdirSync(join(dir, ".goal-loop/coordinator/.merge-lock"), { recursive: true })
+    writeFileSync(join(dir, ".goal-loop/coordinator/.merge-lock/holder"), "slug=orphan pid=1 started=2026-11-01T10:00:00Z\n")
     const doc = run(dir, ["doctor", "--json", "--quick"])
     expect(doc.status).toBe(1)
     const fail = JSON.parse(doc.stdout).checks.find((c: { name: string }) => c.name === "merge-lock-orphan")
@@ -132,9 +132,9 @@ describe("rubric: single stale window", () => {
     writeFileSync(alt, original.replace("STALE_SECONDS=3600", "STALE_SECONDS=1"))
     chmodSync(alt, 0o755)
 
-    mkdirSync(join(dir, ".term/coordinator/.merge-lock"), { recursive: true })
+    mkdirSync(join(dir, ".goal-loop/coordinator/.merge-lock"), { recursive: true })
     const started = new Date(Date.now() - 10_000).toISOString().replace(/\.\d{3}Z$/, "Z")
-    writeFileSync(join(dir, ".term/coordinator/.merge-lock/holder"), `slug=holder pid=${process.pid} started=${started}\n`)
+    writeFileSync(join(dir, ".goal-loop/coordinator/.merge-lock/holder"), `slug=holder pid=${process.pid} started=${started}\n`)
 
     const normal = run(dir, ["merge-status"])
     expect(normal.status).toBe(0)

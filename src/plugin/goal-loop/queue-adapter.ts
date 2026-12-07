@@ -170,7 +170,7 @@ function scheduleHeartbeat(
 /** Stop the queue loop for a session: cancel the heartbeat and mark the queue stopped so no tick,
  *  planner, or leftover heartbeat can dispatch again. Returns whether a queue was found. */
 export function stopQueueLoop(sessionID: string, cwd?: string): boolean {
-  const dir = loops.get(sessionID)?.dir ?? `${cwd ?? process.cwd()}/.term/loop`
+  const dir = loops.get(sessionID)?.dir ?? `${cwd ?? process.cwd()}/.goal-loop/loop`
   stopHeartbeat(sessionID)
   try {
     Q.stop(`${dir}/queue.jsonl`, Date.now(), "cleared")
@@ -189,7 +189,7 @@ export function stopQueueLoop(sessionID: string, cwd?: string): boolean {
 }
 
 export function queueStatus(sessionID: string, cwd?: string): QueueStatusResult {
-  const dir = loops.get(sessionID)?.dir ?? `${cwd ?? process.cwd()}/.term/loop`
+  const dir = loops.get(sessionID)?.dir ?? `${cwd ?? process.cwd()}/.goal-loop/loop`
   try {
     const status = new Engine(loadConfigFromDir(dir), new LiveOpenCode()).status()
     return { ok: true, status, reason: `queued=${status.queued} active=${status.active} done=${status.done}/${status.maxLoops}` }

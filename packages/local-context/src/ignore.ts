@@ -41,6 +41,7 @@ export const DEFAULT_IGNORE_SEGMENTS: readonly string[] = [
   ".vscode",
   ".idea",
   ".kiro",
+  ".goal-loop",
   ".term",
   "worktree",
   "worktrees",

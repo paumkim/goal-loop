@@ -40,7 +40,7 @@ export function learningLogFile(host: LearningHost, directory: string | undefine
   // Avoid creating literal "C:" directories on POSIX when tests pass Windows-style fixture paths.
   if (isWindowsDrivePathOnPosix(base)) return undefined
   // Anchor the journal at the repository root so a goal armed from a subfolder never leaves a
-  // .term/ in that subfolder. Outside a repo, resolveProjectRoot returns `base` unchanged.
+  // .goal-loop/ in that subfolder. Outside a repo, resolveProjectRoot returns `base` unchanged.
   return join(resolveProjectRoot(base), path)
 }
 

@@ -60,7 +60,7 @@ Every test sits in a folder named after the part it checks. There are no loose t
 | `bin/` | Shipped CLIs: `goal-loop`, `loop` (`packages/loop/bin/loop.mjs`) |
 | `dist/` | Generated TUI bundle — never edit by hand |
 | `worktree/` | One worktree per coordinator lease; not source code |
-| `.term/` | Runtime state and coordinator ledger; not source code |
+| `.goal-loop/` | Runtime state and coordinator ledger; not source code |
 
 ## "Where do I change…?"
 

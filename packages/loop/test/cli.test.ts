@@ -32,7 +32,7 @@ describe("loop CLI argument validation", () => {
       const run = runCli(dir, ["init", "--parent", "ses_x", "--min", "abc"]);
       expect(run.status).toBe(1);
       expect(run.stderr).toContain("--min needs a number");
-      expect(existsSync(join(dir, ".term", "loop", "config.json"))).toBe(false);
+      expect(existsSync(join(dir, ".goal-loop", "loop", "config.json"))).toBe(false);
     });
   });
 
@@ -41,7 +41,7 @@ describe("loop CLI argument validation", () => {
       const run = runCli(dir, ["init", "--parent", "--min", "3"]);
       expect(run.status).toBe(1);
       expect(run.stderr).toContain("--parent needs a value");
-      expect(existsSync(join(dir, ".term", "loop", "config.json"))).toBe(false);
+      expect(existsSync(join(dir, ".goal-loop", "loop", "config.json"))).toBe(false);
     });
   });
 
@@ -49,7 +49,7 @@ describe("loop CLI argument validation", () => {
     withTmpDir((dir) => {
       const run = runCli(dir, ["init", "--parent", "ses_x"]);
       expect(run.status).toBe(0);
-      expect(existsSync(join(dir, ".term", "loop", "config.json"))).toBe(true);
+      expect(existsSync(join(dir, ".goal-loop", "loop", "config.json"))).toBe(true);
     });
   });
 
@@ -92,7 +92,7 @@ describe("loop CLI argument validation", () => {
       const run = runCli(dir, ["init", "--parent", "ses_a", "--parent", "ses_b"]);
       expect(run.status).toBe(1);
       expect(run.stderr).toContain("given twice");
-      expect(existsSync(join(dir, ".term", "loop", "config.json"))).toBe(false);
+      expect(existsSync(join(dir, ".goal-loop", "loop", "config.json"))).toBe(false);
     });
   });
 

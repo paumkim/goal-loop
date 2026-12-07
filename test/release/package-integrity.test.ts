@@ -26,7 +26,7 @@ const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
 const FORBIDDEN: readonly RegExp[] = [
   /(^|\/)test(\/|$)/,
   /(^|\/)\.github(\/|$)/,
-  /(^|\/)\.term(\/|$)/,
+  /(^|\/)\.goal-loop(\/|$)/,
   /(^|\/)worktree(\/|$)/,
   /(^|\/)worktrees(\/|$)/, // legacy dir must not leak into the tarball either
   /(^|\/)node_modules(\/|$)/,
@@ -98,7 +98,7 @@ describe("package integrity", () => {
 
   test(".gitignore covers the coordinator lock artifacts the bin creates", () => {
     const gitignore = readFileSync(join(ROOT, ".gitignore"), "utf8")
-    for (const pattern of [".term/coordinator/.claim-lock-file", ".term/coordinator/.merge-lock-file", ".term/coordinator/.claim-lock/", ".term/coordinator/.merge-lock/", ".term/coordinator/.state-stash.*", ".term/coordinator/.state.*"]) {
+    for (const pattern of [".goal-loop/coordinator/.claim-lock-file", ".goal-loop/coordinator/.merge-lock-file", ".goal-loop/coordinator/.claim-lock/", ".goal-loop/coordinator/.merge-lock/", ".goal-loop/coordinator/.state-stash.*", ".goal-loop/coordinator/.state.*"]) {
       expect(gitignore, `.gitignore is missing ${pattern}`).toContain(pattern)
     }
   })

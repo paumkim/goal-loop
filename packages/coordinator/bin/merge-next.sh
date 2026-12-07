@@ -280,11 +280,11 @@ merge_next_preflight() {
   if [ "$merge_base" != "$dev_tip" ]; then
     if ! recorded=$(lease_field "$slug" worktree); then
       fail "could not read the worktree field of lease $slug (state read failed); refusing to act on it (dev untouched)" \
-        "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
+        "fix the worktree field in .goal-loop/coordinator/state.json for $slug, then re-run merge-next"
     fi
     if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
       fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
-        "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
+        "fix the worktree field in .goal-loop/coordinator/state.json for $slug, then re-run merge-next"
     fi
     wt_abs="$MAIN_ROOT/$wt_rel"
     if [ "$wait" -eq 1 ]; then
@@ -333,11 +333,11 @@ merge_next_preflight() {
   # Uncommitted bytes are NOT a failure: the existing saved-ref mechanism preserves them (see below); report them.
   if ! recorded=$(lease_field "$slug" worktree); then
     fail "could not read the worktree field of lease $slug (state read failed); refusing to act on it (dev untouched)" \
-      "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
+      "fix the worktree field in .goal-loop/coordinator/state.json for $slug, then re-run merge-next"
   fi
   if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
     fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
-      "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
+      "fix the worktree field in .goal-loop/coordinator/state.json for $slug, then re-run merge-next"
   fi
   warn_legacy_lease_path "$wt_rel"
   wt_abs="$MAIN_ROOT/$wt_rel"
@@ -376,7 +376,7 @@ merge_next_preflight() {
     # safe_remove_worktree when the lease worktree is cleaned up).
     local loose_raw
     if loose_raw=$(git -C "$wt_abs" status --porcelain 2>/dev/null); then
-      loose=$(printf '%s\n' "$loose_raw" | grep -v ' \.term/coordinator/state\.json$' | grep -c . || true)
+      loose=$(printf '%s\n' "$loose_raw" | grep -v ' \.goal-loop/coordinator/state\.json$' | grep -v ' \.term/coordinator/state\.json$' | grep -c . || true)
       if [ "${loose:-0}" != "0" ]; then
         printf 'drift: worktree %s has %s uncommitted change(s); they are preserved as a saved ref (never merged)\n' "$wt_rel" "$loose" >&2
       fi
@@ -387,8 +387,14 @@ merge_next_preflight() {
 
   # Stash the exempt dirt for the trial merge (see above): the worktree copy must equal HEAD for the
   # merge to touch the file, and the submitted lease record it carries must survive the merge.
-  if ! git -C "$MAIN_ROOT" diff --quiet -- .term/coordinator/state.json ||
-     ! git -C "$MAIN_ROOT" diff --cached --quiet -- .term/coordinator/state.json; then
+  # An untracked live state (just migrated in from the legacy .term/ dir) is stashed and
+  # removed too, so the fast-forward can check out the tracked copy without an
+  # untracked-file collision; restore_state_stash unions it back afterwards.
+  local state_tracked=0
+  if git -C "$MAIN_ROOT" ls-files --error-unmatch -- .goal-loop/coordinator/state.json >/dev/null 2>&1; then state_tracked=1; fi
+  if [ -f "$STATE_FILE" ] && { [ "$state_tracked" -eq 0 ] ||
+     ! git -C "$MAIN_ROOT" diff --quiet -- .goal-loop/coordinator/state.json ||
+     ! git -C "$MAIN_ROOT" diff --cached --quiet -- .goal-loop/coordinator/state.json; }; then
     STATE_STASH="$(mktemp "$DATA_DIR/.state-stash.XXXXXX")" || {
       fail "cannot create state stash in $DATA_DIR"
     }
@@ -414,11 +420,15 @@ merge_next_preflight() {
         sleep "$COORDINATOR_TEST_STATE_STASH_SLEEP"
       fi
     fi
-    if ! git -C "$MAIN_ROOT" restore --staged --worktree -- .term/coordinator/state.json; then
-      state_unlock
-      rm -f "$STATE_STASH"
-      STATE_STASH=""
-      fail "cannot reset .term/coordinator/state.json for the merge"
+    if [ "$state_tracked" -eq 1 ]; then
+      if ! git -C "$MAIN_ROOT" restore --staged --worktree -- .goal-loop/coordinator/state.json; then
+        state_unlock
+        rm -f "$STATE_STASH"
+        STATE_STASH=""
+        fail "cannot reset .goal-loop/coordinator/state.json for the merge"
+      fi
+    else
+      rm -f "$STATE_FILE"
     fi
     state_unlock
   fi
@@ -470,79 +480,93 @@ merge_next_docs_fold() {
 
   # Changelog notes live in per-slug pending files so parallel agents never race docs/changelog.html.
   # Fold them into the shared page here and delete the pending files; docs-watch restamps afterwards.
-  local pending_dir="$merge_wt/.term/changelog-pending"
-  if [ "${COORDINATOR_SKIP_CHANGELOG_FOLD:-0}" != "1" ] && present_or_unknown "$pending_dir"; then
-    if [ ! -d "$pending_dir" ]; then
-      fail "changelog pending path $pending_dir is not a readable directory; cannot fold pending notes (dev untouched)" \
-        "replace the .term/changelog-pending entry with a real directory in the branch, then re-run coordinator merge-next"
-    fi
-    local changelog="$merge_wt/docs/changelog.html"
-    local fold_marker="" tmp_changelog
-    local p folded=0
-    for p in "$pending_dir"/*.md; do
-      # A pending note is agent-authored branch content. A committed symlink would make `cat`
-      # read any file readable on this machine and publish its bytes into docs/changelog.html.
-      # Check -L before -f: a looped/dangling note fails -f and would otherwise be skipped
-      # silently, losing the note with no trace.
-      if [ -L "$p" ]; then
-        printf 'warning: skipping symlinked changelog note %s\n' "$p" >&2
-        continue
-      fi
-      [ -f "$p" ] || continue
-      local note
-      # A read failure is not an empty note: folding it to "" dropped the
-      # agent-authored note and landed without it. Refuse the merge instead;
-      # a proved-empty note still skips below.
-      if ! note=$(cat "$p" 2>/dev/null); then
-        fail "could not read the pending changelog note $p; refusing to drop it silently (dev untouched)" \
-          "make the note on $branch a readable regular file, then re-run coordinator merge-next"
-      fi
-      [ -z "$note" ] && continue
-      if [ ! -f "$changelog" ]; then
-        fail "docs/changelog.html is missing in the merge worktree; cannot fold $p" \
-          "restore docs/changelog.html on $branch, then re-run coordinator merge-next"
-      fi
-      if [ -z "$fold_marker" ]; then
-        # Insert before the closing tags so the note stays inside the document. Older
-        # pages without a body tag still have the changelog table's end marker.
-        if grep -q '</body>' "$changelog"; then
-          fold_marker='</body>'
-        elif grep -qF '<!-- changes:end -->' "$changelog"; then
-          fold_marker='<!-- changes:end -->'
-        else
-          fail "docs/changelog.html has no fold marker (expected </body> or <!-- changes:end -->)" \
-            "add a fold marker to docs/changelog.html on $branch, then re-run coordinator merge-next"
-        fi
-      fi
-      tmp_changelog="$changelog.fold.tmp"
-      # awk keeps the note literal (including multiple lines and shell metacharacters)
-      # and fails if the marker vanished, so no note is deleted on an incomplete fold.
-      if ! CHANGELOG_FOLD_MARKER="$fold_marker" CHANGELOG_FOLD_NOTE="$note" awk '
-        !inserted && index($0, ENVIRON["CHANGELOG_FOLD_MARKER"]) > 0 {
-          print ENVIRON["CHANGELOG_FOLD_NOTE"]
-          inserted = 1
-        }
-        { print }
-        END { if (!inserted) exit 2 }
-      ' "$changelog" > "$tmp_changelog"; then
-        rm -f "$tmp_changelog"
-        fail "could not insert the pending note at the fold marker in docs/changelog.html" \
-          "inspect $merge_wt/docs/changelog.html, then re-run coordinator merge-next"
-      fi
-      mv "$tmp_changelog" "$changelog"
-      rm -f "$p"
-      folded=1
-    done
-    if [ "$folded" -eq 1 ]; then
-      rmdir "$pending_dir" 2>/dev/null || true
-      if ! git -C "$merge_wt" add -A -- docs/changelog.html .term/changelog-pending ||
-         ! git -C "$merge_wt" commit -q -m "docs: fold changelog pending for $slug"; then
-        fail "could not commit the folded changelog on $scratch; dev untouched" \
-          "inspect the merge worktree $merge_wt (git status), fix the cause, then re-run coordinator merge-next"
-      fi
-      printf 'docs: folded changelog pending for %s on %s\n' "$slug" "$scratch"
-    fi
+  # Fold the canonical .goal-loop/changelog-pending and, during the migration window, a
+  # pre-migration branch's legacy .term/changelog-pending; each dir folds and commits separately.
+  local pending_dirs=("$merge_wt/.goal-loop/changelog-pending")
+  if [ -d "$merge_wt/.term/changelog-pending" ] || [ -L "$merge_wt/.term/changelog-pending" ]; then
+    pending_dirs+=("$merge_wt/.term/changelog-pending")
   fi
+  local pending_dir
+  for pending_dir in "${pending_dirs[@]}"; do
+    if [ "${COORDINATOR_SKIP_CHANGELOG_FOLD:-0}" != "1" ] && present_or_unknown "$pending_dir"; then
+      if [ ! -d "$pending_dir" ]; then
+        fail "changelog pending path $pending_dir is not a readable directory; cannot fold pending notes (dev untouched)" \
+          "replace the changelog-pending entry with a real directory in the branch, then re-run coordinator merge-next"
+      fi
+      local changelog="$merge_wt/docs/changelog.html"
+      local fold_marker="" tmp_changelog
+      local p folded=0
+      for p in "$pending_dir"/*.md; do
+        # A pending note is agent-authored branch content. A committed symlink would make `cat`
+        # read any file readable on this machine and publish its bytes into docs/changelog.html.
+        # Check -L before -f: a looped/dangling note fails -f and would otherwise be skipped
+        # silently, losing the note with no trace.
+        if [ -L "$p" ]; then
+          printf 'warning: skipping symlinked changelog note %s\n' "$p" >&2
+          continue
+        fi
+        [ -f "$p" ] || continue
+        local note
+        # A read failure is not an empty note: folding it to "" dropped the
+        # agent-authored note and landed without it. Refuse the merge instead;
+        # a proved-empty note still skips below.
+        if ! note=$(cat "$p" 2>/dev/null); then
+          fail "could not read the pending changelog note $p; refusing to drop it silently (dev untouched)" \
+            "make the note on $branch a readable regular file, then re-run coordinator merge-next"
+        fi
+        [ -z "$note" ] && continue
+        if [ ! -f "$changelog" ]; then
+          fail "docs/changelog.html is missing in the merge worktree; cannot fold $p" \
+            "restore docs/changelog.html on $branch, then re-run coordinator merge-next"
+        fi
+        if [ -z "$fold_marker" ]; then
+          # Insert before the closing tags so the note stays inside the document. Older
+          # pages without a body tag still have the changelog table's end marker.
+          if grep -q '</body>' "$changelog"; then
+            fold_marker='</body>'
+          elif grep -qF '<!-- changes:end -->' "$changelog"; then
+            fold_marker='<!-- changes:end -->'
+          else
+            fail "docs/changelog.html has no fold marker (expected </body> or <!-- changes:end -->)" \
+              "add a fold marker to docs/changelog.html on $branch, then re-run coordinator merge-next"
+          fi
+        fi
+        tmp_changelog="$changelog.fold.tmp"
+        # awk keeps the note literal (including multiple lines and shell metacharacters)
+        # and fails if the marker vanished, so no note is deleted on an incomplete fold.
+        if ! CHANGELOG_FOLD_MARKER="$fold_marker" CHANGELOG_FOLD_NOTE="$note" awk '
+          !inserted && index($0, ENVIRON["CHANGELOG_FOLD_MARKER"]) > 0 {
+            print ENVIRON["CHANGELOG_FOLD_NOTE"]
+            inserted = 1
+          }
+          { print }
+          END { if (!inserted) exit 2 }
+        ' "$changelog" > "$tmp_changelog"; then
+          rm -f "$tmp_changelog"
+          fail "could not insert the pending note at the fold marker in docs/changelog.html" \
+            "inspect $merge_wt/docs/changelog.html, then re-run coordinator merge-next"
+        fi
+        mv "$tmp_changelog" "$changelog"
+        rm -f "$p"
+        folded=1
+      done
+      if [ "$folded" -eq 1 ]; then
+        rmdir "$pending_dir" 2>/dev/null || true
+        local pending_add_paths=(docs/changelog.html)
+        if [ "$pending_dir" = "$merge_wt/.goal-loop/changelog-pending" ]; then
+          pending_add_paths+=(.goal-loop/changelog-pending)
+        else
+          pending_add_paths+=(.term/changelog-pending)
+        fi
+        if ! git -C "$merge_wt" add -A -- "${pending_add_paths[@]}" ||
+           ! git -C "$merge_wt" commit -q -m "docs: fold changelog pending for $slug"; then
+          fail "could not commit the folded changelog on $scratch; dev untouched" \
+            "inspect the merge worktree $merge_wt (git status), fix the cause, then re-run coordinator merge-next"
+        fi
+        printf 'docs: folded changelog pending for %s on %s\n' "$slug" "$scratch"
+      fi
+    fi
+  done
 
   # Pipeline-owned docs, no hand editing: insert a factual `behavior-change` note for this slug when
   # absent (preserving agent-authored and folded pending notes) and ensure the per-slug SPEC anchor.
@@ -727,7 +751,7 @@ merge_next_land() {
   # It reports problems but never undoes a successful merge.
   local health_raw health_dirty
   if health_raw=$(git -C "$MAIN_ROOT" status --porcelain 2>/dev/null); then
-    health_dirty=$(printf '%s\n' "$health_raw" | grep -v ' \.term/coordinator/state\.json$' | grep -v ' \.term/coordinator/\.' | grep -v -F " $WORKTREE_DIR/" | grep -c . || true)
+    health_dirty=$(printf '%s\n' "$health_raw" | grep -v ' \.goal-loop/coordinator/state\.json$' | grep -v ' \.term/coordinator/state\.json$' | grep -v ' \.goal-loop/coordinator/\.' | grep -v ' \.term/coordinator/\.' | grep -v ' \.goal-loop/coordinator/config\.json$' | grep -v ' \.term/coordinator/config\.json$' | grep -v -F " $WORKTREE_DIR/" | grep -c . || true)
     if [ "${health_dirty:-0}" = "0" ]; then
       printf 'post-merge: health ok (clean tracked tree; counts computed at gate time)\n'
     else
@@ -847,7 +871,7 @@ do_merge_next() {
   started_iso=$(now_iso)
   acquire_merge_lock "$lock_dir" "$lock_file" "$slug" "$branch" "$epoch" "$started_iso" || exit 1
 
-  # A wt branch that records only .term/coordinator/state.json lease bookkeeping must merge cleanly
+  # A wt branch that records only .goal-loop/coordinator/state.json lease bookkeeping must merge cleanly
   # through the gate. The state file is exempt from the cleanliness check below (claim/submit leave it
   # dirty by design), but the trial merge refuses path-level when the worktree copy differs from HEAD.
   # Stash the dirt for the duration of the merge and restore it before the lease is recorded done
@@ -884,11 +908,11 @@ do_merge_next() {
         local wt_path wt_abs
         if ! recorded=$(lease_field "$slug" worktree); then
           fail "could not read the worktree field of lease $slug (state read failed); refusing to act on it (dev untouched)" \
-            "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
+            "fix the worktree field in .goal-loop/coordinator/state.json for $slug, then re-run merge-next"
         fi
         if ! wt_rel=$(contained_worktree_rel "$slug" "$recorded"); then
           fail "lease $slug records a worktree outside $WORKTREE_DIR/; refusing to act on it" \
-            "fix the worktree field in .term/coordinator/state.json for $slug, then re-run merge-next"
+            "fix the worktree field in .goal-loop/coordinator/state.json for $slug, then re-run merge-next"
         fi
         wt_abs="$MAIN_ROOT/$wt_rel"
         fail "merge conflict merging $branch into $DEV_BRANCH (dev untouched)" \
@@ -926,7 +950,7 @@ commit_merged_lease_bookkeeping() {
     local _head_tmp _out_tmp _head_ok=0
     _head_tmp=$(mktemp "$DATA_DIR/.state-head.XXXXXX" 2>/dev/null || mktemp)
     _out_tmp=$(mktemp "$DATA_DIR/.state-union.XXXXXX" 2>/dev/null || mktemp)
-    if git -C "$MAIN_ROOT" show HEAD:.term/coordinator/state.json > "$_head_tmp" 2>/dev/null; then
+    if git -C "$MAIN_ROOT" show HEAD:.goal-loop/coordinator/state.json > "$_head_tmp" 2>/dev/null; then
       _head_ok=1
     fi
     if [ "$_head_ok" -eq 1 ]; then
@@ -991,10 +1015,10 @@ commit_merged_lease_bookkeeping() {
   # exempt dirt instead of committing to the wrong branch.
   local cur_main
   cur_main=$(git -C "$MAIN_ROOT" branch --show-current 2>/dev/null || printf '')
-  if [ "$cur_main" = "$DEV_BRANCH" ] && git -C "$MAIN_ROOT" add -- .term/coordinator/state.json >/dev/null 2>&1; then
-    if ! git -C "$MAIN_ROOT" diff --cached --quiet -- .term/coordinator/state.json; then
+  if [ "$cur_main" = "$DEV_BRANCH" ] && git -C "$MAIN_ROOT" add -- .goal-loop/coordinator/state.json >/dev/null 2>&1; then
+    if ! git -C "$MAIN_ROOT" diff --cached --quiet -- .goal-loop/coordinator/state.json; then
       if ! git -C "$MAIN_ROOT" commit -q -m "chore(coordinator): record ${slug} lease done after merge" >/dev/null 2>&1; then
-        printf 'warning: could not commit .term/coordinator/state.json bookkeeping; it remains as exempt dirt\n' >&2
+        printf 'warning: could not commit .goal-loop/coordinator/state.json bookkeeping; it remains as exempt dirt\n' >&2
       fi
     fi
   elif [ "$cur_main" != "$DEV_BRANCH" ]; then

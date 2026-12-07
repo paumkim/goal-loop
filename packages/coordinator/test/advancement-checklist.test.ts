@@ -62,15 +62,15 @@ const mergeFixture = () => {
   process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
   git(dir, "init", "-q", "-b", "dev")
   writeFileSync(join(dir, "package.json"), '{"name":"fixture","scripts":{"check":"true"}}\n')
-  for (const p of ["docs", "test", "script/gate", ".term/coordinator"]) {
+  for (const p of ["docs", "test", "script/gate", ".goal-loop/coordinator"]) {
     mkdirSync(join(dir, p), { recursive: true })
   }
   writeFileSync(join(dir, "docs/changelog.html"), "<html><body></body></html>\n")
   writeFileSync(join(dir, "test/base.test.ts"), "test('base', () => {})\n")
   writeFileSync(join(dir, "script/gate/one.ts"), "export {}\n")
   writeHygieneScript(dir)
-  writeFileSync(join(dir, ".term/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
-  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+  writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, "add", "-A")
   git(dir, "commit", "-qm", "initial")
   return dir
@@ -100,7 +100,7 @@ describe("merge-next advancement gate", () => {
     const result = runCoord(wt, ["merge-next"], { COORDINATOR_CHECK_CMD: "true" })
     expect(result.status, result.stderr).toBe(0)
     expect(result.stdout).toContain("advancement: yes")
-    const ledger = readFileSync(join(dir, ".term/coordinator/advancement.jsonl"), "utf8")
+    const ledger = readFileSync(join(dir, ".goal-loop/coordinator/advancement.jsonl"), "utf8")
     expect(JSON.parse(ledger.trim()).verdict).toBe("yes")
   })
 
@@ -114,10 +114,10 @@ describe("merge-next advancement gate", () => {
     expect(result.stderr).toContain("docs/changelog.html:")
     expect(result.stderr).toContain("coordinator merge-next")
     expect(result.stderr).not.toContain("re-submit, then")
-    const state = JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
+    const state = JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8"))
     expect(state.leases["bad-lease"].status).toBe("submitted")
     expect(git(dir, "ls-tree", "-r", "--name-only", "dev", "--", "test/new.test.ts")).toBe("")
-    const ledger = readFileSync(join(dir, ".term/coordinator/advancement.jsonl"), "utf8")
+    const ledger = readFileSync(join(dir, ".goal-loop/coordinator/advancement.jsonl"), "utf8")
     expect(JSON.parse(ledger.trim()).verdict).toBe("no")
   })
 
@@ -145,7 +145,7 @@ describe("merge-next advancement gate", () => {
       expect(result.status).toBe(1)
       expect(result.stderr).toContain("produced no verdict")
       expect(git(dir, "rev-parse", "dev")).toBe(devBefore)
-      const state = JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
+      const state = JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8"))
       expect(state.leases["loop-adv-bin"].status).toBe("submitted")
     } finally {
       rmSync(copyBin, { recursive: true, force: true })

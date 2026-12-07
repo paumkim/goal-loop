@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { Config } from "./engine.ts";
 
 export const DEFAULTS = {
-  dir: ".term/loop",
+  dir: ".goal-loop/loop",
   minQueue: 3,
   staleMs: 600_000,
   plannerAgent: "general",

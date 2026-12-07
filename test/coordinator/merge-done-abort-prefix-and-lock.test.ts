@@ -29,15 +29,15 @@ const setup = (leases: Record<string, unknown>, mergeLock: unknown = null) => {
   dir = mkdtempSync(join(tmpdir(), "merge-done-abort-"))
   git(dir, ["init", "-q", "-b", "dev"])
   writeFileSync(join(dir, "tracked.txt"), "base\n")
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-  writeFileSync(join(dir, ".term/coordinator/config.json"), JSON.stringify({ devBranch: "dev", worktreeDir: "worktree" }) + "\n")
-  writeFileSync(join(dir, ".term/coordinator/state.json"), JSON.stringify({ version: 1, leases, mergeLock }) + "\n")
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), JSON.stringify({ devBranch: "dev", worktreeDir: "worktree" }) + "\n")
+  writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), JSON.stringify({ version: 1, leases, mergeLock }) + "\n")
   git(dir, ["add", "tracked.txt"])
   git(dir, ["-c", "commit.gpgsign=false", "commit", "-qm", "base"])
   return dir
 }
 
-const state = () => JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
+const state = () => JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8"))
 const branches = (glob: string) => git(dir, ["branch", "--format=%(refname:short)", "--list", glob]).stdout.trim()
 
 const submittedLease = { status: "submitted", branch: "wt/foo", submittedAt: "2026-12-01T10:00:00Z" }
@@ -170,7 +170,7 @@ describe("merge-done / merge-abort slug + lock cleanup", () => {
     setup({ foo: submittedLease }, { slug: "foo", branch: "wt/foo", scratch: "merge-check-foo-1-aaa", startedAt: "2026-12-01T10:00:00Z" })
     git(dir, ["branch", "wt/foo", "dev"])
     git(dir, ["branch", "merge-check-foo-1-aaa", "dev"])
-    mkdirSync(join(dir, ".term/coordinator/.merge-lock/holder"), { recursive: true })
+    mkdirSync(join(dir, ".goal-loop/coordinator/.merge-lock/holder"), { recursive: true })
     const holderAbortRun = run(dir, ["merge-abort", "foo"])
     expect(holderAbortRun.status).toBe(1)
     expect(holderAbortRun.stderr).toContain("could not read the merge holder pid")

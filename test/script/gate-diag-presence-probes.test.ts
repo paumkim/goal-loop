@@ -228,8 +228,8 @@ describe("gate CLI looped paths fail before side effects", () => {
     try {
       gitRepo(dir);
       const binPath = looped(join(dir, "packages", "coordinator", "bin", "coordinator"));
-      mkdirSync(join(dir, ".term", "coordinator"), { recursive: true });
-      writeFileSync(join(dir, ".term", "coordinator", "config.json"), "{}\n");
+      mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true });
+      writeFileSync(join(dir, ".goal-loop", "coordinator", "config.json"), "{}\n");
       writeFileSync(join(dir, "a.txt"), "x\n");
       git(dir, ["add", "-A"]);
       git(dir, ["commit", "-q", "-m", "initial"]);

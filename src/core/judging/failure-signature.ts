@@ -317,7 +317,7 @@ function safeToken(value: string): string {
 const ensuredDiagnosticsDirs = new Set<string>()
 
 function writeFailureDiagnosticArtifact(dir: string, artifact: RepeatedFailureDiagnosticArtifact): string {
-  const diagnosticsDir = join(dir, ".term", "goal-loop", "diagnostics")
+  const diagnosticsDir = join(dir, ".goal-loop", "diagnostics")
   // A proactive goal escalates on every not_met turn, so a timestamped name wrote one file per turn —
   // 433 files accumulated for a single repeated signature. Key the name by (session, signature) instead:
   // a digest of the full signature keeps distinct failures distinct while capping the set at one file

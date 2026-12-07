@@ -115,7 +115,7 @@ describe("summarizeArtifacts", () => {
 
 describe("formatSummary", () => {
   test("an empty directory says so explicitly", () => {
-    const text = formatSummary(summarizeArtifacts([]), "/repo/.term/goal-loop/diagnostics")
+    const text = formatSummary(summarizeArtifacts([]), "/repo/.goal-loop/diagnostics")
     expect(text).toContain("artifacts: 0")
     expect(text).toContain("no repeated-failure diagnostics recorded")
     expect(text).not.toContain("top signatures")

@@ -45,7 +45,7 @@ export function coordinatorRepository(): string {
 /** A coordinator repo plus a linked worktree with the same .git pointer/commondir git writes for a real one. */
 export function coordinatorWorktree(): { main: string; worktree: string } {
   const main = coordinatorRepository()
-  mkdirSync(join(main, ".term/coordinator"), { recursive: true })
+  mkdirSync(join(main, ".goal-loop/coordinator"), { recursive: true })
   const worktree = join(main, "worktree", "wt-lease")
   mkdirSync(worktree, { recursive: true })
   const gitDir = join(main, ".git", "worktrees", "lease")

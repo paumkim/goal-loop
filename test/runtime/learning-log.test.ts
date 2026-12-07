@@ -472,7 +472,7 @@ function harness(dir: string, options: Record<string, unknown> = {}) {
   let work: BackgroundWork = { subagents: 0, shells: 0 }
   let usage: UsageSnapshot | undefined = { cost: 1, input: 100, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
   const controller = new GoalController({
-    config: resolveConfig({ learning: { enabled: true, path: ".term/goal-loop/learnings.jsonl" }, ...options }),
+    config: resolveConfig({ learning: { enabled: true, path: ".goal-loop/learnings.jsonl" }, ...options }),
     directory: dir,
     commit: { required: false, branch: "dev", reason: "test" },
     clock,
@@ -514,7 +514,7 @@ describe("learning-log runtime emission", () => {
     await h.controller.command({ sessionID: "ses_test", text: "make tests pass", delivery: "steer" })
     h.verdicts.push({ verdict: "met", reason: "all checks green" })
     await h.turn()
-    const text = await readFile(join(dir, ".term/goal-loop/learnings.jsonl"), "utf8")
+    const text = await readFile(join(dir, ".goal-loop/learnings.jsonl"), "utf8")
     const rows = text.trim().split("\n").map((l) => JSON.parse(l))
     const armedRows = rows.filter((r) => r.kind === "goal_armed")
     const turnRows = rows.filter((r) => r.kind === "turn_verdict")
@@ -538,7 +538,7 @@ describe("learning-log runtime emission", () => {
     const h = harness(dir)
     await h.controller.command({ sessionID: "ses_test", text: "ship feature", delivery: "steer" })
     await h.controller.command({ sessionID: "ses_test", text: "/goal clear", delivery: "steer" })
-    const text = await readFile(join(dir, ".term/goal-loop/learnings.jsonl"), "utf8")
+    const text = await readFile(join(dir, ".goal-loop/learnings.jsonl"), "utf8")
     const rows = text.trim().split("\n").map((l) => JSON.parse(l))
     const cleared = rows.find((r) => r.kind === "goal_terminal" && r.status === "cleared")
     expect(cleared).toMatchObject({
@@ -568,8 +568,8 @@ describe("learning-log runtime emission", () => {
     await h.turn()
 
     // The journal lands at the repository root, never in the launch subfolder.
-    expect((await readFile(join(root, ".term/goal-loop/learnings.jsonl"), "utf8")).trim().length).toBeGreaterThan(0)
-    await expect(readFile(join(docs, ".term/goal-loop/learnings.jsonl"), "utf8")).rejects.toThrow()
+    expect((await readFile(join(root, ".goal-loop/learnings.jsonl"), "utf8")).trim().length).toBeGreaterThan(0)
+    await expect(readFile(join(docs, ".goal-loop/learnings.jsonl"), "utf8")).rejects.toThrow()
   })
 
   test("does not write when learning log is disabled", async () => {
@@ -579,14 +579,14 @@ describe("learning-log runtime emission", () => {
     await h.controller.command({ sessionID: "ses_test", text: "do thing", delivery: "steer" })
     h.verdicts.push({ verdict: "met", reason: "ok" })
     await h.turn()
-    await expect(readFile(join(dir, ".term/goal-loop/learnings.jsonl"), "utf8")).rejects.toThrow()
+    await expect(readFile(join(dir, ".goal-loop/learnings.jsonl"), "utf8")).rejects.toThrow()
   })
 
   test("a failed prompt-read resolution folds to no learnings but is warned, like the write path", () => {
     const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
     const host = {
       deps: {
-        config: resolveConfig({ learning: { enabled: true, path: ".term/goal-loop/learnings.jsonl" } }),
+        config: resolveConfig({ learning: { enabled: true, path: ".goal-loop/learnings.jsonl" } }),
         directory: "/tmp/project",
         log: {
           info() {},
@@ -610,7 +610,7 @@ describe("learning-log runtime emission", () => {
     const warnings: string[] = []
     const host = {
       deps: {
-        config: resolveConfig({ learning: { enabled: true, path: ".term/goal-loop/learnings.jsonl" } }),
+        config: resolveConfig({ learning: { enabled: true, path: ".goal-loop/learnings.jsonl" } }),
         directory: dir,
         log: {
           info() {},

@@ -133,7 +133,7 @@ describe("readWorktreeDir shape guards", () => {
     return { base, mainRoot, fallbackRoot }
   }
   const writeConfig = (root: string, body: string): string => {
-    const file = join(root, ".term", "coordinator", "config.json")
+    const file = join(root, ".goal-loop", "coordinator", "config.json")
     mkdirSync(join(file, ".."), { recursive: true })
     writeFileSync(file, body)
     return file

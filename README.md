@@ -66,7 +66,7 @@ Preferences live in the same config as the pin — `plugins[].options.update = {
 1. Claims without fresh output at the current git HEAD are rejected as `not_met`.
 2. `evaluator.verifyCommand` runs in bash; exit 0 is required, otherwise the verdict drops to `not_met` and the output tail feeds back to the agent.
 3. Work must be committed to `commitBranch` (`dev` by default). In a coordinator repo: commit on `wt/<slug>`, `submit`, then `coordinator merge-next` with the lease `done`. `submit` alone is not completion evidence.
-4. `/loop` queues the objective in `packages/loop`, dispatches it as the next worker turn, and closes after `maxLoops` completed goals. The queue file at `.term/loop/queue.jsonl` is the durable history.
+4. `/loop` queues the objective in `packages/loop`, dispatches it as the next worker turn, and closes after `maxLoops` completed goals. The queue file at `.goal-loop/loop/queue.jsonl` is the durable history.
 
 ![verifier gate](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-verifier.png)
 
@@ -115,7 +115,7 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 | `update.mode` | `auto` | `auto` checks for updates on bare `/loop`; `off` disables checks entirely |
 | `maxLoops` | `5` | Hard cap on completed goals in the `/loop` queue loop (default 5) |
 | `learning.enabled` | `true` | Durable outcome journal logging enabled |
-| `learning.path` | `.term/goal-loop/learnings.jsonl` | Path for durable learnings journal |
+| `learning.path` | `.goal-loop/learnings.jsonl` | Path for durable learnings journal |
 | `requireCommit` | `true` | Require git commit before goal counts as `met` |
 | `commitBranch` | `dev` | Target branch for commits |
 | `coordinator` | `auto` | Coordinator mode: `auto`, `true`, or `false` |

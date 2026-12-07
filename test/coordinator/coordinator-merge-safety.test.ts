@@ -34,12 +34,12 @@ const setup = (checkScript: string, extraConfig: Record<string, string> = {}) =>
   git(dir, ["init", "-q", "-b", "dev"])
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", scripts: { check: checkScript } }) + "\n")
   writeFileSync(join(dir, "tracked.txt"), "base\n")
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
   writeFileSync(
-    join(dir, ".term/coordinator/config.json"),
+    join(dir, ".goal-loop/coordinator/config.json"),
     JSON.stringify({ devBranch: "dev", worktreeDir: "worktree", ...extraConfig }) + "\n",
   )
-  writeFileSync(join(dir, ".term/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+  writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
   git(dir, ["add", "-A"])
   git(dir, ["commit", "-q", "-m", "initial"], "2026-11-01T10:00:00+00:00")
 }
@@ -92,7 +92,7 @@ const claimCommitSubmit = (slug: string, files: Record<string, string>, date: st
 }
 
 const lease = (slug: string) =>
-  JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8")).leases[slug]
+  JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8")).leases[slug]
 
 const savedRefs = () =>
   git(dir, ["for-each-ref", "--format=%(refname)", "refs/coordinator/saved/"]).trim().split("\n").filter(Boolean)
@@ -194,7 +194,7 @@ describe("never destroy uncommitted work (requirement 1)", () => {
     setup("true")
     const wtLease = claimCommitSubmit("exempt", { committed: "y\n" }, "2026-11-02T10:00:00+00:00")
     // dirty the worktree's state.json copy (claim/submit do this by design)
-    writeFileSync(join(wtLease, ".term/coordinator/state.json"), '{"version":1,"leases":{"exempt":{"agent":"t"}},"mergeLock":null}\n')
+    writeFileSync(join(wtLease, ".goal-loop/coordinator/state.json"), '{"version":1,"leases":{"exempt":{"agent":"t"}},"mergeLock":null}\n')
     const result = run(wtLease, ["merge-next"])
     expect(result.status).toBe(0)
     expect(savedRefs()).toEqual([])
@@ -205,7 +205,7 @@ describe("never destroy uncommitted work (requirement 1)", () => {
     setup("true")
     claimCommitSubmit("malformed-state", { "committed.txt": "in\n" }, "2026-11-02T10:00:00+00:00")
     const devBefore = git(dir, ["rev-parse", "dev"]).trim()
-    writeFileSync(join(dir, ".term/coordinator/state.json"), "{ not json")
+    writeFileSync(join(dir, ".goal-loop/coordinator/state.json"), "{ not json")
     const result = run(dir, ["merge-next", "malformed-state"])
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("malformed")
@@ -318,8 +318,8 @@ describe("lease-scoped paths, enforced at submit (requirement 3)", () => {
     writeFileSync(join(wt, "src", "only.ts"), "claimed\n")
     mkdirSync(join(wt, "docs"), { recursive: true })
     writeFileSync(join(wt, "docs", "changelog.html"), "<p>new row</p>\n")
-    mkdirSync(join(wt, ".term", "changelog-pending"), { recursive: true })
-    writeFileSync(join(wt, ".term", "changelog-pending", "changelog-touch.md"), "<!-- behavior-change: shared pending -->\n")
+    mkdirSync(join(wt, ".goal-loop", "changelog-pending"), { recursive: true })
+    writeFileSync(join(wt, ".goal-loop", "changelog-pending", "changelog-touch.md"), "<!-- behavior-change: shared pending -->\n")
     git(wt, ["add", "-A"])
     git(wt, ["commit", "-q", "-m", "changelog row"], "2026-11-02T10:00:00+00:00")
     const submit = run(wt, ["submit"])
@@ -581,15 +581,15 @@ describe("merge folds per-slug changelog pending files", () => {
     git(dir, ["commit", "-q", "-m", "docs fixture"])
     const wt = claimCommitSubmit(
       "pending-fold",
-      { ".term/changelog-pending/pending-fold.md": "<!-- behavior-change: pending fold landed -->\n", "src/note.ts": "export {}\n" },
+      { ".goal-loop/changelog-pending/pending-fold.md": "<!-- behavior-change: pending fold landed -->\n", "src/note.ts": "export {}\n" },
       "2026-11-02T10:00:00+00:00",
-      "src/**,.term/changelog-pending/**",
+      "src/**,.goal-loop/changelog-pending/**",
     )
     const result = run(wt, ["merge-next"])
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("folded changelog pending for pending-fold")
     expect(git(dir, ["show", "dev:docs/changelog.html"])).toContain("pending fold landed")
-    expect(git(dir, ["ls-tree", "-r", "--name-only", "dev", "--", ".term/changelog-pending/"]).trim()).toBe("")
+    expect(git(dir, ["ls-tree", "-r", "--name-only", "dev", "--", ".goal-loop/changelog-pending/"]).trim()).toBe("")
     expect(lease("pending-fold").status).toBe("done")
   })
 })
@@ -597,10 +597,10 @@ describe("merge folds per-slug changelog pending files", () => {
 describe("merge locking that survives crashes (requirement 6)", () => {
   test("stale lock reclamation prints the reclaimed holder instead of silently deleting it", () => {
     setup("true")
-    mkdirSync(join(dir, ".term", "coordinator", ".merge-lock"), { recursive: true })
-    writeFileSync(join(dir, ".term", "coordinator", ".merge-lock-file"), "slug=stuck-merge branch=wt/stuck-merge pid=999999 started=2026-11-01T00:00:00Z\n")
+    mkdirSync(join(dir, ".goal-loop", "coordinator", ".merge-lock"), { recursive: true })
+    writeFileSync(join(dir, ".goal-loop", "coordinator", ".merge-lock-file"), "slug=stuck-merge branch=wt/stuck-merge pid=999999 started=2026-11-01T00:00:00Z\n")
     // backdate the lock dir beyond the 60-minute stale window
-    execFileSync("touch", ["-d", "3 hours ago", join(dir, ".term", "coordinator", ".merge-lock")])
+    execFileSync("touch", ["-d", "3 hours ago", join(dir, ".goal-loop", "coordinator", ".merge-lock")])
     const wtStaleLock = claimCommitSubmit("stale-lock-work", { f: "x\n" }, "2026-11-02T10:00:00+00:00", "f")
     const result = run(wtStaleLock, ["merge-next"])
     expect(result.status).toBe(0)
@@ -611,8 +611,8 @@ describe("merge locking that survives crashes (requirement 6)", () => {
 
   test("a live lock held by another merge is reported with its holder", () => {
     setup("true")
-    mkdirSync(join(dir, ".term", "coordinator", ".merge-lock"), { recursive: true })
-    writeFileSync(join(dir, ".term", "coordinator", ".merge-lock-file"), "slug=other-merge branch=wt/other-merge pid=123 started=2026-11-16T10:00:00Z\n")
+    mkdirSync(join(dir, ".goal-loop", "coordinator", ".merge-lock"), { recursive: true })
+    writeFileSync(join(dir, ".goal-loop", "coordinator", ".merge-lock-file"), "slug=other-merge branch=wt/other-merge pid=123 started=2026-11-16T10:00:00Z\n")
     const result = run(dir, ["claim", "lock-check", "--agent", "t", "--paths", "lock-a"])
     expect(result.status).toBe(0)
     const wtLockCheck = claimCommitSubmit("lock-check-next", { f: "x\n" }, "2026-11-02T10:00:00+00:00", "f")
@@ -702,7 +702,7 @@ describe("visibility: status, queue, doctor (requirement 7)", () => {
     setup("true")
     claimCommitSubmit("doctor-done", { d: "y\n" }, "2026-11-02T10:00:00+00:00")
     // simulate a leftover: flip the lease to done by hand without removing the worktree
-    const stateFile = join(dir, ".term", "coordinator", "state.json")
+    const stateFile = join(dir, ".goal-loop", "coordinator", "state.json")
     const state = JSON.parse(readFileSync(stateFile, "utf8"))
     state.leases["doctor-done"].status = "done"
     writeFileSync(stateFile, JSON.stringify(state) + "\n")
@@ -714,7 +714,7 @@ describe("visibility: status, queue, doctor (requirement 7)", () => {
   test("doctor fails on a done lease whose leftover worktree path is present but not a directory", () => {
     setup("true")
     claimCommitSubmit("doctor-done-loop", { d: "y\n" }, "2026-11-02T10:00:00+00:00")
-    const stateFile = join(dir, ".term", "coordinator", "state.json")
+    const stateFile = join(dir, ".goal-loop", "coordinator", "state.json")
     const state = JSON.parse(readFileSync(stateFile, "utf8"))
     state.leases["doctor-done-loop"].status = "done"
     writeFileSync(stateFile, JSON.stringify(state) + "\n")
@@ -828,7 +828,7 @@ describe("semantic and drift guards (Workstream CXIII)", () => {
     setup("true")
     // The submitting lease's record is stashed for the trial merge, so seed the other active lease into the
     // COMMITTED state (that is exactly where a real parallel agent's lease lives during preflight).
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     const seeded = JSON.parse(readFileSync(statePath, "utf8"))
     seeded.leases["sem-b"] = { status: "submitted", agent: "t", paths: "src/core/b.ts", branch: "wt/sem-b" }
     writeFileSync(statePath, JSON.stringify(seeded) + "\n")
@@ -904,9 +904,9 @@ const mergeStatus = () => {
 
 /** Hold the existing merge-lock flock for `seconds`, writing a live holder while held. */
 const holdLock = (seconds: number) => {
-  const lockFile = join(dir, ".term", "coordinator", ".merge-lock-file")
-  const holder = join(dir, ".term", "coordinator", ".merge-lock", "holder")
-  mkdirSync(join(dir, ".term", "coordinator", ".merge-lock"), { recursive: true })
+  const lockFile = join(dir, ".goal-loop", "coordinator", ".merge-lock-file")
+  const holder = join(dir, ".goal-loop", "coordinator", ".merge-lock", "holder")
+  mkdirSync(join(dir, ".goal-loop", "coordinator", ".merge-lock"), { recursive: true })
   return spawn("bash", [
     "-c",
     `exec 9<>${lockFile}; flock 9; printf 'slug=live-merge branch=wt/live-merge pid=%s started=%s\\n' "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ${holder}; sleep ${seconds}; rm -f ${holder}`,
@@ -918,7 +918,7 @@ describe("a concurrent claim cannot be lost to merge-next's state snapshot", () 
     setup("true")
     // Claim + submit leave state.json dirty relative to HEAD, so merge-next takes the stash path.
     const wt = claimCommitSubmit("race-target", { "raced.txt": "land\n" }, "2026-11-02T10:00:00+00:00", "raced.txt")
-    const marker = join(dir, ".term", "coordinator", ".stash-marker")
+    const marker = join(dir, ".goal-loop", "coordinator", ".stash-marker")
 
     const merge = runAsync(["merge-next"], {
       COORDINATOR_TEST_STATE_STASH_MARKER: marker,
@@ -950,7 +950,7 @@ describe("a concurrent claim cannot be lost to merge-next's state snapshot", () 
     writeFileSync(join(wtOther, "other.txt"), "other\n")
     git(wtOther, ["add", "-A"])
     git(wtOther, ["commit", "-q", "-m", "other work"], "2026-11-02T10:01:00+00:00")
-    const marker = join(dir, ".term", "coordinator", ".stash-marker")
+    const marker = join(dir, ".goal-loop", "coordinator", ".stash-marker")
 
     const merge = runAsync(["merge-next"], {
       COORDINATOR_TEST_STATE_STASH_MARKER: marker,
@@ -1025,9 +1025,9 @@ describe("merge-status / await-merge / merge-next --wait (read-only merge lock v
 
   test("a dead holder is reported as stale and does not block await-merge", async () => {
     setup("true")
-    mkdirSync(join(dir, ".term", "coordinator", ".merge-lock"), { recursive: true })
+    mkdirSync(join(dir, ".goal-loop", "coordinator", ".merge-lock"), { recursive: true })
     const started = new Date(Date.now() - 10_000).toISOString()
-    writeFileSync(join(dir, ".term", "coordinator", ".merge-lock", "holder"),
+    writeFileSync(join(dir, ".goal-loop", "coordinator", ".merge-lock", "holder"),
       `slug=dead-merge branch=wt/dead-merge pid=999999 started=${started}\n`)
     const status = mergeStatus()
     expect(status.mergeInProgress).toBe(true)
@@ -1043,9 +1043,9 @@ describe("merge-status / await-merge / merge-next --wait (read-only merge lock v
 
   test("a holder past the 60-minute reclaim window is labelled stale", () => {
     setup("true")
-    mkdirSync(join(dir, ".term", "coordinator", ".merge-lock"), { recursive: true })
+    mkdirSync(join(dir, ".goal-loop", "coordinator", ".merge-lock"), { recursive: true })
     const started = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
-    writeFileSync(join(dir, ".term", "coordinator", ".merge-lock", "holder"),
+    writeFileSync(join(dir, ".goal-loop", "coordinator", ".merge-lock", "holder"),
       `slug=old-merge branch=wt/old-merge pid=${process.pid} started=${started}\n`)
     const status = mergeStatus()
     expect(status.mergeInProgress).toBe(true)
@@ -1149,13 +1149,13 @@ describe("presence-unknown merge gates fail closed", () => {
   test("a state stash replaced by a loop symlink during merge is a restore error, never a silent done", async () => {
     setup("true")
     const wt = claimCommitSubmit("loop-stash", { "landed.txt": "land\n" }, "2026-11-02T10:00:00+00:00", "landed.txt")
-    const marker = join(dir, ".term", "coordinator", ".stash-marker")
+    const marker = join(dir, ".goal-loop", "coordinator", ".stash-marker")
     const merge = runAsync(["merge-next"], {
       COORDINATOR_TEST_STATE_STASH_MARKER: marker,
       COORDINATOR_TEST_STATE_STASH_SLEEP: "1",
     }, wt)
     expect(await waitFor(() => existsSync(marker), 4000)).toBe(true)
-    const stashPath = readFileSync(join(dir, ".term/coordinator/.merge-lock/state-stash"), "utf8").trim()
+    const stashPath = readFileSync(join(dir, ".goal-loop/coordinator/.merge-lock/state-stash"), "utf8").trim()
     rmSync(stashPath, { force: true })
     symlinkSync(stashPath, stashPath)
     const merged = await merge
@@ -1171,7 +1171,7 @@ describe("presence-unknown merge gates fail closed", () => {
 
 function existsSyncHolder(root: string): boolean {
   try {
-    return readFileSync(join(root, ".term", "coordinator", ".merge-lock", "holder"), "utf8").includes("live-merge")
+    return readFileSync(join(root, ".goal-loop", "coordinator", ".merge-lock", "holder"), "utf8").includes("live-merge")
   } catch {
     return false
   }
@@ -1235,13 +1235,13 @@ describe("fail-closed residuals (coordinator-fail-closed)", () => {
   test("a failed state restore on the fail() release path is loud and keeps the lock evidence", async () => {
     setup("false")
     const wt = claimCommitSubmit("restore-fail-release", { "landed.txt": "x\n" }, "2026-11-02T10:00:00+00:00", "landed.txt")
-    const marker = join(dir, ".term", "coordinator", ".stash-marker")
+    const marker = join(dir, ".goal-loop", "coordinator", ".stash-marker")
     const merge = runAsync(["merge-next"], {
       COORDINATOR_TEST_STATE_STASH_MARKER: marker,
       COORDINATOR_TEST_STATE_STASH_SLEEP: "1",
     }, wt)
     expect(await waitFor(() => existsSync(marker), 4000)).toBe(true)
-    const stashPath = readFileSync(join(dir, ".term/coordinator/.merge-lock/state-stash"), "utf8").trim()
+    const stashPath = readFileSync(join(dir, ".goal-loop/coordinator/.merge-lock/state-stash"), "utf8").trim()
     rmSync(stashPath, { force: true })
     symlinkSync(stashPath, stashPath)
     const merged = await merge
@@ -1250,13 +1250,13 @@ describe("fail-closed residuals (coordinator-fail-closed)", () => {
     expect(merged.status).toBe(1)
     expect(merged.stderr).toContain("could not restore live coordinator state on merge release")
     expect(lstatSync(stashPath).isSymbolicLink()).toBe(true)
-    expect(existsSync(join(dir, ".term/coordinator/.merge-lock/holder"))).toBe(true)
-    expect(readFileSync(join(dir, ".term/coordinator/.merge-lock-file"), "utf8")).toContain("slug=restore-fail-release")
+    expect(existsSync(join(dir, ".goal-loop/coordinator/.merge-lock/holder"))).toBe(true)
+    expect(readFileSync(join(dir, ".goal-loop/coordinator/.merge-lock-file"), "utf8")).toContain("slug=restore-fail-release")
   }, 20000)
 
   test("merge_lock_free without flock falls back to holder liveness instead of reporting a fresh lock clear", () => {
     setup("true")
-    const lockDir = join(dir, ".term", "coordinator", ".merge-lock")
+    const lockDir = join(dir, ".goal-loop", "coordinator", ".merge-lock")
     mkdirSync(lockDir, { recursive: true })
     const nowIso = new Date().toISOString().replace(/\.\d+Z$/, "Z")
     writeFileSync(join(lockDir, "holder"), `slug=ghost-merge branch=wt/ghost-merge started=${nowIso}\n`)
@@ -1461,7 +1461,7 @@ describe("coordinator state-read unknowns fail closed (coordinator-state-read-un
     setup("true")
     claimCommitSubmit("older-head", { "older.txt": "o\n" }, "2026-11-02T10:00:00+00:00", "older.txt")
     const youngerWt = claimCommitSubmit("younger-tail", { "younger.txt": "y\n" }, "2026-11-02T10:01:00+00:00", "younger.txt")
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     const state = JSON.parse(readFileSync(statePath, "utf8"))
     state.leases["older-head"] = "junk"
     writeFileSync(statePath, JSON.stringify(state) + "\n")
@@ -1480,9 +1480,9 @@ describe("coordinator state-read unknowns fail closed (coordinator-state-read-un
     writeFileSync(join(extraWt, "extra.txt"), "e\n")
     git(extraWt, ["add", "-A"])
     git(extraWt, ["commit", "-q", "-m", "extra work"], "2026-11-02T10:00:00+00:00")
-    git(dir, ["add", ".term/coordinator/state.json"])
+    git(dir, ["add", ".goal-loop/coordinator/state.json"])
     git(dir, ["commit", "-q", "-m", "commit extra lease record"], "2026-11-02T10:05:00+00:00")
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     const liveState = JSON.parse(readFileSync(statePath, "utf8"))
     delete liveState.leases.extra
     writeFileSync(statePath, JSON.stringify(liveState) + "\n")
@@ -1491,7 +1491,7 @@ describe("coordinator state-read unknowns fail closed (coordinator-state-read-un
     const bookkeepingMerge = run(targetWt, ["merge-next"], aheadShim)
     expect(bookkeepingMerge.status).toBe(0)
     expect(bookkeepingMerge.stderr).toContain("could not count unmerged commits for committed-only lease extra")
-    const committedState = JSON.parse(git(dir, ["show", "dev:.term/coordinator/state.json"]))
+    const committedState = JSON.parse(git(dir, ["show", "dev:.goal-loop/coordinator/state.json"]))
     expect(committedState.leases.target?.status).toBe("done")
     expect(committedState.leases.extra).toBeUndefined()
   })
@@ -1503,11 +1503,11 @@ describe("coordinator state-read unknowns fail closed (coordinator-state-read-un
     writeFileSync(join(extraWt, "extra.txt"), "e\n")
     git(extraWt, ["add", "-A"])
     git(extraWt, ["commit", "-q", "-m", "extra work"], "2026-11-02T10:00:00+00:00")
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     const committedState = JSON.parse(readFileSync(statePath, "utf8"))
     committedState.leases.extra = "junk"
     writeFileSync(statePath, JSON.stringify(committedState) + "\n")
-    git(dir, ["add", ".term/coordinator/state.json"])
+    git(dir, ["add", ".goal-loop/coordinator/state.json"])
     git(dir, ["commit", "-q", "-m", "commit junk extra lease record"], "2026-11-02T10:05:00+00:00")
     const liveState = JSON.parse(readFileSync(statePath, "utf8"))
     delete liveState.leases.extra
@@ -1537,9 +1537,9 @@ describe("landing-gate and bookkeeping reads that cannot answer (landing-gate-un
     writeFileSync(join(extraWt, "extra.txt"), "e\n")
     git(extraWt, ["add", "-A"])
     git(extraWt, ["commit", "-q", "-m", "extra work"], "2026-11-02T10:00:00+00:00")
-    git(dir, ["add", ".term/coordinator/state.json"])
+    git(dir, ["add", ".goal-loop/coordinator/state.json"])
     git(dir, ["commit", "-q", "-m", "commit extra lease record"], "2026-11-02T10:05:00+00:00")
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     const liveState = JSON.parse(readFileSync(statePath, "utf8"))
     delete liveState.leases.extra
     writeFileSync(statePath, JSON.stringify(liveState) + "\n")
@@ -1556,8 +1556,8 @@ describe("landing-gate and bookkeeping reads that cannot answer (landing-gate-un
     const merged = run(wt, ["merge-next"], jqShimFailing(".mergeLock = null"))
     expect(merged.status).toBe(1)
     expect(merged.stderr).toContain("could not clear the merge lock")
-    expect(existsSync(join(dir, ".term/coordinator/.merge-lock/holder"))).toBe(true)
-    const state = JSON.parse(readFileSync(join(dir, ".term/coordinator/state.json"), "utf8"))
+    expect(existsSync(join(dir, ".goal-loop/coordinator/.merge-lock/holder"))).toBe(true)
+    const state = JSON.parse(readFileSync(join(dir, ".goal-loop/coordinator/state.json"), "utf8"))
     expect(state.mergeLock?.slug).toBe("clear-fail-release")
   })
 
@@ -1584,7 +1584,7 @@ describe("landing-gate and bookkeeping reads that cannot answer (landing-gate-un
 
 describe("unreadable lease field reads fail closed (coordinator-lease-field-unknowns)", () => {
   const poisonLease = (slug: string) => {
-    const statePath = join(dir, ".term/coordinator/state.json")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     const state = JSON.parse(readFileSync(statePath, "utf8"))
     state.leases[slug] = "junk"
     writeFileSync(statePath, JSON.stringify(state) + "\n")
@@ -1662,7 +1662,7 @@ describe("unreadable merge-lock slug and holder reads fail closed (coordinator-s
   }
 
   const writeHolder = (slug: string, pid: number) => {
-    const holderDir = join(dir, ".term/coordinator/.merge-lock")
+    const holderDir = join(dir, ".goal-loop/coordinator/.merge-lock")
     mkdirSync(holderDir, { recursive: true })
     const started = new Date(Date.now() - 10_000).toISOString()
     writeFileSync(join(holderDir, "holder"), `slug=${slug} branch=wt/${slug} pid=${pid} started=${started}\n`)
@@ -1696,7 +1696,7 @@ describe("unreadable merge-lock slug and holder reads fail closed (coordinator-s
 
   test("merge-status refuses when the holder record is present but unreadable and no slug proves the lock", () => {
     setup("true")
-    mkdirSync(join(dir, ".term/coordinator/.merge-lock/holder"), { recursive: true })
+    mkdirSync(join(dir, ".goal-loop/coordinator/.merge-lock/holder"), { recursive: true })
     const holderUnreadableRun = run(dir, ["merge-status"])
     expect(holderUnreadableRun.status).toBe(1)
     expect(holderUnreadableRun.stderr).toContain("could not read the merge lock holder")
@@ -1705,8 +1705,8 @@ describe("unreadable merge-lock slug and holder reads fail closed (coordinator-s
 
   test("merge-status answers stale-clear from the free flock when the holder record is unreadable but state proves the slug", () => {
     setup("true")
-    mkdirSync(join(dir, ".term/coordinator/.merge-lock/holder"), { recursive: true })
-    const statePath = join(dir, ".term/coordinator/state.json")
+    mkdirSync(join(dir, ".goal-loop/coordinator/.merge-lock/holder"), { recursive: true })
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
     const state = JSON.parse(readFileSync(statePath, "utf8"))
     state.mergeLock = { slug: "state-holder", startedAt: "2999-01-01T00:00:00Z" }
     writeFileSync(statePath, JSON.stringify(state) + "\n")

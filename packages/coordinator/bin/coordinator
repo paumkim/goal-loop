@@ -2,13 +2,13 @@
 set -uo pipefail
 
 # Coordinator binary: claim/submit/merge-next flow for wt/<slug> work.
-# Uses plain git (no GitHub). State lives in .term/coordinator/state.json (main repo).
+# Uses plain git (no GitHub). State lives in .goal-loop/coordinator/state.json (main repo).
 #
 # Merge safety invariants (see docs/parallel-work.md):
 #   1. Uncommitted bytes are never destroyed. Any worktree removal first stashes the
 #      non-exempt dirt — gitignored files included — into a named ref
 #      (refs/coordinator/saved/<slug>-<ts>) and prints recovery commands. Only
-#      .term/coordinator/state.json and the reproducible node_modules tree are exempt.
+#      .goal-loop/coordinator/state.json and the reproducible node_modules tree are exempt.
 #   2. Merge work happens in a dedicated worktree (worktree/wt-merge-check-*), never in
 #      the main checkout. The main checkout must be on dev and tracked-clean at the
 #      start of a merge step and is fast-forwarded onto the verified scratch branch.
@@ -16,7 +16,7 @@ set -uo pipefail
 #      override with submit --force (logged to the lease record).
 #   4. Counts are COMPUTED at gate time by script/gate/spec-check.ts; no count is stored in SPEC.md,
 #      so there is no marker to hand-bump or re-count. SPEC.md workstream prose is append-only at
-#      per-slug anchors; changelog notes live in .term/changelog-pending/<slug>.md and are folded
+#      per-slug anchors; changelog notes live in .goal-loop/changelog-pending/<slug>.md and are folded
 #      into docs/changelog.html by merge-next.
 #   5. merge-next lands leases FIFO: a non-head lease is refused unless --force, or --wait-for-turn
 #      waits until it reaches the head. `merge-next --wait` auto-rebases a stale target onto the
@@ -36,10 +36,10 @@ find_main_root() {
   else
     MAIN_ROOT=$(find_root)
     # A failed or empty worktree list is unknown. Outside any repo, find_root's $PWD
-    # fallback is the designed state-dir root (read-only sweeps run over plain .term dirs).
+    # fallback is the designed state-dir root (read-only sweeps run over plain .goal-loop dirs).
     # Inside a repo it is unsafe: this toplevel may be a linked worktree, and the state
     # root is the MAIN tree the failed list could not name. Record that guess so
-    # ensure_state refuses instead of initializing/reading .term/coordinator here.
+    # ensure_state refuses instead of initializing/reading .goal-loop/coordinator here.
     if git rev-parse --show-toplevel >/dev/null 2>&1; then
       MAIN_ROOT_GUESSED=1
     fi
@@ -72,7 +72,44 @@ committed_tree_has() {
 MAIN_ROOT=""
 find_main_root
 ROOT=$(find_root)
-DATA_DIR="$MAIN_ROOT/.term/coordinator"
+DATA_DIR="$MAIN_ROOT/.goal-loop/coordinator"
+# One-time migration of the legacy .term/coordinator state dir (the plugin side mirrors this
+# in migrateLegacyTermDir, src/core/foundation/workflow.ts). The new location wins: entries
+# that already exist there are never overwritten, legacy-only entries move. Skipped while a
+# merge lock sits in the legacy dir (moving lock state mid-merge would break the holder) and
+# when the main root was guessed (that root may be a linked worktree whose .term/coordinator
+# is only a committed snapshot); in those cases the legacy dir is read in place instead of
+# initializing a fresh registry beside it.
+LEGACY_DATA_DIR="$MAIN_ROOT/.term/coordinator"
+if [ -d "$LEGACY_DATA_DIR" ]; then
+  if [ "$MAIN_ROOT_GUESSED" -eq 0 ] && [ ! -e "$LEGACY_DATA_DIR/.merge-lock" ] && [ ! -L "$LEGACY_DATA_DIR/.merge-lock" ]; then
+    if [ ! -e "$DATA_DIR" ] && [ ! -L "$DATA_DIR" ]; then
+      mkdir -p "$MAIN_ROOT/.goal-loop" 2>/dev/null || true
+      mv "$LEGACY_DATA_DIR" "$DATA_DIR" 2>/dev/null || true
+      if [ -d "$DATA_DIR" ] && [ ! -d "$LEGACY_DATA_DIR" ]; then
+        printf 'warning: migrated coordinator state from .term/coordinator to .goal-loop/coordinator\n' >&2
+      fi
+    else
+      _legacy_migrated=""
+      for _legacy_entry in "$LEGACY_DATA_DIR"/* "$LEGACY_DATA_DIR"/.[!.]*; do
+        [ -e "$_legacy_entry" ] || [ -L "$_legacy_entry" ] || continue
+        _legacy_name="${_legacy_entry##*/}"
+        if [ ! -e "$DATA_DIR/$_legacy_name" ] && [ ! -L "$DATA_DIR/$_legacy_name" ]; then
+          mv "$_legacy_entry" "$DATA_DIR/$_legacy_name" 2>/dev/null && _legacy_migrated=1
+        fi
+      done
+      if [ -n "$_legacy_migrated" ]; then
+        printf 'warning: migrated missing coordinator state entries from .term/coordinator to .goal-loop/coordinator\n' >&2
+      fi
+      rmdir "$LEGACY_DATA_DIR" 2>/dev/null || true
+    fi
+  fi
+  # Migration deferred or failed above: read the legacy dir in place while the new one has
+  # no registry yet, never seed a second empty state beside the live legacy one.
+  if [ "$DATA_DIR" = "$MAIN_ROOT/.goal-loop/coordinator" ] && [ ! -e "$DATA_DIR/state.json" ] && [ ! -L "$DATA_DIR/state.json" ] && [ -d "$LEGACY_DATA_DIR" ]; then
+    DATA_DIR="$LEGACY_DATA_DIR"
+  fi
+fi
 CONFIG_FILE="$DATA_DIR/config.json"
 STATE_FILE="$DATA_DIR/state.json"
 ADVANCEMENT_LEDGER="$DATA_DIR/advancement.jsonl"
@@ -86,7 +123,9 @@ ADVANCEMENT_BIN="$COORDINATOR_BIN_DIR/advancement-checklist"
 DEV_BRANCH="dev"
 WORKTREE_DIR="worktree"
 CHECK_COMMAND=""
-SHARED_PATHS_DEFAULT=".term/coordinator/state.json,docs/changelog.html,.term/changelog-pending"
+# The legacy .term/changelog-pending entry stays shared during the migration window so a
+# pre-migration branch's note still passes submit scope; merge-next folds both locations.
+SHARED_PATHS_DEFAULT=".goal-loop/coordinator/state.json,docs/changelog.html,.goal-loop/changelog-pending,.term/changelog-pending"
 # Single stale-lease window: every lock-reclaim and scratch-prune check uses this bound.
 STALE_SECONDS=3600
 # A claimed lease with no claim/heartbeat/submit activity for this long is probably a dead
@@ -122,7 +161,7 @@ read_config() {
       DEV_BRANCH=$(jq -r 'if (.devBranch | type) == "string" then (if (.devBranch | test("^\\s*$")) then "dev" else .devBranch end) else "dev" end' "$CONFIG_FILE" 2>/dev/null || printf 'dev')
       WORKTREE_DIR=$(jq -r 'if (.worktreeDir | type) == "string" then (if (.worktreeDir | test("^\\s*$")) then "worktree" else .worktreeDir end) else "worktree" end' "$CONFIG_FILE" 2>/dev/null || printf 'worktree')
       CHECK_COMMAND=$(jq -r 'if (.checkCommand | type) == "string" then .checkCommand else "" end' "$CONFIG_FILE" 2>/dev/null || printf '')
-      SHARED_PATHS=$(jq -r 'if (.sharedPaths | type) == "string" then (if (.sharedPaths | test("^\\s*$")) then ".term/coordinator/state.json,docs/changelog.html,.term/changelog-pending" else .sharedPaths end) else ".term/coordinator/state.json,docs/changelog.html,.term/changelog-pending" end' "$CONFIG_FILE" 2>/dev/null || printf '%s' "$SHARED_PATHS_DEFAULT")
+      SHARED_PATHS=$(jq -r 'if (.sharedPaths | type) == "string" then (if (.sharedPaths | test("^\\s*$")) then ".goal-loop/coordinator/state.json,docs/changelog.html,.goal-loop/changelog-pending,.term/changelog-pending" else .sharedPaths end) else ".goal-loop/coordinator/state.json,docs/changelog.html,.goal-loop/changelog-pending,.term/changelog-pending" end' "$CONFIG_FILE" 2>/dev/null || printf '%s' "$SHARED_PATHS_DEFAULT")
     else
       local fv invalid_fields=""
       for field in devBranch worktreeDir checkCommand sharedPaths; do
@@ -679,7 +718,7 @@ dirty_count() {
   local wt="$1" out
   [ -d "$wt" ] || { printf 'x\n'; return; }
   git -C "$wt" rev-parse --is-inside-work-tree >/dev/null 2>&1 || { printf 'x\n'; return; }
-  out=$(git -C "$wt" status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null) || { printf 'x\n'; return; }
+  out=$(git -C "$wt" status --porcelain -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json' 2>/dev/null) || { printf 'x\n'; return; }
   printf '%s\n' "$out" | grep -c . || true
 }
 
@@ -691,7 +730,7 @@ preserve_dirt() {
   local wt="$1" slug="$2" include_ignored="${3:-0}" ts ref sha
   ts=$(now_epoch)
   ref="refs/coordinator/saved/${slug}-${ts}"
-  local -a stash_flags=(-u) pathspec=(-- . ':(exclude).term/coordinator/state.json')
+  local -a stash_flags=(-u) pathspec=(-- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json')
   if [ "$include_ignored" = "1" ]; then
     stash_flags=(-a)
     pathspec+=( ':(exclude)node_modules' )
@@ -718,7 +757,7 @@ preserve_dirt() {
 }
 
 # Remove a linked worktree without ever destroying uncommitted bytes. Only the
-# sanctioned .term/coordinator/state.json dirt and reproducible node_modules may be lost.
+# sanctioned .goal-loop/coordinator/state.json dirt and reproducible node_modules may be lost.
 # `preserve_ignored=1` (lease worktrees) also saves gitignored files; coordinator scratch
 # worktrees pass 0 because their ignored files are runner artifacts, not user work.
 safe_remove_worktree() {
@@ -735,7 +774,7 @@ safe_remove_worktree() {
   local dirty include_ignored=0 ignored=0
   # A failed status is not a clean worktree: reading it as "no dirt" here would
   # force-remove uncommitted bytes with no saved ref. Refuse and leave it in place.
-  dirty=$(git -C "$wt" status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null) || {
+  dirty=$(git -C "$wt" status --porcelain -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json' 2>/dev/null) || {
     printf 'error: could not inspect uncommitted work in %s (git status failed); leaving the worktree in place\n' "$wt" >&2
     return 1
   }
@@ -744,7 +783,7 @@ safe_remove_worktree() {
     # Count them (excluding node_modules), so a worktree whose only dirt is ignored is
     # still stashed before removal.
     local ignored_raw
-    ignored_raw=$(git -C "$wt" status --porcelain --ignored -- . ':(exclude).term/coordinator/state.json' ':(exclude)node_modules' 2>/dev/null) || {
+    ignored_raw=$(git -C "$wt" status --porcelain --ignored -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json' ':(exclude)node_modules' 2>/dev/null) || {
       printf 'error: could not inspect uncommitted work in %s (git status failed); leaving the worktree in place\n' "$wt" >&2
       return 1
     }
@@ -871,7 +910,7 @@ module_of() {
     bin/*) printf 'bin' ;;
     test/*) printf 'test' ;;
     docs/*) printf 'docs' ;;
-    .term/*) printf '.term' ;;
+    .term/*|.goal-loop/*) printf '.goal-loop' ;;
     *.md|*.json|*.html|LICENSE) printf 'root-docs' ;;
     *) printf 'root-other' ;;
   esac
@@ -1431,7 +1470,7 @@ do_submit() {
   # ROOT is the worktree top level even when invoked from a nested directory. Scoping the
   # pathspec to the caller's cwd would miss uncommitted work elsewhere in the worktree.
   # A failed status is not a clean tree: refuse rather than submit as if nothing were loose.
-  if ! uncommitted_raw=$(git -C "$ROOT" status --porcelain -- . ':(exclude).term/coordinator/state.json' 2>/dev/null); then
+  if ! uncommitted_raw=$(git -C "$ROOT" status --porcelain -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json' 2>/dev/null); then
     if [ "$force" -ne 1 ]; then
       printf 'error: could not inspect uncommitted work in %s (git status failed); refusing to submit as clean\n' "$ROOT" >&2
       printf '  fix git status, or re-run with submit --force to submit committed work without inspecting loose files\n' >&2
@@ -1705,8 +1744,16 @@ restore_state_stash() {
     head_tmp=$(mktemp "$DATA_DIR/.state-head.XXXXXX") || { rm -f "$tmp"; state_unlock; printf 'error: mktemp failed\n' >&2; return 1; }
     # Prefer merging pre-merge live snapshot with only concurrent mutations made during merge.
     # $STATE_FILE was reset to HEAD for the trial merge; keys equal to HEAD are not concurrent writes.
-    if git -C "$MAIN_ROOT" show HEAD:.term/coordinator/state.json > "$head_tmp" 2>/dev/null; then
-      if ! jq -n --slurpfile head "$head_tmp" --slurpfile pre "$STATE_STASH" --slurpfile cur "$STATE_FILE" '
+    # The current file may be absent (an untracked migrated state removed for the merge):
+    # union against an empty registry then, never fail the restore on the missing read.
+    local cur_file="$STATE_FILE" _cur_tmp=""
+    if [ ! -e "$STATE_FILE" ] && [ ! -L "$STATE_FILE" ]; then
+      _cur_tmp=$(mktemp "$DATA_DIR/.state-cur.XXXXXX") || { rm -f "$tmp" "$head_tmp" ${_cur_tmp:+"$_cur_tmp"}; state_unlock; printf 'error: mktemp failed\n' >&2; return 1; }
+      printf '{"version":1,"leases":{},"mergeLock":null}\n' > "$_cur_tmp" || { rm -f "$tmp" "$head_tmp" ${_cur_tmp:+"$_cur_tmp"} "$_cur_tmp"; state_unlock; printf 'error: could not seed empty current state\n' >&2; return 1; }
+      cur_file="$_cur_tmp"
+    fi
+    if git -C "$MAIN_ROOT" show HEAD:.goal-loop/coordinator/state.json > "$head_tmp" 2>/dev/null; then
+      if ! jq -n --slurpfile head "$head_tmp" --slurpfile pre "$STATE_STASH" --slurpfile cur "$cur_file" '
         def h: $head[0];
         def p: $pre[0];
         def c: $cur[0];
@@ -1717,16 +1764,16 @@ restore_state_stash() {
             else . end));
         (p * c) | .version = (c.version // p.version // h.version // 1) | .leases = l | .mergeLock = (if ((h.mergeLock // null) != (c.mergeLock // null)) then c.mergeLock else p.mergeLock end)
       ' > "$tmp"; then
-        rm -f "$tmp" "$head_tmp"
+        rm -f "$tmp" "$head_tmp" ${_cur_tmp:+"$_cur_tmp"}
         state_unlock
         printf 'error: could not merge %s into %s; stashed live state kept at %s\n' "$STATE_STASH" "$STATE_FILE" "$STATE_STASH" >&2
         return 1
       fi
     else
       # No committed head state; fall back to pre-merge live unioned with current, current wins.
-      if ! jq -n --slurpfile cur "$STATE_FILE" --slurpfile pre "$STATE_STASH" \
+      if ! jq -n --slurpfile cur "$cur_file" --slurpfile pre "$STATE_STASH" \
         '$pre[0] * $cur[0] * {version: ($cur[0].version // $pre[0].version // 1), leases: (($pre[0].leases // {}) * ($cur[0].leases // {})), mergeLock: ($cur[0].mergeLock // $pre[0].mergeLock // null)}' > "$tmp"; then
-        rm -f "$tmp" "$head_tmp"
+        rm -f "$tmp" "$head_tmp" ${_cur_tmp:+"$_cur_tmp"}
         state_unlock
         printf 'error: could not merge %s into %s; stashed live state kept at %s\n' "$STATE_STASH" "$STATE_FILE" "$STATE_STASH" >&2
         return 1
@@ -1734,12 +1781,13 @@ restore_state_stash() {
     fi
     chmod 644 "$tmp" 2>/dev/null || true
     if ! mv -f "$tmp" "$STATE_FILE"; then
-      rm -f "$tmp" "$head_tmp"
+      rm -f "$tmp" "$head_tmp" ${_cur_tmp:+"$_cur_tmp"}
       state_unlock
       printf 'error: could not restore %s over %s; stashed live state kept at %s\n' "$STATE_STASH" "$STATE_FILE" "$STATE_STASH" >&2
       return 1
     fi
     rm -f "$head_tmp"
+    [ -n "$_cur_tmp" ] && rm -f "$_cur_tmp"
     state_unlock
     rm -f "$STATE_STASH"
     rm -f "$DATA_DIR/.merge-lock/state-stash"
@@ -1759,9 +1807,9 @@ require_main_clean() {
     printf 'recovery: git -C %s checkout %s\n' "$MAIN_ROOT" "$DEV_BRANCH" >&2
     return 1
   fi
-  if ! git -C "$MAIN_ROOT" diff --quiet -- . ':(exclude).term/coordinator/state.json' ||
-     ! git -C "$MAIN_ROOT" diff --cached --quiet -- . ':(exclude).term/coordinator/state.json'; then
-    printf 'error: uncommitted changes outside .term/coordinator/state.json in %s; commit or stash them first\n' "$MAIN_ROOT" >&2
+  if ! git -C "$MAIN_ROOT" diff --quiet -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json' ||
+     ! git -C "$MAIN_ROOT" diff --cached --quiet -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json'; then
+    printf 'error: uncommitted changes outside .goal-loop/coordinator/state.json in %s; commit or stash them first\n' "$MAIN_ROOT" >&2
     printf 'recovery: git -C %s stash push -u -m "before coordinator merge" && coordinator merge-next\n' "$MAIN_ROOT" >&2
     return 1
   fi
@@ -2332,10 +2380,10 @@ do_doctor() {
   if [ "$cur_main" = "$DEV_BRANCH" ]; then say_ok "main-branch" "main checkout on $DEV_BRANCH"; else say_fail "main-branch" "main checkout on ${cur_main:-<detached>}, expected $DEV_BRANCH (recover: git -C $MAIN_ROOT checkout $DEV_BRANCH)"; fi
 
   # 2. main checkout tracked-clean (exempt: state.json)
-  if git -C "$MAIN_ROOT" diff --quiet -- . ':(exclude).term/coordinator/state.json' && git -C "$MAIN_ROOT" diff --cached --quiet -- . ':(exclude).term/coordinator/state.json'; then
+  if git -C "$MAIN_ROOT" diff --quiet -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json' && git -C "$MAIN_ROOT" diff --cached --quiet -- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json'; then
     say_ok "main-clean" "main checkout tracked-clean"
   else
-    say_fail "main-clean" "main checkout has uncommitted changes outside .term/coordinator/state.json"
+    say_fail "main-clean" "main checkout has uncommitted changes outside .goal-loop/coordinator/state.json"
   fi
 
   # 3. worktree inventory vs leases. One jq pass reads every lease as one delimited line; the old

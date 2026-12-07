@@ -14,7 +14,7 @@ it cannot snowball on a verdict loop.
 
 ```
      PLANNER (general)              QUEUE (one file)            PARENT (worker)
-     child session              .term/loop/queue.jsonl          main session
+     child session              .goal-loop/loop/queue.jsonl          main session
           │                            │                            │
           │  append goals ────────────►│                            │
           │                            │  pop top, mark active ─────►│
@@ -101,7 +101,7 @@ the default of 5.
 - `src/queue.ts` — append-only event log; last event per id wins; corrupt lines skipped.
 - `src/engine.ts` — pure decision logic (`tick`/`done`), injectable API, fully tested.
 - `src/opencode.ts` — thin wrapper over `opencode api` CLI (no new dependencies).
-- `src/config.ts` — config load/init at `.term/loop/config.json`.
+- `src/config.ts` — config load/init at `.goal-loop/loop/config.json`.
 - `src/cli.ts` — command dispatch.
 - `bin/loop.mjs` — launcher.
 

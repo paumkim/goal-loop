@@ -194,7 +194,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
             return { content: `No stored session report for ${sessionID}. Known sessions: ${known || "none"}.` }
           }
           // The stored text is already capped at capture time; hand it over verbatim so an agent never
-          // needs to go hunting through .term storage for a "full" text that was never retained.
+          // needs to go hunting through .goal-loop storage for a "full" text that was never retained.
           const capped = report.text.includes("chars cut]")
           return {
             content:

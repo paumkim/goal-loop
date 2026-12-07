@@ -350,9 +350,9 @@ describe("coordinator peers always shows session liveness", () => {
         GIT_COMMITTER_EMAIL: "t@t",
       },
     })
-    mkdirSync(join(dir, ".term", "coordinator"), { recursive: true })
-    writeFileSync(join(dir, ".term", "coordinator", "config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
-    writeFileSync(join(dir, ".term", "coordinator", "state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
+    mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+    writeFileSync(join(dir, ".goal-loop", "coordinator", "config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n')
+    writeFileSync(join(dir, ".goal-loop", "coordinator", "state.json"), '{"version":1,"leases":{},"mergeLock":null}\n')
     return dir
   }
 
@@ -374,7 +374,7 @@ describe("coordinator peers always shows session liveness", () => {
       active: { ses_a: { type: "running" } },
     })
     registerService(xdg, fake.url, "pw")
-    const before = readFileSync(join(dir, ".term", "coordinator", "state.json"), "utf8")
+    const before = readFileSync(join(dir, ".goal-loop", "coordinator", "state.json"), "utf8")
 
     const json = await runCoordinator(["peers", "--json"], dir, cleanEnv(xdg))
     expect(json.status, json.stderr).toBe(0)
@@ -387,7 +387,7 @@ describe("coordinator peers always shows session liveness", () => {
     expect(plain.stdout).toContain("opencode: 2 session(s) live, 1 active, 1 idle")
     expect(plain.stdout).toContain("opencode-idle\tses_b\tidle work\t/repo")
 
-    expect(readFileSync(join(dir, ".term", "coordinator", "state.json"), "utf8")).toBe(before)
+    expect(readFileSync(join(dir, ".goal-loop", "coordinator", "state.json"), "utf8")).toBe(before)
   })
 
   test("peers still prints the opencode line when no server service exists", async () => {

@@ -89,8 +89,8 @@ Commands:
   stop                    Stop the loop: drop pending goals and close it until the next start.
   compact [--keep 20]     Trim old done goals and planner markers.
 
-All commands accept --dir <loop-dir> to point at a queue other than <cwd>/${".term/loop"}.
-Run from the repo that has .term/loop/config.json.` + "\n");
+All commands accept --dir <loop-dir> to point at a queue other than <cwd>/${".goal-loop/loop"}.
+Run from the repo that has .goal-loop/loop/config.json.` + "\n");
 }
 
 function main(): void {

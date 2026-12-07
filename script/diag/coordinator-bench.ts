@@ -83,8 +83,8 @@ const statuses: Record<string, number> = {};
 try {
   git(dir, ["init", "-q", "-b", "dev"]);
   writeFileSync(join(dir, "README.md"), "fixture\n");
-  mkdirSync(join(dir, ".term", "coordinator"), { recursive: true });
-  writeFileSync(join(dir, ".term", "coordinator", "config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n');
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true });
+  writeFileSync(join(dir, ".goal-loop", "coordinator", "config.json"), '{"devBranch":"dev","worktreeDir":"worktree"}\n');
   git(dir, ["add", "-A"]);
   git(dir, ["commit", "-q", "-m", "fixture"]);
 
@@ -113,7 +113,7 @@ try {
       "2026-11-01T01:00:00+00:00",
     );
   }
-  writeFileSync(join(dir, ".term", "coordinator", "state.json"), `${JSON.stringify(state)}\n`);
+  writeFileSync(join(dir, ".goal-loop", "coordinator", "state.json"), `${JSON.stringify(state)}\n`);
 
   const commands: Array<[string, string[]]> = [
     ["status", ["status", "--json"]],
