@@ -3668,6 +3668,21 @@
       "submittedAt": "2026-12-06T23:49:53Z",
       "mergedAt": "2026-12-07T00:04:08Z",
       "mergedInto": "dev"
+    },
+    "merge-abort-lock-safety": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/merge-next.sh,src/core/coordinator/change-risk.ts,test/coordinator/merge-done-abort-prefix-and-lock.test.ts,test/runtime/change-risk.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/merge-abort-lock-safety",
+      "worktree": "worktree/wt-merge-abort-lock-safety",
+      "status": "done",
+      "createdAt": "2026-12-07T01:13:17Z",
+      "activityAt": "2026-12-07T01:22:09Z",
+      "activity": "submitted merge-abort-lock-safety — awaiting merge",
+      "session": "ses_db2696c56ffeSqtVhyRT3IQ3Ta",
+      "sessionAt": "2026-12-07T01:13:17Z",
+      "submittedAt": "2026-12-07T01:22:09Z",
+      "mergedAt": "2026-12-07T01:24:31Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
