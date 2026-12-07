@@ -250,10 +250,17 @@ describe("config defaults — documented vs code", () => {
   test("nested headless detection only fires for a positive depth marker", () => {
     expect(isNestedHeadless({})).toBe(false)
     expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: "0" })).toBe(false)
+    expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: "00" })).toBe(false)
     expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: "1" })).toBe(true)
     expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: " 3 " })).toBe(true)
-    expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: "not-a-number" })).toBe(false)
-    expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: "-1" })).toBe(false)
+    // Present-but-unparseable is unknown, never proved top-level: abstaining from judging is the
+    // safe direction (a second judge on the owner's work is worse than a missed local verdict).
+    expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: "not-a-number" })).toBe(true)
+    expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: "-1" })).toBe(true)
+    expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: "1.5" })).toBe(true)
+    expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: "" })).toBe(true)
+    expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: "  " })).toBe(true)
+    expect(isNestedHeadless({ OPENCODE_HEADLESS_DEPTH: 1 as unknown as string })).toBe(true)
   })
 
   test("generated check ids skip explicit ids so both configured checks survive resolution", () => {
