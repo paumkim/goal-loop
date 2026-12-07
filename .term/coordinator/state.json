@@ -3823,6 +3823,19 @@
       "submittedAt": "2026-12-07T03:29:49Z",
       "mergedAt": "2026-12-07T03:37:18Z",
       "mergedInto": "dev"
+    },
+    "auto-bootstrap-blueprint": {
+      "agent": "subq-savant",
+      "paths": "src/core/foundation/workflow.ts,src/core/foundation/bootstrap.ts,test/coordinator/bootstrap.test.ts,test/core/maintenance-scaffold.test.ts,test/plugin/setup.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/auto-bootstrap-blueprint",
+      "worktree": "worktree/wt-auto-bootstrap-blueprint",
+      "status": "done",
+      "createdAt": "2026-12-07T03:48:02Z",
+      "activityAt": "2026-12-07T03:51:09Z",
+      "activity": "submitted auto-bootstrap-blueprint — awaiting merge",
+      "submittedAt": "2026-12-07T03:51:09Z",
+      "mergedAt": "2026-12-07T03:53:33Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
