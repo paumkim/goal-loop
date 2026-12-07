@@ -64,6 +64,7 @@
 <p>Recent changes to this repository, newest first. Rows are read from <code>git log</code> (<code>git log -- docs/ README.md src/ script/</code>), so the committed page can never drift from history. Uncommitted working-tree edits detected by the watcher are kept in a local, gitignored log (<code>.docs-watch.log</code>); view them with <code>bun script/gate/docs-watch.ts log</code>.</p>
 <p>The <code>Last updated</code> stamp in the footer of every docs page is regenerated from <code>git log</code> by <code>bun script/gate/docs-watch.ts once</code>. Run it after committing, or keep <code>bun script/gate/docs-watch.ts watch</code> running; it is event-driven (inotify via <code>fs.watch</code>), debounced, and idle when nothing changes.</p>
 <section><h2>Recent changes</h2><div class="tablewrap"><table><thead><tr><th>When (UTC)</th><th>What</th><th>Source</th></tr></thead><tbody>
+<!-- behavior-change: changelog-archive — automated merge-next note for changelog-archive: 3 tracked files changed; commits: test(docs): ratchet the changelog behavior-change archive; changed paths: docs/changelog.html, specs/archive/changelog-behavior-changes.html, test/docs/changelog-archive.test.ts; no manual docs editing required -->
 <!-- changes:start -->
 <tr><td><code>2026-12-06 19:59 UTC</code></td><td>test(docs): ratchet the changelog behavior-change archive</td><td>commit</td></tr>
 <tr><td><code>2026-12-06 19:53 UTC</code></td><td>docs(changelog): archive behavior-change notes older than the newest 40</td><td>commit</td></tr>
