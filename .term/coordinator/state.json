@@ -4303,6 +4303,26 @@
       "submittedAt": "2026-12-07T10:51:10Z",
       "mergedAt": "2026-12-07T10:54:03Z",
       "mergedInto": "dev"
+    },
+    "core-unknown-not-definitive": {
+      "agent": "build",
+      "paths": "src/core/evidence/verify-record.ts,src/core/coordinator/git.ts,src/core/provider/signal.ts,test/core/verify-record.test.ts,test/coordinator/git.test.ts,test/core/provider-signal.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/core-unknown-not-definitive",
+      "worktree": "worktree/wt-core-unknown-not-definitive",
+      "status": "done",
+      "createdAt": "2026-12-07T11:05:51Z",
+      "activityAt": "2026-12-07T11:09:55Z",
+      "activity": "submitted core-unknown-not-definitive — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T11:05:51Z",
+      "submittedAt": "2026-12-07T11:09:55Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-07T11:09:55Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-12-07T11:12:48Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
