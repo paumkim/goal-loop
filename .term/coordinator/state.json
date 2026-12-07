@@ -4023,6 +4023,21 @@
       "submittedAt": "2026-12-07T07:04:31Z",
       "mergedAt": "2026-12-07T07:15:59Z",
       "mergedInto": "dev"
+    },
+    "loop-queue-shape-validate": {
+      "agent": "build",
+      "paths": "packages/loop/src/queue.ts,packages/loop/test/queue.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/loop-queue-shape-validate",
+      "worktree": "worktree/wt-loop-queue-shape-validate",
+      "status": "done",
+      "createdAt": "2026-12-07T07:18:01Z",
+      "activityAt": "2026-12-07T07:19:52Z",
+      "activity": "submitted loop-queue-shape-validate — awaiting merge",
+      "session": "ses_db253eccbffeLZBgMbN9VRMVrL",
+      "sessionAt": "2026-12-07T07:18:01Z",
+      "submittedAt": "2026-12-07T07:19:52Z",
+      "mergedAt": "2026-12-07T07:22:13Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
