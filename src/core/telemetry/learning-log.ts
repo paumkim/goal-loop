@@ -195,6 +195,30 @@ export function serializeLearningEntry(entry: LearningEntry): string {
 
 const ensuredDirs = new Set<string>()
 
+/**
+ * `line` prefixed with "\n" when the journal's last byte is not one — a crash mid-append left a
+ * torn last line, and gluing onto it would lose the new entry with the torn one. Missing/empty
+ * needs no separator; any probe failure reads as none (the append itself then traces as before).
+ * Never throws: logging must never break the caller.
+ */
+function separatedLine(target: string, line: string): string {
+  let handle: number | undefined
+  try {
+    handle = openSync(target, "r")
+    const size = statSync(target).size
+    if (size === 0) return line
+    const last = Buffer.alloc(1)
+    readSync(handle, last, 0, 1, size - 1)
+    return last[0] === 0x0a ? line : `\n${line}`
+  } catch {
+    return line
+  } finally {
+    if (handle !== undefined) {
+      try { closeSync(handle) } catch { /* probe close failure never blocks the append */ }
+    }
+  }
+}
+
 /** Best-effort append of one JSONL learning entry. Never throws. */
 export function appendLearningEntry(file: string | undefined, entry: LearningEntry): void {
   const target = typeof file === "string" ? file.trim() : ""
@@ -206,7 +230,7 @@ export function appendLearningEntry(file: string | undefined, entry: LearningEnt
       mkdirSync(dir, { recursive: true })
       ensuredDirs.add(dir)
     }
-    appendFileSync(target, line)
+    appendFileSync(target, separatedLine(target, line))
   } catch (error) {
     // If the directory was removed after being ensured, recover once; logging must never break the caller.
     if (ensuredDirs.has(dir) && (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
@@ -214,7 +238,7 @@ export function appendLearningEntry(file: string | undefined, entry: LearningEnt
         ensuredDirs.delete(dir)
         mkdirSync(dir, { recursive: true })
         ensuredDirs.add(dir)
-        appendFileSync(target, line)
+        appendFileSync(target, separatedLine(target, line))
       } catch (error) {
         // Best effort still holds; the failure is visible instead of silent.
         console.warn("learning log append retry failed", { error: String(error), file: target })

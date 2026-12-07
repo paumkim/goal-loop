@@ -11,7 +11,7 @@
  * exceeds `maxBytes` (default 5 MiB) it is rotated to `<file>.1` before the next append, replacing any
  * previous `.1`. One generation of history is kept; older lines are dropped by design.
  */
-import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs"
+import { appendFileSync, closeSync, mkdirSync, openSync, readSync, renameSync, statSync } from "node:fs"
 import { dirname } from "node:path"
 import type { Logger } from "../../runtime/ports.ts"
 
@@ -66,6 +66,30 @@ function safeStringify(value: unknown): string | undefined {
   }
 }
 
+/**
+ * True when the log file's last byte is not "\n" — a crash mid-append left a torn last line.
+ * The next JSONL append must separate first or the new line glues onto the torn one and neither
+ * parses. Missing/empty needs no separator; any probe failure reads as none so the append itself
+ * surfaces the failure through the existing warn-once path. Never throws (best-effort sink).
+ */
+function tailNeedsSeparator(file: string): boolean {
+  let handle: number | undefined
+  try {
+    handle = openSync(file, "r")
+    const size = statSync(file).size
+    if (size === 0) return false
+    const last = Buffer.alloc(1)
+    readSync(handle, last, 0, 1, size - 1)
+    return last[0] !== 0x0a
+  } catch {
+    return false
+  } finally {
+    if (handle !== undefined) {
+      try { closeSync(handle) } catch { /* probe close failure never blocks the append */ }
+    }
+  }
+}
+
 function rotateIfNeeded(file: string, maxBytes: number): void {
   try {
     if (statSync(file).size > maxBytes) renameSync(file, `${file}.1`)
@@ -107,13 +131,14 @@ export function withFileSink(base: Logger, file: string | undefined, options: Fi
       const line =
         safeStringify({ ts: new Date(now()).toISOString(), level, message, ...(value !== undefined ? { data: value } : {}) }) ??
         safeStringify({ ts: new Date(now()).toISOString(), level, message, data: "[unserializable]" })
+      const payload = `${tailNeedsSeparator(target) ? "\n" : ""}${line}\n`
       try {
-        appendFileSync(target, `${line}\n`)
+        appendFileSync(target, payload)
       } catch {
         // Parent directory may not exist yet; create it once and retry. Beyond that, the outer
         // catch reports the failure instead of dropping lines silently forever.
         mkdirSync(dirname(target), { recursive: true })
-        appendFileSync(target, `${line}\n`)
+        appendFileSync(target, tailNeedsSeparator(target) ? `\n${line}\n` : payload)
       }
       lastWriteFailure = undefined
     } catch (error) {

@@ -116,6 +116,16 @@ describe("withFileSink", () => {
     expect(JSON.parse(lines[0] as string).message).toBe("fresh")
   })
 
+  test("a write after a torn last line lands on its own parseable line", () => {
+    const file = join(scratch(), "goal.log")
+    writeFileSync(file, '{"ts":"2026-11-18T12:00:00.000Z","level":"info","mess')
+    const { logger } = recordingLogger()
+    withFileSink(logger, file).info("after torn tail")
+    const lines = readFileSync(file, "utf8").split("\n")
+    expect(lines[0]).toBe('{"ts":"2026-11-18T12:00:00.000Z","level":"info","mess')
+    expect(JSON.parse(lines[1] as string).message).toBe("after torn tail")
+  })
+
   test("a file at or under maxBytes is not rotated", () => {
     const file = join(scratch(), "goal.log")
     writeFileSync(file, "small")

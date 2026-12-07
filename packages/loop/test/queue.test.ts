@@ -64,6 +64,15 @@ describe("queue event log", () => {
     expect(Q.nextQueued(p)?.text).toBe("keep me");
   });
 
+  test("appending after a torn last line keeps the new event readable (stop survives a crash-torn tail)", () => {
+    const queuePath = join(tmp(), "queue.jsonl");
+    // A writer crash mid-append leaves a partial last line with no newline. The next append
+    // must not glue onto it: a glued stop/done event is lost with the torn line.
+    writeFileSync(queuePath, '{"id":"x","text":"half-wri');
+    Q.stop(queuePath, 2);
+    expect(Q.isStopped(queuePath)).toBe(true);
+  });
+
   test("missing file yields an empty queue", () => {
     const p = join(tmp(), "queue.jsonl");
     expect(Q.load(p)).toEqual([]);
