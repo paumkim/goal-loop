@@ -260,8 +260,8 @@ async function onDiskMergeLock(statePath: string, onError?: (error: unknown) => 
 /**
  * Read and minimally validate coordinator state. Any failure is "no turn yet", never a wake.
  * A missing file is silent, but any other failure surfaces through `onError` first: a corrupt or
- * unreadable state file otherwise reads as "not your turn" on every tick, and a parked session
- * is never woken for its merge turn, with no trace.
+ * unreadable state file — or parsed JSON with the wrong shape — otherwise reads as "not your turn"
+ * on every tick, and a parked session is never woken for its merge turn, with no trace.
  */
 export async function readCoordinatorState(
   statePath: string,
@@ -269,9 +269,18 @@ export async function readCoordinatorState(
 ): Promise<CoordinatorState | undefined> {
   try {
     const value: unknown = JSON.parse(await readFile(statePath, "utf8"))
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      // Parsed JSON with the wrong shape is a corrupt state file, not an absent one: trace it through
+      // the same fenced hook as a read/parse failure, or a parked session reads "not your turn" forever
+      // with no trace. Still fail closed — a shape-invalid file never yields a wake.
+      reportReadFailure(new Error("coordinator state has invalid shape: root is not an object"), onError)
+      return undefined
+    }
     const leases = (value as { leases?: unknown }).leases
-    if (leases !== undefined && (typeof leases !== "object" || leases === null || Array.isArray(leases))) return undefined
+    if (leases !== undefined && (typeof leases !== "object" || leases === null || Array.isArray(leases))) {
+      reportReadFailure(new Error("coordinator state has invalid shape: leases is not an object"), onError)
+      return undefined
+    }
     const recordedLock = (value as { mergeLock?: unknown }).mergeLock ?? null
     // A recorded `mergeLock` wins; otherwise fall back to the on-disk lock `merge-next` actually holds.
     const mergeLock = recordedLock !== null ? recordedLock : await onDiskMergeLock(statePath, onError)

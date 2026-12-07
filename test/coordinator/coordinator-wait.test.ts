@@ -239,6 +239,50 @@ describe("coordinator standby", () => {
     }
   })
 
+  test("shape-invalid coordinator state is reported through onError and never yields a turn", async () => {
+    // Parsed JSON can be well-formed yet unusable: a non-object root or a non-object `leases` used to
+    // fold silently to "no turn yet", unlike malformed JSON — a parked session would never learn why
+    // its merge turn never came. The shape failure now leaves the same trace, still fail-closed.
+    const dir = await mkdtemp(join(tmpdir(), "coordinator-wait-"))
+    try {
+      const path = join(dir, "state.json")
+      const reported: unknown[] = []
+      const onError = (error: unknown) => {
+        reported.push(error)
+      }
+      for (const [content, detail] of [
+        [JSON.stringify([1, 2]), "root is not an object"],
+        [JSON.stringify("state"), "root is not an object"],
+        [JSON.stringify(null), "root is not an object"],
+        [JSON.stringify({ leases: [], mergeLock: null }), "leases is not an object"],
+        [JSON.stringify({ leases: null, mergeLock: null }), "leases is not an object"],
+        [JSON.stringify({ leases: "mine", mergeLock: null }), "leases is not an object"],
+      ] as const) {
+        await writeFile(path, content)
+        expect(await readCoordinatorState(path, onError)).toBeUndefined()
+        expect(String(reported.at(-1))).toContain("coordinator state has invalid shape")
+        expect(String(reported.at(-1))).toContain(detail)
+      }
+      expect(reported).toHaveLength(6)
+
+      // A throwing hook cannot break the read path on a shape failure either.
+      await writeFile(path, JSON.stringify({ leases: [], mergeLock: null }))
+      expect(
+        await readCoordinatorState(path, () => {
+          throw new Error("hook failed")
+        }),
+      ).toBeUndefined()
+
+      // A valid state file reports nothing.
+      reported.length = 0
+      await writeFile(path, JSON.stringify(state()))
+      expect(isMergeTurn((await readCoordinatorState(path, onError))!, "earlier")).toBe(true)
+      expect(reported).toEqual([])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   test("an unreadable on-disk merge-lock holder is reported and still yields no recorded holder", async () => {
     // The holder folds to "no merge running" like an absent lock, so a failure there must surface:
     // silently, it could wake a session into a merge that is actually in progress.
