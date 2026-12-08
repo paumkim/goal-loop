@@ -5160,13 +5160,15 @@
       "paths": "docs/audits,docs/improvement-backlog.json",
       "branch": "wt/repo-gap-audit",
       "worktree": "worktree/wt-repo-gap-audit",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-08T03:59:07Z",
       "activityAt": "2026-12-08T04:09:00Z",
       "activity": "submitted repo-gap-audit — awaiting merge",
       "session": "ses_dac6ffb81ffejqhwi2kV4q5q2v",
       "sessionAt": "2026-12-08T03:59:07Z",
-      "submittedAt": "2026-12-08T04:09:00Z"
+      "submittedAt": "2026-12-08T04:09:00Z",
+      "mergedAt": "2026-12-08T04:18:36Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
