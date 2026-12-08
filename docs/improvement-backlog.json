@@ -338,7 +338,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "macos-bsd-ci-job",
       "title": "Run the coordinator shell and its tests on macOS",
       "category": "ci",
@@ -350,7 +350,8 @@
       "evidence": [
         "packages/coordinator/bin/coordinator iso_to_epoch and path_mtime_epoch",
         ".github/workflows/check.yml",
-        "package.json scripts check:shell and check:advancement"
+        "package.json scripts check:shell and check:advancement",
+        "Closed 2026-12-08 by wt/macos-bsd-ci-job: .github/workflows/check.yml gains a coordinator-macos job (macos-latest, continue-on-error until it has been green once) that runs check:shell under macOS bash 3.2, the coordinator test group (cd packages/coordinator && bun test test) and the shell-dependent coordinator tests (cd test && bun test coordinator). test/release/ci-workflow.test.ts pins the job, its non-blocking flag, the pinned bun and the three commands; the four new assertions fail without the workflow change."
       ],
       "dedupeKeys": [
         "macos-bsd-ci-job",

@@ -41,3 +41,30 @@ jobs:
           bun run compile
           git diff --exit-code -- dist/
           test -z "$(git ls-files --others --exclude-standard -- dist/)"
+
+  coordinator-macos:
+    # The coordinator shell carries deliberate GNU/BSD dual implementations (date -d vs
+    # date -j -f, stat -c vs stat -f, mv -t avoidance) and Ubuntu CI never executes the BSD
+    # half. Keep this job non-blocking until it has been green once, then drop
+    # continue-on-error so it becomes required.
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # coordinator tests create temp git repos and read this checkout's history
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          # same pinned bun as the Ubuntu job so a failure is macOS-specific, not version drift
+          bun-version: 1.4.2
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Shell syntax under macOS bash
+        # macOS ships bash 3.2; the coordinator must parse there, not only under Linux bash 5
+        run: bun run check:shell
+      - name: Coordinator shell tests
+        run: cd packages/coordinator && bun test test
+      - name: Shell-dependent coordinator tests
+        # these spawn the coordinator binary, so they exercise BSD date/stat/sed for real
+        run: cd test && bun test coordinator
