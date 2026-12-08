@@ -5641,6 +5641,21 @@
       "submittedAt": "2026-12-08T14:13:14Z",
       "mergedAt": "2026-12-08T14:26:34Z",
       "mergedInto": "dev"
+    },
+    "dead-export-leftovers": {
+      "agent": "build",
+      "paths": "src/core/evidence/dossier.ts,src/core/foundation/constants.ts,src/core/prompts/shared.ts,dist/tui.js,dist/tui.d.ts",
+      "branch": "wt/dead-export-leftovers",
+      "worktree": "worktree/wt-dead-export-leftovers",
+      "status": "done",
+      "createdAt": "2026-12-08T14:54:24Z",
+      "activityAt": "2026-12-08T14:57:57Z",
+      "activity": "submitted dead-export-leftovers — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T14:54:24Z",
+      "submittedAt": "2026-12-08T14:57:57Z",
+      "mergedAt": "2026-12-08T15:08:05Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
