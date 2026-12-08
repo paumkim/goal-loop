@@ -10,7 +10,7 @@ import { RECAP_MAX_CHARS } from "../../src/index.ts"
 import { BELT_STEPS, beltStepFor, HANDOFF_PATH, WORK_RECAP, handleWorkDirective, workRecap, workStartText, workStopText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
 import { createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
-import type { WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
+import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workIdleText } from "../../src/core/ui/hud.ts"
 import { repository, context } from "./helpers"
 
@@ -1129,5 +1129,369 @@ describe("createWorkLoopWatcher (adaptive wake model)", () => {
     await second.tick() // the restored mark rotates to p2/m2 and wakes
     expect(switches).toEqual([{ providerID: "p2", id: "m2" }])
     expect(sent).toHaveLength(2)
+  })
+})
+
+// The watcher's host calls are best-effort by design: a failed read, write, switch or notice must
+// never end the loop or wedge a tick. Each test here pins one of those recovery edges end to end.
+
+const M1: ModelRef = { providerID: "p1", id: "m1" }
+const M2: ModelRef = { providerID: "p2", id: "m2" }
+const CATALOG: WorkModelInfo[] = [
+  { providerID: "p1", id: "m1", status: "active", enabled: true, tools: true },
+  { providerID: "p2", id: "m2", status: "active", enabled: true, tools: true },
+]
+
+type Warn = { message: string; fields?: Record<string, unknown> }
+type Notice = { level: "info" | "warning"; title: string; message: string }
+
+const flushWrites = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+const collectingLog = (warnings: Warn[]) => ({
+  warn: (message: string, fields?: Record<string, unknown>) => {
+    warnings.push({ message, fields })
+  },
+})
+
+function fakeStorage() {
+  const map = new Map<string, unknown>()
+  return {
+    map,
+    get: async (key: string) => map.get(key),
+    set: async (key: string, value: unknown) => {
+      map.set(key, value)
+    },
+    remove: async (key: string) => {
+      map.delete(key)
+    },
+    scan: async (options: { prefix: string; after?: string; limit?: number }) => ({
+      entries: [...map.entries()]
+        .filter(([key]) => key.startsWith(options.prefix) && (options.after === undefined || key > options.after))
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+        .slice(0, options.limit ?? 200)
+        .map(([key, value]) => ({ key, value })),
+    }),
+  }
+}
+
+describe("work watcher host failure edges", () => {
+  test("a host model read failure keeps the wake model-blind instead of skipping it", async () => {
+    let now = 1_000_000
+    const warnings: Warn[] = []
+    const sent: string[] = []
+    let switches = 0
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      models: {
+        current: async () => {
+          throw new Error("host read down")
+        },
+        list: async () => CATALOG,
+        switchTo: async () => {
+          switches += 1
+        },
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    // A read failure is not proof the model is dead: the wake still goes out, on no known model.
+    expect(sent).toHaveLength(1)
+    expect(switches).toBe(0)
+    expect(warnings).toEqual([{ message: "goal work-loop model read failed", fields: { sessionID: "ses_1", error: "Error: host read down" } }])
+  })
+
+  test("a deleted session disarms the loop and drops its persisted arm", async () => {
+    const storage = fakeStorage()
+    let now = 1_000_000
+    const warnings: Warn[] = []
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      models: {
+        current: async () => {
+          throw Object.assign(new Error("session not found"), { status: 404 })
+        },
+        list: async () => CATALOG,
+        switchTo: async () => {},
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await flushWrites()
+    expect(storage.map.has("work/v1/ses_1")).toBe(true)
+    await watcher.tick()
+    await flushWrites()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    await flushWrites()
+    // A deleted session can never wake: disarm it and remove the durable arm so a reload cannot revive it.
+    expect(sent).toHaveLength(0)
+    expect(watcher.isArmed("ses_1")).toBe(false)
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+    expect(warnings.map((w) => w.message)).toContain("goal work-loop model read failed: session not found, disarmed")
+  })
+
+  test("an unreadable catalog parks the wake for a recheck instead of waking blind", async () => {
+    let now = 1_000_000
+    let listCalls = 0
+    let catalogDown = true
+    const notices: Notice[] = []
+    const warnings: Warn[] = []
+    const sent: string[] = []
+    const switches: ModelRef[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      models: {
+        current: async () => M1,
+        list: async () => {
+          listCalls += 1
+          if (catalogDown) throw new Error("catalog down")
+          return CATALOG
+        },
+        switchTo: async (_sessionID, model) => {
+          switches.push(model)
+        },
+      },
+      notify: (_sessionID, notice) => {
+        notices.push(notice)
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // first wake on m1
+    expect(sent).toHaveLength(1)
+    watcher.noteFailure("ses_1", { status: 402, message: "insufficient credits" })
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // m1 is marked and the catalog is unreadable: park instead of waking it
+    expect(sent).toHaveLength(1)
+    expect(switches).toHaveLength(0)
+    expect(notices).toEqual([
+      { level: "warning", title: "Work loop parked", message: "Could not read the model catalog; the loop stays armed and retries in 15 minutes." },
+    ])
+    expect(warnings.map((w) => w.message)).toContain("goal work-loop model catalog read failed")
+    // Parked: no host reads until the recheck, and the notice is not repeated.
+    catalogDown = false
+    await watcher.tick()
+    expect(listCalls).toBe(1)
+    expect(notices).toHaveLength(1)
+    now += PARK_RECHECK_MS
+    await watcher.tick() // recheck: rotates to m2 and wakes
+    expect(listCalls).toBe(2)
+    expect(switches).toEqual([M2])
+    expect(sent).toHaveLength(2)
+  })
+
+  test("a failed model switch marks the candidate for its cooldown and recovers after it", async () => {
+    let now = 1_000_000
+    let switchDown = true
+    let switchAttempts = 0
+    const switches: ModelRef[] = []
+    const notices: Notice[] = []
+    const warnings: Warn[] = []
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      models: {
+        current: async () => M1,
+        list: async () => CATALOG,
+        switchTo: async (_sessionID, model) => {
+          switchAttempts += 1
+          if (switchDown) throw new Error("switch rejected")
+          switches.push(model)
+        },
+      },
+      notify: (_sessionID, notice) => {
+        notices.push(notice)
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    watcher.noteFailure("ses_1", { status: 402, message: "insufficient credits" })
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // the switch to m2 fails: m2 is marked, then the wake parks
+    expect(sent).toHaveLength(1)
+    expect(switches).toHaveLength(0)
+    // The failed candidate is marked, so it is not retried in the same tick's remaining attempts.
+    expect(switchAttempts).toBe(1)
+    expect(notices.at(-1)).toMatchObject({
+      level: "warning",
+      title: "Work loop parked",
+      message: "No usable model (p1/m1: credit balance). The loop stays armed; top up the account or select a model.",
+    })
+    expect(warnings.map((w) => w.message)).toContain("goal work-loop model switch failed")
+    switchDown = false
+    now += SWITCH_FAIL_COOLDOWN_MS
+    await watcher.tick() // the switch-failed mark expired: m2 is retried and the wake goes out
+    expect(switches).toEqual([M2])
+    expect(sent).toHaveLength(2)
+  })
+
+  test("a throwing notice sink is warned about and never breaks the wake", async () => {
+    let now = 1_000_000
+    const warnings: Warn[] = []
+    const sent: string[] = []
+    const switches: ModelRef[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      models: {
+        current: async () => M1,
+        list: async () => CATALOG,
+        switchTo: async (_sessionID, model) => {
+          switches.push(model)
+        },
+      },
+      notify: () => {
+        throw new Error("notice sink down")
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    watcher.noteFailure("ses_1", { status: 402, message: "insufficient credits" })
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // switches to m2; the switch notice throws and is fenced off
+    expect(switches).toEqual([M2])
+    expect(sent).toHaveLength(2)
+    expect(warnings).toContainEqual({ message: "goal work-loop notice failed", fields: { error: "Error: notice sink down" } })
+  })
+
+  test("a rejected state write is warned and the next write still lands", async () => {
+    const storage = fakeStorage()
+    const realSet = storage.set
+    let failNext = true
+    storage.set = async (key: string, value: unknown) => {
+      if (failNext) {
+        failNext = false
+        throw new Error("storage write failed")
+      }
+      return realSet(key, value)
+    }
+    const warnings: Warn[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      storage,
+      now: () => 1_000_000,
+      isIdle: async () => true,
+      send: async () => {},
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await flushWrites()
+    // The write failed: it is reported, and the arm survives in memory.
+    expect(storage.map.has("work/v1/ses_1")).toBe(false)
+    expect(warnings).toEqual([{ message: "goal work-loop state persist failed", fields: { sessionID: "ses_1", error: "Error: storage write failed" } }])
+    expect(watcher.isArmed("ses_1")).toBe(true)
+    // One failed write must not poison the serialized chain: the next write lands normally.
+    watcher.noteReport("ses_1")
+    await flushWrites()
+    expect(storage.map.get("work/v1/ses_1")).toMatchObject({ reportSeen: true })
+  })
+
+  test("a wake that fails on a model error strikes the model and waits a fresh idle minute", async () => {
+    let now = 1_000_000
+    const sent: string[] = []
+    const switches: ModelRef[] = []
+    let failures = 2
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        if (failures > 0) {
+          failures -= 1
+          throw { status: 429, message: "rate limit exceeded" }
+        }
+        sent.push(text)
+      },
+      models: {
+        current: async () => M1,
+        list: async () => CATALOG,
+        switchTo: async (_sessionID, model) => {
+          switches.push(model)
+        },
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // first failed wake: one strike, and the idle wait restarts
+    expect(watcher.snapshot("ses_1")?.idleSinceMs).toBe(now)
+    await watcher.tick() // inside the restarted minute: no retry yet
+    expect(sent).toHaveLength(0)
+    now += WORK_IDLE_MS
+    await watcher.tick() // second failed wake: the second strike marks m1
+    expect(sent).toHaveLength(0)
+    now += WORK_IDLE_MS
+    await watcher.tick() // the mark rotates the wake to m2, where it lands
+    expect(switches).toEqual([M2])
+    expect(sent).toHaveLength(1)
+  })
+
+  test("a hung restore inside the tick is bounded, warned, and never blocks the wake", async () => {
+    let now = 1_000_000
+    const warnings: Warn[] = []
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      probeTimeoutMs: 20,
+      storage: {
+        get: async () => undefined,
+        set: async () => {},
+        remove: async () => {},
+        // A store that never answers: only the bound around hydrate can settle this tick.
+        scan: async () => await new Promise<never>(() => {}),
+      },
+      isIdle: async () => true,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      log: collectingLog(warnings),
+    })
+    watcher.arm("ses_1")
+    await watcher.tick() // the restore times out, but the tick still starts the idle clock
+    now += WORK_IDLE_MS
+    await watcher.tick() // the restore times out again; the wake still goes out
+    expect(sent).toHaveLength(1)
+    expect(warnings.filter((w) => w.message === "goal work-loop state restore timed out")).toHaveLength(2)
   })
 })
