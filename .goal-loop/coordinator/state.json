@@ -5581,6 +5581,21 @@
       "submittedAt": "2026-12-08T12:30:45Z",
       "mergedAt": "2026-12-08T12:33:44Z",
       "mergedInto": "dev"
+    },
+    "deferral-retry-edges": {
+      "agent": "build",
+      "paths": "test/runtime/controller-lifecycle.test.ts,test/runtime/controller-background-deferral.test.ts",
+      "branch": "wt/deferral-retry-edges",
+      "worktree": "worktree/wt-deferral-retry-edges",
+      "status": "done",
+      "createdAt": "2026-12-08T12:43:02Z",
+      "activityAt": "2026-12-08T12:50:44Z",
+      "activity": "submitted deferral-retry-edges — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T12:43:02Z",
+      "submittedAt": "2026-12-08T12:50:44Z",
+      "mergedAt": "2026-12-08T12:53:53Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
