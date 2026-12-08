@@ -201,6 +201,12 @@ const isVerdictVerify = (value: unknown): value is NonNullable<VerdictEntry["ver
   (value.timedOut === undefined || isBoolean(value.timedOut)) &&
   (value.tail === undefined || isString(value.tail))
 
+/** True when an optional field is absent or passes `check`; the validators here repeat this shape. */
+const optional = (value: unknown, check: (candidate: unknown) => boolean): boolean =>
+  value === undefined || check(value)
+
+const isNonEmptyString = (value: unknown): value is string => isString(value) && value !== ""
+
 /**
  * Structural check for the read model our own server emits over RPC. Optional additive fields (spend,
  * imported reason/verdict) are validated when present; unknown extra fields are tolerated so older
@@ -209,28 +215,21 @@ const isVerdictVerify = (value: unknown): value is NonNullable<VerdictEntry["ver
 export const isGoalSnapshot = (value: unknown): value is GoalSnapshot => {
   if (!isRecord(value)) return false
   if (value.version !== 1) return false
-  if (!isString(value.id) || value.id === "" || !isString(value.sessionID) || value.sessionID === "" || !isString(value.directory) || !isString(value.condition)) return false
+  if (!isNonEmptyString(value.id) || !isNonEmptyString(value.sessionID) || !isString(value.directory) || !isString(value.condition)) return false
   if (!isGoalStatus(value.status)) return false
-  if (value.reason !== undefined && !isString(value.reason)) return false
-  if (value.pauseCause !== undefined && !isPauseCause(value.pauseCause)) return false
-  if (value.failureLabel !== undefined && !isString(value.failureLabel)) return false
-  if (value.verdict !== undefined && !isVerdict(value.verdict)) return false
   if (!isFiniteNumber(value.setAt) || !isFiniteNumber(value.startedAt)) return false
-  if (value.endedAt !== undefined && !isFiniteNumber(value.endedAt)) return false
   if (!isFiniteNumber(value.turns) || !isFiniteNumber(value.stall) || !isFiniteNumber(value.retries) || !isFiniteNumber(value.checkins)) return false
-  if (value.baseline !== undefined && !isUsageSnapshot(value.baseline)) return false
-  if (value.final !== undefined && !isUsageSnapshot(value.final)) return false
   if (!Array.isArray(value.history) || !value.history.every(isVerdictEntry)) return false
   if (!isFiniteNumber(value.elapsedMs) || !isBoolean(value.evaluating) || !isBoolean(value.waiting)) return false
-  if (value.queued !== undefined && !isBoolean(value.queued)) return false
-  if (value.spend !== undefined && !isUsageSnapshot(value.spend)) return false
-  if (value.contextSize !== undefined && !isFiniteNumber(value.contextSize)) return false
-  if (value.historyDropped !== undefined && (!isFiniteNumber(value.historyDropped) || value.historyDropped < 0)) return false
-  if (value.lastVerify !== undefined && !isLastVerify(value.lastVerify)) return false
-  if (value.lastVerification !== undefined && !isLastVerification(value.lastVerification)) return false
-  if (value.waitingSince !== undefined && !isFiniteNumber(value.waitingSince)) return false
-  if (value.waitingSubagents !== undefined && !isFiniteNumber(value.waitingSubagents)) return false
-  if (value.pendingEvaluation !== undefined && !isPendingEvaluation(value.pendingEvaluation)) return false
+  // Optional additive fields: absent is fine (older records), present must validate.
+  const optionals: ReadonlyArray<readonly [unknown, (candidate: unknown) => boolean]> = [
+    [value.reason, isString], [value.pauseCause, isPauseCause], [value.failureLabel, isString], [value.verdict, isVerdict],
+    [value.endedAt, isFiniteNumber], [value.baseline, isUsageSnapshot], [value.final, isUsageSnapshot], [value.queued, isBoolean],
+    [value.spend, isUsageSnapshot], [value.contextSize, isFiniteNumber], [value.historyDropped, (v) => isFiniteNumber(v) && v >= 0],
+    [value.lastVerify, isLastVerify], [value.lastVerification, isLastVerification],
+    [value.waitingSince, isFiniteNumber], [value.waitingSubagents, isFiniteNumber], [value.pendingEvaluation, isPendingEvaluation],
+  ]
+  for (const [field, check] of optionals) if (!optional(field, check)) return false
   return true
 }
 

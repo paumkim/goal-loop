@@ -288,7 +288,7 @@
       ]
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "cap-wall-headroom",
       "title": "Decide the cap wall: simplify src or raise the ratchets deliberately",
       "category": "gates",
@@ -301,7 +301,11 @@
         "bun script/gate/codequality.ts report → total cyclomatic 4900 / 4900",
         "bun script/gate/bloat-budget.ts report → sourceLines 28444 / 28500, trackedFiles 617 / 620",
         "script/gate/codequality.ts CAPS",
-        "script/gate/bloat-budget.json"
+        "script/gate/bloat-budget.json",
+        "Decided 2026-12-08: simplify first; the caps stay true ratchets (no raise now). A lease that still needs room after simplifying raises the cap in its own diff with the rationale in the commit message (as 2f0b8a5d did), never silently.",
+        "wt/cap-wall-headroom simplified isGoalSnapshot (src/core/coordinator/wire.ts: optional additive fields validated through one table): totalCyclomatic 4900→4868, totalCognitive 5050→5020, totalExits 1908→1893, sourceLines 28444→28443. Per-function caps untouched.",
+        "Remaining worst offenders after this lease: src/plugin/hooks/standby.ts:235 anonymous (cognitive 90), src/core/foundation/config.ts parseVerifyChecks (cyclomatic 48), src/runtime/events.ts:102 anonymous (npath 2796).",
+        "Measured headroom after this lease: cyclomatic 32, cognitive 40, exits 17, sourceLines 57, trackedFiles 1."
       ],
       "dedupeKeys": [
         "cap-wall-headroom",
