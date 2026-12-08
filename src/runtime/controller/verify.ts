@@ -51,10 +51,6 @@ export async function verifyMet(
 
   const headProbe = currentHeadState(host.directoryFor(sessionID))
   const head = headProbe.kind === "sha" ? headProbe.sha : undefined
-  const turn = record.turns
-  if (!runtime.verifyCache || runtime.verifyCache.turn !== turn || runtime.verifyCache.head !== head) {
-    runtime.verifyCache = { head, turn, results: new Map() }
-  }
 
   // One scope policy per gate: the coverage precheck below shares this object instead of recomputing it.
   const policyOpts = { condition: record.condition, profile: config.evaluator.verifyProfile || "default", checks: resolvedChecks }
@@ -184,9 +180,9 @@ export async function verifyMet(
 
   if (headProbe.kind === "unknown") {
     // A repository whose HEAD cannot be read proves no scoping basis: required command evidence
-    // would be recorded "scoped to current checkout/HEAD" for a HEAD nobody read, and the reuse
-    // cache would key it `head:none` across actual HEADs. Fail closed like the no-verifier arm.
-    // A proved-none HEAD (outside a repository, unborn branch, HEAD absent) keeps the old path.
+    // would be recorded "scoped to current checkout/HEAD" for a HEAD nobody read. Fail closed
+    // like the no-verifier arm. A proved-none HEAD (outside a repository, unborn branch, HEAD
+    // absent) keeps the old path.
     const checksEvidence: VerifyCheckEvidence[] = applicable.map((x) => ({
       id: x.def.id,
       type: x.def.type,
@@ -234,8 +230,8 @@ export async function verifyMet(
 
 /**
  * Gather fresh evidence for every applicable check: skip non-required checks, resolve artifact
- * evidence and reuse cache/in-flight results, then execute the remaining commands with a capped
- * fan-out under one abort owner. Returns the indexed evidence (including internal fallbacks).
+ * evidence and coalesce identical in-flight commands, then execute the remaining commands with a
+ * capped fan-out under one abort owner. Returns the indexed evidence (including internal fallbacks).
  */
 async function gatherVerifyEvidence(host: VerifyHost, args: {
   record: GoalRecord
@@ -247,7 +243,6 @@ async function gatherVerifyEvidence(host: VerifyHost, args: {
   const { record, runtime, applicable, head, transcriptText } = args
   const { config } = host.deps
   const sessionID = record.sessionID
-  const cache = runtime.verifyCache!.results
   const startedAt = host.deps.clock.now()
   const verifier = host.deps.verifier
   const evidenceByIndex = new Array<VerifyCheckEvidence | undefined>(applicable.length)
@@ -336,28 +331,6 @@ async function gatherVerifyEvidence(host: VerifyHost, args: {
 
       // Command execution path (required command checks default; either-mode fallback)
       const key = checkReuseKey(item.def) + "|head:" + (head ?? "none")
-      const cached = cache.get(key)
-      if (cached) {
-        const reused: VerifyCheckEvidence = {
-          ...cached,
-          id: item.def.id,
-          type: item.def.type,
-          ...(item.def.label ? { label: item.def.label } : {}),
-          command: item.def.command,
-          source: item.def.source,
-          evidenceMode: item.def.evidence,
-          required: item.requiredNow,
-          ...(item.def.artifactPatterns.length ? { artifactPatterns: [...item.def.artifactPatterns] } : {}),
-          runState: "reused",
-          executionMode: cached.executionMode === "artifact" ? "reused-artifact" : "reused-command",
-          reused: true,
-          reusedFrom: `${cached.id}@turn${runtime.verifyCache!.turn}`,
-          durationMs: 0,
-          parallel: false,
-        }
-        evidenceByIndex[idx] = reused
-        continue
-      }
       if (pendingByKey.has(key)) {
         pendingWaiters.push({ idx, item, key })
         continue
@@ -462,7 +435,6 @@ async function gatherVerifyEvidence(host: VerifyHost, args: {
             nextAction: `Run ${JSON.stringify(def.command)} successfully at current HEAD and provide fresh scoped exit-0 evidence for check ${def.id}.`,
           }
         }
-        cache.set(key, ev)
         evidenceByIndex[task.idx] = ev
         resolvePending!(ev)
       }
@@ -473,7 +445,7 @@ async function gatherVerifyEvidence(host: VerifyHost, args: {
     }
     if (pendingWaiters.length > 0) {
       for (const waiter of pendingWaiters) {
-        const baseEv = await (pendingByKey.get(waiter.key) ?? Promise.resolve(cache.get(waiter.key)!))
+        const baseEv = await pendingByKey.get(waiter.key)!
         const reused: VerifyCheckEvidence = {
           ...baseEv,
           id: waiter.item.def.id,
@@ -487,7 +459,7 @@ async function gatherVerifyEvidence(host: VerifyHost, args: {
           runState: "reused",
           executionMode: baseEv.executionMode === "artifact" ? "reused-artifact" : "reused-command",
           reused: true,
-          reusedFrom: `${baseEv.id}@turn${runtime.verifyCache!.turn}`,
+          reusedFrom: `${baseEv.id}@turn${record.turns}`,
           durationMs: 0,
           parallel: false,
         }
