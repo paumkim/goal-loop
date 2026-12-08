@@ -102,6 +102,7 @@ const createApp = (overrides: { theme?: unknown } = {}) => {
   const dialogShows: ShownDialog[] = []
   const dialogSets: unknown[] = []
   let getPayload: unknown = { goal: null }
+  let getError: Error | undefined
   let listPayload: unknown = { goals: [] }
   let listError: Error | undefined
   let sessionGet: (sessionID: string) => { location?: { directory: string } } | undefined = () => undefined
@@ -109,6 +110,7 @@ const createApp = (overrides: { theme?: unknown } = {}) => {
     get: async (input: unknown, location: unknown) => {
       getCalls.push(input)
       getLocations.push(location)
+      if (getError) throw getError
       return getPayload
     },
     list: async () => {
@@ -188,6 +190,9 @@ const createApp = (overrides: { theme?: unknown } = {}) => {
     dialogSets,
     setGetPayload: (value: unknown) => {
       getPayload = value
+    },
+    setGetError: (error: Error | undefined) => {
+      getError = error
     },
     setListPayload: (value: unknown) => {
       listPayload = value
@@ -678,6 +683,76 @@ describe("the status dialog shell wiring (behavioral, real setup)", () => {
     } finally {
       await setup.renderer.destroy()
       app.dispose()
+    }
+  })
+
+  test("every activity signal family paints its word through the real host handlers", async () => {
+    const app = createApp()
+    app.setGetPayload({ goal: hudGoal({ sessionID: "ses_app", directory: app.directory }) })
+    const setup = await mountSlot(app)
+    const fire = (name: string, data: Record<string, unknown>) => app.dataHandlers.get(name)?.({ data })
+    const paints = async (word: string) => {
+      await setup.renderOnce()
+      expect(pillFrame(setup)).toContain(word)
+    }
+    try {
+      // A tool's family decides its word; its result retires the call.
+      fire("session.tool.input.started", { sessionID: "ses_app", id: "call-1", name: "read" })
+      await paints("reading")
+      fire("session.tool.success", { sessionID: "ses_app", id: "call-1" })
+      await setup.renderOnce()
+      expect(pillFrame(setup)).not.toContain("reading")
+      // A progress beat for a call mounted mid-flight falls back to running; a failure leaves its notice.
+      fire("session.tool.progress", { sessionID: "ses_app", id: "call-2" })
+      await paints("running")
+      fire("session.tool.failed", { sessionID: "ses_app", id: "call-2" })
+      await paints("failed")
+      // Approval is the one human-blocked intent, and replying retires it.
+      fire("permission.asked", { sessionID: "ses_app" })
+      await paints("approval")
+      fire("permission.replied", { sessionID: "ses_app" })
+      await setup.renderOnce()
+      expect(pillFrame(setup)).not.toContain("approval")
+      // Execution edges own the notice slot: start, success, failure, then interruption clears it.
+      fire("session.execution.started", { sessionID: "ses_app" })
+      await paints("thinking")
+      fire("session.execution.succeeded", { sessionID: "ses_app" })
+      await paints("done")
+      fire("session.execution.failed", { sessionID: "ses_app" })
+      await paints("failed")
+      fire("session.execution.interrupted", { sessionID: "ses_app" })
+      await setup.renderOnce()
+      expect(pillFrame(setup)).not.toContain("failed")
+    } finally {
+      await setup.renderer.destroy()
+      app.dispose()
+    }
+  })
+
+  test("a rejected own-snapshot refresh marks the dialog stale until a reopen retries it", async () => {
+    const logged = captureConsoleError()
+    const app = createApp()
+    try {
+      app.setGetPayload({ goal: hudGoal({ sessionID: "ses_app", directory: app.directory }) })
+      await openStatusDialog(app)
+      app.setGetError(new Error("get down"))
+      await openStatusDialog(app)
+      await flush()
+      const stale = await renderShownDialog(app.dialogShows[1]!)
+      expect(stale.captureCharFrame()).toContain("snapshot unavailable - showing last known state")
+      expect(logged.titles().some((title) => title.includes("dialog notice refresh failed"))).toBe(true)
+      // The flag is per-open: a reopen with a healthy RPC clears it instead of stranding the banner.
+      app.dialogShows[1]!.onClose()
+      app.setGetError(undefined)
+      await openStatusDialog(app)
+      await flush()
+      const fresh = await renderShownDialog(app.dialogShows[2]!)
+      expect(fresh.captureCharFrame()).not.toContain("snapshot unavailable")
+      await stale.renderer.destroy()
+      await fresh.renderer.destroy()
+    } finally {
+      app.dispose()
+      logged.restore()
     }
   })
 })
