@@ -427,7 +427,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "readme-loop-status-claim",
       "title": "README: bare /loop does not open the status modal while update checks are on",
       "category": "docs",
@@ -439,7 +439,8 @@
       "evidence": [
         "README.md HUD & status",
         "src/plugin/goal-loop/command.ts executeGoalLoopCommand",
-        "src/tui/notices.ts (only status-kind notices open the dialog)"
+        "src/tui/notices.ts (only status-kind notices open the dialog)",
+        "Closed 2026-12-08 by wt/docs-install-accuracy: README 'HUD & status' now says /goal opens the modal and bare /loop opens it too only when update checks are off (update.mode: off), otherwise /loop starts an update check. Verified against handleBareLoop (src/plugin/goal-loop/bare.ts): probe or update.mode !== 'auto' -> controller.status, else scheduleUpdateCheck."
       ],
       "dedupeKeys": [
         "readme-loop-status-claim",
@@ -448,7 +449,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "install-doc-term-leftover",
       "title": "Install page: drop the '.term' leftover, add the missing env var, fix the no-internet framing",
       "category": "docs",
@@ -460,7 +461,8 @@
       "evidence": [
         "docs/install.html",
         "README.md Environment Variables",
-        "src/core/foundation/protected-root.ts PROTECTED_ROOT_OVERRIDE_ENV"
+        "src/core/foundation/protected-root.ts PROTECTED_ROOT_OVERRIDE_ENV",
+        "Closed 2026-12-08 by wt/docs-install-accuracy: docs/install.html and docs/config.html no longer say '(term)'; install.html's env list gains GOAL_LOOP_ALLOW_PROTECTED_ROOT (18, matching README); the 'no internet' sentence is scoped to viewing the docs offline. test/core/env-vars.test.ts now includes docs/install.html in the bidirectional GOAL_LOOP_* pin, and test/docs/retired-loop-doc-claims.test.ts treats '(term)' as a retired claim - both fail on the pre-fix text."
       ],
       "dedupeKeys": [
         "install-doc-term-leftover",

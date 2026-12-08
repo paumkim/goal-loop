@@ -40,7 +40,7 @@ The footer shows `◎ goal active · 14m · 2 turns evaluated`: state (`active`/
 
 ![footer indicator](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-running.png)
 
-`/goal` or `/loop` opens the full status modal: condition, status, verdict reason and evidence, and verifier output.
+`/goal` opens the full status modal: condition, status, verdict reason and evidence, and verifier output. Bare `/loop` opens it too when update checks are off (`update.mode: off`); with checks on, `/loop` starts an update check instead (see Commands).
 
 ![status modal](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-status.png)
 

@@ -23,6 +23,7 @@ const CURRENT_DOCS: Readonly<Record<string, string>> = {
 }
 
 const RETIRED_CLAIMS = [
+  "(term)",
   "compactOnLoopIteration",
   "maxLoopSummaryTokens",
   "LOOP_COMPLETE",
