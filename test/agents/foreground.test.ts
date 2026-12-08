@@ -7,6 +7,7 @@ import {
   FOREGROUND_TIMEOUT_MS,
   applyForeground,
   assistantTextFromEvent,
+  createShellExits,
   createSubagentTextBuffer,
   registerForeground,
   type ToolEditor,
@@ -306,6 +307,96 @@ describe("foreground wrappers", () => {
       { subagent: { wait: async () => {}, latestText: () => undefined }, shell: noShell },
     )
     expect(updates).toEqual(["bash"])
+  })
+})
+describe("shell exit tracking", () => {
+  test("an exit ingested before the wait resolves it immediately", async () => {
+    const exits = createShellExits()
+    exits.ingest({ type: "shell.exited", properties: { id: "sh_fast" } })
+    // A fast command must not hang the wait: the exit is remembered, not missed.
+    await exits.waitExit("sh_fast")
+  })
+  test("a wait placed first resolves when the exit arrives", async () => {
+    const exits = createShellExits()
+    let settled = false
+    const waiting = exits.waitExit("sh_slow").then(() => (settled = true))
+    await Promise.resolve()
+    expect(settled).toBe(false)
+    // The runtime's envelope shape: the id sits under `data`, not `properties`.
+    exits.ingest({ type: "shell.exited", data: { id: "sh_slow" } })
+    await waiting
+    expect(settled).toBe(true)
+  })
+  test("only the named shell resolves, and a non-string id is ignored", async () => {
+    const exits = createShellExits()
+    const resolved: string[] = []
+    const firstWait = exits.waitExit("sh_a").then(() => resolved.push("a"))
+    void exits.waitExit("sh_b").then(() => resolved.push("b"))
+    exits.ingest({ properties: { id: 42 } })
+    exits.ingest({ properties: { id: "sh_a" } })
+    await firstWait
+    await Promise.resolve()
+    expect(resolved).toEqual(["a"])
+  })
+  test("a repeated exit is harmless and a later wait still resolves", async () => {
+    const exits = createShellExits()
+    exits.ingest({ properties: { id: "sh_once" } })
+    await exits.waitExit("sh_once")
+    exits.ingest({ properties: { id: "sh_once" } })
+    await exits.waitExit("sh_once")
+  })
+  test("the registered event stream feeds shell exits, not just buffered text", async () => {
+    const { editor, tools } = editorWith({
+      shell: tool("shell", async () => ({ output: { shellID: "sh_stream" }, metadata: { status: "running" } })),
+    })
+    const ctx = {
+      tool: { transform: async (fn: (editor: unknown) => void) => fn(editor) },
+      session: { wait: async () => {} },
+      event: {
+        subscribe: async function* () {
+          yield { type: "shell.exited", properties: { id: "sh_stream" } }
+        },
+      },
+    }
+    await registerForeground(ctx as never, { subagentForeground: false, shellForeground: true })
+    for (let i = 0; i < 10; i += 1) await Promise.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    // The exit arrived through the stream: the wrapped call must not hang waiting for it.
+    const result = await tools.shell!.execute({ command: "make" }, {})
+    expect((result.metadata as Record<string, unknown>).status).toBe("completed")
+  })
+  test("a wrapped shell tool waits for the real exit and returns the streamed output", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "goal-foreground-exit-"))
+    const outputPath = join(dir, "sh.log")
+    writeFileSync(outputPath, "streamed after exit")
+    try {
+      const exits = createShellExits()
+      const { editor, tools } = editorWith({
+        shell: tool("shell", async () => ({
+          output: { shellID: "sh_wrap", output: "inline", outputPath },
+          metadata: { status: "running" },
+        })),
+      })
+      applyForeground(
+        editor,
+        { subagentForeground: false, shellForeground: true },
+        { subagent: { wait: async () => {}, latestText: () => undefined }, shell: { waitExit: exits.waitExit } },
+      )
+      let settled = false
+      const running = tools.shell!.execute({ command: "make" }, {}).then((result) => {
+        settled = true
+        return result
+      })
+      for (let i = 0; i < 10; i += 1) await Promise.resolve()
+      expect(settled).toBe(false)
+      exits.ingest({ type: "shell.exited", properties: { id: "sh_wrap" } })
+      const result = await running
+      expect(settled).toBe(true)
+      expect((result.output as Record<string, unknown>).output).toBe("streamed after exit")
+      expect((result.metadata as Record<string, unknown>).status).toBe("completed")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 describe("registerForeground event stream", () => {
