@@ -124,3 +124,25 @@ describe("docs assistant search", () => {
     expect(core.search(index, "goal backoff", 1)).toHaveLength(1)
   })
 })
+
+// ---------- the docked prompt bar ----------
+
+const styles = page("styles.css")
+
+describe("docs assistant dock", () => {
+  test("the chat is docked at the bottom center", () => {
+    expect(index).toContain('<div class="chat-dock">')
+    const dock = /\.chat-dock\{([^}]*)\}/.exec(styles)?.[1] ?? ""
+    expect(dock).toContain("position:fixed")
+    expect(dock).toContain("bottom:")
+    expect(dock).toContain("left:50%")
+    expect(dock).toContain("translateX(-50%)")
+  })
+
+  test("the dock starts as just the prompt bar", () => {
+    const log = /<div class="chat-log" id="chat-log"[^>]*>(.*?)<\/div>/s.exec(index)?.[1] ?? ""
+    expect(log.trim()).toBe("")
+    expect(styles).toContain(".chat-log:empty{display:none}")
+    expect(assistant.trimEnd().endsWith("renderSettings();\n})();")).toBe(true)
+  })
+})
