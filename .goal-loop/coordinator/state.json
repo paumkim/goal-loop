@@ -5094,6 +5094,33 @@
       "submittedAt": "2026-12-08T02:57:13Z",
       "mergedAt": "2026-12-08T03:00:11Z",
       "mergedInto": "dev"
+    },
+    "changelog-pending-and-order": {
+      "agent": "build",
+      "paths": "script/gate/docs-auto.ts,test/coordinator/docs-auto.test.ts,test/docs/changelog-archive.test.ts,docs/changelog.html,specs/archive/changelog-behavior-changes.html",
+      "branch": "wt/changelog-pending-and-order",
+      "worktree": "worktree/wt-changelog-pending-and-order",
+      "status": "done",
+      "createdAt": "2026-12-08T03:07:06Z",
+      "activityAt": "2026-12-08T03:12:52Z",
+      "activity": "submitted changelog-pending-and-order — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T03:07:06Z",
+      "submittedAt": "2026-12-08T03:12:52Z",
+      "mergedAt": "2026-12-08T03:15:50Z",
+      "mergedInto": "dev"
+    },
+    "readme-site-visual": {
+      "agent": "subq",
+      "paths": "README.md,docs/assets/,docs/index.html,docs/styles.css,test/docs/readme-site-visual.test.ts",
+      "branch": "wt/readme-site-visual",
+      "worktree": "worktree/wt-readme-site-visual",
+      "status": "claimed",
+      "createdAt": "2026-12-08T03:09:30Z",
+      "activityAt": "2026-12-08T03:09:30Z",
+      "activity": "claimed readme-site-visual — ready for work",
+      "session": "ses_dac6ffb81ffejqhwi2kV4q5q2v",
+      "sessionAt": "2026-12-08T03:09:30Z"
     }
   },
   "mergeLock": null,
