@@ -6,6 +6,7 @@ import {
   parseChangedEvent,
   parseGetGoalOutput,
   parseGoalSnapshot,
+  parseListGoalOutput,
   parseNotice,
   stripUndefined,
 } from "../../src/core/coordinator/wire.ts"
@@ -164,6 +165,29 @@ describe("parseGetGoalOutput", () => {
     expect(parseGetGoalOutput({})).toBeUndefined()
     expect(parseGetGoalOutput({ goal: "garbage" })).toBeUndefined()
     expect(parseGetGoalOutput({ goal: { version: 1 } })).toBeUndefined()
+  })
+})
+
+describe("parseListGoalOutput", () => {
+  test("accepts the envelope and keeps every valid goal", () => {
+    const second = { ...snapshot(), id: "goal-2", sessionID: "ses_2" }
+    expect(parseListGoalOutput({ goals: [snapshot(), second] })).toEqual([snapshot(), second])
+    expect(parseListGoalOutput({ goals: [] })).toEqual([])
+  })
+
+  test("drops malformed entries one by one instead of hiding the whole list", () => {
+    const second = { ...snapshot(), id: "goal-2", sessionID: "ses_2" }
+    const out = parseListGoalOutput({ goals: [snapshot(), { id: 42 }, null, "active", second] })
+    expect(out?.map((goal) => goal.id)).toEqual(["goal-1", "goal-2"])
+  })
+
+  test("returns undefined only when the envelope itself is unrecognizable", () => {
+    expect(parseListGoalOutput(null)).toBeUndefined()
+    expect(parseListGoalOutput(undefined)).toBeUndefined()
+    expect(parseListGoalOutput("goals")).toBeUndefined()
+    expect(parseListGoalOutput([])).toBeUndefined()
+    expect(parseListGoalOutput({})).toBeUndefined()
+    expect(parseListGoalOutput({ goals: "none" })).toBeUndefined()
   })
 })
 

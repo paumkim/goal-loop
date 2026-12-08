@@ -8,6 +8,7 @@
  * backoff, runs the catch-up pull after every reconnect (before it sleeps), and stops on teardown.
  */
 import { describe, expect, test } from "bun:test"
+import { abortableSleep } from "../../src/core/foundation/abort-sleep.ts"
 import { pumpRpcEvent, RPC_RESUBSCRIBE_DELAY_MS } from "../../src/core/ui/rpc-pump.ts"
 
 /** An async iterator factory draining a shared queue: each iteration yields what is left, so reconnects can be scripted independently of drains. */
@@ -130,5 +131,25 @@ describe("pumpRpcEvent", () => {
       sleep: instantSleep,
     })
     expect(order).toEqual(["subscribe", "catchUp"])
+  })
+})
+
+describe("abortableSleep", () => {
+  test("resolves after the delay when never aborted", async () => {
+    await expect(abortableSleep(1, new AbortController().signal)).resolves.toBeUndefined()
+  })
+
+  test("an already-aborted signal resolves immediately", async () => {
+    const controller = new AbortController()
+    controller.abort()
+    await expect(abortableSleep(60_000, controller.signal)).resolves.toBeUndefined()
+  })
+
+  test("abort resolves the sleep instead of waiting out the delay", async () => {
+    const controller = new AbortController()
+    const pending = abortableSleep(60_000, controller.signal)
+    controller.abort()
+    // The guard turns a broken abort path (sleeping the full 60s) into a fast, named failure.
+    await expect(Promise.race([pending, Bun.sleep(1_000).then(() => "timeout")])).resolves.toBeUndefined()
   })
 })
