@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process"
 import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
+import { PROTECTED_ROOT_OVERRIDE_ENV, protectedRootBlocked } from "./protected-root.ts"
 import { ensureGitRepoStartup, ensureRuntimeOnlyStartup, type WorkflowLayoutResult } from "./workflow.ts"
 
 /** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown, which counts as present here. */
@@ -88,6 +89,7 @@ interface StartupScaffoldOptions {
  * docs/README.md, MAINTAINER.md), and appends missing gitignore rules for runtime
  * artifacts. Outside git repos provisions the same docs blueprint plus runtime-only
  * goal dirs with a clear note. Always idempotent, never overwrites, never throws.
+ * A protected root (filesystem root, home, home's ancestors) gets nothing but a note.
  */
 /**
  * Seed the clean-code-habits skill (SKILL.md + hygiene script + references) from
@@ -148,6 +150,16 @@ const seedCleanCodeSkill = (
 
 export function ensureStartupScaffold(options: StartupScaffoldOptions): WorkflowLayoutResult {
   const { projectRoot, pluginRoot, learningPath } = options
+  // The filesystem root, home and home's ancestors are not project folders: leave no
+  // scaffold garbage there (and never migrate or seed anything into them).
+  const blocked = protectedRootBlocked(projectRoot)
+  if (blocked) {
+    return {
+      created: [],
+      existing: [],
+      notes: [`skipped startup scaffold: ${resolve(projectRoot)} is the ${blocked}; run goal-loop from a project folder (set ${PROTECTED_ROOT_OVERRIDE_ENV}=1 to override)`],
+    }
+  }
   try {
     // A presence-unknown `.git` (ELOOP/EACCES) still takes the git path: every write below
     // is tri-state/`wx`-guarded, while runtime-only would skip the whole workflow scaffold.

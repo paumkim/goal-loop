@@ -582,6 +582,26 @@ describe("learning-log runtime emission", () => {
     await expect(readFile(join(dir, ".goal-loop/learnings.jsonl"), "utf8")).rejects.toThrow()
   })
 
+  test("writes nothing in a protected root (home)", async () => {
+    const home = await mkdtemp(join(tmpdir(), "goal-learning-home-"))
+    dirs.push(home)
+    const savedHome = process.env.HOME
+    const savedOverride = process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+    process.env.HOME = home
+    delete process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+    try {
+      const h = harness(home)
+      await h.controller.command({ sessionID: "ses_test", text: "make tests pass", delivery: "steer" })
+      h.verdicts.push({ verdict: "met", reason: "all checks green" })
+      await h.turn()
+      await expect(readFile(join(home, ".goal-loop/learnings.jsonl"), "utf8")).rejects.toThrow()
+    } finally {
+      process.env.HOME = savedHome
+      if (savedOverride === undefined) delete process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+      else process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT = savedOverride
+    }
+  })
+
   test("a failed prompt-read resolution folds to no learnings but is warned, like the write path", () => {
     const warnings: Array<{ message: string; fields?: Record<string, unknown> }> = []
     const host = {
