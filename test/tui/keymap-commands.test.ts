@@ -1,11 +1,14 @@
 /**
- * Behavior of the palette command `run` closures in `src/tui/keymap.ts`.
+ * The palette command table in `src/tui/keymap.ts`: every command's `enabled` gate and `run`
+ * closure.
  *
- * `test/rubric/rubric-tui.test.ts` pins the `enabled` gates of two commands; the side effects a
- * user actually triggers from the palette (hud toggle, copy condition/reason/dossier, attest,
- * index) had no test at all. Each case here stubs the injected deps and asserts the exact calls
+ * `test/rubric/rubric-tui.test.ts` pins the gates of clear and pin; the side effects a user
+ * actually triggers from the palette (hud toggle, copies, dossier actions, status, clear, pin,
+ * attest, index) are pinned here. Each case stubs the injected deps and asserts the exact calls
  * the closure makes, including the documented no-ops (status dialog owns the screen, no session,
- * no goal) and the `safeRun` posture (a throwing handler never escapes the key event).
+ * no goal) and the `safeRun` posture (a throwing handler never escapes the key event). The gate
+ * matrix is the semantic split: live-only commands ignore a cached goal, current-goal commands
+ * accept one, and attest/index need no goal at all.
  */
 import { describe, expect, test } from "bun:test"
 import { registerGlobalKeymap } from "../../src/tui/keymap.ts"
@@ -62,7 +65,63 @@ const runFor = async (id: string, deps: KeymapDeps): Promise<void> => {
   await commandFor(id, deps).run()
 }
 
+const enabledFor = (id: string, deps: KeymapDeps): boolean => commandFor(id, deps).enabled()
+
 const cachedEntry = (snapshot: GoalSnapshot): GoalSnapshotCacheEntry => ({ goal: snapshot, receivedAt: 0 })
+
+const session = () => "ses_1"
+const liveGoal = goal({ condition: "live condition", reason: "live reason" })
+const cachedGoal = goal({ condition: "cached condition", reason: "cached reason" })
+const nothingDeps = (): KeymapDeps => makeDeps()
+const cachedDeps = (): KeymapDeps => makeDeps({ currentSession: session, entries: () => ({ ses_1: cachedEntry(cachedGoal) }) })
+const liveDeps = (): KeymapDeps => makeDeps({ currentSession: session, live: () => liveGoal, entries: () => ({ ses_1: cachedEntry(cachedGoal) }) })
+
+describe("enabled gates", () => {
+  test("the live-only commands ignore a cached goal", () => {
+    for (const id of ["goal.clear", "goal.pin.toggle"]) {
+      expect(enabledFor(id, liveDeps())).toBe(true)
+      expect(enabledFor(id, cachedDeps())).toBe(false)
+      expect(enabledFor(id, nothingDeps())).toBe(false)
+    }
+  })
+
+  test("the current-goal commands accept a cached goal; the copies also need the field they copy", () => {
+    const ids = [
+      "goal.status",
+      "goal.condition.copy",
+      "goal.reason.copy",
+      "goal.dossier.copy",
+      "goal.dossier.export",
+      "goal.dossier.verify",
+      "goal.dossier.reach",
+      "goal.dossier.sign",
+      "goal.dossier.seal",
+      "goal.dossier.review",
+    ]
+    for (const id of ids) {
+      expect(enabledFor(id, liveDeps())).toBe(true)
+      expect(enabledFor(id, cachedDeps())).toBe(true)
+      expect(enabledFor(id, nothingDeps())).toBe(false)
+    }
+    // The reason is optional on a goal, so its copy needs the field; the condition is required,
+    // so any goal enables its copy.
+    const noReason = makeDeps({ currentSession: session, live: () => goal({}) })
+    expect(enabledFor("goal.reason.copy", noReason)).toBe(false)
+    expect(enabledFor("goal.condition.copy", noReason)).toBe(true)
+  })
+
+  test("attest and index are available with no goal at all", () => {
+    for (const id of ["goal.dossier.attest", "goal.dossier.index"]) {
+      expect(enabledFor(id, nothingDeps())).toBe(true)
+    }
+  })
+
+  test("the hud toggle needs a live goal and a closed status dialog", () => {
+    expect(enabledFor("goal.hud.toggle", liveDeps())).toBe(true)
+    expect(enabledFor("goal.hud.toggle", cachedDeps())).toBe(false)
+    expect(enabledFor("goal.hud.toggle", makeDeps({ currentSession: session, live: () => liveGoal, statusDialogOpen: () => true }))).toBe(false)
+  })
+})
 
 describe("goal.hud.toggle run", () => {
   test("arms the hud for the current session and closes the context view", async () => {
@@ -195,5 +254,46 @@ describe("session-scoped dossier runs", () => {
       dossierIndexAction: (sessionID) => void sessions.push(sessionID),
     }))
     expect(sessions).toEqual(["ses_8"])
+  })
+})
+
+describe("remaining palette runs", () => {
+  test("status and clear reach the host with the current session", async () => {
+    const calls: string[] = []
+    const deps = makeDeps({
+      currentSession: session,
+      requestStatus: () => void calls.push("status"),
+      requestClearGoal: (sessionID) => void calls.push(`clear:${String(sessionID)}`),
+    })
+    await runFor("goal.status", deps)
+    await runFor("goal.clear", deps)
+    expect(calls).toEqual(["status", "clear:ses_1"])
+  })
+
+  test("pin toggles the current session", async () => {
+    const pins: Array<string | undefined> = []
+    await runFor("goal.pin.toggle", makeDeps({ currentSession: session, togglePin: (sessionID) => void pins.push(sessionID) }))
+    expect(pins).toEqual(["ses_1"])
+  })
+
+  test("each dossier command dispatches its own action, by identity", async () => {
+    const dispatched: unknown[] = []
+    const deps = makeDeps({ runDossierAction: (action) => void dispatched.push(action) })
+    const table: Array<[string, unknown]> = [
+      ["goal.dossier.export", deps.exportDossier],
+      ["goal.dossier.verify", deps.verifyRecordAction],
+      ["goal.dossier.reach", deps.reachRecordAction],
+      ["goal.dossier.sign", deps.signRecordAction],
+      ["goal.dossier.seal", deps.sealRecordAction],
+      ["goal.dossier.review", deps.reviewRecordAction],
+    ]
+    for (const [id] of table) await runFor(id, deps)
+    expect(dispatched).toEqual(table.map(([, action]) => action))
+  })
+
+  test("a dossier run reaches the runner without a session; the runner owns the guard", async () => {
+    const dispatched: unknown[] = []
+    await runFor("goal.dossier.review", makeDeps({ runDossierAction: (action) => void dispatched.push(action) }))
+    expect(dispatched).toHaveLength(1)
   })
 })
