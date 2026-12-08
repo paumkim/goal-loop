@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -126,6 +126,65 @@ describe("readAdvancementLedger", () => {
       expect(records[0]!.slug).toBe("slug-a")
       expect(reported).toHaveLength(1)
       expect(String(reported[0])).toContain("invalid shape")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("the bounded tail keeps the newest verdicts and skips the partial first record silently", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "advancement-ledger-"))
+    try {
+      const ledger = join(dir, "advancement.jsonl")
+      const entries = Array.from({ length: 20 }, (_, index) =>
+        JSON.stringify(record(`slug-${String(index).padStart(2, "0")}`, "no", [check("tested", "no")]), null, 2),
+      )
+      writeFileSync(ledger, `${entries.join("\n")}\n`)
+      const size = statSync(ledger).size
+      const reported: unknown[] = []
+      const tail = await readAdvancementLedger(ledger, (error) => { reported.push(error) }, Math.floor(size / 4))
+      expect(tail.length).toBeGreaterThan(0)
+      expect(tail.length).toBeLessThan(20)
+      // Only complete records: alignment drops the record the window cut in half.
+      for (const entry of tail) expect(entry.slug).toMatch(/^slug-\d{2}$/)
+      expect(tail.at(-1)!.slug).toBe("slug-19")
+      expect(latestAdvancementFailure(tail, "slug-19")).toEqual(["tested"])
+      // The cut record is an alignment artifact, not corruption: nothing is reported.
+      expect(reported).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a malformed span inside the kept window is still reported once", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "advancement-ledger-"))
+    try {
+      const ledger = join(dir, "advancement.jsonl")
+      const entries = Array.from({ length: 10 }, (_, index) =>
+        JSON.stringify(record(`slug-${index}`, "no", [check("green", "no")]), null, 2),
+      )
+      writeFileSync(ledger, `${entries.join("\n")}\n{oops}\n${JSON.stringify(record("slug-last", "no", [check("declared", "no")]), null, 2)}\n`)
+      const size = statSync(ledger).size
+      const reported: unknown[] = []
+      const records = await readAdvancementLedger(ledger, (error) => { reported.push(error) }, Math.floor(size / 3))
+      expect(records.at(-1)!.slug).toBe("slug-last")
+      expect(reported).toHaveLength(1)
+      expect(String(reported[0])).toContain("malformed span")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a window with no record boundary falls back to the whole file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "advancement-ledger-"))
+    try {
+      const ledger = join(dir, "advancement.jsonl")
+      const entries = Array.from({ length: 5 }, (_, index) =>
+        JSON.stringify(record(`slug-${index}`, "no", [check("tested", "no")]), null, 2),
+      )
+      writeFileSync(ledger, `${entries.join("\n")}\n`)
+      const records = await readAdvancementLedger(ledger, undefined, 8)
+      expect(records).toHaveLength(5)
+      expect(records[0]!.slug).toBe("slug-0")
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
