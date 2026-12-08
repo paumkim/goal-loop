@@ -5716,6 +5716,21 @@
       "submittedAt": "2026-12-08T18:32:24Z",
       "mergedAt": "2026-12-08T18:35:20Z",
       "mergedInto": "dev"
+    },
+    "tui-app-dialog-shell-wiring-src-tui": {
+      "agent": "build",
+      "paths": "test/tui",
+      "branch": "wt/tui-app-dialog-shell-wiring-src-tui",
+      "worktree": "worktree/wt-tui-app-dialog-shell-wiring-src-tui",
+      "status": "done",
+      "createdAt": "2026-12-08T18:55:48Z",
+      "activityAt": "2026-12-08T19:21:56Z",
+      "activity": "submitted tui-app-dialog-shell-wiring-src-tui — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T18:55:48Z",
+      "submittedAt": "2026-12-08T19:21:56Z",
+      "mergedAt": "2026-12-08T19:49:12Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
