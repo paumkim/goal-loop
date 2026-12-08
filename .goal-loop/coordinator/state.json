@@ -5184,6 +5184,33 @@
       "submittedAt": "2026-12-08T04:41:18Z",
       "mergedAt": "2026-12-08T04:44:47Z",
       "mergedInto": "dev"
+    },
+    "cap-wall-headroom": {
+      "agent": "build",
+      "paths": "src/core/coordinator/wire.ts,script/gate/codequality.ts,docs/improvement-backlog.json,test/tui/wire.test.ts,dist/tui.js",
+      "branch": "wt/cap-wall-headroom",
+      "worktree": "worktree/wt-cap-wall-headroom",
+      "status": "done",
+      "createdAt": "2026-12-08T05:15:40Z",
+      "activityAt": "2026-12-08T05:15:44Z",
+      "activity": "submitted cap-wall-headroom — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T05:15:40Z",
+      "submittedAt": "2026-12-08T05:15:44Z",
+      "mergedAt": "2026-12-08T05:18:30Z",
+      "mergedInto": "dev"
+    },
+    "docs-rag-assistant": {
+      "agent": "build",
+      "paths": "docs/index.html,docs/app.js,docs/assistant.js,docs/styles.css,docs/README.md,docs/changelog.html,test/docs/docs-search-unique-id.test.ts,test/docs/assistant.test.ts",
+      "branch": "wt/docs-rag-assistant",
+      "worktree": "worktree/wt-docs-rag-assistant",
+      "status": "claimed",
+      "createdAt": "2026-12-08T05:06:26Z",
+      "activityAt": "2026-12-08T05:06:26Z",
+      "activity": "claimed docs-rag-assistant — ready for work",
+      "session": "ses_dabf8c83fffeOjJD0hWI8BvJSj",
+      "sessionAt": "2026-12-08T05:06:26Z"
     }
   },
   "mergeLock": null,
