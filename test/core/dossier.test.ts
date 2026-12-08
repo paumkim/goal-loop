@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { GoalSnapshot, UsageSnapshot } from "../../src/core/foundation/types.ts"
+import type { GoalSnapshot, UsageSnapshot, VerifyCheckEvidence } from "../../src/core/foundation/types.ts"
 import { buildLoopDossier, fenceBlock, fileStampOf, inlineCode, isoOf, quote, recordStatusCell, shortSha, stampOf, GAP } from "../../src/core/evidence/dossier.ts"
 import { dossierExportName } from "../../src/core/evidence/dossier-export.ts"
 import { dossierIndexName } from "../../src/core/evidence/dossier-index.ts"
@@ -152,6 +152,123 @@ describe("buildLoopDossier", () => {
     expect(fenceBlock("has `` inside")[0]).toBe("```")
     expect(fenceBlock("has ``` inside")[0]).toBe("````")
     expect(quote("a\n\nb")).toEqual(["> a", ">", "> b"])
+  })
+})
+
+describe("verification variants in the dossier", () => {
+  const matrixCheck = (overrides: Partial<VerifyCheckEvidence> = {}): VerifyCheckEvidence => ({
+    id: "unit",
+    type: "tests",
+    command: "bun test",
+    required: true,
+    scoped: true,
+    pass: true,
+    code: 0,
+    ...overrides,
+  })
+
+  test("the verdict trail's verify cell names timeout and error instead of a fake exit code", () => {
+    const doc = buildLoopDossier(dossierGoal({
+      history: [
+        { turn: 1, verdict: "not_met", reason: "timed out", at: now, verify: { command: "bun run check", code: null, timedOut: true } },
+        { turn: 2, verdict: "not_met", reason: "spawn failed", at: now, verify: { command: "bun run check", code: null } },
+        { turn: 3, verdict: "not_met", reason: "red", at: now, verify: { command: "bun run check", code: 3 } },
+      ],
+    }), now)
+    expect(doc).toContain("| 1 | not_met | — | — | — | timeout |")
+    expect(doc).toContain("| 2 | not_met | — | — | — | error |")
+    expect(doc).toContain("| 3 | not_met | — | — | — | exit 3 |")
+  })
+
+  test("the verdict prose summarizes the matrix (profile, required count, timing) and falls back to the verify line", () => {
+    const doc = buildLoopDossier(dossierGoal({
+      history: [
+        {
+          turn: 1,
+          verdict: "met",
+          reason: "matrix",
+          at: now,
+          verification: {
+            profile: "broad",
+            broadGoal: true,
+            pass: true,
+            missing: [],
+            timing: { totalMs: 1234, concurrency: 3, parallel: true, reused: 2, executed: 4, skipped: 0 },
+            checks: [matrixCheck(), matrixCheck({ id: "lint", type: "lint", required: false })],
+          },
+        },
+        { turn: 2, verdict: "not_met", reason: "legacy verify", at: now, verify: { command: "bun run check", code: null, timedOut: true, tail: "killed after 600s" } },
+      ],
+    }), now)
+    expect(doc).toContain("- turn 1 · met ·")
+    expect(doc).toContain("matrix broad/broad pass (1 required, 1234ms parallel x3 reused 2)")
+    expect(doc).toContain("verify timeout `bun run check`")
+    expect(doc).toContain("> verify output tail:")
+    expect(doc).toContain("> killed after 600s")
+  })
+
+  test("the verify gate renders the full matrix: result, timing, coverage, per-check detail and tails", () => {
+    const doc = buildLoopDossier(dossierGoal({
+      lastVerification: {
+        profile: "broad",
+        broadGoal: true,
+        pass: false,
+        at: now,
+        missing: ["lint", "slow"],
+        coverageReasons: ["goal scope is broader than the configured profile"],
+        timing: { totalMs: 4321, concurrency: 2, parallel: true, reused: 1, executed: 3, skipped: 1 },
+        malformedGoalChecks: [{ raw: "verify: run it", reason: "unknown check type" }],
+        checks: [
+          matrixCheck({
+            artifactPatterns: ["reports/*.json"],
+            artifactMatched: ["reports/unit.json"],
+            artifactMissing: ["reports/lint.json"],
+            scopeDecision: "scoped for broad profile",
+            tail: "1 failing\n```\nforged fence",
+            durationMs: 120,
+            parallel: true,
+            concurrency: 2,
+            label: "unit suite",
+            source: "goal-declared",
+            executionMode: "artifact",
+          }),
+          matrixCheck({ id: "lint", type: "lint", pass: false, code: 1, scoped: false, reason: "unscoped for this goal", nextAction: "scope lint to src/" }),
+          matrixCheck({ id: "smoke", type: "smoke", required: false, skipped: true, pass: false, code: null }),
+          matrixCheck({ id: "slow", type: "custom", timedOut: true, pass: false, code: null }),
+        ],
+      },
+    }), now)
+    expect(doc).toContain("- Matrix profile: broad (broad goal)")
+    expect(doc).toContain("- Result: fail · 1/3 required checks satisfied")
+    expect(doc).toContain("- Timing: total 4321ms, concurrency 2, executed 3, reused 1, skipped 1, parallel true")
+    expect(doc).toContain("- Coverage reasons: goal scope is broader than the configured profile")
+    expect(doc).toContain("- Missing/unscoped/failed required checks: lint, slow")
+    expect(doc).toContain("- Malformed goal-declared directives ignored (never executed): verify: run it (unknown check type)")
+    expect(doc).toContain("  - unit · tests · required · source=goal-declared · mode=artifact · pass · label=unit suite · parallel@2 · 120ms cmd=`bun test`")
+    expect(doc).toContain("    - scope decision: scoped for broad profile")
+    expect(doc).toContain("    - artifact patterns: reports/*.json")
+    expect(doc).toContain("    - artifact matched: reports/unit.json")
+    expect(doc).toContain("    - artifact missing: reports/lint.json")
+    expect(doc).toContain("    - evidence/output tail:")
+    expect(doc).toContain("      ````") // fence outgrew the ``` run inside the tail
+    expect(doc).toContain("  - lint · lint · required · source=configured · mode=command · unscoped cmd=`bun test`")
+    expect(doc).toContain("    - reason: unscoped for this goal")
+    expect(doc).toContain("    - next action: scope lint to src/")
+    expect(doc).toContain("  - smoke · smoke · optional · source=configured · mode=command · skipped cmd=`bun test`")
+    expect(doc).toContain("  - slow · custom · required · source=configured · mode=command · timeout cmd=`bun test`")
+  })
+
+  test("a passing matrix check carries no next action", () => {
+    const doc = buildLoopDossier(dossierGoal({
+      lastVerification: { profile: "default", broadGoal: false, pass: true, at: now, missing: [], checks: [matrixCheck({ nextAction: "not shown when green" })] },
+    }), now)
+    expect(doc).toContain("- Result: pass · 1/1 required checks satisfied")
+    expect(doc).not.toContain("next action: not shown when green")
+  })
+
+  test("a verify gate with no output says so instead of rendering an empty fence", () => {
+    const doc = buildLoopDossier(dossierGoal({ lastVerify: { command: "bun run check", code: 0, at: now } }), now)
+    expect(doc).toContain("- Output tail: (none — the command produced no output)")
   })
 })
 
