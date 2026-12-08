@@ -213,6 +213,50 @@ describe("GoalController", () => {
     expect(after.waitingSince).toBeUndefined()
   })
 
+  test("an active-sessions abstention whose busy check is unreadable stays deferred and retries", async () => {
+    await h.set()
+    // Only the judge-gate check (the third) fails: the turn-end checks are clean, so the evaluator runs.
+    let checks = 0
+    h.setBusyFn(async () => {
+      if (++checks === 3) throw new Error("busy check failed")
+      return { subagents: 0, shells: 0 }
+    })
+    h.verdicts.push({ verdict: "not_met", reason: "evaluation deferred: sessions are still active", abstain: "active-sessions" })
+    await h.turn()
+    const waiting = h.controller.get(SID)!
+    // Unknown background state is not a verdict: the turn carries its tools forward and re-checks later.
+    expect(waiting.turns).toBe(0)
+    expect(waiting.history).toHaveLength(0)
+    expect(waiting.verdict).toBeUndefined()
+    expect(typeof waiting.waitingSince).toBe("number")
+    expect(h.clock.pending).toBe(1)
+
+    // Recovery: the retry reads a drained background and lands the verdict with no new prompt.
+    h.setBusyFn(undefined)
+    h.setWork({ subagents: 0, shells: 0 })
+    h.verdicts.push(met("judged after the busy check recovered"))
+    await h.clock.advance(15_000)
+    const after = h.controller.get(SID)!
+    expect(after.status).toBe("achieved")
+    expect(after.reason).toContain("judged after the busy check recovered")
+    expect(after.waitingSince).toBeUndefined()
+  })
+
+  test("an active-sessions abstention whose workload drained between the gate and the check is judged at once", async () => {
+    await h.set()
+    // The workers finished in the window between the gate's abstention and the post-abstention check:
+    // re-judge the same turn now instead of deferring for a drain that already happened.
+    h.setBusyFn(async () => ({ subagents: 0, shells: 0 }))
+    h.verdicts.push({ verdict: "not_met", reason: "evaluation deferred: sessions are still active", abstain: "active-sessions" })
+    h.verdicts.push(met("drained before the re-check"))
+    await h.turn()
+    const after = h.controller.get(SID)!
+    expect(h.requests).toHaveLength(2)
+    expect(after.status).toBe("achieved")
+    expect(after.reason).toContain("drained before the re-check")
+    expect(after.waitingSince).toBeUndefined()
+  })
+
   test("an impossible verdict is terminal: it does not re-arm the goal", async () => {
     await h.set()
     h.verdicts.push({ verdict: "impossible", reason: "the target cannot be built here" })
