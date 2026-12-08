@@ -5001,6 +5001,47 @@
       "submittedAt": "2026-12-08T00:42:43Z",
       "mergedAt": "2026-12-08T00:45:35Z",
       "mergedInto": "dev"
+    },
+    "universal-work-belt": {
+      "agent": "subq",
+      "paths": "src/plugin/goal-loop/work-belt.ts,src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/work-watcher.ts,src/plugin/host-hooks.ts,src/plugin/setup.ts,test/plugin/work-loop.test.ts,GLOSSARY.md",
+      "branch": "wt/universal-work-belt",
+      "worktree": "worktree/wt-universal-work-belt",
+      "status": "claimed",
+      "createdAt": "2026-12-08T00:55:27Z",
+      "activityAt": "2026-12-08T00:55:27Z",
+      "activity": "claimed universal-work-belt — ready for work",
+      "session": "ses_dace05b65ffetqNZwhCCGwtPrt",
+      "sessionAt": "2026-12-08T00:55:27Z"
+    },
+    "verify-cache-dead-path-src-runtime-controller-state-ts-src-runtime-controller-session-location-ts": {
+      "agent": "build",
+      "paths": "src/runtime/controller/verify.ts",
+      "branch": "wt/verify-cache-dead-path-src-runtime-controller-state-ts-src-runtime-controller-session-location-ts",
+      "worktree": "worktree/wt-verify-cache-dead-path-src-runtime-controller-state-ts-src-runtime-controller-session-location-ts",
+      "status": "done",
+      "createdAt": "2026-12-08T00:55:38Z",
+      "activityAt": "2026-12-08T00:55:38Z",
+      "activity": "claimed verify-cache-dead-path-src-runtime-controller-state-ts-src-runtime-controller-session-location-ts — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T00:55:38Z",
+      "releasedAt": "2026-12-08T01:00:05Z",
+      "releaseReason": "released"
+    },
+    "verify-cache-dead-path": {
+      "agent": "build",
+      "paths": "src/runtime/controller/verify.ts,src/runtime/controller/state.ts,src/runtime/controller/session-location.ts",
+      "branch": "wt/verify-cache-dead-path",
+      "worktree": "worktree/wt-verify-cache-dead-path",
+      "status": "done",
+      "createdAt": "2026-12-08T01:00:09Z",
+      "activityAt": "2026-12-08T01:00:26Z",
+      "activity": "submitted verify-cache-dead-path — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T01:00:09Z",
+      "submittedAt": "2026-12-08T01:00:26Z",
+      "mergedAt": "2026-12-08T01:09:24Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
