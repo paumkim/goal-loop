@@ -377,7 +377,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "advancement-ledger-tail-read",
       "title": "Bound the advancement-ledger read on the standby tick",
       "category": "performance",
@@ -389,7 +389,10 @@
       "evidence": [
         "src/core/coordinator/advancement-ledger.ts parseJsonStream/readAdvancementLedger",
         "src/plugin/hooks/standby.ts standby watcher tick",
-        ".goal-loop/coordinator/advancement.jsonl (14,862 lines on 2026-12-08)"
+        ".goal-loop/coordinator/advancement.jsonl (14,862 lines on 2026-12-08)",
+        "Closed 2026-12-08 by wt/advancement-ledger-tail-read: readAdvancementLedger reads a bounded 256 KiB tail (ADVANCEMENT_TAIL_MAX_BYTES) aligned to a record boundary instead of the whole ledger.",
+        "The window's partial first record is dropped silently (it is an alignment artifact, not corruption); a malformed span inside the kept window still reports through onError exactly as before, and a window with no record boundary falls back to the whole file.",
+        "Pinned by three cases in test/coordinator/merge-wake-failed-checks.test.ts: bounded tail keeps the newest verdicts with no false report, malformed span in the window reports once, no-boundary window falls back."
       ],
       "dedupeKeys": [
         "advancement-ledger-tail-read",

@@ -3,7 +3,7 @@
  * `merge-next` appends one verdict per merge attempt; records are pretty-printed JSON concatenated in a
  * stream, not strict JSONL, and a later record for a slug supersedes an earlier one.
  */
-import { readFile } from "node:fs/promises"
+import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs"
 
 export interface AdvancementCheck {
   readonly id: string
@@ -74,7 +74,40 @@ function isAdvancementRecord(value: unknown): value is AdvancementRecord {
 }
 
 /**
- * Read and sanitize the advancement ledger; a missing file or malformed entry yields no records.
+ * Default byte window for the standby tick's ledger read. The ledger is append-only and grows with
+ * every merge attempt, so reading only its tail keeps the 2s tick cost bounded.
+ */
+const ADVANCEMENT_TAIL_MAX_BYTES = 256 * 1024
+
+/**
+ * At most the last `maxBytes` of the ledger, aligned to a record boundary. Records are
+ * pretty-printed JSON whose top-level object starts with "{" in column 0 (nested objects are
+ * indented), so the first column-0 "{" after the window's partial first line is a safe start.
+ * A window holding no boundary (one record larger than the window) falls back to the whole file.
+ */
+function readLedgerWindow(ledgerPath: string, maxBytes: number): string {
+  const size = statSync(ledgerPath).size
+  if (maxBytes <= 0 || size <= maxBytes) return readFileSync(ledgerPath, "utf8")
+  const fd = openSync(ledgerPath, "r")
+  try {
+    const buf = Buffer.alloc(maxBytes)
+    const read = readSync(fd, buf, 0, maxBytes, size - maxBytes)
+    const window = buf.subarray(0, read).toString("utf8")
+    const firstNewline = window.indexOf("\n")
+    if (firstNewline === -1) return readFileSync(ledgerPath, "utf8")
+    // Drop the partial first line: the window starts mid-record and its remainder is not a record.
+    const lines = window.slice(firstNewline + 1).split("\n")
+    const start = lines.findIndex((line) => line.startsWith("{"))
+    return start === -1 ? readFileSync(ledgerPath, "utf8") : lines.slice(start).join("\n")
+  } finally {
+    closeSync(fd)
+  }
+}
+
+/**
+ * Read and sanitize the advancement ledger tail; a missing file or malformed entry yields no records.
+ * The read is bounded to the recent window (latest verdicts live there), so the standby tick does not
+ * rescan the whole append-only ledger forever.
  * Any other read failure also yields no records (callers must never throw), but surfaces through
  * `onError` first — an unreadable ledger must not read as "no verdict recorded", or the standby
  * watcher re-sends a bare merge-now wake against checks that already failed, with no trace.
@@ -83,6 +116,7 @@ function isAdvancementRecord(value: unknown): value is AdvancementRecord {
 export async function readAdvancementLedger(
   ledgerPath: string,
   onError?: (error: unknown) => void,
+  maxBytes = ADVANCEMENT_TAIL_MAX_BYTES,
 ): Promise<AdvancementRecord[]> {
   // Fenced error-hook call shared by the read-failure and dropped-record paths.
   const report = (error: unknown): void => {
@@ -94,7 +128,7 @@ export async function readAdvancementLedger(
   }
   let text: string
   try {
-    text = await readFile(ledgerPath, "utf8")
+    text = readLedgerWindow(ledgerPath, maxBytes)
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code
     if (code !== "ENOENT" && code !== "ENOTDIR") report(error)
