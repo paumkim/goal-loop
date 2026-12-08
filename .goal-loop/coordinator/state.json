@@ -5115,12 +5115,27 @@
       "paths": "README.md,docs/assets/,docs/index.html,docs/styles.css,test/docs/readme-site-visual.test.ts",
       "branch": "wt/readme-site-visual",
       "worktree": "worktree/wt-readme-site-visual",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-08T03:09:30Z",
-      "activityAt": "2026-12-08T03:09:30Z",
-      "activity": "claimed readme-site-visual — ready for work",
+      "activityAt": "2026-12-08T03:26:30Z",
+      "activity": "submitted readme-site-visual — awaiting merge",
       "session": "ses_dac6ffb81ffejqhwi2kV4q5q2v",
-      "sessionAt": "2026-12-08T03:09:30Z"
+      "sessionAt": "2026-12-08T03:09:30Z",
+      "submittedAt": "2026-12-08T03:26:30Z",
+      "mergedAt": "2026-12-08T03:29:43Z",
+      "mergedInto": "dev"
+    },
+    "claim-path-normalization": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,test/coordinator/coordinator-submit-scope.test.ts,docs/parallel-work.md",
+      "branch": "wt/claim-path-normalization",
+      "worktree": "worktree/wt-claim-path-normalization",
+      "status": "claimed",
+      "createdAt": "2026-12-08T03:26:05Z",
+      "activityAt": "2026-12-08T03:26:05Z",
+      "activity": "claimed claim-path-normalization — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T03:26:05Z"
     }
   },
   "mergeLock": null,
