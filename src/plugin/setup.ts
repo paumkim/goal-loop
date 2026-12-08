@@ -9,21 +9,17 @@ import { Plugin } from "@opencode/plugin"
 import { createHarness, evaluatorChildBySession } from "../harness.ts"
 import { generationChains } from "./host-child.ts"
 import { registerHooks } from "./host-hooks.ts"
-import { createSessionPorts } from "./session-ports.ts"
+import { createRpcWiring, createSessionPorts } from "./host-adapters.ts"
 import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin } from "../core/foundation/bootstrap.ts"
 import { isNestedHeadless, resolveConfig } from "../core/foundation/config.ts"
 import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "../core/coordinator/git.ts"
 import { parseBool } from "../core/parse.ts"
 import { withStandbyActivity } from "../core/coordinator/coordinator-wait.ts"
-import type { WorkLoopSnapshot } from "../core/foundation/types.ts"
-import { createRpcHandlers } from "../runtime/rpc-handlers.ts"
-import { GoalRpc } from "../runtime/rpc.ts"
 import { BackgroundTracker } from "../runtime/background.ts"
 import { AutoCompactor } from "../runtime/compactor.ts"
 import { GoalController } from "../runtime/controller.ts"
 import { Evaluator } from "../runtime/evaluator.ts"
-import { createGoalMirror, mirrorEnabledForEnv } from "../core/judging/mirror.ts"
-import { systemClock, type EmitterPort, type Logger } from "../runtime/ports.ts"
+import { systemClock, type Logger } from "../runtime/ports.ts"
 import { GoalStore } from "../runtime/store.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { registerAgents } from "./agents.ts"
@@ -297,6 +293,7 @@ export default Plugin.define({
 
     // ---- ports onto the OpenCode context
     const session = createSessionPorts(ctx, resetPending)
+    const wiring = createRpcWiring({ ctx, log, probe })
 
     const harness = createHarness({
       ctx,
@@ -306,7 +303,7 @@ export default Plugin.define({
       nestedHeadless,
       controller: () => controller,
       background: () => background,
-      emit: () => emit,
+      emit: () => wiring.emitter,
       noteInternal: (id, agent) => background.noteInternal(id, agent),
       asEvaluatorError,
       settle,
@@ -338,16 +335,6 @@ export default Plugin.define({
       now: () => systemClock.now(),
     })
 
-    // RPC is registered after the controller exists; events emitted before that are simply dropped.
-    let emit: EmitterPort = { changed: () => {}, notice: () => {} }
-    // Stable forwarder for the `tab` event (new-session tabs). Tools hold `(id) => emitTab(id)`, so the
-    // late assignment after rpc.register is picked up without a mutable emitter capture.
-    let emitTab: (sessionID: string) => void = () => {}
-    const emitter: EmitterPort = {
-      changed: (sessionID, goal) => emit.changed(sessionID, goal),
-      notice: (notice) => emit.notice(notice),
-    }
-
     if (probe) log.warn("probe mode: goal storage is read-only (GOAL_LOOP_PROBE); restore() will not persist anything")
     const store = new GoalStore(ctx.storage, (error) => log.error("goal storage failed", { error: String(error) }), { readOnly: probe })
 
@@ -356,9 +343,9 @@ export default Plugin.define({
       log,
       probe,
       lifetime,
-      // Pass the stable forwarder, not the mutable `emit` binding: RPC registers after setupMessaging,
-      // so a by-value capture of `emit` here would keep the initial no-op emitter forever.
-      emit: emitter,
+      // Pass the stable forwarder: RPC registers after setupMessaging, so a by-value capture of the
+      // real emitter here would keep the initial no-op forever.
+      emit: wiring.emitter,
       sessionModel,
       spawnEvaluator,
     })
@@ -378,7 +365,7 @@ export default Plugin.define({
       resetPending,
       recapMaxLines: RECAP_MAX_LINES,
       recapMaxChars: RECAP_MAX_CHARS,
-      emitTab: (sessionID) => emitTab(sessionID),
+      emitTab: wiring.emitTab,
     })
     await registerToolHooks({
       ctx,
@@ -400,7 +387,7 @@ export default Plugin.define({
       evaluator,
       background: withStandbyActivity(background, isStandby),
       store,
-      emitter,
+      emitter: wiring.emitter,
       verifier: createVerifier(),
       // The HUD meter reads against the same model window OpenCode v2 compacts against. Resolve the
       // session's selected model in the host catalog and apply OpenCode's inputWindow(limit) rule.
@@ -419,47 +406,14 @@ export default Plugin.define({
       log,
     })
     compactor = new AutoCompactor({
-      emitter,
+      emitter: wiring.emitter,
       log,
     })
 
     // ---- RPC for clients (status line, dialogs, palette actions)
-    // Work-loop status is registered through a stable forwarder for the same reason as emitTab:
-    // the watcher is built below, after registration, and the late assignment must be picked up.
-    let workStatusOf: (sessionID: string) => WorkLoopSnapshot | undefined = () => undefined
-    const rpc = await ctx.rpc.register(GoalRpc, createRpcHandlers({ controller, log, workStatus: (sessionID) => workStatusOf(sessionID) }))
-    const quiet = (error: unknown) => log.warn("goal event emit failed", { error: String(error) })
-    emitTab = (sessionID) => void rpc.events.emit("tab", { sessionID }).catch(quiet)
-    // Backstop mirror of the latest snapshot: the TUI reads it when both RPC paths are wedged (see core/mirror.ts).
-    // Disabled in probe mode (read-only storage) and by a canonical false spelling (0/false/no/off, any
-    // case, trimmed) in GOAL_LOOP_MIRROR; garbage/empty/unset keep it enabled (warned below).
-    // Best-effort, never throws.
-    const mirrorEnv = process.env.GOAL_LOOP_MIRROR
-    const mirrorEnabled = !probe && mirrorEnabledForEnv(mirrorEnv)
-    if (!probe && mirrorEnv !== undefined && mirrorEnv.trim() !== "" && parseBool(mirrorEnv) === undefined) {
-      try {
-        log.warn("GOAL_LOOP_MIRROR has unrecognized value; mirror remains enabled", { value: mirrorEnv })
-      } catch {
-        // The never-throws contract outranks the log line.
-      }
-    }
-    const mirror = mirrorEnabled ? createGoalMirror() : undefined
-    emit = {
-      changed: (sessionID, goal) => {
-        if (mirror) {
-          try {
-            if (goal) mirror.write(goal)
-            else mirror.remove(sessionID)
-          } catch (error) {
-            log.warn("goal mirror write failed", { error: String(error) })
-          }
-        }
-        return void rpc.events.emit("changed", { sessionID, goal }).catch(quiet)
-      },
-      notice: (notice) => void rpc.events.emit("notice", { ...notice }).catch(quiet),
-    }
+    await wiring.register(controller)
 
-    const { handleBareLoop, updateTimers } = createBareLoopHandler({ ctx, config, probe, lifetime, emit, controller })
+    const { handleBareLoop, updateTimers } = createBareLoopHandler({ ctx, config, probe, lifetime, emit: wiring.emitter, controller })
 
     // Tick failures used to vanish inside the adapter: a persistently broken heartbeat tick stalled
     // the queue loop with no trace in the plugin log. Both admission paths start through this
@@ -475,7 +429,7 @@ export default Plugin.define({
       config,
       nestedHeadless,
       controller,
-      emit,
+      emit: wiring.emitter,
       session,
       arm,
       resetPending,
@@ -552,15 +506,15 @@ export default Plugin.define({
         list: async () => (await ctx.model.list()).data.map((m) => ({ providerID: m.providerID, id: m.id, status: m.status, enabled: m.enabled, tools: m.capabilities?.tools })),
         switchTo: (sessionID, model) => ctx.session.switchModel({ sessionID, model }),
       },
-      notify: (sessionID, notice) => emitter.notice({ sessionID, kind: "loop", ...notice }),
+      notify: (sessionID, notice) => wiring.emitter.notice({ sessionID, kind: "loop", ...notice }),
       belt: workBelt,
       log,
     })
     // The TUI idle timer reads this over RPC: watcher state plus the probe blocker this closure owns.
-    workStatusOf = (sessionID) => {
+    wiring.setWorkStatus((sessionID) => {
       const snapshot = workWatcher.snapshot(sessionID)
       return snapshot ? { ...snapshot, blocker: workIdleBlockers.get(sessionID) } : undefined
-    }
+    })
 
     await registerHooks({
       ctx,

@@ -360,7 +360,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "setup-composition-root-split",
       "title": "Split the remaining composition roots: setup.ts and the context hook",
       "category": "refactor",
@@ -373,7 +373,8 @@
         "src/plugin/setup.ts",
         "src/plugin/host-hooks.ts",
         "docs/audits/over-engineering-checklist.md (watch list: setup() hot spot)",
-        "Progress 2026-12-08 by wt/setup-composition-root-split (item stays open): src/plugin/session-ports.ts now owns the OpenCode->SessionPort adapter and its toUsage fold, so setup() is 669 lines (was 700) and calls one named factory; the context hook in host-hooks.ts is split into named steps (trimEvaluatorPrefix, injectStandingPolicy, injectSystemReminder, injectFinalReportDirective, shapeMessagesForContext, injectTerminalReminder, injectMessagingHints) with the same statement multiset and 299 plugin tests green. trackedFiles cap 621->622 deliberately for the new module. Still open: the RPC/emitter wiring factory in setup.ts."
+        "Progress 2026-12-08 by wt/setup-composition-root-split (item stays open): src/plugin/session-ports.ts now owns the OpenCode->SessionPort adapter and its toUsage fold, so setup() is 669 lines (was 700) and calls one named factory; the context hook in host-hooks.ts is split into named steps (trimEvaluatorPrefix, injectStandingPolicy, injectSystemReminder, injectFinalReportDirective, shapeMessagesForContext, injectTerminalReminder, injectMessagingHints) with the same statement multiset and 299 plugin tests green. trackedFiles cap 621->622 deliberately for the new module. Still open: the RPC/emitter wiring factory in setup.ts.",
+        "Closed 2026-12-08 by wt/setup-rpc-wiring-factory: the RPC/emitter wiring is createRpcWiring in src/plugin/host-adapters.ts (renamed from session-ports.ts): the stable emitter and tab forwarders, the late-bound work status and the mirror env handling. setup() is 623 lines (669 after the prior lease, 700 before). Pinned by test/plugin/setup.test.ts (events drop before register and forward after; mutation-checked)."
       ],
       "dedupeKeys": [
         "setup-composition-root-split",
