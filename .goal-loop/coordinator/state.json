@@ -5007,12 +5007,21 @@
       "paths": "src/plugin/goal-loop/work-belt.ts,src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/work-watcher.ts,src/plugin/host-hooks.ts,src/plugin/setup.ts,test/plugin/work-loop.test.ts,GLOSSARY.md",
       "branch": "wt/universal-work-belt",
       "worktree": "worktree/wt-universal-work-belt",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-08T00:55:27Z",
-      "activityAt": "2026-12-08T00:55:27Z",
-      "activity": "claimed universal-work-belt — ready for work",
+      "activityAt": "2026-12-08T01:17:20Z",
+      "activity": "submitted universal-work-belt — awaiting merge",
       "session": "ses_dace05b65ffetqNZwhCCGwtPrt",
-      "sessionAt": "2026-12-08T00:55:27Z"
+      "sessionAt": "2026-12-08T00:55:27Z",
+      "submittedAt": "2026-12-08T01:17:20Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-08T01:17:20Z",
+      "forcedScopeFiles": [
+        "SPEC.md",
+        "script/gate/bloat-budget.json"
+      ],
+      "mergedAt": "2026-12-08T01:26:08Z",
+      "mergedInto": "dev"
     },
     "verify-cache-dead-path-src-runtime-controller-state-ts-src-runtime-controller-session-location-ts": {
       "agent": "build",
