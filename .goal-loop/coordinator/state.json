@@ -5130,12 +5130,15 @@
       "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,test/coordinator/coordinator-submit-scope.test.ts,docs/parallel-work.md",
       "branch": "wt/claim-path-normalization",
       "worktree": "worktree/wt-claim-path-normalization",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-08T03:26:05Z",
-      "activityAt": "2026-12-08T03:26:05Z",
-      "activity": "claimed claim-path-normalization — ready for work",
+      "activityAt": "2026-12-08T03:36:42Z",
+      "activity": "submitted claim-path-normalization — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-08T03:26:05Z"
+      "sessionAt": "2026-12-08T03:26:05Z",
+      "submittedAt": "2026-12-08T03:36:42Z",
+      "mergedAt": "2026-12-08T03:39:44Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
