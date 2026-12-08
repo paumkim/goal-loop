@@ -5279,6 +5279,21 @@
       "submittedAt": "2026-12-08T06:33:51Z",
       "mergedAt": "2026-12-08T06:36:51Z",
       "mergedInto": "dev"
+    },
+    "docs-install-accuracy": {
+      "agent": "build",
+      "paths": "README.md,docs/install.html,docs/config.html,docs/changelog.html,docs/improvement-backlog.json,test/core/env-vars.test.ts,test/docs/retired-loop-doc-claims.test.ts",
+      "branch": "wt/docs-install-accuracy",
+      "worktree": "worktree/wt-docs-install-accuracy",
+      "status": "done",
+      "createdAt": "2026-12-08T06:43:53Z",
+      "activityAt": "2026-12-08T06:49:54Z",
+      "activity": "submitted docs-install-accuracy — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T06:43:53Z",
+      "submittedAt": "2026-12-08T06:49:54Z",
+      "mergedAt": "2026-12-08T06:53:19Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
