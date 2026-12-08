@@ -5551,6 +5551,21 @@
       "submittedAt": "2026-12-08T11:55:30Z",
       "mergedAt": "2026-12-08T11:58:31Z",
       "mergedInto": "dev"
+    },
+    "controller-continuation-failure-resilience": {
+      "agent": "build",
+      "paths": "src/runtime/controller/transitions.ts,test/runtime/controller-retry-failures.test.ts,test/runtime/controller-harness.ts",
+      "branch": "wt/controller-continuation-failure-resilience",
+      "worktree": "worktree/wt-controller-continuation-failure-resilience",
+      "status": "done",
+      "createdAt": "2026-12-08T12:05:11Z",
+      "activityAt": "2026-12-08T12:10:00Z",
+      "activity": "submitted controller-continuation-failure-resilience — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T12:05:11Z",
+      "submittedAt": "2026-12-08T12:10:00Z",
+      "mergedAt": "2026-12-08T12:12:59Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
