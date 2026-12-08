@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { connect } from "node:net"
 import { Database } from "bun:sqlite"
 import { startDaemon } from "../src/daemon.ts"
+import { SOCKET_LINE_MAX_BYTES } from "../src/limits.ts"
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -13,6 +14,22 @@ const sendLine = (socketPath: string, line: string): Promise<void> =>
     const socket = connect(socketPath, () => socket.write(`${line}\n`, () => socket.end()))
     socket.on("error", reject)
     socket.on("close", () => resolve())
+  })
+
+/** One open connection: write chunks in order, each flushed before the next, and close on demand. */
+const openConnection = (socketPath: string): Promise<{ write: (chunk: string) => Promise<void>; end: () => Promise<void> }> =>
+  new Promise((resolve, reject) => {
+    const socket = connect(socketPath, () => {
+      resolve({
+        write: (chunk) => new Promise((done) => { socket.write(chunk, () => done()) }),
+        end: () =>
+          new Promise((done) => {
+            socket.on("close", () => done())
+            socket.end()
+          }),
+      })
+    })
+    socket.on("error", reject)
   })
 
 const waitFor = async (condition: () => boolean): Promise<void> => {
@@ -151,6 +168,36 @@ describe("daemon event insert failures", () => {
       stopped = true
       expect(eventCount(dbPath)).toBe(1)
       expect(errors).toHaveLength(2)
+    } finally {
+      if (!stopped) await daemon.stop()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("an overlong line is dropped whole: its tail never parses as an event, and the next line lands", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lc-daemon-insert-"))
+    const socketPath = join(dir, "shell.sock")
+    const dbPath = join(dir, "context.db")
+    const errors: unknown[] = []
+    const daemon = await startDaemon({ socketPath, dbPath, watchRoots: [], onError: (error) => { errors.push(error) } })
+    let stopped = false
+    try {
+      const connection = await openConnection(socketPath)
+      // One line, one connection: past the buffer cap, with no newline yet.
+      await connection.write(" ".repeat(SOCKET_LINE_MAX_BYTES * 4 + 100))
+      await waitFor(() => errors.length === 1)
+      expect(String(errors[0])).toContain("exceeded")
+      // Before the fix the retained tail parsed as an event, so the drop cleaned nothing.
+      await connection.write(`${shellLine("tail-event")}\n`)
+      await connection.write(`${shellLine("kept-event")}\n`)
+      await connection.end()
+      await sleep(150)
+      // `accepted` counts only what the store took: the overlong tail and its line are both gone.
+      expect(daemon.accepted).toBe(1)
+      await daemon.stop()
+      stopped = true
+      expect(eventCount(dbPath)).toBe(1)
+      expect(errors).toHaveLength(1)
     } finally {
       if (!stopped) await daemon.stop()
       rmSync(dir, { recursive: true, force: true })

@@ -147,26 +147,31 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<RunningD
   // --- shell telemetry listener on a local Unix socket ---
   const server: Server = createServer((socket: Socket) => {
     let buffer = ""
+    // An overlong partial line is dropped whole: keeping its tail could let the tail parse as
+    // an event. Complete lines still go through handleLine, which drops overlong ones itself.
+    let discarding = false
     socket.setEncoding("utf8")
     socket.on("data", (chunk: string) => {
       buffer += chunk
-      if (buffer.length > SOCKET_LINE_MAX_BYTES * 4) {
-        // Overlong line: drop what accumulated; keep listening for a newline.
-        reportDropOnce("overlong-line", "overlong shell event line dropped", new Error(`line exceeded ${SOCKET_LINE_MAX_BYTES * 4} bytes`))
-        buffer = buffer.slice(-SOCKET_LINE_MAX_BYTES)
-      }
       let newline = buffer.indexOf("\n")
       while (newline !== -1) {
         const line = buffer.slice(0, newline)
         buffer = buffer.slice(newline + 1)
-        handleLine(line)
+        if (discarding) discarding = false
+        else handleLine(line)
         newline = buffer.indexOf("\n")
+      }
+      if (buffer.length > SOCKET_LINE_MAX_BYTES * 4) {
+        // Overlong line: drop what accumulated; keep listening for a newline.
+        reportDropOnce("overlong-line", "overlong shell event line dropped", new Error(`line exceeded ${SOCKET_LINE_MAX_BYTES * 4} bytes`))
+        discarding = true
+        buffer = ""
       }
     })
     socket.on("error", (error) => reportDropOnce("socket-error", "socket error", error))
     // Flush a trailing unterminated line on close.
     socket.on("end", () => {
-      if (buffer.trim() !== "") handleLine(buffer)
+      if (!discarding && buffer.trim() !== "") handleLine(buffer)
       buffer = ""
     })
   })
