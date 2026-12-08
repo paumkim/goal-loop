@@ -5440,12 +5440,15 @@
       "paths": "test/plugin/event-pump-prune.test.ts",
       "branch": "wt/event-pump-error-paths",
       "worktree": "worktree/wt-event-pump-error-paths",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-08T09:41:16Z",
-      "activityAt": "2026-12-08T09:41:16Z",
-      "activity": "claimed event-pump-error-paths — ready for work",
+      "activityAt": "2026-12-08T09:48:21Z",
+      "activity": "submitted event-pump-error-paths — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-08T09:41:16Z"
+      "sessionAt": "2026-12-08T09:41:16Z",
+      "submittedAt": "2026-12-08T09:48:21Z",
+      "mergedAt": "2026-12-08T09:51:11Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
