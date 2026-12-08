@@ -404,7 +404,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "learnings-digest-in-diag",
       "title": "Surface the learnings journal in bun run diag",
       "category": "telemetry",
@@ -416,7 +416,9 @@
       "evidence": [
         "script/diag/diagnostics-summary.ts",
         "src/core/telemetry/outcome-telemetry.ts summarizeOutcomeTelemetry",
-        ".goal-loop/learnings.jsonl"
+        ".goal-loop/learnings.jsonl",
+        "Closed 2026-12-08 by wt/diag-runtime-visibility: diagnostics-summary now prints the learnings journal digest (the evaluator's own summarizeOutcomeTelemetry/formatOutcomeTelemetry pair over the bounded readLearningEntriesTail window) after the diagnostics section: terminal counts, failure themes, time-to-green, recurring conditions.",
+        "Covered by test/script/diagnostics-summary.test.ts (digest content, missing journal, malformed line via onError, and the full report over one runtime root)."
       ],
       "dedupeKeys": [
         "learnings-digest-in-diag",
@@ -467,7 +469,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "worktree-runtime-state-invisible",
       "title": "Diag and journal reads in a worktree silently see an empty runtime state",
       "category": "tooling",
@@ -479,7 +481,9 @@
       "evidence": [
         "script/diag/diagnostics-summary.ts directory default",
         "docs/install.html (runtime artifacts stay untracked)",
-        "observed 2026-12-08: diag in wt/repo-gap-audit → 'artifacts: 0' while the main root holds one"
+        "observed 2026-12-08: diag in wt/repo-gap-audit → 'artifacts: 0' while the main root holds one",
+        "Closed 2026-12-08 by wt/diag-runtime-visibility: diagnostics-summary resolves the runtime root with the shared coordinatorRoot/findRepository helpers (the coordinator CLI's find_main_root rule) before reading .goal-loop, and prints `runtime root: <dir>` as the first line so an empty result is never mistaken for an empty history.",
+        "Covered by test/script/diagnostics-summary.test.ts: a real git repo plus linked worktree proves the report from the worktree reads the main checkout's diagnostics and journal."
       ],
       "dedupeKeys": [
         "worktree-runtime-state-invisible",
