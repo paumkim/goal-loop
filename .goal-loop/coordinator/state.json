@@ -5079,6 +5079,21 @@
       "submittedAt": "2026-12-08T02:05:50Z",
       "mergedAt": "2026-12-08T02:13:13Z",
       "mergedInto": "dev"
+    },
+    "changelog-auto-rotate": {
+      "agent": "build",
+      "paths": "script/gate/docs-auto.ts,test/coordinator/docs-auto.test.ts,script/README.md",
+      "branch": "wt/changelog-auto-rotate",
+      "worktree": "worktree/wt-changelog-auto-rotate",
+      "status": "done",
+      "createdAt": "2026-12-08T02:52:36Z",
+      "activityAt": "2026-12-08T02:57:13Z",
+      "activity": "submitted changelog-auto-rotate — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T02:52:36Z",
+      "submittedAt": "2026-12-08T02:57:13Z",
+      "mergedAt": "2026-12-08T03:00:11Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
