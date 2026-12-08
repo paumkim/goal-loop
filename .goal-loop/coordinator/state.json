@@ -5169,6 +5169,21 @@
       "submittedAt": "2026-12-08T04:09:00Z",
       "mergedAt": "2026-12-08T04:18:36Z",
       "mergedInto": "dev"
+    },
+    "saved-work-doctor": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,docs/parallel-work.md",
+      "branch": "wt/saved-work-doctor",
+      "worktree": "worktree/wt-saved-work-doctor",
+      "status": "done",
+      "createdAt": "2026-12-08T04:37:15Z",
+      "activityAt": "2026-12-08T04:41:18Z",
+      "activity": "submitted saved-work-doctor — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T04:37:15Z",
+      "submittedAt": "2026-12-08T04:41:18Z",
+      "mergedAt": "2026-12-08T04:44:47Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
