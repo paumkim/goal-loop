@@ -5294,6 +5294,21 @@
       "submittedAt": "2026-12-08T06:49:54Z",
       "mergedAt": "2026-12-08T06:53:19Z",
       "mergedInto": "dev"
+    },
+    "macos-bsd-ci-job": {
+      "agent": "build",
+      "paths": ".github/workflows/check.yml,test/release/ci-workflow.test.ts,docs/improvement-backlog.json,docs/changelog.html",
+      "branch": "wt/macos-bsd-ci-job",
+      "worktree": "worktree/wt-macos-bsd-ci-job",
+      "status": "done",
+      "createdAt": "2026-12-08T07:05:00Z",
+      "activityAt": "2026-12-08T07:09:05Z",
+      "activity": "submitted macos-bsd-ci-job — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T07:05:00Z",
+      "submittedAt": "2026-12-08T07:09:05Z",
+      "mergedAt": "2026-12-08T07:11:56Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
