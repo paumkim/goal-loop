@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-06T18:50:56.787Z",
+  "updatedAt": "2026-12-08T04:05:14.000Z",
   "description": "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json.",
   "items": [
     {
@@ -286,6 +286,238 @@
         "judge-wiring-source-pins-behavioral",
         "command-separation-source-pins"
       ]
+    },
+    {
+      "status": "open",
+      "id": "cap-wall-headroom",
+      "title": "Decide the cap wall: simplify src or raise the ratchets deliberately",
+      "category": "gates",
+      "priority": 2,
+      "impact": "high",
+      "risk": "medium",
+      "finding": "The quality ratchets are effectively full: codequality totalCyclomatic is 4900/4900 (zero headroom), totalCognitive 5050/5060, totalExits 1908/1910; bloat-budget sourceLines 28444/28500 (56 lines), trackedFiles 617/620. Any lease touching src/ now has to delete complexity or raise a cap, so the next ordinary feature trips a gate that no longer signals bloat.",
+      "improvement": "Decide once, in one reviewed diff: either spend a cleanup lease on the worst offenders (src/plugin/hooks/standby.ts:235 anonymous is the cognitive leader at 90) or raise codequality CAPS and bloat-budget caps with the rationale recorded in docs/audits/repo-gap-audit-2026-12-08.md section 2. Never trade one metric for another silently.",
+      "evidence": [
+        "bun script/gate/codequality.ts report → total cyclomatic 4900 / 4900",
+        "bun script/gate/bloat-budget.ts report → sourceLines 28444 / 28500, trackedFiles 617 / 620",
+        "script/gate/codequality.ts CAPS",
+        "script/gate/bloat-budget.json"
+      ],
+      "dedupeKeys": [
+        "cap-wall-headroom",
+        "codequality-source-lines-cap-wall"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "facade-import-surface-smoke-test",
+      "title": "Pin the facade → implementation link with an import-surface smoke test",
+      "category": "tests",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "47 of 165 src files are reached from tests only transitively (every TUI view module, the controller submodules, the harness): a facade could be rewired to a different implementation and only indirect behavior would notice. The 2026-11-28 audit named this and proposed a smoke test; none exists.",
+      "improvement": "Add one test that imports each facade and its implementation and asserts every re-exported symbol is the same reference (values) or the same declared type surface. Start with the four inventoried core facades and the root src/*.tsx facades; extend as new facades appear.",
+      "evidence": [
+        "script/check-boundaries.mjs FACADE_EXCEPTIONS",
+        "docs/audits/full-audit-2026-11-28.md (additional P1: no test imports the new implementation modules directly)",
+        "direct-import probe 2026-12-08: 118 of 165 src files imported directly by a test"
+      ],
+      "dedupeKeys": [
+        "facade-import-surface-smoke-test",
+        "facade-link-smoke-test"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "macos-bsd-ci-job",
+      "title": "Run the coordinator shell and its tests on macOS",
+      "category": "ci",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "packages/coordinator/bin/* is 4,642 lines of bash carrying deliberate GNU/BSD dual implementations (date -d vs date -j -f, stat -c vs stat -f, mv -t avoidance). CI runs Ubuntu only, so the BSD half is never executed.",
+      "improvement": "Add a macos-latest job running bash -n on the four shell files plus the coordinator test group (cd packages/coordinator && bun test test) and the coordinator shell-dependent tests. Keep it non-blocking until it is green once, then make it required.",
+      "evidence": [
+        "packages/coordinator/bin/coordinator iso_to_epoch and path_mtime_epoch",
+        ".github/workflows/check.yml",
+        "package.json scripts check:shell and check:advancement"
+      ],
+      "dedupeKeys": [
+        "macos-bsd-ci-job",
+        "bsd-shell-ci"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "setup-composition-root-split",
+      "title": "Split the remaining composition roots: setup.ts and the context hook",
+      "category": "refactor",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "src/plugin/setup.ts is 700 lines and src/plugin/host-hooks.ts 284 with one ~200-line context hook; the over-engineering audit's watch list says these stay the place new responsibilities accrete even after the extracted factories.",
+      "improvement": "Split setup's wiring into named factories (verifier creation, session ports, work watcher wiring, RPC/emitter wiring) with no behavior change and the same tests green. Split the context hook into named pure steps (judge prefix trim, standing policy, system reminder, final-report directive, report dedupe, message hints).",
+      "evidence": [
+        "src/plugin/setup.ts",
+        "src/plugin/host-hooks.ts",
+        "docs/audits/over-engineering-checklist.md (watch list: setup() hot spot)"
+      ],
+      "dedupeKeys": [
+        "setup-composition-root-split",
+        "host-hooks-context-split"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "advancement-ledger-tail-read",
+      "title": "Bound the advancement-ledger read on the standby tick",
+      "category": "performance",
+      "priority": 2,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "readAdvancementLedger reads and character-scans the entire .goal-loop/coordinator/advancement.jsonl, and the standby watcher calls it on every 2s tick. The file is append-only and already 14,862 lines, so the tick cost grows forever.",
+      "improvement": "Read only the tail needed for latest-per-slug verdicts (bounded byte window, like the learning journal), or keep an in-memory offset, and compact old records. A malformed span in the window must keep today's fail-closed report.",
+      "evidence": [
+        "src/core/coordinator/advancement-ledger.ts parseJsonStream/readAdvancementLedger",
+        "src/plugin/hooks/standby.ts standby watcher tick",
+        ".goal-loop/coordinator/advancement.jsonl (14,862 lines on 2026-12-08)"
+      ],
+      "dedupeKeys": [
+        "advancement-ledger-tail-read",
+        "advancement-ledger-growth"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "learnings-digest-in-diag",
+      "title": "Surface the learnings journal in bun run diag",
+      "category": "telemetry",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "low",
+      "finding": "bun run diag reads only .goal-loop/diagnostics. The durable learning journal (891 entries, 143 not_met verdicts) is aggregated only for injection into a goal's own evaluator prompt, never shown to the operator or the empty-belt rotation.",
+      "improvement": "Extend diagnostics-summary (or add a sibling diag step) to read the bounded learnings tail and print summarizeOutcomeTelemetry output: terminal counts, failure themes, time-to-green, recurring conditions. Read-only and reusing the existing pure aggregator.",
+      "evidence": [
+        "script/diag/diagnostics-summary.ts",
+        "src/core/telemetry/outcome-telemetry.ts summarizeOutcomeTelemetry",
+        ".goal-loop/learnings.jsonl"
+      ],
+      "dedupeKeys": [
+        "learnings-digest-in-diag",
+        "diag-learnings"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "readme-loop-status-claim",
+      "title": "README: bare /loop does not open the status modal while update checks are on",
+      "category": "docs",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "README 'HUD & status' says '/goal or /loop opens the full status modal'. Bare /loop starts an update check when update.mode is auto (toast only); it reaches the status modal only when updates are off. A new user gets a toast, not the modal.",
+      "improvement": "Rewrite the sentence: '/goal opens the full status modal; bare /loop checks for updates (or shows loop status when update.mode is off)'.",
+      "evidence": [
+        "README.md HUD & status",
+        "src/plugin/goal-loop/command.ts executeGoalLoopCommand",
+        "src/tui/notices.ts (only status-kind notices open the dialog)"
+      ],
+      "dedupeKeys": [
+        "readme-loop-status-claim",
+        "readme-loop-modal"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "install-doc-term-leftover",
+      "title": "Install page: drop the '.term' leftover, add the missing env var, fix the no-internet framing",
+      "category": "docs",
+      "priority": 3,
+      "impact": "low",
+      "risk": "low",
+      "finding": "docs/install.html says 'In coordinator repos (term) coordinator: auto ...' (leftover from the .term/ rename), lists 17 GOAL_LOOP_* env vars while README lists 18 (GOAL_LOOP_ALLOW_PROTECTED_ROOT missing), and its 'no internet' viewing sentence sits directly above a curl install instruction.",
+      "improvement": "Drop '(term)', add GOAL_LOOP_ALLOW_PROTECTED_ROOT, and scope the no-internet sentence to viewing docs locally (the install step does fetch from GitHub).",
+      "evidence": [
+        "docs/install.html",
+        "README.md Environment Variables",
+        "src/core/foundation/protected-root.ts PROTECTED_ROOT_OVERRIDE_ENV"
+      ],
+      "dedupeKeys": [
+        "install-doc-term-leftover",
+        "install-env-list"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "worktree-runtime-state-invisible",
+      "title": "Diag and journal reads in a worktree silently see an empty runtime state",
+      "category": "tooling",
+      "priority": 4,
+      "impact": "low",
+      "risk": "low",
+      "finding": "Runtime state (.goal-loop/learnings.jsonl, diagnostics, loop queue) is gitignored and lives only in the main checkout. From a wt/<slug> worktree, bun run diag and manual journal reads see an empty directory and conclude 'nothing was ever recorded'.",
+      "improvement": "Make the diag scripts resolve the main checkout root (the coordinator's find_main_root rule) when the cwd is a linked worktree, or print the resolved directory prominently so an empty result is not mistaken for an empty history.",
+      "evidence": [
+        "script/diag/diagnostics-summary.ts directory default",
+        "docs/install.html (runtime artifacts stay untracked)",
+        "observed 2026-12-08: diag in wt/repo-gap-audit → 'artifacts: 0' while the main root holds one"
+      ],
+      "dedupeKeys": [
+        "worktree-runtime-state-invisible",
+        "diag-worktree-root"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "tui-mount-harness",
+      "title": "Add a TUI mount harness and migrate the last source-text pins",
+      "category": "tests",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "The TUI mount (src/tui/mount.tsx) and app setup (src/tui/app.tsx) have no test harness; that is the named unlock for the 11 residual source-text pins in script/gate/src-read-lint.ts (tui-refresh-order, tui-find-chords, tui-hud-width-measure, tui-pill-card-coherence, tui-error-surface).",
+      "improvement": "Build a minimal @opentui/solid test-renderer harness for the mount root (render once, inject slot/keymap/dialog fakes), migrate those pins to behavioral assertions, and delete their allowlist entries in the same change.",
+      "evidence": [
+        "script/gate/src-read-lint.ts SRC_READ_ALLOWLIST comments",
+        "docs/audits/full-audit-2026-11-28.md (P2 grouping gaps)",
+        "script/render/render-slot.tsx (existing testRender precedent)"
+      ],
+      "dedupeKeys": [
+        "tui-mount-harness",
+        "mount-root-harness"
+      ],
+      "related": []
+    },
+    {
+      "status": "open",
+      "id": "judge-independence-default",
+      "title": "Decide whether broad goals default to the independent second vote",
+      "category": "product",
+      "priority": 3,
+      "impact": "medium",
+      "risk": "medium",
+      "finding": "The per-turn verdict runs on the session's own model through the evaluator child; the independent second vote (evaluator.consensus = 2) is opt-in. A judge from the same model family shares the worker's blind spots - a known epistemic limit of the design, not a bug.",
+      "improvement": "Make the product decision explicitly: should broad/high-risk goals default to consensus 2 (cost: one extra generation per met), or is the verifyCommand gate sufficient corroboration? Record the decision in SPEC/docs and implement only after it is made.",
+      "evidence": [
+        "src/runtime/evaluator.ts consensus branch",
+        "src/core/foundation/config.ts evaluator.consensus",
+        "docs/judge-flow.md"
+      ],
+      "dedupeKeys": [
+        "judge-independence-default",
+        "consensus-default"
+      ],
+      "related": []
     }
   ]
 }
