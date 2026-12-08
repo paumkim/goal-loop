@@ -2346,7 +2346,7 @@ var createStatusDialogShower = (deps) => (sessionID, fallback) => {
   } catch (error) {
     logUiError("status dialog failed", error);
     try {
-      deps.showToast({ title: "goal plugin error (dialog)", message: userFacingError(error), variant: "error", duration: TOAST_DIALOG_ERROR_MS });
+      deps.showToast({ title: "goal-loop error (dialog)", message: userFacingError(error), variant: "error", duration: TOAST_DIALOG_ERROR_MS });
     } catch {}
   }
 };
@@ -7299,7 +7299,7 @@ var createNotices = (deps) => {
       onNoticeInner(notice);
     } catch (error) {
       logUiError("notice handler failed", error);
-      deps.safeToast({ title: "goal plugin notice handler failed", message: "see logs", variant: "error", duration: TOAST_WARNING_MS });
+      deps.safeToast({ title: "goal-loop notice handler failed", message: "see logs", variant: "error", duration: TOAST_WARNING_MS });
     }
   };
   const onNoticeInner = (notice) => {
@@ -7852,9 +7852,9 @@ var app_default = Plugin.define({
       dropTerminal,
       refreshFromStorage: (sessionID) => refreshFromStorage(sessionID)
     });
-    const mirrorEnv = process.env.OPENCODE_GOAL_MIRROR;
+    const mirrorEnv = process.env.GOAL_LOOP_MIRROR;
     if (mirrorEnv !== undefined && mirrorEnv.trim() !== "" && parseBool(mirrorEnv) === undefined) {
-      logUiError("OPENCODE_GOAL_MIRROR has unrecognized value; mirror remains enabled", new Error(JSON.stringify(mirrorEnv)));
+      logUiError("GOAL_LOOP_MIRROR has unrecognized value; mirror remains enabled", new Error(JSON.stringify(mirrorEnv)));
     }
     const goalMirror = mirrorEnabledForEnv(mirrorEnv) ? createGoalMirror() : undefined;
     const refreshFromStorage = createStorageRefresher({

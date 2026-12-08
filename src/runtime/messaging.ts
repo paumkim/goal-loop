@@ -8,7 +8,7 @@
  * a turn boundary and are visible from every session in the host.
  *
  * This module is instantiated inside the goal-loop plugin's `setup()`, so the whole system exists only while
- * the goal-plugin is enabled. No standalone service, no routing table, no delivery guarantees beyond a
+ * goal-loop is enabled. No standalone service, no routing table, no delivery guarantees beyond a
  * durable per-inbox queue: send appends, read drains.
  */
 import type { Clock, StoragePort } from "./ports.ts"

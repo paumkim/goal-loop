@@ -89,7 +89,7 @@ const baseGoal: GoalSnapshot = {
   sessionID: "ses_dialog",
   directory: "/tmp/dialog",
   condition:
-    "keep the terminal tui display of the goal plugin beautiful and legible as it shows the goal histories, with no rough edges, no inconsistent scrolling, and consistent spacing across every section of the dialog",
+    "keep the terminal tui display of the goal-loop beautiful and legible as it shows the goal histories, with no rough edges, no inconsistent scrolling, and consistent spacing across every section of the dialog",
   status: achieved ? "achieved" : "paused",
   reason: achieved
     ? undefined

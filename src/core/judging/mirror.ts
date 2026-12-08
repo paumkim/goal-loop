@@ -45,7 +45,7 @@ const fileFor = (dir: string, sessionID: string) => {
 }
 
 /**
- * Shared `OPENCODE_GOAL_MIRROR` predicate for the server write and the TUI read: the canonical
+ * Shared `GOAL_LOOP_MIRROR` predicate for the server write and the TUI read: the canonical
  * false spellings (`0`/`false`/`no`/`off`, any case, trimmed) disable the mirror on both sides;
  * garbage, empty, and unset values keep it enabled (the legacy `!=="0"` posture, expanded).
  */

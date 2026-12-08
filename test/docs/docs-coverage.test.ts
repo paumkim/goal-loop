@@ -5,7 +5,7 @@
  * pins two mechanical presences there, no more:
  *   1. Every `DEFAULTS` key (src/core/foundation/config.ts), by its documented option name, appears as a row
  *      in the config.html options table.
- *   2. Every `OPENCODE_GOAL_*` env var referenced in src/core/foundation/config.ts — the module `resolveConfig`
+ *   2. Every `GOAL_LOOP_*` env var referenced in src/core/foundation/config.ts — the module `resolveConfig`
  *      lives in, i.e. exactly the env surface resolveConfig reads — appears in docs/config.html.
  *
  * The value-level pins (documented default === code default) live in config-defaults.test.ts; the
@@ -56,8 +56,8 @@ const DEFAULTS_TO_DOC_NAME: Record<keyof typeof DEFAULTS, string> = {
   commitBranch: "commitBranch",
 }
 
-/** Every OPENCODE_GOAL_* token referenced in src/core/foundation/config.ts (comments included — a doc comment is where the env surface is declared). */
-const configEnvVars = (): Set<string> => new Set(configSource.match(/OPENCODE_GOAL_[A-Z0-9_]+/g) ?? [])
+/** Every GOAL_LOOP_* token referenced in src/core/foundation/config.ts (comments included — a doc comment is where the env surface is declared). */
+const configEnvVars = (): Set<string> => new Set(configSource.match(/GOAL_LOOP_[A-Z0-9_]+/g) ?? [])
 
 const sorted = (set: Set<string>): string[] => [...set].sort()
 
@@ -73,7 +73,7 @@ describe("docs coverage gate — docs/config.html covers the resolveConfig surfa
     expect(missing, `docs/config.html is missing DEFAULTS option(s): ${missing.join(", ")}`).toEqual([])
   })
 
-  test("every OPENCODE_GOAL_* env var resolveConfig reads appears in docs/config.html", () => {
+  test("every GOAL_LOOP_* env var resolveConfig reads appears in docs/config.html", () => {
     const missing = sorted(new Set([...configEnvVars()].filter((token) => !configHtml.includes(token))))
     expect(missing, `docs/config.html is missing env var(s) read by resolveConfig: ${missing.join(", ")}`).toEqual([])
   })

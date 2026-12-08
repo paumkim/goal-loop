@@ -12,9 +12,7 @@ import { tmpdir } from "node:os";
 import { spawnSync, execFileSync } from "node:child_process";
 import { join, isAbsolute } from "node:path";
 import {
-  PLUGIN_PACKAGE,
   PLUGIN_SPEC,
-  addPluginText,
   resolveScope,
   install,
   uninstall,
@@ -177,21 +175,6 @@ describe("install", () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  test("back-compat: uninstall removes the legacy bare spec installed by v1.1.0", () => {
-    const home = fakeHome();
-    const file = writeGlobalConfig(
-      home,
-      "opencode.jsonc",
-      `{\n  "model": "test/model",\n  "plugins": [\n    "${PLUGIN_PACKAGE}"\n  ]\n}\n`,
-    );
-    const r = uninstall([], { env: envFor(home), cwd: home });
-    expect(r.code).toBe(0);
-    const text = readFileSync(file, "utf8");
-    expect(text).not.toContain(PLUGIN_PACKAGE);
-    expect(text).toContain('"model": "test/model"');
-    rmSync(home, { recursive: true, force: true });
-  });
-
   test("--dry-run reports but writes nothing (no file, no backup)", () => {
     const home = fakeHome();
     const r = install(["--dry-run"], { env: envFor(home), cwd: home });
@@ -223,7 +206,6 @@ describe("uninstall", () => {
     expect(r.code).toBe(0);
     const text = readFileSync(file, "utf8");
     expect(text).not.toContain(PLUGIN_SPEC);
-    expect(text).not.toContain(PLUGIN_PACKAGE);
     expect(text).toContain('"model": "test/model"');
     rmSync(home, { recursive: true, force: true });
   });
@@ -542,7 +524,7 @@ describe("uninstall restore: backup chronology (regression)", () => {
   test("a plugin-containing backup is never a restore candidate, regardless of age", () => {
     const home = fakeHome();
     const file = writeGlobalConfig(home, "opencode.jsonc", ORIG);
-    const withPlugin = ORIG.replace('"model": "test/model",', '"model": "test/model",\n  "plugins": ["opencode-goalv2"],');
+    const withPlugin = ORIG.replace('"model": "test/model",', '"model": "test/model",\n  "plugins": [\"' + PLUGIN_SPEC + '\"],');
     writeGlobalConfig(home, "opencode.jsonc.2026-01-01-00-00-00Z.bak", withPlugin); // oldest, but contains the plugin
     writeGlobalConfig(home, "opencode.jsonc.2026-01-01-00-00-01Z.bak", ORIG);       // plugin-free
     const r = uninstall([], { env: envFor(home), cwd: home });
@@ -555,7 +537,7 @@ describe("uninstall restore: backup chronology (regression)", () => {
   test("restores from the oldest plugin-free backup when older ones carry the plugin", () => {
     const home = fakeHome();
     const file = writeGlobalConfig(home, "opencode.jsonc", DRIFT);
-    const withPlugin = ORIG.replace('"model": "test/model",', '"model": "test/model",\n  "plugins": ["opencode-goalv2"],');
+    const withPlugin = ORIG.replace('"model": "test/model",', '"model": "test/model",\n  "plugins": [\"' + PLUGIN_SPEC + '\"],');
     writeGlobalConfig(home, "opencode.jsonc.2026-01-01-00-00-00Z.bak", withPlugin); // oldest, skipped
     writeGlobalConfig(home, "opencode.jsonc.2026-01-01-00-00-01Z.bak", ORIG);       // first plugin-free
     const r = uninstall([], { env: envFor(home), cwd: home });
@@ -675,7 +657,7 @@ describe("backup chronology rejects foreign backups (regression)", () => {
     mkdirSync(proj, { recursive: true });
     const file = join(proj, "opencode.json");
     writeFileSync(file, '{"model":"drift"}\n'); // entry missing, plugins string form in the backup
-    writeFileSync(`${file}.2026-01-01-00-00-00Z.bak`, '{"plugins":"github:paumkim/opencode-goalv2#v1.1.0"}\n');
+    writeFileSync(`${file}.2026-01-01-00-00-00Z.bak`, `{"plugins":"${PLUGIN_SPEC}"}\n`);
     const r = uninstall(["--project"], { env: envFor(home), cwd: proj });
     expect(r.code).toBe(0);
     expect(r.stdout).not.toContain("restored");
@@ -759,7 +741,7 @@ describe("JSONC validation is strict about literals and duplicate keys (regressi
 
   test("CRLF configs lose no content when the entry line is removed", () => {
     const home = fakeHome();
-    const crlf = '{\r\n  "model": "x",\r\n  "plugins": [\r\n    "github:paumkim/opencode-goalv2#v1.1.0",\r\n    "keep"\r\n  ]\r\n}\r\n';
+    const crlf = `{\r\n  "model": "x",\r\n  "plugins": [\r\n    "${PLUGIN_SPEC}",\r\n    "keep"\r\n  ]\r\n}\r\n`;
     const file = writeGlobalConfig(home, "opencode.jsonc", crlf);
     const r = uninstall([], { env: envFor(home), cwd: home });
     expect(r.code).toBe(0);
@@ -956,7 +938,6 @@ describe("goal-loop identity", () => {
     expect(r.stdout).toContain("goal-loop update");
     expect(r.stdout).toContain("goal-loop channel");
     expect(r.stdout).toContain("goal-loop updates");
-    expect(r.stdout).not.toContain("opencode-goal ");
   });
   test("--version prints the goal-loop name and package.json's version", async () => {
     const pkg = await Bun.file(new URL("../../package.json", import.meta.url)).json();
@@ -1218,157 +1199,6 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
     uninstall([], { env: envFor(home), cwd: home });
     expect(existsSync(file)).toBe(true);
     expect(readFileSync(file, "utf8")).toBe(original);
-    rmSync(home, { recursive: true, force: true });
-  });
-});
-
-describe("pre-rename repository slug (opencode-goalv2 → goal-loop)", () => {
-  const OLD = "github:paumkim/opencode-goalv2#v1.1.0";
-
-  test("install migrates an old specifier in place instead of stacking a second entry", () => {
-    const home = fakeHome();
-    const file = writeGlobalConfig(
-      home,
-      "opencode.jsonc",
-      `{\n  "model": "test/model",\n  "plugins": [\n    "${OLD}"\n  ]\n}\n`,
-    );
-    const r = install([], { env: envFor(home), cwd: home });
-    expect(r.code).toBe(0);
-    expect(r.stdout).toContain("replaced the pre-rename");
-    const text = readFileSync(file, "utf8");
-    expect(text).toContain(PLUGIN_SPEC);
-    expect(text).not.toContain(OLD);
-    expect(JSON.parse(text).plugins).toEqual([PLUGIN_SPEC]);
-    rmSync(home, { recursive: true, force: true });
-  });
-
-  test("install collapses a config that carries both the old and the new specifier", () => {
-    const home = fakeHome();
-    const file = writeGlobalConfig(
-      home,
-      "opencode.jsonc",
-      `{\n  "plugins": [\n    "${OLD}",\n    "${PLUGIN_SPEC}"\n  ]\n}\n`,
-    );
-    install([], { env: envFor(home), cwd: home });
-    const text = readFileSync(file, "utf8");
-    expect(JSON.parse(text).plugins).toEqual([PLUGIN_SPEC]);
-    rmSync(home, { recursive: true, force: true });
-  });
-
-  test("install migrates an object-form legacy entry without dropping its options", () => {
-    const home = fakeHome();
-    const config = `{
-  // keep this comment
-  "model": "test/model",
-  "plugins": [
-    { "package": "${OLD}", "options": { "coordinator": true, "update": { "channel": "dev" } } } // entry comment
-  ]
-}
-`;
-    const file = writeGlobalConfig(home, "opencode.jsonc", config);
-    const r = install([], { env: envFor(home), cwd: home });
-    expect(r.code).toBe(0);
-    expect(r.stdout).toContain("replaced the pre-rename");
-    const text = readFileSync(file, "utf8");
-    expect(text).not.toContain(OLD);
-    expect(text).toContain("// keep this comment");
-    expect(text).toContain("// entry comment");
-    // Only the specifier changes: options and every other byte survive the in-place rewrite.
-    expect(text).toContain(`{ "package": "${PLUGIN_SPEC}", "options": { "coordinator": true, "update": { "channel": "dev" } } }`);
-    expect(text).toContain('"model": "test/model"');
-    rmSync(home, { recursive: true, force: true });
-  });
-
-  test("install migrates the bare v1.1.0 package name instead of reporting it installed", () => {
-    const home = fakeHome();
-    const file = writeGlobalConfig(
-      home,
-      "opencode.json",
-      `{\n  "model": "test/model",\n  "plugins": [ "${PLUGIN_PACKAGE}" ]\n}\n`,
-    );
-    const r = install([], { env: envFor(home), cwd: home });
-    expect(r.code).toBe(0);
-    expect(r.stdout).toContain("replaced the pre-rename");
-    expect(r.stdout).not.toContain("already installed");
-    const text = readFileSync(file, "utf8");
-    expect(JSON.parse(text).plugins).toEqual([PLUGIN_SPEC]);
-    rmSync(home, { recursive: true, force: true });
-  });
-
-  test("install is idempotent after migration: a second run reports already installed", () => {
-    const home = fakeHome();
-    writeGlobalConfig(home, "opencode.json", `{\n  "plugins": [ "${PLUGIN_PACKAGE}" ]\n}\n`);
-    install([], { env: envFor(home), cwd: home });
-    const before = readFileSync(`${home}/.config/opencode/opencode.json`, "utf8");
-    const r = install([], { env: envFor(home), cwd: home });
-    expect(r.stdout).toContain("already installed");
-    expect(readFileSync(`${home}/.config/opencode/opencode.json`, "utf8")).toBe(before);
-    rmSync(home, { recursive: true, force: true });
-  });
-
-  test("uninstall removes a config written by the pre-rename installer", () => {
-    const home = fakeHome();
-    const file = writeGlobalConfig(
-      home,
-      "opencode.jsonc",
-      `{\n  "model": "test/model",\n  "plugins": [\n    "${OLD}"\n  ]\n}\n`,
-    );
-    const r = uninstall([], { env: envFor(home), cwd: home });
-    expect(r.code).toBe(0);
-    const text = readFileSync(file, "utf8");
-    expect(text).not.toContain("opencode-goalv2");
-    expect(text).toContain('"model": "test/model"');
-    rmSync(home, { recursive: true, force: true });
-  });
-
-  test("status reports a pre-rename install and asks for an update", () => {
-    const home = fakeHome();
-    writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": ["${OLD}"]\n}\n`);
-    const r = status([], { env: envFor(home), cwd: home });
-    expect(r.code).toBe(0);
-    expect(r.stdout).toContain("installed: yes (pre-rename");
-    expect(r.stdout).toContain("goal-loop install");
-    rmSync(home, { recursive: true, force: true });
-  });
-
-  test("addPluginText treats a pre-rename entry as already installed instead of stacking", () => {
-    const text = `{\n  "plugins": [\n    "${OLD}"\n  ]\n}\n`;
-    const r = addPluginText(text);
-    expect(r.already).toBe(true);
-    expect(r.text).toBe(text);
-  });
-
-  test("uninstall after migrating a legacy-only skeleton does not resurrect the legacy entry", () => {
-    const home = fakeHome();
-    const file = writeGlobalConfig(
-      home,
-      "opencode.jsonc",
-      `{\n  "$schema": "https://opencode.ai/config.json",\n  "plugins": [\n    "${OLD}"\n  ]\n}\n`,
-    );
-    install([], { env: envFor(home), cwd: home }); // migrates; its backup holds the legacy entry
-    const r = uninstall([], { env: envFor(home), cwd: home });
-    expect(r.code).toBe(0);
-    expect(r.stdout).toContain("(only install's skeleton remained)");
-    // The legacy-containing backup is not plugin-free, so nothing qualifies as the
-    // pre-install original: the skeleton is deleted, never overwritten with it.
-    expect(existsSync(file)).toBe(false);
-    rmSync(home, { recursive: true, force: true });
-  });
-
-  test("uninstall --restore refuses a legacy-only backup as not plugin-free", () => {
-    const home = fakeHome();
-    const file = writeGlobalConfig(
-      home,
-      "opencode.jsonc",
-      `{\n  "$schema": "https://opencode.ai/config.json",\n  "plugins": [\n    "${OLD}"\n  ]\n}\n`,
-    );
-    install([], { env: envFor(home), cwd: home });
-    const r = uninstall(["--restore"], { env: envFor(home), cwd: home });
-    expect(r.code).toBe(1);
-    expect(r.stderr).toContain("no pre-install (plugin-free) backup");
-    const text = readFileSync(file, "utf8");
-    expect(text).toContain(PLUGIN_SPEC);
-    expect(text).not.toContain(OLD);
     rmSync(home, { recursive: true, force: true });
   });
 });

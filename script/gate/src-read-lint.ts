@@ -32,7 +32,7 @@ export interface SrcReadEntry {
 export const SRC_READ_ALLOWLIST: Readonly<Record<string, SrcReadEntry>> = {
   // Allowed gate-style scans and data reads: the file reads src/ as a tree or as data, never to
   // assert on source semantics, so no behavioral replacement exists or is needed.
-  "test/core/env-vars.test.ts": { reason: "gate scan: every OPENCODE_GOAL_* token anywhere under src/ must be documented", owner: "src-read-test-lint" },
+  "test/core/env-vars.test.ts": { reason: "gate scan: every GOAL_LOOP_* token anywhere under src/ must be documented", owner: "src-read-test-lint" },
   "test/core/structure.test.ts": { reason: "gate scan: source file size ratchet walks the src/ tree", owner: "src-read-test-lint" },
   "test/docs/docs-coverage.test.ts": { reason: "gate scan: env surface referenced in config.ts must be documented in docs/config.html", owner: "src-read-test-lint" },
   "test/docs/docs-line-refs.test.ts": { reason: "gate scan: SPEC/docs citations resolve into src/ files and must land on real lines", owner: "src-read-test-lint" },

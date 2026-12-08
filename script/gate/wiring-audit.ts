@@ -127,7 +127,7 @@ for (const [chord, dep, patternText] of [
 
 // ---- 5. env surface is documented in both public docs -------------------------------------------------
 const allSrcText = walk("src").map(read).join("\n")
-const envNames = new Set(allSrcText.match(/OPENCODE_GOAL_[A-Z0-9_]+/g) ?? [])
+const envNames = new Set(allSrcText.match(/GOAL_LOOP_[A-Z0-9_]+/g) ?? [])
 for (const [id, file] of [["env-documented-readme", "README.md"], ["env-documented-config", "docs/config.html"]] as const) {
   const doc = read(file)
   const missing = [...envNames].filter((name) => !doc.includes(name))
@@ -186,7 +186,7 @@ absentWords("retired-identifier-vocabulary-absent", [
     ["src/plugin/setup.ts", "evaluatorChildren"], ["src/plugin/setup.ts", "nativeVerdict"], ["src/plugin/setup.ts", "spawnEvaluator"],
     ["src/runtime/evaluator.ts", "evaluatorGenerate"], ["src/agents/prompts/evaluator.ts", "armPlanScope"],
     ["src/agents/planner.ts", "PLAN_COMPLETION_KIND"], ["src/plugin/harness/index.ts", "PLAN_COMPLETION_KIND"],
-    ["src/core/foundation/config.ts", "OPENCODE_GOAL_"],
+    ["src/core/foundation/config.ts", "GOAL_LOOP_"],
   ]
   const missing = present.filter(([file, term]) => !read(file).includes(term)).map(([file, term]) => `${file}:${term}`)
   check("evaluator-wiring-present", missing.length === 0, missing.length ? `missing: ${missing.join(", ")}` : `${present.length} evaluator wiring terms present`)
@@ -217,7 +217,7 @@ absentWords("retired-identifier-vocabulary-absent", [
   const problems: string[] = []
   if (/error\.stack/.test(appText)) problems.push("app/actions/helpers render error.stack")
   if (/String\(error instanceof Error \? error : error\)/.test(appText)) problems.push("tautological raw-error String() in a toast")
-  if (/safeToast\(\{ title: "(?!goal plugin notice handler failed)[^"]*failed"/.test(appText)) problems.push("a failed-action toast bypasses toastError")
+  if (/safeToast\(\{ title: "(?!goal-loop notice handler failed)[^"]*failed"/.test(appText)) problems.push("a failed-action toast bypasses toastError")
   if (appText.includes("catch {}")) problems.push("app/actions/helpers swallow a fault in an empty catch")
   const fallback = appText.slice(appText.indexOf("<ErrorBoundary"), appText.indexOf("</ErrorBoundary>"))
   if (!fallback.includes('logUiError("dialog render failed", error)')) problems.push("ErrorBoundary fallback lost its full-error log call")

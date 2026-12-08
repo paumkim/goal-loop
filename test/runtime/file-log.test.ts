@@ -1,5 +1,5 @@
 /**
- * The opt-in file sink (`OPENCODE_GOAL_LOG_FILE`): JSONL lines, best-effort semantics, one-generation
+ * The opt-in file sink (`GOAL_LOOP_LOG_FILE`): JSONL lines, best-effort semantics, one-generation
  * rotation so very long sessions cannot grow the log without bound.
  */
 import { describe, expect, test, afterEach } from "bun:test"

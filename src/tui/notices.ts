@@ -60,7 +60,7 @@ export const createNotices = (deps: NoticesDeps) => {
       onNoticeInner(notice)
     } catch (error) {
       logUiError("notice handler failed", error)
-      deps.safeToast({ title: "goal plugin notice handler failed", message: "see logs", variant: "error", duration: TOAST_WARNING_MS })
+      deps.safeToast({ title: "goal-loop notice handler failed", message: "see logs", variant: "error", duration: TOAST_WARNING_MS })
     }
   }
   const onNoticeInner = (notice: Notice) => {

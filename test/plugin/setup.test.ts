@@ -147,8 +147,8 @@ describe("plugin setup", () => {
   })
 
   test("standby watching is unavailable in probe mode; seeded records are left untouched and no wake is sent", async () => {
-    const previous = process.env.OPENCODE_GOAL_PROBE
-    process.env.OPENCODE_GOAL_PROBE = "1"
+    const previous = process.env.GOAL_LOOP_PROBE
+    process.env.GOAL_LOOP_PROBE = "1"
     try {
       const directory = coordinatorRepository()
       const { ctx, calls, storage } = context(directory)
@@ -186,14 +186,14 @@ describe("plugin setup", () => {
         await dispose?.()
       }
     } finally {
-      if (previous === undefined) delete process.env.OPENCODE_GOAL_PROBE
-      else process.env.OPENCODE_GOAL_PROBE = previous
+      if (previous === undefined) delete process.env.GOAL_LOOP_PROBE
+      else process.env.GOAL_LOOP_PROBE = previous
     }
   })
 
-  test("a garbage OPENCODE_GOAL_PROBE value warns, leaves a trace, and keeps probe mode off", async () => {
-    const previous = process.env.OPENCODE_GOAL_PROBE
-    process.env.OPENCODE_GOAL_PROBE = "garbage"
+  test("a garbage GOAL_LOOP_PROBE value warns, leaves a trace, and keeps probe mode off", async () => {
+    const previous = process.env.GOAL_LOOP_PROBE
+    process.env.GOAL_LOOP_PROBE = "garbage"
     const originalWarn = console.warn
     const warnings: string[] = []
     console.warn = (...args: unknown[]) => {
@@ -204,7 +204,7 @@ describe("plugin setup", () => {
       const { ctx } = context(directory)
       const dispose = await (plugin as any).setup(ctx)
       try {
-        expect(warnings.some((line) => line.includes("OPENCODE_GOAL_PROBE") && line.includes("unrecognized"))).toBe(true)
+        expect(warnings.some((line) => line.includes("GOAL_LOOP_PROBE") && line.includes("unrecognized"))).toBe(true)
         // Garbage falls back to off (preserved behavior), so the probe-on warning never fires.
         expect(warnings.some((line) => line.includes("probe mode: goal storage is read-only"))).toBe(false)
       } finally {
@@ -212,8 +212,8 @@ describe("plugin setup", () => {
       }
     } finally {
       console.warn = originalWarn
-      if (previous === undefined) delete process.env.OPENCODE_GOAL_PROBE
-      else process.env.OPENCODE_GOAL_PROBE = previous
+      if (previous === undefined) delete process.env.GOAL_LOOP_PROBE
+      else process.env.GOAL_LOOP_PROBE = previous
     }
   })
 

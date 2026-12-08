@@ -238,7 +238,7 @@ describe("verification gate config", () => {
   test("env overrides plugin options", () => {
     const config = resolveConfig(
       { evaluator: { verifyCommand: "from-options", verifyTimeoutMs: 30_000 } },
-      { OPENCODE_GOAL_VERIFY_COMMAND: "from-env", OPENCODE_GOAL_VERIFY_TIMEOUT_MS: "120000" },
+      { GOAL_LOOP_VERIFY_COMMAND: "from-env", GOAL_LOOP_VERIFY_TIMEOUT_MS: "120000" },
     )
     expect(config.evaluator.verifyCommand).toBe("from-env")
     expect(config.evaluator.verifyTimeoutMs).toBe(120_000)

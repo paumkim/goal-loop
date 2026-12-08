@@ -71,7 +71,7 @@ confirm and fails closed — footer, card, context menu (keyboard and mouse) and
 
 ## 4. Defect found and fixed — the mirror toggle only worked on one side
 
-`OPENCODE_GOAL_MIRROR=0` is documented as disabling the owner-only convergence mirror, but the flag was
+`GOAL_LOOP_MIRROR=0` is documented as disabling the owner-only convergence mirror, but the flag was
 checked only on the server's **write** side (`src/index.ts`). The TUI's **read** side
 (`src/tui.tsx`) was unconditional: with the flag off, a mirror left behind by an earlier run could
 still be read on a re-pull and painted over a wedged RPC. That is both a stale-state hazard and a

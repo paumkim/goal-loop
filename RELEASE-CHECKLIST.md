@@ -8,10 +8,10 @@
 >
 > **1.2.0 release (2026-11-19).** The repository is renamed to `paumkim/goal-loop` and
 > `package.json` is `1.2.0`. The install specifier is `github:paumkim/goal-loop#v1.2.0`; the
-> one-liner now lives on `main`. Installs made before the rename (the
-> `github:paumkim/opencode-goalv2#v…` specifier) are removed by `uninstall`, reported by
-> `status`, and migrated in place by `install`. The 1.1.0-era text below is kept as the
-> historical record.
+> one-liner now lives on `main`. The pre-rename compatibility surface (the old bin alias,
+> package spec and GitHub slug) has since been removed: a config still carrying the old
+> specifier must be edited to the current one before upgrading. The 1.1.0-era text below is
+> kept as the historical record.
 
 # Release checklist
 
@@ -28,9 +28,8 @@
 ## Historical record — opencode-goalv2 1.1.0 (do not run)
 
 > **Naming note (2026-11-19, Workstream LXXVIII/LXXIX).** The product, package, plugin id and CLI are
-> now `goal-loop`; the CLI file is `bin/goal-loop.mjs`, and `opencode-goal` survives only as a bin alias,
-> a `PLUGIN_PACKAGE` spec and the `OPENCODE_GOAL_*` env surface. The statements below describe the
-> 1.1.0-era artifact and are kept verbatim. Do not re-run these steps under the new names;
+> now `goal-loop`; the CLI file is `bin/goal-loop.mjs`. The pre-rename names in the statements below
+> describe the 1.1.0-era artifact and are kept verbatim. Do not re-run these steps under the new names;
 > use the current procedure at the top of this file.
 
 Status as of 2026-11-16. Complete as shipped: this is a GitHub-only release. The npm registry publish is

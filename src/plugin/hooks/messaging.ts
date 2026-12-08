@@ -52,7 +52,7 @@ export interface MessagingDeps {
 export function setupMessaging(deps: MessagingDeps) {
   const { ctx, log, probe, lifetime, emit, sessionModel, spawnEvaluator } = deps
   // Agent-to-agent messaging lives here, inside the plugin's setup(): the tools and the unread hint below exist
-  // only while the goal-plugin is enabled, and disappear with it. A worker's messages are tagged with the id of
+  // only while goal-loop is enabled, and disappear with it. A worker's messages are tagged with the id of
   // its parent session (the "parent agent"), so each parent is both sender and receiver across parallel tasks.
   const messaging = new AgentMessaging(ctx.storage, systemClock, {
     readOnly: probe,

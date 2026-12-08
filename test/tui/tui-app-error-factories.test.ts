@@ -464,7 +464,7 @@ describe("createStatusDialogShower", () => {
       expect(captured.countFor("goal-loop: status dialog failed")).toBe(1)
       expect(captured.logged[0]?.[1]).toBe(failure)
       expect(toasts).toEqual([{
-        title: "goal plugin error (dialog)",
+        title: "goal-loop error (dialog)",
         message: "dialog broke",
         variant: "error",
         duration: TOAST_DIALOG_ERROR_MS,

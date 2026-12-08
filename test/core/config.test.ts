@@ -29,7 +29,7 @@ describe("config", () => {
     expect(nested.evaluator.inheritModel).toBe(true)
     expect(nested.evaluator.model).toBeUndefined()
     expect(nested.evaluator.mode).toBe("independent")
-    const env = resolveConfig({}, { OPENCODE_GOAL_MODEL: " parent " })
+    const env = resolveConfig({}, { GOAL_LOOP_MODEL: " parent " })
     expect(env.evaluator.inheritModel).toBe(true)
     expect(env.evaluator.model).toBeUndefined()
     expect(env.evaluator.mode).toBe("independent")
@@ -54,7 +54,7 @@ describe("config", () => {
     expect(pinned.evaluator.mode).toBe("independent")
   })
   test("env overrides and clamping", () => {
-    const config = resolveConfig({ maxTurns: 10, stallTurns: -4 }, { OPENCODE_GOAL_CHECKIN_MINUTES: "0", OPENCODE_GOAL_MODEL: "x/y" })
+    const config = resolveConfig({ maxTurns: 10, stallTurns: -4 }, { GOAL_LOOP_CHECKIN_MINUTES: "0", GOAL_LOOP_MODEL: "x/y" })
     expect(config.checkinMinutes).toBe(0)
     expect(config.maxTurns).toBe(10)
     expect(config.stallTurns).toBe(0)
@@ -69,18 +69,18 @@ describe("config", () => {
     expect(resolveConfig({}).commit).toEqual({ enabled: true, branch: "dev", coordinator: "auto" })
     expect(resolveConfig({ requireCommit: false }).commit.enabled).toBe(false)
     expect(resolveConfig({ commitBranch: "main" }).commit.branch).toBe("main")
-    expect(resolveConfig({}, { OPENCODE_GOAL_COMMIT_BRANCH: "release" }).commit.branch).toBe("release")
-    expect(resolveConfig({}, { OPENCODE_GOAL_REQUIRE_COMMIT: "0" }).commit.enabled).toBe(false)
-    expect(resolveConfig({}, { OPENCODE_GOAL_REQUIRE_COMMIT: "yes" }).commit.enabled).toBe(true)
+    expect(resolveConfig({}, { GOAL_LOOP_COMMIT_BRANCH: "release" }).commit.branch).toBe("release")
+    expect(resolveConfig({}, { GOAL_LOOP_REQUIRE_COMMIT: "0" }).commit.enabled).toBe(false)
+    expect(resolveConfig({}, { GOAL_LOOP_REQUIRE_COMMIT: "yes" }).commit.enabled).toBe(true)
     // env override wins over an explicitly set boolean option
-    expect(resolveConfig({ requireCommit: true }, { OPENCODE_GOAL_REQUIRE_COMMIT: "0" }).commit.enabled).toBe(false)
-    expect(resolveConfig({ requireCommit: false }, { OPENCODE_GOAL_REQUIRE_COMMIT: "1" }).commit.enabled).toBe(true)
+    expect(resolveConfig({ requireCommit: true }, { GOAL_LOOP_REQUIRE_COMMIT: "0" }).commit.enabled).toBe(false)
+    expect(resolveConfig({ requireCommit: false }, { GOAL_LOOP_REQUIRE_COMMIT: "1" }).commit.enabled).toBe(true)
     // unparseable env value falls back to the option, not the default
-    expect(resolveConfig({ requireCommit: false }, { OPENCODE_GOAL_REQUIRE_COMMIT: "nonsense" }).commit.enabled).toBe(false)
+    expect(resolveConfig({ requireCommit: false }, { GOAL_LOOP_REQUIRE_COMMIT: "nonsense" }).commit.enabled).toBe(false)
     expect(resolveConfig({ coordinator: false }).commit.coordinator).toBe(false)
     expect(resolveConfig({ coordinator: true }).commit.coordinator).toBe(true)
-    expect(resolveConfig({}, { OPENCODE_GOAL_COORDINATOR: "off" }).commit.coordinator).toBe(false)
-    expect(resolveConfig({}, { OPENCODE_GOAL_COORDINATOR: "on" }).commit.coordinator).toBe(true)
+    expect(resolveConfig({}, { GOAL_LOOP_COORDINATOR: "off" }).commit.coordinator).toBe(false)
+    expect(resolveConfig({}, { GOAL_LOOP_COORDINATOR: "on" }).commit.coordinator).toBe(true)
   })
   test("a blank branch name falls back to the default", () => {
     expect(resolveConfig({ commitBranch: "   " }).commit.branch).toBe("dev")
@@ -90,13 +90,13 @@ describe("config", () => {
 
 describe("config regression: an empty env model", () => {
   test("reads as unset and falls back to the configured model, never discards it", () => {
-    expect(resolveConfig({ evaluator: { model: "a/b" } }, { OPENCODE_GOAL_MODEL: "" }).evaluator.model).toEqual({ providerID: "a", id: "b" })
-    expect(resolveConfig({ evaluator: { model: "a/b" } }, { OPENCODE_GOAL_MODEL: "   " }).evaluator.model).toEqual({ providerID: "a", id: "b" })
-    expect(resolveConfig({ model: "a/b" }, { OPENCODE_GOAL_MODEL: "" }).evaluator.model).toEqual({ providerID: "a", id: "b" })
+    expect(resolveConfig({ evaluator: { model: "a/b" } }, { GOAL_LOOP_MODEL: "" }).evaluator.model).toEqual({ providerID: "a", id: "b" })
+    expect(resolveConfig({ evaluator: { model: "a/b" } }, { GOAL_LOOP_MODEL: "   " }).evaluator.model).toEqual({ providerID: "a", id: "b" })
+    expect(resolveConfig({ model: "a/b" }, { GOAL_LOOP_MODEL: "" }).evaluator.model).toEqual({ providerID: "a", id: "b" })
     // An empty option model falls back past it to a valid top-level one too.
     expect(resolveConfig({ evaluator: { model: "" }, model: "a/b" }).evaluator.model).toEqual({ providerID: "a", id: "b" })
     // A non-empty invalid env value still yields no model (unchanged semantics).
-    expect(resolveConfig({ evaluator: { model: "a/b" } }, { OPENCODE_GOAL_MODEL: "nope" }).evaluator.model).toBeUndefined()
+    expect(resolveConfig({ evaluator: { model: "a/b" } }, { GOAL_LOOP_MODEL: "nope" }).evaluator.model).toBeUndefined()
   })
 })
 
@@ -146,7 +146,7 @@ describe("config field shapes: present-but-invalid traces once per field, absent
   })
 
   test("an invalid env int traces and falls through to the valid configured value instead of shadowing it with the default", () => {
-    const { config, reported } = traced({ maxLoops: 9 }, { OPENCODE_GOAL_MAX_LOOPS: "abc", OPENCODE_GOAL_MAX_TURNS: "" })
+    const { config, reported } = traced({ maxLoops: 9 }, { GOAL_LOOP_MAX_LOOPS: "abc", GOAL_LOOP_MAX_TURNS: "" })
     expect(config.maxLoops).toBe(9)
     expect(reported.some((line) => line.includes('"maxLoops"'))).toBe(true)
     expect(reported.some((line) => line.includes('"maxTurns"'))).toBe(false)
@@ -155,7 +155,7 @@ describe("config field shapes: present-but-invalid traces once per field, absent
   test("absent, blank env, and clamped values report nothing", () => {
     const { reported } = traced(
       { evaluator: { verifyCommand: "bun run check", verifyTimeoutMs: 123_000, verifyProfile: "broad", verifyConcurrency: 4 }, learning: { path: "custom/learnings.jsonl" }, maxTurns: 0 },
-      { OPENCODE_GOAL_VERIFY_COMMAND: "", OPENCODE_GOAL_VERIFY_TIMEOUT_MS: "  ", OPENCODE_GOAL_VERIFY_PROFILE: "", OPENCODE_GOAL_VERIFY_CONCURRENCY: "", OPENCODE_GOAL_LEARNING_LOG_PATH: "", OPENCODE_GOAL_MODEL: "" },
+      { GOAL_LOOP_VERIFY_COMMAND: "", GOAL_LOOP_VERIFY_TIMEOUT_MS: "  ", GOAL_LOOP_VERIFY_PROFILE: "", GOAL_LOOP_VERIFY_CONCURRENCY: "", GOAL_LOOP_LEARNING_LOG_PATH: "", GOAL_LOOP_MODEL: "" },
     )
     expect(reported).toEqual([])
   })

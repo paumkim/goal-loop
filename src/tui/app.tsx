@@ -360,15 +360,15 @@ export default Plugin.define({
       refreshFromStorage: (sessionID) => refreshFromStorage(sessionID),
     })
 
-    // A canonical false spelling (0/false/no/off, any case, trimmed) in `OPENCODE_GOAL_MIRROR` disables
+    // A canonical false spelling (0/false/no/off, any case, trimmed) in `GOAL_LOOP_MIRROR` disables
     // the mirror on BOTH sides. The server plugin already stops writing when the flag is set (setup.ts);
     // without this guard the TUI would still read a mirror left behind by an earlier run and paint that
     // stale snapshot over a wedged RPC — so the "off" state only half-worked. Honor the same shared
     // predicate here, where the read lives, so no mirror bytes (the user's condition text) are consumed
     // when disabled. Garbage/empty/unset keep the mirror enabled (legacy posture), garbage leaving a trace.
-    const mirrorEnv = process.env.OPENCODE_GOAL_MIRROR
+    const mirrorEnv = process.env.GOAL_LOOP_MIRROR
     if (mirrorEnv !== undefined && mirrorEnv.trim() !== "" && parseBool(mirrorEnv) === undefined) {
-      logUiError("OPENCODE_GOAL_MIRROR has unrecognized value; mirror remains enabled", new Error(JSON.stringify(mirrorEnv)))
+      logUiError("GOAL_LOOP_MIRROR has unrecognized value; mirror remains enabled", new Error(JSON.stringify(mirrorEnv)))
     }
     const goalMirror = mirrorEnabledForEnv(mirrorEnv) ? createGoalMirror() : undefined
 

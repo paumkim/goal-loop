@@ -226,8 +226,8 @@ describe("tab_new (instant in-process tab)", () => {
   })
 
   test("probe (read-only) mode refuses and creates nothing", async () => {
-    const previous = process.env.OPENCODE_GOAL_PROBE
-    process.env.OPENCODE_GOAL_PROBE = "1"
+    const previous = process.env.GOAL_LOOP_PROBE
+    process.env.GOAL_LOOP_PROBE = "1"
     try {
       await withTool(async (tool, { calls }) => {
         const result = await tool.execute({ title: "Blocked", prompt: "nope" }, toolContext("ses_agent"))
@@ -236,8 +236,8 @@ describe("tab_new (instant in-process tab)", () => {
         expect(result.content).toContain("probe")
       })
     } finally {
-      if (previous === undefined) delete process.env.OPENCODE_GOAL_PROBE
-      else process.env.OPENCODE_GOAL_PROBE = previous
+      if (previous === undefined) delete process.env.GOAL_LOOP_PROBE
+      else process.env.GOAL_LOOP_PROBE = previous
     }
   })
 })
