@@ -22,8 +22,8 @@
  *   base-ref defaults to `dev`; pass the pre-merge dev tip in merge-next.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { archiveOldestBlocks, ensureAnchor, validSlug, WORKSTREAM_ARCHIVE_PATH } from "../diag/spec-anchors.ts";
 import { esc } from "./docs-watch.ts";
 
@@ -44,9 +44,17 @@ const presentOrUnknown = (path: string): boolean => {
 };
 
 export const CHANGELOG_PATH = "docs/changelog.html";
+export const CHANGELOG_ARCHIVE_PATH = "specs/archive/changelog-behavior-changes.html";
 export const SPEC_PATH = "SPEC.md";
 export const CHANGELOG_MARKER = "<!-- changes:start -->";
 export const BODY_CLOSE = "</body>";
+/**
+ * Archival ratchet for the live changelog: above THRESHOLD notes, rotate down to KEEP. Same
+ * numbers as `test/docs/changelog-archive.test.ts`, which is the contract; this is the writer
+ * that keeps the page under it instead of making an agent claim a rotation lease.
+ */
+export const CHANGELOG_ARCHIVE_THRESHOLD = 80;
+export const CHANGELOG_KEEP = 40;
 
 const git = (root: string, args: string[]): string =>
   execFileSync("git", args, {
@@ -70,6 +78,69 @@ export function insertBehaviorChange(html: string, slug: string, note: string): 
   const bodyClose = html.lastIndexOf(BODY_CLOSE);
   if (bodyClose !== -1) return `${html.slice(0, bodyClose)}${comment}\n${html.slice(bodyClose)}`;
   return `${html.replace(/\n*$/, "")}\n${comment}\n`;
+}
+
+interface NoteBlock {
+  readonly start: number;
+  readonly end: number;
+  readonly slug: string;
+}
+
+/**
+ * Behavior-change comment blocks in file order. A note opens on its marker line and closes on
+ * the next line ending with `-->`; an unclosed note stays one line, so a malformed comment can
+ * never drag the rest of the page into a move.
+ */
+const noteBlocks = (lines: readonly string[]): NoteBlock[] => {
+  const blocks: NoteBlock[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (!line.startsWith("<!-- behavior-change:")) continue;
+    let end = i;
+    if (!line.trimEnd().endsWith("-->")) {
+      end = -1;
+      for (let j = i + 1; j < lines.length && !lines[j]!.startsWith("<!-- behavior-change:"); j++) {
+        if (lines[j]!.trimEnd().endsWith("-->")) {
+          end = j;
+          break;
+        }
+      }
+      if (end === -1) end = i;
+    }
+    blocks.push({ start: i, end, slug: line.match(/behavior-change: (\S+)/)?.[1] ?? "" });
+    i = end;
+  }
+  return blocks;
+};
+
+export interface ChangelogRotation {
+  readonly changelog: string;
+  readonly archive: string;
+  readonly movedSlugs: string[];
+}
+
+/**
+ * Keep the live changelog small: above `CHANGELOG_ARCHIVE_THRESHOLD` notes, move the oldest ones
+ * (notes append before the changes table, so the file runs oldest-first) into the archive down to
+ * `CHANGELOG_KEEP`, appended after the archived history. Without this the archive test's ratchet
+ * is a manual step that blocks every merge until someone claims a rotation lease; docs-auto
+ * already rotates over-cap SPEC blocks the same way. Notes move whole and unedited, so no slug
+ * ever lives in both files.
+ */
+export function rotateChangelogNotes(changelog: string, archive: string): ChangelogRotation {
+  const lines = changelog.split("\n");
+  const blocks = noteBlocks(lines);
+  if (blocks.length <= CHANGELOG_ARCHIVE_THRESHOLD) return { changelog, archive, movedSlugs: [] };
+  const moved = blocks.slice(0, blocks.length - CHANGELOG_KEEP);
+  const dropped = new Set<number>();
+  for (const block of moved) for (let i = block.start; i <= block.end; i++) dropped.add(i);
+  const movedLines = moved.flatMap((block) => lines.slice(block.start, block.end + 1));
+  const archiveBody = archive === "" || archive.endsWith("\n") ? archive : `${archive}\n`;
+  return {
+    changelog: lines.filter((_, i) => !dropped.has(i)).join("\n"),
+    archive: `${archiveBody}${movedLines.join("\n")}\n`,
+    movedSlugs: moved.map((block) => block.slug),
+  };
 }
 
 /** Commit subjects that are mechanical docs/coordinator noise, not a behavior description. */
@@ -206,17 +277,29 @@ const main = (): void => {
   const archivePath = join(root, WORKSTREAM_ARCHIVE_PATH);
   const archive = presentOrUnknown(archivePath) ? readFileSync(archivePath, "utf8") : "";
   const next = applyAutoDocs(changelog, spec, slug, note, archive);
-  // Archive first: a looped/unwritable archive must fail before SPEC loses the moved
-  // blocks, leaving them in neither file on disk.
+  const changelogArchivePath = join(root, CHANGELOG_ARCHIVE_PATH);
+  const changelogArchive = presentOrUnknown(changelogArchivePath) ? readFileSync(changelogArchivePath, "utf8") : "";
+  const rotation = rotateChangelogNotes(next.changelog, changelogArchive);
+  // Archives first: a looped/unwritable archive must fail before a live page loses the moved
+  // notes, leaving them in neither file on disk.
+  if (rotation.archive !== changelogArchive) {
+    // First rotation in a project without the archive creates its home; docs-auto already owns
+    // the changelog write, so a missing directory is not worth failing a merge over.
+    mkdirSync(dirname(changelogArchivePath), { recursive: true });
+    writeFileSync(changelogArchivePath, rotation.archive);
+  }
   if (next.archive !== archive) writeFileSync(archivePath, next.archive);
   if (next.spec !== spec) writeFileSync(specPath, next.spec);
-  if (next.changelog !== changelog) writeFileSync(changelogPath, next.changelog);
+  if (rotation.changelog !== changelog) writeFileSync(changelogPath, rotation.changelog);
   console.log(`docs-auto: ${next.changelog === changelog ? "behavior-change already declared" : "behavior-change generated"} for ${slug}`);
   console.log(`docs-auto: SPEC anchor ${next.spec === spec ? "already present" : "ensured"} for ${slug}`);
   if (next.archivedSlugs.length) {
     console.log(
       `docs-auto: archived ${next.archivedSlugs.length} oldest block(s) to ${WORKSTREAM_ARCHIVE_PATH}: ${next.archivedSlugs.join(", ")}`,
     );
+  }
+  if (rotation.movedSlugs.length) {
+    console.log(`docs-auto: rotated ${rotation.movedSlugs.length} changelog note(s) to ${CHANGELOG_ARCHIVE_PATH}`);
   }
 };
 

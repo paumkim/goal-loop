@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { REGION_END, REGION_START } from "../../script/diag/spec-anchors.ts"
-import { applyAutoDocs, deriveNote, hasBehaviorChange, insertBehaviorChange, isRelevantSubject, NOTE_MAX } from "../../script/gate/docs-auto.ts"
+import { applyAutoDocs, CHANGELOG_ARCHIVE_THRESHOLD, CHANGELOG_KEEP, deriveNote, hasBehaviorChange, insertBehaviorChange, isRelevantSubject, NOTE_MAX, rotateChangelogNotes } from "../../script/gate/docs-auto.ts"
 
 const SCRIPT = join(import.meta.dir, "..", "..", "script", "gate", "docs-auto.ts")
 const GIT_ENV = {
@@ -21,6 +21,12 @@ const git = (dir: string, args: string[]) =>
 
 const SPEC = `# SPEC\n\n${REGION_START}\n${REGION_END}\n`
 const PAGE = "<!doctype html><html><body>\n<!-- changes:start -->\n<!-- changes:end -->\n</body></html>\n"
+
+const noteLine = (slug: string, body = "body"): string => `<!-- behavior-change: ${slug} — ${body} -->`
+const notes = (count: number): string[] => Array.from({ length: count }, (_, i) => noteLine(`n${String(i).padStart(3, "0")}`))
+const pageWithNotes = (lines: readonly string[]): string =>
+  `<!doctype html><html><body>\n${lines.join("\n")}\n<!-- changes:start -->\n<!-- changes:end -->\n</body></html>\n`
+const countNotes = (text: string): number => text.split("\n").filter((line) => line.startsWith("<!-- behavior-change:")).length
 
 describe("applyAutoDocs", () => {
   test("inserts a factual behavior-change once, before the changes table", () => {
@@ -67,6 +73,50 @@ describe("applyAutoDocs", () => {
     const out = applyAutoDocs(PAGE, SPEC, "my-slug", `a & b <c> "q" -->`)
     expect(out.changelog).toContain("a &amp; b &lt;c&gt; &quot;q&quot; --&gt;")
     expect(out.changelog.indexOf("behavior-change")).toBeLessThan(out.changelog.indexOf("</body>"))
+  })
+})
+
+describe("rotateChangelogNotes", () => {
+  test("at the threshold nothing moves; one over rotates the oldest notes down to KEEP", () => {
+    const atCap = pageWithNotes(notes(CHANGELOG_ARCHIVE_THRESHOLD))
+    expect(rotateChangelogNotes(atCap, "ARCHIVE")).toEqual({ changelog: atCap, archive: "ARCHIVE", movedSlugs: [] })
+
+    const out = rotateChangelogNotes(pageWithNotes(notes(CHANGELOG_ARCHIVE_THRESHOLD + 1)), "ARCHIVE")
+    expect(out.movedSlugs.length).toBe(CHANGELOG_ARCHIVE_THRESHOLD + 1 - CHANGELOG_KEEP)
+    expect(countNotes(out.changelog)).toBe(CHANGELOG_KEEP)
+    // Newest stay live in order; the oldest move to the archive in order, after its history.
+    expect(out.changelog).not.toContain("behavior-change: n000 ")
+    expect(out.changelog).toContain("behavior-change: n080 ")
+    expect(out.changelog.indexOf("behavior-change: n041 ")).toBeLessThan(out.changelog.indexOf("behavior-change: n080 "))
+    expect(out.archive).toBe(`ARCHIVE\n${notes(CHANGELOG_ARCHIVE_THRESHOLD + 1 - CHANGELOG_KEEP).join("\n")}\n`)
+    expect(out.changelog).toContain("<!-- changes:start -->")
+  })
+
+  test("moves a multi-line note whole and never splits it", () => {
+    const lines = notes(CHANGELOG_ARCHIVE_THRESHOLD + 1)
+    lines[3] = "<!-- behavior-change: multiline — first line\nsecond line\n-->"
+    const out = rotateChangelogNotes(pageWithNotes(lines), "")
+    expect(out.archive).toContain("second line")
+    expect(out.changelog).not.toContain("second line")
+    expect(out.movedSlugs).toContain("multiline")
+  })
+
+  test("an unclosed note stays one line and never swallows the page", () => {
+    const lines = notes(CHANGELOG_ARCHIVE_THRESHOLD + 1)
+    lines[2] = "<!-- behavior-change: broken — no closing marker"
+    const out = rotateChangelogNotes(pageWithNotes(lines), "")
+    expect(out.archive).toContain("behavior-change: broken ")
+    expect(out.changelog).toContain("<!-- changes:start -->")
+    expect(out.changelog).toContain("behavior-change: n080 ")
+  })
+
+  test("is idempotent: a rotated page is below the threshold on the next run", () => {
+    const first = rotateChangelogNotes(pageWithNotes(notes(CHANGELOG_ARCHIVE_THRESHOLD + 1)), "ARCHIVE")
+    expect(rotateChangelogNotes(first.changelog, first.archive)).toEqual({
+      changelog: first.changelog,
+      archive: first.archive,
+      movedSlugs: [],
+    })
   })
 })
 
@@ -199,6 +249,39 @@ describe("docs-auto CLI on a temp repo", () => {
       execFileSync("bun", [SCRIPT, "cli-slug", base], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
       expect(readFileSync(join(dir, "specs", "archive", "workstreams.md"), "utf8")).toBe(archive)
       expect(readFileSync(join(dir, "SPEC.md"), "utf8")).toBe(spec)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("rotates the live changelog into its archive when over the threshold", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docs-auto-"))
+    try {
+      git(dir, ["init", "-q", "-b", "dev"])
+      mkdirSync(join(dir, "docs"), { recursive: true })
+      mkdirSync(join(dir, "specs", "archive"), { recursive: true })
+      writeFileSync(join(dir, "docs", "changelog.html"), pageWithNotes(notes(CHANGELOG_ARCHIVE_THRESHOLD)))
+      writeFileSync(join(dir, "SPEC.md"), SPEC)
+      writeFileSync(join(dir, "a.txt"), "x\n")
+      git(dir, ["add", "-A"])
+      git(dir, ["commit", "-q", "-m", "initial"])
+      const base = git(dir, ["rev-parse", "HEAD"])
+      writeFileSync(join(dir, "a.txt"), "y\n")
+      git(dir, ["add", "-A"])
+      git(dir, ["commit", "-q", "-m", "feat: change a"])
+      execFileSync("bun", [SCRIPT, "cli-slug", base], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+      const changelog = readFileSync(join(dir, "docs", "changelog.html"), "utf8")
+      const archive = readFileSync(join(dir, "specs", "archive", "changelog-behavior-changes.html"), "utf8")
+      expect(countNotes(changelog)).toBe(CHANGELOG_KEEP)
+      expect(changelog).toContain("behavior-change: cli-slug ")
+      // The archive did not exist: the first rotation creates it with the moved notes.
+      expect(archive).toContain("behavior-change: n000 ")
+      expect(archive).toContain("behavior-change: n040 ")
+      expect(changelog).not.toContain("behavior-change: n000 ")
+      // idempotent: a second run moves nothing more
+      execFileSync("bun", [SCRIPT, "cli-slug", base], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+      expect(readFileSync(join(dir, "docs", "changelog.html"), "utf8")).toBe(changelog)
+      expect(readFileSync(join(dir, "specs", "archive", "changelog-behavior-changes.html"), "utf8")).toBe(archive)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
