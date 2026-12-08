@@ -1,8 +1,8 @@
 /**
  * Pins the GOAL_LOOP_* environment surface to the documents that explain it.
- * Every `GOAL_LOOP_*` name read (i.e. referenced anywhere) in src/ must be documented in BOTH
- * README.md and docs/config.html, and every name documented in either file must actually be referenced
- * in src/ — so the documented env list can never drift in either direction.
+ * Every `GOAL_LOOP_*` name read (i.e. referenced anywhere) in src/ must be documented in README.md,
+ * docs/config.html AND docs/install.html, and every name documented in any of those files must actually
+ * be referenced in src/ — so the documented env lists can never drift from the code or from each other.
  */
 import { describe, expect, test } from "bun:test"
 import { readFileSync, readdirSync } from "node:fs"
@@ -31,6 +31,7 @@ const srcTokens = (): Set<string> => {
 const src = srcTokens()
 const readme = tokensIn(readFileSync(join(ROOT, "README.md"), "utf8"))
 const configHtml = tokensIn(readFileSync(join(ROOT, "docs", "config.html"), "utf8"))
+const installHtml = tokensIn(readFileSync(join(ROOT, "docs", "install.html"), "utf8"))
 
 const sorted = (set: Set<string>): string[] => [...set].sort()
 
@@ -55,13 +56,23 @@ describe("GOAL_LOOP_* environment variables", () => {
     expect(sorted(new Set([...configHtml].filter((token) => !src.has(token))))).toEqual([])
   })
 
-  test("README.md and docs/config.html document the identical variable set", () => {
+  test("every variable read in src/ is documented in docs/install.html", () => {
+    expect(sorted(new Set([...src].filter((token) => !installHtml.has(token))))).toEqual([])
+  })
+
+  test("every variable documented in docs/install.html is read in src/", () => {
+    expect(sorted(new Set([...installHtml].filter((token) => !src.has(token))))).toEqual([])
+  })
+
+  test("README.md, docs/config.html and docs/install.html document the identical variable set", () => {
     expect(sorted(readme)).toEqual(sorted(configHtml))
+    expect(sorted(readme)).toEqual(sorted(installHtml))
   })
 
   test("the documented set matches the code set exactly (same size, no stragglers)", () => {
     expect(readme.size).toBe(src.size)
     expect(configHtml.size).toBe(src.size)
+    expect(installHtml.size).toBe(src.size)
     expect(sorted(readme)).toEqual(sorted(src))
   })
 })
