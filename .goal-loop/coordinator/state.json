@@ -5767,6 +5767,21 @@
       ],
       "mergedAt": "2026-12-08T20:54:05Z",
       "mergedInto": "dev"
+    },
+    "keymap-command-table": {
+      "agent": "build",
+      "paths": "src/tui/keymap.ts,test/tui",
+      "branch": "wt/keymap-command-table",
+      "worktree": "worktree/wt-keymap-command-table",
+      "status": "done",
+      "createdAt": "2026-12-08T21:15:27Z",
+      "activityAt": "2026-12-08T21:23:58Z",
+      "activity": "submitted keymap-command-table — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T21:15:27Z",
+      "submittedAt": "2026-12-08T21:23:58Z",
+      "mergedAt": "2026-12-08T21:27:02Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
