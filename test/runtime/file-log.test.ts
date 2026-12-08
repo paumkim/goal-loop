@@ -166,4 +166,59 @@ describe("withFileSink", () => {
     expect(parsed.message).toBe("big")
     expect(parsed.data.blob).toBe("y".repeat(100_000))
   })
+
+  test("a throwing toJSON drops that key without cracking the line", () => {
+    const file = join(scratch(), "goal.log")
+    const { logger } = recordingLogger()
+    const partial = { kept: 1, boom: { toJSON: () => { throw new Error("no json form") } } }
+    expect(() => withFileSink(logger, file).info("partial", partial)).not.toThrow()
+    const line = JSON.parse(readFileSync(file, "utf8").trim()) as { data: Record<string, unknown> }
+    expect(line.data).toEqual({ kept: 1 })
+  })
+
+  test("a cyclic array encodes its cycle as [circular]", () => {
+    const file = join(scratch(), "goal.log")
+    const { logger } = recordingLogger()
+    const arr: unknown[] = [1]
+    arr.push(arr)
+    withFileSink(logger, file).info("arr", { arr })
+    const line = JSON.parse(readFileSync(file, "utf8").trim()) as { data: { arr: unknown[] } }
+    expect(line.data.arr[0]).toBe(1)
+    expect(line.data.arr[1]).toBe("[circular]")
+  })
+
+  test("a shared object at sibling keys encodes fully at each, not as a cycle", () => {
+    const file = join(scratch(), "goal.log")
+    const { logger } = recordingLogger()
+    const shared = { x: 1 }
+    withFileSink(logger, file).info("shared", { a: shared, b: shared })
+    const line = JSON.parse(readFileSync(file, "utf8").trim()) as { data: Record<string, unknown> }
+    expect(line.data).toEqual({ a: { x: 1 }, b: { x: 1 } })
+  })
+
+  test("a value whose enumeration throws still yields the fallback line", () => {
+    const file = join(scratch(), "goal.log")
+    const { logger } = recordingLogger()
+    const hostile = new Proxy({}, { ownKeys: () => { throw new Error("no keys") } })
+    expect(() => withFileSink(logger, file).info("hostile", { hostile })).not.toThrow()
+    const line = JSON.parse(readFileSync(file, "utf8").trim()) as { data: unknown }
+    expect(line.data).toBe("[unserializable]")
+  })
+
+  test("debug lines reach the base logger and the file only when the base has debug", () => {
+    const file = join(scratch(), "goal.log")
+    const seen: string[] = []
+    const debugLogger: Logger = {
+      info: () => {},
+      warn: () => {},
+      error: () => {},
+      debug: (message) => void seen.push(message),
+    }
+    withFileSink(debugLogger, file).debug?.("dbg", { k: 1 })
+    expect(seen).toEqual(["dbg"])
+    const line = JSON.parse(readFileSync(file, "utf8").trim()) as { level: string }
+    expect(line.level).toBe("debug")
+    // A base without debug keeps the wrapper without one.
+    expect(withFileSink(recordingLogger().logger, file).debug).toBeUndefined()
+  })
 })
