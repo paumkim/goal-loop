@@ -87,8 +87,6 @@ export interface Runtime {
   turnUsage?: UsageSnapshot
   /** Last host-measured figures, computed at evaluation time: spend vs the record baseline and the estimated prompt-context size. Carried by every `changed` snapshot this session emits until recomputed (compaction landing drops or replaces the context half — it describes a context the host just replaced). Runtime-local; a restored runtime drops it. */
   figures?: { readonly spend?: UsageSnapshot; readonly contextSize?: number; readonly contextLimit?: number }
-  /** Reuse cache for identical fresh verification-command results within the same evaluated turn/HEAD. */
-  verifyCache?: { head?: string; turn: number; results: Map<string, import("../../core/foundation/types.ts").VerifyCheckEvidence> }
 }
 
 export type InterruptReason = "user" | "shutdown" | "superseded" | "inactivity" | (string & {})

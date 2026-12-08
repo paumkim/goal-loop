@@ -656,6 +656,26 @@ test("config: verifyChecks and verifyProfile resolve; legacy verifyCommand synth
     expect(v.timing!.reused).toBe(1)
   })
 
+  test("an identical command check re-executes on the next evaluated turn instead of reusing prior evidence", async () => {
+    const h = harness({ evaluator: { verifyChecks: [{ id: "t1", type: "tests", command: "bun test same" }] } })
+    await h.set("fix parser")
+    h.verdicts.push(met())
+    h.verifyResults.push({ code: 1, output: "1 fail", timedOut: false })
+    await h.turn(1)
+    expect(h.controller.get(SID)!.verdict).toBe("not_met")
+    h.verdicts.push(met())
+    h.verifyResults.push({ code: 0, output: "same pass", timedOut: false })
+    await h.turn(2)
+    // Fresh evidence is per evaluated turn: the second turn must run the command again, never reuse turn 1's result.
+    expect(h.verifyCalls).toHaveLength(2)
+    const record = h.controller.get(SID)!
+    expect(record.status).toBe("achieved")
+    const check = record.history.at(-1)!.verification!.checks[0]!
+    expect(check.pass).toBe(true)
+    expect(check.reused).toBeUndefined()
+    expect(check.executionMode).toBe("command")
+  })
+
   test("parallel execution runs independent command checks concurrently within cap and records timing/parallel metadata", async () => {
     const clock = new FakeClock()
     let active = 0

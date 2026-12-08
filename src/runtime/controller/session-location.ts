@@ -47,10 +47,9 @@ export function noteSessionDirectory(host: SessionLocationHost, sessionID: strin
   if (host.deps.commitFor) host.commitPolicies.set(sessionID, host.deps.commitFor(directory))
   const runtime = host.runtimes.get(sessionID)
   if (runtime) {
-    // Drop cached verification results and invalidate any evaluation in flight: its HEAD/commit-rule evidence
-    // belongs to the old checkout and must not land after the move. Abort it and publish the off state now;
-    // the persisted pendingEvaluation stays for restart recovery.
-    runtime.verifyCache = undefined
+    // Invalidate any evaluation in flight: its HEAD/commit-rule evidence belongs to the old checkout
+    // and must not land after the move. Abort it and publish the off state now; the persisted
+    // pendingEvaluation stays for restart recovery.
     if (runtime.evaluating) {
       runtime.abort?.abort()
       runtime.abort = undefined
