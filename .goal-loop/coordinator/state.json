@@ -5339,6 +5339,21 @@
       "submittedAt": "2026-12-08T07:37:32Z",
       "mergedAt": "2026-12-08T07:52:58Z",
       "mergedInto": "dev"
+    },
+    "setup-rpc-wiring-factory": {
+      "agent": "build",
+      "paths": "src/plugin/setup.ts,src/plugin/session-ports.ts,src/plugin/host-adapters.ts,docs/improvement-backlog.json,docs/changelog.html,SPEC.md,test/plugin/setup.test.ts,script/gate/wiring-audit.ts",
+      "branch": "wt/setup-rpc-wiring-factory",
+      "worktree": "worktree/wt-setup-rpc-wiring-factory",
+      "status": "done",
+      "createdAt": "2026-12-08T08:09:57Z",
+      "activityAt": "2026-12-08T08:13:33Z",
+      "activity": "submitted setup-rpc-wiring-factory — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T08:09:57Z",
+      "submittedAt": "2026-12-08T08:13:33Z",
+      "mergedAt": "2026-12-08T08:16:20Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
