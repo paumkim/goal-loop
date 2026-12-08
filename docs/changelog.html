@@ -8,6 +8,7 @@
 </aside>
 <main id="main"><h1>Changelog</h1>
 <!-- older behavior-change notes are archived in specs/archive/changelog-behavior-changes.html -->
+<!-- behavior-change:tool-claim-nudge — a false "tool unavailable" claim in the latest assistant turn now earns one polite system line naming the tool and the search remedy instead of being carried forward in every recap: the plugin registers its session tools unconditionally, but the Code Mode catalog is partial, so an unlisted tool is still callable via search; scoped to worker requests and to the latest assistant message, so it rides exactly one request; a non-plugin tool name, a user message, or a later reply yields nothing. Pinned by test/core/tool-claim.test.ts and test/plugin/host-hooks.test.ts. -->
 <!-- behavior-change:verify-check-id-collision-guard — parseVerifyChecks advances a generated check id past every id already in use, so an explicit id can no longer collide with an auto id and have its later required check silently dropped by resolveVerifyChecks' first-wins dedupe. -->
 <!-- behavior-change:report-body-digest-dedup — host-injected subagent reports are deduped by child id plus a digest of each report's own tag and body, so re-framing the same stale report (other context, user text, or a fold with sibling reports) no longer hands it a fresh key and re-admits it into the parent's wake cycle; each distinct generation still lands once and exact replays stay stale. -->
 <!-- behavior-change:tool-only-final-report — the judge digest keeps the parent's closing report even when the turn's last assistant message is tool-only (a final check); the newest text-bearing assistant message supplies [parent report] beside the tool evidence, while earlier narration stays dropped. -->
@@ -87,6 +88,7 @@
 <!-- behavior-change: rpc-plumbing-contract-tests — automated merge-next note for rpc-plumbing-contract-tests: 2 tracked files changed; commits: test(plumbing): pin the list-goal parser and abortable sleep contracts; changed paths: test/core/rpc-pump.test.ts, test/tui/wire.test.ts; no manual docs editing required -->
 <!-- behavior-change: docs-assistant-persistent-rag — automated merge-next note for docs-assistant-persistent-rag: 17 tracked files changed; commits: docs-assistant-persistent-rag: raise the tracked-file cap for the Q&amp;A snapshot, sync script and test; docs-assistant-persistent-rag: keep the assistant alive across pages and cache its corpus; changed paths:… -->
 <!-- changes:start -->
+<tr><td><code>2026-12-08 03:24 UTC</code></td><td>fix(plugin): nudge a false tool-unavailable claim back to the tool</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 03:18 UTC</code></td><td>docs-assistant-persistent-rag: raise the tracked-file cap for the Q&amp;A snapshot, sync script and test</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 03:11 UTC</code></td><td>docs-assistant-persistent-rag: keep the assistant alive across pages and cache its corpus</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 02:10 UTC</code></td><td>test(script): point the RPC/mirror wiring-audit checks at host-adapters.ts</td><td>commit</td></tr>
@@ -116,11 +118,10 @@
 <tr><td><code>2026-12-07 19:00 UTC</code></td><td>verify-cache-dead-path: drop the unreachable cross-call verification cache</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 18:15 UTC</code></td><td>compactor-dead-inflight-tracking: drop the write-only in-flight marker and its clock dependency</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 18:07 UTC</code></td><td>protected-root-guard: never bootstrap in home, filesystem root or their ancestors</td><td>commit</td></tr>
-<tr><td><code>2026-12-07 17:55 UTC</code></td><td>drop the pre-rename opencode-goal identity from current artifacts</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-08 03:11 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-08 03:24 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.

@@ -13,7 +13,7 @@ import { handleGoalLoopDirective } from "./goal-loop/raw-directive.ts"
 import { handleWorkDirective } from "./goal-loop/work-directive.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
 import { EVALUATOR_AGENT_ID } from "../core/judging/evaluator-agent.ts"
-import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER } from "../core/prompts.ts"
+import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER, toolAvailabilityNudge } from "../core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "../core/prompts.ts"
 import { trimCheckpointRecent } from "../core/prompts/shared.ts"
 
@@ -145,6 +145,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       injectFinalReportDirective()
       shapeMessagesForContext()
       injectTerminalReminder()
+      injectToolAvailabilityNudge()
       if (workerRequest) await injectMessagingHints()
 
       // CXXXVIII trims the judge's system prefix to its own identity so a ~7k-token AGENTS.md/SPEC.md block cannot
@@ -267,6 +268,16 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       function injectTerminalReminder(): void {
         const stillCarriesGoal = Array.isArray(event.messages) ? carriesGoalGrammar(event.messages) : false
         if (!live && stillCarriesGoal && controller.hasTerminalRecord(event.sessionID)) event.system.push({ type: "text", text: TERMINAL_REMINDER })
+      }
+
+      // A false "tool unavailable" claim is self-reinforcing: the model repeats it in every recap, so later
+      // turns trust the recap over the actual tool list. One polite line naming the tool and the search remedy
+      // breaks the loop. Scoped to the latest assistant turn (see toolAvailabilityNudge), so it rides exactly
+      // one request and disappears as soon as a newer reply or tool call supersedes the claim.
+      function injectToolAvailabilityNudge(): void {
+        if (!workerRequest || !Array.isArray(event.messages)) return
+        const nudge = toolAvailabilityNudge(event.messages)
+        if (nudge !== undefined) event.system.push({ type: "text", text: nudge })
       }
 
       // Unread hint and peer-parent signal for agent-to-agent messages. The unread nudge tells the recipient

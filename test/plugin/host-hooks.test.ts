@@ -114,6 +114,33 @@ describe("context hook step order", () => {
     expect(counts).toBe(1)
   })
 
+  test("a false tool-unavailable claim in the latest assistant turn gets one gentle line", async () => {
+    const hooks = await registerWith({
+      controller: {
+        commitForSession: () => ({ required: false }),
+        live: () => undefined,
+        activeCondition: () => undefined,
+        consumeFinalReport: () => undefined,
+        hasRecord: async () => false,
+        hasTerminalRecord: () => false,
+      },
+      messaging: { count: async () => 0 },
+      background: { otherParentAddresses: () => [] },
+    })
+    const system: Array<{ type: string; text: string }> = []
+    await hooks.context!({
+      sessionID: "ses_1",
+      agent: "build",
+      model: {},
+      system,
+      messages: [
+        { role: "user", content: [{ type: "text", text: "keep going" }] },
+        { role: "assistant", content: [{ type: "text", text: "goal_reset_context isn't in this session's tool set, so I carried the recap forward." }] },
+      ],
+    })
+    expect(system.map((entry) => entry.text)).toEqual([expect.stringContaining('search("goal_reset_context")'), AGENT_MESSAGE_INTERPRETATION])
+  })
+
   test("an evaluator child keeps only the judge identity prefix and never touches the mailbox", async () => {
     const identity = "You are the Evaluator, a subagent shipped by the goal-loop plugin"
     let counts = 0
@@ -132,7 +159,13 @@ describe("context hook step order", () => {
       { type: "text", text: "a ~7k-token AGENTS.md block" },
       { type: "text", text: `${identity} with the rubric` },
     ]
-    await hooks.context!({ sessionID: "ses_1", agent: EVALUATOR_AGENT_ID, model: { providerID: "openrouter" }, system })
+    await hooks.context!({
+      sessionID: "ses_1",
+      agent: EVALUATOR_AGENT_ID,
+      model: { providerID: "openrouter" },
+      system,
+      messages: [{ role: "assistant", content: [{ type: "text", text: "goal_reset_context isn't available here." }] }],
+    })
     expect(system.map((entry) => entry.text)).toEqual([`${identity} with the rubric`])
     expect(counts).toBe(0)
   })
