@@ -6,6 +6,8 @@ import plugin from "../../index.ts"
 import { STANDBY_PREFIX, standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
 import { mergeTurnWakeText } from "../../src/core/prompts.ts"
 import { isMessageWake, repository, repositoryWithBranch, coordinatorRepository, coordinatorWorktree, standbyToolContext, captureStandbyTick, settle, context } from "./helpers"
+import { createRpcWiring } from "../../src/plugin/host-adapters.ts"
+import { GoalRpc } from "../../src/runtime/rpc.ts"
 
 describe("commit rules follow a session move", () => {
   const flush = async () => {
@@ -489,5 +491,46 @@ describe("plugin setup", () => {
     } finally {
       await dispose?.()
     }
+  })
+})
+
+/**
+ * The RPC/emitter wiring is a factory now. The controller, messaging and the commands hold
+ * its stable forwarder from setup start, so the one behavior to pin is that forwarder's
+ * before/after-register split and the late-bound work status.
+ */
+describe("createRpcWiring", () => {
+  test("the stable emitter drops events until register, then forwards to the RPC surface", async () => {
+    const emitted: Array<{ name: string; payload: unknown }> = []
+    let registered: { contract: unknown; handlers: unknown } | undefined
+    const ctx = {
+      rpc: {
+        register: async (contract: unknown, handlers: unknown) => {
+          registered = { contract, handlers }
+          return { events: { emit: async (name: string, payload: unknown) => void emitted.push({ name, payload }) } }
+        },
+      },
+    }
+    const log = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} }
+    const wiring = createRpcWiring({ ctx: ctx as any, log: log as any, probe: false })
+    // Before register(): dropped, never thrown (the controller holds this forwarder from setup start).
+    wiring.emitter.changed("ses_1", null)
+    wiring.emitter.notice({ sessionID: "ses_1", kind: "loop", level: "info", title: "t", message: "m" } as any)
+    wiring.emitTab("ses_1")
+    expect(emitted).toEqual([])
+
+    const savedMirror = process.env.GOAL_LOOP_MIRROR
+    process.env.GOAL_LOOP_MIRROR = "false" // canonical false: no backstop mirror file is written
+    try {
+      await wiring.register({} as any)
+      expect(registered?.contract).toBe(GoalRpc)
+      wiring.emitter.changed("ses_1", null)
+      wiring.emitTab("ses_2")
+    } finally {
+      if (savedMirror === undefined) delete process.env.GOAL_LOOP_MIRROR
+      else process.env.GOAL_LOOP_MIRROR = savedMirror
+    }
+    expect(emitted.map((entry) => entry.name)).toEqual(["changed", "tab"])
+    expect(emitted[1]?.payload).toEqual({ sessionID: "ses_2" })
   })
 })
