@@ -672,6 +672,22 @@ trim() {
   printf '%s' "$1" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//'
 }
 
+# One repo-relative scope form. A `./` prefix, a `.` segment, duplicate slashes and a trailing
+# `/` all name the same path, so they are stripped before a scope is stored or compared. Without
+# this, `./docs/x` neither overlapped `docs` at claim nor matched the committed path `docs/x` at
+# submit. Absolute paths and `..` segments are refused by the caller: they never name a file in
+# a git diff, which is always repo-relative.
+normalize_path() {
+  local out="" seg
+  local -a segs=()
+  IFS=/ read -r -a segs <<<"$1"
+  for seg in "${segs[@]}"; do
+    case "$seg" in ''|.) continue ;; esac
+    out="${out:+$out/}$seg"
+  done
+  printf '%s' "${out:-.}"
+}
+
 # path_in_scopes <file> <comma-separated-scopes> — segment-boundary prefix match plus shell globs.
 #   "packages/coordinator/**"   matches packages/coordinator and everything below it
 #   "src/core/types.ts"        matches exactly that file
@@ -686,8 +702,9 @@ path_in_scopes() {
   local IFS=$', \t\n'
   read -ra scopes <<<"$2"
   for raw in "${scopes[@]}"; do
-    s=$(trim "$raw")
-    [ -z "$s" ] && continue
+    raw=$(trim "$raw")
+    [ -z "$raw" ] && continue
+    s=$(normalize_path "$raw")
     s="${s%/}"
     s="${s%/\*\*}"
     s="${s%/\*}"
@@ -834,12 +851,11 @@ ensure_node_modules() {
 }
 
 paths_overlap() {
-  local a="$1" b="$2"
-  [ -z "$a" ] && return 1
-  [ -z "$b" ] && return 1
+  [ -z "$1" ] && return 1
+  [ -z "$2" ] && return 1
   local aa bb
-  aa=$(printf '%s' "$a" | sed 's:/*$::')
-  bb=$(printf '%s' "$b" | sed 's:/*$::')
+  aa=$(normalize_path "$1")
+  bb=$(normalize_path "$2")
   case "$aa" in
     "$bb"|"$bb"/*) return 0 ;;
   esac
@@ -899,7 +915,8 @@ check_overlap() {
 # Coarse semantic module for a repo-relative path. Two leases that touch different files of the same module share an
 # API/test surface even when no declared path literally overlaps — surface that as a warning, never a blocker.
 module_of() {
-  local p="${1%/}"
+  local p
+  p=$(normalize_path "$1")
   case "$p" in
     src/core/*) printf 'src/core' ;;
     src/runtime/*) printf 'src/runtime' ;;
@@ -1025,11 +1042,26 @@ do_claim() {
   # canonicalize the scope list: accept comma- and/or whitespace-separated input and store
   # comma-joined. Paths in this repo never contain spaces; a space in --paths used to
   # silently become one bogus scope token, disabling the overlap check for it.
+  # Each entry is normalized to one repo-relative form, and a form that can never match a
+  # committed path is refused here rather than stored un-checkable (see normalize_path).
   if [ -n "$paths" ]; then
     local -a _ptoks=() _out_paths=()
     local _p
     IFS=$', \t\n' read -r -a _ptoks <<<"$paths"
-    for _p in "${_ptoks[@]}"; do [ -n "$_p" ] && _out_paths+=("$_p"); done
+    for _p in "${_ptoks[@]}"; do
+      [ -n "$_p" ] || continue
+      case "$_p" in
+        /*)
+          printf 'error: --paths entries are repo-relative; %s is absolute\n' "$_p" >&2
+          exit 1 ;;
+      esac
+      case "/$_p/" in
+        */../*)
+          printf 'error: --paths entries must not contain a .. segment; %s is not a repo scope\n' "$_p" >&2
+          exit 1 ;;
+      esac
+      _out_paths+=("$(normalize_path "$_p")")
+    done
     paths=$(IFS=','; printf '%s' "${_out_paths[*]}")
   fi
 
