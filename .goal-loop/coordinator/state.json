@@ -5407,15 +5407,18 @@
     },
     "host-platform-helper": {
       "agent": "subq-savant",
-      "paths": "src/core/foundation/host-platform.ts,test/core/host-platform.test.ts,script/gate/bloat-budget.json",
+      "paths": "src/core/foundation/host-platform.ts,test/core/host-platform.test.ts,script/gate/bloat-budget.json,script/gate/codequality.ts",
       "branch": "wt/host-platform-helper",
       "worktree": "worktree/wt-host-platform-helper",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-08T09:03:47Z",
-      "activityAt": "2026-12-08T09:13:45Z",
-      "activity": "re-claimed to add the bloat cap bump",
+      "activityAt": "2026-12-08T09:41:35Z",
+      "activity": "submitted host-platform-helper — awaiting merge",
       "session": "ses_dab2373cbffelTUdQGWMf1PrcA",
-      "sessionAt": "2026-12-08T09:03:47Z"
+      "sessionAt": "2026-12-08T09:03:47Z",
+      "submittedAt": "2026-12-08T09:41:35Z",
+      "mergedAt": "2026-12-08T09:44:30Z",
+      "mergedInto": "dev"
     },
     "dossier-verification-variants": {
       "agent": "build",
@@ -5431,6 +5434,18 @@
       "submittedAt": "2026-12-08T09:25:54Z",
       "mergedAt": "2026-12-08T09:35:33Z",
       "mergedInto": "dev"
+    },
+    "event-pump-error-paths": {
+      "agent": "build",
+      "paths": "test/plugin/event-pump-prune.test.ts",
+      "branch": "wt/event-pump-error-paths",
+      "worktree": "worktree/wt-event-pump-error-paths",
+      "status": "claimed",
+      "createdAt": "2026-12-08T09:41:16Z",
+      "activityAt": "2026-12-08T09:41:16Z",
+      "activity": "claimed event-pump-error-paths — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T09:41:16Z"
     }
   },
   "mergeLock": null,
