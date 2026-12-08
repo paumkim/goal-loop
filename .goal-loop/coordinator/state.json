@@ -5674,15 +5674,18 @@
     },
     "session-scoped-handoff": {
       "agent": "build",
-      "paths": "src/plugin/goal-loop/handoff-note.ts,src/plugin/goal-loop/work-directive.ts,src/plugin/hooks/events.ts,src/plugin/hooks/tools.ts,src/plugin/setup.ts,test/plugin/work-loop.test.ts,test/plugin/reset.test.ts,test/plugin/event-pump-prune.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html",
+      "paths": "script/gate/bloat-budget.json,src/plugin/goal-loop/handoff-note.ts,src/plugin/goal-loop/work-directive.ts,src/plugin/hooks/events.ts,src/plugin/hooks/tools.ts,src/plugin/setup.ts,test/plugin/work-loop.test.ts,test/plugin/reset.test.ts,test/plugin/event-pump-prune.test.ts,GLOSSARY.md,SPEC.md",
       "branch": "wt/session-scoped-handoff",
       "worktree": "worktree/wt-session-scoped-handoff",
-      "status": "claimed",
-      "createdAt": "2026-12-08T16:40:55Z",
-      "activityAt": "2026-12-08T16:40:55Z",
-      "activity": "claimed session-scoped-handoff — ready for work",
-      "session": "ses_da9a9161dffe6W0dWgrftJkBpC",
-      "sessionAt": "2026-12-08T16:40:55Z"
+      "status": "done",
+      "createdAt": "2026-12-08T16:55:58Z",
+      "activityAt": "2026-12-08T17:28:42Z",
+      "activity": "submitted session-scoped-handoff — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T16:55:58Z",
+      "submittedAt": "2026-12-08T17:28:42Z",
+      "mergedAt": "2026-12-08T17:44:11Z",
+      "mergedInto": "dev"
     },
     "local-context-watch-recovery-edges": {
       "agent": "build",
