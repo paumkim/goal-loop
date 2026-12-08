@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { testRender } from "@opentui/solid"
+import { TextAttributes } from "@opentui/core"
 import type { JSX } from "@opentui/solid"
 import tuiPlugin from "../../src/tui/app.tsx"
 import { hudGoal, hudTheme } from "./render-fixtures.tsx"
@@ -46,7 +47,7 @@ interface ShownDialog {
 interface Layer {
   readonly mode: string
   readonly enabled?: () => boolean
-  readonly commands: readonly { readonly id: string; readonly enabled?: () => boolean }[]
+  readonly commands: readonly { readonly id: string; readonly enabled?: () => boolean; readonly run?: (input?: string, event?: unknown) => void | false }[]
 }
 
 type LayerFactory = () => Layer
@@ -95,6 +96,9 @@ const createApp = (overrides: { theme?: unknown } = {}) => {
   const pumpSignals: AbortSignal[] = []
   const getCalls: unknown[] = []
   const getLocations: unknown[] = []
+  const copyCalls: string[] = []
+  const navigations: unknown[] = []
+  const tabsOpened: string[] = []
   const dialogShows: ShownDialog[] = []
   const dialogSets: unknown[] = []
   let getPayload: unknown = { goal: null }
@@ -151,15 +155,15 @@ const createApp = (overrides: { theme?: unknown } = {}) => {
         clear: () => {},
         confirm: async () => true,
       },
-      tabs: { open: () => {} },
-      router: { navigate: () => {}, current: () => ({ type: "session", sessionID: "ses_app" }) },
+      tabs: { open: (sessionID: string) => { tabsOpened.push(sessionID) } },
+      router: { navigate: (target: unknown) => { navigations.push(target) }, current: () => ({ type: "session", sessionID: "ses_app" }) },
     },
     keymap: {
       layer: (factory: LayerFactory) => {
         layers.push(factory)
       },
     },
-    renderer: { copyToClipboardOSC52: () => true },
+    renderer: { copyToClipboardOSC52: (text: string) => { copyCalls.push(text); return true } },
     attention: { notify: () => {} },
   }
   const cleanup = tuiPlugin.setup(context as unknown as Parameters<typeof tuiPlugin.setup>[0]) as unknown as () => void
@@ -177,6 +181,9 @@ const createApp = (overrides: { theme?: unknown } = {}) => {
     pumpSignals,
     getCalls,
     getLocations,
+    copyCalls,
+    navigations,
+    tabsOpened,
     dialogShows,
     dialogSets,
     setGetPayload: (value: unknown) => {
@@ -435,5 +442,242 @@ describe("the TUI app composition root wire-up (behavioral, real setup)", () => 
     expect([...app.unsubscribed].sort()).toEqual([...app.dataHandlers.keys()].sort())
     expect(app.pumpSignals).toHaveLength(3)
     expect(app.pumpSignals.every((signal) => signal.aborted)).toBe(true)
+  })
+})
+
+/** First painted occurrence of `needle`: its row is the y cell, its column the x cell. */
+const findIn = (frame: string, needle: string): { x: number; y: number } | undefined => {
+  const lines = frame.split("\n")
+  for (let y = 0; y < lines.length; y++) {
+    const x = lines[y]!.indexOf(needle)
+    if (x !== -1) return { x, y }
+  }
+  return undefined
+}
+
+const pillRowOf = (frame: string): number =>
+  frame.split("\n").findIndex((row) => row.includes("▴") || row.includes("▾"))
+
+/** Foreign live goals in list order, one per session. */
+const foreignGoals = (count: number) =>
+  Array.from({ length: count }, (_, index) => hudGoal({ id: `goal_other_${index + 1}`, sessionID: `ses_other_${index + 1}`, status: "active" }))
+
+/** Invoke a command the status layer advertises, exactly as the host's keymap would. */
+const runStatusCommand = (app: ReturnType<typeof createApp>, id: string) => {
+  const command = statusDialogLayer(app)?.commands.find((candidate) => candidate.id === id)
+  if (!command) throw new Error(`no ${id} command on the status layer`)
+  command.run?.()
+}
+
+describe("the status dialog shell wiring (behavioral, real setup)", () => {
+  test("opening the dialog takes down an open HUD card and disarms its Esc layer", async () => {
+    const app = createApp()
+    app.setGetPayload({ goal: hudGoal({ sessionID: "ses_app", directory: app.directory }) })
+    const setup = await mountSlot(app)
+    try {
+      app.streams.get("changed")?.push({ data: { sessionID: "ses_app", goal: hudGoal({ sessionID: "ses_app", directory: app.directory }) } })
+      await flush()
+      await setup.renderOnce()
+      const pillRow = pillRowOf(pillFrame(setup))
+      expect(pillRow).toBeGreaterThanOrEqual(0)
+      await setup.mockMouse.click(2, pillRow)
+      await setup.renderOnce()
+      expect(pillFrame(setup)).toContain("▾") // the card is open
+      const dismiss = app.layers.map((factory) => factory()).find((layer) => layer.commands.some((command) => command.id === "goal.hud.dismiss"))
+      expect(dismiss?.enabled?.()).toBe(true)
+      await openStatusDialog(app)
+      await setup.renderOnce()
+      // The dialog is the deeper zoom level: the card behind it is redundant chrome, and its
+      // priority-100 Esc layer must not compete with the modal's own.
+      expect(pillFrame(setup)).toContain("▴")
+      expect(dismiss?.enabled?.()).toBe(false)
+    } finally {
+      await setup.renderer.destroy()
+      app.dispose()
+    }
+  })
+
+  test("hovering the dialog's esc affordance brightens it", async () => {
+    const app = createApp()
+    try {
+      app.setGetPayload({ goal: hudGoal({ sessionID: "ses_app", directory: app.directory }) })
+      await openStatusDialog(app)
+      const setup = await renderShownDialog(app.dialogShows[0]!)
+      const esc = escCell(setup.captureCharFrame())
+      expect(esc).toBeDefined()
+      const escAttributes = () => setup.captureSpans().lines.flatMap((line) => line.spans).find((span) => span.text === "esc")?.attributes ?? 0
+      expect(escAttributes() & TextAttributes.BOLD).toBe(0)
+      await setup.mockMouse.moveTo(esc!.x, esc!.y)
+      await setup.renderOnce()
+      expect(escAttributes() & TextAttributes.BOLD).not.toBe(0)
+      await setup.renderer.destroy()
+    } finally {
+      app.dispose()
+    }
+  })
+
+  test("clicking the footer copy button copies the condition and flashes the in-modal ack", async () => {
+    const app = createApp()
+    try {
+      app.setGetPayload({ goal: hudGoal({ sessionID: "ses_app", directory: app.directory }) })
+      await openStatusDialog(app)
+      const setup = await renderShownDialog(app.dialogShows[0]!)
+      const copy = findIn(setup.captureCharFrame(), "copy condition")
+      expect(copy).toBeDefined()
+      await setup.mockMouse.click(copy!.x, copy!.y)
+      await setup.renderOnce()
+      expect(app.copyCalls).toEqual([hudGoal().condition])
+      // Host toasts do not render above the modal, so the footer itself acknowledges the copy.
+      expect(setup.captureCharFrame()).toMatch(/(✓|\+) copied/)
+      await setup.renderer.destroy()
+    } finally {
+      app.dispose()
+    }
+  })
+
+  test("the r chord copies the evaluator reason scoped to the dialog session", async () => {
+    const app = createApp()
+    try {
+      app.setGetPayload({ goal: hudGoal({ sessionID: "ses_app", directory: app.directory }) })
+      await openStatusDialog(app)
+      const setup = await renderShownDialog(app.dialogShows[0]!)
+      runStatusCommand(app, "goal.status.copy-evaluator-reason")
+      expect(app.copyCalls).toHaveLength(1)
+      expect(app.copyCalls[0]).toBe(hudGoal().reason)
+      await setup.renderOnce()
+      expect(setup.captureCharFrame()).toMatch(/(✓|\+) copied/)
+      await setup.renderer.destroy()
+    } finally {
+      app.dispose()
+    }
+  })
+
+  test("the t chord cycles overview → ledger → dossier and back", async () => {
+    const app = createApp()
+    try {
+      app.setGetPayload({ goal: hudGoal({ sessionID: "ses_app", directory: app.directory }) })
+      await openStatusDialog(app)
+      const setup = await renderShownDialog(app.dialogShows[0]!)
+      expect(setup.captureCharFrame()).not.toContain("Goal dossier")
+      runStatusCommand(app, "goal.status.view-toggle")
+      await setup.renderOnce()
+      expect(setup.captureCharFrame()).not.toContain("Goal dossier") // the ledger is a history view
+      runStatusCommand(app, "goal.status.view-toggle")
+      await setup.renderOnce()
+      expect(setup.captureCharFrame()).toContain("Goal dossier")
+      runStatusCommand(app, "goal.status.view-toggle")
+      await setup.renderOnce()
+      expect(setup.captureCharFrame()).not.toContain("Goal dossier")
+      await setup.renderer.destroy()
+    } finally {
+      app.dispose()
+    }
+  })
+
+  test("the m chord expands and folds the elsewhere block through the same flag as its fold row", async () => {
+    const app = createApp()
+    try {
+      app.setGetPayload({ goal: hudGoal({ sessionID: "ses_app", directory: app.directory }) })
+      app.setListPayload({ goals: foreignGoals(6) })
+      await openStatusDialog(app)
+      await flush()
+      const setup = await renderShownDialog(app.dialogShows[0]!)
+      expect(setup.captureCharFrame()).toContain("+2 more")
+      runStatusCommand(app, "goal.status.elsewhere-more")
+      await setup.renderOnce()
+      expect(setup.captureCharFrame()).toContain("fold to 4")
+      runStatusCommand(app, "goal.status.elsewhere-more")
+      await setup.renderOnce()
+      expect(setup.captureCharFrame()).toContain("+2 more")
+      await setup.renderer.destroy()
+    } finally {
+      app.dispose()
+    }
+  })
+
+  test("the p chord toggles the pinned condition the footer paints", async () => {
+    const app = createApp()
+    try {
+      app.setGetPayload({ goal: hudGoal({ sessionID: "ses_app", directory: app.directory }) })
+      await openStatusDialog(app)
+      const setup = await renderShownDialog(app.dialogShows[0]!)
+      expect(setup.captureCharFrame()).toContain("pin condition")
+      runStatusCommand(app, "goal.status.pin")
+      await setup.renderOnce()
+      expect(setup.captureCharFrame()).toContain("unpin condition")
+      runStatusCommand(app, "goal.status.pin")
+      await setup.renderOnce()
+      expect(setup.captureCharFrame()).toContain("pin condition")
+      await setup.renderer.destroy()
+    } finally {
+      app.dispose()
+    }
+  })
+
+  test("the scroll chords reach the dialog's real scrollbox", async () => {
+    const app = createApp()
+    try {
+      app.setGetPayload({ goal: hudGoal({ sessionID: "ses_app", directory: app.directory }) })
+      await openStatusDialog(app)
+      const setup = await renderShownDialog(app.dialogShows[0]!)
+      runStatusCommand(app, "goal.status.view-toggle")
+      runStatusCommand(app, "goal.status.view-toggle") // the dossier is the long document
+      await setup.renderOnce()
+      const top = setup.captureCharFrame()
+      expect(top).toContain("Goal dossier")
+      expect(top).not.toContain("_goal-loop dossier · source: plugin record")
+      runStatusCommand(app, "goal.status.end")
+      await setup.renderOnce()
+      const bottom = setup.captureCharFrame()
+      // The document's tail is only on screen if the chord actually reached the scrollbox.
+      expect(bottom).toContain("_goal-loop dossier · source: plugin record")
+      expect(bottom).not.toContain("Goal dossier")
+      runStatusCommand(app, "goal.status.home")
+      await setup.renderOnce()
+      expect(setup.captureCharFrame()).toContain("Goal dossier")
+      await setup.renderer.destroy()
+    } finally {
+      app.dispose()
+    }
+  })
+
+  test("the digit chords route to the matching elsewhere session", async () => {
+    const app = createApp()
+    try {
+      app.setGetPayload({ goal: hudGoal({ sessionID: "ses_app", directory: app.directory }) })
+      app.setListPayload({ goals: foreignGoals(2) })
+      await openStatusDialog(app)
+      await flush()
+      runStatusCommand(app, "goal.status.transcript-2")
+      expect(app.navigations).toEqual([{ type: "session", sessionID: "ses_other_2" }])
+      expect(app.tabsOpened).toEqual([])
+    } finally {
+      app.dispose()
+    }
+  })
+
+  test("tool activity paints the pill's activity word, ignores a signal with no session, and an interruption clears it", async () => {
+    const app = createApp()
+    const setup = await mountSlot(app)
+    try {
+      app.streams.get("changed")?.push({ data: { sessionID: "ses_app", goal: hudGoal({ sessionID: "ses_app", directory: app.directory }) } })
+      await flush()
+      await setup.renderOnce()
+      const started = app.dataHandlers.get("session.tool.input.started")
+      expect(started).toBeDefined()
+      const resting = pillFrame(setup)
+      started?.({ data: { id: "call-1", name: "bash" } }) // no sessionID: the one field noteSignal guards
+      await setup.renderOnce()
+      expect(pillFrame(setup)).toBe(resting)
+      started?.({ data: { sessionID: "ses_app", id: "call-1", name: "bash" } })
+      await setup.renderOnce()
+      expect(pillFrame(setup)).toContain("running")
+      app.dataHandlers.get("session.execution.interrupted")?.({ data: { sessionID: "ses_app" } })
+      await setup.renderOnce()
+      expect(pillFrame(setup)).not.toContain("running")
+    } finally {
+      await setup.renderer.destroy()
+      app.dispose()
+    }
   })
 })
