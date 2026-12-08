@@ -5522,6 +5522,35 @@
       "submittedAt": "2026-12-08T11:28:36Z",
       "mergedAt": "2026-12-08T11:31:34Z",
       "mergedInto": "dev"
+    },
+    "loop-package-residual-branches": {
+      "agent": "build",
+      "paths": "packages/loop",
+      "branch": "wt/loop-package-residual-branches",
+      "worktree": "worktree/wt-loop-package-residual-branches",
+      "status": "done",
+      "createdAt": "2026-12-08T11:38:05Z",
+      "activityAt": "2026-12-08T11:38:05Z",
+      "activity": "claimed loop-package-residual-branches — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T11:38:05Z",
+      "releasedAt": "2026-12-08T11:42:07Z",
+      "releaseReason": "released"
+    },
+    "changed-paths-quoting-residuals": {
+      "agent": "build",
+      "paths": "src/core/coordinator/changed-paths.ts,test/core/changed-paths.test.ts",
+      "branch": "wt/changed-paths-quoting-residuals",
+      "worktree": "worktree/wt-changed-paths-quoting-residuals",
+      "status": "done",
+      "createdAt": "2026-12-08T11:48:44Z",
+      "activityAt": "2026-12-08T11:55:30Z",
+      "activity": "submitted changed-paths-quoting-residuals — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T11:48:44Z",
+      "submittedAt": "2026-12-08T11:55:30Z",
+      "mergedAt": "2026-12-08T11:58:31Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
