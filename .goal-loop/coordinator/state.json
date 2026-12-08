@@ -5057,13 +5057,15 @@
       "paths": "src/core/foundation/workflow.ts,test/coordinator/bootstrap.test.ts,test/core/workflow-presence-probes.test.ts",
       "branch": "wt/startup-scaffold-proof-reads",
       "worktree": "worktree/wt-startup-scaffold-proof-reads",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-08T01:27:14Z",
       "activityAt": "2026-12-08T01:50:38Z",
       "activity": "submitted startup-scaffold-proof-reads — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
       "sessionAt": "2026-12-08T01:27:14Z",
-      "submittedAt": "2026-12-08T01:50:38Z"
+      "submittedAt": "2026-12-08T01:50:38Z",
+      "mergedAt": "2026-12-08T02:16:11Z",
+      "mergedInto": "dev"
     },
     "changelog-archive-rotate": {
       "agent": "build",
