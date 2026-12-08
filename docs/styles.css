@@ -188,14 +188,24 @@ td .copybtn{top:.25rem;right:.3rem;padding:.2rem .45rem;font-size:.65rem}
 
 /* ---------- docs assistant ---------- */
 .assistant-intro{max-width:72ch}
+body:has(.chat-dock){padding-bottom:7rem}
+.chat-dock{
+  position:fixed;left:50%;bottom:max(1rem,env(safe-area-inset-bottom));transform:translateX(-50%);
+  width:min(760px,calc(100% - 2rem));z-index:20;
+}
 .chat{
-  border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);
-  box-shadow:var(--shadow);overflow:hidden;margin:var(--sp-4) 0;
+  border:1px solid var(--line);border-radius:var(--r-lg);
+  background:color-mix(in srgb,var(--panel) 92%, transparent);
+  -webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);
+  box-shadow:var(--shadow),0 14px 44px color-mix(in srgb,var(--ink) 14%,transparent);
+  overflow:hidden;margin:0;
 }
 .chat-log{
   display:flex;flex-direction:column;gap:var(--sp-3);padding:var(--sp-4);
-  max-height:min(60vh,560px);overflow-y:auto;
+  max-height:min(45vh,420px);overflow-y:auto;
 }
+.chat-log:empty{display:none}
+.chat-log:empty + .chat-form{border-top:none}
 .msg{
   max-width:min(100%,72ch);padding:.7rem .95rem;border:1px solid var(--line);
   border-radius:var(--r-md);background:var(--panel2);
@@ -330,6 +340,8 @@ td .copybtn{top:.25rem;right:.3rem;padding:.2rem .45rem;font-size:.65rem}
   .foot-credits{font-size:.75rem}
   .chat-form{flex-wrap:wrap}
   .chat-form textarea{flex-basis:100%}
+  .chat-dock{width:calc(100% - 1rem);bottom:max(.5rem,env(safe-area-inset-bottom))}
+  .chat-log{max-height:40vh}
 }
 
 /* ---------- motion ---------- */
