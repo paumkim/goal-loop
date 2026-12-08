@@ -312,7 +312,20 @@ merge_next_preflight() {
       local rebased_tip
       rebased_tip=$(git -C "$rebase_wt" rev-parse HEAD 2>/dev/null || printf '')
       [ -n "$rebased_tip" ] || fail "could not read the rebased tip; dev untouched"
+      # Sync the claimant's worktree forward BEFORE the ref moves, while its index still is the
+      # honest old tip. Otherwise every rebased file reads as uncommitted work there and the
+      # cleanup preserves the rebase delta itself as a "saved ref" (applying it would revert this
+      # merge). read-tree -m -u carries non-conflicting local changes forward and refuses
+      # (changing nothing) when they conflict, so real work is never lost; on refusal the
+      # existing saved-ref path preserves it as before.
+      local wt_synced=0
+      if [ -d "$wt_abs" ] && [ "$(git -C "$wt_abs" symbolic-ref -q HEAD 2>/dev/null || printf '')" = "refs/heads/$branch" ] &&
+         git -C "$wt_abs" read-tree -m -u "$branch" "$rebased_tip" >/dev/null 2>&1; then
+        wt_synced=1
+        printf 'drift: synced %s to the rebased tip (no worktree work lost)\n' "$wt_rel" >&2
+      fi
       if ! git -C "$MAIN_ROOT" update-ref "refs/heads/$branch" "$rebased_tip"; then
+        [ "$wt_synced" -eq 1 ] && git -C "$wt_abs" read-tree -m -u "$rebased_tip" "$branch" >/dev/null 2>&1
         fail "could not advance $branch to its rebased tip; dev untouched"
       fi
       auto_rebased=1

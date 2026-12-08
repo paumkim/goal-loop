@@ -286,6 +286,40 @@ describe("coordinator lease race fixes", () => {
     expect(git(dir, ["show", "dev:a.txt"]).trim()).toBe("a")
     expect(git(dir, ["show", "dev:b.txt"]).trim()).toBe("b")
     expect(lease("b").status).toBe("done")
+    // The worktree had no work of its own, so the rebase delta must not be preserved as
+    // "uncommitted work": applying such a ref would revert this very merge.
+    expect(out).not.toContain("preserved as a saved ref")
+    expect(git(dir, ["for-each-ref", "--format=%(refname)", "refs/coordinator/saved/"])).toBe("")
+  })
+
+  test("merge-next --wait still preserves a worktree's real uncommitted work", () => {
+    setup("true")
+    expect(run(dir, ["claim", "a", "--agent", "t", "--paths", "a.txt"]).status).toBe(0)
+    expect(run(dir, ["claim", "b", "--agent", "t", "--paths", "b.txt"]).status).toBe(0)
+    const wtA = join(dir, "worktree", "wt-a")
+    const wtB = join(dir, "worktree", "wt-b")
+    writeFileSync(join(wtA, "a.txt"), "a\n")
+    git(wtA, ["add", "-A"])
+    git(wtA, ["commit", "-q", "-m", "a"], "2026-11-02T10:00:00+00:00")
+    expect(run(wtA, ["submit"]).status).toBe(0)
+    expect(run(wtA, ["merge-next"]).status).toBe(0) // dev advances under b
+
+    writeFileSync(join(wtB, "b.txt"), "b\n")
+    git(wtB, ["add", "-A"])
+    git(wtB, ["commit", "-q", "-m", "b"], "2026-11-02T10:01:00+00:00")
+    expect(run(wtB, ["submit"]).status).toBe(0)
+    // Work left behind after submit: the merge must never land without preserving it.
+    writeFileSync(join(wtB, "b.txt"), "b\nlocal edit\n")
+
+    const result = run(wtB, ["merge-next", "--wait"])
+    expect(result.status).toBe(0)
+    expect(`${result.stderr}${result.stdout}`).toContain("preserved as a saved ref")
+    const refs = git(dir, ["for-each-ref", "--format=%(refname)", "refs/coordinator/saved/"]).trim().split("\n").filter(Boolean)
+    expect(refs.length).toBe(1)
+    const ref = refs[0]!
+    expect(git(dir, ["show", `${ref}:b.txt`])).toBe("b\nlocal edit\n")
+    // ...and only that: the rebase delta (a.txt from dev) is not part of the saved work.
+    expect(git(dir, ["diff", "--name-only", `${ref}^`, ref]).trim()).toBe("b.txt")
   })
 
   test("a stale --wait landing runs the gate exactly once (merged tree only, no rebased-tree re-check)", () => {
