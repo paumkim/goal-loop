@@ -78,4 +78,51 @@ describe("watcher error reporting", () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  test("a root whose watch throws synchronously is reported and skipped, and the other roots stay watched", () => {
+    const base = mkdtempSync(join(tmpdir(), "lc-watch-partial-"))
+    const missing = join(base, "does-not-exist")
+    const reported: unknown[] = []
+    const handle = startWatcher([missing, base], () => undefined, [], 50, (error) => {
+      reported.push(error)
+    })
+    try {
+      // The bad root was dropped before it could take the good one down with it.
+      expect(handle.roots).toHaveLength(1)
+      expect(handle.roots[0]?.root).toBe(base)
+      expect(reported).toHaveLength(1)
+      expect(String(reported[0])).toContain(missing)
+      expect(String(reported[0])).toContain("ENOENT")
+      // Nothing has been emitted yet; the counter reads through the getter.
+      expect(handle.emitted).toBe(0)
+    } finally {
+      handle.close()
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
+
+  test("without onError, a synchronously unwatchable root writes the stderr line and is skipped", () => {
+    const base = mkdtempSync(join(tmpdir(), "lc-watch-partial-"))
+    const missing = join(base, "does-not-exist")
+    const originalWrite = process.stderr.write.bind(process.stderr)
+    const lines: string[] = []
+    try {
+      process.stderr.write = ((chunk: unknown) => {
+        lines.push(String(chunk))
+        return true
+      }) as typeof process.stderr.write
+      const handle = startWatcher([missing], () => undefined, [], 50)
+      try {
+        expect(handle.roots).toHaveLength(0)
+        expect(lines).toHaveLength(1)
+        expect(lines[0]).toContain("local-context: cannot watch")
+        expect(lines[0]).toContain(missing)
+      } finally {
+        handle.close()
+      }
+    } finally {
+      process.stderr.write = originalWrite
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
 })

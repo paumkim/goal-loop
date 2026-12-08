@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Database } from "bun:sqlite"
-import { EventStore, EVENTS_SCHEMA, recentEvents, searchEvents, getEvent, ftsQueryFrom } from "../src/store.ts"
+import { EventStore, EVENTS_SCHEMA, recentEvents, searchEvents, getEvent, ftsQueryFrom, recreateDatabase } from "../src/store.ts"
 import type { ContextEvent } from "../src/events.ts"
 
 const event = (overrides: Partial<ContextEvent> = {}): ContextEvent => ({
@@ -150,5 +150,24 @@ describe("search + filters", () => {
     expect(getEvent(db, 3)?.summary).toBe("shell cargo build exit=1")
     expect(getEvent(db, 999)).toBeNull()
     db.close()
+  })
+})
+
+describe("recreateDatabase", () => {
+  test("removes the database file and its WAL/SHM sidecars", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lc-recreate-"))
+    try {
+      const path = join(dir, "events.db")
+      for (const file of [path, `${path}-wal`, `${path}-shm`]) writeFileSync(file, "stale")
+      recreateDatabase(path)
+      // Leaving a sidecar behind would resurrect the corrupt bytes on the next open.
+      for (const file of [path, `${path}-wal`, `${path}-shm`]) expect(existsSync(file)).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("an in-memory database is left alone", () => {
+    expect(() => recreateDatabase(":memory:")).not.toThrow()
   })
 })
