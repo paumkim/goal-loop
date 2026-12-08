@@ -319,3 +319,11 @@ describe("fileStampOf: one shared stamp for every dossier exporter", () => {
     }
   })
 })
+describe("retired shared record helpers", () => {
+  test("iterationList is not exported", async () => {
+    // The five record tables that shared it now format their own column; a leftover export
+    // would invite a sixth reader of a helper nobody owns.
+    const dossier = await import("../../src/core/evidence/dossier.ts")
+    expect("iterationList" in dossier).toBe(false)
+  })
+})

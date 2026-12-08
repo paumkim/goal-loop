@@ -64,3 +64,11 @@ describe("surviving prompt shapes", () => {
     expect(block).not.toContain("<loop")
   })
 })
+
+describe("retired prompt constants", () => {
+  test("the re-anchor history window is not exported", async () => {
+    // loopReanchor is a retired builder; its window constant must not survive as a live-looking knob.
+    const shared = await import("../../src/core/prompts/shared.ts")
+    expect("REANCHOR_HISTORY_INJECT_LIMIT" in shared).toBe(false)
+  })
+})
