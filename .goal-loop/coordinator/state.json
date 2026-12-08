@@ -5492,6 +5492,21 @@
       "submittedAt": "2026-12-08T10:15:02Z",
       "mergedAt": "2026-12-08T10:39:30Z",
       "mergedInto": "dev"
+    },
+    "local-context-paths-socket-edges": {
+      "agent": "build",
+      "paths": "packages/local-context",
+      "branch": "wt/local-context-paths-socket-edges",
+      "worktree": "worktree/wt-local-context-paths-socket-edges",
+      "status": "done",
+      "createdAt": "2026-12-08T10:55:54Z",
+      "activityAt": "2026-12-08T11:05:46Z",
+      "activity": "submitted local-context-paths-socket-edges — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T10:55:54Z",
+      "submittedAt": "2026-12-08T11:05:46Z",
+      "mergedAt": "2026-12-08T11:11:35Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
