@@ -15,6 +15,7 @@ import {
 import { formatLearningsForPrompt } from "../../core/telemetry/outcome-telemetry.ts"
 import { resolveProjectRoot } from "../../core/coordinator/git.ts"
 import { isWindowsDrivePathOnPosix } from "../../core/coordinator/wire.ts"
+import { protectedRootBlocked } from "../../core/foundation/protected-root.ts"
 import type { GoalRecord, VerdictEntry } from "../../core/foundation/types.ts"
 import type { ControllerDeps } from "./state.ts"
 
@@ -41,7 +42,11 @@ export function learningLogFile(host: LearningHost, directory: string | undefine
   if (isWindowsDrivePathOnPosix(base)) return undefined
   // Anchor the journal at the repository root so a goal armed from a subfolder never leaves a
   // .goal-loop/ in that subfolder. Outside a repo, resolveProjectRoot returns `base` unchanged.
-  return join(resolveProjectRoot(base), path)
+  const root = resolveProjectRoot(base)
+  // A protected root (filesystem root, home, home's ancestors) is not a project: no journal
+  // there. The startup scaffold already notes the skip; dropping the entry is the write half.
+  if (protectedRootBlocked(root)) return undefined
+  return join(root, path)
 }
 
 /**

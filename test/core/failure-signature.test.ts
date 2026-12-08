@@ -489,6 +489,33 @@ describe("repeated failure diagnostic artifacts", () => {
       }),
     ).toBeUndefined()
   })
+
+  test("writes nothing in a protected root (home)", async () => {
+    const home = await mkdtemp(join(tmpdir(), "goal-loop-diag-home-"))
+    dirs.push(home)
+    const savedHome = process.env.HOME
+    const savedOverride = process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+    process.env.HOME = home
+    delete process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+    try {
+      const info = notMet("same missing evidence")
+      const detected = detectRepeatedFailureSignature([info, info], info, 3)!
+      expect(
+        persistFailureDiagnosticArtifact({
+          directory: home,
+          detected,
+          escalationReason: failureEscalationReason(detected),
+          info,
+          sessionID: "ses_home",
+        }),
+      ).toBeUndefined()
+      await expect(readdir(join(home, ".goal-loop"))).rejects.toThrow()
+    } finally {
+      process.env.HOME = savedHome
+      if (savedOverride === undefined) delete process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+      else process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT = savedOverride
+    }
+  })
 })
 
 describe("recognizeNoProgress (universal stuck detection)", () => {

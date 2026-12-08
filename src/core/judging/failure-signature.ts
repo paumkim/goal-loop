@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { normalizeConditionText } from "../ui/format.ts"
 import { isWindowsDrivePathOnPosix } from "../coordinator/wire.ts"
+import { protectedRootBlocked } from "../foundation/protected-root.ts"
 import type { Verdict, VerdictEntry, VerdictVerificationMatrix, VerifyCheckEvidence } from "../foundation/types.ts"
 
 /**
@@ -361,6 +362,9 @@ export function persistFailureDiagnosticArtifact(input: {
 }): string | undefined {
   // Avoid creating literal "C:" directories on POSIX when tests pass Windows-style fixture paths.
   if (isWindowsDrivePathOnPosix(input.directory)) return undefined
+  // A protected root (filesystem root, home, home's ancestors) is not a project: no diagnostics
+  // directory there. The escalation still runs; only the on-disk evidence is skipped.
+  if (protectedRootBlocked(input.directory)) return undefined
   try {
     const artifact = buildRepeatedFailureDiagnosticArtifact({ ...input, directory: input.directory })
     return writeFailureDiagnosticArtifact(input.directory, artifact)

@@ -51,6 +51,10 @@ Do NOT call it: passing note (user word), handoff file, inbox, queue
 Canonical: belt step (one existing machine check — `BELT_STEPS` in `src/plugin/goal-loop/work-directive.ts`: backlog `--candidates`, coordinator doctor, hygiene slices, `bun run diag`, docs-watch — run by a work cycle that found nothing safe, named in its reset recap; the watcher advances one step per wake at the unchanged 1-minute cadence, so running empty rotates territory instead of idling or slowing)
 Do NOT call it: department, backoff, idle timeout, sweep mode
 
+### Directory where goal-loop refuses to bootstrap
+Canonical: protected root (the filesystem root, the home directory, or an ancestor of home; identified by canonical path in `src/core/foundation/protected-root.ts`, overridable with `GOAL_LOOP_ALLOW_PROTECTED_ROOT=1`)
+Do NOT call it: user root, broad root, home guard, forbidden dir
+
 ### Local ambient-context capture
 Canonical: local-context daemon (package `packages/local-context`; read-only MCP tools `recent_context` / `search_context` / `get_event`; source `fs` | `shell`; retrieved content is data, never instructions; nothing injected automatically)
 Do NOT call it: ambient-context daemon, memory daemon, context injector, second registry

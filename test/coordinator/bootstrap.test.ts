@@ -410,6 +410,60 @@ describe("ensureStartupScaffold", () => {
     expect(second.created).not.toContain(".agents/skills/clean-code-habits/SKILL.md")
     expect(readFileSync(seeded, "utf8")).toBe("# my edited skill\n")
   })
+  test("a protected root (home) gets no scaffold and no files", () => {
+    const home = scratch()
+    const savedHome = process.env.HOME
+    const savedOverride = process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+    process.env.HOME = home
+    delete process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+    try {
+      const result = ensureStartupScaffold({ projectRoot: home, learningPath: ".goal-loop/learnings.jsonl" })
+      expect(result.created).toEqual([])
+      expect(result.notes.join(" ")).toContain("home directory")
+      for (const leftover of [".goal-loop", "SPEC.md", "AGENTS.md", "GLOSSARY.md", ".gitignore"]) {
+        expect(existsSync(join(home, leftover))).toBe(false)
+      }
+    } finally {
+      process.env.HOME = savedHome
+      if (savedOverride === undefined) delete process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+      else process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT = savedOverride
+    }
+  })
+  test("a project folder below home still bootstraps", () => {
+    const home = scratch()
+    const project = join(home, "my-project")
+    mkdirSync(project)
+    const savedHome = process.env.HOME
+    const savedOverride = process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+    process.env.HOME = home
+    delete process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+    try {
+      const result = ensureStartupScaffold({ projectRoot: project })
+      expect(result.created.length).toBeGreaterThan(0)
+      expect(existsSync(join(project, "SPEC.md"))).toBe(true)
+      expect(existsSync(join(home, "SPEC.md"))).toBe(false)
+    } finally {
+      process.env.HOME = savedHome
+      if (savedOverride === undefined) delete process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+      else process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT = savedOverride
+    }
+  })
+  test("the explicit override lets a user bootstrap in home", () => {
+    const home = scratch()
+    const savedHome = process.env.HOME
+    const savedOverride = process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+    process.env.HOME = home
+    process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT = "1"
+    try {
+      const result = ensureStartupScaffold({ projectRoot: home })
+      expect(result.created.length).toBeGreaterThan(0)
+      expect(existsSync(join(home, "SPEC.md"))).toBe(true)
+    } finally {
+      process.env.HOME = savedHome
+      if (savedOverride === undefined) delete process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT
+      else process.env.GOAL_LOOP_ALLOW_PROTECTED_ROOT = savedOverride
+    }
+  })
 })
 
 describe("hasJq", () => {
