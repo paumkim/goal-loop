@@ -68,6 +68,7 @@
 <!-- behavior-change: startup-scaffold-proof-reads — automated merge-next note for startup-scaffold-proof-reads: 3 tracked files changed; commits: startup-scaffold-proof-reads: classify the learning path by boundary, trace an unusable check; changed paths: src/core/foundation/workflow.ts, test/coordinator/bootstrap.test.ts, test/core/workflow-presence-probes.test.ts;… -->
 <!-- behavior-change: changelog-auto-rotate — automated merge-next note for changelog-auto-rotate: 3 tracked files changed; commits: changelog-auto-rotate: rotate the live changelog inside docs-auto; changed paths: script/README.md, script/gate/docs-auto.ts, test/coordinator/docs-auto.test.ts; no manual docs editing required -->
 <!-- changes:start -->
+<tr><td><code>2026-12-07 20:57 UTC</code></td><td>changelog-auto-rotate: rotate the live changelog inside docs-auto</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 20:13 UTC</code></td><td>startup-scaffold-proof-reads: classify the learning path by boundary, trace an unusable check</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 20:05 UTC</code></td><td>changelog-archive-rotate: rotate the live changelog back under its ratchet</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 19:19 UTC</code></td><td>work-belt: table-driven candidates keep the quality budgets green</td><td>commit</td></tr>
@@ -97,7 +98,6 @@
 <tr><td><code>2026-12-07 10:34 UTC</code></td><td>standby-restore-unknown: an unproved standby restore reads unknown, never not-parked</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 10:20 UTC</code></td><td>standby-message-scan-pagination: plugin-hook scans follow the storage pagination cursor\n\nThe host paginates scan, but the standby restore, the restart message\nreplay, and the standby tick each took page one as the complete set.\nRestore counting missed parked sessions past page one (read as not\nparked to the busy gate); replay stranded page-two inboxes; a tick's\npartial trackedSlugs fed the recovery sweep, which could double-wake\na head lease whose obligation sat on page two. All three now collect\nevery page with limit 200 + advanceScanCursor before acting; a torn\nor cycling scan throws into the existing failure path (restore warns,\nreplay rejects to setup's catch, tick discards whole and retries).\n\nVerified: 4 new pins (one-entry-per-page stubs; red pre-fix);\ntypecheck; touched suites 45 pass; test/plugin + test/coordinator +\ntest/runtime 1138 pass; hygiene 0 errors at dev baseline (9\nadvisories); full bun run check exit 0.</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 10:05 UTC</code></td><td>coordinator-shell-residual-unknowns: last shell reads that cannot answer are unknown, never proved</td><td>commit</td></tr>
-<tr><td><code>2026-12-07 09:44 UTC</code></td><td>landing-gate-unknowns: landing-gate and bookkeeping reads that cannot answer fail closed or warn, never pass or drop silently</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
