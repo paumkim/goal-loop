@@ -134,6 +134,11 @@ describe("parseGoalSnapshot", () => {
       ["non-string pauseCause", broken((d) => void (d.pauseCause = 3))],
       ["non-string failureLabel", broken((d) => void (d.failureLabel = 3))],
       ["unknown verdict", broken((d) => void (d.verdict = "sure"))],
+      ["non-boolean queued", broken((d) => void (d.queued = "yes"))],
+      ["negative historyDropped", broken((d) => void (d.historyDropped = -1))],
+      ["string waitingSince", broken((d) => void (d.waitingSince = "soon"))],
+      ["lastVerify with a string at", broken((d) => void (d.lastVerify = { command: "bun test", code: 0, at: "now" }))],
+      ["unknown pendingEvaluation phase", broken((d) => void (d.pendingEvaluation = { turn: 1, tools: 0, condition: "c", phase: "later", at: 1 }))],
     ]
     for (const [, value] of cases) expect(parseGoalSnapshot(value)).toBeUndefined()
   })
