@@ -57,6 +57,16 @@ describe("changed-paths shared collector", () => {
     expect(pathsOf(['R  "say \\"hi -> there\\".txt" -> "new.txt"'])).toEqual(["new.txt"])
   })
 
+  test("malformed quoted paths decode without dropping bytes", () => {
+    // A quoted path ending in a lone backslash is malformed C-quoting: the backslash survives.
+    expect(pathsOf([' M "tail\\"'])).toEqual(["tail\\"])
+    // An unknown escape keeps its backslash instead of eating the character after it.
+    expect(pathsOf([' M "a\\zb.txt"'])).toEqual(["a\\zb.txt"])
+    // A rename status with no unquoted separator falls back to the whole body as one path,
+    // so an arrow inside the quoted name is not silently truncated.
+    expect(pathsOf(['R  "old -> name.txt"'])).toEqual(["old -> name.txt"])
+  })
+
   test("collectChangeSetPaths delegates to shared collector (best-effort, untracked all)", () => {
     expect(Array.isArray(collectChangeSetPaths(process.cwd()))).toBe(true)
   })
