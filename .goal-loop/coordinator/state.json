@@ -5211,6 +5211,21 @@
       "activity": "claimed docs-rag-assistant — ready for work",
       "session": "ses_dabf8c83fffeOjJD0hWI8BvJSj",
       "sessionAt": "2026-12-08T05:06:26Z"
+    },
+    "advancement-ledger-tail-read": {
+      "agent": "build",
+      "paths": "src/core/coordinator/advancement-ledger.ts,test/coordinator/merge-wake-failed-checks.test.ts,docs/improvement-backlog.json",
+      "branch": "wt/advancement-ledger-tail-read",
+      "worktree": "worktree/wt-advancement-ledger-tail-read",
+      "status": "done",
+      "createdAt": "2026-12-08T05:26:14Z",
+      "activityAt": "2026-12-08T05:32:13Z",
+      "activity": "submitted advancement-ledger-tail-read — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T05:26:14Z",
+      "submittedAt": "2026-12-08T05:32:13Z",
+      "mergedAt": "2026-12-08T05:35:04Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
