@@ -399,5 +399,4 @@
   });
 
   renderSettings();
-  appendMessage("assistant", "Ask me about /goal, /loop, configuration, the coordinator or the runtime. I read this site's docs and answer from them.");
 })();
