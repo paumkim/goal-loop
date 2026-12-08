@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
@@ -326,6 +326,43 @@ describe("learning-log core", () => {
     const entry = buildGoalTerminalLearningEntry(baseRecord({ status: "cleared", reason: "x" }))
     expect(() => appendLearningEntry("", entry)).not.toThrow()
     expect(() => appendLearningEntry(undefined, entry)).not.toThrow()
+  })
+
+  test("appendLearningEntry recreates its ensured directory after it vanishes", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-retry-"))
+    dirs.push(dir)
+    const nested = join(dir, "nested")
+    const journal = join(nested, "learnings.jsonl")
+    const entry = buildGoalTerminalLearningEntry(baseRecord({ status: "achieved", reason: "done" }), 1_700_000_030_100)
+    appendLearningEntry(journal, entry) // ensures the directory
+    await rm(nested, { recursive: true, force: true })
+    // The ensured directory is gone: the one retry must recreate it and land the entry.
+    appendLearningEntry(journal, { ...entry, reason: "after the directory vanished" })
+    const rows = (await readFile(journal, "utf8")).trim().split("\n").map((l) => JSON.parse(l))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.reason).toBe("after the directory vanished")
+  })
+
+  test("a retry that cannot recreate the directory is warned, never thrown", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-retry-fail-"))
+    dirs.push(dir)
+    const nested = join(dir, "nested")
+    const journal = join(nested, "learnings.jsonl")
+    const entry = buildGoalTerminalLearningEntry(baseRecord({ status: "cleared", reason: "x" }))
+    appendLearningEntry(journal, entry) // ensures the directory
+    await rm(nested, { recursive: true, force: true })
+    const warnings: unknown[][] = []
+    const original = console.warn
+    console.warn = (...args: unknown[]) => void warnings.push(args)
+    chmodSync(dir, 0o500) // the retry's mkdir now fails
+    try {
+      expect(() => appendLearningEntry(journal, { ...entry, reason: "still best effort" })).not.toThrow()
+    } finally {
+      chmodSync(dir, 0o700)
+      console.warn = original
+    }
+    expect(warnings).toHaveLength(1)
+    expect(String(warnings[0]?.[0])).toBe("learning log append retry failed")
   })
 
   test("readRecentLearnings and formatRecentLearnings surface recent lessons for feedback", async () => {

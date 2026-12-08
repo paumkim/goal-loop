@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { chmodSync } from "node:fs"
 import { normalizeConditionText } from "../../src/core/ui/format.ts"
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -488,6 +489,59 @@ describe("repeated failure diagnostic artifacts", () => {
         },
       }),
     ).toBeUndefined()
+  })
+
+  test("a vanished diagnostics directory is recreated on the next artifact write", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-loop-diag-retry-"))
+    dirs.push(dir)
+    const info = notMet("same missing evidence")
+    const detected = detectRepeatedFailureSignature([info, info], info, 3)!
+    const persist = (turn: number) =>
+      persistFailureDiagnosticArtifact({
+        directory: dir,
+        detected,
+        escalationReason: failureEscalationReason(detected),
+        info,
+        atMs: 1_700_000_000_000 + turn,
+        turn,
+        sessionID: "ses_retry",
+        goalID: "goal_retry",
+        condition: "fix it",
+      })
+    const first = persist(1)
+    expect(first).toBeDefined()
+    await rm(join(dir, ".goal-loop"), { recursive: true, force: true })
+    // The ensured directory is gone: the one retry must recreate it and overwrite the stable artifact.
+    const second = persist(2)
+    expect(second).toBe(first)
+    expect(JSON.parse(await readFile(second!, "utf8")).turn).toBe(2)
+  })
+
+  test("a retry that cannot recreate the diagnostics directory surfaces through onError", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-loop-diag-retry-fail-"))
+    dirs.push(dir)
+    const info = notMet("same missing evidence")
+    const detected = detectRepeatedFailureSignature([info, info], info, 3)!
+    const reported: unknown[] = []
+    const persist = () =>
+      persistFailureDiagnosticArtifact({
+        directory: dir,
+        detected,
+        escalationReason: failureEscalationReason(detected),
+        info,
+        sessionID: "ses_retry_fail",
+        onError: (error) => void reported.push(error),
+      })
+    persist() // ensures the directory
+    await rm(join(dir, ".goal-loop"), { recursive: true, force: true })
+    chmodSync(dir, 0o500) // the retry's mkdir now fails
+    try {
+      expect(persist()).toBeUndefined()
+    } finally {
+      chmodSync(dir, 0o700)
+    }
+    expect(reported).toHaveLength(1)
+    expect(String(reported[0])).toContain("EACCES")
   })
 
   test("writes nothing in a protected root (home)", async () => {

@@ -289,6 +289,33 @@ describe("GoalController", () => {
     expect(isUsageLimitError({ status: 500, message: "Free usage limit reached" })).toBe(true)
   })
 
+  test("a rejecting durable save is logged as unwritten and the next identical commit retries", async () => {
+    const warns: Array<{ message: string; extra?: unknown }> = []
+    const h = harness({ log: { info() {}, warn: (message: string, extra?: unknown) => void warns.push({ message, extra }), error() {} } })
+    const realSave = h.store.save.bind(h.store)
+    const attempts: string[] = []
+    let rejectNext = true
+    // The store port promises Promise<boolean>, but a storage fault at the port boundary may reject:
+    // the controller must normalize that to "did not land" instead of leaking an unhandled rejection.
+    h.store.save = (record) => {
+      attempts.push(JSON.stringify(record))
+      if (rejectNext) {
+        rejectNext = false
+        return Promise.reject(new Error("storage fault at the port boundary"))
+      }
+      return realSave(record)
+    }
+    await h.set()
+    expect(warns.map((w) => w.message)).toContain("goal record save failed; treated as unwritten")
+    expect(attempts).toHaveLength(1)
+    expect(h.storage.data.size).toBe(0)
+    // Nothing changed in the record, so only the dropped no-op marker can make this commit retry the write.
+    await h.controller.onUserPrompt(SID)
+    expect(attempts).toHaveLength(2)
+    expect(attempts[1]).toBe(attempts[0])
+    expect(h.storage.data.size).toBe(1)
+  })
+
   test("a non-quota evaluator error mentioning limits retries instead of pausing with usage_limit", async () => {
     h = harness({ maxRetries: 3 })
     await h.set()
