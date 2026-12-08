@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { REGION_END, REGION_START } from "../../script/diag/spec-anchors.ts"
-import { applyAutoDocs, CHANGELOG_ARCHIVE_THRESHOLD, CHANGELOG_KEEP, deriveNote, hasBehaviorChange, insertBehaviorChange, isRelevantSubject, NOTE_MAX, rotateChangelogNotes } from "../../script/gate/docs-auto.ts"
+import { applyAutoDocs, CHANGELOG_ARCHIVE_THRESHOLD, CHANGELOG_KEEP, deriveNote, hasBehaviorChange, insertBehaviorChange, isRelevantSubject, NOTE_MAX, resolvePendingMarker, rotateChangelogNotes } from "../../script/gate/docs-auto.ts"
 
 const SCRIPT = join(import.meta.dir, "..", "..", "script", "gate", "docs-auto.ts")
 const GIT_ENV = {
@@ -73,6 +73,39 @@ describe("applyAutoDocs", () => {
     const out = applyAutoDocs(PAGE, SPEC, "my-slug", `a & b <c> "q" -->`)
     expect(out.changelog).toContain("a &amp; b &lt;c&gt; &quot;q&quot; --&gt;")
     expect(out.changelog.indexOf("behavior-change")).toBeLessThan(out.changelog.indexOf("</body>"))
+  })
+})
+
+describe("resolvePendingMarker", () => {
+  test("a pending placeholder's text becomes the note when no real note exists", () => {
+    const changelog = `${PAGE}\n<!-- pending:my-slug — hand written note -->\n`
+    const resolved = resolvePendingMarker(changelog, "my-slug")
+    expect(resolved.html).not.toContain("pending:")
+    expect(resolved.note).toBe("hand written note")
+    const out = applyAutoDocs(changelog, SPEC, "my-slug", "derived")
+    expect(out.changelog).toContain("<!-- behavior-change: my-slug — hand written note -->")
+    expect(out.changelog).not.toContain("derived")
+    expect(out.changelog).not.toContain("pending:")
+  })
+
+  test("a real note supersedes the placeholder; other slugs' markers stay", () => {
+    const changelog = `${PAGE}\n<!-- pending:my-slug -->\n<!-- pending:other-slug — other note -->\n`
+    const out = applyAutoDocs(changelog, SPEC, "my-slug", "note")
+    expect(out.changelog).not.toContain("pending:my-slug")
+    expect(out.changelog).toContain("<!-- pending:other-slug — other note -->")
+    expect(out.changelog).toContain("<!-- behavior-change: my-slug — note -->")
+  })
+
+  test("a bare marker falls back to the derived note", () => {
+    const out = applyAutoDocs(`${PAGE}\n<!-- pending:my-slug-->\n`, SPEC, "my-slug", "derived")
+    expect(out.changelog).toContain("<!-- behavior-change: my-slug — derived -->")
+    expect(out.changelog).not.toContain("pending:")
+  })
+
+  test("a marker whose slug only shares a prefix is not touched", () => {
+    const changelog = `${PAGE}\n<!-- pending:my-slug-extra — keep me -->\n`
+    const out = applyAutoDocs(changelog, SPEC, "my-slug", "note")
+    expect(out.changelog).toContain("<!-- pending:my-slug-extra — keep me -->")
   })
 })
 

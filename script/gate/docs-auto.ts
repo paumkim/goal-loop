@@ -7,11 +7,16 @@
  *   - insert `<!-- behavior-change: <slug> — <note> -->` into docs/changelog.html when no
  *     `behavior-change: <slug>` declaration exists (agent-authored notes and folded
  *     .goal-loop/changelog-pending notes are preserved, never duplicated);
+ *   - resolve a pre-merge `<!-- pending:<slug> … -->` placeholder: a real note supersedes it,
+ *     otherwise the placeholder's text becomes the note, so no stale marker is stranded;
  *   - ensure SPEC.md has a balanced per-slug workstream anchor `<!-- workstream:<slug>:start/end -->`
  *     inside `<!-- per-slug-workstreams:start/end -->`, without rewriting existing prose;
  *   - when SPEC.md exceeds the spec-role-split line cap, archive the oldest non-empty
  *     per-slug blocks verbatim into `specs/archive/workstreams.md` until it is back under
- *     the cap (the current lease's block is never moved), so rotation costs no agent turn.
+ *     the cap (the current lease's block is never moved), so rotation costs no agent turn;
+ *   - when the live changelog passes its archival threshold, move the oldest behavior-change
+ *     notes verbatim into `specs/archive/changelog-behavior-changes.html`, so the page stays
+ *     small without a manual rotation lease.
  *
  * The generated note is derived only from git: non-docs commit subjects and changed tracked paths.
  * It never invents semantic claims. If a caller already wrote a behavior-change/SPEC note, that
@@ -49,9 +54,8 @@ export const SPEC_PATH = "SPEC.md";
 export const CHANGELOG_MARKER = "<!-- changes:start -->";
 export const BODY_CLOSE = "</body>";
 /**
- * Archival ratchet for the live changelog: above THRESHOLD notes, rotate down to KEEP. Same
- * numbers as `test/docs/changelog-archive.test.ts`, which is the contract; this is the writer
- * that keeps the page under it instead of making an agent claim a rotation lease.
+ * Archival ratchet for the live changelog: above THRESHOLD notes, rotate down to KEEP.
+ * `test/docs/changelog-archive.test.ts` pins the live page against these same constants.
  */
 export const CHANGELOG_ARCHIVE_THRESHOLD = 80;
 export const CHANGELOG_KEEP = 40;
@@ -78,6 +82,32 @@ export function insertBehaviorChange(html: string, slug: string, note: string): 
   const bodyClose = html.lastIndexOf(BODY_CLOSE);
   if (bodyClose !== -1) return `${html.slice(0, bodyClose)}${comment}\n${html.slice(bodyClose)}`;
   return `${html.replace(/\n*$/, "")}\n${comment}\n`;
+}
+
+/**
+ * Resolve the pre-merge `<!-- pending:<slug> … -->` placeholder. Nothing else in the tree reads
+ * it, so leaving it strands a stale line forever once the lease lands. A real behavior-change
+ * note supersedes the placeholder (drop it); otherwise its caller-authored text becomes the note.
+ */
+export function resolvePendingMarker(html: string, slug: string): { readonly html: string; readonly note: string | null } {
+  const marker = `<!-- pending:${slug}`;
+  const lines: string[] = [];
+  let note: string | null = null;
+  for (const line of html.split("\n")) {
+    // The marker must end at the slug (` ` before text, `-->` for a bare marker), so
+    // `pending:foo` never matches a `pending:foobar` placeholder.
+    if (!line.startsWith(marker) || !/^(?:\s|-->)/.test(line.slice(marker.length))) {
+      lines.push(line);
+      continue;
+    }
+    const text = line
+      .slice(marker.length)
+      .replace(/\s*-->\s*$/, "")
+      .replace(/^\s*(?:[—-]\s*)?/, "")
+      .trim();
+    if (note === null && text) note = text;
+  }
+  return { html: lines.join("\n"), note };
 }
 
 interface NoteBlock {
@@ -197,10 +227,11 @@ export function ensureSpecAnchor(spec: string, slug: string): string {
 }
 
 /**
- * Pure core: add a behavior-change comment when absent; ensure the SPEC anchor without
- * rewriting prose. When `archive` text is supplied, also archive the oldest per-slug
- * blocks into it until the spec is under the line cap (`archivedSlugs` names what moved);
- * omitting it keeps the historical two-output behavior for callers with no archive.
+ * Pure core: resolve the pending placeholder, add a behavior-change comment when absent;
+ * ensure the SPEC anchor without rewriting prose. When `archive` text is supplied, also
+ * archive the oldest per-slug blocks into it until the spec is under the line cap
+ * (`archivedSlugs` names what moved); omitting it keeps the historical two-output behavior
+ * for callers with no archive.
  */
 export function applyAutoDocs(
   changelogHtml: string,
@@ -209,9 +240,10 @@ export function applyAutoDocs(
   note: string,
   archive?: string,
 ): { readonly changelog: string; readonly spec: string; readonly archive: string; readonly archivedSlugs: string[] } {
-  const changelog = hasBehaviorChange(changelogHtml, slug)
-    ? changelogHtml
-    : insertBehaviorChange(changelogHtml, slug, esc(note));
+  const pending = resolvePendingMarker(changelogHtml, slug);
+  const changelog = hasBehaviorChange(pending.html, slug)
+    ? pending.html
+    : insertBehaviorChange(pending.html, slug, esc(pending.note ?? note));
   const ensured = ensureSpecAnchor(spec, slug);
   if (archive === undefined) return { changelog, spec: ensured, archive: "", archivedSlugs: [] };
   const archival = archiveOldestBlocks(ensured, archive, { protectSlug: slug });
