@@ -5566,6 +5566,21 @@
       "submittedAt": "2026-12-08T12:10:00Z",
       "mergedAt": "2026-12-08T12:12:59Z",
       "mergedInto": "dev"
+    },
+    "best-effort-sink-failure-paths": {
+      "agent": "build",
+      "paths": "test/tui/mirror.test.ts,test/runtime/file-log.test.ts",
+      "branch": "wt/best-effort-sink-failure-paths",
+      "worktree": "worktree/wt-best-effort-sink-failure-paths",
+      "status": "done",
+      "createdAt": "2026-12-08T12:23:35Z",
+      "activityAt": "2026-12-08T12:30:45Z",
+      "activity": "submitted best-effort-sink-failure-paths — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T12:23:35Z",
+      "submittedAt": "2026-12-08T12:30:45Z",
+      "mergedAt": "2026-12-08T12:33:44Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
