@@ -3,16 +3,22 @@
  * on `session.deleted` the pump forgets the mark and notifies the wiring callback (which drops the
  * setup-owned session maps), so a long-lived plugin does not accumulate one entry per deleted
  * session. The mark's replay protection itself is unchanged for sessions that still exist.
+ *
+ * The same harness pins the pump's failure paths: model-selection forwarding and its shape
+ * filtering, a throwing wiring callback, a failed context read or save (both leave the turn
+ * capturable on replay), shape-invalid stored reports, and reconnect after a dropped event
+ * stream. Every failure must leave a log line and never stop the pump.
  */
 import { describe, expect, test } from "bun:test"
 import { startEventPump } from "../../src/plugin/hooks/events.ts"
 
-type ScriptedEvent = { readonly id: string; readonly type: string; readonly data: { readonly sessionID: string } }
+type ScriptedEvent = { readonly id: string; readonly type: string; readonly data: Record<string, unknown> }
 
 const succeeded = (id: string, sessionID: string): ScriptedEvent => ({ id, type: "session.execution.succeeded", data: { sessionID } })
 const failed = (id: string, sessionID: string): ScriptedEvent => ({ id, type: "session.execution.failed", data: { sessionID } })
 const interrupted = (id: string, sessionID: string): ScriptedEvent => ({ id, type: "session.execution.interrupted", data: { sessionID } })
 const deleted = (sessionID: string): ScriptedEvent => ({ id: `deleted-${sessionID}`, type: "session.deleted", data: { sessionID } })
+const modelSelected = (id: string, data: Record<string, unknown>): ScriptedEvent => ({ id, type: "session.model.selected", data })
 
 async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<void> {
   const until = Date.now() + timeoutMs
@@ -20,31 +26,55 @@ async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<voi
   if (!predicate()) throw new Error("timed out waiting for the event pump")
 }
 
-function runPump(events: readonly ScriptedEvent[], onSessionDeleted: (sessionID: string) => void, onSessionReport?: (sessionID: string) => void) {
+interface PumpOptions {
+  readonly onSessionModelSelected?: (sessionID: string, model: { id: string; providerID: string; variant?: string }) => void
+  /** Make the session context read reject. */
+  readonly contextError?: Error
+  /** Make the report save reject. */
+  readonly saveError?: Error
+  /** Reports already in storage before the pump starts. */
+  readonly initialStored?: ReadonlyArray<readonly [string, unknown]>
+  /** Transcript the context read returns. */
+  readonly messages?: readonly unknown[]
+  /** Replace the default scripted subscription (used to script reconnects). */
+  readonly subscribe?: (signal?: AbortSignal) => AsyncIterable<ScriptedEvent>
+}
+
+function runPump(
+  events: readonly ScriptedEvent[],
+  onSessionDeleted: (sessionID: string) => void,
+  onSessionReport?: (sessionID: string) => void,
+  options: PumpOptions = {},
+) {
   const lifetime = new AbortController()
   let contextReads = 0
   const warnings: string[] = []
-  const stored = new Map<string, unknown>()
+  const stored = new Map<string, unknown>(options.initialStored)
   const storage = {
     get: async (key: string) => stored.get(key),
-    set: async (key: string, value: unknown) => void stored.set(key, value),
+    set: async (key: string, value: unknown) => {
+      if (options.saveError) throw options.saveError
+      stored.set(key, value)
+    },
     remove: async (key: string) => void stored.delete(key),
     scan: async ({ prefix }: { prefix: string }) => ({
       entries: [...stored].filter(([key]) => key.startsWith(prefix)).map(([key, value]) => ({ key, value })),
     }),
   }
-  const messages = [{ type: "assistant", content: [{ type: "text", text: "session report body" }] }]
+  const messages = options.messages ?? [{ type: "assistant", content: [{ type: "text", text: "session report body" }] }]
   const noop = () => {}
   const ctx = {
     storage,
     session: {
       context: async () => {
         contextReads += 1
+        if (options.contextError) throw options.contextError
         return messages
       },
     },
     event: {
       subscribe: ({ signal }: { signal?: AbortSignal }) =>
+        options.subscribe?.(signal) ??
         (async function* () {
           for (const event of events) yield event
           await new Promise<void>((resolve) => {
@@ -70,6 +100,7 @@ function runPump(events: readonly ScriptedEvent[], onSessionDeleted: (sessionID:
     compactor: stub as never,
     onSessionDeleted,
     onSessionReport,
+    onSessionModelSelected: options.onSessionModelSelected,
   })
   return {
     get contextReads() {
@@ -145,6 +176,145 @@ describe("event pump session-map prune", () => {
     try {
       await waitFor(() => pump.contextReads === 2)
       expect(pump.warnings.some((warning) => warning.includes("session cleanup"))).toBe(true)
+    } finally {
+      pump.stop()
+    }
+  })
+})
+
+describe("event pump model-selection forwarding", () => {
+  test("a valid model selection is forwarded with id, provider and variant", async () => {
+    const seen: Array<{ sessionID: string; model: unknown }> = []
+    const pump = runPump(
+      [modelSelected("ms-1", { sessionID: "ses_a", model: { id: "m1", providerID: "p1", variant: "fast" } })],
+      () => {},
+      undefined,
+      { onSessionModelSelected: (sessionID, model) => void seen.push({ sessionID, model }) },
+    )
+    try {
+      await waitFor(() => seen.length === 1)
+      expect(seen[0]?.sessionID).toBe("ses_a")
+      expect(seen[0]?.model).toEqual({ id: "m1", providerID: "p1", variant: "fast" })
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("a model selection missing its session or model identity is ignored", async () => {
+    const seen: Array<{ sessionID: string; model: unknown }> = []
+    const pump = runPump(
+      [
+        modelSelected("ms-1", { model: { id: "m1", providerID: "p1" } }), // no sessionID
+        modelSelected("ms-2", { sessionID: "ses_a", model: { providerID: "p1" } }), // no model id
+        modelSelected("ms-3", { sessionID: "ses_a", model: { id: "m1" } }), // no provider
+        modelSelected("ms-4", { sessionID: "ses_a", model: { id: "m2", providerID: "p2" } }),
+      ],
+      () => {},
+      undefined,
+      { onSessionModelSelected: (sessionID, model) => void seen.push({ sessionID, model }) },
+    )
+    try {
+      await waitFor(() => seen.length === 1)
+      expect(seen[0]?.sessionID).toBe("ses_a")
+      expect(seen[0]?.model).toEqual({ id: "m2", providerID: "p2", variant: undefined })
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("a throwing model callback is logged and the pump keeps processing events", async () => {
+    const pump = runPump(
+      [modelSelected("ms-1", { sessionID: "ses_a", model: { id: "m1", providerID: "p1" } }), succeeded("turn-1", "ses_a")],
+      () => {},
+      undefined,
+      {
+        onSessionModelSelected: () => {
+          throw new Error("model wiring broke")
+        },
+      },
+    )
+    try {
+      await waitFor(() => pump.contextReads === 1 && pump.warnings.some((warning) => warning.includes("session model callback")))
+    } finally {
+      pump.stop()
+    }
+  })
+})
+
+describe("event pump report-capture failures", () => {
+  test("a failed context read is logged and leaves the turn capturable on replay", async () => {
+    const pump = runPump([succeeded("turn-1", "ses_a"), succeeded("turn-1", "ses_a")], () => {}, undefined, {
+      contextError: new Error("context read broke"),
+    })
+    try {
+      // No dedupe mark is written for a turn that was never saved, so the replay reads again.
+      await waitFor(() => pump.contextReads === 2 && pump.warnings.some((warning) => warning.includes("session report context read failed")))
+      expect(pump.stored.size).toBe(0)
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("a failed save is logged and leaves the turn capturable on replay", async () => {
+    const pump = runPump([succeeded("turn-1", "ses_a"), succeeded("turn-1", "ses_a")], () => {}, undefined, {
+      saveError: new Error("disk full"),
+    })
+    try {
+      await waitFor(() => pump.contextReads === 2 && pump.warnings.some((warning) => warning.includes("session report capture failed")))
+      expect(pump.stored.size).toBe(0)
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("a turn with no report text saves nothing", async () => {
+    const pump = runPump([succeeded("turn-1", "ses_a")], () => {}, undefined, {
+      messages: [{ type: "user", content: [{ type: "text", text: "hi" }] }],
+    })
+    try {
+      await waitFor(() => pump.contextReads === 1)
+      expect(pump.stored.size).toBe(0)
+    } finally {
+      pump.stop()
+    }
+  })
+
+  test("a shape-invalid stored report is reported through the save's error hook", async () => {
+    const pump = runPump([succeeded("turn-1", "ses_a")], () => {}, undefined, {
+      initialStored: [["goal/session-report/v1/ses_bad", { sessionID: "ses_bad" }]],
+    })
+    try {
+      await waitFor(() => pump.warnings.some((warning) => warning.includes("session report has invalid shape")))
+      expect(pump.stored.has("goal/session-report/v1/ses_a")).toBe(true)
+    } finally {
+      pump.stop()
+    }
+  })
+})
+
+describe("event pump reconnect", () => {
+  test("a dropped event stream is logged and resubscribed", async () => {
+    let subscriptions = 0
+    const pump = runPump([], () => {}, undefined, {
+      subscribe: (signal) =>
+        (async function* () {
+          subscriptions += 1
+          if (subscriptions === 1) {
+            yield succeeded("turn-1", "ses_a")
+            throw new Error("stream dropped")
+          }
+          yield succeeded("turn-2", "ses_a")
+          await new Promise<void>((resolve) => {
+            if (signal?.aborted) resolve()
+            else signal?.addEventListener("abort", () => resolve(), { once: true })
+          })
+        })(),
+    })
+    try {
+      // The pump backs off 500ms before reconnecting; the second subscription proves the retry.
+      await waitFor(() => pump.contextReads === 2, 5_000)
+      expect(subscriptions).toBe(2)
+      expect(pump.warnings.some((warning) => warning.includes("event stream dropped"))).toBe(true)
     } finally {
       pump.stop()
     }
