@@ -58,7 +58,6 @@ export const silentLog = { info() {}, warn() {}, error() {} }
 export const testCompactor = (notices: Notice[]) =>
   new AutoCompactor({
     emitter: { changed: () => {}, notice: (n) => void notices.push(n) },
-    clock: new FakeClock() as Clock,
     log: silentLog,
   })
 

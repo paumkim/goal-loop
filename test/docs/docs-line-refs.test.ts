@@ -162,9 +162,7 @@ describe("docs path references", () => {
  */
 const SYMBOL_EXPORT_ALLOWLIST: ReadonlyArray<readonly [string, string]> = [
   // Methods of the exported class `AutoCompactor` (the class is what docs/core.html names and checks).
-  ["src/runtime/compactor.ts", "noteCompactionStarted"],
   ["src/runtime/compactor.ts", "noteCompactionEnded"],
-  ["src/runtime/compactor.ts", "onSessionDeleted"],
 ]
 
 describe("docs symbol-export contract", () => {

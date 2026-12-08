@@ -113,7 +113,6 @@ function harness(
     log,
     compactor: new AutoCompactor({
       emitter: { changed: () => {}, notice: () => {} },
-      clock,
       log,
     }),
   })

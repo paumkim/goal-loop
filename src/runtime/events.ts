@@ -179,12 +179,8 @@ export function createRouter(input: {
         guard(() => {
           background.sessionDeleted(sessionID)
           controller.onSessionDeleted(sessionID)
-          compactor.onSessionDeleted(sessionID)
         })
         return guard(() => controller.onBackgroundDrained())
-      case "session.compaction.started":
-        if (sessionID) guard(() => compactor.noteCompactionStarted(sessionID))
-        return
       case "session.compaction.ended":
         if (!sessionID) return
         return guard(() => compactor.noteCompactionEnded(sessionID, true))

@@ -38,11 +38,7 @@ function router() {
     sessionDeleted: () => {},
     internalAgentOf: () => undefined,
   }
-  const compactor = {
-    onSessionDeleted: () => {},
-    noteCompactionStarted: () => {},
-    noteCompactionEnded: () => {},
-  }
+  const compactor = { noteCompactionEnded: () => {} }
   const log = { info: () => {}, warn: () => {}, error: () => {} }
   const route = createRouter({ controller: controller as any, background: background as any, log: log as any, compactor: compactor as any })
   let n = 0

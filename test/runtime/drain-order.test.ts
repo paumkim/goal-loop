@@ -33,9 +33,7 @@ describe("event router drain ordering", () => {
         internalAgentOf: () => undefined,
       } as any,
       log: { info() {}, warn() {}, error() {} } as any,
-      compactor: {
-        onSessionDeleted: () => {}, noteCompactionStarted: () => {}, noteCompactionEnded: () => {},
-      } as any,
+      compactor: { noteCompactionEnded: () => {} } as any,
     })
 
     // A terminal event alone is not a judge trigger: the report may still be streaming. It may drain,
