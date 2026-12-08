@@ -18,10 +18,15 @@ interface WorkflowStep {
   with?: Record<string, string | number>;
   env?: Record<string, string>;
 }
+interface WorkflowJob {
+  "runs-on": string;
+  "continue-on-error"?: boolean;
+  steps: WorkflowStep[];
+}
 interface Workflow {
   name: string;
   on: { push: { branches: string[] }; pull_request: unknown };
-  jobs: Record<string, { "runs-on": string; steps: WorkflowStep[] }>;
+  jobs: Record<string, WorkflowJob>;
 }
 
 const wf = Bun.YAML.parse(yaml) as Workflow;
@@ -29,6 +34,11 @@ const steps: WorkflowStep[] = wf.jobs.check?.steps ?? [];
 const stepIndex = (predicate: (step: WorkflowStep) => boolean): number => steps.findIndex(predicate);
 const byUses = (use: string): WorkflowStep | undefined => steps.find((step) => step.uses === use);
 const byRun = (fragment: string): WorkflowStep | undefined => steps.find((step) => step.run?.includes(fragment));
+
+const macosJob = wf.jobs["coordinator-macos"];
+const macosSteps: WorkflowStep[] = macosJob?.steps ?? [];
+const macosByUses = (use: string): WorkflowStep | undefined => macosSteps.find((step) => step.uses === use);
+const macosByRun = (fragment: string): WorkflowStep | undefined => macosSteps.find((step) => step.run?.includes(fragment));
 
 describe("CI workflow (.github/workflows/check.yml)", () => {
   test("exists and declares a workflow name", () => {
@@ -107,6 +117,28 @@ describe("CI workflow (.github/workflows/check.yml)", () => {
     expect(nodeCli).toBeGreaterThan(check);
     expect(pack).toBeGreaterThan(nodeCli);
     expect(dist).toBeGreaterThan(pack);
+  });
+
+  test("a second job runs the coordinator shell and its tests on macOS", () => {
+    // packages/coordinator/bin/* carries deliberate GNU/BSD dual implementations;
+    // the Ubuntu job can never execute the BSD half.
+    expect(macosJob?.["runs-on"]).toBe("macos-latest");
+    expect(macosSteps.length).toBeGreaterThan(0);
+  });
+
+  test("the macOS job is non-blocking until it has been green once", () => {
+    expect(macosJob?.["continue-on-error"]).toBe(true);
+  });
+
+  test("the macOS job pins the same bun and installs the frozen lockfile", () => {
+    expect(macosByUses("oven-sh/setup-bun@v2")?.with?.["bun-version"]).toBe("1.4.2");
+    expect(macosByRun("bun install --frozen-lockfile")).toBeDefined();
+  });
+
+  test("the macOS job checks shell syntax and runs both coordinator test groups", () => {
+    expect(macosByRun("bun run check:shell")).toBeDefined();
+    expect(macosByRun("cd packages/coordinator && bun test test")).toBeDefined();
+    expect(macosByRun("cd test && bun test coordinator")).toBeDefined();
   });
 
   test("carries no publish secrets and no publish step", () => {
