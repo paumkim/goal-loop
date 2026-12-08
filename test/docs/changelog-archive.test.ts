@@ -21,6 +21,12 @@ describe("changelog behavior-change archive", () => {
     expect(notes(LIVE).length).toBeLessThanOrEqual(80)
   })
 
+  test("the live page keeps the rotation floor: a rotation archives down to KEEP, never everything", () => {
+    // The ratchet above only bounds the top. KEEP = 40 is the rotation point, so an over-eager
+    // archive pass that moved every note would still pass it; this pins the lower bound.
+    expect(notes(LIVE).length).toBeGreaterThanOrEqual(40)
+  })
+
   test("the archive holds only named notes and no slug lives in both files", () => {
     const archived = notes(ARCHIVE)
     expect(archived.length).toBeGreaterThan(0)
