@@ -26,8 +26,9 @@ describe("legacy loop entry points are absent from the runtime", () => {
     expect(evaluatorMethods).toContain("isEvaluating")
     expect(evaluatorMethods).not.toContain("nextGoal")
     expect(evaluatorMethods).not.toContain("summarize")
-    expect(compactorMethods).toContain("noteCompactionStarted")
     expect(compactorMethods).toContain("noteCompactionEnded")
+    // The in-flight marker had no reader left after the threshold-compaction removal: it is retired too.
+    expect(compactorMethods).not.toContain("noteCompactionStarted")
     expect(compactorMethods).not.toContain("onCompactionLanded")
     expect(compactorMethods).not.toContain("compactAtBoundary")
   })

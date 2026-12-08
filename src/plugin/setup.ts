@@ -413,7 +413,7 @@ export default Plugin.define({
       agentIdFor,
       coordinatorBin,
     })
-    // The compactor tracks in-flight host compactions and emits lifecycle notices; the controller is independent.
+    // The compactor emits host-compaction lifecycle notices; the controller is independent.
     // The compactor is assigned before the hooks can call it, so the deferred closure is safe.
     let compactor!: AutoCompactor
     const controller: GoalController = new GoalController({
@@ -447,7 +447,6 @@ export default Plugin.define({
     })
     compactor = new AutoCompactor({
       emitter,
-      clock: systemClock,
       log,
     })
 
