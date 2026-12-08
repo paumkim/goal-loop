@@ -22,28 +22,6 @@
     <div class="feature"><h3>Bounded, not runaway</h3><p><code>/loop</code> closes at <code>maxLoops</code>. No judge proposes the next condition, so the loop cannot snowball on a verdict.</p></div>
   </div>
 </section>
-<section id="assistant"><h2>Ask the docs</h2>
-<p class="assistant-intro">A chat assistant over this site, docked at the bottom of the page. Retrieval runs in your browser; answers come from the closest passages, or from a model when one is available (on-device AI, or your own endpoint under Settings).</p>
-<div class="chat-dock">
-<div class="chat">
-  <div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-label="Assistant conversation"></div>
-  <form class="chat-form" id="chat-form">
-    <label class="visually-hidden" for="chat-input">Your question</label>
-    <textarea id="chat-input" rows="2" placeholder="Ask about /goal, /loop, config, the coordinator…" autocomplete="off"></textarea>
-    <button id="chat-send" type="submit">Send</button>
-  </form>
-  <details class="chat-settings">
-    <summary>Settings · <span id="chat-status">search only</span></summary>
-    <div class="chat-settings-body">
-      <label>Endpoint <input id="chat-endpoint" type="url" placeholder="https://api.openai.com/v1" autocomplete="off"></label>
-      <label>Model <input id="chat-model" type="text" placeholder="gpt-4o-mini" autocomplete="off"></label>
-      <label>API key <input id="chat-key" type="password" placeholder="sk-…" autocomplete="off"></label>
-      <p class="chat-note">The key stays in this browser (localStorage) and is sent only to the endpoint you set. Nothing is bundled with this site.</p>
-      <div class="chat-actions"><button id="chat-save" type="button">Save</button><button id="chat-clear" type="button">Clear</button></div>
-    </div>
-  </details>
-</div>
-</div></section>
 <section><h2>Sections</h2><ul>
 <li><a href="install.html">Install and use</a></li>
 <li><a href="architecture.html">Architecture and state machine</a></li>
@@ -65,6 +43,6 @@
   <img class="diagram" src="assets/goal-loop-pipeline.svg" alt="Parallel work: claim a lease, work in an isolated worktree, submit, wait in the FIFO queue, pass the merge gate and land on dev" />
   <p><a href="install.html">Install and use</a> · <a href="runtime.html">How a turn runs</a> · <a href="architecture.html">Architecture</a></p>
 </section></main>
-<aside class="toc"><strong>On this page</strong><ul><li><a href="#what">The loop</a></li><li><a href="#guarantees">Guarantees</a></li><li><a href="#assistant">Ask the docs</a></li><li><a href="#faq">FAQ</a></li><li><a href="#parallel">Parallel work</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-08 01:13 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+<aside class="toc"><strong>On this page</strong><ul><li><a href="#what">The loop</a></li><li><a href="#guarantees">Guarantees</a></li><li><a href="#faq">FAQ</a></li><li><a href="#parallel">Parallel work</a></li></ul></aside>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-08 03:11 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 <script src="assistant.js"></script><script src="app.js"></script></body></html>

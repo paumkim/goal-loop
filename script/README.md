@@ -29,6 +29,12 @@ change that bypasses a local run still meets the same gate before landing.
 | `script/gate/version-pins.ts --write` | Rewrite every release pin from `package.json` (`bun run release:prepare`). |
 | `e2e.ts`, `e2e-lib.ts` | Live server + model smoke run (~10 min); not part of `check`. |
 
+## Docs deploy helper
+
+| Script | Job |
+| --- | --- |
+| `docs-qa-sync.mjs` | Pull the curated Q&A from the docs backend into `docs/qa.json` before the Pages artifact upload (`.github/workflows/pages.yml`); solves the free host's JS challenge once and keeps the committed snapshot when the backend is unreachable. |
+
 ## Render fixtures — `script/render/`, headless UI snapshots
 
 `render-card.tsx`, `render-dialog.tsx`, `render-history.tsx`, `render-pill.tsx`, `render-slot.tsx`,
