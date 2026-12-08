@@ -5360,24 +5360,33 @@
       "paths": ".github/workflows/pages.yml,docs/app.js,docs/assistant.js,docs/index.html,docs/install.html,docs/architecture.html,docs/runtime.html,docs/config.html,docs/core.html,docs/changelog.html,docs/styles.css,docs/qa.json,docs/README.md,script/docs-qa-sync.mjs,script/README.md,test/docs/docs-qa-sync.test.ts",
       "branch": "wt/docs-assistant-persistent-rag",
       "worktree": "worktree/wt-docs-assistant-persistent-rag",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-08T08:43:38Z",
-      "activityAt": "2026-12-08T08:43:38Z",
-      "activity": "claimed docs-assistant-persistent-rag — ready for work",
+      "activityAt": "2026-12-08T09:11:01Z",
+      "activity": "submitted docs-assistant-persistent-rag — awaiting merge",
       "session": "ses_dab77dbddffea4qMmvZ1jM182e",
-      "sessionAt": "2026-12-08T08:43:38Z"
+      "sessionAt": "2026-12-08T08:43:38Z",
+      "submittedAt": "2026-12-08T09:11:01Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-08T09:11:01Z",
+      "forcedScopeFiles": [
+        "test/docs/docs-search-unique-id.test.ts"
+      ],
+      "mergedAt": "2026-12-08T09:21:50Z",
+      "mergedInto": "dev"
     },
     "tool-claim-nudge": {
       "agent": "build",
       "paths": "src/core/prompts/tool-claim.ts,src/core/prompts/index.ts,src/core/prompts.ts,src/plugin/host-hooks.ts,test/core/tool-claim.test.ts,test/plugin/host-hooks.test.ts,SPEC.md,docs/changelog.html,script/gate/bloat-budget.json",
       "branch": "wt/tool-claim-nudge",
       "worktree": "worktree/wt-tool-claim-nudge",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-08T09:01:12Z",
-      "activityAt": "2026-12-08T09:01:12Z",
-      "activity": "claimed tool-claim-nudge — ready for work",
+      "activityAt": "2026-12-08T09:11:38Z",
+      "activity": "submitted tool-claim-nudge — awaiting merge",
       "session": "ses_dab381e2cffeMKVNnC36iuDyjz",
-      "sessionAt": "2026-12-08T09:01:12Z"
+      "sessionAt": "2026-12-08T09:01:12Z",
+      "submittedAt": "2026-12-08T09:11:38Z"
     },
     "rpc-plumbing-contract-tests": {
       "agent": "build",
@@ -5399,12 +5408,25 @@
       "paths": "src/core/foundation/host-platform.ts,src/core/coordinator/wire.ts,test/core/host-platform.test.ts",
       "branch": "wt/host-platform-helper",
       "worktree": "worktree/wt-host-platform-helper",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-08T09:03:47Z",
-      "activityAt": "2026-12-08T09:03:47Z",
-      "activity": "claimed host-platform-helper — ready for work",
+      "activityAt": "2026-12-08T09:13:45Z",
+      "activity": "submitted host-platform-helper — awaiting merge",
       "session": "ses_dab2373cbffelTUdQGWMf1PrcA",
-      "sessionAt": "2026-12-08T09:03:47Z"
+      "sessionAt": "2026-12-08T09:03:47Z",
+      "submittedAt": "2026-12-08T09:13:45Z"
+    },
+    "dossier-verification-variants": {
+      "agent": "build",
+      "paths": "test/core/dossier.test.ts",
+      "branch": "wt/dossier-verification-variants",
+      "worktree": "worktree/wt-dossier-verification-variants",
+      "status": "claimed",
+      "createdAt": "2026-12-08T09:19:36Z",
+      "activityAt": "2026-12-08T09:19:36Z",
+      "activity": "claimed dossier-verification-variants — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T09:19:36Z"
     }
   },
   "mergeLock": null,
