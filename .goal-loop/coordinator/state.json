@@ -5249,6 +5249,21 @@
       "submittedAt": "2026-12-08T05:44:09Z",
       "mergedAt": "2026-12-08T05:57:14Z",
       "mergedInto": "dev"
+    },
+    "diag-runtime-visibility": {
+      "agent": "build",
+      "paths": "script/diag/diagnostics-summary.ts,test/script/diagnostics-summary.test.ts,docs/improvement-backlog.json,docs/changelog.html",
+      "branch": "wt/diag-runtime-visibility",
+      "worktree": "worktree/wt-diag-runtime-visibility",
+      "status": "done",
+      "createdAt": "2026-12-08T06:02:43Z",
+      "activityAt": "2026-12-08T06:09:51Z",
+      "activity": "submitted diag-runtime-visibility — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T06:02:43Z",
+      "submittedAt": "2026-12-08T06:09:51Z",
+      "mergedAt": "2026-12-08T06:12:41Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
