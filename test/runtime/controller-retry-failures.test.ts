@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test"
 import { isUsageLimitError } from "../../src/core/errors/index.ts"
 import { EvaluationCancelledError, EvaluationTimeoutError, EvaluatorVerdictError } from "../../src/runtime/evaluator.ts"
-import { SID, flush, harness, met } from "./controller-harness.ts"
+import { SID, flush, harness, met, notMet } from "./controller-harness.ts"
 
 describe("GoalController", () => {
   let h: ReturnType<typeof harness>
@@ -67,6 +67,35 @@ describe("GoalController", () => {
     await flush()
     expect(h.calls.synthetic).toHaveLength(1)
     expect(h.controller.snapshot(SID)?.queued).toBe(true)
+  })
+
+  test("a failed continuation steer keeps the goal active and retries after the continue window", async () => {
+    await h.set()
+    h.verdicts.push(notMet("tests still failing"))
+    h.setSyntheticError(new Error("session is gone"))
+    await h.turn()
+    // The steer never landed: the goal stays active, drops the queued flag, and says why.
+    expect(h.controller.get(SID)?.status).toBe("active")
+    expect(h.controller.snapshot(SID)?.queued).toBe(false)
+    expect(h.notices.at(-1)?.title).toBe("Goal still active")
+    expect(h.notices.at(-1)?.message).toContain("Could not continue (session is gone)")
+    expect(h.notices.at(-1)?.message).toContain("retrying in 1m")
+    expect(h.calls.synthetic).toHaveLength(1)
+    // The scheduled retry re-dispatches the continuation once the window passes.
+    await h.clock.advance(60_000)
+    expect(h.calls.synthetic).toHaveLength(2)
+    expect(h.controller.snapshot(SID)?.queued).toBe(true)
+  })
+
+  test("a scheduled continuation retry is dropped once the goal is no longer active", async () => {
+    await h.set()
+    h.verdicts.push(notMet("tests still failing"))
+    h.setSyntheticError(new Error("session is gone"))
+    await h.turn()
+    expect(h.calls.synthetic).toHaveLength(1)
+    h.controller.clear(SID)
+    await h.clock.advance(60_000)
+    expect(h.calls.synthetic).toHaveLength(1)
   })
 
   test("fatal failures clear the goal; rate limits retry with long backoff and never pause", async () => {

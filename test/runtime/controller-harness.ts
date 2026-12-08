@@ -69,6 +69,9 @@ export function harness(
 ) {
   const clock = new FakeClock()
   const calls = { prompts: [] as any[], synthetic: [] as any[] }
+  // One-shot failure for the next synthetic steer, so a test can exercise the continuation
+  // failure path and then let its scheduled retry succeed.
+  let syntheticError: Error | undefined
   const verdicts: Array<EvaluationResult | Error | (() => Promise<EvaluationResult>)> = []
   const requests: EvaluationRequest[] = []
   const notices: Notice[] = []
@@ -100,7 +103,13 @@ export function harness(
     })(),
     session: {
       prompt: async (input) => void calls.prompts.push(input),
-      synthetic: async (input) => void calls.synthetic.push(input),
+      synthetic: async (input) => {
+        calls.synthetic.push(input)
+        if (!syntheticError) return
+        const error = syntheticError
+        syntheticError = undefined
+        throw error
+      },
       usage: async () => (usageFn ? usageFn() : usage),
       compact: async () => {},
     },
@@ -137,6 +146,7 @@ export function harness(
     logs,
     turn,
     setWork: (w: BackgroundWork) => void (work = w),
+    setSyntheticError: (e: Error | undefined) => void (syntheticError = e),
     setBusyFn: (fn: (() => Promise<BackgroundWork>) | undefined) => void (busyFn = fn),
     setBusyError: (e: Error | undefined) => void (busyError = e),
     setUsage: (u: UsageSnapshot | undefined) => void (usage = u),
