@@ -5354,6 +5354,57 @@
       "submittedAt": "2026-12-08T08:13:33Z",
       "mergedAt": "2026-12-08T08:16:20Z",
       "mergedInto": "dev"
+    },
+    "docs-assistant-persistent-rag": {
+      "agent": "build",
+      "paths": ".github/workflows/pages.yml,docs/app.js,docs/assistant.js,docs/index.html,docs/install.html,docs/architecture.html,docs/runtime.html,docs/config.html,docs/core.html,docs/changelog.html,docs/styles.css,docs/qa.json,docs/README.md,script/docs-qa-sync.mjs,script/README.md,test/docs/docs-qa-sync.test.ts",
+      "branch": "wt/docs-assistant-persistent-rag",
+      "worktree": "worktree/wt-docs-assistant-persistent-rag",
+      "status": "claimed",
+      "createdAt": "2026-12-08T08:43:38Z",
+      "activityAt": "2026-12-08T08:43:38Z",
+      "activity": "claimed docs-assistant-persistent-rag — ready for work",
+      "session": "ses_dab77dbddffea4qMmvZ1jM182e",
+      "sessionAt": "2026-12-08T08:43:38Z"
+    },
+    "tool-claim-nudge": {
+      "agent": "build",
+      "paths": "src/core/prompts/tool-claim.ts,src/core/prompts/index.ts,src/core/prompts.ts,src/plugin/host-hooks.ts,test/core/tool-claim.test.ts,test/plugin/host-hooks.test.ts,SPEC.md,docs/changelog.html,script/gate/bloat-budget.json",
+      "branch": "wt/tool-claim-nudge",
+      "worktree": "worktree/wt-tool-claim-nudge",
+      "status": "claimed",
+      "createdAt": "2026-12-08T09:01:12Z",
+      "activityAt": "2026-12-08T09:01:12Z",
+      "activity": "claimed tool-claim-nudge — ready for work",
+      "session": "ses_dab381e2cffeMKVNnC36iuDyjz",
+      "sessionAt": "2026-12-08T09:01:12Z"
+    },
+    "rpc-plumbing-contract-tests": {
+      "agent": "build",
+      "paths": "test/tui/wire.test.ts,test/core/rpc-pump.test.ts",
+      "branch": "wt/rpc-plumbing-contract-tests",
+      "worktree": "worktree/wt-rpc-plumbing-contract-tests",
+      "status": "done",
+      "createdAt": "2026-12-08T08:59:17Z",
+      "activityAt": "2026-12-08T09:02:14Z",
+      "activity": "submitted rpc-plumbing-contract-tests — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T08:59:17Z",
+      "submittedAt": "2026-12-08T09:02:14Z",
+      "mergedAt": "2026-12-08T09:05:19Z",
+      "mergedInto": "dev"
+    },
+    "host-platform-helper": {
+      "agent": "subq-savant",
+      "paths": "src/core/foundation/host-platform.ts,src/core/coordinator/wire.ts,test/core/host-platform.test.ts",
+      "branch": "wt/host-platform-helper",
+      "worktree": "worktree/wt-host-platform-helper",
+      "status": "claimed",
+      "createdAt": "2026-12-08T09:03:47Z",
+      "activityAt": "2026-12-08T09:03:47Z",
+      "activity": "claimed host-platform-helper — ready for work",
+      "session": "ses_dab2373cbffelTUdQGWMf1PrcA",
+      "sessionAt": "2026-12-08T09:03:47Z"
     }
   },
   "mergeLock": null,
