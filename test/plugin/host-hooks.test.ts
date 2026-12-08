@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { registerHooks } from "../../src/plugin/host-hooks.ts"
+import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
+import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT, coordinatorFlow, finalReportDirective, systemReminder } from "../../src/core/prompts.ts"
 
 /**
  * The `prompt` hook must await `controller.onUserPrompt` so its durable commit lands before prompt
@@ -48,5 +50,110 @@ describe("prompt hook awaits onUserPrompt", () => {
     await pending
     expect(resolved).toBe(true)
     expect(hookSettled).toBe(true)
+  })
+})
+
+/**
+ * The context hook is a pipeline of named steps. These cases pin that pipeline's
+ * observable order and its worker/child split, so a later reshuffle cannot
+ * silently reorder or re-scope an injection.
+ */
+describe("context hook step order", () => {
+  const registerWith = async (overrides: Record<string, unknown> = {}) => {
+    const hooks: Record<string, (event: any) => any> = {}
+    const ctx = { session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) } }
+    await registerHooks({
+      ctx,
+      config: { systemReminder: false, evaluator: {} },
+      controller: {},
+      evaluator: { isEvaluating: () => false },
+      nestedHeadless: false,
+      messaging: {},
+      background: { otherParentAddresses: () => [] },
+      agentIdFor: async () => "build",
+      handleBareLoop: async () => "status",
+      startQueueLoop: () => ({}),
+      stopQueueLoop: () => false,
+      resetPending: new Map<string, string>(),
+      isInjectedPrompt: () => false,
+      evaluatorChildren: new Set<string>(),
+      seenBackgroundResults: new Map<string, Set<string>>(),
+      isPluginReport: () => false,
+      coldReplay: { summary: "", metadata: { recent: "" } },
+      ...overrides,
+    } as any)
+    return hooks
+  }
+
+  test("a worker request gets standing policy, reminder, final report and mailbox lines in that order", async () => {
+    const policy = { required: true, mode: "coordinator", branch: "dev" }
+    let counts = 0
+    const hooks = await registerWith({
+      config: { systemReminder: true, evaluator: {} },
+      controller: {
+        commitForSession: () => policy,
+        live: () => undefined,
+        activeCondition: () => "the condition",
+        consumeFinalReport: () => ({ status: "achieved", reason: "done", iterations: 2 }),
+        hasRecord: async () => true,
+        hasTerminalRecord: () => false,
+      },
+      messaging: { count: async () => { counts++; return 2 } },
+      background: { otherParentAddresses: () => ["ses_peer"] },
+    })
+    const system: Array<{ type: string; text: string }> = []
+    await hooks.context!({ sessionID: "ses_1", agent: "build", model: {}, system })
+    expect(system.map((entry) => entry.text)).toEqual([
+      coordinatorFlow(policy as any),
+      systemReminder("the condition", policy as any),
+      finalReportDirective("achieved", "done", 2),
+      AGENT_MESSAGE_INTERPRETATION,
+      "goal-loop: 2 unread agent message(s). Call goal_msg_read to retrieve and clear them.",
+      PEER_PARENTS_HINT,
+    ])
+    expect(counts).toBe(1)
+  })
+
+  test("an evaluator child keeps only the judge identity prefix and never touches the mailbox", async () => {
+    const identity = "You are the Evaluator, a subagent shipped by the goal-loop plugin"
+    let counts = 0
+    const hooks = await registerWith({
+      controller: {
+        commitForSession: () => ({ required: true, mode: "coordinator", branch: "dev" }),
+        live: () => undefined,
+        activeCondition: () => "the condition",
+        consumeFinalReport: () => ({ status: "achieved", reason: "done", iterations: 2 }),
+        hasRecord: async () => true,
+        hasTerminalRecord: () => false,
+      },
+      messaging: { count: async () => { counts++; return 2 } },
+    })
+    const system = [
+      { type: "text", text: "a ~7k-token AGENTS.md block" },
+      { type: "text", text: `${identity} with the rubric` },
+    ]
+    await hooks.context!({ sessionID: "ses_1", agent: EVALUATOR_AGENT_ID, model: { providerID: "openrouter" }, system })
+    expect(system.map((entry) => entry.text)).toEqual([`${identity} with the rubric`])
+    expect(counts).toBe(0)
+  })
+
+  test("the built-in opencode provider keeps its full judge prefix", async () => {
+    const identity = "You are the Evaluator, a subagent shipped by the goal-loop plugin"
+    const hooks = await registerWith({
+      controller: {
+        commitForSession: () => ({ required: false }),
+        live: () => undefined,
+        activeCondition: () => undefined,
+        consumeFinalReport: () => undefined,
+        hasRecord: async () => false,
+        hasTerminalRecord: () => false,
+      },
+    })
+    const system = [
+      { type: "text", text: "host prefix" },
+      { type: "text", text: `${identity} with the rubric` },
+    ]
+    await hooks.context!({ sessionID: "ses_1", agent: EVALUATOR_AGENT_ID, model: { providerID: "opencode" }, system })
+    expect(system.map((entry) => entry.text)).toEqual(["host prefix", `${identity} with the rubric`])
   })
 })
