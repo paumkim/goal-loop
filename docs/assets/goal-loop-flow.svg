@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-labelledby="goal-loop-flow-title goal-loop-flow-desc" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+  <title id="goal-loop-flow-title">The goal loop: set a finish line, work a turn, judge fresh evidence, repeat until met</title>
+  <desc id="goal-loop-flow-desc">You set a goal condition. The worker runs a turn with tools and commits. The evaluator judges the turn from the transcript only. A not-met verdict steers the exact gap back to the worker for another turn. A met verdict stops the goal after the verifier command exits zero and the work is committed.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8b949e"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d29922"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#3fb950"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1199" height="559" rx="16" fill="#0d1117" stroke="#30363d"/>
+
+  <text x="40" y="38" fill="#58a6ff" font-size="12" letter-spacing="2.4">GOAL-LOOP</text>
+  <text x="40" y="72" fill="#e6edf3" font-size="26" font-weight="700">The goal loop</text>
+  <text x="40" y="100" fill="#8b949e" font-size="14">You set one finish line. The agent keeps working until fresh evidence proves it.</text>
+
+  <!-- boxes -->
+  <g>
+    <rect x="40" y="150" width="200" height="116" rx="12" fill="#161b22" stroke="#30363d"/>
+    <text x="60" y="180" fill="#8b949e" font-size="11" letter-spacing="2">YOU</text>
+    <text x="60" y="208" fill="#e6edf3" font-size="15" font-weight="700">/goal &lt;condition&gt;</text>
+    <text x="60" y="232" fill="#8b949e" font-size="12">the finish line, in your words</text>
+  </g>
+  <g>
+    <rect x="330" y="150" width="240" height="116" rx="12" fill="#161b22" stroke="#30363d"/>
+    <text x="350" y="180" fill="#58a6ff" font-size="11" letter-spacing="2">WORKER</text>
+    <text x="350" y="208" fill="#e6edf3" font-size="15" font-weight="700">works the turn</text>
+    <text x="350" y="232" fill="#8b949e" font-size="12">tools · edits · commits</text>
+  </g>
+  <g>
+    <rect x="660" y="150" width="240" height="116" rx="12" fill="#161b22" stroke="#30363d"/>
+    <text x="680" y="180" fill="#a78bfa" font-size="11" letter-spacing="2">EVALUATOR</text>
+    <text x="680" y="208" fill="#e6edf3" font-size="15" font-weight="700">judges the turn</text>
+    <text x="680" y="232" fill="#8b949e" font-size="12">transcript only · no tools</text>
+  </g>
+  <g>
+    <rect x="990" y="150" width="170" height="116" rx="12" fill="#161b22" stroke="#3fb950"/>
+    <text x="1010" y="180" fill="#3fb950" font-size="11" letter-spacing="2">OUTCOME</text>
+    <text x="1010" y="208" fill="#3fb950" font-size="15" font-weight="700">✓ achieved</text>
+    <text x="1010" y="232" fill="#8b949e" font-size="12">met → stop</text>
+  </g>
+
+  <!-- forward arrows -->
+  <line x1="240" y1="208" x2="318" y2="208" stroke="#8b949e" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="279" y="196" fill="#8b949e" font-size="11.5" text-anchor="middle">arms</text>
+  <line x1="570" y1="208" x2="648" y2="208" stroke="#8b949e" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <text x="609" y="196" fill="#8b949e" font-size="11.5" text-anchor="middle">turn ends</text>
+  <line x1="900" y1="208" x2="978" y2="208" stroke="#3fb950" stroke-width="1.6" marker-end="url(#arrow-green)"/>
+  <text x="939" y="196" fill="#3fb950" font-size="11.5" text-anchor="middle">met</text>
+
+  <!-- loop back -->
+  <path d="M 780 266 L 780 330 Q 780 342 768 342 L 462 342 Q 450 342 450 330 L 450 278" fill="none" stroke="#d29922" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#arrow-amber)"/>
+  <text x="615" y="368" fill="#d29922" font-size="12.5" text-anchor="middle">not met → the exact gap steers the next turn</text>
+
+  <!-- notes -->
+  <g>
+    <rect x="40" y="400" width="560" height="132" rx="12" fill="#161b22" stroke="#30363d"/>
+    <text x="60" y="428" fill="#e6edf3" font-size="13" font-weight="700">The verdict is grounded</text>
+    <text x="60" y="454" fill="#8b949e" font-size="12.5">· fresh command output at the current commit</text>
+    <text x="60" y="476" fill="#8b949e" font-size="12.5">· narration and “should pass” are not evidence</text>
+    <text x="60" y="498" fill="#8b949e" font-size="12.5">· a met verdict must survive the verifier: verifyCommand exits 0</text>
+  </g>
+  <g>
+    <rect x="640" y="400" width="520" height="132" rx="12" fill="#161b22" stroke="#30363d"/>
+    <text x="660" y="428" fill="#e6edf3" font-size="13" font-weight="700">The turn is not done until…</text>
+    <text x="660" y="454" fill="#8b949e" font-size="12.5">· the work is committed on the required branch</text>
+    <text x="660" y="476" fill="#8b949e" font-size="12.5">· in a coordinator repo: lease submitted and merged</text>
+    <text x="660" y="498" fill="#8b949e" font-size="12.5">· the evaluator child returns one readable verdict</text>
+  </g>
+</svg>

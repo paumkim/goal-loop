@@ -9,7 +9,14 @@
 
 `/goal` loop plugin for OpenCode v2. After each turn an evaluator checks the finish line against fresh command output at the current git HEAD; `evaluator.verifyCommand` must exit 0 before `met`, and work must be committed.
 
-![goal-loop in action](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-status.png)
+![The goal loop: you set a finish line, the worker runs a turn, the evaluator judges it, and a not-met verdict steers the exact gap back until fresh evidence proves the condition met](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-loop-flow.svg)
+
+**What it does.** You give the agent a finish line instead of a task list. It works, shows its evidence, and an evaluator decides whether the condition really holds at the current commit. If not, the exact gap becomes the next turn's instruction. It stops when the work is proven, not when the agent sounds confident.
+
+- **Evidence, not claims.** The verdict is judged from this turn's visible tool output at the current commit; narration and "should pass" are not evidence.
+- **Verifier, not vibes.** `evaluator.verifyCommand` must exit 0 before `met` is accepted, and the output tail feeds back to the agent when it fails.
+- **Committed, or it did not happen.** Finished work counts only once it is committed on the required branch. In a coordinator repo, the lease must also be merged and done.
+- **Keeps going.** Rate limits and transient failures retry with backoff instead of pausing. A goal ends on a met or impossible verdict, an interrupt, a fatal provider error, an opt-in cap, exhausted retries, or clear; `/loop` is additionally bounded by `maxLoops`.
 
 ## Quickstart
 
@@ -34,6 +41,8 @@ The footer shows `◎ goal active · 14m · 2 turns evaluated`: state (`active`/
 ![footer indicator](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-running.png)
 
 `/goal` or `/loop` opens the full status modal: condition, status, verdict reason and evidence, and verifier output.
+
+![status modal](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-status.png)
 
 ## Commands
 
@@ -61,14 +70,24 @@ Preferences live in the same config as the pin — `plugins[].options.update = {
 
 ## How it works
 
-![workflow](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-workflow.png)
-
 1. Claims without fresh output at the current git HEAD are rejected as `not_met`.
 2. `evaluator.verifyCommand` runs in bash; exit 0 is required, otherwise the verdict drops to `not_met` and the output tail feeds back to the agent.
 3. Work must be committed to `commitBranch` (`dev` by default). In a coordinator repo: commit on `wt/<slug>`, `submit`, then `coordinator merge-next` with the lease `done`. `submit` alone is not completion evidence.
 4. `/loop` queues the objective in `packages/loop`, dispatches it as the next worker turn, and closes after `maxLoops` completed goals. The queue file at `.goal-loop/loop/queue.jsonl` is the durable history.
 
 ![verifier gate](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-verifier.png)
+
+## Hands-off mode
+
+Type `work` to hand the session to the work cycle: it resets the context to a compact recap, runs one careful cycle (backlog, specs, tests, tree), and the plugin wakes it again after a full minute of complete idleness. When nothing safe is found, a belt of the project's own machine checks rotates one check per wake instead of idling. Type `stop` to disarm. A wake rotates away from a dead model on quota, credit or availability errors, and parks with one notice if nothing usable is left.
+
+## Parallel work
+
+Several agents can share one repo without stepping on each other. Each lease gets its own worktree and branch, work is submitted with a checked scope, and one FIFO merge gate runs the full check on the merged result before `dev` moves. The submitting agent runs `merge-next --wait` and stays with the landing.
+
+![Parallel work: claim a lease, work in your own worktree, submit, wait in the FIFO queue, pass the merge gate, land on dev](https://raw.githubusercontent.com/paumkim/goal-loop/main/docs/assets/goal-loop-pipeline.svg)
+
+The protocol is in [docs/parallel-work.md](docs/parallel-work.md); the binary is `packages/coordinator/`.
 
 ## Configuration
 

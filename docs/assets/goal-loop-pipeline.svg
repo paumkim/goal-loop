@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 500" role="img" aria-labelledby="goal-loop-pipeline-title goal-loop-pipeline-desc" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+  <title id="goal-loop-pipeline-title">Parallel work: claim a lease, work in an isolated worktree, submit, queue FIFO, pass the merge gate, land on dev</title>
+  <desc id="goal-loop-pipeline-desc">Several agents work at once. Each claims a lease and a worktree, commits on its own branch, submits when its scope is respected, and waits in a first-in-first-out queue. One merge at a time runs the repository gate and the advancement checklist on the merged tree. Only a fully green result fast-forwards dev. Uncommitted bytes are saved before any worktree removal, and a submitted lease is merge-ready, not done.</desc>
+  <defs>
+    <marker id="p-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8b949e"/>
+    </marker>
+    <marker id="p-arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#3fb950"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1199" height="499" rx="16" fill="#0d1117" stroke="#30363d"/>
+
+  <text x="40" y="38" fill="#58a6ff" font-size="12" letter-spacing="2.4">GOAL-LOOP · PARALLEL WORK</text>
+  <text x="40" y="72" fill="#e6edf3" font-size="26" font-weight="700">Many agents, one repo</text>
+  <text x="40" y="100" fill="#8b949e" font-size="14">Each agent gets a lease, an isolated worktree, and one ordered turn to land.</text>
+
+  <!-- flow boxes -->
+  <g>
+    <rect x="40" y="120" width="150" height="132" rx="12" fill="#161b22" stroke="#30363d"/>
+    <text x="56" y="148" fill="#58a6ff" font-size="11" letter-spacing="2">1 · CLAIM</text>
+    <text x="56" y="176" fill="#e6edf3" font-size="13.5" font-weight="700">lease + worktree</text>
+    <text x="56" y="200" fill="#8b949e" font-size="12">wt/&lt;slug&gt;</text>
+    <text x="56" y="220" fill="#8b949e" font-size="12">scope checked</text>
+  </g>
+  <g>
+    <rect x="230" y="120" width="190" height="132" rx="12" fill="#161b22" stroke="#30363d"/>
+    <text x="246" y="148" fill="#58a6ff" font-size="11" letter-spacing="2">2 · WORK</text>
+    <text x="246" y="176" fill="#e6edf3" font-size="13.5" font-weight="700">your own checkout</text>
+    <text x="246" y="200" fill="#8b949e" font-size="12">commit as you go</text>
+    <text x="246" y="220" fill="#8b949e" font-size="12">run the gate</text>
+  </g>
+  <g>
+    <rect x="460" y="120" width="150" height="132" rx="12" fill="#161b22" stroke="#30363d"/>
+    <text x="476" y="148" fill="#58a6ff" font-size="11" letter-spacing="2">3 · SUBMIT</text>
+    <text x="476" y="176" fill="#e6edf3" font-size="13.5" font-weight="700">merge-ready</text>
+    <text x="476" y="200" fill="#8b949e" font-size="12">not merged</text>
+    <text x="476" y="220" fill="#8b949e" font-size="12">queue is FIFO</text>
+  </g>
+  <g>
+    <rect x="650" y="120" width="180" height="132" rx="12" fill="#161b22" stroke="#30363d"/>
+    <text x="666" y="148" fill="#d29922" font-size="11" letter-spacing="2">THE QUEUE</text>
+    <rect x="666" y="158" width="148" height="22" rx="5" fill="#1f2937" stroke="#d29922"/>
+    <text x="676" y="173" fill="#e6edf3" font-size="11.5">A · head · submitted</text>
+    <rect x="666" y="186" width="148" height="22" rx="5" fill="#1f2937" stroke="#30363d"/>
+    <text x="676" y="201" fill="#8b949e" font-size="11.5">B · submitted</text>
+    <rect x="666" y="214" width="148" height="22" rx="5" fill="#1f2937" stroke="#30363d"/>
+    <text x="676" y="229" fill="#8b949e" font-size="11.5">C · submitted</text>
+  </g>
+  <g>
+    <rect x="870" y="120" width="170" height="132" rx="12" fill="#161b22" stroke="#3fb950"/>
+    <text x="886" y="148" fill="#3fb950" font-size="11" letter-spacing="2">4 · MERGE</text>
+    <text x="886" y="176" fill="#e6edf3" font-size="13.5" font-weight="700">one at a time</text>
+    <text x="886" y="200" fill="#8b949e" font-size="12">trial merge</text>
+    <text x="886" y="220" fill="#8b949e" font-size="12">gate the result</text>
+  </g>
+  <g>
+    <rect x="1080" y="164" width="80" height="44" rx="22" fill="#161b22" stroke="#3fb950"/>
+    <text x="1120" y="191" fill="#3fb950" font-size="14" font-weight="700" text-anchor="middle">dev</text>
+    <text x="1120" y="228" fill="#8b949e" font-size="11" text-anchor="middle">fast-forward</text>
+  </g>
+
+  <!-- arrows -->
+  <line x1="190" y1="186" x2="218" y2="186" stroke="#8b949e" stroke-width="1.6" marker-end="url(#p-arrow)"/>
+  <line x1="420" y1="186" x2="448" y2="186" stroke="#8b949e" stroke-width="1.6" marker-end="url(#p-arrow)"/>
+  <line x1="610" y1="186" x2="638" y2="186" stroke="#8b949e" stroke-width="1.6" marker-end="url(#p-arrow)"/>
+  <line x1="830" y1="186" x2="858" y2="186" stroke="#8b949e" stroke-width="1.6" marker-end="url(#p-arrow)"/>
+  <line x1="1040" y1="186" x2="1068" y2="186" stroke="#3fb950" stroke-width="1.6" marker-end="url(#p-arrow-green)"/>
+
+  <!-- notes -->
+  <g>
+    <rect x="40" y="300" width="560" height="150" rx="12" fill="#161b22" stroke="#30363d"/>
+    <text x="60" y="330" fill="#e6edf3" font-size="13" font-weight="700">Nothing is lost in parallel</text>
+    <text x="60" y="358" fill="#8b949e" font-size="12.5">· uncommitted bytes → refs/coordinator/saved, recovery printed</text>
+    <text x="60" y="382" fill="#8b949e" font-size="12.5">· a stale branch is rebased by merge-next --wait, then re-gated</text>
+    <text x="60" y="406" fill="#8b949e" font-size="12.5">· a submitted lease is merge-ready, not done</text>
+    <text x="60" y="430" fill="#8b949e" font-size="12.5">· overlapping scopes are refused, not negotiated</text>
+  </g>
+  <g>
+    <rect x="640" y="300" width="520" height="150" rx="12" fill="#161b22" stroke="#30363d"/>
+    <text x="660" y="330" fill="#e6edf3" font-size="13" font-weight="700">The merged tree must earn its landing</text>
+    <text x="660" y="358" fill="#8b949e" font-size="12.5">· bun run check on the merged result</text>
+    <text x="660" y="382" fill="#8b949e" font-size="12.5">· advancement: changed · declared · tested · preserved ·</text>
+    <text x="672" y="402" fill="#8b949e" font-size="12.5">green · cleancode</text>
+    <text x="660" y="426" fill="#8b949e" font-size="12.5">· dev moves only on a yes; a no leaves it untouched</text>
+  </g>
+</svg>
