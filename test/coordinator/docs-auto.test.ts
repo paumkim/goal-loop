@@ -125,6 +125,20 @@ describe("rotateChangelogNotes", () => {
     expect(out.changelog).toContain("<!-- changes:start -->")
   })
 
+  test("a slug whose notes straddle the cut stays live whole, never in both files", () => {
+    const lines = notes(CHANGELOG_ARCHIVE_THRESHOLD + 1)
+    const cut = lines.length - CHANGELOG_KEEP
+    // One note just below the cut and one just above it, both for the same slug.
+    lines[cut - 1] = "<!-- behavior-change: straddler — older -->"
+    lines[cut] = "<!-- behavior-change: straddler — newer -->"
+    const out = rotateChangelogNotes(pageWithNotes(lines), "")
+    expect(out.changelog).toContain("straddler — older")
+    expect(out.changelog).toContain("straddler — newer")
+    expect(out.archive).not.toContain("straddler")
+    expect(out.movedSlugs).not.toContain("straddler")
+    expect(countNotes(out.changelog)).toBe(CHANGELOG_KEEP + 1)
+  })
+
   test("moves a multi-line note whole and never splits it", () => {
     const lines = notes(CHANGELOG_ARCHIVE_THRESHOLD + 1)
     lines[3] = "<!-- behavior-change: multiline — first line\nsecond line\n-->"
