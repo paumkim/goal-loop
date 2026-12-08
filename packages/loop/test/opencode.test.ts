@@ -134,3 +134,36 @@ describe("LiveOpenCode sessionExists pagination", () => {
     expect(ok.createChild("ses_parent", "worker")).toEqual({ id: "ses_child" });
   });
 });
+
+describe("LiveOpenCode CLI argument contract", () => {
+  test("prompt passes session, text and delivery as the documented CLI payload", () => {
+    const calls: string[][] = [];
+    const api = new LiveOpenCode("opencode", (args) => {
+      calls.push(args);
+      return "";
+    });
+    api.prompt("ses_a", "do the thing", "queue");
+    api.prompt("ses_a", "change course", "steer");
+    expect(calls).toEqual([
+      ["session.prompt", "--param", "sessionID=ses_a", "-d", JSON.stringify({ text: "do the thing", delivery: "queue" })],
+      ["session.prompt", "--param", "sessionID=ses_a", "-d", JSON.stringify({ text: "change course", delivery: "steer" })],
+    ]);
+  });
+
+  test("prompt surfaces a CLI failure instead of swallowing it", () => {
+    const api = new LiveOpenCode("opencode", () => {
+      throw new Error("opencode api exit 1: boom");
+    });
+    expect(() => api.prompt("ses_a", "x", "queue")).toThrow(/boom/);
+  });
+
+  test("createChild sends parent and agent in the create payload", () => {
+    const calls: string[][] = [];
+    const api = new LiveOpenCode("opencode", (args) => {
+      calls.push(args);
+      return JSON.stringify({ data: { id: "ses_child" } });
+    });
+    api.createChild("ses_parent", "worker");
+    expect(calls).toEqual([["session.create", "-d", JSON.stringify({ parentID: "ses_parent", agent: "worker" })]]);
+  });
+});
