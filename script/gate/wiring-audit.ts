@@ -87,7 +87,7 @@ pattern("system-reminder-on", "src/plugin/host-hooks.ts", /if \(config\.systemRe
 pattern("consensus-two-branch", "src/runtime/evaluator.ts", /this\.config\.consensus !== 2/)
 
 // The fixed defect: the mirror flag must gate BOTH the server write and the TUI read.
-pattern("mirror-flag-stops-writes", "src/plugin/setup.ts", /mirrorEnabledForEnv\(mirrorEnv\)/)
+pattern("mirror-flag-stops-writes", "src/plugin/host-adapters.ts", /mirrorEnabledForEnv\(mirrorEnv\)/)
 pattern("mirror-flag-stops-reads", "src/tui/app.tsx", /mirrorEnabledForEnv\(mirrorEnv\) \? createGoalMirror\(\)/)
 pattern("mirror-read-is-optional", "src/tui/app.tsx", /goalMirror\?\.read\(/)
 
@@ -101,9 +101,9 @@ for (const method of ["get", "list", "status", "clear"] as const) {
   pattern(`rpc-${method}-declared`, "src/runtime/rpc.ts", new RegExp(`\\b${method}: \\{`))
   pattern(`rpc-${method}-handled`, "src/runtime/rpc-handlers.ts", new RegExp(`const ${method} = `))
 }
-pattern("rpc-registered-at-startup", "src/plugin/setup.ts", /ctx\.rpc\.register\(GoalRpc, createRpcHandlers/)
-pattern("rpc-changed-event-emitted", "src/plugin/setup.ts", /rpc\.events\.emit\("changed"/)
-pattern("rpc-notice-event-emitted", "src/plugin/setup.ts", /rpc\.events\.emit\("notice"/)
+pattern("rpc-registered-at-startup", "src/plugin/host-adapters.ts", /ctx\.rpc\.register\(GoalRpc, createRpcHandlers/)
+pattern("rpc-changed-event-emitted", "src/plugin/host-adapters.ts", /rpc\.events\.emit\("changed"/)
+pattern("rpc-notice-event-emitted", "src/plugin/host-adapters.ts", /rpc\.events\.emit\("notice"/)
 
 // ---- 4. status-dialog keymap is defined and mounted ----------------------------------------------------
 const dialogKeys = read("src/core/ui/dialog-keys.ts")
