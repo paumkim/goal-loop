@@ -4910,12 +4910,13 @@
       "paths": "src/core/foundation/protected-root.ts,src/core/foundation/bootstrap.ts,src/runtime/controller/learning.ts,src/core/judging/failure-signature.ts,test/core/protected-root.test.ts,test/coordinator/bootstrap.test.ts,test/runtime/learning-log.test.ts,test/core/failure-signature.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html",
       "branch": "wt/protected-root-guard",
       "worktree": "worktree/wt-protected-root-guard",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-07T23:38:24Z",
-      "activityAt": "2026-12-07T23:38:24Z",
-      "activity": "claimed protected-root-guard — ready for work",
+      "activityAt": "2026-12-08T00:03:28Z",
+      "activity": "submitted protected-root-guard — awaiting merge",
       "session": "ses_dad2df9e3ffebolLAafLMufrIJ",
-      "sessionAt": "2026-12-07T23:38:24Z"
+      "sessionAt": "2026-12-07T23:38:24Z",
+      "submittedAt": "2026-12-08T00:03:28Z"
     },
     "core-provider-render-signal-edges": {
       "agent": "build",
@@ -4931,6 +4932,40 @@
       "submittedAt": "2026-12-07T23:42:30Z",
       "mergedAt": "2026-12-07T23:45:23Z",
       "mergedInto": "dev"
+    },
+    "drop-legacy-opencode-goal-name": {
+      "agent": "build",
+      "paths": "bin/goal-loop.mjs,package.json,src/core/foundation/config.ts,src/core/judging/mirror.ts,src/core/telemetry/file-log.ts,src/plugin/setup.ts,src/tui/app.tsx,src/tui/notices.ts,src/tui/app-helpers.ts,src/runtime/messaging.ts,src/runtime/rpc-handlers.ts,src/plugin/hooks/messaging.ts,test/core/blank-env-config.test.ts,test/core/config.test.ts,test/core/env-vars.test.ts,test/core/name-fields.test.ts,test/core/opencode-cli.test.ts,test/docs/docs-coverage.test.ts,test/docs/release-checklist.test.ts,test/plugin/helpers.ts,test/plugin/messaging.test.ts,test/plugin/setup.test.ts,test/plugin/tab-tool.test.ts,test/runtime/file-log.test.ts,test/runtime/session-reports.test.ts,test/runtime/verify.test.ts,test/tui/notice-attention-log-errors.test.ts,test/tui/tui-app-error-factories.test.ts,test/release/cli-installer.test.ts,script/gate/src-read-lint.ts,script/gate/wiring-audit.ts,script/render/render-dialog.tsx,docs,dist/tui.js,README.md,AGENTS.md,SPEC.md,RELEASE-CHECKLIST.md",
+      "branch": "wt/drop-legacy-opencode-goal-name",
+      "worktree": "worktree/wt-drop-legacy-opencode-goal-name",
+      "status": "done",
+      "createdAt": "2026-12-07T23:46:56Z",
+      "activityAt": "2026-12-08T00:00:59Z",
+      "activity": "submitted drop-legacy-opencode-goal-name — awaiting merge",
+      "session": "ses_dad1ded45ffeq7p4b0cm6EOsB5",
+      "sessionAt": "2026-12-07T23:46:56Z",
+      "submittedAt": "2026-12-08T00:00:59Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-08T00:00:59Z",
+      "forcedScopeFiles": [
+        "bin/goal-loop.d.mts",
+        "src/core/parse/loop.ts",
+        "test/release/bin-types.test.ts"
+      ],
+      "mergedAt": "2026-12-08T00:04:01Z",
+      "mergedInto": "dev"
+    },
+    "compactor-dead-inflight-tracking": {
+      "agent": "build",
+      "paths": "src/runtime/compactor.ts,src/runtime/events.ts,src/plugin/setup.ts,test/runtime/controller-harness.ts,test/runtime/session-directory.test.ts,test/runtime/legacy-loop-absent.test.ts,test/runtime/event-router.test.ts,test/runtime/drain-order.test.ts,test/runtime/internal-wake.test.ts,test/docs/docs-line-refs.test.ts,docs/core.html,SPEC.md,docs/changelog.html",
+      "branch": "wt/compactor-dead-inflight-tracking",
+      "worktree": "worktree/wt-compactor-dead-inflight-tracking",
+      "status": "claimed",
+      "createdAt": "2026-12-08T00:00:30Z",
+      "activityAt": "2026-12-08T00:00:30Z",
+      "activity": "claimed compactor-dead-inflight-tracking — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T00:00:30Z"
     }
   },
   "mergeLock": null,
