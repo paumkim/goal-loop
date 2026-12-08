@@ -314,7 +314,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "facade-import-surface-smoke-test",
       "title": "Pin the facade → implementation link with an import-surface smoke test",
       "category": "tests",
@@ -326,7 +326,10 @@
       "evidence": [
         "script/check-boundaries.mjs FACADE_EXCEPTIONS",
         "docs/audits/full-audit-2026-11-28.md (additional P1: no test imports the new implementation modules directly)",
-        "direct-import probe 2026-12-08: 118 of 165 src files imported directly by a test"
+        "direct-import probe 2026-12-08: 118 of 165 src files imported directly by a test",
+        "Closed 2026-12-08 by wt/facade-import-surface-smoke-test: test/script/check-boundaries.test.ts imports all seven facades (four core -> agents, src/index.ts, src/harness.ts, src/tui.tsx) and their implementation modules; every runtime re-export must be the same reference, and the seven type-only re-exports are pinned with a compile-time Equal tuple.",
+        "Mutation-checked both directions: rewiring planGoalRequest to a same-behavior wrapper failed the runtime pin with that name, and shadowing PlannedGoal with a drifted type failed the type pin at the pin line; both mutations were reverted.",
+        "Folded into the existing boundary test instead of a new file: dev sits at the 620 tracked-file cap, so the pin adds no file."
       ],
       "dedupeKeys": [
         "facade-import-surface-smoke-test",
