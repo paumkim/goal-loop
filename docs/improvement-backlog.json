@@ -492,7 +492,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "tui-mount-harness",
       "title": "Add a TUI mount harness and migrate the last source-text pins",
       "category": "tests",
@@ -504,7 +504,9 @@
       "evidence": [
         "script/gate/src-read-lint.ts SRC_READ_ALLOWLIST comments",
         "docs/audits/full-audit-2026-11-28.md (P2 grouping gaps)",
-        "script/render/render-slot.tsx (existing testRender precedent)"
+        "script/render/render-slot.tsx (existing testRender precedent)",
+        "Closed 2026-12-08 by wt/tui-app-harness: test/tui/tui-app-mount-harness.test.tsx now harnesses the app composition root itself - the real tuiPlugin.setup runs over a fake host context, the registered composer-top slot renders through testRender, the RPC pump paints the ambient pill from a changed event, a status notice opens the detail dialog and enables its keymap layer, and teardown unsubscribes every host event and aborts the three pump streams. Mutations (slot unregistered, pump put removed) each fail it.",
+        "The 11 residual source-text pins named in the finding were already migrated by earlier leases (tui-mount-pins-behavioral, tui-error-surface-extraction, tui-mount-pin-seams, src-read-pin-residuals): SRC_READ_ALLOWLIST has no TUI entries left, and tui-hud-width-measure + tui-pill-card-coherence already mount the real createHudView."
       ],
       "dedupeKeys": [
         "tui-mount-harness",
