@@ -28,6 +28,7 @@ import { withFileSink } from "../core/telemetry/file-log.ts"
 import { registerAgents } from "./agents.ts"
 import { queueStatus, startQueueLoop, stopQueueLoop, type QueueStartInput, type QueueStartResult } from "./goal-loop/queue-adapter.ts"
 import { createSetupWorkWatcher, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
+import { beltStepsFor } from "./goal-loop/work-belt.ts"
 import { createBareLoopHandler, registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
 
@@ -292,6 +293,9 @@ export default Plugin.define({
     }
     const commit = resolveCommitPolicy(config.commit, ctx.location.directory, coordinatorBin, (error) => log.warn("coordinator config read failed; using defaults", { error: String(error) }))
     log.info("commit rule", { required: commit.required, branch: commit.branch, mode: commit.mode ?? "direct", reason: commit.reason })
+    // The empty-belt rotation is the project's own checks, not goal-loop's: resolve it once from
+    // the repo root and hand the same belt to the prompt rewrite and to every watcher wake.
+    const workBelt = beltStepsFor(resolveProjectRoot(ctx.location.directory))
 
     // ---- ports onto the OpenCode context
     const session: SessionPort = {
@@ -580,6 +584,7 @@ export default Plugin.define({
         switchTo: (sessionID, model) => ctx.session.switchModel({ sessionID, model }),
       },
       notify: (sessionID, notice) => emitter.notice({ sessionID, kind: "loop", ...notice }),
+      belt: workBelt,
       log,
     })
     // The TUI idle timer reads this over RPC: watcher state plus the probe blocker this closure owns.
@@ -615,6 +620,7 @@ export default Plugin.define({
       seenBackgroundResults,
       isPluginReport,
       coldReplay: COLD_REPLAY,
+      belt: workBelt,
     })
 
     const standbyWatcher = startStandbyWatcher({

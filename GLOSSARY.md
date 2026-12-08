@@ -48,7 +48,7 @@ Canonical: handoff note (`.goal-loop/handoff.md` in the project directory: a ≤
 Do NOT call it: passing note (user word), handoff file, inbox, queue
 
 ### Empty-belt rotation step
-Canonical: belt step (one existing machine check — `BELT_STEPS` in `src/plugin/goal-loop/work-directive.ts`: backlog `--candidates`, coordinator doctor, hygiene slices, `bun run diag`, docs-watch — run by a work cycle that found nothing safe, named in its reset recap; the watcher advances one step per wake at the unchanged 1-minute cadence, so running empty rotates territory instead of idling or slowing)
+Canonical: belt step (one existing machine check resolved for the project the session runs in by `beltStepsFor` in `src/plugin/goal-loop/work-belt.ts` — goal-loop's own checks when the project carries them (backlog `--candidates`, coordinator doctor, hygiene slices, `bun run diag`, docs-watch), then the project's `test`/`typecheck`/`lint` package scripts, then a plain tree read — run by a work cycle that found nothing safe, named in its reset recap; the watcher advances one step per wake at the unchanged 1-minute cadence, so running empty rotates territory instead of idling or slowing)
 Do NOT call it: department, backoff, idle timeout, sweep mode
 
 ### Directory where goal-loop refuses to bootstrap
