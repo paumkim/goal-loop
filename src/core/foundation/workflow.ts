@@ -5,7 +5,7 @@
  * and never overwrite existing user content. Callers wire this from bootstrap/setup entrypoints.
  */
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
-import { basename, dirname, isAbsolute, join, resolve } from "node:path"
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { branchExists, findRepository, headShaState } from "../coordinator/git.ts"
 import { isRecord } from "../coordinator/wire.ts"
 import { migrateLegacyTermDir } from "./legacy-term-migration.ts"
@@ -359,13 +359,13 @@ export function ensureGoalRuntimeLayout(projectRoot: string, learningPath?: stri
   migrateLegacyTermDir(projectRoot) // legacy `.term/` layout moves first; see legacy-term-migration.ts
   const runtimeDir = join(projectRoot, ".goal-loop")
   ensureDir(runtimeDir, ".goal-loop", created, existing)
-  if (learningPath && learningPath.trim()) {
+  if (learningPath?.trim()) {
     const abs = isAbsolute(learningPath) ? learningPath : resolve(projectRoot, learningPath)
     // Ensure the parent directory of the configured learning file exists (may differ from default).
     const parent = dirname(abs)
-    if (parent.startsWith(resolve(projectRoot))) {
-      const rel = parent.slice(resolve(projectRoot).length).replace(/^\/+/, "") || "."
-      if (rel !== ".goal-loop" && rel !== ".") {
+    const rel = relative(resolve(projectRoot), parent)
+    if (!rel.startsWith("..")) { // a sibling like /p/proj-other is outside /p/proj, not a prefix match
+      if (rel !== ".goal-loop" && rel !== "") {
         if (pathPresence(parent) !== "absent") existing.push(rel)
         else {
           mkdirSync(parent, { recursive: true })
@@ -404,7 +404,7 @@ function coordinatorDevBranch(projectRoot: string, notes: string[]): string | un
     const config: unknown = JSON.parse(readFileSync(join(projectRoot, ".goal-loop", "coordinator", "config.json"), "utf8"))
     // A non-object root, or a present-but-invalid devBranch, has no usable branch to read:
     // trace it like the malformed case below and create nothing, instead of the default `dev`.
-    const record = typeof config === "object" && config !== null && !Array.isArray(config) ? config as Record<string, unknown> : undefined
+    const record = isRecord(config) ? config : undefined
     if (!record || ("devBranch" in record && !(typeof record.devBranch === "string" && record.devBranch.trim()))) {
       const shapeError = new Error(record ? "devBranch has invalid shape: expected a non-empty string" : "coordinator config has invalid shape: expected a JSON object")
       notes.push(`.goal-loop/coordinator/config.json: has invalid shape (${String(shapeError)}), integration branch unknown; creating none`)
@@ -476,11 +476,13 @@ export interface MaintenanceScaffoldResult {
 }
 
 /** Read a package.json `scripts.check` if present. Never throws; a proved-absent file stays
- * silent, any other failure traces in `notes` (the fallback command must not pass as proved). */
+ * silent, any other failure traces in `notes` (the fallback command must not pass as proved) --
+ * including a present-but-unusable check, which must not read as a proved absence. */
 function packageCheckScript(projectRoot: string, notes: string[]): string | undefined {
   try {
     const parsed: unknown = JSON.parse(readFileSync(join(projectRoot, "package.json"), "utf8"))
     const check = isRecord(parsed) && isRecord(parsed.scripts) ? parsed.scripts.check : undefined
+    if (typeof check === "string" ? !check.trim() : check !== undefined) notes.push(`package.json: scripts.check is not a usable command (${JSON.stringify(check)}), check command unknown; assuming no scripts.check`)
     return typeof check === "string" ? check : undefined
   } catch (error) {
     if (!provesAbsence(error)) notes.push(`package.json: could not be read, check command unknown (${String(error)}); assuming no scripts.check`)
