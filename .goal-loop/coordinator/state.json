@@ -4910,13 +4910,15 @@
       "paths": "src/core/foundation/protected-root.ts,src/core/foundation/bootstrap.ts,src/runtime/controller/learning.ts,src/core/judging/failure-signature.ts,test/core/protected-root.test.ts,test/coordinator/bootstrap.test.ts,test/runtime/learning-log.test.ts,test/core/failure-signature.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html",
       "branch": "wt/protected-root-guard",
       "worktree": "worktree/wt-protected-root-guard",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-07T23:38:24Z",
       "activityAt": "2026-12-08T00:03:28Z",
       "activity": "submitted protected-root-guard — awaiting merge",
       "session": "ses_dad2df9e3ffebolLAafLMufrIJ",
       "sessionAt": "2026-12-07T23:38:24Z",
-      "submittedAt": "2026-12-08T00:03:28Z"
+      "submittedAt": "2026-12-08T00:03:28Z",
+      "mergedAt": "2026-12-08T00:14:13Z",
+      "mergedInto": "dev"
     },
     "core-provider-render-signal-edges": {
       "agent": "build",
@@ -4960,12 +4962,13 @@
       "paths": "src/runtime/compactor.ts,src/runtime/events.ts,src/plugin/setup.ts,test/runtime/controller-harness.ts,test/runtime/session-directory.test.ts,test/runtime/legacy-loop-absent.test.ts,test/runtime/event-router.test.ts,test/runtime/drain-order.test.ts,test/runtime/internal-wake.test.ts,test/docs/docs-line-refs.test.ts,docs/core.html,SPEC.md,docs/changelog.html",
       "branch": "wt/compactor-dead-inflight-tracking",
       "worktree": "worktree/wt-compactor-dead-inflight-tracking",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-08T00:00:30Z",
-      "activityAt": "2026-12-08T00:00:30Z",
-      "activity": "claimed compactor-dead-inflight-tracking — ready for work",
+      "activityAt": "2026-12-08T00:04:11Z",
+      "activity": "submitted compactor-dead-inflight-tracking — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-08T00:00:30Z"
+      "sessionAt": "2026-12-08T00:00:30Z",
+      "submittedAt": "2026-12-08T00:04:11Z"
     }
   },
   "mergeLock": null,
