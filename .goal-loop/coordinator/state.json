@@ -5782,6 +5782,21 @@
       "submittedAt": "2026-12-08T21:23:58Z",
       "mergedAt": "2026-12-08T21:27:02Z",
       "mergedInto": "dev"
+    },
+    "shell-exit-tracking": {
+      "agent": "build",
+      "paths": "test/agents/foreground.test.ts",
+      "branch": "wt/shell-exit-tracking",
+      "worktree": "worktree/wt-shell-exit-tracking",
+      "status": "done",
+      "createdAt": "2026-12-08T21:48:25Z",
+      "activityAt": "2026-12-08T21:57:09Z",
+      "activity": "submitted shell-exit-tracking — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T21:48:25Z",
+      "submittedAt": "2026-12-08T21:57:09Z",
+      "mergedAt": "2026-12-08T22:00:18Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
