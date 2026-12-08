@@ -23,3 +23,11 @@ describe("boundary-compaction constants", () => {
     expect(BOUNDARY_MIN_TOKENS).toBeGreaterThan(0)
   })
 })
+
+describe("retired constants", () => {
+  test("the compaction-miss retry allowance is not exported", async () => {
+    // The miss machinery it tuned is gone; a leftover export would read as a live policy knob.
+    const constants = await import("../../src/core/foundation/constants.ts")
+    expect("COMPACT_MISS_RETRY" in constants).toBe(false)
+  })
+})

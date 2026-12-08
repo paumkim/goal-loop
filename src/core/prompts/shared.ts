@@ -44,8 +44,6 @@ export const commitRuleSentence = (policy: CommitPolicy, kind: "suffix" | "promp
 
 /** Newest evaluated turns injected into a prompt by default; older ones live on the record's bounded ledger. */
 const HISTORY_INJECT_LIMIT = 10
-/** Post-compaction re-anchors carry a tighter window: the model's context was just rebuilt, so the newest few iterations are all it needs to avoid re-doing work. */
-export const REANCHOR_HISTORY_INJECT_LIMIT = 3
 
 /** Compact one-line-per-verdict block; the only evaluated-turn history a prompt ever carries. */
 export const historyBlock = (history: ReadonlyArray<{ readonly condition: string; readonly summary: string }>, limit: number = HISTORY_INJECT_LIMIT): string => {
