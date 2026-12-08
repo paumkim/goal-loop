@@ -247,6 +247,28 @@ describe("GoalController", () => {
     expect(h.controller.get(SID)?.status).toBe("active")
   })
 
+  test("a busy retry whose goal is cleared mid-probe is dropped as stale, never dispatched", async () => {
+    const warns: Array<{ message: string; extra?: unknown }> = []
+    h = harness({ log: { info() {}, warn: (message: string, extra?: unknown) => void warns.push({ message, extra }), error() {} } })
+    await h.set()
+    h.setWork({ subagents: 2, shells: 0 })
+    h.setBusyError(new Error("busy check failed"))
+    await h.turn() // the busy check fails; the bounded retry is armed
+    expect(h.clock.pending).toBe(1)
+
+    // The goal disappears while the retry's busy probe is in flight: the probe's answer is about a
+    // goal that no longer exists, so the retry must drop it instead of judging a stale record.
+    h.setBusyError(undefined)
+    h.setBusyFn(async () => {
+      h.controller.clear(SID)
+      return { subagents: 0, shells: 0 }
+    })
+    await h.clock.advance(15_000)
+    expect(warns.some((w) => w.message === "goal evaluation step dropped as stale" && JSON.stringify(w.extra).includes("busy-check retry"))).toBeTrue()
+    expect(h.requests).toHaveLength(0)
+    expect(h.calls.synthetic).toHaveLength(0)
+  })
+
   test("a check-in whose busy check fails is logged and retried instead of dispatching with stale counts", async () => {
     // The check-in busy probe was the one busy() call site that folded a rejection to its previous
     // snapshot silently: the parent got a check-in claiming that (possibly drained) work was still
