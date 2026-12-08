@@ -5380,13 +5380,15 @@
       "paths": "src/core/prompts/tool-claim.ts,src/core/prompts/index.ts,src/core/prompts.ts,src/plugin/host-hooks.ts,test/core/tool-claim.test.ts,test/plugin/host-hooks.test.ts,SPEC.md,docs/changelog.html,script/gate/bloat-budget.json",
       "branch": "wt/tool-claim-nudge",
       "worktree": "worktree/wt-tool-claim-nudge",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-08T09:01:12Z",
       "activityAt": "2026-12-08T09:11:38Z",
       "activity": "submitted tool-claim-nudge — awaiting merge",
       "session": "ses_dab381e2cffeMKVNnC36iuDyjz",
       "sessionAt": "2026-12-08T09:01:12Z",
-      "submittedAt": "2026-12-08T09:11:38Z"
+      "submittedAt": "2026-12-08T09:11:38Z",
+      "mergedAt": "2026-12-08T09:32:43Z",
+      "mergedInto": "dev"
     },
     "rpc-plumbing-contract-tests": {
       "agent": "build",
@@ -5405,28 +5407,28 @@
     },
     "host-platform-helper": {
       "agent": "subq-savant",
-      "paths": "src/core/foundation/host-platform.ts,src/core/coordinator/wire.ts,test/core/host-platform.test.ts",
+      "paths": "src/core/foundation/host-platform.ts,test/core/host-platform.test.ts,script/gate/bloat-budget.json",
       "branch": "wt/host-platform-helper",
       "worktree": "worktree/wt-host-platform-helper",
-      "status": "submitted",
+      "status": "claimed",
       "createdAt": "2026-12-08T09:03:47Z",
       "activityAt": "2026-12-08T09:13:45Z",
-      "activity": "submitted host-platform-helper — awaiting merge",
+      "activity": "re-claimed to add the bloat cap bump",
       "session": "ses_dab2373cbffelTUdQGWMf1PrcA",
-      "sessionAt": "2026-12-08T09:03:47Z",
-      "submittedAt": "2026-12-08T09:13:45Z"
+      "sessionAt": "2026-12-08T09:03:47Z"
     },
     "dossier-verification-variants": {
       "agent": "build",
       "paths": "test/core/dossier.test.ts",
       "branch": "wt/dossier-verification-variants",
       "worktree": "worktree/wt-dossier-verification-variants",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-08T09:19:36Z",
-      "activityAt": "2026-12-08T09:19:36Z",
-      "activity": "claimed dossier-verification-variants — ready for work",
+      "activityAt": "2026-12-08T09:25:54Z",
+      "activity": "submitted dossier-verification-variants — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-08T09:19:36Z"
+      "sessionAt": "2026-12-08T09:19:36Z",
+      "submittedAt": "2026-12-08T09:25:54Z"
     }
   },
   "mergeLock": null,
