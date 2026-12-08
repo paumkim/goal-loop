@@ -5240,13 +5240,15 @@
       "paths": "test/core/facade-import-surface.test.ts,docs/improvement-backlog.json",
       "branch": "wt/facade-import-surface-smoke-test",
       "worktree": "worktree/wt-facade-import-surface-smoke-test",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-08T05:40:24Z",
       "activityAt": "2026-12-08T05:44:09Z",
       "activity": "submitted facade-import-surface-smoke-test — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
       "sessionAt": "2026-12-08T05:40:24Z",
-      "submittedAt": "2026-12-08T05:44:09Z"
+      "submittedAt": "2026-12-08T05:44:09Z",
+      "mergedAt": "2026-12-08T05:57:14Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
