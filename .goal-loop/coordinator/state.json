@@ -5264,6 +5264,21 @@
       "submittedAt": "2026-12-08T06:09:51Z",
       "mergedAt": "2026-12-08T06:12:41Z",
       "mergedInto": "dev"
+    },
+    "tui-app-harness": {
+      "agent": "build",
+      "paths": "test/tui/tui-app-mount-harness.test.tsx,src/tui/app.tsx,docs/improvement-backlog.json,docs/changelog.html,script/gate/bloat-budget.json",
+      "branch": "wt/tui-app-harness",
+      "worktree": "worktree/wt-tui-app-harness",
+      "status": "done",
+      "createdAt": "2026-12-08T06:22:30Z",
+      "activityAt": "2026-12-08T06:33:51Z",
+      "activity": "submitted tui-app-harness — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T06:22:30Z",
+      "submittedAt": "2026-12-08T06:33:51Z",
+      "mergedAt": "2026-12-08T06:36:51Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
