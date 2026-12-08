@@ -11,21 +11,19 @@
 /** The OS families goal-loop has distinct behavior for. Every Node platform string maps to one of them. */
 export type HostOsFamily = "linux" | "macos" | "windows" | "other"
 
+/** Node platform string to family; anything absent is `other`, so an unknown host never throws. */
+const OS_FAMILY: Readonly<Record<string, HostOsFamily>> = {
+  linux: "linux",
+  darwin: "macos",
+  win32: "windows",
+}
+
 /**
  * Map a Node `process.platform` value to its OS family. Pure: the platform is an argument, so
  * tests can exercise every value without touching the running host.
  */
 export function hostOsFamily(platform: string = process.platform): HostOsFamily {
-  switch (platform) {
-    case "linux":
-      return "linux"
-    case "darwin":
-      return "macos"
-    case "win32":
-      return "windows"
-    default:
-      return "other"
-  }
+  return OS_FAMILY[platform] ?? "other"
 }
 
 /** True on Windows, the one host whose path separators and case rules differ structurally. */
