@@ -10,6 +10,7 @@ import type { QueueStartInput, QueueStartResult } from "./goal-loop/queue-adapte
 import type { AgentMessaging } from "../runtime/messaging.ts"
 import { handleGoalLoopDirective } from "./goal-loop/raw-directive.ts"
 import { handleWorkDirective } from "./goal-loop/work-directive.ts"
+import type { BeltStep } from "./goal-loop/work-belt.ts"
 import { EVALUATOR_AGENT_ID } from "../core/judging/evaluator-agent.ts"
 import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER } from "../core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "../core/prompts.ts"
@@ -44,6 +45,8 @@ interface HookDeps {
   readonly onWorkStart?: (sessionID: string) => void
   /** Work-loop watcher: bare `stop` disarms the idle watcher for the session. */
   readonly onWorkStop?: (sessionID: string) => void
+  /** Empty-belt rotation resolved for the project; the `work` recap names this wake's step. */
+  readonly belt?: readonly BeltStep[]
 }
 
 export async function registerHooks(deps: HookDeps): Promise<void> {
@@ -90,7 +93,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       if (await handleGoalLoopDirective(event, deps)) return
       // The bare `work` trigger (and its `stop`) is handled the same way, in its own module:
       // exact-match only, so ordinary prompts still fall through.
-      if (await handleWorkDirective(event, { nestedHeadless: deps.nestedHeadless, onWorkStart: deps.onWorkStart, onWorkStop: deps.onWorkStop })) return
+      if (await handleWorkDirective(event, { nestedHeadless: deps.nestedHeadless, onWorkStart: deps.onWorkStart, onWorkStop: deps.onWorkStop, ...(deps.belt ? { belt: deps.belt } : {}) })) return
       await controller.onUserPrompt(event.sessionID)
     })
     // Evaluator-only shaping of harness-child generations. The child already runs on the plugin's deny-all

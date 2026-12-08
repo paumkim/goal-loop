@@ -33,6 +33,7 @@ import type { FailureInfo, ModelRef, WorkLoopSnapshot } from "../../core/foundat
 import { MARKER } from "../../core/prompts.ts"
 import { advanceScanCursor, type StoragePort } from "../../runtime/ports.ts"
 import { workRetryText, workStartText } from "./work-directive.ts"
+import type { BeltStep } from "./work-belt.ts"
 import {
   activeMark,
   adoptModel,
@@ -133,6 +134,8 @@ export interface WorkLoopWatcherDeps {
   readonly models?: WorkModelPort
   /** One notice per automatic model switch or park; a throwing sink must never break the loop. */
   readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
+  /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
+  readonly belt?: readonly BeltStep[]
   /** Per-probe/send bound; defaults to `WORK_PROBE_TIMEOUT_MS`. Tests pass a small value. */
   readonly probeTimeoutMs?: number
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
@@ -444,7 +447,10 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
   /** Claim the owed wake, send it, and settle a failure without dropping the debt. */
   const dispatchWake = async (sessionID: string, state: WorkWatchState, modelKey: string | undefined): Promise<void> => {
     const stepIndex = state.stepIndex
-    const text = state.reportSeen ? workStartText(sessionID, { legacyCleanup: false, stepIndex }) : workRetryText(sessionID, stepIndex)
+    const belt = deps.belt
+    const text = state.reportSeen
+      ? workStartText(sessionID, { legacyCleanup: false, stepIndex, ...(belt === undefined ? {} : { belt }) })
+      : workRetryText(sessionID, stepIndex, belt)
     const claim: WakeClaim = { reportSeen: state.reportSeen, idleSince: state.idleSince, stepIndex }
     state.reportSeen = false
     state.idleSince = undefined
@@ -553,6 +559,8 @@ export interface SetupWorkWatcherDeps {
   readonly models?: WorkModelPort
   /** One notice per automatic model switch or park. */
   readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
+  /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
+  readonly belt?: readonly BeltStep[]
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
 }
 
@@ -574,6 +582,7 @@ export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatc
     },
     ...(deps.models ? { models: deps.models } : {}),
     ...(deps.notify ? { notify: deps.notify } : {}),
+    ...(deps.belt ? { belt: deps.belt } : {}),
     log: deps.log,
   })
   // A fresh instance (reload/restart) starts with an empty cache: pull persisted arms in now so

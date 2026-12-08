@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
 import { parseWorkTrigger } from "../../src/core/parse.ts"
@@ -7,6 +8,7 @@ import { MARKER } from "../../src/core/prompts.ts"
 import type { ModelRef } from "../../src/core/foundation/types.ts"
 import { RECAP_MAX_CHARS } from "../../src/index.ts"
 import { BELT_STEPS, beltStepFor, HANDOFF_PATH, WORK_RECAP, handleWorkDirective, workRecap, workStartText, workStopText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
 import { createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
 import type { WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workIdleText } from "../../src/core/ui/hud.ts"
@@ -82,12 +84,15 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect([...WORK_RECAP].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
   })
 
+  const goalLoopRoot = join(import.meta.dir, "..", "..")
+  const goalLoopBelt = beltStepsFor(goalLoopRoot)
+
   test("every belt step's recap names its machine check and fits the cap", () => {
     // The belt is empty → run this step, instead of re-inspecting the tree by eye.
-    expect(BELT_STEPS.length).toBeGreaterThanOrEqual(4)
-    for (const [index, step] of BELT_STEPS.entries()) {
-      const recap = workRecap(index)
-      expect(recap).toContain(`BELT ${index + 1}/${BELT_STEPS.length} ${step.id} (nothing safe)`)
+    expect(goalLoopBelt.length).toBeGreaterThanOrEqual(4)
+    for (const [index, step] of goalLoopBelt.entries()) {
+      const recap = workRecap(index, goalLoopBelt)
+      expect(recap).toContain(`BELT ${index + 1}/${goalLoopBelt.length} ${step.id} (nothing safe)`)
       expect(recap).toContain(step.run)
       expect(recap.split("\n").length).toBeLessThanOrEqual(10)
       expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
@@ -95,11 +100,44 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(WORK_RECAP).toBe(workRecap(0))
   })
 
+  test("the goal-loop repo's belt keeps its own checks first, then its standard scripts", () => {
+    // The static default and the probed belt share one order; drift between them is a bug.
+    expect(goalLoopBelt.slice(0, BELT_STEPS.length).map((step) => step.id)).toEqual(BELT_STEPS.map((step) => step.id))
+    expect(goalLoopBelt.map((step) => step.id)).toContain("test")
+    expect(goalLoopBelt.map((step) => step.id)).toContain("typecheck")
+  })
+
+  test("another project's belt is its own checks, never goal-loop's", () => {
+    const dir = mkdtempSync(join(tmpdir(), "goal-loop-belt-"))
+    try {
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { test: "vitest run", typecheck: "tsc --noEmit" } }))
+      writeFileSync(join(dir, "bun.lock"), "")
+      const belt = beltStepsFor(dir)
+      expect(belt.map((step) => step.id)).toEqual(["test", "typecheck"])
+      expect(belt.map((step) => step.run)).toEqual(["bun run test", "bun run typecheck"])
+      for (const [index] of belt.entries()) expect([...workRecap(index, belt)].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a project with no checks still rotates a read of its tree", () => {
+    const dir = mkdtempSync(join(tmpdir(), "goal-loop-belt-"))
+    try {
+      expect(beltStepsFor(dir).map((step) => step.id)).toEqual(["tree"])
+      expect(beltStepsFor(dir)[0]!.run).toBe("ls -la")
+      mkdirSync(join(dir, ".git"))
+      expect(beltStepsFor(dir).map((step) => step.id)).toEqual(["tree", "history"])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("belt steps wrap around the rotation and garbage indexes read as the first step", () => {
-    expect(beltStepFor(BELT_STEPS.length).index).toBe(0)
-    expect(beltStepFor(BELT_STEPS.length * 3 + 2).index).toBe(2)
-    expect(beltStepFor(-1).index).toBe(BELT_STEPS.length - 1)
-    expect(beltStepFor(Number.NaN).index).toBe(0)
+    expect(beltStepFor(goalLoopBelt.length, goalLoopBelt).index).toBe(0)
+    expect(beltStepFor(goalLoopBelt.length * 3 + 2, goalLoopBelt).index).toBe(2)
+    expect(beltStepFor(-1, goalLoopBelt).index).toBe(goalLoopBelt.length - 1)
+    expect(beltStepFor(Number.NaN, goalLoopBelt).index).toBe(0)
   })
 
   test("the belt never touches the wake cadence: an empty belt rotates, it does not slow down", () => {
@@ -125,7 +163,7 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
       const target = scripts[third!]?.split(" ")[0]
       return target !== undefined && (!target.includes("/") || isExecutable(target))
     }
-    expect(BELT_STEPS.filter((step) => !resolves(step.run)).map((step) => step.id)).toEqual([])
+    expect(goalLoopBelt.filter((step) => !resolves(step.run)).map((step) => step.id)).toEqual([])
   })
 })
 
@@ -152,6 +190,13 @@ describe("handleWorkDirective", () => {
     const event: any = { sessionID: "ses_1", prompt: { text: "work harder" } }
     expect(await handleWorkDirective(event, { nestedHeadless: false })).toBe(false)
     expect(event.prompt.text).toBe("work harder")
+  })
+
+  test("the project's belt reaches the rewritten start prompt", async () => {
+    const event: any = { sessionID: "ses_1", prompt: { text: "work" } }
+    expect(await handleWorkDirective(event, { nestedHeadless: false, belt: [{ id: "custom", run: "echo custom" }] })).toBe(true)
+    expect(event.prompt.text).toContain("BELT 1/1 custom")
+    expect(event.prompt.text).toContain("echo custom")
   })
 })
 
@@ -367,7 +412,13 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     }
   }
   const flushWrites = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
-  const persistedWatcher = (storage: ReturnType<typeof fakeStorage>, clock: { now: number }, sent: Array<{ sessionID: string; text: string }>, flags: { failSend: boolean } = { failSend: false }) =>
+  const persistedWatcher = (
+    storage: ReturnType<typeof fakeStorage>,
+    clock: { now: number },
+    sent: Array<{ sessionID: string; text: string }>,
+    flags: { failSend: boolean } = { failSend: false },
+    belt?: readonly BeltStep[],
+  ) =>
     createWorkLoopWatcher({
       enabled: true,
       storage,
@@ -377,6 +428,7 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
         if (flags.failSend) throw new Error("prompt failed")
         sent.push({ sessionID, text })
       },
+      ...(belt ? { belt } : {}),
     })
 
   test("persisted arm survives a watcher restart (plugin reload) and still wakes", async () => {
@@ -550,6 +602,20 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     clock.now += WORK_IDLE_MS
     await second.tick()
     expect(sentAfterReload[0]!.text).toContain("BELT 3/")
+  })
+
+  test("the project's belt reaches every wake text", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = persistedWatcher(storage, clock, sent, { failSend: false }, [{ id: "custom", run: "echo custom" }])
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick()
+    clock.now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent[0]!.text).toContain("BELT 1/1 custom")
+    expect(sent[0]!.text).toContain("echo custom")
   })
 
   test("a failed belt wake rolls the step back, so the step is re-offered not skipped", async () => {

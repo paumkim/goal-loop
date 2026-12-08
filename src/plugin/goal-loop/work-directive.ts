@@ -23,12 +23,16 @@
  *
  * When a cycle finds nothing safe, the belt is empty — and an idle minute is wasted motion,
  * so the wake cadence never changes. Instead the watcher advances one step per wake through
- * `BELT_STEPS`: each step is a single existing machine check, and the step for this wake rides
- * in the recap's BELT line. A step either surfaces items to claim or records clean. A clean
- * step does not end the cycle: the recap turns it into one evidenced hunt (missing feature,
- * uncovered edge, dead path) so the agent looks for real work before it reports none.
+ * the project's belt (`beltStepsFor` in `./work-belt.ts`): each step is a single existing
+ * machine check, and the step for this wake rides in the recap's BELT line. A step either
+ * surfaces items to claim or records clean. A clean step does not end the cycle: the recap
+ * turns it into one evidenced hunt (missing feature, uncovered edge, dead path) so the agent
+ * looks for real work before it reports none.
  */
 import { parseWorkTrigger } from "../../core/parse.ts"
+import { BELT_STEPS, beltStepFor, type BeltStep } from "./work-belt.ts"
+
+export { BELT_STEPS, beltStepFor, type BeltStep } from "./work-belt.ts"
 
 export interface WorkPromptEvent {
   readonly sessionID: string
@@ -41,6 +45,8 @@ export interface WorkDirectiveDeps {
   readonly onWorkStart?: (sessionID: string) => void
   /** Called when a `stop` is rewritten: disarm the idle watcher for this session. */
   readonly onWorkStop?: (sessionID: string) => void
+  /** Belt resolved for the session's project directory; absent keeps the goal-loop default. */
+  readonly belt?: readonly BeltStep[]
 }
 
 /** Name of the legacy wake automation (earlier design, now removed); `work`/`stop` delete leftovers by this name. */
@@ -55,29 +61,6 @@ export const WORK_AUTOMATION_NAME = "Work Loop"
 export const HANDOFF_PATH = ".goal-loop/handoff.md"
 
 /**
- * The empty-belt rotation: one existing machine check per step, in wake order. `run` is the
- * exact command for the step, resolved from the project root (repo-relative path or package
- * script) so a cold session never has to guess a PATH; the recap cap still holds at every
- * step. The watcher owns the step index; the cycle only executes the step its recap names.
- * Cadence is deliberately absent here: steps replace idle time, never stretch it.
- */
-export const BELT_STEPS: readonly { readonly id: string; readonly run: string }[] = [
-  { id: "harvest", run: "bun script/diag/backlog-harvest.ts --candidates" },
-  { id: "doctor", run: "packages/coordinator/bin/coordinator doctor --json" },
-  { id: "hygiene-core", run: "bun run hygiene src/core" },
-  { id: "hygiene-runtime-plugin", run: "bun run hygiene src/runtime src/plugin" },
-  { id: "diag", run: "bun run diag" },
-  { id: "docs-watch", run: "bun script/gate/docs-watch.ts check" },
-]
-
-/** The belt step a wake index names, wrapping around the rotation; garbage indexes read as the first step. */
-export function beltStepFor(stepIndex: number): { readonly id: string; readonly run: string; readonly index: number } {
-  const finite = Number.isFinite(stepIndex) ? Math.trunc(stepIndex) : 0
-  const index = ((finite % BELT_STEPS.length) + BELT_STEPS.length) % BELT_STEPS.length
-  return { ...BELT_STEPS[index]!, index }
-}
-
-/**
  * The reset handoff. Must fit the `goal_reset_context` cap (10 lines / 900 chars, setup.ts)
  * because the agent passes it verbatim; the post-reset turn reads it as the whole carried
  * context, so NEXT carries the careful-agent cycle in distilled form (the verbatim cycle
@@ -88,12 +71,12 @@ export function beltStepFor(stepIndex: number): { readonly id: string; readonly 
  * `HANDOFF_PATH`, read+deleted first (verify-or-discard, never carried forward) and rewritten
  * before the report only when the next cycle needs facts no commit/backlog/spec already holds.
  */
-export function workRecap(stepIndex = 0): string {
-  const step = beltStepFor(stepIndex)
+export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS): string {
+  const step = beltStepFor(stepIndex, belt)
   return [
     "STATE: work loop armed, autonomous.",
     `HANDOFF: ${HANDOFF_PATH}: read first, verify-or-discard vs tree/backlog, delete; never carry forward. Before report, overwrite (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted) only facts beyond commits/backlog/specs; else nothing.`,
-    `BELT ${step.index + 1}/${BELT_STEPS.length} ${step.id} (nothing safe): run \`${step.run}\`; hit→claim, clean→hunt.`,
+    `BELT ${step.index + 1}/${belt.length} ${step.id} (nothing safe): run \`${step.run}\`; hit→claim, clean→hunt.`,
     "NEXT: own one full cycle now, no asking: backlog/specs/tests/tree; clean+green baseline; ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), never a lone tiny slice; resume an existing claimed lease. Fix→regression test→hygiene→land; verified facts vs assumptions. Hunt: ONE evidenced gap (missing feature, uncovered edge, dead path)→claim; exhausted: 1 short line, hash+why; never manufacture churn.",
     "WAKE: 1 min fully idle post-report re-triggers (none → retry).",
   ].join("\n")
@@ -110,9 +93,9 @@ export const WORK_RECAP = workRecap()
  */
 export function workStartText(
   _sessionID: string,
-  options: { readonly legacyCleanup?: boolean; readonly stepIndex?: number } = {},
+  options: { readonly legacyCleanup?: boolean; readonly stepIndex?: number; readonly belt?: readonly BeltStep[] } = {},
 ): string {
-  const recap = workRecap(options.stepIndex ?? 0)
+  const recap = workRecap(options.stepIndex ?? 0, options.belt ?? BELT_STEPS)
   if (options.legacyCleanup === false) {
     return `Work loop wake: your last cycle produced a summary report and the session has been completely idle for 1 minute. You are autonomous now — no check-ins, no permission-seeking. This turn, in order:
 1. Call goal_reset_context with exactly this recap:
@@ -141,10 +124,10 @@ export function workStopText(_sessionID: string): string {
  * silently stop. Runs the cycle in the still-carried context — deliberately no reset, the
  * context is the cycle's own working memory.
  */
-export function workRetryText(_sessionID: string, stepIndex = 0): string {
+export function workRetryText(_sessionID: string, stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS): string {
   return `Work loop retry wake: the last turn went idle without a genuine completion report. You are autonomous now — continue the current cycle in this turn, no reset (this context is your working memory), no check-ins:
 ---
-${workRecap(stepIndex).split("\n").slice(1).join("\n")}
+${workRecap(stepIndex, belt).split("\n").slice(1).join("\n")}
 ---
 Finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.`
 }
@@ -158,7 +141,7 @@ export async function handleWorkDirective(event: WorkPromptEvent, deps: WorkDire
   const text = typeof event.prompt?.text === "string" ? event.prompt.text : ""
   const trigger = parseWorkTrigger(text)
   if (trigger === undefined) return false
-  event.prompt.text = trigger === "start" ? workStartText(event.sessionID) : workStopText(event.sessionID)
+  event.prompt.text = trigger === "start" ? workStartText(event.sessionID, deps.belt === undefined ? {} : { belt: deps.belt }) : workStopText(event.sessionID)
   if (trigger === "start") deps.onWorkStart?.(event.sessionID)
   else deps.onWorkStop?.(event.sessionID)
   return true
