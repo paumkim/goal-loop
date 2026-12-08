@@ -137,6 +137,8 @@ in `git stash list`) and prints recovery commands, e.g.
 `.goal-loop/coordinator/state.json` and the reproducible `node_modules` tree: claim and submit
 leave state.json dirty by design, and the merge flow restores it; a dependency install is
 rebuilt, not saved. Your uncommitted work never vanishes with a worktree.
+`coordinator doctor` reports how many such refs exist (newest first) so preserved work stays
+discoverable long after the recovery message scrolled away; it never deletes them.
 
 ## Worktree directory: `worktree/` (legacy `worktrees/`)
 

@@ -2566,6 +2566,23 @@ do_doctor() {
     say_ok "merge-lock-clear" "no merge lock held"
   fi
 
+  # 7. preserved uncommitted work. Removing a worktree pins its non-exempt dirt under
+  # refs/coordinator/saved/<slug>-<epoch> (a stash commit) and nothing ever reads it back:
+  # the ref is the only copy of that work. Surface it (warn, never fail, never delete) so it
+  # is discoverable long after the recovery message scrolled away.
+  local saved_raw saved_count=0 saved_newest=""
+  if saved_raw=$(git -C "$MAIN_ROOT" for-each-ref --sort=-committerdate --format='%(refname) %(committerdate:short)' refs/coordinator/saved/ 2>/dev/null); then
+    saved_count=$(printf '%s\n' "$saved_raw" | grep -c . || true)
+    saved_newest=$(printf '%s\n' "$saved_raw" | head -1)
+    if [ "${saved_count:-0}" -gt 0 ]; then
+      say_warn "preserved-work" "${saved_count} preserved uncommitted-work ref(s) under refs/coordinator/saved (newest ${saved_newest}): recover with git stash apply <ref>, then delete it; they are never merged automatically"
+    else
+      say_ok "preserved-work" "no preserved uncommitted-work refs"
+    fi
+  else
+    say_warn "preserved-work-unreadable" "could not list refs/coordinator/saved (git for-each-ref failed); preserved work may exist unread"
+  fi
+
   if [ "$as_json" -eq 1 ]; then
     local checks_json ok_json
     checks_json=$(doctor_checks_json "$CHECKS")

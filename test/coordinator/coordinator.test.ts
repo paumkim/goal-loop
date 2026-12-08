@@ -339,6 +339,26 @@ describe("git status failure is unknown, never clean", () => {
     expect(parsed.checks.some((c: { name: string; level: string; message: string }) =>
       c.name === "live-lease-dirty" && c.level === "warn" && c.message.includes("unknown"))).toBe(true)
   })
+
+  test("doctor surfaces preserved uncommitted-work refs without failing or deleting them", () => {
+    setup("true")
+    // A worktree removal pins leftover bytes under refs/coordinator/saved/<slug>-<epoch>; nothing
+    // reads them back, so doctor is the only place that keeps them discoverable later.
+    writeFileSync(join(dir, "loose.txt"), "loose\n")
+    git(dir, ["add", "loose.txt"])
+    git(dir, ["commit", "-q", "-m", "loose"], "2026-11-02T10:00:00+00:00")
+    const sha = git(dir, ["rev-parse", "HEAD"]).trim()
+    const saved = "refs/coordinator/saved/keep-me-1700000000"
+    git(dir, ["update-ref", saved, sha])
+
+    const doc = run(dir, ["doctor", "--json", "--quick"])
+    expect(doc.status).toBe(0)
+    const parsed = JSON.parse(doc.stdout)
+    expect(parsed.checks.some((c: { name: string; level: string; message: string }) =>
+      c.name === "preserved-work" && c.level === "warn" && c.message.includes(saved))).toBe(true)
+    // Never deleted: the ref is the only copy of that work.
+    expect(git(dir, ["rev-parse", saved]).trim()).toBe(sha)
+  })
 })
 
 describe("worktree path present but not a directory is unknown, never absent", () => {
