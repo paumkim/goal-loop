@@ -603,6 +603,44 @@ describe("coordinator scope parsing and scratch selection", () => {
     expect(lease("canon").paths).toBe("src/**,test/**")
   })
 
+  test("claim normalizes ./ prefixes, . segments, duplicate and trailing slashes", () => {
+    setup("true")
+    expect(run(dir, ["claim", "norm", "--agent", "t", "--paths", "./src//x/.,.//docs/"]).status).toBe(0)
+    expect(lease("norm").paths).toBe("src/x,docs")
+  })
+
+  test("a ./ prefixed scope still overlaps the plain scope", () => {
+    setup("true")
+    expect(run(dir, ["claim", "plain", "--agent", "t", "--paths", "docs"]).status).toBe(0)
+    const blocked = run(dir, ["claim", "dotted", "--agent", "t", "--paths", "./docs/x"])
+    expect(blocked.status).toBe(1)
+    expect(blocked.stderr).toContain("path overlap with plain")
+  })
+
+  test("claim refuses absolute --paths and .. segments instead of storing an unmatchable scope", () => {
+    setup("true")
+    const absolute = run(dir, ["claim", "abs", "--agent", "t", "--paths", "/tmp/docs"])
+    expect(absolute.status).toBe(1)
+    expect(absolute.stderr).toContain("repo-relative")
+    const parent = run(dir, ["claim", "up", "--agent", "t", "--paths", "docs/../src"])
+    expect(parent.status).toBe(1)
+    expect(parent.stderr).toContain(".. segment")
+    expect(lease("abs")).toBeUndefined()
+    expect(lease("up")).toBeUndefined()
+  })
+
+  test("submit matches a ./ prefixed claim against the committed path", () => {
+    setup("true")
+    expect(run(dir, ["claim", "dot-submit", "--agent", "t", "--paths", "./src/x.ts"]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-dot-submit")
+    mkdirSync(join(wt, "src"), { recursive: true })
+    writeFileSync(join(wt, "src", "x.ts"), "export const x = 1\n")
+    git(wt, ["add", "-A"])
+    git(wt, ["commit", "-q", "-m", "in scope work"], "2026-11-02T10:00:00+00:00")
+    expect(run(wt, ["submit"]).status).toBe(0)
+    expect(lease("dot-submit").status).toBe("submitted")
+  })
+
   test("submit enforces whitespace-separated claimed scopes (space-separated paths in state.json)", () => {
     setup("true")
     expect(run(dir, ["claim", "spaced", "--agent", "t", "--paths", "src/** test/**"]).status).toBe(0)
@@ -823,10 +861,11 @@ describe("pickup takes over a stale claimed lease with its recorded paths", () =
     writeFileSync(join(wt, "wip.txt"), "uncommitted\n")
     const picked = run(dir, ["pickup", "stale-pickup", "--agent", "new"])
     expect(picked.status).toBe(0)
-    expect(picked.stdout).toContain("recorded paths: src/,docs/")
+    // claim stores the normalized form, so pickup resumes the same scopes the lease recorded
+    expect(picked.stdout).toContain("recorded paths: src,docs")
     expect(picked.stdout).toContain("code-hygiene.sh")
     expect(lease("stale-pickup").agent).toBe("new")
-    expect(lease("stale-pickup").paths).toBe("src/,docs/")
+    expect(lease("stale-pickup").paths).toBe("src,docs")
     expect(lease("stale-pickup").status).toBe("claimed")
     // The dead session's uncommitted work is still there to resume.
     expect(readFileSync(join(wt, "wip.txt"), "utf8")).toBe("uncommitted\n")
