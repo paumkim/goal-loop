@@ -87,10 +87,10 @@ describe("name fields", () => {
     }
     expect(read("docs/config.html")).toContain("/goal-loop-mirror/")
   })
-  test("the docs search index advertises the goal-loop CLI, not a removed npm global install", () => {
-    const keywords = /keywords:"install ([^"]*)"/.exec(read("docs/index.html"))?.[1] ?? ""
-    expect(keywords).toContain("goal-loop")
-    expect(keywords).not.toContain("npm i -g")
+  test("the docs advertise the goal-loop CLI, not a removed npm global install", () => {
+    const install = read("docs/install.html")
+    expect(install).toContain("goal-loop")
+    expect(install).not.toContain("npm i -g")
   })
   test("maxConditionChars: documented floor (0) matches resolveConfig()", () => {
     expect(resolveConfig({ maxConditionChars: 0 }, {}).maxConditionChars).toBe(0)
