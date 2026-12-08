@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { COLD_REPLAY, RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../../src/index.ts"
+import { handoffPathForSession } from "../../src/plugin/goal-loop/work-directive.ts"
 import { repository, context } from "./helpers"
 
 describe("/reset-context drops context in place", () => {
@@ -113,9 +114,28 @@ describe("goal_reset_context carries a bounded handoff", () => {
       const names = calls.tools.map((tool: any) => tool.name)
       expect(names).toContain("goal_msg_send")
       expect(names).toContain("goal_reset_context")
+      expect(names).toContain("goal_handoff_path")
       const tool = calls.tools.find((tool: any) => tool.name === "goal_reset_context")
       expect(tool.input.required).toContain("recap")
       expect(tool.description.split(". ").filter(Boolean).length).toBeLessThanOrEqual(2)
+      expect(tool.description).toContain("goal_handoff_path")
+      expect(tool.description).not.toContain(".goal-loop/handoff.md")
+    } finally {
+      await dispose?.()
+    }
+  })
+
+  test("goal_handoff_path returns concrete disjoint session paths", async () => {
+    const { ctx, calls } = context(repository())
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const tool = calls.tools.find((tool: any) => tool.name === "goal_handoff_path")
+      const one = await tool.execute({}, { sessionID: "ses_1" })
+      const two = await tool.execute({}, { sessionID: "ses_2" })
+      expect(one.content).toBe(handoffPathForSession("ses_1"))
+      expect(two.content).toBe(handoffPathForSession("ses_2"))
+      expect(one.content).toBe(".goal-loop/handoff-ses_1.md")
+      expect(one.content).not.toBe(two.content)
     } finally {
       await dispose?.()
     }

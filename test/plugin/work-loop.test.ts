@@ -7,7 +7,7 @@ import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { MARKER } from "../../src/core/prompts.ts"
 import type { ModelRef } from "../../src/core/foundation/types.ts"
 import { RECAP_MAX_CHARS } from "../../src/index.ts"
-import { BELT_STEPS, beltStepFor, HANDOFF_PATH, WORK_RECAP, handleWorkDirective, workRecap, workStartText, workStopText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { BELT_STEPS, beltStepFor, HANDOFF_PATH, WORK_RECAP, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workStartText, workStopText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
 import { createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
@@ -60,28 +60,87 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
   })
 
   test("the reset recap carries the one-shot passing-note handoff, stale-proofed", () => {
-    // One file in the project directory, consumed by the post-reset cycle and never carried forward.
-    expect(HANDOFF_PATH).toBe(".goal-loop/handoff.md")
-    expect(WORK_RECAP).toContain("HANDOFF:")
-    expect(WORK_RECAP).toContain(HANDOFF_PATH)
-    expect(WORK_RECAP).toContain("read first")
-    expect(WORK_RECAP).toContain("verify-or-discard vs tree/backlog")
-    expect(WORK_RECAP).toContain("delete; never carry forward")
-    expect(WORK_RECAP).toContain("Before report, overwrite")
-    expect(WORK_RECAP).toContain("After: <short HEAD>·<date>")
-    expect(WORK_RECAP).toContain("Done/Watch out/Noted")
-    expect(WORK_RECAP).toContain("beyond commits/backlog/specs; else nothing")
+    // One session-owned file, consumed by the post-reset cycle and never carried forward.
+    const recap = workStartText("ses_1")
+    expect(HANDOFF_PATH).toBe(".goal-loop/handoff.md") // legacy shared export; session recaps use session paths
+    expect(recap).toContain("HANDOFF:")
+    expect(recap).toContain("goal_handoff_path")
+    expect(recap).not.toContain(`HANDOFF: ${HANDOFF_PATH}:`)
+    expect(recap).toContain("read first")
+    expect(recap).toContain("verify-or-discard vs tree/backlog")
+    expect(recap).toContain("delete; never carry forward")
+    expect(recap).toContain("Before report, overwrite")
+    expect(recap).toContain("After: <short HEAD>·<date>")
+    expect(recap).toContain("Done/Watch out/Noted")
+    expect(recap).toContain("beyond commits/backlog/specs; else nothing")
   })
 
-  test("stop deletes the passing note so it cannot go stale across a restart", () => {
+  test("stop deletes only this session's passing note so it cannot go stale across a restart", () => {
     const stop = workStopText("ses_1")
-    expect(stop).toContain(`delete ${HANDOFF_PATH} in the project directory if present`)
+    expect(stop).toContain(`delete ${handoffPathForSession("ses_1")} in the project directory if present`)
+    expect(stop).not.toContain(`delete ${handoffPathForSession("ses_2")} `)
+    expect(stop).not.toContain(`delete ${HANDOFF_PATH} `)
     expect(stop).toContain("stale passing note must not survive a stop")
   })
 
-  test("the reset recap fits the goal_reset_context cap", () => {
-    expect(WORK_RECAP.split("\n").length).toBeLessThanOrEqual(10)
-    expect([...WORK_RECAP].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+  test("parallel sessions in one directory own disjoint notes; cleanup preserves all other files", async () => {
+    const sessionOne = "ses_1"
+    const sessionTwo = "ses_2"
+    const onePath = handoffPathForSession(sessionOne)
+    const twoPath = handoffPathForSession(sessionTwo)
+    expect(onePath).not.toBe(twoPath)
+    expect(onePath).not.toBe(HANDOFF_PATH)
+    expect(twoPath).not.toBe(HANDOFF_PATH)
+
+    const oneRecap = workStartText(sessionOne)
+    const twoRecap = workStartText(sessionTwo)
+    expect(oneRecap).toContain("goal_handoff_path")
+    expect(oneRecap).not.toContain(HANDOFF_PATH)
+    expect(twoRecap).toContain("goal_handoff_path")
+    expect(twoRecap).not.toContain(HANDOFF_PATH)
+    expect(workRetryText(sessionOne)).toContain("goal_handoff_path")
+    expect(workRetryText(sessionOne)).not.toContain(onePath)
+    expect(workRetryText(sessionOne)).not.toContain(twoPath)
+    expect(workStopText(sessionOne)).toContain(onePath)
+    expect(workStopText(sessionOne)).not.toContain(twoPath)
+
+    const root = mkdtempSync(join(tmpdir(), "goal-loop-handoff-"))
+    try {
+      mkdirSync(join(root, ".goal-loop"), { recursive: true })
+      const oneFile = join(root, onePath)
+      const twoFile = join(root, twoPath)
+      const legacyFile = join(root, HANDOFF_PATH)
+      writeFileSync(oneFile, "session one")
+      writeFileSync(twoFile, "session two")
+      writeFileSync(legacyFile, "legacy shared note")
+
+      writeFileSync(oneFile, "session one updated")
+      expect(readFileSync(twoFile, "utf8")).toBe("session two")
+
+      await removeSessionHandoff(root, sessionOne)
+      expect(existsSync(oneFile)).toBe(false)
+      expect(readFileSync(twoFile, "utf8")).toBe("session two")
+      expect(readFileSync(legacyFile, "utf8")).toBe("legacy shared note")
+      await expect(removeSessionHandoff(root, sessionOne)).resolves.toBeUndefined()
+
+      await removeSessionHandoff(root, sessionTwo)
+      expect(existsSync(twoFile)).toBe(false)
+      expect(readFileSync(legacyFile, "utf8")).toBe("legacy shared note")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("the reset recap fits the goal_reset_context cap, including per-session paths", () => {
+    const sessionRecap = (sessionID: string): string => {
+      const start = workStartText(sessionID, { legacyCleanup: false })
+      return start.split("---\n")[1]!.split("\n---")[0]!
+    }
+    const maxSessionID = `ses_${"a".repeat(124)}`
+    for (const recap of [WORK_RECAP, sessionRecap("ses_1"), sessionRecap(maxSessionID)]) {
+      expect(recap.split("\n").length).toBeLessThanOrEqual(10)
+      expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+    }
   })
 
   const goalLoopRoot = join(import.meta.dir, "..", "..")

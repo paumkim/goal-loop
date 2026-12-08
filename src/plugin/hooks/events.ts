@@ -8,6 +8,8 @@ import type { AutoCompactor } from "../../runtime/compactor.ts"
 import type { ServerEvent } from "../../runtime/events.ts"
 import { systemClock } from "../../runtime/ports.ts"
 import { abortableSleep } from "../../core/foundation/abort-sleep.ts"
+import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
+import { removeSessionHandoff } from "../goal-loop/work-directive.ts"
 import { createRouter } from "../../runtime/events.ts"
 import { extractSessionReportText, saveSessionReport } from "../../runtime/session-reports.ts"
 
@@ -41,7 +43,7 @@ export interface EventPumpDeps {
 }
 
 export function startEventPump(deps: EventPumpDeps): void {
-  const { ctx, log, probe, lifetime, controller, background, compactor, onSessionReport, onSessionFailure, onSessionModelSelected, onSessionDeleted } = deps
+  const { ctx, log, probe, lifetime, controller, background, compactor, onSessionReport, onSessionFailure, onSessionModelSelected = () => undefined, onSessionDeleted = () => undefined } = deps
   // ---- event pump with reconnect
   const route = createRouter({
     controller,
@@ -63,19 +65,19 @@ export function startEventPump(deps: EventPumpDeps): void {
   // never take the pump down with it.
   const forgetDeletedSession = (event: ServerEvent): void => {
     if (event.type !== "session.deleted") return
-    const data = event.data as { sessionID?: unknown } | undefined
-    const sessionID = typeof data?.sessionID === "string" ? data.sessionID : ""
-    if (!sessionID) return
+    const sessionID = (event.data as { sessionID?: unknown } | undefined)?.sessionID
+    if (!isSessionId(sessionID)) return
     lastSessionReport.delete(sessionID)
+    if (!probe) void removeSessionHandoff(event.location?.directory ?? ctx.location.directory, sessionID).then(undefined, (error) => log.warn("session handoff cleanup failed", { sessionID, error: String(error) }))
     try {
-      onSessionDeleted?.(sessionID)
+      onSessionDeleted(sessionID)
     } catch (error) {
       log.warn("session cleanup callback failed", { sessionID, error: String(error) })
     }
   }
   /** A model selection (manual switch or the work loop's own rotation) is adopted by the work loop. */
   const forwardModelSelected = (event: ServerEvent): void => {
-    if (event.type !== "session.model.selected" || !onSessionModelSelected) return
+    if (event.type !== "session.model.selected") return
     const data = (event.data ?? {}) as Record<string, unknown>
     const model = (data.model ?? {}) as Record<string, unknown>
     if (typeof data.sessionID !== "string" || typeof model.id !== "string" || typeof model.providerID !== "string") return
@@ -91,9 +93,8 @@ export function startEventPump(deps: EventPumpDeps): void {
   }
   const captureSessionReport = async (event: ServerEvent): Promise<void> => {
     if (probe || !terminalTypes.has(event.type)) return
-    const data = event.data as { sessionID?: unknown } | undefined
-    const sessionID = typeof data?.sessionID === "string" ? data.sessionID : ""
-    if (!sessionID) return
+    const sessionID = (event.data as { sessionID?: unknown } | undefined)?.sessionID
+    if (!isSessionId(sessionID)) return
     const turnKey = event.id ?? (typeof event.durable?.seq === "number" ? `seq:${event.durable.seq}` : undefined)
     if (turnKey !== undefined && lastSessionReport.get(sessionID) === turnKey) return
     let messages: unknown

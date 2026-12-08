@@ -44,7 +44,7 @@ Canonical: work loop (typing exactly `work` arms it: any legacy "Work Loop" wake
 Do NOT call it: care loop, improvement loop, wake automation (the removed host-automation design — it fired while the session was still active; the watcher is plugin-internal, not an automation)
 
 ### Passing note between work cycles
-Canonical: handoff note (`.goal-loop/handoff.md` in the project directory: a ≤15-line plain-text note one work cycle leaves for the next — overwritten, never appended, read and deleted first thing after a reset, deleted on `stop`; leads only, verify-or-discard against tree/backlog)
+Canonical: handoff note (`.goal-loop/handoff-<sessionID>.md` in the project directory: a per-session, ≤15-line plain-text note one work cycle leaves for the next — `goal_handoff_path` returns the exact path; overwritten, never appended, read and deleted first thing after a reset, deleted on `stop` and `session.deleted`; leads only, verify-or-discard against tree/backlog)
 Do NOT call it: passing note (user word), handoff file, inbox, queue
 
 ### Empty-belt rotation step
