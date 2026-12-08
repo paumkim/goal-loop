@@ -5611,6 +5611,21 @@
       "submittedAt": "2026-12-08T13:28:45Z",
       "mergedAt": "2026-12-08T13:31:44Z",
       "mergedInto": "dev"
+    },
+    "best-effort-persistence-edges": {
+      "agent": "build",
+      "paths": "test/runtime/learning-log.test.ts,test/core/failure-signature.test.ts,test/runtime/controller-retry-failures.test.ts",
+      "branch": "wt/best-effort-persistence-edges",
+      "worktree": "worktree/wt-best-effort-persistence-edges",
+      "status": "done",
+      "createdAt": "2026-12-08T13:44:31Z",
+      "activityAt": "2026-12-08T13:54:25Z",
+      "activity": "submitted best-effort-persistence-edges — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T13:44:31Z",
+      "submittedAt": "2026-12-08T13:54:25Z",
+      "mergedAt": "2026-12-08T13:57:27Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
