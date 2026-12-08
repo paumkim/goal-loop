@@ -5746,6 +5746,27 @@
       "submittedAt": "2026-12-08T20:16:37Z",
       "mergedAt": "2026-12-08T20:19:34Z",
       "mergedInto": "dev"
+    },
+    "command-edge-notices-test-runtime": {
+      "agent": "build",
+      "paths": "test/plugin",
+      "branch": "wt/command-edge-notices-test-runtime",
+      "worktree": "worktree/wt-command-edge-notices-test-runtime",
+      "status": "done",
+      "createdAt": "2026-12-08T20:32:56Z",
+      "activityAt": "2026-12-08T20:43:44Z",
+      "activity": "submitted command-edge-notices-test-runtime — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T20:32:57Z",
+      "submittedAt": "2026-12-08T20:43:44Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-08T20:43:44Z",
+      "forcedScopeFiles": [
+        "test/runtime/controller-command-edges.test.ts",
+        "test/runtime/controller-harness.ts"
+      ],
+      "mergedAt": "2026-12-08T20:54:05Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
