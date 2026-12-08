@@ -5731,6 +5731,21 @@
       "submittedAt": "2026-12-08T19:21:56Z",
       "mergedAt": "2026-12-08T19:49:12Z",
       "mergedInto": "dev"
+    },
+    "tui-app-intake-wiring": {
+      "agent": "build",
+      "paths": "test/tui",
+      "branch": "wt/tui-app-intake-wiring",
+      "worktree": "worktree/wt-tui-app-intake-wiring",
+      "status": "done",
+      "createdAt": "2026-12-08T20:06:07Z",
+      "activityAt": "2026-12-08T20:16:37Z",
+      "activity": "submitted tui-app-intake-wiring — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T20:06:07Z",
+      "submittedAt": "2026-12-08T20:16:37Z",
+      "mergedAt": "2026-12-08T20:19:34Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
