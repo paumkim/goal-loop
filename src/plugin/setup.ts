@@ -9,12 +9,13 @@ import { Plugin } from "@opencode/plugin"
 import { createHarness, evaluatorChildBySession } from "../harness.ts"
 import { generationChains } from "./host-child.ts"
 import { registerHooks } from "./host-hooks.ts"
+import { createSessionPorts } from "./session-ports.ts"
 import { ensureStartupScaffold, hasJq, pluginRootFromMeta, resolveCoordinatorBin } from "../core/foundation/bootstrap.ts"
 import { isNestedHeadless, resolveConfig } from "../core/foundation/config.ts"
 import { coordinatorRoot, findRepository, resolveCommitPolicy, resolveProjectRoot } from "../core/coordinator/git.ts"
 import { parseBool } from "../core/parse.ts"
 import { withStandbyActivity } from "../core/coordinator/coordinator-wait.ts"
-import type { UsageSnapshot, WorkLoopSnapshot } from "../core/foundation/types.ts"
+import type { WorkLoopSnapshot } from "../core/foundation/types.ts"
 import { createRpcHandlers } from "../runtime/rpc-handlers.ts"
 import { GoalRpc } from "../runtime/rpc.ts"
 import { BackgroundTracker } from "../runtime/background.ts"
@@ -22,7 +23,7 @@ import { AutoCompactor } from "../runtime/compactor.ts"
 import { GoalController } from "../runtime/controller.ts"
 import { Evaluator } from "../runtime/evaluator.ts"
 import { createGoalMirror, mirrorEnabledForEnv } from "../core/judging/mirror.ts"
-import { systemClock, type EmitterPort, type Logger, type SessionPort } from "../runtime/ports.ts"
+import { systemClock, type EmitterPort, type Logger } from "../runtime/ports.ts"
 import { GoalStore } from "../runtime/store.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { registerAgents } from "./agents.ts"
@@ -113,18 +114,6 @@ function createLogger(): Logger {
     warn: (message, value) => write("warn", message, value),
     error: (message, value) => write("error", message, value),
     debug: (message, value) => write("debug", message, value),
-  }
-}
-
-function toUsage(info: { cost?: number; tokens?: Partial<{ input: number; output: number; reasoning: number; cache: { read: number; write: number } }> }): UsageSnapshot {
-  const tokens = info.tokens ?? {}
-  return {
-    cost: info.cost ?? 0,
-    input: tokens.input ?? 0,
-    output: tokens.output ?? 0,
-    reasoning: tokens.reasoning ?? 0,
-    cacheRead: tokens.cache?.read ?? 0,
-    cacheWrite: tokens.cache?.write ?? 0,
   }
 }
 
@@ -297,28 +286,17 @@ export default Plugin.define({
     // the repo root and hand the same belt to the prompt rewrite and to every watcher wake.
     const workBelt = beltStepsFor(resolveProjectRoot(ctx.location.directory))
 
+    // Sessions whose next compaction must replay a cold context: the explicit /reset-context command or the
+    // `goal_reset_context` tool. The value is the handoff recap ("" for the command); the hook consumes the
+    // entry exactly once and copies it into a per-session checkpoint, so an ordinary auto-compaction keeps
+    // its normal summary. A Map keeps
+    // concurrent sessions independent; each caller drops its own mark when compact() fails.
+    const resetPending = new Map<string, string>()
+    // First context request after a reset: trim checkpoint `<recent-context>` once. See registerHooks.
+    const resetTrimSessions = new Set<string>()
+
     // ---- ports onto the OpenCode context
-    const session: SessionPort = {
-      prompt: async ({ sessionID, text, delivery, files, agents, skills }) => {
-        await ctx.session.prompt({ sessionID, text, delivery, files, agents, skills } as Parameters<typeof ctx.session.prompt>[0])
-      },
-      synthetic: async (input) => {
-        await ctx.session.synthetic(input as Parameters<typeof ctx.session.synthetic>[0])
-      },
-      usage: async (sessionID) => toUsage(await ctx.session.get({ sessionID })),
-      compact: async (sessionID, opts) => {
-        // A cold compact marks the session so the compaction hook installs COLD_REPLAY instead of a
-        // generated summary. On failure drop the mark so a later ordinary compaction keeps its normal
-        // summary. Ordinary auto-compaction never passes `cold`.
-        if (opts?.cold) resetPending.set(sessionID, "")
-        try {
-          await ctx.session.compact({ sessionID } as Parameters<typeof ctx.session.compact>[0])
-        } catch (error) {
-          if (opts?.cold) resetPending.delete(sessionID)
-          throw error
-        }
-      },
-    }
+    const session = createSessionPorts(ctx, resetPending)
 
     const harness = createHarness({
       ctx,
@@ -385,15 +363,6 @@ export default Plugin.define({
       spawnEvaluator,
     })
     const { addStandby, releaseStandby, isStandby, proveStandbyScan, agentIdFor, pendingMessageWakes, deliverMessageWake, replayMessageWakes, replyViaJudge } = messaging
-
-    // Sessions whose next compaction must replay a cold context: the explicit /reset-context command or the
-    // `goal_reset_context` tool. The value is the handoff recap ("" for the command); the hook consumes the
-    // entry exactly once and copies it into a per-session checkpoint, so an ordinary auto-compaction keeps
-    // its normal summary. A Map keeps
-    // concurrent sessions independent; each caller drops its own mark when compact() fails.
-    const resetPending = new Map<string, string>()
-    // First context request after a reset: trim checkpoint `<recent-context>` once. See registerHooks.
-    const resetTrimSessions = new Set<string>()
 
     await registerTools({
       ctx,

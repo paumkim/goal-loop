@@ -4,6 +4,7 @@
  */
 import type { Plugin } from "@opencode/plugin"
 import type { GoalConfig } from "../core/foundation/config.ts"
+import type { CommitPolicy } from "../core/foundation/types.ts"
 import type { GoalController } from "../runtime/controller.ts"
 import type { Evaluator } from "../runtime/evaluator.ts"
 import type { QueueStartInput, QueueStartResult } from "./goal-loop/queue-adapter.ts"
@@ -119,24 +120,8 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
     // `<goal>` kickoff. The first two are no-ops while no goal work is armed; the third is gated on the
     // request still carrying goal text, so it never becomes a session-long stale system line.
     await ctx.session.hook("context", async (event) => {
-      // CXXXVIII trims the judge's system prefix to its own identity so a ~7k-token AGENTS.md/SPEC.md block cannot
-      // drown the rubric on small models (it caused foreign verdicts on 9router-go/KiloCode-Free). The trim is NOT
-      // safe for the built-in `opencode` provider: that gateway rejects a trimmed judge in ~6ms with
-      // `provider.free-limit` 429 while the worker and the plan generation on the same model keep running. Keep the full host
-      // prefix for `opencode` children; every other provider keeps the narrow CXXXVIII prefix. The per-turn
-      // <goal-evaluation> prompt carries the role and output contract either way.
       const agentID = typeof event.agent === "string" ? event.agent : ""
-      if (agentID === EVALUATOR_AGENT_ID && event.model?.providerID !== "opencode" && Array.isArray(event.system)) {
-        const sys = event.system
-        const identity = "You are the Evaluator, a subagent shipped by the goal-loop plugin"
-        const kept = sys.filter((entry) => {
-          const text = (entry as { text?: unknown } | undefined)?.text
-          return typeof text === "string" && text.includes(identity)
-        })
-        // A host shape that carries the role elsewhere must not end up with an empty system array:
-        // no match means leave the prefix untouched rather than dropping the output contract.
-        if (kept.length > 0) sys.splice(0, sys.length, ...kept)
-      }
+      trimEvaluatorPrefix()
       // One round-trip instead of two serial awaits: the durable goal-record check and the session address
       // lookup are independent and both are needed on every worker request. The harness child has no mailbox, so
       // it keeps only the cheap storage read and never pays for agentIdFor.
@@ -153,101 +138,143 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
             })
           : Promise.resolve(undefined),
       ])
+      const standingPolicy = controller.commitForSession(event.sessionID)
+      const live = controller.live(event.sessionID) !== undefined
+      injectStandingPolicy(standingPolicy)
+      injectSystemReminder(standingPolicy)
+      injectFinalReportDirective()
+      shapeMessagesForContext()
+      injectTerminalReminder()
+      if (workerRequest) await injectMessagingHints()
+
+      // CXXXVIII trims the judge's system prefix to its own identity so a ~7k-token AGENTS.md/SPEC.md block cannot
+      // drown the rubric on small models (it caused foreign verdicts on 9router-go/KiloCode-Free). The trim is NOT
+      // safe for the built-in `opencode` provider: that gateway rejects a trimmed judge in ~6ms with
+      // `provider.free-limit` 429 while the worker and the plan generation on the same model keep running. Keep the full host
+      // prefix for `opencode` children; every other provider keeps the narrow CXXXVIII prefix. The per-turn
+      // <goal-evaluation> prompt carries the role and output contract either way.
+      function trimEvaluatorPrefix(): void {
+        if (agentID === EVALUATOR_AGENT_ID && event.model?.providerID !== "opencode" && Array.isArray(event.system)) {
+          const sys = event.system
+          const identity = "You are the Evaluator, a subagent shipped by the goal-loop plugin"
+          const kept = sys.filter((entry) => {
+            const text = (entry as { text?: unknown } | undefined)?.text
+            return typeof text === "string" && text.includes(identity)
+          })
+          // A host shape that carries the role elsewhere must not end up with an empty system array:
+          // no match means leave the prefix untouched rather than dropping the output contract.
+          if (kept.length > 0) sys.splice(0, sys.length, ...kept)
+        }
+      }
+
       // Standing activation rule: in a coordinator repo every worker request carries the claim-before-edit
       // flow, not only requests that happen to have a live goal and the system reminder enabled. Without this,
       // an agent can start editing on dev directly (no lease, no worktree) and never sees the rule until a goal
       // is armed. The harness child never edits files, so it keeps its own prompt clean.
-      const standingPolicy = controller.commitForSession(event.sessionID)
-      if (workerRequest && standingPolicy.required && standingPolicy.mode === "coordinator") {
-        event.system.push({ type: "text", text: coordinatorFlow(standingPolicy) })
+      function injectStandingPolicy(policy: CommitPolicy): void {
+        if (workerRequest && policy.required && policy.mode === "coordinator") {
+          event.system.push({ type: "text", text: coordinatorFlow(policy) })
+        }
       }
-      const live = controller.live(event.sessionID) !== undefined
-      if (config.systemReminder) {
-        const condition = controller.activeCondition(event.sessionID)
-        if (condition) event.system.push({ type: "text", text: systemReminder(condition, standingPolicy) })
+
+      function injectSystemReminder(policy: CommitPolicy): void {
+        if (config.systemReminder) {
+          const condition = controller.activeCondition(event.sessionID)
+          if (condition) event.system.push({ type: "text", text: systemReminder(condition, policy) })
+        }
       }
+
       // A terminal verdict's child completion wakes the owner. Give that one turn a single purpose:
       // one final report folding in the verdict, then stop. Consumed here, so no later user turn gets it.
-      if (workerRequest) {
-        const finalReport = controller.consumeFinalReport(event.sessionID)
-        if (finalReport) event.system.push({ type: "text", text: finalReportDirective(finalReport.status, finalReport.reason, finalReport.iterations) })
+      function injectFinalReportDirective(): void {
+        if (workerRequest) {
+          const finalReport = controller.consumeFinalReport(event.sessionID)
+          if (finalReport) event.system.push({ type: "text", text: finalReportDirective(finalReport.status, finalReport.reason, finalReport.iterations) })
+        }
       }
+
       // Goal messages are history, not instructions. While a goal is live the kickoff and the armed
       // continuations carry the state and must ride context; only notes are stripped. Once no live
       // goal exists for the session, every goal-grammar message is stripped — a finished goal's
       // "keep working" text must not ride any later request, including the one after a compaction.
       // Splice in place — the host holds the caller's array reference, so a rebound property could go unseen.
-      if (Array.isArray(event.messages)) {
-        const original = event.messages
-        // On the turn right after a context reset, a compaction checkpoint can quote earlier turns verbatim
-        // in `<recent-context>`; drop that history for a lightweight next turn while keeping `<summary>` and
-        // a valid checkpoint. Otherwise checkpoints stay untouched. Splice back in place; count is unchanged.
-        if (resetTrimSessions.delete(event.sessionID)) original.splice(0, original.length, ...trimCheckpointRecent(original))
-        let kept = live ? compactGoalInstructions(stripGoalNotes(original)) : stripGoalContext(original)
-        // The evaluator's own voice is not evidence and must not accumulate in model-bound context.
-        // On a working turn drop every <goal-evaluation> prompt; while an evaluation is in flight keep
-        // only the most recent one — the live rubric the model must answer — and drop older echoes.
-        kept = stripGoalEvaluations(kept, { keepLast: evaluator.isEvaluating(event.sessionID) || evaluatorChildren.has(event.sessionID) })
-        // Synthetic plugin messages are not host completions; strip them so a stray one cannot teach the worker
-        // its own verdict. Host-injected child reports ride in like normal subagent work (deduped just below).
-        kept = kept.filter((message) => !isPluginReport(message))
-        // Host subagent completions are wake signals, not instructions. A session whose goal ended drops every
-        // one; a live goal session admits each report on first sight. A plain parent session has no goal record
-        // at all — its children's reports are the evidence it must assemble, so they stay on *every* sight.
-        // The host wakes that parent once per report and the wake turn can present the same report again; a
-        // sight-based dedupe would strip the very prompt that turn was woken for, leaving no fresh user message
-        // to answer. The wake then ends with zero output and the report is silently lost.
-        // subagent-one-trip folds several reports into one block: the dedupe key is every child id in the block,
-        // so a later block carrying one more child is fresh instead of hiding behind the first child's id.
-        const seenReports = seenBackgroundResults.get(event.sessionID) ?? new Set<string>()
-        seenBackgroundResults.set(event.sessionID, seenReports)
-        kept = kept.filter((message) => {
-          const keys = backgroundReportKeys(message)
-          if (keys.length === 0) return true
-          // Mark every key we see: a report that rode a terminal session is stale forever, so re-arming a goal
-          // in the same session must not admit it as fresh (SPEC terminal-injection-dedupe). The key carries a
-          // body digest: a reused harness child emits a distinct report each generation, so a new summary is
-          // admitted once while an exact replay of an old one stays stripped in goal-owning sessions.
-          const fresh = keys.some((key) => !seenReports.has(key))
-          for (const key of keys) seenReports.add(key)
-          // Only goal-owning sessions dedupe. A parent with no goal keeps the report on the wake turn too: it
-          // is the evidence that turn exists to assemble, and stripping it silently loses the child's summary.
-          return !hadGoal || (live && fresh)
-        })
-        if (kept.length !== original.length) {
-          // Never dispatch a request that does not end on a user turn: strict providers reject it ("The
-          // last message must have role=user."), and after a landing compaction the trailing turn can be
-          // the only user message in the request (opencode folds the whole summary into it). If stripping
-          // removed that trailing turn, keep it: a stale goal line is harmless history, while an invalid
-          // request aborts the turn. Splice in place — the host holds the caller's array reference.
-          const trailing = original[original.length - 1]
-          // Never undo the use-and-forget strip by re-adding a trailing evaluation prompt merely to
-          // satisfy the trailing-user repair — a working turn's trailing turn is its steer, not self-talk.
-          const repairable =
-            trailing !== undefined &&
-            !isGoalEvaluationMessage(trailing) &&
-            !isPluginReport(trailing) &&
-            backgroundResultIDs(trailing).length === 0
-              ? trailing
-              : undefined
-          const last = kept[kept.length - 1]
-          const repaired = last?.role === "user" || repairable === undefined || last === repairable ? kept : [...kept, repairable]
-          original.splice(0, original.length, ...repaired)
+      function shapeMessagesForContext(): void {
+        if (Array.isArray(event.messages)) {
+          const original = event.messages
+          // On the turn right after a context reset, a compaction checkpoint can quote earlier turns verbatim
+          // in `<recent-context>`; drop that history for a lightweight next turn while keeping `<summary>` and
+          // a valid checkpoint. Otherwise checkpoints stay untouched. Splice back in place; count is unchanged.
+          if (resetTrimSessions.delete(event.sessionID)) original.splice(0, original.length, ...trimCheckpointRecent(original))
+          let kept = live ? compactGoalInstructions(stripGoalNotes(original)) : stripGoalContext(original)
+          // The evaluator's own voice is not evidence and must not accumulate in model-bound context.
+          // On a working turn drop every <goal-evaluation> prompt; while an evaluation is in flight keep
+          // only the most recent one — the live rubric the model must answer — and drop older echoes.
+          kept = stripGoalEvaluations(kept, { keepLast: evaluator.isEvaluating(event.sessionID) || evaluatorChildren.has(event.sessionID) })
+          // Synthetic plugin messages are not host completions; strip them so a stray one cannot teach the worker
+          // its own verdict. Host-injected child reports ride in like normal subagent work (deduped just below).
+          kept = kept.filter((message) => !isPluginReport(message))
+          // Host subagent completions are wake signals, not instructions. A session whose goal ended drops every
+          // one; a live goal session admits each report on first sight. A plain parent session has no goal record
+          // at all — its children's reports are the evidence it must assemble, so they stay on *every* sight.
+          // The host wakes that parent once per report and the wake turn can present the same report again; a
+          // sight-based dedupe would strip the very prompt that turn was woken for, leaving no fresh user message
+          // to answer. The wake then ends with zero output and the report is silently lost.
+          // subagent-one-trip folds several reports into one block: the dedupe key is every child id in the block,
+          // so a later block carrying one more child is fresh instead of hiding behind the first child's id.
+          const seenReports = seenBackgroundResults.get(event.sessionID) ?? new Set<string>()
+          seenBackgroundResults.set(event.sessionID, seenReports)
+          kept = kept.filter((message) => {
+            const keys = backgroundReportKeys(message)
+            if (keys.length === 0) return true
+            // Mark every key we see: a report that rode a terminal session is stale forever, so re-arming a goal
+            // in the same session must not admit it as fresh (SPEC terminal-injection-dedupe). The key carries a
+            // body digest: a reused harness child emits a distinct report each generation, so a new summary is
+            // admitted once while an exact replay of an old one stays stripped in goal-owning sessions.
+            const fresh = keys.some((key) => !seenReports.has(key))
+            for (const key of keys) seenReports.add(key)
+            // Only goal-owning sessions dedupe. A parent with no goal keeps the report on the wake turn too: it
+            // is the evidence that turn exists to assemble, and stripping it silently loses the child's summary.
+            return !hadGoal || (live && fresh)
+          })
+          if (kept.length !== original.length) {
+            // Never dispatch a request that does not end on a user turn: strict providers reject it ("The
+            // last message must have role=user."), and after a landing compaction the trailing turn can be
+            // the only user message in the request (opencode folds the whole summary into it). If stripping
+            // removed that trailing turn, keep it: a stale goal line is harmless history, while an invalid
+            // request aborts the turn. Splice in place — the host holds the caller's array reference.
+            const trailing = original[original.length - 1]
+            // Never undo the use-and-forget strip by re-adding a trailing evaluation prompt merely to
+            // satisfy the trailing-user repair — a working turn's trailing turn is its steer, not self-talk.
+            const repairable =
+              trailing !== undefined &&
+              !isGoalEvaluationMessage(trailing) &&
+              !isPluginReport(trailing) &&
+              backgroundResultIDs(trailing).length === 0
+                ? trailing
+                : undefined
+            const last = kept[kept.length - 1]
+            const repaired = last?.role === "user" || repairable === undefined || last === repairable ? kept : [...kept, repairable]
+            original.splice(0, original.length, ...repaired)
+          }
         }
       }
+
       // The terminal ground-truth line is a counter-instruction, so it rides only a request that still
       // carries goal text: a compaction checkpoint quoting the expired `<goal>` kickoff, or a trailing
       // user turn the strict-provider repair kept. With no goal text left in the request there is nothing
       // to counter, and a line injected on every later request would be stale boilerplate for the rest of
       // the session — it is not injected.
-      const stillCarriesGoal = Array.isArray(event.messages) ? carriesGoalGrammar(event.messages) : false
-      if (!live && stillCarriesGoal && controller.hasTerminalRecord(event.sessionID)) event.system.push({ type: "text", text: TERMINAL_REMINDER })
+      function injectTerminalReminder(): void {
+        const stillCarriesGoal = Array.isArray(event.messages) ? carriesGoalGrammar(event.messages) : false
+        if (!live && stillCarriesGoal && controller.hasTerminalRecord(event.sessionID)) event.system.push({ type: "text", text: TERMINAL_REMINDER })
+      }
+
       // Unread hint and peer-parent signal for agent-to-agent messages. The unread nudge tells the recipient
       // to pull its inbox with goal_msg_read; the peer line surfaces goal_msg_send/read proactively when
       // another parent is alive, so workers coordinate without waiting to be told. Neither copies a message
       // body into context, so a retried generation cannot consume one twice. Harness children get neither
       // (no tools, no mailbox).
-      if (workerRequest) {
+      async function injectMessagingHints(): Promise<void> {
         const address = prefetchedAddress ?? event.sessionID
         // The interpretation rule is unconditional: it must be in place before any wake lands, so an ordinary
         // "[Agent Message]" turn is read as peer information and only an explicitly relayed work order is
