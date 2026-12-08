@@ -10,8 +10,10 @@
  */
 import { describe, expect, test } from "bun:test"
 import { refreshThenStorage } from "../../src/tui.tsx"
-import { createDialogNoticeRefresher, createSessionPuller, createStorageRefresher, mirrorMissingConvergesLive, pullUnprovenSessions, repullStaleSessions } from "../../src/tui/app-helpers.ts"
-import { STALE_LIVE_ENTRY_MS } from "../../src/core/ui/hud.ts"
+import { createDialogNoticeRefresher, createSessionPuller, createStorageRefresher, expireEntriesAndSweepActivity, mirrorMissingConvergesLive, pullUnprovenSessions, repullStaleSessions } from "../../src/tui/app-helpers.ts"
+import { RECENT_TERMINAL_WINDOW_MS, STALE_LIVE_ENTRY_MS } from "../../src/core/ui/hud.ts"
+import { NO_ACTIVITY, type ActivityMap } from "../../src/tui/intent.ts"
+import type { GoalSnapshotCacheEntry } from "../../src/core/telemetry/entries.ts"
 import { planningSnapshotId, type GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const now = 1_800_000_000_000
@@ -426,5 +428,81 @@ describe("stale-session loops", () => {
     const pulled: string[] = []
     pullUnprovenSessions(entries, now, (sessionID) => { pulled.push(sessionID); return Promise.resolve(true) })
     expect(pulled).toEqual(["ses_fresh_live", "ses_fresh_null"])
+  })
+})
+
+describe("the clock tick's end-of-life pass", () => {
+  const terminal = (terminalAt?: number): GoalSnapshotCacheEntry => ({
+    goal: { ...goal("done"), status: "achieved" as const },
+    receivedAt: now,
+    ...(terminalAt !== undefined ? { terminalAt } : {}),
+  })
+  const entries: Record<string, GoalSnapshotCacheEntry> = {
+    ses_live: { goal: goal("still working"), receivedAt: now },
+    ses_fresh_terminal: terminal(now - 1_000),
+    ses_lapsed_terminal: terminal(now - RECENT_TERMINAL_WINDOW_MS - 1),
+    ses_lapsed_kept: terminal(now - RECENT_TERMINAL_WINDOW_MS - 1),
+    ses_null: { goal: null, receivedAt: now },
+    ses_no_stamp: { goal: { ...goal("old done"), status: "achieved" as const }, receivedAt: now },
+  }
+  const activity: ActivityMap = {
+    ses_live: NO_ACTIVITY,
+    ses_lapsed_terminal: NO_ACTIVITY,
+    ses_absent: NO_ACTIVITY,
+  }
+  const run = (overrides: { entries?: Record<string, GoalSnapshotCacheEntry>; activity?: ActivityMap; keepSessionID?: string | undefined } = {}) => {
+    const sourceEntries = overrides.entries ?? entries
+    const sourceActivity = overrides.activity ?? activity
+    let nextEntries: Record<string, GoalSnapshotCacheEntry> | undefined
+    let nextActivity: ActivityMap | undefined
+    expireEntriesAndSweepActivity({
+      entries: sourceEntries,
+      nowMs: now,
+      keepSessionID: "keepSessionID" in overrides ? overrides.keepSessionID : "ses_lapsed_kept",
+      setEntries: (update) => { nextEntries = update(sourceEntries) },
+      setActivity: (update) => { nextActivity = update(sourceActivity) },
+    })
+    return { nextEntries: nextEntries!, nextActivity: nextActivity! }
+  }
+
+  test("expires only lapsed terminal entries (the open dialog's record excepted) and sweeps activity to the survivors", () => {
+    const { nextEntries, nextActivity } = run()
+    expect(Object.keys(nextEntries).sort()).toEqual([
+      "ses_fresh_terminal",
+      "ses_lapsed_kept",
+      "ses_live",
+      "ses_no_stamp",
+      "ses_null",
+    ])
+    // The in-flight-only activity of the expired session has no fade timer; the sweep is what clears it.
+    expect(nextActivity).toEqual({ ses_live: NO_ACTIVITY })
+  })
+
+  test("the entries updater ignores its argument: expiry comes from the tick's single read, not the setter's view", () => {
+    let update: ((previous: Record<string, GoalSnapshotCacheEntry>) => Record<string, GoalSnapshotCacheEntry>) | undefined
+    expireEntriesAndSweepActivity({ entries, nowMs: now, keepSessionID: undefined, setEntries: (u) => { update = u }, setActivity: () => {} })
+    const result = update!({ ses_bogus: { goal: null, receivedAt: 0 } })
+    expect(result).not.toHaveProperty("ses_bogus")
+    expect(result).not.toHaveProperty("ses_lapsed_terminal")
+    expect(result).toHaveProperty("ses_live")
+  })
+
+  test("a pass with nothing to expire returns the same objects, so no repaint is scheduled", () => {
+    const liveEntries = { ses_live: { goal: goal("still working"), receivedAt: now } }
+    const liveActivity: ActivityMap = { ses_live: NO_ACTIVITY }
+    const { nextEntries, nextActivity } = run({ entries: liveEntries, activity: liveActivity, keepSessionID: undefined })
+    expect(nextEntries).toBe(liveEntries)
+    expect(nextActivity).toBe(liveActivity)
+  })
+
+  test("the pass never mutates the tick's read, and feeding its output back changes nothing", () => {
+    const entriesBefore = structuredClone(entries)
+    const activityBefore = structuredClone(activity)
+    const first = run()
+    expect(entries).toEqual(entriesBefore)
+    expect(activity).toEqual(activityBefore)
+    const second = run({ entries: first.nextEntries, activity: first.nextActivity })
+    expect(second.nextEntries).toBe(first.nextEntries)
+    expect(second.nextActivity).toBe(first.nextActivity)
   })
 })
