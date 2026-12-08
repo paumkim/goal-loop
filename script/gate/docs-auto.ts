@@ -137,7 +137,7 @@ const noteBlocks = (lines: readonly string[]): NoteBlock[] => {
       }
       if (end === -1) end = i;
     }
-    blocks.push({ start: i, end, slug: line.match(/behavior-change: (\S+)/)?.[1] ?? "" });
+    blocks.push({ start: i, end, slug: line.match(/behavior-change:\s*(\S+)/)?.[1] ?? "" });
     i = end;
   }
   return blocks;
@@ -154,14 +154,19 @@ export interface ChangelogRotation {
  * (notes append before the changes table, so the file runs oldest-first) into the archive down to
  * `CHANGELOG_KEEP`, appended after the archived history. Without this the archive test's ratchet
  * is a manual step that blocks every merge until someone claims a rotation lease; docs-auto
- * already rotates over-cap SPEC blocks the same way. Notes move whole and unedited, so no slug
- * ever lives in both files.
+ * already rotates over-cap SPEC blocks the same way. Notes move whole and unedited, and a slug
+ * with several notes is never split: a straddling slug stays live whole, so no slug ever lives
+ * in both files (the live page then holds a few notes over KEEP, still under the threshold).
  */
 export function rotateChangelogNotes(changelog: string, archive: string): ChangelogRotation {
   const lines = changelog.split("\n");
   const blocks = noteBlocks(lines);
   if (blocks.length <= CHANGELOG_ARCHIVE_THRESHOLD) return { changelog, archive, movedSlugs: [] };
-  const moved = blocks.slice(0, blocks.length - CHANGELOG_KEEP);
+  const cut = blocks.length - CHANGELOG_KEEP;
+  // Moving only the older notes of a slug that still has a newer one live would put that slug in
+  // both files; the archive test forbids it, so keep every note of a straddling slug.
+  const keptSlugs = new Set(blocks.slice(cut).map((block) => block.slug));
+  const moved = blocks.slice(0, cut).filter((block) => !keptSlugs.has(block.slug));
   const dropped = new Set<number>();
   for (const block of moved) for (let i = block.start; i <= block.end; i++) dropped.add(i);
   const movedLines = moved.flatMap((block) => lines.slice(block.start, block.end + 1));

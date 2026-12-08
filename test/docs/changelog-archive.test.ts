@@ -15,7 +15,8 @@ const ARCHIVE = readFileSync(join(ROOT, "specs/archive/changelog-behavior-change
 const notes = (text: string): string[] =>
   text.split("\n").filter((line) => line.startsWith("<!-- behavior-change:"))
 
-const slugOf = (line: string): string => line.match(/behavior-change: (\S+)/)?.[1] ?? ""
+// Older notes were written as `behavior-change:slug` without the space; both name the note.
+const slugOf = (line: string): string => line.match(/behavior-change:\s*(\S+)/)?.[1] ?? ""
 
 describe("changelog behavior-change archive", () => {
   test("the live page stays under the archival threshold", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Q } from "../src/queue.ts";
@@ -250,6 +250,26 @@ describe("queue event log", () => {
     expect(existsSync(lockPath)).toBe(true);
     rmSync(lockPath, { force: true });
   }, 15_000);
+
+  test("a stale lock from a crashed writer is reclaimed instead of waiting out the timeout", () => {
+    const queuePath = join(tmp(), "queue.jsonl");
+    const lockPath = `${queuePath}.lock`;
+    writeFileSync(lockPath, "");
+    const longAgo = new Date(Date.now() - 60_000);
+    utimesSync(lockPath, longAgo, longAgo);
+    const started = Date.now();
+    expect(Q.addGoal(queuePath, "g", 1).added).toBe(true);
+    // Reclaimed by the 15s staleness check, not after the 5s acquisition timeout.
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(existsSync(lockPath)).toBe(false);
+  });
+
+  test("an uncreatable lock directory fails loudly instead of running unlocked", () => {
+    const blocker = join(tmp(), "blocked");
+    writeFileSync(blocker, "not a directory");
+    const queuePath = join(blocker, "queue.jsonl");
+    expect(() => Q.addGoal(queuePath, "g", 1)).toThrow(`loop queue: could not acquire lock at ${queuePath}.lock:`);
+  });
 
   test("stop drops pending goals, marks the queue stopped, and reset clears the marker", () => {
     const p = join(tmp(), "queue.jsonl");
