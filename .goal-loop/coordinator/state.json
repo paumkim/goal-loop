@@ -5422,13 +5422,15 @@
       "paths": "test/core/dossier.test.ts",
       "branch": "wt/dossier-verification-variants",
       "worktree": "worktree/wt-dossier-verification-variants",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-08T09:19:36Z",
       "activityAt": "2026-12-08T09:25:54Z",
       "activity": "submitted dossier-verification-variants — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
       "sessionAt": "2026-12-08T09:19:36Z",
-      "submittedAt": "2026-12-08T09:25:54Z"
+      "submittedAt": "2026-12-08T09:25:54Z",
+      "mergedAt": "2026-12-08T09:35:33Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
