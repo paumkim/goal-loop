@@ -10,7 +10,7 @@ This directory holds project documentation.
 
 | Group | Files | Purpose |
 | --- | --- | --- |
-| Published site | `index.html`, `install.html`, `architecture.html`, `runtime.html`, `config.html`, `core.html`, `changelog.html`, `styles.css`, `app.js`, `assistant.js`, `.nojekyll` | Generated from git history and source; `bun run docs:check` gates their freshness. `assistant.js` is the client-side docs assistant on the home page. |
+| Published site | `index.html`, `install.html`, `architecture.html`, `runtime.html`, `config.html`, `core.html`, `changelog.html`, `qa.json`, `styles.css`, `app.js`, `assistant.js`, `.nojekyll` | Generated from git history and source; `bun run docs:check` gates their freshness. `assistant.js` is the client-side docs assistant, docked on every page; `qa.json` is the curated Q&A snapshot synced from the docs backend at deploy time. `app.js` also does client-side navigation so the assistant survives page changes. |
 | Runbooks | `parallel-work.md`, `judge-flow.md`, `wiring-audit.md` | Protocol and audit records; edited by hand alongside the behavior they describe. |
 | Audits | `audits/over-engineering-checklist.md`, `audits/full-audit-2026-11-28.md` | Finding records and terminal dispositions; edited by hand. The over-engineering checklist is guarded by `test/docs/over-engineering-checklist.test.ts`. |
 | Assets | `assets/*.png` | Screenshots referenced by the project README and the published site. |

@@ -21,8 +21,9 @@ const tagWithId = (html: string, id: string): string | undefined =>
 
 const assistant = page("assistant.js")
 const index = page("index.html")
-// What byId actually resolves in assistant.js.
+// What byId actually resolves in assistant.js, and the ids its injected shell declares.
 const resolved = [...assistant.matchAll(/byId\("([^"]+)"\)/g)].map((match) => match[1]!)
+const shellIds = [...assistant.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]!)
 
 describe("docs page ids", () => {
   test("every docs page declares at least one id (uniqueness pass is not vacuous)", () => {
@@ -45,13 +46,14 @@ describe("docs assistant wiring", () => {
     expect(resolved.length).toBeGreaterThan(0)
   })
 
-  test("every id assistant.js resolves exists exactly once on index.html", () => {
-    const missing = resolved.filter((id) => ids(index).filter((candidate) => candidate === id).length !== 1)
+  test("every id assistant.js resolves is declared exactly once in its injected shell", () => {
+    const missing = resolved.filter((id) => id !== "assistant" && shellIds.filter((candidate) => candidate === id).length !== 1)
     expect(missing).toEqual([])
+    expect(assistant).toContain('section.id = "assistant"')
   })
 
   test("the chat input is a textarea, not the old search input", () => {
-    expect(tagWithId(index, "chat-input")?.startsWith("<textarea")).toBe(true)
+    expect(tagWithId(assistant, "chat-input")?.startsWith("<textarea")).toBe(true)
     expect(index).not.toContain('type="search"')
     expect(index).not.toContain("SEARCH_INDEX")
   })
@@ -131,7 +133,7 @@ const styles = page("styles.css")
 
 describe("docs assistant dock", () => {
   test("the chat is docked at the bottom center", () => {
-    expect(index).toContain('<div class="chat-dock">')
+    expect(assistant).toContain('<div class="chat-dock">')
     const dock = /\.chat-dock\{([^}]*)\}/.exec(styles)?.[1] ?? ""
     expect(dock).toContain("position:fixed")
     expect(dock).toContain("bottom:")
@@ -140,9 +142,9 @@ describe("docs assistant dock", () => {
   })
 
   test("the dock starts as just the prompt bar", () => {
-    const log = /<div class="chat-log" id="chat-log"[^>]*>(.*?)<\/div>/s.exec(index)?.[1] ?? ""
+    const log = /<div class="chat-log" id="chat-log"[^>]*>(.*?)<\/div>/s.exec(assistant)?.[1] ?? ""
     expect(log.trim()).toBe("")
     expect(styles).toContain(".chat-log:empty{display:none}")
-    expect(assistant.trimEnd().endsWith("renderSettings();\n})();")).toBe(true)
+    expect(assistant).toContain("entries = readLog()")
   })
 })

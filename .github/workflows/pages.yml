@@ -5,7 +5,11 @@ on:
     branches: [main]
     paths:
       - 'docs/**'
+      - 'script/docs-qa-sync.mjs'
       - '.github/workflows/pages.yml'
+  schedule:
+    # Refresh the Q&A snapshot hourly; GitHub may delay scheduled runs.
+    - cron: '23 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -29,6 +33,11 @@ jobs:
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
+
+      - name: Sync Q&A from the docs backend
+        env:
+          QA_API_ORIGIN: http://goal-loop.infinityfree.me
+        run: node script/docs-qa-sync.mjs
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

@@ -1,17 +1,21 @@
 /**
  * Docs assistant: a chat window over this static site.
  *
- * Retrieval runs entirely in the browser: every page linked from the sidebar is
- * fetched once, split by heading into chunks, and ranked with BM25. Generation
- * is optional and pluggable: the browser's built-in LanguageModel when it is
- * available, or an OpenAI-compatible endpoint the reader configures under
- * Settings (BYOK). With neither, the reply is the closest passages themselves.
+ * Runs on every docs page and docks to the bottom of the viewport, so the
+ * conversation survives client-side navigation. Retrieval stays in the browser:
+ * the corpus (every page linked from the sidebar, plus the curated Q&A in
+ * qa.json) is fetched once, split by heading, and ranked with BM25. Fetched
+ * chunks are cached in IndexedDB, so later pages and visits reuse what the
+ * browser already downloaded. Generation is optional and pluggable: the
+ * browser's built-in LanguageModel when it is available, or an
+ * OpenAI-compatible endpoint the reader configures under Settings (BYOK). With
+ * neither, the reply is the closest passages themselves.
  *
- * No server, no bundled key. The only network calls are same-origin page
- * fetches and, when the reader opts in, the endpoint they typed.
+ * No server, no bundled key. The only network calls are same-origin docs and
+ * qa.json fetches and, when the reader opts in, the endpoint they typed.
  *
- * The ranking core is exposed on globalThis.GoalLoopAssistantCore so
- * test/docs/assistant.test.ts can exercise it without a DOM.
+ * The ranking core is exposed on globalThis.GoalLoopAssistantCore so tests can
+ * exercise it without a DOM.
  */
 (function () {
   "use strict";
@@ -163,7 +167,7 @@
       .map((link) => link.getAttribute("href").split("#")[0])
       .filter((href) => href.endsWith(".html")))];
 
-  const loadCorpus = async () => {
+  const fetchCorpus = async () => {
     const pages = corpusPages();
     if (!pages.length) throw new Error("no docs pages linked from the sidebar");
     const perPage = await Promise.all(pages.map(async (page) => {
@@ -174,10 +178,83 @@
     return perPage.flat();
   };
 
+  // ---------- browser cache ----------
+
+  const CACHE_DB = "goalLoopDocsAssistant";
+  const CACHE_STORE = "cache";
+  const CACHE_MAX_AGE = 24 * 60 * 60 * 1000;
+
+  const openCache = () => new Promise((resolve, reject) => {
+    if (!globalThis.indexedDB) {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const request = indexedDB.open(CACHE_DB, 1);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(CACHE_STORE)) request.result.createObjectStore(CACHE_STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+
+  const withStore = async (mode, run) => {
+    const database = await openCache();
+    try {
+      return await new Promise((resolve, reject) => {
+        const request = run(database.transaction(CACHE_STORE, mode).objectStore(CACHE_STORE));
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    } finally {
+      database.close();
+    }
+  };
+
+  const cacheGet = (key) => withStore("readonly", (store) => store.get(key));
+  const cacheSet = (key, value) => withStore("readwrite", (store) => store.put(value, key));
+
+  /** Read from IndexedDB when fresh; refresh in the background; fall back to stale data. */
+  const loadCached = async (key, load, maxAge = CACHE_MAX_AGE) => {
+    const cached = await cacheGet(key).catch(() => undefined);
+    if (cached && Date.now() - cached.savedAt < maxAge) return cached.value;
+    try {
+      const loaded = await load();
+      await cacheSet(key, { savedAt: Date.now(), value: loaded }).catch(() => {});
+      return loaded;
+    } catch (error) {
+      if (cached) return cached.value;
+      throw error;
+    }
+  };
+
+  /** Curated Q&A synced from the docs backend into qa.json at build time. */
+  const loadQaChunks = async () => {
+    const response = await fetch("qa.json", { headers: { accept: "application/json" } });
+    if (!response.ok) return [];
+    const payload = await response.json();
+    const items = Array.isArray(payload) ? payload : payload?.items;
+    if (!Array.isArray(items)) return [];
+    return items
+      .filter((item) => item && !item.deleted_at && item.question && item.answer)
+      .map((item) => ({
+        page: item.source_page || "index.html",
+        heading: "Q&A · " + item.question,
+        anchor: "",
+        text: item.question + " " + item.answer + (item.tags ? " " + item.tags : ""),
+      }));
+  };
+
+  const loadChunks = async () => {
+    const docs = await loadCached("corpus", fetchCorpus);
+    // Q&A is optional: a missing or malformed qa.json must not disable docs search.
+    const qa = await loadCached("qa", loadQaChunks, 60 * 60 * 1000).catch(() => []);
+    return docs.concat(qa);
+  };
+
   let indexPromise;
   const ensureIndex = () => {
     if (!indexPromise) {
-      indexPromise = loadCorpus()
+      indexPromise = loadChunks()
         .then((chunks) => buildIndex(chunks))
         .catch((error) => {
           indexPromise = undefined;
@@ -291,7 +368,41 @@
 
   // ---------- chat window ----------
 
+  const LOG_KEY = "goalLoopAssistantLog";
+  const MAX_LOG_ENTRIES = 40;
+
+  const SHELL = [
+    '<div class="chat-dock">',
+    '<div class="chat">',
+    '<div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-label="Assistant conversation"></div>',
+    '<form class="chat-form" id="chat-form">',
+    '<label class="visually-hidden" for="chat-input">Your question</label>',
+    '<textarea id="chat-input" rows="2" placeholder="Ask about /goal, /loop, config, the coordinator…" autocomplete="off"></textarea>',
+    '<button id="chat-send" type="submit">Send</button>',
+    '</form>',
+    '<details class="chat-settings">',
+    '<summary>Settings · <span id="chat-status">search only</span></summary>',
+    '<div class="chat-settings-body">',
+    '<label>Endpoint <input id="chat-endpoint" type="url" placeholder="https://api.openai.com/v1" autocomplete="off"></label>',
+    '<label>Model <input id="chat-model" type="text" placeholder="gpt-4o-mini" autocomplete="off"></label>',
+    '<label>API key <input id="chat-key" type="password" placeholder="sk-…" autocomplete="off"></label>',
+    '<p class="chat-note">The key stays in this browser (localStorage) and is sent only to the endpoint you set. Nothing is bundled with this site.</p>',
+    '<div class="chat-actions"><button id="chat-save" type="button">Save</button><button id="chat-clear" type="button">Clear settings</button><button id="chat-reset" type="button">Clear chat</button></div>',
+    '</div>',
+    '</details>',
+    '</div>',
+    '</div>',
+  ].join("");
+
   const byId = (id) => document.getElementById(id);
+
+  if (!byId("assistant")) {
+    const section = document.createElement("section");
+    section.id = "assistant";
+    section.setAttribute("aria-label", "Docs assistant");
+    section.innerHTML = SHELL;
+    document.body.appendChild(section);
+  }
 
   const log = byId("chat-log");
   const form = byId("chat-form");
@@ -303,30 +414,68 @@
   const keyInput = byId("chat-key");
   const saveButton = byId("chat-save");
   const clearButton = byId("chat-clear");
+  const resetButton = byId("chat-reset");
 
-  const appendMessage = (role, text) => {
+  /** @type {{role: string, text: string, sources: {page: string, heading: string, anchor: string}[], pending?: boolean}[]} */
+  let entries = [];
+
+  const readLog = () => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(LOG_KEY) || "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const saveLog = () => {
+    try {
+      sessionStorage.setItem(LOG_KEY, JSON.stringify(entries.slice(-MAX_LOG_ENTRIES)));
+    } catch {
+      // Private mode: the conversation still lives in this page's memory.
+    }
+  };
+
+  const renderSources = (message, sources) => {
+    if (!sources || !sources.length) return;
+    const box = document.createElement("div");
+    box.className = "msg-sources";
+    for (const source of sources) {
+      const link = document.createElement("a");
+      link.href = source.page + (source.anchor ? "#" + source.anchor : "");
+      link.textContent = source.heading;
+      box.appendChild(link);
+    }
+    message.appendChild(box);
+  };
+
+  const renderEntry = (entry) => {
     const message = document.createElement("article");
-    message.className = "msg " + role;
+    message.className = "msg " + entry.role;
     const body = document.createElement("div");
     body.className = "msg-text";
-    body.textContent = text;
+    body.textContent = entry.pending ? entry.text + " (interrupted)" : entry.text;
     message.appendChild(body);
+    renderSources(message, entry.sources);
     log.appendChild(message);
-    log.scrollTop = log.scrollHeight;
     return { message, body };
   };
 
-  const appendSources = (message, hits) => {
-    if (!hits.length) return;
-    const sources = document.createElement("div");
-    sources.className = "msg-sources";
-    for (const hit of hits) {
-      const link = document.createElement("a");
-      link.href = hit.chunk.page + (hit.chunk.anchor ? "#" + hit.chunk.anchor : "");
-      link.textContent = hit.chunk.heading;
-      sources.appendChild(link);
-    }
-    message.appendChild(sources);
+  const appendEntry = (role, text, options = {}) => {
+    const entry = { role, text, sources: [], pending: Boolean(options.pending) };
+    entries.push(entry);
+    const rendered = renderEntry(entry);
+    saveLog();
+    log.scrollTop = log.scrollHeight;
+    return { entry, ...rendered };
+  };
+
+  const updateEntry = (handle, text) => {
+    handle.entry.text = text;
+    handle.entry.pending = false;
+    handle.body.textContent = text;
+    saveLog();
+    log.scrollTop = log.scrollHeight;
   };
 
   let busy = false;
@@ -336,20 +485,22 @@
     if (!trimmed || busy) return;
     busy = true;
     send.disabled = true;
-    appendMessage("user", trimmed);
-    const reply = appendMessage("assistant", "Reading the docs…");
+    appendEntry("user", trimmed);
+    const reply = appendEntry("assistant", "Reading the docs…", { pending: true });
     try {
       const hits = search(await ensureIndex(), trimmed, MAX_HITS);
       if (!hits.length) {
-        reply.body.textContent = "I could not find that in the docs. Try other words, or browse the sections in the sidebar.";
+        updateEntry(reply, "I could not find that in the docs. Try other words, or browse the sections in the sidebar.");
         return;
       }
-      reply.body.textContent = "Thinking…";
-      reply.body.textContent = await generateAnswer(trimmed, hits);
-      appendSources(reply.message, hits);
+      updateEntry(reply, "Thinking…");
+      reply.entry.sources = hits.map((hit) => ({ page: hit.chunk.page, heading: hit.chunk.heading, anchor: hit.chunk.anchor }));
+      updateEntry(reply, await generateAnswer(trimmed, hits));
+      renderSources(reply.message, reply.entry.sources);
+      saveLog();
     } catch (error) {
-      reply.body.textContent = "The assistant could not answer: " +
-        (error instanceof Error ? error.message : String(error));
+      updateEntry(reply, "The assistant could not answer: " +
+        (error instanceof Error ? error.message : String(error)));
     } finally {
       busy = false;
       send.disabled = false;
@@ -398,5 +549,24 @@
     renderSettings();
   });
 
+  resetButton.addEventListener("click", () => {
+    entries = [];
+    try {
+      sessionStorage.removeItem(LOG_KEY);
+    } catch {
+      // nothing to clear in private mode
+    }
+    log.replaceChildren();
+    appendEntry("assistant", "Ask me about /goal, /loop, configuration, the coordinator or the runtime. I read this site's docs and answer from them.");
+  });
+
   renderSettings();
+
+  entries = readLog();
+  if (entries.length) {
+    for (const entry of entries) renderEntry(entry);
+    log.scrollTop = log.scrollHeight;
+  } else {
+    appendEntry("assistant", "Ask me about /goal, /loop, configuration, the coordinator or the runtime. I read this site's docs and answer from them.");
+  }
 })();
