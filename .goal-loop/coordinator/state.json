@@ -5596,6 +5596,21 @@
       "submittedAt": "2026-12-08T12:50:44Z",
       "mergedAt": "2026-12-08T12:53:53Z",
       "mergedInto": "dev"
+    },
+    "app-root-defensive-paths": {
+      "agent": "build",
+      "paths": "test/tui/tui-app-mount-harness.test.tsx",
+      "branch": "wt/app-root-defensive-paths",
+      "worktree": "worktree/wt-app-root-defensive-paths",
+      "status": "done",
+      "createdAt": "2026-12-08T13:11:18Z",
+      "activityAt": "2026-12-08T13:28:45Z",
+      "activity": "submitted app-root-defensive-paths — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T13:11:18Z",
+      "submittedAt": "2026-12-08T13:28:45Z",
+      "mergedAt": "2026-12-08T13:31:44Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
