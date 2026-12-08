@@ -10,6 +10,11 @@
  * `ui.slot` call `createHudView` makes, and the breath timer gate is unit-tested via
  * `createBreathTimer` in `tui-app-error-factories.test.ts` (no card gate: it advances whenever
  * the goal is alive).
+ *
+ * The card's context-menu keyboard arm (↑/↓/Enter) is driven through the real keymap commands for
+ * the same reason the pill is clicked for real: the mouse menu is tested against HudCard spies, so
+ * only this layer can prove each row id reaches its real action and that a row can never be
+ * clickable but Enter-dead (or the reverse).
  */
 import { describe, expect, test } from "bun:test"
 import { testRender } from "@opentui/solid"
@@ -177,3 +182,185 @@ describe("pill and menu-activate faults reach the host log (behavioral, real mou
   })
 })
 
+
+describe("the HUD context menu keyboard arm (behavioral, real mount)", () => {
+  interface MenuCommand {
+    readonly id?: string
+    readonly enabled?: () => boolean
+    readonly run?: () => void
+  }
+  interface MenuLayer {
+    readonly enabled?: () => boolean
+    readonly commands?: readonly MenuCommand[]
+  }
+
+  const menuSpies = () => {
+    const copies: Array<Parameters<HudViewDeps["copyToClipboard"]>> = []
+    const exports: Array<Parameters<HudViewDeps["exportDossier"]>> = []
+    const clears: Array<Parameters<HudViewDeps["requestClearGoal"]>> = []
+    return {
+      copies,
+      exports,
+      clears,
+      deps: {
+        copyToClipboard: (...args: Parameters<HudViewDeps["copyToClipboard"]>) => { copies.push(args); return true },
+        exportDossier: (...args: Parameters<HudViewDeps["exportDossier"]>) => { exports.push(args) },
+        requestClearGoal: (...args: Parameters<HudViewDeps["requestClearGoal"]>) => { clears.push(args) },
+      } satisfies Partial<HudViewDeps>,
+    }
+  }
+
+  /** Register the mount's real keymap layers and expose the menu layer plus its three keys. */
+  const menuKeys = (hud: ReturnType<typeof createHudView>, sessionID: string | undefined) => {
+    const factories: Array<() => MenuLayer> = []
+    const fakeKeymap = {
+      layer: (factory: () => MenuLayer) => { factories.push(factory); return factory },
+    }
+    hud.registerLayers(fakeKeymap as unknown as HudViewDeps["context"]["keymap"])
+    hud.setHudSession(sessionID)
+    const layers = factories.map((factory) => factory())
+    const menuLayer = layers.find((layer) => (layer.commands ?? []).some((command) => command.id === "goal.hud.menu-activate"))
+    const run = (id: string) => {
+      const command = (menuLayer?.commands ?? []).find((candidate) => candidate.id === id)
+      expect(command).toBeDefined()
+      command!.run!()
+    }
+    return {
+      layerEnabled: () => Boolean(menuLayer?.enabled?.()),
+      up: () => run("goal.hud.menu-up"),
+      down: () => run("goal.hud.menu-down"),
+      activate: () => run("goal.hud.menu-activate"),
+    }
+  }
+
+  test("enter on the resting row copies the condition scoped to its session", async () => {
+    const spies = menuSpies()
+    const mounted = await mountHud(spies.deps)
+    try {
+      menuKeys(mounted.hud, mounted.goal.sessionID).activate()
+      expect(spies.copies).toEqual([[mounted.goal.condition, mounted.goal.sessionID, undefined]])
+      expect(spies.exports).toEqual([])
+      expect(spies.clears).toEqual([])
+    } finally {
+      await mounted.setup.renderer.destroy()
+    }
+  })
+
+  test("down reaches the evaluator reason and enter copies it as a reason", async () => {
+    const spies = menuSpies()
+    const mounted = await mountHud(spies.deps)
+    try {
+      const keys = menuKeys(mounted.hud, mounted.goal.sessionID)
+      keys.down()
+      keys.activate()
+      expect(spies.copies).toHaveLength(1)
+      const [text, sessionID, what] = spies.copies[0]!
+      expect(mounted.goal.reason).toBe(text)
+      expect(sessionID).toBe(mounted.goal.sessionID)
+      expect(what).toBe("reason")
+    } finally {
+      await mounted.setup.renderer.destroy()
+    }
+  })
+
+  test("down twice copies the rendered dossier, not a row label", async () => {
+    const spies = menuSpies()
+    const mounted = await mountHud(spies.deps)
+    try {
+      const keys = menuKeys(mounted.hud, mounted.goal.sessionID)
+      keys.down()
+      keys.down()
+      keys.activate()
+      expect(spies.copies).toHaveLength(1)
+      const [text, sessionID, what] = spies.copies[0]!
+      expect(sessionID).toBe(mounted.goal.sessionID)
+      expect(what).toBe("dossier")
+      expect(text).toContain(mounted.goal.condition)
+    } finally {
+      await mounted.setup.renderer.destroy()
+    }
+  })
+
+  test("down three times saves the dossier file through its door", async () => {
+    const spies = menuSpies()
+    const mounted = await mountHud(spies.deps)
+    try {
+      const keys = menuKeys(mounted.hud, mounted.goal.sessionID)
+      keys.down()
+      keys.down()
+      keys.down()
+      keys.activate()
+      expect(spies.exports).toHaveLength(1)
+      expect(spies.exports[0]![0]).toBe(mounted.goal.sessionID)
+      expect(spies.exports[0]![1]).toBe(mounted.goal)
+      expect(spies.copies).toEqual([])
+      expect(spies.clears).toEqual([])
+    } finally {
+      await mounted.setup.renderer.destroy()
+    }
+  })
+
+  test("down four times clears the goal instead of copying", async () => {
+    const spies = menuSpies()
+    const mounted = await mountHud(spies.deps)
+    try {
+      const keys = menuKeys(mounted.hud, mounted.goal.sessionID)
+      keys.down()
+      keys.down()
+      keys.down()
+      keys.down()
+      keys.activate()
+      expect(spies.clears).toEqual([[mounted.goal.sessionID]])
+      expect(spies.copies).toEqual([])
+      expect(spies.exports).toEqual([])
+    } finally {
+      await mounted.setup.renderer.destroy()
+    }
+  })
+
+  test("a row disabled by a missing reason is skipped, never activated", async () => {
+    const goal = hudGoal({ reason: "" })
+    const spies = menuSpies()
+    const mounted = await mountHud({
+      ...spies.deps,
+      entries: () => ({ [goal.sessionID]: { goal, receivedAt: now } }),
+      live: () => goal,
+    })
+    try {
+      const keys = menuKeys(mounted.hud, goal.sessionID)
+      keys.down()
+      keys.activate()
+      expect(spies.copies.map(([, , what]) => what)).toEqual(["dossier"])
+    } finally {
+      await mounted.setup.renderer.destroy()
+    }
+  })
+
+  test("the menu keys arm only while the menu is open and no dialog owns the screen", async () => {
+    let dialogOpen = false
+    const mounted = await mountHud({ statusDialogOpen: () => dialogOpen })
+    try {
+      const keys = menuKeys(mounted.hud, mounted.goal.sessionID)
+      expect(keys.layerEnabled()).toBe(false)
+      mounted.hud.setContextOpen(true)
+      expect(keys.layerEnabled()).toBe(true)
+      dialogOpen = true
+      expect(keys.layerEnabled()).toBe(false)
+    } finally {
+      await mounted.setup.renderer.destroy()
+    }
+  })
+
+  test("with no selected session the arm activates nothing", async () => {
+    const spies = menuSpies()
+    const mounted = await mountHud(spies.deps)
+    try {
+      menuKeys(mounted.hud, undefined).activate()
+      expect(spies.copies).toEqual([])
+      expect(spies.exports).toEqual([])
+      expect(spies.clears).toEqual([])
+    } finally {
+      await mounted.setup.renderer.destroy()
+    }
+  })
+})
