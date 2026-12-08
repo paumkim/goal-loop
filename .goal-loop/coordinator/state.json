@@ -4971,6 +4971,21 @@
       "submittedAt": "2026-12-08T00:04:11Z",
       "mergedAt": "2026-12-08T00:22:16Z",
       "mergedInto": "dev"
+    },
+    "keymap-palette-runs": {
+      "agent": "build",
+      "paths": "test/tui/keymap-commands.test.ts",
+      "branch": "wt/keymap-palette-runs",
+      "worktree": "worktree/wt-keymap-palette-runs",
+      "status": "done",
+      "createdAt": "2026-12-08T00:30:27Z",
+      "activityAt": "2026-12-08T00:31:06Z",
+      "activity": "submitted keymap-palette-runs — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T00:30:27Z",
+      "submittedAt": "2026-12-08T00:31:06Z",
+      "mergedAt": "2026-12-08T00:34:02Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
