@@ -72,6 +72,9 @@ export function harness(
   // One-shot failure for the next synthetic steer, so a test can exercise the continuation
   // failure path and then let its scheduled retry succeed.
   let syntheticError: Error | undefined
+  // One-shot outcomes for the next start prompts, in order: an Error rejects it, a promise is awaited
+  // first (so a test can race a second command against a pending arm). Consumed per prompt.
+  const promptQueue: Array<Promise<void> | Error> = []
   const verdicts: Array<EvaluationResult | Error | (() => Promise<EvaluationResult>)> = []
   const requests: EvaluationRequest[] = []
   const notices: Notice[] = []
@@ -102,7 +105,13 @@ export function harness(
       return () => `goal_${++n}`
     })(),
     session: {
-      prompt: async (input) => void calls.prompts.push(input),
+      prompt: async (input) => {
+        calls.prompts.push(input)
+        const next = promptQueue.shift()
+        if (!next) return
+        if (next instanceof Error) throw next
+        await next
+      },
       synthetic: async (input) => {
         calls.synthetic.push(input)
         if (!syntheticError) return
@@ -147,6 +156,7 @@ export function harness(
     turn,
     setWork: (w: BackgroundWork) => void (work = w),
     setSyntheticError: (e: Error | undefined) => void (syntheticError = e),
+    queuePrompt: (outcome: Promise<void> | Error) => void promptQueue.push(outcome),
     setBusyFn: (fn: (() => Promise<BackgroundWork>) | undefined) => void (busyFn = fn),
     setBusyError: (e: Error | undefined) => void (busyError = e),
     setUsage: (u: UsageSnapshot | undefined) => void (usage = u),
