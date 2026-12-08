@@ -210,6 +210,36 @@ describe("createGoalMirror", () => {
     }
   })
 
+  test("a write recovers once when the mirror directory vanishes after being ensured", () => {
+    const mirror = createGoalMirror(dir)
+    mirror.write(record())
+    rmSync(dir, { recursive: true, force: true })
+    // The directory was already ensured, so the first write is ENOENT: recreate and retry, silently.
+    const warnings = warningsDuring(() => mirror.write(record({ condition: "recovered" })))
+    expect(warnings).toEqual([])
+    expect(mirror.read("ses_m", "/tmp/m")?.condition).toBe("recovered")
+  })
+
+  test("a failed write retry warns and never throws", () => {
+    const mirror = createGoalMirror(dir)
+    mirror.write(record())
+    // A dangling symlink at the mirror dir: the write is ENOENT, and the recovery mkdir is not.
+    rmSync(dir, { recursive: true, force: true })
+    symlinkSync(`${dir}-missing`, dir)
+    const warnings = warningsDuring(() => expect(() => mirror.write(record())).not.toThrow())
+    expect(warnings.some((line) => line.includes("goal mirror write retry failed"))).toBe(true)
+  })
+
+  test("a write failure that is not a vanished directory warns without retrying", () => {
+    // A file where the mirror directory should be: mkdir fails, so the recovery path is not taken.
+    rmSync(dir, { recursive: true, force: true })
+    writeFileSync(dir, "not a directory")
+    const mirror = createGoalMirror(dir)
+    const warnings = warningsDuring(() => expect(() => mirror.write(record())).not.toThrow())
+    expect(warnings.some((line) => line.includes("goal mirror write failed"))).toBe(true)
+    expect(warnings.some((line) => line.includes("retry failed"))).toBe(false)
+  })
+
   test("a record for a different session is dropped", () => {
     const mirror = createGoalMirror(dir)
     mirror.write(record({ sessionID: "ses_elsewhere" }))
