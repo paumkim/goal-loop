@@ -11,6 +11,7 @@ import {
 import { registerSessionOnLease } from "../../core/coordinator/coordinator-identity.ts"
 import { claimedSlugFromClaimOutput } from "../../core/coordinator/coordinator-wait.ts"
 import { evaluatorChildBySession } from "../../harness.ts"
+import { handoffPathForSession } from "../goal-loop/work-directive.ts"
 
 export interface ToolDeps {
   readonly ctx: Plugin.Context
@@ -112,7 +113,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
     })
     editor.add({
       name: "goal_reset_context",
-      description: "Drop this session's older context in place and carry forward only a short recap you write yourself. `recap` is required and capped at 10 lines / 900 chars; before resetting, if the next turn needs facts the recap cannot carry, write `.goal-loop/handoff.md` in the project directory (overwrite, ≤15 lines; top `After: <short HEAD>·<date>`; bullets Done/Watch out/Noted for later) — the next context reads and deletes it, never appended or carried forward.",
+      description: "Drop this session's older context in place and carry forward only a short recap you write yourself. `recap` is required and capped at 10 lines / 900 chars; before resetting, if the next turn needs facts the recap cannot carry, write your session-specific `.goal-loop/handoff-<sessionID>.md` in the project directory (call `goal_handoff_path` for exact path; overwrite, ≤15 lines; top `After: <short HEAD>·<date>`; bullets Done/Watch out/Noted for later) — the next context reads and deletes it, never appended or carried forward.",
       input: {
         type: "object",
         properties: {
@@ -142,6 +143,11 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         }
         return { content: "Context reset. Same session ID; the next turn keeps only your recap as conversation history." }
       },
+    })
+    editor.add({
+      name: "goal_handoff_path", description: "Return this session's private one-shot handoff-note path, relative to the project directory.",
+      input: { type: "object", properties: {}, required: [] } as const,
+      execute: async (_input, toolContext) => ({ content: handoffPathForSession(toolContext.sessionID) }),
     })
     editor.add({
       name: "goal_msg_read",

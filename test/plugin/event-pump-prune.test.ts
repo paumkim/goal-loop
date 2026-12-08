@@ -9,10 +9,19 @@
  * capturable on replay), shape-invalid stored reports, and reconnect after a dropped event
  * stream. Every failure must leave a log line and never stop the pump.
  */
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
 import { startEventPump } from "../../src/plugin/hooks/events.ts"
+import { handoffPathForSession } from "../../src/plugin/goal-loop/work-directive.ts"
 
-type ScriptedEvent = { readonly id: string; readonly type: string; readonly data: Record<string, unknown> }
+type ScriptedEvent = {
+  readonly id: string
+  readonly type: string
+  readonly data: Record<string, unknown>
+  readonly location?: { readonly directory?: string }
+}
 
 const succeeded = (id: string, sessionID: string): ScriptedEvent => ({ id, type: "session.execution.succeeded", data: { sessionID } })
 const failed = (id: string, sessionID: string): ScriptedEvent => ({ id, type: "session.execution.failed", data: { sessionID } })
@@ -34,6 +43,8 @@ interface PumpOptions {
   readonly saveError?: Error
   /** Reports already in storage before the pump starts. */
   readonly initialStored?: ReadonlyArray<readonly [string, unknown]>
+  /** Session project directory used when an event has no location. */
+  readonly directory?: string
   /** Transcript the context read returns. */
   readonly messages?: readonly unknown[]
   /** Replace the default scripted subscription (used to script reconnects). */
@@ -65,6 +76,7 @@ function runPump(
   const noop = () => {}
   const ctx = {
     storage,
+    location: { directory: options.directory ?? "" },
     session: {
       context: async () => {
         contextReads += 1
@@ -131,6 +143,32 @@ describe("event pump session-map prune", () => {
       expect(forgotten).toEqual(["ses_a"])
     } finally {
       pump.stop()
+    }
+  })
+
+  test("session.deleted removes only the deleted session's handoff in its project directory", async () => {
+    const root = mkdtempSync(join(tmpdir(), "goal-loop-handoff-delete-"))
+    mkdirSync(join(root, ".goal-loop"), { recursive: true })
+    const deletedFile = join(root, handoffPathForSession("ses_a"))
+    const otherFile = join(root, handoffPathForSession("ses_other"))
+    const legacyFile = join(root, ".goal-loop", "handoff.md")
+    writeFileSync(deletedFile, "deleted session note")
+    writeFileSync(otherFile, "other session note")
+    writeFileSync(legacyFile, "legacy shared note")
+
+    const pump = runPump(
+      [{ ...deleted("ses_a"), location: { directory: root } }],
+      () => {},
+      undefined,
+      { directory: root },
+    )
+    try {
+      await waitFor(() => !existsSync(deletedFile))
+      expect(readFileSync(otherFile, "utf8")).toBe("other session note")
+      expect(readFileSync(legacyFile, "utf8")).toBe("legacy shared note")
+    } finally {
+      pump.stop()
+      rmSync(root, { recursive: true, force: true })
     }
   })
 

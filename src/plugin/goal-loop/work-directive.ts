@@ -15,11 +15,11 @@
  * automations itself — the reset tool and the automation tools belong to the agent/host —
  * so it rewrites the prompt into the steps and the agent executes them with its own tools.
  *
- * Between cycles, a cycle may leave a one-shot passing note at `HANDOFF_PATH` in the project
- * directory: written (overwritten, never appended) before its summary report, read and deleted
- * first thing by the post-reset cycle, and deleted on `stop`. It is plain agent-mediated text —
- * the plugin never parses or injects it — so an unconsumed note stays a visible untracked file
- * instead of silently inflating every later context.
+ * Between cycles, a cycle may leave a one-shot passing note at `handoffPathForSession(sessionID)`
+ * in the project directory: written (overwritten, never appended) before its summary report, read
+ * and deleted first thing by the post-reset cycle, and deleted on `stop`. It is plain
+ * agent-mediated text — the plugin never parses or injects it — but `session.deleted` removes an
+ * abandoned session's own note. Parallel sessions in one directory never share or remove it.
  *
  * When a cycle finds nothing safe, the belt is empty — and an idle minute is wasted motion,
  * so the wake cadence never changes. Instead the watcher advances one step per wake through
@@ -29,6 +29,8 @@
  * turns it into one evidenced hunt (missing feature, uncovered edge, dead path) so the agent
  * looks for real work before it reports none.
  */
+import { rm } from "node:fs/promises"
+import { join } from "node:path"
 import { parseWorkTrigger } from "../../core/parse.ts"
 import { BELT_STEPS, beltStepFor, type BeltStep } from "./work-belt.ts"
 
@@ -52,13 +54,15 @@ export interface WorkDirectiveDeps {
 /** Name of the legacy wake automation (earlier design, now removed); `work`/`stop` delete leftovers by this name. */
 export const WORK_AUTOMATION_NAME = "Work Loop"
 
-/**
- * The one-shot passing note a finished cycle leaves for the next one, relative to the session's
- * project directory. Exactly one file: overwritten per cycle and deleted when read (or on
- * `stop`), so stale notes cannot accumulate or be carried forward — the `HANDOFF:` recap line
- * below is the only mechanism, with no plugin file I/O behind it.
- */
+/** Legacy shared path, retained for compatibility; session handoffs use `handoffPathForSession`. */
 export const HANDOFF_PATH = ".goal-loop/handoff.md"
+
+/** Session-specific handoff note, relative to the session's project directory. */
+export const handoffPathForSession = (sessionID: string): string => `.goal-loop/handoff-${encodeURIComponent(sessionID)}.md`
+
+/** Remove only this session's note; a missing note is already clean. */
+export const removeSessionHandoff = (projectDirectory: string, sessionID: string): Promise<void> =>
+  rm(join(projectDirectory, handoffPathForSession(sessionID)), { force: true })
 
 /**
  * The reset handoff. Must fit the `goal_reset_context` cap (10 lines / 900 chars, setup.ts)
@@ -75,7 +79,7 @@ export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS)
   const step = beltStepFor(stepIndex, belt)
   return [
     "STATE: work loop armed, autonomous.",
-    `HANDOFF: ${HANDOFF_PATH}: read first, verify-or-discard vs tree/backlog, delete; never carry forward. Before report, overwrite (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted) only facts beyond commits/backlog/specs; else nothing.`,
+    `HANDOFF: call goal_handoff_path; read first, verify-or-discard vs tree/backlog, delete; never carry forward. Before report, overwrite (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted) only facts beyond commits/backlog/specs; else nothing.`,
     `BELT ${step.index + 1}/${belt.length} ${step.id} (nothing safe): run \`${step.run}\`; hit→claim, clean→hunt.`,
     "NEXT: own one full cycle now, no asking: backlog/specs/tests/tree; clean+green baseline; ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), never a lone tiny slice; resume an existing claimed lease. Fix→regression test→hygiene→land; verified facts vs assumptions. Hunt: ONE evidenced gap (missing feature, uncovered edge, dead path)→claim; exhausted: 1 short line, hash+why; never manufacture churn.",
     "WAKE: 1 min fully idle post-report re-triggers (none → retry).",
@@ -114,8 +118,8 @@ ${recap}
 }
 
 /** The rewritten prompt for a `stop`: delete any legacy wake automation and any passing note, which leaves nothing armed. */
-export function workStopText(_sessionID: string): string {
-  return `Work loop stop received: delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool) and delete ${HANDOFF_PATH} in the project directory if present (a stale passing note must not survive a stop), then reply one line that the work loop is stopped. No other work.`
+export function workStopText(sessionID: string): string {
+  return `Work loop stop received: delete any legacy "${WORK_AUTOMATION_NAME}" automation targeting this session (skip if no automation tool) and delete ${handoffPathForSession(sessionID)} in the project directory if present (a stale passing note must not survive a stop), then reply one line that the work loop is stopped. No other work.`
 }
 
 /**
