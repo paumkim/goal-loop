@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { listChangedFiles, listRepoFiles } from "../src/git.ts"
 import { buildRepoMap, renderRepoMap } from "../src/repo-map.ts"
@@ -96,6 +96,49 @@ describe("buildRepoMap unreadable entries", () => {
       execFileSync("git", ["commit", "-qm", "links"], { cwd: fixture.root })
       const map = buildRepoMap(fixture.root)
       expect(map.files.map((file) => file.path)).toEqual(["a.ts", "dangling.ts", "loop.ts"])
+      expect(map.truncated).toBe(true)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("a tracked path deleted from the working tree is skipped, not listed as a phantom", () => {
+    const fixture = makeRepo({ "kept.ts": "export const kept = 1\n", "gone.ts": "export const gone = 1\n" })
+    try {
+      // Still in the index, so git lists it; stat and lstat both prove it absent.
+      rmSync(join(fixture.root, "gone.ts"))
+      const map = buildRepoMap(fixture.root)
+      expect(map.files.map((file) => file.path)).toEqual(["kept.ts"])
+      expect(map.truncated).toBe(false)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("a tracked file under a sealed directory stays mapped with unknown size", () => {
+    const fixture = makeRepo({ "ok.ts": "export const ok = 1\n", "sealed/inner.ts": "export const inner = 1\n" })
+    try {
+      chmodSync(join(fixture.root, "sealed"), 0o000)
+      // stat and lstat both fail with EACCES: the path is listed, its size is unknown, not zero-by-fact.
+      const map = buildRepoMap(fixture.root)
+      expect(map.files.map((file) => file.path)).toEqual(["ok.ts", "sealed/inner.ts"])
+      expect(map.files.find((file) => file.path === "sealed/inner.ts")?.bytes).toBe(0)
+      expect(map.truncated).toBe(true)
+    } finally {
+      chmodSync(join(fixture.root, "sealed"), 0o755)
+      fixture.cleanup()
+    }
+  })
+
+  test("a tracked file that cannot be read keeps its size but no symbols, and flags truncation", () => {
+    const fixture = makeRepo({ "open.ts": "export const open = 1\n", "locked.ts": "export const locked = 1\n" })
+    try {
+      chmodSync(join(fixture.root, "locked.ts"), 0o000)
+      const map = buildRepoMap(fixture.root)
+      // The stat succeeds, so the size is real; only the content read fails.
+      expect(map.files.map((file) => file.path)).toEqual(["locked.ts", "open.ts"])
+      expect(map.files[0]?.bytes).toBeGreaterThan(0)
+      expect(map.symbols.map((symbol) => symbol.name)).toEqual(["open"])
       expect(map.truncated).toBe(true)
     } finally {
       fixture.cleanup()

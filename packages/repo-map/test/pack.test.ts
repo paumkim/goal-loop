@@ -49,4 +49,18 @@ describe("packFiles", () => {
       fixture.cleanup()
     }
   })
+
+  test("skips a binary file whole, without spending budget on it", () => {
+    // A NUL in the probe window marks the file binary: its bytes are never packed as text.
+    const fixture = makeDir({ "text.ts": "export const text = 1\n", "image.bin": "PNG\0\0\0raw" })
+    try {
+      const packed = packFiles(fixture.root, ["image.bin", "text.ts"], { budgetTokens: 1000 })
+      expect(packed.included).toEqual(["text.ts"])
+      expect(packed.skipped).toEqual(["image.bin"])
+      expect(packed.text).not.toContain("image.bin")
+      expect(packed.truncated).toBe(true)
+    } finally {
+      fixture.cleanup()
+    }
+  })
 })
