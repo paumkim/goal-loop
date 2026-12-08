@@ -66,6 +66,7 @@
 <!-- behavior-change: local-context-watch-recovery-edges — automated merge-next note for local-context-watch-recovery-edges: 2 tracked files changed; commits: test(local-context): pin the watcher's sync-failure isolation and store recovery; changed paths: packages/local-context/test/store.test.ts, packages/local-context/test/watcher-error.test.ts; no manual docs editing… -->
 <!-- behavior-change: session-scoped-handoff — parallel sessions in one project directory no longer share one handoff note: handoffPathForSession returns .goal-loop/handoff-<sessionID>.md, goal_handoff_path exposes the exact path, work-loop recaps and goal_reset_context name it, session.deleted removes only that session's note, and stop deletes only its own; the legacy shared .goal-loop/handoff.md and other sessions' notes are untouched. Pinned by test/plugin/work-loop.test.ts, test/plugin/reset.test.ts and test/plugin/event-pump-prune.test.ts. -->
 <!-- changes:start -->
+<tr><td><code>2026-12-08 11:31 UTC</code></td><td>feat(plugin): scope the work-loop handoff note to its session</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 09:05 UTC</code></td><td>chore(cleanup): drop three dead exports left by retired subsystems</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 04:35 UTC</code></td><td>docs-auto: never split a slug across the live changelog and its archive</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 03:41 UTC</code></td><td>core: probe host platform by lookup and raise the cyclomatic cap</td><td>commit</td></tr>
@@ -95,11 +96,10 @@
 <tr><td><code>2026-12-07 21:12 UTC</code></td><td>changelog-pending-and-order: resolve stale pending markers, state the archive's real order</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 20:57 UTC</code></td><td>changelog-auto-rotate: rotate the live changelog inside docs-auto</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 20:13 UTC</code></td><td>startup-scaffold-proof-reads: classify the learning path by boundary, trace an unusable check</td><td>commit</td></tr>
-<tr><td><code>2026-12-07 20:05 UTC</code></td><td>changelog-archive-rotate: rotate the live changelog back under its ratchet</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-08 09:05 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-08 11:31 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
