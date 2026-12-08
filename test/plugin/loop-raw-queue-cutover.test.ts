@@ -4,18 +4,19 @@ import { handleGoalLoopDirective } from "../../src/plugin/goal-loop/raw-directiv
 import type { RawDirectiveDeps } from "../../src/plugin/goal-loop/raw-directive.ts"
 import type { QueueStartInput } from "../../src/plugin/goal-loop/queue-adapter.ts"
 
-function harness(nestedHeadless = false, onUserPrompt: () => Promise<void> | void = () => {}) {
+function harness(nestedHeadless = false, onUserPrompt: () => Promise<void> | void = () => {}, configOverrides: { maxLoops?: number; maxConditionChars?: number } = {}) {
   const starts: QueueStartInput[] = []
   const cleared: string[] = []
   const stopped: string[] = []
+  const notes: Array<{ invalid?: string; tooLong?: [number, number] }> = []
   const deps = {
     nestedHeadless,
-    config: { maxLoops: 5, maxConditionChars: 2000 },
+    config: { maxLoops: 5, maxConditionChars: 2000, ...configOverrides },
     controller: {
       clear: (id: string) => cleared.push(id),
       onUserPrompt,
-      noteConditionTooLong: () => {},
-      noteInvalidLoopCount: () => {},
+      noteConditionTooLong: (_id: string, length: number, limit: number) => notes.push({ tooLong: [length, limit] }),
+      noteInvalidLoopCount: (_id: string, count: string) => notes.push({ invalid: count }),
     },
     handleBareLoop: async () => "update" as const,
     stopQueueLoop: (id: string) => { stopped.push(id); return true },
@@ -29,7 +30,7 @@ function harness(nestedHeadless = false, onUserPrompt: () => Promise<void> | voi
     const event = { sessionID: "ses_parent", prompt: { text } }
     return handleGoalLoopDirective(event, deps).then((handled) => ({ handled, text: event.prompt.text }))
   }
-  return { starts, cleared, stopped, run }
+  return { starts, cleared, stopped, notes, run }
 }
 
 describe("raw /loop directive queue cutover", () => {
@@ -104,5 +105,40 @@ describe("raw /loop directive queue cutover", () => {
     expect(await handleGoalLoopDirective(event, deps)).toBe(true)
     expect(event.prompt.text).toContain("Could not start")
     expect(event.prompt.text).toContain("bridge down")
+  });
+
+  test("an invalid loop count is forwarded and the loop still starts with the default cap", async () => {
+    const { starts, notes, run } = harness()
+    const { text } = await run("/loop-abc build it")
+    expect(notes).toEqual([{ invalid: "abc" }])
+    expect(starts).toHaveLength(1)
+    expect(starts[0]).toMatchObject({ objective: "build it", maxLoops: 5 })
+    expect(text).toContain("Queue loop started")
+  });
+
+  test("an invalid loop count on a bare directive is forwarded before the status action", async () => {
+    const { starts, notes, run } = harness()
+    const { text } = await run("/loop-abc")
+    expect(notes).toEqual([{ invalid: "abc" }])
+    expect(starts).toHaveLength(0)
+    expect(text).toContain("update check")
+  });
+
+  test("the condition limit counts code points, not UTF-16 units", async () => {
+    // Four astral characters: four code points, eight UTF-16 units. At a limit of five the
+    // objective is admitted; a unit-counting check would have refused it at eight.
+    const admitted = harness(false, () => {}, { maxConditionChars: 5 })
+    await admitted.run("/loop 😀😀😀😀")
+    expect(admitted.notes).toEqual([])
+    expect(admitted.starts).toHaveLength(1)
+  });
+
+  test("an over-long objective is refused with its exact count and leaves the prompt untouched", async () => {
+    const { starts, notes, run } = harness(false, () => {}, { maxConditionChars: 3 })
+    const { handled, text } = await run("/loop 😀😀😀😀")
+    expect(handled).toBe(true)
+    expect(notes).toEqual([{ tooLong: [4, 3] }])
+    expect(starts).toHaveLength(0)
+    expect(text).toBe("/loop 😀😀😀😀")
   });
 });
