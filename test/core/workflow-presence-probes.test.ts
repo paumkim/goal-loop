@@ -79,6 +79,33 @@ describe("workflow scaffold presence probes", () => {
     expect(lstatSync(join(root, "package.json")).isSymbolicLink()).toBe(true)
   })
 
+  test("a package.json with a present-but-unusable scripts.check traces it, never reads it as proved absent", () => {
+    const cases: Array<[string, Record<string, unknown> | unknown[], string]> = [
+      ["non-string check", { scripts: { check: 42 } }, "(42)"],
+      ["array check", { scripts: { check: ["bun", "run", "check"] } }, '(["bun","run","check"])'],
+      ["blank check", { scripts: { check: "   " } }, '("   ")'],
+    ]
+    for (const [label, body, shape] of cases) {
+      const root = gitRepo()
+      writeFileSync(join(root, "package.json"), JSON.stringify(body))
+      const result = ensureMaintenanceScaffold(root)
+      const traced = result.notes.some((note) => note.includes("package.json") && note.includes("scripts.check is not a usable command") && note.includes(shape) && note.includes("check command unknown"))
+      expect(traced, label).toBe(true)
+    }
+    // A proved-absent scripts.check (no package.json at all) stays silent.
+    const result = ensureMaintenanceScaffold(gitRepo())
+    expect(result.notes.some((note) => note.includes("check command unknown"))).toBe(false)
+  })
+
+  test("a valid scripts.check reads as present and the AGENTS.md pointer names npm run check", () => {
+    const root = gitRepo()
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { check: "bun run check" } }))
+    const result = ensureMaintenanceScaffold(root)
+    const agents = readFileSync(join(root, "AGENTS.md"), "utf8")
+    expect(agents).toContain("Check command: `npm run check`")
+    expect(result.notes.some((note) => note.includes("check command unknown"))).toBe(false)
+  })
+
   test("ensureWorkflowDocs continues past a presence-unknown docs dir", () => {
     const root = gitRepo()
     loopSymlink(join(root, "docs"))

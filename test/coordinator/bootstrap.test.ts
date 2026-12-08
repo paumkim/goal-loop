@@ -97,6 +97,31 @@ describe("ensureGoalRuntimeLayout", () => {
     expect(result.created).toContain(".goal-loop/custom")
     expect(() => readFileSync(join(root, ".goal-loop/custom/learnings.jsonl"), "utf8")).toThrow()
   })
+  test("an outside learning path sharing the project's name prefix stays outside and is reported absolute", () => {
+    const root = plainRepo()
+    // Same parent directory, same leading text: `proj-sibling` must never classify as inside `proj`.
+    const sibling = `${root}-sibling`
+    mkdirSync(sibling, { recursive: true })
+    try {
+      const result = ensureGoalRuntimeLayout(root, join(sibling, "learnings.jsonl"))
+      expect(result.existing).toContain(sibling)
+      expect(result.existing).not.toContain("-sibling")
+      expect(result.created).not.toContain("-sibling")
+    } finally {
+      rmSync(sibling, { recursive: true, force: true })
+    }
+  })
+  test("an absent outside learning path is created and reported by its absolute path", () => {
+    const root = plainRepo()
+    const sibling = `${root}-gone`
+    try {
+      const result = ensureGoalRuntimeLayout(root, join(sibling, "learnings.jsonl"))
+      expect(result.created).toContain(sibling)
+      expect(existsSync(sibling)).toBe(true)
+    } finally {
+      rmSync(sibling, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("ensureWorkflowDocs", () => {
