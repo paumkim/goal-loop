@@ -5309,6 +5309,33 @@
       "submittedAt": "2026-12-08T07:09:05Z",
       "mergedAt": "2026-12-08T07:11:56Z",
       "mergedInto": "dev"
+    },
+    "docs-assistant-dock": {
+      "agent": "build",
+      "paths": "docs/index.html,docs/styles.css,docs/assistant.js,docs/changelog.html",
+      "branch": "wt/docs-assistant-dock",
+      "worktree": "worktree/wt-docs-assistant-dock",
+      "status": "done",
+      "createdAt": "2026-12-08T07:12:06Z",
+      "activityAt": "2026-12-08T07:16:52Z",
+      "activity": "submitted docs-assistant-dock — awaiting merge",
+      "session": "ses_dabf8c83fffeOjJD0hWI8BvJSj",
+      "sessionAt": "2026-12-08T07:12:06Z",
+      "submittedAt": "2026-12-08T07:16:52Z",
+      "mergedAt": "2026-12-08T07:23:58Z",
+      "mergedInto": "dev"
+    },
+    "setup-composition-root-split": {
+      "agent": "build",
+      "paths": "src/plugin/setup.ts,src/plugin/host-hooks.ts,src/plugin/session-ports.ts,script/gate/bloat-budget.json,docs/improvement-backlog.json,docs/changelog.html,test/plugin/host-hooks.test.ts",
+      "branch": "wt/setup-composition-root-split",
+      "worktree": "worktree/wt-setup-composition-root-split",
+      "status": "claimed",
+      "createdAt": "2026-12-08T07:23:01Z",
+      "activityAt": "2026-12-08T07:23:01Z",
+      "activity": "claimed setup-composition-root-split — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T07:23:01Z"
     }
   },
   "mergeLock": null,
