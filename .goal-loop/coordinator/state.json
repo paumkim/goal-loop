@@ -5051,6 +5051,32 @@
       "submittedAt": "2026-12-08T01:00:26Z",
       "mergedAt": "2026-12-08T01:09:24Z",
       "mergedInto": "dev"
+    },
+    "startup-scaffold-proof-reads": {
+      "agent": "build",
+      "paths": "src/core/foundation/workflow.ts,test/coordinator/bootstrap.test.ts,test/core/workflow-presence-probes.test.ts",
+      "branch": "wt/startup-scaffold-proof-reads",
+      "worktree": "worktree/wt-startup-scaffold-proof-reads",
+      "status": "submitted",
+      "createdAt": "2026-12-08T01:27:14Z",
+      "activityAt": "2026-12-08T01:50:38Z",
+      "activity": "submitted startup-scaffold-proof-reads — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T01:27:14Z",
+      "submittedAt": "2026-12-08T01:50:38Z"
+    },
+    "changelog-archive-rotate": {
+      "agent": "build",
+      "paths": "docs/changelog.html,specs/archive/changelog-behavior-changes.html",
+      "branch": "wt/changelog-archive-rotate",
+      "worktree": "worktree/wt-changelog-archive-rotate",
+      "status": "done",
+      "createdAt": "2026-12-08T02:02:48Z",
+      "activityAt": "2026-12-08T02:05:50Z",
+      "activity": "submitted changelog-archive-rotate — awaiting merge",
+      "submittedAt": "2026-12-08T02:05:50Z",
+      "mergedAt": "2026-12-08T02:13:13Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
