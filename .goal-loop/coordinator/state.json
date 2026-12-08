@@ -5507,6 +5507,21 @@
       "submittedAt": "2026-12-08T11:05:46Z",
       "mergedAt": "2026-12-08T11:11:35Z",
       "mergedInto": "dev"
+    },
+    "repo-map-hostile-inputs": {
+      "agent": "build",
+      "paths": "packages/repo-map",
+      "branch": "wt/repo-map-hostile-inputs",
+      "worktree": "worktree/wt-repo-map-hostile-inputs",
+      "status": "done",
+      "createdAt": "2026-12-08T11:23:53Z",
+      "activityAt": "2026-12-08T11:28:36Z",
+      "activity": "submitted repo-map-hostile-inputs — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T11:23:53Z",
+      "submittedAt": "2026-12-08T11:28:36Z",
+      "mergedAt": "2026-12-08T11:31:34Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
