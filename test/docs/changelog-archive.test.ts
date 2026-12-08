@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { CHANGELOG_ARCHIVE_THRESHOLD, CHANGELOG_KEEP } from "../../script/gate/docs-auto.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const LIVE = readFileSync(join(ROOT, "docs/changelog.html"), "utf8")
@@ -18,13 +19,13 @@ const slugOf = (line: string): string => line.match(/behavior-change: (\S+)/)?.[
 
 describe("changelog behavior-change archive", () => {
   test("the live page stays under the archival threshold", () => {
-    expect(notes(LIVE).length).toBeLessThanOrEqual(80)
+    expect(notes(LIVE).length).toBeLessThanOrEqual(CHANGELOG_ARCHIVE_THRESHOLD)
   })
 
   test("the live page keeps the rotation floor: a rotation archives down to KEEP, never everything", () => {
-    // The ratchet above only bounds the top. KEEP = 40 is the rotation point, so an over-eager
+    // The ratchet above only bounds the top. KEEP is the rotation point, so an over-eager
     // archive pass that moved every note would still pass it; this pins the lower bound.
-    expect(notes(LIVE).length).toBeGreaterThanOrEqual(40)
+    expect(notes(LIVE).length).toBeGreaterThanOrEqual(CHANGELOG_KEEP)
   })
 
   test("the archive holds only named notes and no slug lives in both files", () => {
