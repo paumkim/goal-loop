@@ -4986,6 +4986,21 @@
       "submittedAt": "2026-12-08T00:31:06Z",
       "mergedAt": "2026-12-08T00:34:02Z",
       "mergedInto": "dev"
+    },
+    "verify-matrix-residual-paths": {
+      "agent": "build",
+      "paths": "test/runtime/verify-matrix-residual.test.ts",
+      "branch": "wt/verify-matrix-residual-paths",
+      "worktree": "worktree/wt-verify-matrix-residual-paths",
+      "status": "done",
+      "createdAt": "2026-12-08T00:38:50Z",
+      "activityAt": "2026-12-08T00:42:43Z",
+      "activity": "submitted verify-matrix-residual-paths — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T00:38:50Z",
+      "submittedAt": "2026-12-08T00:42:43Z",
+      "mergedAt": "2026-12-08T00:45:35Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
