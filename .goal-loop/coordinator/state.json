@@ -5205,12 +5205,20 @@
       "paths": "docs/index.html,docs/app.js,docs/assistant.js,docs/styles.css,docs/README.md,docs/changelog.html,test/docs/docs-search-unique-id.test.ts,test/docs/assistant.test.ts",
       "branch": "wt/docs-rag-assistant",
       "worktree": "worktree/wt-docs-rag-assistant",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-08T05:06:26Z",
-      "activityAt": "2026-12-08T05:06:26Z",
-      "activity": "claimed docs-rag-assistant — ready for work",
+      "activityAt": "2026-12-08T05:42:17Z",
+      "activity": "submitted docs-rag-assistant — awaiting merge",
       "session": "ses_dabf8c83fffeOjJD0hWI8BvJSj",
-      "sessionAt": "2026-12-08T05:06:26Z"
+      "sessionAt": "2026-12-08T05:06:26Z",
+      "submittedAt": "2026-12-08T05:42:17Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-08T05:42:17Z",
+      "forcedScopeFiles": [
+        "test/core/name-fields.test.ts"
+      ],
+      "mergedAt": "2026-12-08T05:49:14Z",
+      "mergedInto": "dev"
     },
     "advancement-ledger-tail-read": {
       "agent": "build",
@@ -5226,6 +5234,19 @@
       "submittedAt": "2026-12-08T05:32:13Z",
       "mergedAt": "2026-12-08T05:35:04Z",
       "mergedInto": "dev"
+    },
+    "facade-import-surface-smoke-test": {
+      "agent": "build",
+      "paths": "test/core/facade-import-surface.test.ts,docs/improvement-backlog.json",
+      "branch": "wt/facade-import-surface-smoke-test",
+      "worktree": "worktree/wt-facade-import-surface-smoke-test",
+      "status": "submitted",
+      "createdAt": "2026-12-08T05:40:24Z",
+      "activityAt": "2026-12-08T05:44:09Z",
+      "activity": "submitted facade-import-surface-smoke-test — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T05:40:24Z",
+      "submittedAt": "2026-12-08T05:44:09Z"
     }
   },
   "mergeLock": null,
