@@ -5626,6 +5626,21 @@
       "submittedAt": "2026-12-08T13:54:25Z",
       "mergedAt": "2026-12-08T13:57:27Z",
       "mergedInto": "dev"
+    },
+    "work-watcher-failure-edges": {
+      "agent": "build",
+      "paths": "test/plugin/work-watcher-failure-edges.test.ts",
+      "branch": "wt/work-watcher-failure-edges",
+      "worktree": "worktree/wt-work-watcher-failure-edges",
+      "status": "done",
+      "createdAt": "2026-12-08T14:03:52Z",
+      "activityAt": "2026-12-08T14:13:14Z",
+      "activity": "submitted work-watcher-failure-edges — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T14:03:52Z",
+      "submittedAt": "2026-12-08T14:13:14Z",
+      "mergedAt": "2026-12-08T14:26:34Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
