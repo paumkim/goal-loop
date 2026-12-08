@@ -5701,6 +5701,21 @@
       "submittedAt": "2026-12-08T16:41:34Z",
       "mergedAt": "2026-12-08T16:44:29Z",
       "mergedInto": "dev"
+    },
+    "tui-hud-menu-keyboard-actions": {
+      "agent": "build",
+      "paths": "test/tui",
+      "branch": "wt/tui-hud-menu-keyboard-actions",
+      "worktree": "worktree/wt-tui-hud-menu-keyboard-actions",
+      "status": "done",
+      "createdAt": "2026-12-08T18:16:13Z",
+      "activityAt": "2026-12-08T18:32:24Z",
+      "activity": "submitted tui-hud-menu-keyboard-actions — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-08T18:16:13Z",
+      "submittedAt": "2026-12-08T18:32:24Z",
+      "mergedAt": "2026-12-08T18:35:20Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
