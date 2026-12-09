@@ -54,7 +54,7 @@ interface PumpOptions {
 function runPump(
   events: readonly ScriptedEvent[],
   onSessionDeleted: (sessionID: string) => void,
-  onSessionReport?: (sessionID: string) => void,
+  onSessionReport?: (sessionID: string, text?: string) => void,
   options: PumpOptions = {},
 ) {
   const lifetime = new AbortController()
@@ -125,6 +125,23 @@ function runPump(
 }
 
 describe("event pump session-map prune", () => {
+  test("a succeeded turn forwards its captured report text to the work watcher", async () => {
+    const reports: Array<{ sessionID: string; text?: string }> = []
+    const pump = runPump(
+      [succeeded("turn-exhausted", "ses_a")],
+      () => {},
+      (sessionID, text) => void reports.push({ sessionID, text }),
+      { messages: [{ type: "assistant", content: [{ type: "text", text: "`sha` exhausted: 1 short line, hash+why; nothing to fix." }] }] },
+    )
+    try {
+      await waitFor(() => reports.length === 1)
+      expect(reports[0]!.sessionID).toBe("ses_a")
+      expect(reports[0]!.text).toContain("exhausted: 1 short line")
+    } finally {
+      pump.stop()
+    }
+  })
+
   test("session.deleted forgets the dedupe mark and notifies the wiring callback once, keyed by session", async () => {
     const forgotten: string[] = []
     const pump = runPump(

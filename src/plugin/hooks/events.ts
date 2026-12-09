@@ -27,7 +27,7 @@ export interface EventPumpDeps {
    * watcher reads this as "the cycle genuinely finished". Failed or interrupted turns never fire
    * it: their text is still stored for the parent, but a stalled turn must not read as done.
    */
-  readonly onSessionReport?: (sessionID: string) => void
+  readonly onSessionReport?: (sessionID: string, text?: string) => void
   /**
    * A session turn failed with the provider's error. The work-loop watcher rotates away from a
    * model whose quota, credit or availability is gone; other failures are ignored there.
@@ -122,7 +122,7 @@ export function startEventPump(deps: EventPumpDeps): void {
     // Only a succeeded turn is a finished cycle. A failed/interrupted turn may still carry text
     // (an error explanation), but treating it as a report would let the work watcher reset the
     // context of a session that stalled mid-cycle.
-    if (event.type === "session.execution.succeeded") onSessionReport?.(sessionID)
+    if (event.type === "session.execution.succeeded") onSessionReport?.(sessionID, text)
     // Capture is storage-only. The host already folds a finished child's <background-result> into the
     // parent's next request, so steering a MESSAGE_WAKE_TEXT here duplicated that notification (once per
     // plugin instance). The report stays pullable through goal_msg_read / goal_session_reports.

@@ -33,7 +33,8 @@ import type { FailureInfo, ModelRef, WorkLoopSnapshot } from "../../core/foundat
 import { MARKER } from "../../core/prompts.ts"
 import { advanceScanCursor, type BackgroundWork, type StoragePort } from "../../runtime/ports.ts"
 import { workRetryText, workStartText } from "./work-directive.ts"
-import type { BeltStep } from "./work-belt.ts"
+import { exhaustedWakeDue, isExhaustedWorkReport } from "./work-exhausted.ts"
+import { BELT_STEPS, type BeltStep } from "./work-belt.ts"
 import {
   activeMark,
   adoptModel,
@@ -76,6 +77,8 @@ interface WorkWatchRecord {
   stepIndex?: number
   /** Durable model health. Absent in pre-adaptation records (reads as healthy). */
   modelHealth?: WorkModelHealth
+  /** Consecutive exhausted-hunt reports; absent in older records (reads as zero). */
+  exhaustedStreak?: number
 }
 
 const keyFor = (sessionID: string): string => `${RECORD_PREFIX}${sessionID}`
@@ -87,7 +90,8 @@ function parseRecord(key: string, value: unknown): WorkWatchRecord | undefined {
   if (r.version !== 1 || typeof r.sessionID !== "string" || typeof r.reportSeen !== "boolean" || typeof r.armedAtMs !== "number") return undefined
   if (key.slice(RECORD_PREFIX.length) !== r.sessionID) return undefined
   if (r.idleSinceMs !== undefined && typeof r.idleSinceMs !== "number") return undefined
-  if (r.stepIndex !== undefined && (typeof r.stepIndex !== "number" || !Number.isFinite(r.stepIndex) || r.stepIndex < 0)) return undefined
+  const badStreak = r.exhaustedStreak !== undefined && (typeof r.exhaustedStreak !== "number" || !Number.isFinite(r.exhaustedStreak) || r.exhaustedStreak < 0)
+  if (r.stepIndex !== undefined && (typeof r.stepIndex !== "number" || !Number.isFinite(r.stepIndex) || r.stepIndex < 0) || badStreak) return undefined
   return {
     version: 1,
     sessionID: r.sessionID,
@@ -95,6 +99,7 @@ function parseRecord(key: string, value: unknown): WorkWatchRecord | undefined {
     idleSinceMs: r.idleSinceMs,
     armedAtMs: r.armedAtMs,
     stepIndex: r.stepIndex,
+    exhaustedStreak: r.exhaustedStreak,
     // Invalid health reads as healthy: the arm outranks this cache, and two strikes plus a
     // park re-learn the failure instead of a corrupt blob silently ending the loop.
     modelHealth: readHealth((value as { modelHealth?: unknown }).modelHealth),
@@ -147,7 +152,7 @@ export interface WorkLoopWatcher {
   /** Disarm: no further wakes for this session until `work` is typed again. */
   stop: (sessionID: string) => void
   /** A summary report was just captured for this armed session (event pump, terminal turns). */
-  noteReport: (sessionID: string) => void
+  noteReport: (sessionID: string, text?: string) => void
   /** A wake turn failed: attribute a model-level error to the model that carried it. */
   noteFailure: (sessionID: string, error: FailureInfo | undefined) => void
   /** The session's model changed (user switch or our rotation): adopt it as the fresh choice. */
@@ -171,6 +176,8 @@ interface WorkWatchState {
   stepIndex: number
   /** Durable model health: which model may carry the next wake and which are cooling down. */
   health: WorkModelHealth
+  /** Consecutive exhausted-hunt reports; drives immediate next-belt wakes until a full pass is clean. */
+  exhaustedStreak: number
 }
 
 export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatcher {
@@ -231,6 +238,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         armedAtMs: state.armedAtMs,
         stepIndex: state.stepIndex,
         modelHealth: state.health,
+        exhaustedStreak: state.exhaustedStreak,
       } satisfies WorkWatchRecord),
     )
   const removeState = (sessionID: string): void => {
@@ -248,7 +256,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
         for (const entry of page.entries) {
           const record = parseRecord(entry.key, entry.value)
           if (record) {
-            stored.set(record.sessionID, { reportSeen: record.reportSeen, idleSince: record.idleSinceMs, armedAtMs: record.armedAtMs, stepIndex: record.stepIndex ?? 0, health: record.modelHealth ?? EMPTY_MODEL_HEALTH })
+            stored.set(record.sessionID, { reportSeen: record.reportSeen, idleSince: record.idleSinceMs, armedAtMs: record.armedAtMs, stepIndex: record.stepIndex ?? 0, health: record.modelHealth ?? EMPTY_MODEL_HEALTH, exhaustedStreak: record.exhaustedStreak ?? 0 })
             lastInvalidRecordError.delete(record.sessionID)
           } else {
             // A present-but-corrupt record is not proof of a deliberate stop (which removes the
@@ -279,7 +287,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     if (!isSessionId(sessionID)) return
     lastIdleProbeError.delete(sessionID)
     lastInvalidRecordError.delete(sessionID)
-    const state: WorkWatchState = { reportSeen: false, idleSince: undefined, armedAtMs: deps.now(), stepIndex: 0, health: EMPTY_MODEL_HEALTH }
+    const state: WorkWatchState = { reportSeen: false, idleSince: undefined, armedAtMs: deps.now(), stepIndex: 0, health: EMPTY_MODEL_HEALTH, exhaustedStreak: 0 }
     sessions.set(sessionID, state)
     void saveState(sessionID, state)
   }
@@ -502,13 +510,18 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       lastIdleProbeError.delete(sessionID)
       removeState(sessionID)
     },
-    noteReport: (sessionID) => {
+    noteReport: (sessionID, text) => {
       const state = sessions.get(sessionID)
       if (state) {
         state.reportSeen = true
         // A report is proof the model works: drop its mark and any park. The pending wake is
         // the usual key; after a failure it was consumed, so fall back to the model that failed.
         state.health = confirmModel(state.health, state.health.pendingKey ?? state.health.strikeKey)
+        // Each empty report owes the next belt step as soon as idle; a fresh report restarts the
+        // clock instead of inheriting a stale due stamp from a cycle that already woke.
+        const exhausted = isExhaustedWorkReport(text)
+        state.exhaustedStreak = exhausted ? state.exhaustedStreak + 1 : 0
+        state.idleSince = exhaustedWakeDue(state.exhaustedStreak, (deps.belt ?? BELT_STEPS).length) ? deps.now() - WORK_IDLE_MS : undefined
         void saveState(sessionID, state)
       }
     },

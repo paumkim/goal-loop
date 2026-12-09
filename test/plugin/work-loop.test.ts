@@ -9,6 +9,7 @@ import type { ModelRef } from "../../src/core/foundation/types.ts"
 import { RECAP_MAX_CHARS } from "../../src/index.ts"
 import { BELT_STEPS, beltStepFor, HANDOFF_PATH, WORK_RECAP, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workStartText, workStopText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
+import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
 import { createIdleProbe, createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type IdleProbeDeps, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workIdleText } from "../../src/core/ui/hud.ts"
@@ -279,6 +280,25 @@ describe("handleWorkDirective", () => {
   })
 })
 
+describe("exhausted-hunt detection", () => {
+  test("recognizes the canonical line and the agent's natural exhausted-hunt wording", () => {
+    expect(isExhaustedWorkReport("`6949bfd3` exhausted: 1 short line, hash+why; no lease claimed.")).toBe(true)
+    expect(isExhaustedWorkReport("`6949bfd3` hunt exhausted at this HEAD — nothing evidenced to fix.")).toBe(true)
+    expect(isExhaustedWorkReport("BELT 4/18 ... hit→claim, clean→hunt")).toBe(false)
+    expect(isExhaustedWorkReport("claimed lease fix-1 and landed it")).toBe(false)
+    expect(isExhaustedWorkReport(undefined)).toBe(false)
+  })
+
+  test("the next step is owed until a full belt has come back clean", () => {
+    expect(exhaustedWakeDue(1, 18)).toBe(true)
+    expect(exhaustedWakeDue(17, 18)).toBe(true)
+    expect(exhaustedWakeDue(18, 18)).toBe(true)
+    expect(exhaustedWakeDue(19, 18)).toBe(false)
+    expect(exhaustedWakeDue(0, 18)).toBe(false)
+    expect(exhaustedWakeDue(1, 1)).toBe(false)
+  })
+})
+
 describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
   const harness = () => {
     let now = 1_000_000
@@ -327,6 +347,62 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent[0]!.text.startsWith("Work loop wake")).toBe(true)
     // The self-wake must not repeat the one-time legacy-automation cleanup chore every cycle.
     expect(h.sent[0]!.text).not.toContain("Delete any legacy")
+  })
+
+  test("an exhausted hunt report wakes the next belt step immediately, not after a minute", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    h.watcher.noteReport("ses_1", "`6949bfd3` exhausted: `bun run check` green — nothing evidenced to fix, so no lease claimed.")
+    await h.watcher.tick() // no 1-minute wait: the next step is owed as soon as the session is idle
+    expect(h.sent).toHaveLength(1)
+    expect(h.sent[0]!.text).toContain("goal_reset_context")
+    expect(h.sent[0]!.text).toContain(`BELT ${1}/${BELT_STEPS.length}`)
+  })
+
+  test("a report with a real claim restores the normal 1-minute idle gate", async () => {
+    const h = harness()
+    h.watcher.arm("ses_1")
+    h.watcher.noteReport("ses_1", "`abcd1234` exhausted: nothing to fix, no lease claimed.")
+    h.watcher.noteReport("ses_1", "`abcd1234` claimed lease fix-1, regression test green, landed.")
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(0)
+    h.advance(WORK_IDLE_MS)
+    await h.watcher.tick()
+    expect(h.sent).toHaveLength(1)
+  })
+
+  test("a full clean belt pass earns back the ordinary wake cadence", async () => {
+    const belt = [
+      { id: "a", run: "echo a" },
+      { id: "b", run: "echo b" },
+    ]
+    let now = 1_000_000
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      belt,
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1", "`abcd1234` exhausted: 1 short line, hash+why; nothing to fix.")
+    await watcher.tick()
+    expect(sent).toHaveLength(1) // step 1 owed now
+    expect(sent[0]).toContain("BELT 1/2 a")
+    watcher.noteReport("ses_1", "`abcd1234` exhausted: 1 short line, hash+why; no lease claimed.")
+    await watcher.tick()
+    expect(sent).toHaveLength(2) // step 2 owed now
+    expect(sent[1]).toContain("BELT 2/2 b")
+    watcher.noteReport("ses_1", "`abcd1234` hunt exhausted at this HEAD — nothing to fix.")
+    await watcher.tick()
+    expect(sent).toHaveLength(2) // a whole belt came back clean: rest the usual minute
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent).toHaveLength(3)
+    expect(sent[2]).toContain("BELT 1/2 a")
   })
 
   test("no report + 1 minute idle sends a retry wake without a reset", async () => {
