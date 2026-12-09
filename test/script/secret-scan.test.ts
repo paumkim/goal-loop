@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ALLOWLIST, formatFindings, isBinary, maskSecret, readTrackedFiles, scanFiles, scanText } from "../../script/gate/secret-scan.ts"
+import { redactSecrets, TOKEN_PATTERNS } from "../../packages/local-context/src/redact.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const SCRIPT = join(ROOT, "script", "gate", "secret-scan.ts")
@@ -74,6 +75,54 @@ describe("secret shapes", () => {
     ].join("\n")
     expect(scanText("f.ts", ordinary)).toEqual([])
   })
+})
+
+describe("runtime redaction and the commit gate stay in parity", () => {
+  /**
+   * One fixture per runtime-redacted credential shape, assembled at runtime so this file stays
+   * clean under the gate it pins. `gateException` documents a shape the gate deliberately does
+   * not flag; every other fixture must be both redacted and reported.
+   */
+  const SHAPE_FIXTURES: ReadonlyArray<{ name: string; token: string; gateException?: string }> = [
+    { name: "anthropic key", token: fake("sk-ant-", run("a", 32)) },
+    { name: "openai-style key", token: fake("sk-", run("b", 32)) },
+    { name: "stripe key", token: fake("sk_live_", run("c", 24)) },
+    { name: "github token", token: fake("ghp", "_", run("d", 36)) },
+    { name: "github fine-grained token", token: fake("github_pat_", run("e", 22), "_", run("f", 4)) },
+    { name: "gitlab token", token: fake("glpat-", run("g", 20)) },
+    { name: "slack token", token: fake("xoxb", "-1234567890-abcdef") },
+    { name: "slack app token", token: fake("xapp-", "1-A01234567-", run("h", 24)) },
+    { name: "aws access key id", token: fake("AKIA", run("Q", 16)) },
+    { name: "aws temporary key id", token: fake("ASIA", run("Q", 16)) },
+    { name: "google api key", token: fake("AIza", run("B", 35)) },
+    { name: "npm token", token: fake("npm_", run("i", 36)) },
+    { name: "age secret key", token: fake("AGE-SECRET-KEY-1", run("Q", 52)) },
+    { name: "huggingface token", token: fake("hf_", run("j", 34)) },
+    { name: "jwt", token: fake("eyJhbGciOiJIUzI1NiJ9", ".", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", ".", run("k", 20)) },
+    { name: "bearer header", token: fake("Bearer ", run("l", 12)), gateException: "an auth scheme, not a standalone credential: the payload's own shape is what the gate matches" },
+    { name: "basic header", token: fake("Basic ", "dXNlcjpwYXNz"), gateException: "same as bearer: a bare base64 blob is not high-confidence" },
+    { name: "url credentials", token: fake("postgres://user:", "hunter3", "@example.com") },
+  ]
+
+  /** `g` is stateful across `.test` calls; the pin asks only whether a shape matches at all. */
+  const matches = (pattern: RegExp, token: string): boolean =>
+    new RegExp(pattern.source, pattern.flags.replace("g", "")).test(token)
+
+  test("every runtime token shape has a fixture", () => {
+    const uncovered = TOKEN_PATTERNS.filter(
+      (pattern) => !SHAPE_FIXTURES.some(({ token }) => matches(pattern, token)),
+    ).map((pattern) => pattern.source)
+    expect(uncovered).toEqual([])
+  })
+
+  for (const { name, token, gateException } of SHAPE_FIXTURES) {
+    test(`${name}: ${gateException ? "documented gate exception" : "redacted and flagged"}`, () => {
+      expect(redactSecrets(token)).not.toContain(token)
+      const findings = scanText("f.ts", token)
+      if (gateException) expect(findings).toEqual([])
+      else expect(findings.length).toBeGreaterThan(0)
+    })
+  }
 })
 
 describe("allowlist", () => {

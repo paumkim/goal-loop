@@ -59,8 +59,10 @@ const TRUNCATED_PEM_BLOCK = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\s\S]*/
  *  A body whose class includes `-` takes no trailing `\b`: `-` is a non-word character, so at the
  *  end of a token there is no boundary before a space or end of string and the secret survived.
  *  Its quantifier is unbounded so the whole run is consumed; over-redaction is safe, a leak is not.
- *  Word-character-only bodies keep `\b`. */
-const TOKEN_PATTERNS: readonly RegExp[] = [
+ *  Word-character-only bodies keep `\b`.
+ *  The commit gate's parity test (`test/script/secret-scan.test.ts`) pins this inventory: a new
+ *  provider shape here needs a fixture there, and the gate must flag it or document why not. */
+export const TOKEN_PATTERNS: readonly RegExp[] = [
   /\bsk-ant-[A-Za-z0-9_-]{16,}/g,
   /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/g,
   /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}/g,
