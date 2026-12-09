@@ -34,6 +34,17 @@ The classifier never judges a message reply as a verdict and never sends a verdi
 
 "Fail closed" here is a deliberate state change, not a no-op: `nativeVerdict` throws `EvaluatorVerdictError`, `Evaluator.evaluate` prefixes it once, and `GoalController` pauses the goal with the diagnostic. That pause is one notice and stops the wake→judge→garbage loop. The opt-in `consensus: 2` second vote is the one generation that still parses with `parseVerdict` directly; it is a confirmation vote, not a primary dispatch, and never advances goal state on its own.
 
+## Consensus default
+
+`evaluator.consensus` stays **1**; the independent second vote is opt-in per repo or loop. Decided 2026-12-09, because a `2` default cannot be honest with the default model configuration:
+
+- The second vote needs a resolvable independent model (`evaluator.model`, `GOAL_LOOP_MODEL`, or a top-level `model`). With none configured it fails closed, so a `2` default would reject every `met` verdict and turn finished work into `not_met`.
+- With the `inherit` sentinel the second vote runs on the worker's own model, so the extra generation buys no independence.
+- The second vote is a generation child and can hit the free-tier gate; a default would make `met` depend on an extra paid call.
+- `verifyCommand` is the mechanical corroboration for goals that define one. A goal that wants a second judge opts in with `consensus: 2` and a pinned `evaluator.model`.
+
+The goal runtime has no broad/high-risk classification to scope a conditional default, so the decision is per repo/loop, not per goal. Revisit only if an independent model becomes the default and the second vote stops being a paid extra generation.
+
 ## Wake handling
 
 The shared evaluator child is parented to the goal owner. OpenCode folds a parented child's completion into the owner's transcript, but that folded turn is internal plumbing, not a work turn:
