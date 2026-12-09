@@ -89,6 +89,7 @@ export async function evaluate(
   // timer outlives the deferral.
   disarmEvaluationTimer(host, runtime)
   const sessionID = record.sessionID
+  const directory = record.directory // the checkout this evidence belongs to: a move during verification must win over the gated verdict
   // No verdict may settle a goal while its background work is still in flight. The turn-end gate can be
   // bypassed (busy-check retries exhaust, events land late, a restore resumes a pending evaluation), so
   // re-check at the acceptance boundary: a `met` waits here until every subagent/shell has drained.
@@ -193,7 +194,7 @@ export async function evaluate(
     // re-land for a plumbing-only wake, but GATE it first so a zero-tool downgrade or a failed verification
     // cannot be bypassed by the wake.
     const gatedEarly = await gateCandidateVerdict(host, record, runtime, epoch, tools, turn, result)
-    recoverStaleVerdict(host, record, runtime, tools, turn, stall, gatedEarly.result, turnSpend, record.directory, gatedEarly.matrix)
+    recoverStaleVerdict(host, record, runtime, tools, turn, stall, gatedEarly.result, turnSpend, directory, gatedEarly.matrix)
     return
   }
 
@@ -235,7 +236,7 @@ export async function evaluate(
   result = gated.result
   if (gated.stale) {
     // A wake bumped the epoch while verifyMet awaited. Recover the gated verdict, not the raw candidate.
-    recoverStaleVerdict(host, record, runtime, tools, turn, stall, result, turnSpend, record.directory, gated.matrix)
+    recoverStaleVerdict(host, record, runtime, tools, turn, stall, result, turnSpend, directory, gated.matrix)
     return
   }
 

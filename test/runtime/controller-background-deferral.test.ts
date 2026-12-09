@@ -305,5 +305,23 @@ describe("GoalController", () => {
     expect(h.calls.synthetic[0].text).toContain("1 subagent")
     expect(h.controller.get(SID)?.checkins).toBe(1)
   })
+  test("an event landing during the acceptance busy check preserves the turn's tools and re-defers", async () => {
+    const warns: Array<{ message: string; extra?: unknown }> = []
+    h = harness({ log: { info() {}, warn: (message: string, extra?: unknown) => void warns.push({ message, extra }), error() {} } })
+    await h.set()
+    let checks = 0
+    h.setBusyFn(async () => {
+      // The turn-end check passes; the re-check at the acceptance boundary races a wake that starts a new turn.
+      if (++checks === 2) h.controller.onExecutionStarted(SID)
+      return { subagents: 0, shells: 0 }
+    })
+    await h.turn(2)
+
+    // The gated turn is dropped, but its tool work is not: it is carried into a re-deferred retry.
+    expect(h.requests).toHaveLength(0)
+    expect(typeof h.controller.get(SID)?.waitingSince).toBe("number")
+    expect(h.clock.pending).toBe(1)
+    expect(warns.some((w) => w.message === "goal evaluation step dropped as stale" && JSON.stringify(w.extra).includes("before evaluation busy check"))).toBeTrue()
+  })
 
 })
