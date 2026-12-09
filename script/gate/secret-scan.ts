@@ -1,0 +1,150 @@
+#!/usr/bin/env bun
+/**
+ * secret-scan: fail the gate when a credential shape appears in the tracked tree.
+ *
+ * The repo is public, so a real token in any tracked file is a leak the moment it is committed
+ * and history keeps it forever. This gate scans every tracked file (binary ones skipped) for
+ * high-confidence credential shapes: PEM private key blocks, provider token prefixes, JWTs and
+ * credentials embedded in URLs. A finding prints path, line, kind and a MASKED prefix only -
+ * the full value never reaches the log.
+ *
+ * Deliberately fake values are allowed by exact value: the local-context redaction fixtures
+ * contain token-shaped placeholders, and each one is listed once in ALLOWLIST. Adding a new
+ * fake value is a deliberate diff, which is exactly the review moment a real secret would need.
+ *
+ * The tracked tree only (via `git ls-files`): the result is identical in a worktree, a merge
+ * scratch tree and CI, and an ignored local env file never fails the gate. History is not
+ * rewritten or scanned - a secret found in an old commit must be rotated, not "fixed" here.
+ *
+ * Pure helpers are exported for unit tests; I/O lives in main(), which runs only when the file
+ * is executed directly.
+ */
+import { execFileSync } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const ROOT = join(import.meta.dir, "..", "..")
+
+export interface SecretPattern {
+  readonly kind: string
+  readonly pattern: RegExp
+}
+
+/** High-confidence credential shapes. Each pattern is global so `matchAll` enumerates every hit. */
+export const PATTERNS: readonly SecretPattern[] = [
+  // A complete PEM block with a real body; a one-line fixture stub stays under the 60-char floor.
+  { kind: "private-key", pattern: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]{60,}?-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----/g },
+  { kind: "aws-access-key-id", pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
+  { kind: "github-token", pattern: /\b(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{22,}\b/g },
+  { kind: "google-api-key", pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g },
+  { kind: "slack-token", pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g },
+  { kind: "stripe-key", pattern: /\b[rs]k_(?:live|test)_[A-Za-z0-9]{20,}\b/g },
+  { kind: "openai-style-key", pattern: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}\b/g },
+  { kind: "npm-token", pattern: /\bnpm_[A-Za-z0-9]{36}\b/g },
+  { kind: "jwt", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
+  { kind: "url-credentials", pattern: /[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/gi },
+]
+
+/**
+ * Exact fake values the tree may contain. These are redaction-test fixtures, never live
+ * credentials. Keep the list exact (no wildcard prefixes) so an allowlisted placeholder cannot
+ * hide a different value, and add an entry only after checking the value is genuinely fake.
+ */
+export const ALLOWLIST: readonly string[] = [
+  // packages/local-context/test/redact.test.ts and no-secret-leakage.test.ts fixtures
+  "AKIAIOSFODNN7EXAMPLE",
+  "sk-abcdef0123456789abcdef",
+  "ghp_abcdef0123456789abcdef",
+  "ghp_abcdef0123456789abcdef0123",
+  "github_pat_abcdef0123456789abcdef_0123",
+  "xoxb-1234-5678-abcdef",
+  "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFEMSsa_XYZ",
+  "postgres://user:secret@",
+  "https://user:hunter2@",
+]
+
+export interface Finding {
+  readonly path: string
+  readonly line: number
+  readonly kind: string
+  readonly value: string
+}
+
+/** Never print a full secret: four characters are enough to recognize it at the source. */
+export function maskSecret(value: string): string {
+  return `${value.slice(0, 4)}…(${value.length} chars)`
+}
+
+/** 1-based line number of a character offset. */
+export function lineAt(text: string, index: number): number {
+  let line = 1
+  for (let i = 0; i < index && i < text.length; i++) if (text.charCodeAt(i) === 10) line++
+  return line
+}
+
+/** True when the buffer looks binary (a NUL byte in the first 8000 bytes); such files are skipped. */
+export function isBinary(bytes: Uint8Array): boolean {
+  const end = Math.min(bytes.length, 8000)
+  for (let i = 0; i < end; i++) if (bytes[i] === 0) return true
+  return false
+}
+
+/**
+ * Every credential-shaped match in one file's text, minus exact placeholders. Only an exact
+ * match is allowed, never a prefix or a substring, so an allowlisted fake cannot hide a
+ * different value beside it.
+ */
+export function scanText(path: string, text: string, allowlist: readonly string[] = ALLOWLIST): Finding[] {
+  const findings: Finding[] = []
+  for (const { kind, pattern } of PATTERNS) {
+    for (const match of text.matchAll(pattern)) {
+      const value = match[0]
+      if (allowlist.includes(value)) continue
+      findings.push({ path, line: lineAt(text, match.index ?? 0), kind, value })
+    }
+  }
+  return findings.sort((a, b) => a.line - b.line || a.kind.localeCompare(b.kind))
+}
+
+/** Findings across a path-to-text map, in stable path order. */
+export function scanFiles(files: Readonly<Record<string, string>>): Finding[] {
+  return Object.keys(files)
+    .sort()
+    .flatMap((path) => scanText(path, files[path]!))
+}
+
+export function formatFindings(findings: readonly Finding[]): string {
+  return [
+    "secret-scan: potential secret(s) in tracked files (never commit a live credential):",
+    ...findings.map((f) => `  - ${f.path}:${f.line}  ${f.kind}  ${maskSecret(f.value)}`),
+    "fix: rotate the value, replace it with an env-var reference, and allowlist only verified fakes",
+  ].join("\n")
+}
+
+function main(): void {
+  const argv = process.argv.slice(2)
+  const usage = "usage: bun script/gate/secret-scan.ts"
+  if (argv.length === 1 && (argv[0] === "-h" || argv[0] === "--help")) {
+    console.log(usage)
+    return
+  }
+  if (argv.length > 0) {
+    console.error(usage)
+    process.exit(2)
+  }
+  const listed = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+  const files: Record<string, string> = {}
+  for (const path of listed.split("\0").filter((p) => p.length > 0)) {
+    const bytes = readFileSync(join(ROOT, path))
+    if (isBinary(bytes)) continue
+    files[path] = bytes.toString("utf8")
+  }
+  const findings = scanFiles(files)
+  if (findings.length > 0) {
+    console.error(formatFindings(findings))
+    process.exit(1)
+  }
+  console.log(`secret-scan: ok (${Object.keys(files).length} tracked file(s) scanned, no credential shapes)`)
+}
+
+if (import.meta.main) main()
