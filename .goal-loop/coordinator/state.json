@@ -5908,13 +5908,15 @@
       "paths": "packages/local-context/src/ignore.ts,packages/local-context/test/ignore.test.ts",
       "branch": "wt/ignore-trailing-slash-dirs",
       "worktree": "worktree/wt-ignore-trailing-slash-dirs",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-09T03:09:19Z",
       "activityAt": "2026-12-09T03:11:22Z",
       "activity": "submitted ignore-trailing-slash-dirs — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
       "sessionAt": "2026-12-09T03:09:19Z",
-      "submittedAt": "2026-12-09T03:11:22Z"
+      "submittedAt": "2026-12-09T03:11:22Z",
+      "mergedAt": "2026-12-09T03:32:15Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
