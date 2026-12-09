@@ -85,6 +85,9 @@ function packageManagerOf(root: string): PackageManager {
   return "npm"
 }
 
+/** Gate checks that read the whole tree; suite runners stay out because the `test` step covers them. */
+const PROJECT_CHECKS = ["boundaries", "wiring", "secrets", "src-reads", "bloat", "codequality", "version", "dist", "tui", "shell"] as const
+
 /**
  * The belt for one project: every check that exists there, most specific first. `projectRoot`
  * is the directory the session runs in (the repo root in practice). A step longer than
@@ -104,6 +107,8 @@ export function beltStepsFor(projectRoot: string): readonly BeltStep[] {
     },
     { id: "diag", run: `${pm} run diag`, applies: scripts.diag !== undefined },
     { id: "docs-watch", run: "bun script/gate/docs-watch.ts check", applies: existsAt(projectRoot, "script/gate/docs-watch.ts") },
+    // The project's remaining gate checks, one real scan each, before the generic scripts.
+    ...PROJECT_CHECKS.map((name) => ({ id: name, run: `${pm} run check:${name}`, applies: scripts[`check:${name}`] !== undefined })),
     // The project's own standard checks, whatever the stack: run them when the scripts exist.
     { id: "test", run: `${pm} run test`, applies: scripts.test !== undefined },
     { id: "typecheck", run: `${pm} run typecheck`, applies: scripts.typecheck !== undefined },
