@@ -57,6 +57,18 @@ describe("redactSecrets", () => {
     expect(out).toContain(REDACTED)
   })
 
+  test("scrubs Stripe keys and PEM blocks truncated before their END line", () => {
+    // Stripe secret/restricted keys use `_`, not `-`, so the generic `sk-` shape missed them.
+    const stripe = "sk_live_" + "51H8xQ2Jk3lMnOpQrStUv"
+    expect(redactSecrets(`stripe ${stripe} x`)).not.toContain(stripe)
+    expect(redactSecrets("rk_test_" + "51H8xQ2Jk3lMnOpQrStUv")).not.toContain("51H8xQ2Jk3lMnOpQrStUv")
+    // A log truncated mid-key has no END line: the body must not survive for want of a terminator.
+    const truncated = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmU"
+    const out = redactSecrets(`error: ${truncated}`)
+    expect(out).not.toContain("b3BlbnNzaC1rZXktdjEAAAAABG5vbmU")
+    expect(out).toContain(REDACTED)
+  })
+
   test("scrubs user:pass in URLs", () => {
     expect(redactSecrets("postgres://user:secret@host/db")).not.toContain("secret@")
     expect(redactSecrets("https://user:hunter2@example.com/x")).not.toContain("hunter2")
