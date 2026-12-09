@@ -77,6 +77,39 @@ describe("coordinator queue argument validation", () => {
   })
 })
 
+describe("coordinator top-level help", () => {
+  test("the usage line advertises every supported subcommand", () => {
+    setup()
+    const result = run(dir, ["--help"])
+    expect(result.status).toBe(0)
+    const usage = result.stdout.split("\n")[0] ?? ""
+    const listed = /^usage: coordinator <([^>]+)>/.exec(usage)?.[1]?.split("|") ?? []
+    // Each of these is dispatched and carries its own help line; the summary must not hide one
+    // (recover was dispatched and documented while missing from the usage line).
+    const supported = [
+      "claim",
+      "pickup",
+      "heartbeat",
+      "submit",
+      "release",
+      "merge-next",
+      "merge-done",
+      "merge-abort",
+      "merge-status",
+      "await-merge",
+      "migrate-worktree-dir",
+      "recover",
+      "status",
+      "queue",
+      "checklist",
+      "doctor",
+      "identify",
+      "peers",
+    ]
+    expect([...listed].sort()).toEqual([...supported].sort())
+  })
+})
+
 describe("coordinator claim/submit argument validation", () => {
   test("claim with a typo'd flag exits 1 and creates no lease, branch, or worktree", () => {
     setup()
