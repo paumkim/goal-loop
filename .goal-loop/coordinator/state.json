@@ -5863,13 +5863,15 @@
       "paths": "src/plugin/goal-loop/work-watcher.ts,src/plugin/goal-loop/work-directive.ts,src/core/telemetry/todo-candidates.ts,script/diag/backlog-harvest.ts,script/gate/bloat-budget.json,script/gate/codequality.ts,.goal-loop/changelog-pending/work-scan-counter.md,test/plugin/work-loop.test.ts,test/core/todo-candidates.test.ts,test/core/todo-candidates-collect.test.ts,test/script/backlog-harvest.test.ts",
       "branch": "wt/work-scan-counter",
       "worktree": "worktree/wt-work-scan-counter",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-09T02:45:32Z",
       "activityAt": "2026-12-09T03:03:05Z",
       "activity": "submitted work-scan-counter — awaiting merge",
       "session": "ses_da771f84dffeW79JnjS9TXI3Ra",
       "sessionAt": "2026-12-09T02:45:32Z",
-      "submittedAt": "2026-12-09T03:03:05Z"
+      "submittedAt": "2026-12-09T03:03:05Z",
+      "mergedAt": "2026-12-09T03:25:18Z",
+      "mergedInto": "dev"
     },
     "secret-scan-tracked-tree-edges": {
       "agent": "build",
