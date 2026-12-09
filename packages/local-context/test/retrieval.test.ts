@@ -119,6 +119,26 @@ describe("getEventDetail", () => {
     db.close()
   })
 
+  test("the output cap holds when raw re-escapes and when a free-text field is huge", () => {
+    const db = memDb()
+    const insert = db.prepare("INSERT INTO events (ts, source, kind, repo, cwd, payload, summary) VALUES (?, 'shell', 'command', '/r', ?, ?, 's')")
+    // Backslashes double when the already-truncated raw string is embedded in the detail JSON,
+    // so the old cap branch (re-truncate raw to the same 8192 chars) stayed over the cap.
+    insert.run(1, "/r", JSON.stringify("\\".repeat(15_000)))
+    // cwd comes from the host and has no ingest cap: it alone can exceed the whole budget.
+    insert.run(2, "x".repeat(20_000), JSON.stringify({ i: 0 }))
+    const escaped = getEventDetail(db, 1)!
+    expect(escaped.truncated).toBe(true)
+    expect(typeof escaped.raw).toBe("string")
+    expect((escaped.raw as string).length).toBeGreaterThan(0)
+    expect(Buffer.byteLength(JSON.stringify(escaped))).toBeLessThanOrEqual(16384)
+    const hugeCwd = getEventDetail(db, 2)!
+    expect(hugeCwd.truncated).toBe(true)
+    expect(hugeCwd.cwd!.length).toBeLessThan(20_000)
+    expect(Buffer.byteLength(JSON.stringify(hugeCwd))).toBeLessThanOrEqual(16384)
+    db.close()
+  })
+
   test("a payload truncated at write time degrades to redacted truncated text, not silent null", () => {
     const db = memDb()
     const insert = db.prepare("INSERT INTO events (ts, source, kind, repo, cwd, payload, summary) VALUES (1, 'shell', 'command', '/r', '/r', ?, 's')")
