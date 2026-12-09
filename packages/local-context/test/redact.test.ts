@@ -108,6 +108,20 @@ describe("redactSecrets", () => {
     expect(redactSecrets("value MYCORP-SECRET9", compiled)).not.toContain("MYCORP-SECRET9")
   })
 
+  test("scrubs INI-style assignments with spaces around the equals sign", () => {
+    // ~/.aws/credentials and INI configs write `key = value`, not `key=value`.
+    expect(redactSecrets("aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")).not.toContain("wJalrXUtnFEMI")
+    expect(redactSecrets("password = hunter2")).not.toContain("hunter2")
+    expect(redactSecrets("token = abc.def.ghi")).not.toContain("abc.def.ghi")
+    // Spacing around the colon already worked; keep it pinned next to the equals form.
+    expect(redactSecrets("client_secret : shhh")).not.toContain("shhh")
+  })
+
+  test("scrubs age secret keys", () => {
+    const ageKey = "AGE-SECRET-KEY-1" + "Q".repeat(52)
+    expect(redactSecrets(`key material ${ageKey} here`)).not.toContain(ageKey)
+  })
+
   test("leaves ordinary text alone", () => {
     expect(redactSecrets("git commit -m 'fix bug'")).toBe("git commit -m 'fix bug'")
     expect(redactSecrets("ls -la /tmp")).toBe("ls -la /tmp")

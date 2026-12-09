@@ -24,6 +24,7 @@ const SLACK_TOKEN = fake("xoxb", "-1234567890-abcdef")
 const STRIPE_KEY = fake("sk", "_live_", run("c", 24))
 const OPENAI_KEY = fake("sk", "-proj-", run("d", 32))
 const NPM_TOKEN = fake("npm", "_", run("e", 36))
+const AGE_KEY = fake("AGE", "-SECRET-KEY-1", run("Q", 52))
 const JWT = fake("eyJhbGciOiJIUzI1NiJ9", ".", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", ".", run("f", 20))
 const URL_WITH_PASSWORD = fake("https://user:", "hunter3", "@example.com")
 const PEM_BLOCK = fake("-----BEGIN ", "PRIVATE KEY-----", "\n", run("MIIE", 20), "\n", "-----END ", "PRIVATE KEY-----")
@@ -37,6 +38,7 @@ describe("secret shapes", () => {
     ["stripe-key", STRIPE_KEY],
     ["openai-style-key", OPENAI_KEY],
     ["npm-token", NPM_TOKEN],
+    ["age-secret-key", AGE_KEY],
     ["jwt", JWT],
     ["url-credentials", URL_WITH_PASSWORD],
     ["private-key", PEM_BLOCK],
