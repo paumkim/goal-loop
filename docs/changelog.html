@@ -74,6 +74,7 @@
 <!-- behavior-change: tui-tick-end-of-life — automated merge-next note for tui-tick-end-of-life: 1 tracked file changed; commits: test(tui): pin the clock tick's end-of-life pass; changed paths: test/tui/tui-refresh-order.test.ts; no manual docs editing required -->
 <!-- behavior-change: evaluation-recovery-path-pins — recoverStaleVerdict compares against the checkout captured when the evaluation started, so a session move during verification wins over the gated verdict instead of being re-landed; the stale recovery, post-wake judge failure, acceptance-boundary tool preservation and verdict-trail cap are pinned by tests. -->
 <!-- changes:start -->
+<tr><td><code>2026-12-08 18:48 UTC</code></td><td>fix(runtime): a session move wins over a recovered stale verdict</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 11:37 UTC</code></td><td>docs(spec): the session-scoped handoff helpers live in work-directive</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 11:31 UTC</code></td><td>feat(plugin): scope the work-loop handoff note to its session</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 09:05 UTC</code></td><td>chore(cleanup): drop three dead exports left by retired subsystems</td><td>commit</td></tr>
@@ -103,11 +104,10 @@
 <tr><td><code>2026-12-07 21:36 UTC</code></td><td>claim-path-normalization: one repo-relative scope form for claim, overlap and submit</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 21:26 UTC</code></td><td>docs: explain goal-loop with diagrams in the README and docs home</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 21:12 UTC</code></td><td>changelog-pending-and-order: resolve stale pending markers, state the archive's real order</td><td>commit</td></tr>
-<tr><td><code>2026-12-07 20:57 UTC</code></td><td>changelog-auto-rotate: rotate the live changelog inside docs-auto</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-08 11:37 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-08 18:48 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
