@@ -786,6 +786,60 @@ describe("coordinator release", () => {
     expect(git(dir, ["stash", "list"])).toContain("coordinator: uncommitted work for lease busy")
   })
 
+  test("regenerable docs-watch runner state is not preserved as saved work", () => {
+    setup("true")
+    writeFileSync(join(dir, ".gitignore"), ".docs-watch-state.json\n*.log\n")
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "ignore runner state"], "2026-11-01T11:00:00+00:00")
+    expect(run(dir, ["claim", "artifacts", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-artifacts")
+    writeFileSync(join(wt, ".docs-watch-state.json"), "{}\n")
+    writeFileSync(join(wt, ".docs-watch.log"), "changed docs/changelog.html\n")
+
+    const released = run(dir, ["release", "artifacts"])
+    expect(released.status).toBe(0)
+    expect(existsSync(wt)).toBe(false)
+    expect(git(dir, ["for-each-ref", "--format=%(refname)", "refs/coordinator/saved/"]).trim()).toBe("")
+  })
+
+  test("a real ignored file is still preserved, without the runner state beside it", () => {
+    setup("true")
+    writeFileSync(join(dir, ".gitignore"), ".docs-watch-state.json\n*.log\nlocal.env\n")
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "ignore runner state"], "2026-11-01T11:00:00+00:00")
+    expect(run(dir, ["claim", "mixed", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-mixed")
+    writeFileSync(join(wt, ".docs-watch-state.json"), "{}\n")
+    writeFileSync(join(wt, ".docs-watch.log"), "noise\n")
+    writeFileSync(join(wt, "local.env"), "SECRET=real\n")
+
+    expect(run(dir, ["release", "mixed"]).status).toBe(0)
+    const refs = git(dir, ["for-each-ref", "--format=%(refname)", "refs/coordinator/saved/"]).trim().split("\n").filter(Boolean)
+    expect(refs.length).toBe(1)
+    expect(git(dir, ["show", `${refs[0]}^3:local.env`])).toBe("SECRET=real\n")
+    const artifact = spawnSync("git", ["-C", dir, "cat-file", "-e", `${refs[0]}^3:.docs-watch-state.json`], { env: GIT_ENV })
+    expect(artifact.status).not.toBe(0)
+  })
+
+  test("a preservation that saves nothing never pins another checkout's stash", () => {
+    setup("true")
+    writeFileSync(join(dir, ".gitignore"), ".docs-watch-state.json\n*.log\n")
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "ignore runner state"], "2026-11-01T11:00:00+00:00")
+    // refs/stash is shared across worktrees: a no-op push in the lease worktree must not
+    // file the main checkout's stash under the lease's saved ref.
+    writeFileSync(join(dir, "main-wip.txt"), "main work\n")
+    git(dir, ["stash", "push", "-u", "-m", "main work"])
+    const mainStash = git(dir, ["rev-parse", "refs/stash"]).trim()
+    expect(run(dir, ["claim", "noop", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const wt = join(dir, "worktree", "wt-noop")
+    writeFileSync(join(wt, ".docs-watch.log"), "noise\n")
+
+    expect(run(dir, ["release", "noop"]).status).toBe(0)
+    expect(git(dir, ["for-each-ref", "--format=%(refname)", "refs/coordinator/saved/"]).trim()).toBe("")
+    expect(git(dir, ["rev-parse", "refs/stash"]).trim()).toBe(mainStash)
+  })
+
   test("a branch with unique commits is kept and the recovery command printed", () => {
     setup("true")
     expect(run(dir, ["claim", "wip", "--agent", "t", "--paths", "."]).status).toBe(0)

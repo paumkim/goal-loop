@@ -745,7 +745,7 @@ dirty_count() {
 # excluded: it is a reproducible dependency tree, not user work). Returns 0 when the
 # worktree is (now) clean of non-exempt dirt.
 preserve_dirt() {
-  local wt="$1" slug="$2" include_ignored="${3:-0}" ts ref sha
+  local wt="$1" slug="$2" include_ignored="${3:-0}" ts ref sha before after artifact
   ts=$(now_epoch)
   ref="refs/coordinator/saved/${slug}-${ts}"
   local -a stash_flags=(-u) pathspec=(-- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json')
@@ -753,15 +753,26 @@ preserve_dirt() {
     stash_flags=(-a)
     pathspec+=( ':(exclude)node_modules' )
   fi
+  # docs-watch's state cache and log are re-derived on the next run, not user work:
+  # preserving them buried real saved work under noise (most saved refs held nothing
+  # else). A project that tracks either file keeps it: an exclude pathspec would drop
+  # a tracked modification from the saved ref.
+  for artifact in .docs-watch-state.json .docs-watch.log; do
+    git -C "$wt" ls-files --error-unmatch -- "$artifact" >/dev/null 2>&1 || pathspec+=(":(exclude)$artifact")
+  done
+  before=$(git -C "$wt" rev-parse -q --verify refs/stash 2>/dev/null || true)
   (cd "$wt" && git stash push -q "${stash_flags[@]}" -m "coordinator: uncommitted work for lease ${slug} at ${ts}" "${pathspec[@]}") || {
     printf 'error: could not stash uncommitted work in %s; leaving the worktree in place\n' "$wt" >&2
     return 1
   }
-  sha=$(git -C "$wt" rev-parse refs/stash 2>/dev/null || true)
-  if [ -z "${sha:-}" ]; then
-    printf 'error: stash produced no commit for %s; leaving the worktree in place\n' "$wt" >&2
-    return 1
+  after=$(git -C "$wt" rev-parse -q --verify refs/stash 2>/dev/null || true)
+  # A push with nothing left to save leaves refs/stash untouched, and refs/stash is
+  # shared across worktrees: pinning it would file another checkout's stash under this
+  # lease's name. Everything the exclusions skipped is reproducible, so removal is safe.
+  if [ -z "${after:-}" ] || [ "$after" = "$before" ]; then
+    return 0
   fi
+  sha=$after
   git -C "$wt" update-ref "$ref" "$sha" || {
     printf 'error: could not pin %s; leaving the worktree in place\n' "$ref" >&2
     return 1
