@@ -1110,9 +1110,13 @@ function compareSemver(a, b) {
   return 0;
 }
 
+/** A tag with a prerelease suffix (`v2.0.0-rc.1`) is not a stable release; the main channel must never pin one. */
+const isPrereleaseTag = (tag) => /^v?\d+\.\d+\.\d+-/.test(tag);
+
 /**
  * Resolve the ref each channel means right now:
- *   main -> the newest semver tag (fallbacks: latest GitHub Release, package.json on main)
+ *   main -> the newest stable semver tag (`dev` is the prerelease channel; fallbacks: latest
+ *           GitHub Release, package.json on main)
  *   dev  -> the latest commit SHA on dev (pinned, so a restart always re-fetches a new build)
  * A tag list is primary because releases are pushed manually and can lag the newest stable tag.
  */
@@ -1131,7 +1135,7 @@ export async function resolveLatestRef(channel, opts = {}) {
   let url = `${GITHUB_API}/tags?per_page=100`;
   try {
     const data = await fetchJson(url, opts);
-    const names = Array.isArray(data) ? data.map((t) => (typeof t?.name === "string" ? t.name : "")).filter((n) => SEMVER_REF.test(n)) : [];
+    const names = Array.isArray(data) ? data.map((t) => (typeof t?.name === "string" ? t.name : "")).filter((n) => SEMVER_REF.test(n) && !isPrereleaseTag(n)) : [];
     tag = names.length > 0 ? names.sort(compareSemver).at(-1) ?? "" : "";
   } catch {
     // Older repos may have no tag listing available; try the release below.
