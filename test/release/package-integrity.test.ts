@@ -30,13 +30,13 @@ const FORBIDDEN: readonly RegExp[] = [
   /(^|\/)worktree(\/|$)/,
   /(^|\/)worktrees(\/|$)/, // legacy dir must not leak into the tarball either
   /(^|\/)node_modules(\/|$)/,
-  /(^|\/)scripts(\/|$)/, // dev script dirs must not leak in; the shipped skill payload under .agents/skills/clean-code-habits/scripts is exempted in forbiddenIn below
+  /(^|\/)scripts(\/|$)/, // dev script dirs must not leak in; the shipped skill payload under .agents/skills/*/scripts is exempted in forbiddenIn below
   /(^|\/)opencode\.jsonc?$/,
   /\.test\.tsx?$/,
 ]
 const forbiddenIn = (paths: readonly string[]): string[] =>
   paths.filter(
-    (path) => !path.startsWith(".agents/skills/clean-code-habits/") && FORBIDDEN.some((pattern) => pattern.test(path)),
+    (path) => !path.startsWith(".agents/skills/") && FORBIDDEN.some((pattern) => pattern.test(path)),
   )
 
 const packPaths = (args: string[]): { filename: string; paths: string[] } => {

@@ -37,7 +37,7 @@
     }
   },
   "files": [
-    ".agents/skills/clean-code-habits",
+    ".agents/skills",
     "index.ts",
     "tui.ts",
     "rpc.ts",

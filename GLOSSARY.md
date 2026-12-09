@@ -36,7 +36,7 @@ Canonical: live session (a session known to the OpenCode server service and not 
 Do NOT call it: open tab, new daemon, second registry
 
 ### Clean-code hygiene
-Canonical: clean-code hygiene (the `clean-code-habits` skill; coordinator checklist item `cleancode`; mechanical check `code-hygiene.sh`)
+Canonical: clean-code hygiene (the `clean-code-habits` skill by default; coordinator checklist item `cleancode`; mechanical check `code-hygiene.sh`). The skill is rotatable: `cleancode.skill` and `cleancode.hygieneScript` in `.goal-loop/coordinator/config.json` name any skill under `.agents/skills/` and any script inside it, and `GOAL_LOOP_HYGIENE_SCRIPT` overrides both for one run
 Do NOT call it: hygine, style check, linting (the mechanical script is not a full style verdict; the five habits stay with the author)
 
 ### The `work` trigger loop
