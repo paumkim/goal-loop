@@ -123,7 +123,10 @@ function tokenize(text) {
     }
     if (c === "/" && text[i + 1] === "*") {
       const end = text.indexOf("*/", i + 2);
-      i = end === -1 ? n : end + 2;
+      // An unclosed block comment is malformed JSONC (the host's parser rejects it): never
+      // let it swallow the rest of the file and read as valid.
+      if (end === -1) throw new CliError(`unterminated block comment at offset ${i}`);
+      i = end + 2;
       continue;
     }
     if (c === '"') {

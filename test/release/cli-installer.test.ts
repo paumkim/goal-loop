@@ -687,6 +687,20 @@ describe("JSONC validation is strict about literals and duplicate keys (regressi
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("an unterminated block comment is refused instead of swallowing the rest of the file", () => {
+    const home = fakeHome();
+    const content = '{\n  "plugins": ["other"]\n}\n/* oops\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", content);
+    // The host's JSONC parser rejects an unclosed block comment; the CLI must not edit over it.
+    const r = status([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("unterminated block comment");
+    // as a library call: install throws before backing up or writing anything
+    expect(() => install([], { env: envFor(home), cwd: home })).toThrow("unterminated block comment");
+    expect(readFileSync(file, "utf8")).toBe(content);
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("an invalid string escape fails with exit 1 instead of decoding as raw text", () => {
     const home = fakeHome();
     const file = writeGlobalConfig(home, "opencode.jsonc", '{"model": "bad\\xescape"}\n');
