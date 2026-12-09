@@ -77,6 +77,12 @@ describe("stripReasoningControl", () => {
     expect(stripReasoningControl("<ernie:think>")).toBe("")
   })
 
+  test("the bounded pass count still strips a long stray-closer run (exhaustion fallback)", () => {
+    // MAX_PASSES is 8 and each pass consumes exactly one leading stray closer, so nine closers alone
+    // run out the budget; the fallback after the loop must still leave no tag behind.
+    expect(stripReasoningControl("</ernie:think>".repeat(9))).toBe("")
+  })
+
   test("ordinary angle brackets that are not reasoning tags survive", () => {
     expect(stripReasoningControl("use <ernie:notthink> and <goal-loop> tags")).toBe("use <ernie:notthink> and <goal-loop> tags")
   })

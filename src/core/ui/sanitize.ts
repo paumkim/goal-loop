@@ -47,9 +47,10 @@ const probe = memoizeBounded((value: string): string => value.toLowerCase().repl
 /**
  * Remove balanced paired blocks depth-aware: each closer completes the span of its matching opener
  * on a stack, so a block nested inside another ends at the outer closer, not the first one. Every
- * completed span is recorded and overlapping spans merge, which also removes a balanced inner pair
- * sitting inside an unterminated outer block. A stray closer (empty stack) and an unterminated
- * opener stay in place for the later passes, which own their meaning.
+ * completed span is recorded; stack pairs never cross, so the spans are nested or disjoint and
+ * keeping the outermost covers every inner one (including a balanced inner pair inside an
+ * unterminated outer block). A stray closer (empty stack) and an unterminated opener stay in place
+ * for the later passes, which own their meaning.
  */
 function removePairedBlocks(text: string): string {
   const spans: Array<readonly [number, number]> = []
@@ -68,14 +69,12 @@ function removePairedBlocks(text: string): string {
   let keptFrom = 0
   let mergedEnd = -1
   for (const [start, end] of spans) {
-    if (start >= mergedEnd) {
-      keptText += text.slice(keptFrom, start)
-      keptFrom = end
-      mergedEnd = end
-    } else if (end > mergedEnd) {
-      keptFrom = end // overlapping span reaches past the merged interval: skip to its end
-      mergedEnd = end
-    }
+    // Sorted by start and never crossing, a span that starts inside the kept interval is nested in
+    // it: its text already left with the outer span. Only a span past mergedEnd extends the cut.
+    if (start < mergedEnd) continue
+    keptText += text.slice(keptFrom, start)
+    keptFrom = end
+    mergedEnd = end
   }
   return keptText + text.slice(keptFrom)
 }
