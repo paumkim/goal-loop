@@ -242,4 +242,26 @@ describe("classifyTodoCandidates", () => {
     expect(result.candidates).toEqual([])
     expect(result.rejected).toEqual([])
   })
+
+  test("BUG and OPTIMIZE are debt markers alongside the classic four", () => {
+    const result = classifyTodoCandidates([
+      file("src/core/notes.ts", [
+        "// BUG: the retry counter overflows on a long outage",
+        "// OPTIMIZE: batch the per-file reads into one pass",
+      ].join("\n")),
+    ])
+    expect(result.beforeCount).toBe(2)
+    expect(result.candidates.map((candidate) => candidate.marker)).toEqual(["BUG", "OPTIMIZE"])
+  })
+
+  test("scripts are searched, except the two files that define the triage", () => {
+    const result = classifyTodoCandidates([
+      file("script/gate/check-thing.ts", "// TODO: cover the empty input in the gate"),
+      file("script/diag/backlog-harvest.ts", "// TODO: this file defines the triage, not debt"),
+      file("script/diag/todo-triage-audit.ts", "// FIXME: this file defines the triage, not debt"),
+    ])
+    expect(result.beforeCount).toBe(3)
+    expect(result.candidates.map((candidate) => candidate.path)).toEqual(["script/gate/check-thing.ts"])
+    expect(result.rejected).toEqual([])
+  })
 })

@@ -1,5 +1,5 @@
 /**
- * Read-only triage of TODO/FIXME/HACK/XXX marker comments.
+ * Read-only triage of TODO/FIXME/HACK/XXX/BUG/OPTIMIZE marker comments.
  *
  * Two halves, deliberately separated so tests can classify without I/O:
  *   - `classifyTodoCandidates` is pure over already-collected text files.
@@ -31,7 +31,9 @@ function normalizeDedupeKey(key: string): string {
     .replace(/^-+|-+$/g, "")
 }
 
-type TodoMarker = "TODO" | "FIXME" | "HACK" | "XXX"
+/** Debt marker words the triage searches for, in priority order. One list feeds both matchers. */
+export const TODO_MARKERS = ["TODO", "FIXME", "HACK", "XXX", "BUG", "OPTIMIZE"] as const
+type TodoMarker = (typeof TODO_MARKERS)[number]
 
 export interface ScannedTextFile {
   readonly path: string
@@ -64,10 +66,11 @@ interface TodoTriageResult {
 }
 
 /**
- * Whole paths that define the triage task or record append-only workstream history.
- * `glossary.md` joins `spec.md`: it is scaffold-seeded by `glossaryTemplate()` and holds
- * standing append-instructions rather than debt, so whole-file exclusion is the accepted
- * tradeoff, exactly as for the scaffold-seeded spec file.
+ * Paths that define the triage task or record append-only workstream history. The two triage
+ * scripts carry marker words as prose, not debt; `glossary.md` joins `spec.md` because it is
+ * scaffold-seeded by `glossaryTemplate()` and holds standing append-instructions rather than
+ * debt, so whole-file exclusion is the accepted tradeoff, exactly as for the scaffold-seeded
+ * spec file.
  */
 const EXCLUDED_PATHS = new Set([
   "spec.md",
@@ -76,16 +79,18 @@ const EXCLUDED_PATHS = new Set([
   "docs/changelog.html",
   "specs/archive/improvement-backlog.json",
   "docs/improvement-backlog.json",
+  "script/diag/todo-triage-audit.ts",
+  "script/diag/backlog-harvest.ts",
 ])
 
 /** Path prefixes that contain definitions/runtime bookkeeping rather than source debt. */
-const EXCLUDED_PREFIXES = ["docs/audits/", "script/", ".goal-loop/", ".term/", "worktree/", "node_modules/", "dist/"]
+const EXCLUDED_PREFIXES = ["docs/audits/", ".goal-loop/", ".term/", "worktree/", "node_modules/", "dist/"]
 
 /** Lockfiles carry integrity hashes whose base64 payloads can contain marker-shaped tokens. */
 const LOCKFILES = new Set(["bun.lock", "bun.lockb", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"])
 
-const MARKER = /\b(TODO|FIXME|HACK|XXX)\b/g
-const PAYLOAD = /^\s*(?:\/\/|\/\*|\*|<!--|#)?\s*\b(TODO|FIXME|HACK|XXX)\b[:\s-]+(.+)$/
+const MARKER = new RegExp(`\\b(${TODO_MARKERS.join("|")})\\b`, "g")
+const PAYLOAD = new RegExp(`^\\s*(?://|/\\*|\\*|<!--|#)?\\s*\\b(${TODO_MARKERS.join("|")})\\b[:\\s-]+(.+)$`)
 const ROMAN_LABEL = /^[IVXLCDM\s.,;:()/-]+$/i
 const LONG_HASH = /^[A-Za-z0-9+/=_-]{40,}$/
 

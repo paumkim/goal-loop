@@ -153,6 +153,12 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
       const recap = workRecap(index, goalLoopBelt)
       expect(recap).toContain(`BELT ${index + 1}/${goalLoopBelt.length} ${step.id} (nothing safe)`)
       expect(recap).toContain(step.run)
+      for (const pass of [2, 100]) {
+        // The repeat badge is capped at four characters, so even the longest step fits.
+        const repeated = workRecap(index + goalLoopBelt.length * (pass - 1), goalLoopBelt)
+        expect(repeated).toContain(`BELT ${index + 1}/${goalLoopBelt.length} ${step.id} ×${pass > 99 ? "99+" : pass} (nothing safe)`)
+        expect([...repeated].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+      }
       expect(recap.split("\n").length).toBeLessThanOrEqual(10)
       expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     }
@@ -661,6 +667,38 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     clock.now += WORK_IDLE_MS
     await second.tick()
     expect(sentAfterReload[0]!.text).toContain("BELT 3/")
+  })
+
+  test("a belt step on its second pass says how many times it was already scanned", async () => {
+    const storage = fakeStorage()
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const belt: readonly BeltStep[] = [
+      { id: "alpha", run: "echo alpha" },
+      { id: "beta", run: "echo beta" },
+    ]
+    const watcher = persistedWatcher(storage, clock, sent, { failSend: false }, belt)
+    watcher.arm("ses_1")
+    for (let wake = 0; wake < 3; wake++) {
+      watcher.noteReport("ses_1")
+      await watcher.tick()
+      clock.now += WORK_IDLE_MS
+      await watcher.tick()
+    }
+    expect(sent[0]!.text).toContain("BELT 1/2 alpha (nothing safe)")
+    expect(sent[1]!.text).toContain("BELT 2/2 beta (nothing safe)")
+    // Third wake wraps to alpha again: the recap names the repeat instead of a fresh scan.
+    expect(sent[2]!.text).toContain("BELT 1/2 alpha ×2 (nothing safe)")
+
+    // The index is durable, so a reload keeps the count: the next wake is beta's second pass.
+    const sentAfterReload: Array<{ sessionID: string; text: string }> = []
+    const second = persistedWatcher(storage, clock, sentAfterReload, { failSend: false }, belt)
+    await second.hydrate()
+    second.noteReport("ses_1")
+    await second.tick()
+    clock.now += WORK_IDLE_MS
+    await second.tick()
+    expect(sentAfterReload[0]!.text).toContain("BELT 2/2 beta ×2")
   })
 
   test("the project's belt reaches every wake text", async () => {

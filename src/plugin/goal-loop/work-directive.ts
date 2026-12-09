@@ -74,13 +74,24 @@ export const removeSessionHandoff = (projectDirectory: string, sessionID: string
  * HANDOFF covers what the fixed recap cannot: the previous cycle's one-shot note at
  * `HANDOFF_PATH`, read+deleted first (verify-or-discard, never carried forward) and rewritten
  * before the report only when the next cycle needs facts no commit/backlog/spec already holds.
+ *
+ * The BELT line carries how many times this step has been offered since the loop was
+ * armed, including this wake. It is the post-reset agent's backtracker: a step on its
+ * second or third visit says the area was already scanned and found nothing, so the agent
+ * must not repeat the same hunt. The count is derived from the persisted `stepIndex` (one
+ * wrap per full belt pass) instead of stored separately, so a failed wake's rolled-back
+ * index rolls the count back too; a belt that changed length mid-session only shifts the
+ * count. The badge is capped at four characters ("×99+") so the cap above holds for every
+ * belt step.
  */
 export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS): string {
   const step = beltStepFor(stepIndex, belt)
+  const runs = belt.length > 0 && Number.isFinite(stepIndex) ? Math.floor(Math.max(0, stepIndex) / belt.length) + 1 : 1
+  const badge = runs > 1 ? ` ×${runs > 99 ? "99+" : runs}` : ""
   return [
     "STATE: work loop armed, autonomous.",
     `HANDOFF: call goal_handoff_path; read first, verify-or-discard vs tree/backlog, delete; never carry forward. Before report, overwrite (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted) only facts beyond commits/backlog/specs; else nothing.`,
-    `BELT ${step.index + 1}/${belt.length} ${step.id} (nothing safe): run \`${step.run}\`; hit→claim, clean→hunt.`,
+    `BELT ${step.index + 1}/${belt.length} ${step.id}${badge} (nothing safe): \`${step.run}\`; hit→claim, clean→hunt.`,
     "NEXT: own one full cycle now, no asking: backlog/specs/tests/tree; clean+green baseline; ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), never a lone tiny slice; resume an existing claimed lease. Fix→regression test→hygiene→land; verified facts vs assumptions. Hunt: ONE evidenced gap (missing feature, uncovered edge, dead path)→claim; exhausted: 1 short line, hash+why; never manufacture churn.",
     "WAKE: 1 min fully idle post-report re-triggers (none → retry).",
   ].join("\n")

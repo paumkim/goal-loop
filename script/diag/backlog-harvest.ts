@@ -56,13 +56,15 @@ export interface BacklogLedger {
 }
 
 const LEDGER_DESCRIPTION =
-  "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json."
+  "Live improvement backlog. Items are added by script/diag/backlog-harvest.ts --apply from TODO/FIXME/HACK/XXX/BUG/OPTIMIZE markers and may be edited by hand; the frozen historical ledger is specs/archive/improvement-backlog.json."
 
 const PRIORITY_BY_MARKER: Record<TodoCandidate["marker"], number> = {
   FIXME: 2,
+  BUG: 2,
   TODO: 3,
   HACK: 3,
   XXX: 4,
+  OPTIMIZE: 4,
 }
 
 /** Slug matching normalizeDedupeKey in todo-candidates.ts, so path+payload keys compare equal across harvests. */
