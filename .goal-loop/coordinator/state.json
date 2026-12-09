@@ -5962,6 +5962,21 @@
       "submittedAt": "2026-12-09T04:34:16Z",
       "mergedAt": "2026-12-09T04:42:52Z",
       "mergedInto": "dev"
+    },
+    "uninstall-report-fidelity": {
+      "agent": "build",
+      "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts,SPEC.md",
+      "branch": "wt/uninstall-report-fidelity",
+      "worktree": "worktree/wt-uninstall-report-fidelity",
+      "status": "done",
+      "createdAt": "2026-12-09T04:53:48Z",
+      "activityAt": "2026-12-09T05:07:44Z",
+      "activity": "submitted uninstall-report-fidelity — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T04:53:48Z",
+      "submittedAt": "2026-12-09T05:07:44Z",
+      "mergedAt": "2026-12-09T05:10:42Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
