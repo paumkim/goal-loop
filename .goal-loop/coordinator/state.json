@@ -5842,6 +5842,45 @@
       "submittedAt": "2026-12-09T01:52:29Z",
       "mergedAt": "2026-12-09T01:55:34Z",
       "mergedInto": "dev"
+    },
+    "stream-idle-parent-inflight": {
+      "agent": "orchestrator",
+      "paths": "src/runtime/events.ts,src/plugin/hooks/events.ts,test/runtime,SPEC.md,docs/changelog.html,docs/judge-flow.md,script/gate/bloat-budget.json",
+      "branch": "wt/stream-idle-parent-inflight",
+      "worktree": "worktree/wt-stream-idle-parent-inflight",
+      "status": "claimed",
+      "createdAt": "2026-12-09T02:38:40Z",
+      "activityAt": "2026-12-09T02:38:40Z",
+      "activity": "claimed stream-idle-parent-inflight — ready for work",
+      "session": "ses_da782e952ffeLJ6FPahqD0PDSw",
+      "sessionAt": "2026-12-09T02:38:40Z"
+    },
+    "work-scan-counter": {
+      "agent": "build",
+      "paths": "src/plugin/goal-loop/work-watcher.ts,src/plugin/goal-loop/work-directive.ts,src/core/telemetry/todo-candidates.ts,script/diag/backlog-harvest.ts,script/gate/bloat-budget.json,script/gate/codequality.ts,.goal-loop/changelog-pending/work-scan-counter.md,test/plugin/work-loop.test.ts,test/core/todo-candidates.test.ts,test/core/todo-candidates-collect.test.ts,test/script/backlog-harvest.test.ts",
+      "branch": "wt/work-scan-counter",
+      "worktree": "worktree/wt-work-scan-counter",
+      "status": "claimed",
+      "createdAt": "2026-12-09T02:45:32Z",
+      "activityAt": "2026-12-09T02:45:32Z",
+      "activity": "claimed work-scan-counter — ready for work",
+      "session": "ses_da771f84dffeW79JnjS9TXI3Ra",
+      "sessionAt": "2026-12-09T02:45:32Z"
+    },
+    "secret-scan-tracked-tree-edges": {
+      "agent": "build",
+      "paths": "script/gate/secret-scan.ts,test/script/secret-scan.test.ts",
+      "branch": "wt/secret-scan-tracked-tree-edges",
+      "worktree": "worktree/wt-secret-scan-tracked-tree-edges",
+      "status": "done",
+      "createdAt": "2026-12-09T02:39:34Z",
+      "activityAt": "2026-12-09T02:45:00Z",
+      "activity": "submitted secret-scan-tracked-tree-edges — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T02:39:34Z",
+      "submittedAt": "2026-12-09T02:45:00Z",
+      "mergedAt": "2026-12-09T02:48:04Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
