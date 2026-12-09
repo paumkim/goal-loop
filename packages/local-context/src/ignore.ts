@@ -184,8 +184,16 @@ const normalize = (path: string): string => path.split(sep).join("/")
 export function isIgnoredPath(absPath: string, root: string, rules: IgnoreRules): boolean {
   const normalized = normalize(absPath)
   const normalizedRoot = normalize(root).replace(/\/$/, "")
-  const rel = normalized.startsWith(normalizedRoot + "/") ? normalized.slice(normalizedRoot.length + 1) : normalized.replace(/^\//, "")
-  const segments = normalized.split("/")
+  // Rules describe the watched tree, so they are matched on the path relative to the root: a
+  // project that lives under ~/build, ~/cache or a worktree/ directory must not be ignored
+  // whole. A path outside the root keeps the full-path fallback it always had.
+  const rel =
+    normalized === normalizedRoot
+      ? ""
+      : normalized.startsWith(normalizedRoot + "/")
+        ? normalized.slice(normalizedRoot.length + 1)
+        : normalized.replace(/^\//, "")
+  const segments = rel.split("/")
   for (const segment of segments) {
     if (rules.segments.has(segment.toLowerCase())) return true
   }

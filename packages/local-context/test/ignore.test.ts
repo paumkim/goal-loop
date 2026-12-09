@@ -23,6 +23,17 @@ describe("default ignore rules", () => {
     expect(isIgnoredPath("/repo/src/app.ts", root, rules)).toBe(false)
   })
 
+  test("a watched root under a default-ignored name is still watched", () => {
+    // The defaults describe the tree under the root, not the root's own ancestry: a project that
+    // happens to live in ~/build, ~/cache or a worktree/ directory must not be ignored whole.
+    for (const root of ["/repo/build/proj", "/repo/cache", "/repo/worktree/wt-x", "/home/u/vendor/app"]) {
+      expect(isIgnoredPath(`${root}/src/app.ts`, root, rules)).toBe(false)
+    }
+    // Inside the watched tree the same names still mean what they always did.
+    expect(isIgnoredPath("/repo/build/proj/build/out.js", "/repo/build/proj", rules)).toBe(true)
+    expect(isIgnoredPath("/repo/build/proj/node_modules/x/index.js", "/repo/build/proj", rules)).toBe(true)
+  })
+
   test("ignores lockfiles, maps, logs, generated files", () => {
     const root = "/repo"
     expect(isIgnoredPath("/repo/bun.lock", root, rules)).toBe(true)
