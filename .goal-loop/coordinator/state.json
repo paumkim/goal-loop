@@ -6082,6 +6082,21 @@
       "submittedAt": "2026-12-09T07:45:50Z",
       "mergedAt": "2026-12-09T07:48:55Z",
       "mergedInto": "dev"
+    },
+    "redact-token-coverage": {
+      "agent": "build",
+      "paths": "packages/local-context/src/redact.ts,packages/local-context/test/redact.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/redact-token-coverage",
+      "worktree": "worktree/wt-redact-token-coverage",
+      "status": "done",
+      "createdAt": "2026-12-09T07:55:49Z",
+      "activityAt": "2026-12-09T08:01:36Z",
+      "activity": "submitted redact-token-coverage — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T07:55:49Z",
+      "submittedAt": "2026-12-09T08:01:36Z",
+      "mergedAt": "2026-12-09T08:04:39Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
