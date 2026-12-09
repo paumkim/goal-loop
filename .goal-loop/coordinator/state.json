@@ -6067,6 +6067,21 @@
       "submittedAt": "2026-12-09T07:28:14Z",
       "mergedAt": "2026-12-09T07:31:22Z",
       "mergedInto": "dev"
+    },
+    "ignore-root-ancestor-segments": {
+      "agent": "build",
+      "paths": "packages/local-context/src/ignore.ts,packages/local-context/test/ignore.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/ignore-root-ancestor-segments",
+      "worktree": "worktree/wt-ignore-root-ancestor-segments",
+      "status": "done",
+      "createdAt": "2026-12-09T07:40:57Z",
+      "activityAt": "2026-12-09T07:45:50Z",
+      "activity": "submitted ignore-root-ancestor-segments — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T07:40:57Z",
+      "submittedAt": "2026-12-09T07:45:50Z",
+      "mergedAt": "2026-12-09T07:48:55Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
