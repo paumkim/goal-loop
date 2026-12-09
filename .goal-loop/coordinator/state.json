@@ -5812,6 +5812,21 @@
       "submittedAt": "2026-12-08T23:08:42Z",
       "mergedAt": "2026-12-08T23:11:36Z",
       "mergedInto": "dev"
+    },
+    "evaluation-recovery-path-pins": {
+      "agent": "subq-savant",
+      "paths": "test/runtime,src/runtime/controller,SPEC.md,docs/changelog.html",
+      "branch": "wt/evaluation-recovery-path-pins",
+      "worktree": "worktree/wt-evaluation-recovery-path-pins",
+      "status": "done",
+      "createdAt": "2026-12-09T00:41:17Z",
+      "activityAt": "2026-12-09T00:48:37Z",
+      "activity": "submitted evaluation-recovery-path-pins — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T00:41:17Z",
+      "submittedAt": "2026-12-09T00:48:37Z",
+      "mergedAt": "2026-12-09T00:51:59Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
