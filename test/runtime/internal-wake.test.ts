@@ -10,7 +10,7 @@ import { EvaluationCancelledError } from "../../src/runtime/evaluator.ts"
 
 const idle = () => new Promise((r) => setTimeout(r, STREAM_IDLE_MS + 40))
 
-function router() {
+function router(probe?: { parentBusy?: (sessionID: string) => Promise<boolean> }) {
   const calls = {
     succeeded: [] as string[],
     started: [] as string[],
@@ -31,16 +31,18 @@ function router() {
     onSessionDeleted: () => {},
     onSessionMoved: () => {},
   }
+  const inFlight = new Set<string>()
   const background = {
-    executionStarted: () => {},
-    executionEnded: () => {},
+    executionStarted: (id: string) => void inFlight.add(id),
+    executionEnded: (id: string) => void inFlight.delete(id),
+    executionInFlight: (id: string) => inFlight.has(id),
     sessionCreated: () => {},
     sessionDeleted: () => {},
     internalAgentOf: () => undefined,
   }
   const compactor = { noteCompactionEnded: () => {} }
   const log = { info: () => {}, warn: () => {}, error: () => {} }
-  const route = createRouter({ controller: controller as any, background: background as any, log: log as any, compactor: compactor as any })
+  const route = createRouter({ controller: controller as any, background: background as any, log: log as any, compactor: compactor as any, ...(probe ? { parentBusy: probe.parentBusy } : {}) })
   let n = 0
   const event = (type: string, sessionID: string, extra: Record<string, unknown> = {}) => ({ id: `e-${n++}`, type, data: { sessionID, ...extra } })
   return { route, calls, event }
@@ -134,6 +136,32 @@ describe("the router judges on stream idle, never on a terminal event", () => {
     await idle()
     expect(calls.succeeded).toEqual([])
     expect(calls.interrupted).toEqual(["ses_owner"])
+  })
+
+  test("a quiet stream is not a turn end while the execution is still in flight", async () => {
+    const { route, calls, event } = router()
+    route(event("session.execution.started", "ses_owner"))
+    route(event("session.text.delta", "ses_owner", { delta: "working on it" }))
+    // No delta for a whole window while a tool runs or the model reasons: judging here would
+    // score partial work as the turn's report and stamp a straggler that swallows the real end.
+    await idle()
+    expect(calls.succeeded).toEqual([])
+    route(event("session.execution.succeeded", "ses_owner"))
+    await idle()
+    expect(calls.succeeded).toEqual(["ses_owner"])
+  })
+
+  test("the host busy probe keeps a reloaded instance from judging a live turn", async () => {
+    let busy = true
+    const { route, calls, event } = router({ parentBusy: async () => busy })
+    // After a reload the in-memory tracker no longer knows the running execution; the host stamp does.
+    route(event("session.text.delta", "ses_owner", { delta: "after a reload" }))
+    await idle()
+    expect(calls.succeeded).toEqual([])
+    busy = false
+    route(event("session.text.delta", "ses_owner", { delta: "the report" }))
+    await idle()
+    expect(calls.succeeded).toEqual(["ses_owner"])
   })
 })
 

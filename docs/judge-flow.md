@@ -40,6 +40,7 @@ The shared evaluator child is parented to the goal owner. OpenCode folds a paren
 
 - The router (`src/runtime/events.ts`) judges a turn only once its provider stream has been quiet for `STREAM_IDLE_MS`. A terminal `session.execution.succeeded` is not the judge trigger: it can arrive while the final report is still streaming, and judging there would read half-written text.
 - Streaming deltas and tool calls are the liveness signal; each one pushes the turn end out by one idle window. When no activity arrives for the window, the router evaluates once, then drains background work.
+- Quiet is not finished: the router judges only when the owner's execution is also over. A long tool call or a reasoning gap emits no delta while the execution is still in flight, and a reloaded instance no longer remembers it, so the router checks the terminal-event-fed tracker and the host's busy stamp (discounted only for an end this instance observed). The execution's terminal event re-arms the window, so a busy owner defers the judge without losing the turn end.
 - A failed, interrupted or deleted execution drops its pending idle timer: there is no report to judge.
 - The judge digest filters child reports with `isPluginReport` / `isInternalChildReport` / `withoutSubagentReports`, so a child's folded completion is never scored as the owner's evidence.
 
