@@ -6097,6 +6097,21 @@
       "submittedAt": "2026-12-09T08:01:36Z",
       "mergedAt": "2026-12-09T08:04:39Z",
       "mergedInto": "dev"
+    },
+    "redact-ini-assign-spacing": {
+      "agent": "build",
+      "paths": "packages/local-context/src/redact.ts,packages/local-context/test/redact.test.ts,script/gate/secret-scan.ts,test/script/secret-scan.test.ts,SPEC.md,docs/changelog.html,specs/archive/changelog-behavior-changes.html",
+      "branch": "wt/redact-ini-assign-spacing",
+      "worktree": "worktree/wt-redact-ini-assign-spacing",
+      "status": "done",
+      "createdAt": "2026-12-09T08:22:26Z",
+      "activityAt": "2026-12-09T08:26:05Z",
+      "activity": "submitted redact-ini-assign-spacing — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T08:22:26Z",
+      "submittedAt": "2026-12-09T08:26:05Z",
+      "mergedAt": "2026-12-09T09:20:43Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
