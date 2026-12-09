@@ -539,7 +539,7 @@ export default Plugin.define({
 
     startEventPump({
       ctx, log, probe, lifetime, controller, background, compactor,
-      onSessionReport: (sessionID) => workWatcher.noteReport(sessionID),
+      onSessionReport: (sessionID, text) => workWatcher.noteReport(sessionID, text),
       // Work-loop model health: a failed wake turn and a model switch both reach the watcher,
       // so it can rotate away from a dead model and never override a manual selection.
       onSessionFailure: (sessionID, error) => workWatcher.noteFailure(sessionID, error),
