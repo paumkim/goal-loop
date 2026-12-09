@@ -5917,6 +5917,33 @@
       "submittedAt": "2026-12-09T03:11:22Z",
       "mergedAt": "2026-12-09T03:32:15Z",
       "mergedInto": "dev"
+    },
+    "installer-array-fidelity": {
+      "agent": "build",
+      "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts,SPEC.md",
+      "branch": "wt/installer-array-fidelity",
+      "worktree": "worktree/wt-installer-array-fidelity",
+      "status": "done",
+      "createdAt": "2026-12-09T04:08:48Z",
+      "activityAt": "2026-12-09T04:08:49Z",
+      "activity": "submitted installer-array-fidelity — awaiting merge",
+      "submittedAt": "2026-12-09T04:08:49Z",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T04:08:49Z",
+      "mergedAt": "2026-12-09T04:11:59Z",
+      "mergedInto": "dev"
+    },
+    "widen-work-belt": {
+      "agent": "build",
+      "paths": "src/plugin/goal-loop/work-belt.ts,src/plugin/goal-loop/work-directive.ts,test/plugin/work-loop.test.ts,SPEC.md,docs/changelog.html,script/gate/bloat-budget.json,script/gate/codequality.ts",
+      "branch": "wt/widen-work-belt",
+      "worktree": "worktree/wt-widen-work-belt",
+      "status": "claimed",
+      "createdAt": "2026-12-09T04:02:57Z",
+      "activityAt": "2026-12-09T04:02:57Z",
+      "activity": "claimed widen-work-belt — ready for work",
+      "session": "ses_da771f84dffeW79JnjS9TXI3Ra",
+      "sessionAt": "2026-12-09T04:02:57Z"
     }
   },
   "mergeLock": null,
