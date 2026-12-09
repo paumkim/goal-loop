@@ -1259,6 +1259,48 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("a comment-only empty plugins array round-trips byte-for-byte", () => {
+    const home = fakeHome();
+    const original = '{\n  "plugins": [\n    // keep me\n  ],\n  "model": "x"\n}\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    install([], { env: envFor(home), cwd: home });
+    expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a comment-only empty plugins array round-trips byte-for-byte (CRLF)", () => {
+    const home = fakeHome();
+    const original = '{\r\n  "plugins": [\r\n    /* keep */\r\n  ]\r\n}\r\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    install([], { env: envFor(home), cwd: home });
+    expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("uninstalling an entry that owns its line leaves no blank line behind", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    // c\n    "${PLUGIN_SPEC}"\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    // c\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a trailing inline comment takes the removed entry's indentation, not an extra space", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    "${PLUGIN_SPEC}" // c\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    // c\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("removing a first entry from a multiline array keeps the next entry's indentation", () => {
     const home = fakeHome();
     const original = `{\n  "plugins": [\n    "${PLUGIN_SPEC}",\n    "other"\n  ]\n}\n`;

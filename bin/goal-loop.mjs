@@ -348,9 +348,11 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
     const inner = text.slice(arr.start + 1, arr.end - 1);
     const kept = inner.trim();
     if (kept) {
-      // preserve comments between [ and ]: keep them on the entry line
-      const { bracketLine } = splitClosingBracketSpan(inner, eol);
-      return { text: text.slice(0, arr.start + 1) + `${eol}    ${entry} ${kept}` + bracketLine + text.slice(arr.end - 1), already: false };
+      // Comments between [ and ] keep their lines: the entry goes on a line of its own just
+      // before the closing bracket, so uninstall drops exactly that line and restores the
+      // original bytes (an inline `entry // comment` left an extra space on removal).
+      const { head, bracketLine } = splitClosingBracketSpan(inner, eol);
+      return { text: text.slice(0, arr.start + 1) + head + `${eol}    ${entry}` + bracketLine + text.slice(arr.end - 1), already: false };
     }
     return { text: text.slice(0, arr.start + 1) + `${eol}    ${entry}${eol}  ` + text.slice(arr.end - 1), already: false };
   }
@@ -400,8 +402,9 @@ function removeSpanWithComma(text, start, end) {
  * included. Passing the key offset to `removeSpanWithComma` left that line's indent
  * stranded in front of the next line (a two-space shift per uninstall; a removed first
  * array element doubled the next element's indent). When the member is the first thing on
- * its line, start the removal at the line's beginning instead; inline members keep the
- * old behavior.
+ * its line and nothing else stays there, the whole line goes, line ending included; a
+ * same-line comment keeps the member's indentation instead of a stranded separator space.
+ * Inline members keep the old behavior.
  */
 function removeOwnedLineSpan(text, keyStart, valueEnd) {
   const lineStart = text.lastIndexOf("\n", keyStart - 1) + 1;
@@ -418,7 +421,18 @@ function removeOwnedLineSpan(text, keyStart, valueEnd) {
     while (rest < text.length && (text[rest] === " " || text[rest] === "\t")) rest++;
   }
   const lineContinues = rest < text.length && text[rest] !== "\n" && text[rest] !== "\r";
-  return removeSpanWithComma(text, lineContinues ? keyStart : lineStart, valueEnd);
+  if (!lineContinues) {
+    // Nothing else lives on this line: drop it whole, line ending included. Removing only
+    // up to the member left a blank line whenever the surrounding property survived
+    // (an emptied plugins array kept for its comment).
+    let end = rest;
+    if (text[end] === "\r" && text[end + 1] === "\n") end += 2;
+    else if (text[end] === "\n" || text[end] === "\r") end += 1;
+    return text.slice(0, lineStart) + text.slice(end);
+  }
+  // A same-line comment takes the member's indentation; the separator space before it goes too.
+  const commentFollows = text[rest] === "/" && (text[rest + 1] === "/" || text[rest + 1] === "*");
+  return removeSpanWithComma(text, keyStart, commentFollows ? i : valueEnd);
 }
 
 /** Offset of the first comma outside a comment in `region`, or -1. Separators between array elements live here. */
