@@ -6212,6 +6212,21 @@
       "submittedAt": "2026-12-09T12:57:11Z",
       "mergedAt": "2026-12-09T13:00:22Z",
       "mergedInto": "dev"
+    },
+    "coordinator-cli-help-contract": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator-cli-args.test.ts",
+      "branch": "wt/coordinator-cli-help-contract",
+      "worktree": "worktree/wt-coordinator-cli-help-contract",
+      "status": "done",
+      "createdAt": "2026-12-09T13:48:16Z",
+      "activityAt": "2026-12-09T14:06:53Z",
+      "activity": "submitted coordinator-cli-help-contract — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T13:48:16Z",
+      "submittedAt": "2026-12-09T14:06:53Z",
+      "mergedAt": "2026-12-09T14:17:12Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
