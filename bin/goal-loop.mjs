@@ -284,10 +284,10 @@ function matchesPluginEntry(el) {
  * `]` line. Comments between the last element and `]` must survive (line 40),
  * so the insertion preserves `head` verbatim instead of deleting it.
  */
-function splitClosingBracketSpan(inner) {
+function splitClosingBracketSpan(inner, eol = "\n") {
   const indentM = inner.match(/(\r?\n[ \t]*)$/);
   const head = indentM ? inner.slice(0, -indentM[1].length) : inner;
-  const bracketLine = indentM ? indentM[1] : "\n  ";
+  const bracketLine = indentM ? indentM[1] : `${eol}  `;
   return { head, bracketLine };
 }
 
@@ -322,8 +322,9 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
   const root = parseJsonc(text);
   const prop = findPluginsProperty(root);
   const entry = JSON.stringify(spec);
+  // One EOL for every insertion: a CRLF config must never gain an LF-only line.
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
   if (!prop) {
-    const eol = text.includes("\r\n") ? "\r\n" : "\n";
     const insert = `  "plugins": [${eol}    ${entry}${eol}  ],${eol}  `;
     if (root.properties.length === 0) {
       const empty = text.slice(0, root.start + 1) + `${eol}${insert.slice(0, -(eol.length + 3))}${eol}` + text.slice(root.end - 1);
@@ -341,16 +342,23 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
     const kept = inner.trim();
     if (kept) {
       // preserve comments between [ and ]: keep them on the entry line
-      const { bracketLine } = splitClosingBracketSpan(inner);
-      return { text: text.slice(0, arr.start + 1) + `\n    ${entry} ${kept}` + bracketLine + text.slice(arr.end - 1), already: false };
+      const { bracketLine } = splitClosingBracketSpan(inner, eol);
+      return { text: text.slice(0, arr.start + 1) + `${eol}    ${entry} ${kept}` + bracketLine + text.slice(arr.end - 1), already: false };
     }
-    return { text: text.slice(0, arr.start + 1) + `\n    ${entry}\n  ` + text.slice(arr.end - 1), already: false };
+    return { text: text.slice(0, arr.start + 1) + `${eol}    ${entry}${eol}  ` + text.slice(arr.end - 1), already: false };
   }
   const lastEl = arr.elements[arr.elements.length - 1];
   const inner = text.slice(lastEl.end, arr.end - 1);
-  const { head, bracketLine } = splitClosingBracketSpan(inner);
+  const { head, bracketLine } = splitClosingBracketSpan(inner, eol);
+  const separator = headCarriesComma(head) ? "" : ",";
+  // A single-line array with no comment in its tail stays single-line: the entry goes inline, so
+  // uninstall (which removes the comma and the insertion whitespace) restores the original bytes.
+  // A comment would swallow an inline entry, so any comment keeps the multiline path.
+  if (!inner.includes("\n") && head.replace(/[,\s]/g, "") === "") {
+    return { text: text.slice(0, lastEl.end) + head.replace(/\s+$/, "") + separator + ` ${entry}` + text.slice(arr.end - 1), already: false };
+  }
   // add the separating comma right after the last element when the head has none (comment-only), then re-emit the head verbatim
-  return { text: text.slice(0, lastEl.end) + (headCarriesComma(head) ? "" : ",") + head + `\n    ${entry}` + bracketLine + text.slice(arr.end - 1), already: false };
+  return { text: text.slice(0, lastEl.end) + separator + head + `${eol}    ${entry}` + bracketLine + text.slice(arr.end - 1), already: false };
 }
 
 /** Remove a span plus one adjacent comma (following comma preferred, else preceding). */

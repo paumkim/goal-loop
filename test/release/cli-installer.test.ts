@@ -1166,6 +1166,44 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("a single-line plugins array round-trips byte-for-byte (LF)", () => {
+    const home = fakeHome();
+    const original = '{\n  "model": "x",\n  "plugins": ["some-other-plugin"]\n}\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    install([], { env: envFor(home), cwd: home });
+    expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a single-line plugins array round-trips byte-for-byte (CRLF)", () => {
+    const home = fakeHome();
+    const original = '{\r\n  "model": "x",\r\n  "plugins": ["some-other-plugin"]\r\n}\r\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    install([], { env: envFor(home), cwd: home });
+    expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a CRLF config keeps CRLF on every inserted line", () => {
+    const home = fakeHome();
+    const original = '{\r\n  "model": "x",\r\n  "plugins": [\r\n    "some-other-plugin"\r\n  ]\r\n}\r\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    install([], { env: envFor(home), cwd: home });
+    const installed = readFileSync(file, "utf8");
+    expect(installed).toContain(PLUGIN_SPEC);
+    // A bare LF after removing every CRLF pair would be an LF-only line ending.
+    expect(installed.replace(/\r\n/g, "")).not.toContain("\n");
+    uninstall([], { env: envFor(home), cwd: home });
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("the plugin entry inserted before the first key does not shift that key's indentation", () => {
     const home = fakeHome();
     const original = '{\n  "$schema": "https://opencode.ai/config.json",\n  "model": "x"\n}\n';
