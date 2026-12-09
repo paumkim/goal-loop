@@ -331,5 +331,19 @@ describe("GoalController", () => {
     await h.turn()
     expect(h.controller.get(SID)?.status).toBe("achieved")
   })
+  test("a judge failure after a wake superseded it is not charged as a goal failure", async () => {
+    await h.set()
+    // The wake aborts the judge generation, which then rejects. The failure belongs to the superseded
+    // execution: it must not count a retry or surface as a failure of the goal.
+    h.verdicts.push(async () => {
+      h.controller.onExecutionStarted(SID)
+      throw new Error("judge exploded after the wake")
+    })
+    await h.turn()
+    expect(h.controller.get(SID)?.pendingEvaluation).toBeUndefined()
+    expect(h.controller.get(SID)?.status).toBe("active")
+    expect(h.controller.get(SID)?.retries).toBe(0)
+    expect(h.notices.some((n) => n.kind === "retry")).toBeFalse()
+  })
 
 })

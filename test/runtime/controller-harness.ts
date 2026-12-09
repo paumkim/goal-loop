@@ -4,7 +4,7 @@ import { AutoCompactor } from "../../src/runtime/compactor.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
 import type { CommitPolicy, GoalSnapshot, Notice, UsageSnapshot } from "../../src/core/foundation/types.ts"
-import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, StoragePort } from "../../src/runtime/ports.ts"
+import type { BackgroundWork, Clock, EvaluationRequest, EvaluationResult, StoragePort, VerifierPort } from "../../src/runtime/ports.ts"
 
 export const SID = "ses_1"
 export const DIR = "C:/work/project"
@@ -66,6 +66,7 @@ export function harness(
   storage = new MemoryStorage(),
   commit: CommitPolicy = { required: false, branch: "dev", reason: "test" },
   directory = DIR,
+  verifier?: VerifierPort,
 ) {
   const clock = new FakeClock()
   const calls = { prompts: [] as any[], synthetic: [] as any[] }
@@ -134,6 +135,7 @@ export function harness(
     },
     background: { busy: async () => { if (busyFn) return busyFn(); if (busyError) throw busyError; return work } },
     emitter: { changed: (_, goal) => void changes.push(goal), notice: (n) => void notices.push(n) },
+    verifier,
   })
   /** Simulates one complete agent turn. */
   const turn = async (tools = 1) => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { conditionRequiresToolWork } from "../../src/runtime/controller/verdict.ts"
-import { SID, harness, met } from "./controller-harness.ts"
+import { SID, harness, met, notMet } from "./controller-harness.ts"
 
 /**
  * The turn-1 zero-tool downgrade must not fire on a condition a text reply alone satisfies: the judge's
@@ -85,5 +85,93 @@ describe("conditionRequiresToolWork", () => {
     ]) {
       expect(conditionRequiresToolWork(condition)).toBe(true)
     }
+  })
+})
+
+/**
+ * A wake can bump the epoch while the verifier runs. The gated verdict is already computed at that point;
+ * discarding it stranded the goal on its prior not_met, so the recovery path re-lands it under a fresh
+ * epoch after one retry window. A real supersession (the goal moved directories) must still win.
+ */
+describe("a gated verdict that goes stale during verification is recovered, not discarded", () => {
+  const verifierWith = (onVerify: () => void) => ({
+    verify: async (): Promise<{ code: number; output: string; timedOut: boolean }> => {
+      onVerify()
+      return { code: 0, output: "ok", timedOut: false }
+    },
+  })
+  const checked = {
+    evaluator: {
+      verifyChecks: [{ id: "tc", type: "typecheck", command: "check-tc", required: true, when: "always" }],
+      verifyConcurrency: 1,
+      verifyTimeoutMs: 60_000,
+    },
+  }
+
+  test("an epoch bump during verify re-lands the met verdict after the retry window", async () => {
+    const warns: Array<{ message: string; extra?: unknown }> = []
+    let h: ReturnType<typeof harness>
+    h = harness(
+      { ...checked, log: { info() {}, warn: (message: string, extra?: unknown) => void warns.push({ message, extra }), error() {} } },
+      undefined,
+      undefined,
+      undefined,
+      verifierWith(() => h.controller.onExecutionStarted(SID)),
+    )
+    await h.set("make the frobnicator pass")
+    h.verdicts.push(met("the verifier passed"))
+    await h.turn()
+
+    // Gated but stale: nothing landed yet, and the recovery is armed rather than dropped.
+    expect(h.controller.get(SID)?.history).toHaveLength(0)
+    expect(h.controller.get(SID)?.status).toBe("active")
+    expect(h.clock.pending).toBe(1)
+
+    await h.clock.advance(15_000)
+    expect(h.controller.get(SID)?.history).toHaveLength(1)
+    expect(h.controller.get(SID)?.history[0]?.verdict).toBe("met")
+    expect(h.controller.get(SID)?.status).toBe("achieved")
+    expect(h.controller.get(SID)?.pendingEvaluation).toBeUndefined()
+    expect(warns.some((w) => w.message === "goal evaluation step dropped as stale")).toBeFalse()
+  })
+
+  test("a directory move during verify is a real supersession: the computed verdict is not re-landed", async () => {
+    let h: ReturnType<typeof harness>
+    h = harness(
+      checked,
+      undefined,
+      undefined,
+      undefined,
+      verifierWith(() => h.controller.onSessionMoved(SID, "C:/work/other")),
+    )
+    await h.set("make the frobnicator pass")
+    h.verdicts.push(met("the verifier passed"))
+    await h.turn()
+
+    expect(h.controller.get(SID)?.history).toHaveLength(0)
+    expect(h.controller.get(SID)?.status).toBe("active")
+    expect(h.clock.pending).toBe(0)
+    // The pending marker is kept for restart recovery; it is never re-dispatched against the old checkout.
+    expect(h.controller.get(SID)?.pendingEvaluation).toBeDefined()
+    await h.clock.advance(60_000)
+    expect(h.controller.get(SID)?.history).toHaveLength(0)
+  })
+})
+
+/** The persisted record must stay bounded however long the session runs: the trail keeps the newest
+ *  entries and the dropped count survives so the loss is visible, not silent. */
+describe("the verdict trail stays bounded over a long session", () => {
+  test("the 21st landed verdict drops the oldest entry and counts it", async () => {
+    const h = harness()
+    await h.set()
+    for (let attempt = 1; attempt <= 21; attempt++) {
+      h.verdicts.push(notMet(`attempt ${attempt} failed`))
+      await h.turn(1)
+    }
+    const record = h.controller.get(SID)
+    expect(record?.history).toHaveLength(20)
+    expect(record?.history[0]?.reason).toContain("attempt 2")
+    expect(record?.history.at(-1)?.reason).toContain("attempt 21")
+    expect(record?.historyDropped).toBe(1)
   })
 })
