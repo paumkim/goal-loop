@@ -1204,6 +1204,72 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("removing a first entry from a multiline array keeps the next entry's indentation", () => {
+    const home = fakeHome();
+    const original = `{\n  "plugins": [\n    "${PLUGIN_SPEC}",\n    "other"\n  ]\n}\n`;
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": [\n    "other"\n  ]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("removing an inline middle entry leaves a single separating space", () => {
+    const home = fakeHome();
+    const original = `{\n  "plugins": ["a", "${PLUGIN_SPEC}", "b"]\n}\n`;
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "plugins": ["a", "b"]\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("dropping an emptied plugins property leaves the next key's indentation intact", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", '{\n  "plugins": [], "model": "x"\n}\n');
+    install([], { env: envFor(home), cwd: home });
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe('{\n  "model": "x"\n}\n');
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a trailing comma in a single-line plugins array survives a round trip", () => {
+    const home = fakeHome();
+    const original = '{\n  "plugins": ["a",]\n}\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    install([], { env: envFor(home), cwd: home });
+    expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a trailing comma in a multiline plugins array survives a round trip", () => {
+    const home = fakeHome();
+    const original = '{\n  "plugins": [\n    "a",\n  ]\n}\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    install([], { env: envFor(home), cwd: home });
+    expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a trailing comma with a comment survives a round trip", () => {
+    const home = fakeHome();
+    const original = '{\n  "plugins": [\n    "a", // keep\n  ]\n}\n';
+    const file = writeGlobalConfig(home, "opencode.jsonc", original);
+    install([], { env: envFor(home), cwd: home });
+    expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(original);
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("the plugin entry inserted before the first key does not shift that key's indentation", () => {
     const home = fakeHome();
     const original = '{\n  "$schema": "https://opencode.ai/config.json",\n  "model": "x"\n}\n';
