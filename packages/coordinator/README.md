@@ -1,5 +1,6 @@
 # coordinator
 
+requires: bash, git and jq on PATH (bun for the merged-tree gate).
 claim: packages/coordinator/bin/coordinator claim <task> --agent <you> --paths <scope> [--force]
 Work on wt/<slug> in worktree/wt-<slug>; work stays inside the claimed scope.
 pickup: coordinator pickup <slug> --agent <you> reclaims a stale claimed lease with its recorded paths (submitted/done leases refused, worktree bytes untouched) and prints resume steps including the code-hygiene run before submit — the one-step handoff when a session dies mid-lease.
