@@ -6286,6 +6286,21 @@
       "submittedAt": "2026-12-09T16:45:47Z",
       "mergedAt": "2026-12-09T17:02:27Z",
       "mergedInto": "dev"
+    },
+    "transcript-digest-edges": {
+      "agent": "subq-savant",
+      "paths": "src/core/judging/transcript.ts,test/core/transcript.test.ts",
+      "branch": "wt/transcript-digest-edges",
+      "worktree": "worktree/wt-transcript-digest-edges",
+      "status": "done",
+      "createdAt": "2026-12-09T17:39:24Z",
+      "activityAt": "2026-12-09T17:44:28Z",
+      "activity": "submitted transcript-digest-edges — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T17:39:24Z",
+      "submittedAt": "2026-12-09T17:44:28Z",
+      "mergedAt": "2026-12-09T17:47:39Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
