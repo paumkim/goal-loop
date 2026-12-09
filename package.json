@@ -5,6 +5,7 @@
   "author": "paumkim",
   "license": "MIT",
   "type": "module",
+  "packageManager": "bun@1.4.2",
   "homepage": "https://github.com/paumkim/goal-loop#readme",
   "repository": {
     "type": "git",
@@ -55,6 +56,7 @@
     "install.sh"
   ],
   "engines": {
+    "node": ">=22",
     "opencode": ">=2.0.29"
   },
   "scripts": {

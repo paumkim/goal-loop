@@ -2,13 +2,24 @@
 
 ## Setup
 
+A clean machine needs the toolchain the CI job pins (`.github/workflows/check.yml`):
+
+- `bun` 1.4.2 (the `packageManager` pin in `package.json`; the `dist` byte-compare gate was verified with it)
+- `node` >= 22 (`engines.node`; the shipped `bin/goal-loop.mjs` runs under Node)
+- `git` with full history (no `--depth` clone: `docs:check` derives stamps and changelog rows from `git log`)
+- `jq` for the coordinator flow (`packages/coordinator/bin/coordinator`)
+- OpenCode >= 2.0.29 to run the plugin itself
+
 ```sh
-bun install
+git clone https://github.com/paumkim/goal-loop
+cd goal-loop
+bun install --frozen-lockfile
 bun run check        # typecheck, shell syntax, tests, dist, TUI, docs, invariant, version, spec, wiring
 ```
 
 `bun test test/<name>.test.ts` runs one suite. `bun run e2e <empty-dir> [provider/model]` is a live
-server + model smoke run (~10 min), not part of `check`.
+server + model smoke run (~10 min), not part of `check`. To wire the plugin into OpenCode, run
+`install.sh` (see `README.md`) or copy `opencode.json.example`.
 
 Never edit `tui.ts` or `dist/`: `bun run compile` rebuilds `dist/tui.js` after a `src/tui.tsx` change.
 

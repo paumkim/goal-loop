@@ -173,8 +173,11 @@ Many settings can be overridden via environment variables (the nested `update` g
 
 ## Development
 
+A clean machine needs `bun` 1.4.2, `node` >= 22, `git` with full history, and `jq` for the
+coordinator; [CONTRIBUTING.md](CONTRIBUTING.md) has the exact setup.
+
 ```sh
-bun install
+bun install --frozen-lockfile
 bun run check                            # typecheck + tests + freshness + invariant gates
 bun run e2e <empty-dir> [provider/model]  # live run with private server
 ```

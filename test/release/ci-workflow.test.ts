@@ -156,3 +156,21 @@ describe("CI workflow (.github/workflows/check.yml)", () => {
     expect(yaml).not.toMatch(/github\.com\/(settings|user\/keys)/i);
   });
 });
+
+describe("repo toolchain pins", () => {
+  // A clean machine should get the same toolchain CI proved. package.json is the
+  // machine-readable pin; this workflow is the one that actually runs it, so the
+  // two must agree or a local run can differ from CI for version reasons alone.
+  const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+    packageManager?: string;
+    engines?: Record<string, string>;
+  };
+
+  test("package.json pins the bun version the CI gate runs", () => {
+    expect(pkg.packageManager).toBe(`bun@${byUses("oven-sh/setup-bun@v2")?.with?.["bun-version"]}`);
+  });
+
+  test("engines.node covers the Node the CI gate runs", () => {
+    expect(pkg.engines?.node).toBe(`>=${byUses("actions/setup-node@v4")?.with?.["node-version"]}`);
+  });
+});
