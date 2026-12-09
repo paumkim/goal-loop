@@ -68,6 +68,46 @@ describe(".local-contextignore", () => {
     }
   })
 
+  test("a trailing-slash directory name matches that segment anywhere", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      writeFileSync(join(root, ".local-contextignore"), "cache2/\n")
+      const custom = loadIgnoreRules(root)
+      expect(isIgnoredPath(join(root, "cache2", "a.txt"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, "nested", "cache2", "a.txt"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, "cache2b", "a.txt"), root, custom)).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("a root-anchored trailing-slash pattern matches only under the root", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      writeFileSync(join(root, ".local-contextignore"), "/rootonly/\n")
+      const custom = loadIgnoreRules(root)
+      expect(isIgnoredPath(join(root, "rootonly", "a.txt"), root, custom)).toBe(true)
+      // A leading slash anchors the pattern: it must not match the same name deeper in the tree.
+      expect(isIgnoredPath(join(root, "nested", "rootonly", "a.txt"), root, custom)).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("a multi-segment trailing-slash pattern matches its subtree", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      writeFileSync(join(root, ".local-contextignore"), "deep/dir/\n")
+      const custom = loadIgnoreRules(root)
+      expect(isIgnoredPath(join(root, "deep", "dir", "a.txt"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, "deep", "dir2", "a.txt"), root, custom)).toBe(false)
+      // Same prefix rule as the bare `deep/dir` form: root-relative, not anywhere in the tree.
+      expect(isIgnoredPath(join(root, "nested", "deep", "dir", "a.txt"), root, custom)).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("a missing ignore file is the ordinary case and stays silent", () => {
     const errors: unknown[] = []
     loadIgnoreRules("/nonexistent-root-for-defaults", (error) => errors.push(error))

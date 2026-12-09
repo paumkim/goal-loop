@@ -156,7 +156,15 @@ export function loadIgnoreRules(root: string, onError?: (error: unknown) => void
     if (negated) continue // negation unsupported; defaults stay in force
     const pattern = line.replace(/^\.\//, "")
     if (pattern.endsWith("/")) {
-      segments.add(pattern.slice(0, -1).replace(/^\//, "").toLowerCase())
+      // A directory pattern. A bare name is a segment match anywhere; one carrying a path
+      // (or a leading slash) is a root-relative prefix, exactly like the non-slash forms
+      // below. Folding it into `segments` made `deep/dir/` match nothing (segments compare
+      // one path component) and `/rootonly/` match at any depth (the anchor was dropped).
+      const dir = pattern.replace(/\/+$/, "")
+      if (dir === "") continue
+      if (dir.startsWith("/")) prefixes.push(dir.slice(1))
+      else if (dir.includes("/")) prefixes.push(dir)
+      else segments.add(dir.toLowerCase())
     } else if (pattern.startsWith("/")) {
       prefixes.push(pattern.slice(1).replace(/\/$/, ""))
     } else if (pattern.includes("/")) {
