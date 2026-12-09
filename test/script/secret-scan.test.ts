@@ -1,0 +1,106 @@
+/**
+ * Pinning test for script/gate/secret-scan.ts: every credential shape the gate claims to catch
+ * is detected, exact placeholders pass, and a finding never prints the full value. Token-shaped
+ * inputs are assembled at runtime so this test file stays clean under the gate it pins.
+ */
+import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { join } from "node:path"
+import { ALLOWLIST, formatFindings, isBinary, maskSecret, scanFiles, scanText } from "../../script/gate/secret-scan.ts"
+
+const ROOT = join(import.meta.dir, "..", "..")
+const SCRIPT = join(ROOT, "script", "gate", "secret-scan.ts")
+
+/** Join fragments: the assembled value never appears as one literal in this file. */
+const fake = (...parts: string[]): string => parts.join("")
+const run = (char: string, count: number): string => char.repeat(count)
+
+const AWS_KEY = fake("AKIA", run("Q", 16))
+const GITHUB_TOKEN = fake("ghp", "_", run("a", 36))
+const GOOGLE_KEY = fake("AIza", run("B", 35))
+const SLACK_TOKEN = fake("xoxb", "-1234567890-abcdef")
+const STRIPE_KEY = fake("sk", "_live_", run("c", 24))
+const OPENAI_KEY = fake("sk", "-proj-", run("d", 32))
+const NPM_TOKEN = fake("npm", "_", run("e", 36))
+const JWT = fake("eyJhbGciOiJIUzI1NiJ9", ".", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", ".", run("f", 20))
+const URL_WITH_PASSWORD = fake("https://user:", "hunter3", "@example.com")
+const PEM_BLOCK = fake("-----BEGIN ", "PRIVATE KEY-----", "\n", run("MIIE", 20), "\n", "-----END ", "PRIVATE KEY-----")
+
+describe("secret shapes", () => {
+  const cases: ReadonlyArray<readonly [string, string]> = [
+    ["aws-access-key-id", AWS_KEY],
+    ["github-token", GITHUB_TOKEN],
+    ["google-api-key", GOOGLE_KEY],
+    ["slack-token", SLACK_TOKEN],
+    ["stripe-key", STRIPE_KEY],
+    ["openai-style-key", OPENAI_KEY],
+    ["npm-token", NPM_TOKEN],
+    ["jwt", JWT],
+    ["url-credentials", URL_WITH_PASSWORD],
+    ["private-key", PEM_BLOCK],
+  ]
+  for (const [kind, value] of cases) {
+    test(`detects ${kind}`, () => {
+      expect(scanText("f.ts", value).map((finding) => finding.kind)).toEqual([kind])
+    })
+  }
+
+  test("ordinary code is not flagged", () => {
+    const ordinary = [
+      'const sha = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"',
+      'const id = "dff47bac-2a37-4183-bb7e-532f656246df"',
+      'const path = "/home/someone/Projects/goal-loop"',
+      "const ratio = 1 / 3",
+    ].join("\n")
+    expect(scanText("f.ts", ordinary)).toEqual([])
+  })
+})
+
+describe("allowlist", () => {
+  test("every allowlisted placeholder passes", () => {
+    for (const value of ALLOWLIST) expect(scanText("f.ts", value)).toEqual([])
+  })
+
+  test("only an exact match is allowed: one extra character still fails", () => {
+    const githubFake = ALLOWLIST.find((value) => value.startsWith("ghp_"))
+    expect(githubFake).toBeDefined()
+    expect(scanText("f.ts", `${githubFake}X`).map((finding) => finding.kind)).toEqual(["github-token"])
+  })
+})
+
+describe("findings", () => {
+  test("report the 1-based line of the match", () => {
+    const text = ["first", "second", `const token = "${AWS_KEY}"`, "fourth"].join("\n")
+    expect(scanText("f.ts", text)).toEqual([{ path: "f.ts", line: 3, kind: "aws-access-key-id", value: AWS_KEY }])
+  })
+
+  test("mask the value and never print it whole", () => {
+    const masked = maskSecret(AWS_KEY)
+    expect(masked.startsWith(AWS_KEY.slice(0, 4))).toBe(true)
+    expect(masked).not.toContain(AWS_KEY.slice(4))
+    expect(formatFindings(scanText("f.ts", AWS_KEY))).not.toContain(AWS_KEY)
+  })
+
+  test("scanFiles walks paths in stable order", () => {
+    const findings = scanFiles({ "b.ts": AWS_KEY, "a.ts": `x\n${GITHUB_TOKEN}` })
+    expect(findings.map((finding) => `${finding.path}:${finding.line}:${finding.kind}`)).toEqual([
+      "a.ts:2:github-token",
+      "b.ts:1:aws-access-key-id",
+    ])
+  })
+})
+
+describe("binary detection", () => {
+  test("a NUL byte marks a file binary; plain text does not", () => {
+    expect(isBinary(Buffer.from([0x61, 0x00, 0x62]))).toBe(true)
+    expect(isBinary(Buffer.from("plain text"))).toBe(false)
+  })
+})
+
+describe("CLI", () => {
+  test("the tracked tree is clean and the gate reports it", () => {
+    const result = spawnSync("bun", [SCRIPT], { cwd: ROOT, encoding: "utf8" })
+    expect(result.status).toBe(0)
+    expect(result.stdout).toMatch(/^secret-scan: ok \(\d+ tracked file\(s\) scanned/)
+  })
+})

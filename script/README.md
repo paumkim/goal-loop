@@ -14,6 +14,7 @@ lives in exactly one group below and is linked from this file.
 | `docs-watch.ts` | Derive changelog rows and page stamps; `check` fails when they are stale. |
 | `docs-auto.ts` | Insert a factual `behavior-change: <slug>` note when absent, ensure a per-slug SPEC anchor, auto-archive the oldest per-slug SPEC blocks to `specs/archive/workstreams.md` when SPEC.md exceeds its 2,070-line cap, and rotate the live changelog's oldest notes to `specs/archive/changelog-behavior-changes.html` when it passes its archival threshold; `coordinator merge-next` calls it on the merged tree, commits the result, then runs `docs-watch.ts once`. No hand editing required. |
 | `invariant-sweep.ts` | Require `SPEC.md` + `docs/changelog.html` beside `src/core`/`src/runtime` behavior changes. Honors `GOAL_INVARIANT_BASE` for CI push ranges. |
+| `secret-scan.ts` | Fail when a credential shape (PEM private key, provider token, JWT, URL password) appears in the tracked tree; exact fake fixtures are allowlisted and findings print masked values only. |
 | `spec-check.ts` | Compute pack/test counts at gate time; never writes a marker. |
 | `tui-load-check.ts` | Load the built TUI entry to catch wiring errors a typecheck misses. |
 | `version-pins.ts` | Fail when README/install/CLI release pins drift from `package.json`. |
