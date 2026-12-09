@@ -350,15 +350,18 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
   const lastEl = arr.elements[arr.elements.length - 1];
   const inner = text.slice(lastEl.end, arr.end - 1);
   const { head, bracketLine } = splitClosingBracketSpan(inner, eol);
-  const separator = headCarriesComma(head) ? "" : ",";
-  // A single-line array with no comment in its tail stays single-line: the entry goes inline, so
-  // uninstall (which removes the comma and the insertion whitespace) restores the original bytes.
-  // A comment would swallow an inline entry, so any comment keeps the multiline path.
-  if (!inner.includes("\n") && head.replace(/[,\s]/g, "") === "") {
-    return { text: text.slice(0, lastEl.end) + head.replace(/\s+$/, "") + separator + ` ${entry}` + text.slice(arr.end - 1), already: false };
+  // The tail (comma, comments, closing indent) is re-emitted verbatim after the entry: uninstall
+  // removes the entry and the separator comma it added, so the user's tail comes back byte for
+  // byte. A comma already ends the previous entry, so the entry gets a separator of its own and
+  // the user's trailing comma stays after it; a comment-only tail keeps its comment on the
+  // previous entry's line. A single-line array stays single-line: the entry goes inline.
+  if (!inner.includes("\n")) {
+    return { text: text.slice(0, lastEl.end) + `, ${entry}` + head + text.slice(arr.end - 1), already: false };
   }
-  // add the separating comma right after the last element when the head has none (comment-only), then re-emit the head verbatim
-  return { text: text.slice(0, lastEl.end) + separator + head + `${eol}    ${entry}` + bracketLine + text.slice(arr.end - 1), already: false };
+  if (headCarriesComma(head)) {
+    return { text: text.slice(0, lastEl.end) + `,${eol}    ${entry}` + head + bracketLine + text.slice(arr.end - 1), already: false };
+  }
+  return { text: text.slice(0, lastEl.end) + `,` + head + `${eol}    ${entry}` + bracketLine + text.slice(arr.end - 1), already: false };
 }
 
 /** Remove a span plus one adjacent comma (following comma preferred, else preceding). */
@@ -372,6 +375,9 @@ function removeSpanWithComma(text, start, end) {
     while (k < text.length && (text[k] === " " || text[k] === "\t")) k++;
     if (text[k] === "\r" && text[k + 1] === "\n") j = k + 2; // CRLF line ending
     else if (text[k] === "\n" || text[k] === "\r") j = k + 1; // LF or lone CR line ending
+    // Not at a line end: drop the comma's trailing spaces too, or they strand before the next member
+    // (a middle entry left `["a",  "b"]`, a dropped property left one space of its indent behind).
+    else j = k;
     return text.slice(0, start) + text.slice(j);
   }
   let p = start;
@@ -383,16 +389,29 @@ function removeSpanWithComma(text, start, end) {
 }
 
 /**
- * Remove a property that owns its line, indentation included. Passing the key offset to
- * `removeSpanWithComma` left that line's indent stranded in front of the next line (a
- * two-space shift per uninstall). When the key is the first thing on its line, start the
- * removal at the line's beginning instead; inline properties keep the old behavior.
+ * Remove a member (object property or array element) that owns its line, indentation
+ * included. Passing the key offset to `removeSpanWithComma` left that line's indent
+ * stranded in front of the next line (a two-space shift per uninstall; a removed first
+ * array element doubled the next element's indent). When the member is the first thing on
+ * its line, start the removal at the line's beginning instead; inline members keep the
+ * old behavior.
  */
-function removePropertySpan(text, keyStart, valueEnd) {
+function removeOwnedLineSpan(text, keyStart, valueEnd) {
   const lineStart = text.lastIndexOf("\n", keyStart - 1) + 1;
   const prefix = text.slice(lineStart, keyStart);
   const ownsLine = lineStart < keyStart && /^[ \t]*$/.test(prefix);
-  return removeSpanWithComma(text, ownsLine ? lineStart : keyStart, valueEnd);
+  if (!ownsLine) return removeSpanWithComma(text, keyStart, valueEnd);
+  // Another member on the same line keeps this line's indent: remove the member and its
+  // separator only. Otherwise the whole line goes, indent and line ending included.
+  let i = valueEnd;
+  while (i < text.length && (text[i] === " " || text[i] === "\t")) i++;
+  let rest = i;
+  if (text[i] === ",") {
+    rest = i + 1;
+    while (rest < text.length && (text[rest] === " " || text[rest] === "\t")) rest++;
+  }
+  const lineContinues = rest < text.length && text[rest] !== "\n" && text[rest] !== "\r";
+  return removeSpanWithComma(text, lineContinues ? keyStart : lineStart, valueEnd);
 }
 
 /** Offset of the first comma outside a comment in `region`, or -1. Separators between array elements live here. */
@@ -428,7 +447,8 @@ function firstSeparatorComma(region) {
 function removeLastElement(text, arr, el) {
   const idx = arr.elements.indexOf(el);
   const prev = idx > 0 && idx === arr.elements.length - 1 ? arr.elements[idx - 1] : undefined;
-  if (!prev) return removeSpanWithComma(text, el.start, el.end);
+  // A first element can own its line too: take the indent with it, never the next element's.
+  if (!prev) return removeOwnedLineSpan(text, el.start, el.end);
   // The newline+indent immediately before the entry is install's insertion whitespace.
   let wsStart = el.start;
   while (wsStart > prev.end && (text[wsStart - 1] === " " || text[wsStart - 1] === "\t")) wsStart--;
@@ -459,7 +479,7 @@ function removePluginText(text) {
   const root = parseJsonc(current);
   const prop = findPluginsProperty(root);
   if (prop && prop.value.type === "array" && prop.value.elements.length === 0) {
-    current = removePropertySpan(current, prop.keyStart, prop.value.end);
+    current = removeOwnedLineSpan(current, prop.keyStart, prop.value.end);
   }
   const finalRoot = parseJsonc(current);
   const remaining = finalRoot.type === "object" ? finalRoot.properties : [];
