@@ -172,6 +172,20 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(goalLoopBelt.map((step) => step.id)).toContain("typecheck")
   })
 
+  test("the belt rotates through the project's remaining tree-reading gate checks", () => {
+    const ids = goalLoopBelt.map((step) => step.id)
+    for (const name of ["boundaries", "wiring", "secrets", "src-reads", "bloat", "codequality", "version", "dist", "tui", "shell"]) {
+      expect(ids).toContain(name)
+    }
+    // They sit after goal-loop's own steps and before the generic package scripts.
+    expect(ids.indexOf("boundaries")).toBeGreaterThan(ids.indexOf("docs-watch"))
+    expect(ids.indexOf("shell")).toBeLessThan(ids.indexOf("test"))
+    // Suite runners stay out: the `test` step already runs the suite, and invariant needs a diff.
+    expect(ids).not.toContain("spec")
+    expect(ids).not.toContain("invariant")
+    expect(ids).not.toContain("advancement")
+  })
+
   test("another project's belt is its own checks, never goal-loop's", () => {
     const dir = mkdtempSync(join(tmpdir(), "goal-loop-belt-"))
     try {
