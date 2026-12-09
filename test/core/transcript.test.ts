@@ -27,6 +27,36 @@ describe("renderTranscript", () => {
     expect(text).toContain("file locked")
     expect(text).toContain("earlier messages omitted")
   })
+  test("renders a tool that has not finished as pending or running, with its args", () => {
+    const text = renderTranscript(
+      [
+        { type: "assistant", content: [{ type: "tool", name: "bash", state: { status: "running", input: { command: "bun test" } } }] },
+        { type: "assistant", content: [{ type: "tool", name: "edit", state: { input: {} } }] },
+      ],
+      { maxChars: 8_000 },
+    )
+    expect(text).toContain("[tool bash running] command: bun test")
+    expect(text).toContain("[tool edit pending]")
+  })
+  test("renders shell, compaction, system and unknown host messages by kind", () => {
+    const text = renderTranscript(
+      [
+        { type: "system", text: "system noise" },
+        { type: "compaction", status: "in_progress", summary: "half-written" },
+        { type: "compaction", status: "completed", summary: "the earlier story" },
+        { type: "shell", command: "ls", exit: 0, output: { output: "a.txt" } },
+        { type: "shell", command: "no-exit", output: {} },
+        { type: "mystery", text: "a future schema" },
+      ],
+      { maxChars: 8_000 },
+    )
+    expect(text).toContain("EARLIER CONTEXT (summary):\nthe earlier story")
+    expect(text).toContain("[user shell] ls (exit 0)\na.txt")
+    expect(text).toContain("[user shell] no-exit (exit ?)")
+    expect(text).not.toContain("half-written")
+    expect(text).not.toContain("system noise")
+    expect(text).not.toContain("a future schema")
+  })
   test("truncation never splits an astral surrogate pair at any cut boundary", () => {
     const rocket = "\uD83D\uDE80" // 🚀 — two UTF-16 code units
     // Fails on any lone surrogate: a high not followed by a low, or a low not preceded by one.
@@ -137,6 +167,39 @@ describe("renderParentSummary: native evaluator gets fresh tool evidence, not st
       { type: "assistant", content: [{ type: "reasoning", text: "the goal says reply hi" }, { type: "text", text: "hi" }] },
     ]
     expect(renderParentSummary(messages, { maxChars: 4_000 })).toContain("hi")
+  })
+
+  test("renders a failed tool's error, falling back to its content text", () => {
+    const messages = [
+      {
+        type: "assistant",
+        content: [
+          { type: "tool", name: "edit", state: { status: "error", input: { filePath: "src/a.ts" }, error: { message: "file locked" } } },
+          { type: "tool", name: "read", state: { status: "error", input: { path: "b.ts" }, content: [{ type: "text", text: "ENOENT" }] } },
+          { type: "tool", name: "bash", state: { status: "running", input: { command: "bun test" } } },
+        ],
+      },
+    ]
+    const text = renderParentSummary(messages, { maxChars: 4_000 })
+    expect(text).toContain("[tool edit FAILED] filePath: src/a.ts")
+    expect(text).toContain("file locked")
+    expect(text).toContain("[tool read FAILED] path: b.ts")
+    expect(text).toContain("ENOENT")
+    expect(text).toContain("[tool bash running] command: bun test")
+  })
+
+  test("a first block larger than the budget is cut to the budget, never returned whole", () => {
+    const big = "x".repeat(5_000)
+    const messages = [
+      {
+        type: "assistant",
+        content: [{ type: "tool", name: "bash", state: { status: "completed", input: { command: "cat big" }, content: [{ type: "text", text: big }] } }],
+      },
+    ]
+    const text = renderParentSummary(messages, { maxChars: 200, maxToolChars: 200 })
+    expect(text).toContain("chars cut]")
+    expect(text).not.toContain(big)
+    expect(text.length).toBeLessThan(300)
   })
 
   test("keeps the parent's final report beside tool work, but drops earlier narration", () => {
