@@ -35,14 +35,18 @@
  *     <file>.<yyyy-MM-DD-HH-mm-ss>Z.bak (never overwritten).
  *   - Only the `plugins` array (and, when empty, the array property) is
  *     edited; all unrelated keys, comments and formatting survive.
- *   - Uninstall removes exactly the entry install added. If the entry is missing
+ *   - Uninstall removes exactly the entry install added (the report names the
+ *     entry it found, never a static spec). A comment inside the `plugins`
+ *     array keeps the emptied property: the user's comment is never dropped.
+ *     If the entry is missing
  *     but an install-time original exists (the OLDEST backup whose parsed
  *     content provably lacks the plugin), uninstall restores that pre-install
  *     config unchanged (taking a fresh safety backup of the current state
  *     first), and is a clean no-op when the config already matches it.
- *     Uninstall never auto-restores a backup containing the plugin. If the
+ *     Uninstall never auto-restores a backup containing the plugin. If
  *     nothing but install's skeleton remains in the config file, the file is
- *     deleted (the message reports the skeleton, not who created it). `uninstall --restore` copies that same
+ *     deleted (the message reports the skeleton, not who created it); a file
+ *     reduced to the user's comments is kept. `uninstall --restore` copies that same
  *     pre-install backup back over the config on demand (also taking a fresh
  *     safety backup of the current state first).
  *   - Never writes outside the selected scope.
@@ -460,10 +464,25 @@ function removeLastElement(text, arr, el) {
   return text.slice(0, prev.end) + kept + text.slice(el.end);
 }
 
-/** Remove the plugin from the config text. Returns { text, removed, emptyRoot, skeletonRoot }. */
+/** True when the span holds a JSONC comment. Strings are skipped, so a `//` inside a spec never counts. */
+function hasCommentIn(text, start, end) {
+  for (let i = start; i < end; ) {
+    const c = text[i];
+    if (c === '"') {
+      i++;
+      while (i < end && text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+      i++;
+    } else if (c === "/" && (text[i + 1] === "/" || text[i + 1] === "*")) {
+      return true;
+    } else i++;
+  }
+  return false;
+}
+
+/** Remove the plugin from the config text. Returns { text, removed, removedSpecs, emptyRoot, skeletonRoot }. */
 function removePluginText(text) {
   let current = text;
-  let removed = false;
+  const removedSpecs = [];
   for (;;) {
     const root = parseJsonc(current);
     const prop = findPluginsProperty(root);
@@ -471,14 +490,15 @@ function removePluginText(text) {
     const arr = prop.value;
     const el = arr.elements.find((element) => matchesPluginEntry(element) || matchesGoalLoopEntry(element));
     if (!el) break;
-    removed = true;
+    removedSpecs.push(entrySpec(el));
     current = removeLastElement(current, arr, el);
   }
-  if (!removed) return { text, removed: false, emptyRoot: false, skeletonRoot: false };
-  // Drop the plugins property entirely when the array is empty.
+  if (removedSpecs.length === 0) return { text, removed: false, removedSpecs, emptyRoot: false, skeletonRoot: false };
+  // Drop the plugins property entirely when the array is empty, unless a comment lives in
+  // it: the user's comment must survive, so the empty array stays.
   const root = parseJsonc(current);
   const prop = findPluginsProperty(root);
-  if (prop && prop.value.type === "array" && prop.value.elements.length === 0) {
+  if (prop && prop.value.type === "array" && prop.value.elements.length === 0 && !hasCommentIn(current, prop.value.start, prop.value.end)) {
     current = removeOwnedLineSpan(current, prop.keyStart, prop.value.end);
   }
   const finalRoot = parseJsonc(current);
@@ -489,7 +509,7 @@ function removePluginText(text) {
     remaining[0].key === "$schema" &&
     remaining[0].value.type === "string" &&
     remaining[0].value.value === SCHEMA_URL;
-  return { text: current, removed: true, emptyRoot, skeletonRoot };
+  return { text: current, removed: true, removedSpecs, emptyRoot, skeletonRoot };
 }
 
 /** Only ENOENT/ENOTDIR prove a path absent; ELOOP/EACCES leave its presence unknown. */
@@ -780,10 +800,11 @@ function selfScriptPath(entry) {
     return null;
   }
 }
-/** Dry-run counterpart of the skeleton branch: says whether the file would be restored or deleted. */
-function dryRunSkeletonLine(result, file, original) {
-  if (!result.emptyRoot && !result.skeletonRoot) return `dry-run: would remove ${PLUGIN_SPEC} from ${file}`;
+/** Dry-run counterpart of the skeleton branch: says whether the file would be restored, kept or deleted. */
+function dryRunSkeletonLine(result, file, original, label) {
+  if (!result.emptyRoot && !result.skeletonRoot) return `dry-run: would remove ${label} from ${file}`;
   if (original) return `dry-run: entry was the last thing in ${file}; would restore ${original} over it`;
+  if (hasCommentIn(result.text, 0, result.text.length)) return `dry-run: entry was the last thing in ${file}; would keep it (only comments remain)`;
   return `dry-run: entry was the last thing in ${file}; would delete it (only install's skeleton remained)`;
 }
 
@@ -813,28 +834,34 @@ function uninstallEntry(args, opts = {}) {
   const text = readFileSync(file, "utf8");
   const result = removePluginText(text);
   if (!result.removed) return missingEntryOutcome(file, dryRun);
+  const label = result.removedSpecs.filter(Boolean).join(", ") || PLUGIN_SPEC;
   // A plugin-free backup proves the file existed before install (install only backs up
   // existing files). When the surgical removal reduces the file to install's skeleton or
   // to nothing, the user's original file must come back — deleting it would take a
   // `$schema`-only or `{}` config the user created. When no such backup exists, install
-  // created the file and deleting it is the correct undo.
+  // created the file and deleting it is the correct undo... unless a comment is left in it:
+  // install never writes comments, so the file is the user's and is kept.
   const original = result.emptyRoot || result.skeletonRoot ? preInstallBackup(file) : undefined;
+  const keepsComments = !original && hasCommentIn(result.text, 0, result.text.length);
   if (!dryRun) {
     const bak = backupFile(file, text); // bytes identical to the edit base
     if (result.emptyRoot || result.skeletonRoot) {
       if (original) {
         copyFileSync(original, file); // the pre-install config, byte for byte
-        out.push(`removed ${PLUGIN_SPEC}; restored the pre-install config ${original} over ${file}; restart opencode (backup: ${bak})`);
+        out.push(`removed ${label}; restored the pre-install config ${original} over ${file}; restart opencode (backup: ${bak})`);
+      } else if (keepsComments) {
+        writeFileAtomic(file, result.text);
+        out.push(`removed ${label} from ${file}; kept the file (only comments remain); restart opencode (backup: ${bak})`);
       } else {
         unlinkSync(file);
-        out.push(`removed ${PLUGIN_SPEC}; deleted ${file} (only install's skeleton remained); restart opencode (backup: ${bak})`);
+        out.push(`removed ${label}; deleted ${file} (only install's skeleton remained); restart opencode (backup: ${bak})`);
       }
     } else {
       writeFileAtomic(file, result.text);
-      out.push(`removed ${PLUGIN_SPEC} from ${file}; restart opencode (backup: ${bak})`);
+      out.push(`removed ${label} from ${file}; restart opencode (backup: ${bak})`);
     }
   } else {
-    out.push(dryRunSkeletonLine(result, file, original));
+    out.push(dryRunSkeletonLine(result, file, original, label));
   }
   return { code: 0, stdout: out.join("\n") + "\n", stderr: "" };
 }
