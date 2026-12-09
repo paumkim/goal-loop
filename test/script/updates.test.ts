@@ -238,6 +238,22 @@ describe("channel ref resolution", () => {
     expect(r.spec).toBe("github:paumkim/goal-loop#1234567890abcdef1234567890abcdef12345678");
   });
 
+  test("main skips prerelease tags: the stable channel never pins an rc", async () => {
+    const r = await resolveLatestRef("main", {
+      fetch: stubFetch({ "/tags": [{ name: "v1.9.0" }, { name: "v2.0.0-rc.1" }, { name: "v2.0.0-rc.10" }], "/releases/latest": { tag_name: "v1.9.0" } }),
+    } as never);
+    expect(r.ref).toBe("v1.9.0");
+    expect(r.source).toBe("latest tag");
+  });
+
+  test("main falls back when every tag is a prerelease", async () => {
+    const r = await resolveLatestRef("main", {
+      fetch: stubFetch({ "/tags": [{ name: "v2.0.0-rc.1" }], "/releases/latest": { tag_name: "v1.9.0" } }),
+    } as never);
+    expect(r.ref).toBe("v1.9.0");
+    expect(r.source).toBe("latest release");
+  });
+
   test("an unusable GitHub response fails closed with a clear error", async () => {
     await expect(resolveLatestRef("dev", { fetch: stubFetch({ "/commits/dev": { sha: "not-a-sha" } }) } as never)).rejects.toThrow("no usable sha");
   });
