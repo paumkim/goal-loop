@@ -92,14 +92,15 @@ interface StartupScaffoldOptions {
  * A protected root (filesystem root, home, home's ancestors) gets nothing but a note.
  */
 /**
- * Seed the clean-code-habits skill (SKILL.md + hygiene script + references) from
- * the plugin checkout into the project, create-if-missing only. This is what makes
- * the cleancode merge gate reproducible on a clean machine: the shipped plugin
- * carries the skill, bootstrap lands it in each repo, and the advancement
- * checklist finds the script where it expects it. No plugin root -> silent skip
- * (direct unit calls); a plugin root without the skill -> traced note.
+ * Seed every skill under the plugin checkout's `.agents/skills/` into the project,
+ * create-if-missing only, so the cleancode gate stays reproducible on a clean machine:
+ * the shipped plugin carries its skills and the checklist finds the configured
+ * hygiene script. Swapping one is dropping a directory in the plugin root (or editing
+ * the seeded copy) plus pointing the coordinator's `cleancode` config at it; a user's
+ * edited copy always wins. No plugin root -> silent skip (direct unit calls); no
+ * skills dir -> traced note.
  */
-const seedCleanCodeSkill = (
+const seedSkills = (
   projectRoot: string,
   pluginRoot: string | undefined,
   created: string[],
@@ -107,10 +108,10 @@ const seedCleanCodeSkill = (
   notes: string[],
 ): void => {
   if (!pluginRoot) return
-  const relDir = join(".agents", "skills", "clean-code-habits")
-  const sourceDir = join(pluginRoot, relDir)
-  if (!presentOrUnknown(sourceDir)) {
-    notes.push(`clean-code-habits skill not found under plugin root ${pluginRoot}; cleancode gate script not seeded`)
+  const relRoot = join(".agents", "skills")
+  const sourceRoot = join(pluginRoot, relRoot)
+  if (!presentOrUnknown(sourceRoot)) {
+    notes.push(`no skills found under plugin root ${pluginRoot}; skill payload not seeded`)
     return
   }
   const walk = (dir: string, prefix: string): void => {
@@ -121,8 +122,8 @@ const seedCleanCodeSkill = (
         walk(full, rel)
         continue
       }
-      const label = `.agents/skills/clean-code-habits/${rel}`
-      const dest = join(projectRoot, relDir, rel)
+      const label = `.agents/skills/${rel}`
+      const dest = join(projectRoot, relRoot, rel)
       if (presentOrUnknown(dest)) {
         existing.push(label)
         continue
@@ -145,7 +146,7 @@ const seedCleanCodeSkill = (
       }
     }
   }
-  walk(sourceDir, "")
+  walk(sourceRoot, "")
 }
 
 export function ensureStartupScaffold(options: StartupScaffoldOptions): WorkflowLayoutResult {
@@ -174,7 +175,7 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
       existing: [...base.existing, ...migrated.moved],
       notes: [...base.notes, ...(migrated.moved.length > 0 ? [`migrated legacy .term/ layout to .goal-loop/: ${migrated.moved.join(", ")}`] : [])],
     }
-    seedCleanCodeSkill(projectRoot, pluginRoot, result.created as string[], result.existing as string[], result.notes as string[])
+    seedSkills(projectRoot, pluginRoot, result.created as string[], result.existing as string[], result.notes as string[])
     return result
   } catch (error) {
     return { created: [], existing: [], notes: [`startup scaffold failed: ${String(error)}`] }

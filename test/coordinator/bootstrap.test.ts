@@ -435,6 +435,18 @@ describe("ensureStartupScaffold", () => {
     expect(second.created).not.toContain(".agents/skills/clean-code-habits/SKILL.md")
     expect(readFileSync(seeded, "utf8")).toBe("# my edited skill\n")
   })
+  test("seeds every skill directory from the plugin root, so a swapped skill ships without code changes", () => {
+    const root = plainRepo()
+    const pluginRoot = scratch()
+    const house = join(pluginRoot, ".agents/skills/house-style")
+    mkdirSync(join(house, "scripts"), { recursive: true })
+    writeFileSync(join(house, "SKILL.md"), "# house style\n")
+    writeFileSync(join(house, "scripts/house-check.sh"), "#!/bin/sh\nexit 0\n")
+    const result = ensureStartupScaffold({ projectRoot: root, pluginRoot })
+    expect(result.created).toContain(".agents/skills/house-style/SKILL.md")
+    expect(result.created).toContain(".agents/skills/house-style/scripts/house-check.sh")
+    expect(readFileSync(join(root, ".agents/skills/house-style/SKILL.md"), "utf8")).toBe("# house style\n")
+  })
   test("a protected root (home) gets no scaffold and no files", () => {
     const home = scratch()
     const savedHome = process.env.HOME

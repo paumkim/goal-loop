@@ -24,5 +24,9 @@ describe("clean-code-habits skill", () => {
     const coordinatorReadme = read(join(ROOT, "packages", "coordinator", "README.md"))
     expect(coordinatorReadme).toContain("clean-code-habits")
     expect(coordinatorReadme).toContain("Coordinator does not inject the skill automatically")
+    // Rotation is the point: the skill identity is config, not a hard-coded path.
+    expect(coordinatorReadme).toContain("cleancode.skill")
+    expect(coordinatorReadme).toContain("cleancode.hygieneScript")
+    expect(coordinatorReadme).toContain("GOAL_LOOP_HYGIENE_SCRIPT")
   })
 })

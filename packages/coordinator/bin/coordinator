@@ -1236,7 +1236,7 @@ do_pickup() {
   printf 'pickup: reclaiming %s lease %s (recorded paths: %s)\n' "$status" "$slug" "$paths"
   do_claim "$slug" --agent "$agent" --paths "$paths" --force || return $?
   printf 'resume: cd %s/%s/wt-%s\n' "$MAIN_ROOT" "$WORKTREE_DIR" "$slug"
-  printf '  inspect uncommitted work (git status), run .agents/skills/clean-code-habits/scripts/code-hygiene.sh on touched paths, and bun run check before submit\n'
+  printf '  inspect uncommitted work (git status), run the clean-code hygiene script (default .agents/skills/clean-code-habits/scripts/code-hygiene.sh; cleancode config in .goal-loop/coordinator/config.json) on touched paths, and bun run check before submit\n'
 }
 
 do_heartbeat() {

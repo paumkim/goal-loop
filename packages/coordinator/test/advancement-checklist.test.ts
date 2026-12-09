@@ -41,8 +41,8 @@ const fixture = () => {
   return { dir, old, next: git(dir, "rev-parse", "HEAD") }
 }
 
-const run = (dir: string, old: string, next: string, slug: string, green: string) =>
-  JSON.parse(execFileSync("bash", [helper, dir, old, next, slug, green], { encoding: "utf8" }))
+const run = (dir: string, old: string, next: string, slug: string, green: string, extra: Record<string, string> = {}) =>
+  JSON.parse(execFileSync("bash", [helper, dir, old, next, slug, green], { encoding: "utf8", env: { ...env, ...extra } }))
 
 const okMap = (rec: any) => Object.fromEntries(rec.checks.map((c: any) => [c.id, c.ok]))
 
@@ -51,6 +51,26 @@ const writeHygieneScript = (dir: string, body = "#!/usr/bin/env bash\nexit 0\n")
   const scripts = join(dir, ".agents", "skills", "clean-code-habits", "scripts")
   mkdirSync(scripts, { recursive: true })
   writeFileSync(join(scripts, "code-hygiene.sh"), body)
+}
+
+// Point the cleancode gate at a skill/script and commit a standard advancing change.
+const writeCleancodeConfig = (dir: string, config: unknown) => {
+  mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+  writeFileSync(join(dir, ".goal-loop", "coordinator", "config.json"), JSON.stringify(config))
+}
+
+const writeSkillScript = (dir: string, skill: string, rel: string, body: string) => {
+  const target = join(dir, ".agents", "skills", skill, rel)
+  mkdirSync(join(target, ".."), { recursive: true })
+  writeFileSync(target, body)
+}
+
+const commitAdvance = (dir: string) => {
+  writeFileSync(join(dir, "docs", "changelog.html"), "<!-- behavior-change: my-lease — advances X. -->\n")
+  writeFileSync(join(dir, "test", "new.test.ts"), "test('new', () => {})\n")
+  git(dir, "add", "-A")
+  git(dir, "commit", "-qm", "new")
+  return git(dir, "rev-parse", "HEAD")
 }
 
 const coord = join(import.meta.dir, "..", "bin", "coordinator")
@@ -193,6 +213,39 @@ describe("advancement-checklist", () => {
     const rec = run(dir, old, git(dir, "rev-parse", "HEAD"), "my-lease", "yes")
     expect(rec.verdict).toBe("no")
     expect(okMap(rec).cleancode).toBe("no")
+  })
+
+  test("cleancode config rotates the gate to another skill and script", () => {
+    const { dir, old } = fixture()
+    // The default script passes; the configured one fails, so a no proves the configured path ran.
+    writeHygieneScript(dir, "#!/usr/bin/env bash\nexit 0\n")
+    writeSkillScript(dir, "house-style", "scripts/house-check.sh", "#!/usr/bin/env bash\necho 'house style error'\nexit 1\n")
+    writeCleancodeConfig(dir, { cleancode: { skill: "house-style", hygieneScript: "scripts/house-check.sh" } })
+    const next = commitAdvance(dir)
+    const rec = run(dir, old, next, "my-lease", "yes")
+    expect(okMap(rec).cleancode).toBe("no")
+    expect(rec.checks.at(-1).fix).toContain(".agents/skills/house-style/scripts/house-check.sh")
+    expect(rec.checks.at(-1).fix).toContain(".agents/skills/house-style/SKILL.md")
+    expect(rec.checks.at(-1).fix).toContain("house style error")
+  })
+
+  test("GOAL_LOOP_HYGIENE_SCRIPT overrides the configured script for one run", () => {
+    const { dir, old } = fixture()
+    // The configured script is missing; the env override points at a passing one.
+    writeCleancodeConfig(dir, { cleancode: { skill: "house-style", hygieneScript: "scripts/missing.sh" } })
+    writeSkillScript(dir, "env-style", "scripts/env-check.sh", "#!/usr/bin/env bash\nexit 0\n")
+    const next = commitAdvance(dir)
+    const rec = run(dir, old, next, "my-lease", "yes", { GOAL_LOOP_HYGIENE_SCRIPT: ".agents/skills/env-style/scripts/env-check.sh" })
+    expect(okMap(rec).cleancode).toBe("yes")
+  })
+
+  test("a rotated script that is missing is named in the cleancode detail", () => {
+    const { dir, old } = fixture()
+    writeCleancodeConfig(dir, { cleancode: { skill: "house-style", hygieneScript: "scripts/missing.sh" } })
+    const next = commitAdvance(dir)
+    const rec = run(dir, old, next, "my-lease", "yes")
+    expect(okMap(rec).cleancode).toBe("no")
+    expect(rec.checks.at(-1).detail).toContain(".agents/skills/house-style/scripts/missing.sh")
   })
 
   test("a change with no touched source path has nothing to check for cleancode", () => {
