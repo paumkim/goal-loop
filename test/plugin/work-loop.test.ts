@@ -9,7 +9,7 @@ import type { ModelRef } from "../../src/core/foundation/types.ts"
 import { RECAP_MAX_CHARS } from "../../src/index.ts"
 import { BELT_STEPS, beltStepFor, HANDOFF_PATH, WORK_RECAP, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workStartText, workStopText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
-import { createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
+import { createIdleProbe, createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type IdleProbeDeps, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workIdleText } from "../../src/core/ui/hud.ts"
 import { repository, context } from "./helpers"
@@ -1604,5 +1604,128 @@ describe("work watcher host failure edges", () => {
     await watcher.tick() // the restore times out again; the wake still goes out
     expect(sent).toHaveLength(1)
     expect(warnings.filter((w) => w.message === "goal work-loop state restore timed out")).toHaveLength(2)
+  })
+})
+
+// The work-loop idle probe: every blocking component must stop a wake and be named once in the log,
+// because a wake that lands in a busy session duplicates work and a silently-blocked probe never
+// recovers. The probe is pure composition over injected readers, so each branch is driven here.
+interface Warning {
+  message: string
+  fields?: Record<string, unknown>
+}
+
+function harness(overrides: Partial<IdleProbeDeps> = {}) {
+  const warnings: Warning[] = []
+  const hostBusyCalls: Array<{ sessionID: string; endedAfterMs: number | undefined }> = []
+  let backgroundBusyCalls = 0
+  const deps: IdleProbeDeps = {
+    executing: () => false,
+    executionInFlight: () => false,
+    lastExecutionEndedAt: () => undefined,
+    hostBusy: async (sessionID, endedAfterMs) => {
+      hostBusyCalls.push({ sessionID, endedAfterMs })
+      return false
+    },
+    backgroundBusy: async () => {
+      backgroundBusyCalls += 1
+      return { subagents: 0, shells: 0 }
+    },
+    warn: (message, fields) => void warnings.push({ message, fields }),
+    ...overrides,
+  }
+  return {
+    probe: createIdleProbe(deps),
+    warnings,
+    hostBusyCalls,
+    backgroundBusyCalls: () => backgroundBusyCalls,
+  }
+}
+
+describe("createIdleProbe", () => {
+  test("a session with no execution, host stamp or background work is idle and logs nothing", async () => {
+    const { probe, warnings } = harness()
+    expect(await probe.isIdle("ses_1")).toBe(true)
+    expect(warnings).toEqual([])
+    expect(probe.blockerOf("ses_1")).toBeUndefined()
+  })
+
+  test("an executing session blocks and the same blocker is logged once, not per tick", async () => {
+    const { probe, warnings } = harness({ executing: () => true })
+    expect(await probe.isIdle("ses_1")).toBe(false)
+    expect(await probe.isIdle("ses_1")).toBe(false)
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toEqual({ message: "goal work-loop idle blocked", fields: { sessionID: "ses_1", blocker: "executing" } })
+    expect(probe.blockerOf("ses_1")).toBe("executing")
+  })
+
+  test("an execution in flight blocks even when the host stamp reads idle", async () => {
+    const { probe, warnings, hostBusyCalls } = harness({ executionInFlight: () => true })
+    expect(await probe.isIdle("ses_1")).toBe(false)
+    expect(warnings[0]!.fields).toEqual({ sessionID: "ses_1", blocker: "execution-in-flight" })
+    // Short-circuits before the host stamp read: the in-memory terminal-event flag is authoritative.
+    expect(hostBusyCalls).toEqual([])
+  })
+
+  test("a live host busy stamp blocks and receives this instance's observed execution end", async () => {
+    const { probe, warnings, hostBusyCalls } = harness({
+      lastExecutionEndedAt: () => 42,
+      hostBusy: async (sessionID, endedAfterMs) => {
+        hostBusyCalls.push({ sessionID, endedAfterMs })
+        return true
+      },
+    })
+    expect(await probe.isIdle("ses_1")).toBe(false)
+    expect(hostBusyCalls).toEqual([{ sessionID: "ses_1", endedAfterMs: 42 }])
+    expect(warnings[0]!.fields).toEqual({ sessionID: "ses_1", blocker: "host-busy" })
+  })
+
+  test("background shells and subagents block with both counts rendered", async () => {
+    const { probe, warnings } = harness({ backgroundBusy: async () => ({ subagents: 1, shells: 2 }) })
+    expect(await probe.isIdle("ses_1")).toBe(false)
+    expect(warnings[0]!.fields).toEqual({ sessionID: "ses_1", blocker: "background shells=2 subagents=1" })
+  })
+
+  test("executing short-circuits before any awaited read", async () => {
+    const { probe, hostBusyCalls, backgroundBusyCalls } = harness({ executing: () => true })
+    expect(await probe.isIdle("ses_1")).toBe(false)
+    expect(hostBusyCalls).toEqual([])
+    expect(backgroundBusyCalls()).toBe(0)
+  })
+
+  test("a changed blocker is logged, and becoming idle re-arms the same line for the next block", async () => {
+    let executing = true
+    let hostBusy = false
+    const { probe, warnings } = harness({
+      executing: () => executing,
+      hostBusy: async () => hostBusy,
+    })
+    await probe.isIdle("ses_1") // executing
+    executing = false
+    hostBusy = true
+    await probe.isIdle("ses_1") // host-busy replaces it
+    hostBusy = false
+    expect(await probe.isIdle("ses_1")).toBe(true) // idle clears the blocker
+    expect(probe.blockerOf("ses_1")).toBeUndefined()
+    executing = true
+    await probe.isIdle("ses_1") // logs again instead of staying deduped
+    expect(warnings.map((warning) => warning.fields?.["blocker"])).toEqual(["executing", "host-busy", "executing"])
+  })
+
+  test("forget drops a stopped session's blocker so it is logged fresh if the session ever blocks again", async () => {
+    const { probe, warnings } = harness({ executing: () => true })
+    await probe.isIdle("ses_1")
+    probe.forget("ses_1")
+    expect(probe.blockerOf("ses_1")).toBeUndefined()
+    await probe.isIdle("ses_1")
+    expect(warnings).toHaveLength(2)
+  })
+
+  test("a failing read is noted as probe-error, logged, and rethrown for the watcher's fail-closed line", async () => {
+    const failure = new Error("host read down")
+    const { probe, warnings } = harness({ backgroundBusy: async () => Promise.reject(failure) })
+    await expect(probe.isIdle("ses_1")).rejects.toBe(failure)
+    expect(warnings[0]!.fields).toEqual({ sessionID: "ses_1", blocker: "probe-error" })
+    expect(probe.blockerOf("ses_1")).toBe("probe-error")
   })
 })
