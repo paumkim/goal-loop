@@ -78,6 +78,8 @@
 <!-- behavior-change: stream-idle-parent-inflight — the stream-idle judge waits for the owner execution to be over: a quiet window mid-turn (long tool call, reasoning gap, or a reloaded instance) no longer scores partial work as the turn report or stamps the straggler flag that swallows the real turn end. The router checks the terminal-event-fed tracker and the host busy stamp (discounted only for an observed end), wired from the event pump; docs/judge-flow.md states the contract. Pinned in test/runtime/internal-wake.test.ts. -->
 <!-- behavior-change: clean-machine-bringup — automated merge-next note for clean-machine-bringup: 6 tracked files changed; commits: pin the clean-machine toolchain and document its prerequisites; changed paths: CONTRIBUTING.md, README.md, docs/changelog.html, package.json, packages/coordinator/README.md, +1 more; no manual docs editing required -->
 <!-- changes:start -->
+<tr><td><code>2026-12-08 21:22 UTC</code></td><td>docs: fold changelog pending for work-scan-counter</td><td>commit</td></tr>
+<tr><td><code>2026-12-08 21:20 UTC</code></td><td>feat(work): count repeated belt scans in the reset recap</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 21:11 UTC</code></td><td>pin the clean-machine toolchain and document its prerequisites</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 21:00 UTC</code></td><td>stream-idle-parent-inflight: the judge waits for the owner execution to be over</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 20:44 UTC</code></td><td>fix(gate): read tracked symlinks and gitlinks without crashing</td><td>commit</td></tr>
@@ -106,12 +108,10 @@
 <tr><td><code>2026-12-07 23:49 UTC</code></td><td>facade-import-surface-smoke-test: pin every facade re-export to its implementation</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 23:42 UTC</code></td><td>docs-rag-assistant: replace the docs search bar with a RAG chat window</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 23:32 UTC</code></td><td>advancement-ledger-tail-read: bound the standby tick's ledger read</td><td>commit</td></tr>
-<tr><td><code>2026-12-07 23:14 UTC</code></td><td>cap-wall-headroom: validate optional snapshot fields through one table</td><td>commit</td></tr>
-<tr><td><code>2026-12-07 22:41 UTC</code></td><td>saved-work-doctor: surface preserved worktree work, never silently age it out</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-08 21:00 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-08 21:22 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
