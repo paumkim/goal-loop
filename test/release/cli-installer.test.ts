@@ -1283,6 +1283,21 @@ describe("install/uninstall round-trips byte-for-byte (formatting fidelity)", ()
     rmSync(home, { recursive: true, force: true });
   });
 
+  test("a single-line comment-only plugins array round-trips byte-for-byte", () => {
+    // `[ /* block */ ]` used to be broken into two lines on install, stranding the
+    // comment's trailing space on a line of its own; uninstall could not undo that.
+    const home = fakeHome();
+    for (const original of ['{\n  "plugins": [ /* block */ ]\n}\n', '{\n  "plugins": [ /* block */ ], "model": "test/model"\n}\n']) {
+      const file = writeGlobalConfig(home, "opencode.jsonc", original);
+      install([], { env: envFor(home), cwd: home });
+      expect(readFileSync(file, "utf8")).toContain(PLUGIN_SPEC);
+      const r = uninstall([], { env: envFor(home), cwd: home });
+      expect(r.code).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(original);
+    }
+    rmSync(home, { recursive: true, force: true });
+  });
+
   test("uninstalling an entry that owns its line leaves no blank line behind", () => {
     const home = fakeHome();
     const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    // c\n    "${PLUGIN_SPEC}"\n  ]\n}\n`);
