@@ -5827,6 +5827,21 @@
       "submittedAt": "2026-12-09T00:48:37Z",
       "mergedAt": "2026-12-09T00:51:59Z",
       "mergedInto": "dev"
+    },
+    "secret-scan-gate": {
+      "agent": "orchestrator",
+      "paths": "script/gate/secret-scan.ts,test/script/secret-scan.test.ts,package.json,script/README.md,script/gate/bloat-budget.json,docs/changelog.html",
+      "branch": "wt/secret-scan-gate",
+      "worktree": "worktree/wt-secret-scan-gate",
+      "status": "done",
+      "createdAt": "2026-12-09T01:39:21Z",
+      "activityAt": "2026-12-09T01:52:29Z",
+      "activity": "submitted secret-scan-gate — awaiting merge",
+      "session": "ses_da78e781fffeE6WWwd8i2LS1pl",
+      "sessionAt": "2026-12-09T01:39:22Z",
+      "submittedAt": "2026-12-09T01:52:29Z",
+      "mergedAt": "2026-12-09T01:55:34Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
