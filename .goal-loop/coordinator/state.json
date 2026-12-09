@@ -6301,6 +6301,21 @@
       "submittedAt": "2026-12-09T17:44:28Z",
       "mergedAt": "2026-12-09T17:47:39Z",
       "mergedInto": "dev"
+    },
+    "work-loop-exhausted-continue": {
+      "agent": "orchestrator",
+      "paths": "src/plugin/goal-loop/work-exhausted.ts,src/plugin/goal-loop/work-watcher.ts,src/plugin/hooks/events.ts,src/plugin/setup.ts,test/plugin/work-loop.test.ts,test/plugin/event-pump-prune.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html,script/gate/bloat-budget.json,script/gate/codequality.ts",
+      "branch": "wt/work-loop-exhausted-continue",
+      "worktree": "worktree/wt-work-loop-exhausted-continue",
+      "status": "done",
+      "createdAt": "2026-12-09T21:35:24Z",
+      "activityAt": "2026-12-09T21:45:50Z",
+      "activity": "submitted work-loop-exhausted-continue — awaiting merge",
+      "session": "ses_da387abd1ffeySUv1syJhdXNll",
+      "sessionAt": "2026-12-09T21:35:24Z",
+      "submittedAt": "2026-12-09T21:45:50Z",
+      "mergedAt": "2026-12-09T22:00:31Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
