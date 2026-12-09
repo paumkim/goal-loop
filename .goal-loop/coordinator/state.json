@@ -6142,6 +6142,21 @@
       "submittedAt": "2026-12-09T10:17:45Z",
       "mergedAt": "2026-12-09T10:53:49Z",
       "mergedInto": "dev"
+    },
+    "sanitize-dead-span-merge": {
+      "agent": "build",
+      "paths": "src/core/ui/sanitize.ts,test/runtime/sanitize.test.ts",
+      "branch": "wt/sanitize-dead-span-merge",
+      "worktree": "worktree/wt-sanitize-dead-span-merge",
+      "status": "done",
+      "createdAt": "2026-12-09T11:30:47Z",
+      "activityAt": "2026-12-09T11:53:19Z",
+      "activity": "submitted sanitize-dead-span-merge — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T11:30:47Z",
+      "submittedAt": "2026-12-09T11:53:19Z",
+      "mergedAt": "2026-12-09T11:57:19Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
