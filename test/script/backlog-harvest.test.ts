@@ -50,6 +50,8 @@ describe("candidateToItem", () => {
     })
     expect(candidateToItem(candidate({ marker: "TODO" })).priority).toBe(3)
     expect(candidateToItem(candidate({ marker: "XXX" })).priority).toBe(4)
+    expect(candidateToItem(candidate({ marker: "BUG" })).priority).toBe(2)
+    expect(candidateToItem(candidate({ marker: "OPTIMIZE" })).priority).toBe(4)
   })
 })
 
