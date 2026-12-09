@@ -848,6 +848,47 @@ describe("uninstall delete message claims only what it observed (regression)", (
   });
 });
 
+describe("uninstall keeps the user's comments and reports the entry it actually removed", () => {
+  test("a comment inside the emptied plugins array keeps the property", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  "plugins": [\n    // keep me\n    "${PLUGIN_SPEC}"\n  ]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    const text = readFileSync(file, "utf8");
+    expect(text).toContain("// keep me");
+    expect(text).toContain('"plugins"');
+    expect(text).not.toContain(PLUGIN_SPEC);
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("a config file that still holds the user's comment is kept, not deleted", () => {
+    const home = fakeHome();
+    const file = writeGlobalConfig(home, "opencode.jsonc", `{\n  // my config\n  "plugins": ["${PLUGIN_SPEC}"]\n}\n`);
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(existsSync(file)).toBe(true);
+    expect(readFileSync(file, "utf8")).toContain("// my config");
+    expect(r.stdout).not.toContain("only install's skeleton remained");
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  test("the removed-entry report names the entry that was there, not the static spec", () => {
+    const home = fakeHome();
+    const dev = "github:paumkim/goal-loop#2a5b33a09054afd91f82d0a97b0d53d76b8b4ca2";
+    const file = writeGlobalConfig(
+      home,
+      "opencode.jsonc",
+      `{\n  "model": "x",\n  "plugins": [\n    {"package":"${dev}","options":{"update":{"channel":"dev","mode":"auto"}}}\n  ]\n}\n`,
+    );
+    const r = uninstall([], { env: envFor(home), cwd: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain(dev);
+    expect(r.stdout).not.toContain(PLUGIN_SPEC);
+    expect(readFileSync(file, "utf8")).not.toContain(dev);
+    rmSync(home, { recursive: true, force: true });
+  });
+});
+
 describe("status classifies the opencode probe honestly (regression)", () => {
   test("probeOpencodeVersion maps ENOENT, timeout, spawn errors, exit codes, signals and success", () => {
     expect(probeOpencodeVersion({ error: { code: "ENOENT" } } as never)).toBe("not found on PATH");
