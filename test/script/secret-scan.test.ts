@@ -47,6 +47,22 @@ describe("secret shapes", () => {
     })
   }
 
+  test("detects a token whose last character is a non-word character", () => {
+    // A base64url body can end in `-`: a trailing `\b` has no boundary there before a space, so a
+    // fixed-length token was missed whole and a variable-length one was reported without its tail.
+    const cases: ReadonlyArray<readonly [string, string]> = [
+      ["google-api-key", fake("AIza", run("B", 34), "-")],
+      ["slack-token", fake(SLACK_TOKEN, "-")],
+      ["openai-style-key", fake(OPENAI_KEY, "-")],
+      ["jwt", fake(JWT, "-")],
+    ]
+    for (const [kind, value] of cases) {
+      const findings = scanText("f.ts", value)
+      expect(findings.map((finding) => finding.kind)).toEqual([kind])
+      expect(findings[0]?.value).toBe(value)
+    }
+  })
+
   test("ordinary code is not flagged", () => {
     const ordinary = [
       'const sha = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"',
