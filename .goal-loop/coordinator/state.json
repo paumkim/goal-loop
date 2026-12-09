@@ -6277,13 +6277,15 @@
       "paths": ".agents/skills,AGENTS.md,GLOSSARY.md,SPEC.md,docs/changelog.html,package.json,packages/coordinator/README.md,packages/coordinator/bin/advancement-checklist,packages/coordinator/bin/coordinator,packages/coordinator/test/advancement-checklist.test.ts,src/core/foundation/bootstrap.ts,test/coordinator/bootstrap.test.ts,test/docs/clean-code-habits.test.ts,test/release/package-integrity.test.ts",
       "branch": "wt/swappable-cleancode-skill",
       "worktree": "worktree/wt-swappable-cleancode-skill",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-09T16:28:04Z",
       "activityAt": "2026-12-09T16:45:47Z",
       "activity": "submitted swappable-cleancode-skill — awaiting merge",
       "session": "ses_da46297eefferl9JMBORq7HQ71",
       "sessionAt": "2026-12-09T16:28:04Z",
-      "submittedAt": "2026-12-09T16:45:47Z"
+      "submittedAt": "2026-12-09T16:45:47Z",
+      "mergedAt": "2026-12-09T17:02:27Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
