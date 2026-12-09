@@ -5938,12 +5938,27 @@
       "paths": "src/plugin/goal-loop/work-belt.ts,src/plugin/goal-loop/work-directive.ts,test/plugin/work-loop.test.ts,SPEC.md,docs/changelog.html,script/gate/bloat-budget.json,script/gate/codequality.ts",
       "branch": "wt/widen-work-belt",
       "worktree": "worktree/wt-widen-work-belt",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-09T04:02:57Z",
-      "activityAt": "2026-12-09T04:02:57Z",
-      "activity": "claimed widen-work-belt — ready for work",
+      "activityAt": "2026-12-09T04:20:25Z",
+      "activity": "submitted widen-work-belt — awaiting merge",
       "session": "ses_da771f84dffeW79JnjS9TXI3Ra",
-      "sessionAt": "2026-12-09T04:02:57Z"
+      "sessionAt": "2026-12-09T04:02:57Z",
+      "submittedAt": "2026-12-09T04:20:25Z",
+      "mergedAt": "2026-12-09T04:29:12Z",
+      "mergedInto": "dev"
+    },
+    "installer-uninstall-fidelity": {
+      "agent": "build",
+      "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts,SPEC.md",
+      "branch": "wt/installer-uninstall-fidelity",
+      "worktree": "worktree/wt-installer-uninstall-fidelity",
+      "status": "claimed",
+      "createdAt": "2026-12-09T04:21:39Z",
+      "activityAt": "2026-12-09T04:21:39Z",
+      "activity": "claimed installer-uninstall-fidelity — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T04:21:39Z"
     }
   },
   "mergeLock": null,
