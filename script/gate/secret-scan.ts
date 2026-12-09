@@ -20,7 +20,7 @@
  * is executed directly.
  */
 import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { lstatSync, readFileSync, readlinkSync } from "node:fs"
 import { join } from "node:path"
 
 const ROOT = join(import.meta.dir, "..", "..")
@@ -90,6 +90,35 @@ export function isBinary(bytes: Uint8Array): boolean {
 }
 
 /**
+ * Tracked paths read from one checkout, as path-to-text. A tracked path is not always a regular
+ * file: a symlink's blob is its target text (following it would scan bytes outside the tree, and
+ * a dangling one throws), a gitlink (submodule) is a directory, and a file deleted from this
+ * checkout still exists in the index. Read what git stores, skip what has no file content here,
+ * and never crash the gate on an odd tree.
+ */
+export function readTrackedFiles(root: string, paths: readonly string[]): Record<string, string> {
+  const files: Record<string, string> = {}
+  for (const path of paths) {
+    const full = join(root, path)
+    let bytes: Uint8Array
+    try {
+      const stat = lstatSync(full)
+      if (stat.isSymbolicLink()) bytes = Buffer.from(readlinkSync(full))
+      else if (!stat.isFile()) continue
+      else bytes = readFileSync(full)
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code
+      // Tracked but absent here (a deletion in this checkout): a fresh checkout still scans it.
+      if (code === "ENOENT" || code === "ENOTDIR") continue
+      throw error
+    }
+    if (isBinary(bytes)) continue
+    files[path] = Buffer.from(bytes).toString("utf8")
+  }
+  return files
+}
+
+/**
  * Every credential-shaped match in one file's text, minus exact placeholders. Only an exact
  * match is allowed, never a prefix or a substring, so an allowlisted fake cannot hide a
  * different value beside it.
@@ -133,12 +162,7 @@ function main(): void {
     process.exit(2)
   }
   const listed = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
-  const files: Record<string, string> = {}
-  for (const path of listed.split("\0").filter((p) => p.length > 0)) {
-    const bytes = readFileSync(join(ROOT, path))
-    if (isBinary(bytes)) continue
-    files[path] = bytes.toString("utf8")
-  }
+  const files = readTrackedFiles(ROOT, listed.split("\0").filter((path) => path.length > 0))
   const findings = scanFiles(files)
   if (findings.length > 0) {
     console.error(formatFindings(findings))
