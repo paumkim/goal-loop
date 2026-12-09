@@ -2923,7 +2923,7 @@ do_peers() {
 }
 
 show_help() {
-  printf 'usage: coordinator <claim|pickup|heartbeat|submit|release|merge-next|merge-done|merge-abort|merge-status|await-merge|migrate-worktree-dir|status|queue|checklist|doctor|identify|peers> [--help]\n'
+  printf 'usage: coordinator <claim|pickup|heartbeat|submit|release|merge-next|merge-done|merge-abort|merge-status|await-merge|migrate-worktree-dir|recover|status|queue|checklist|doctor|identify|peers> [--help]\n'
   printf '  claim <task> --agent <you> --paths <scope> [--force]   claim a wt/<slug> lease (existing lease and overlapping live paths need --force)\n'
   printf '  pickup <slug> --agent <you>                      reclaim a stale claimed lease with its recorded paths; prints resume steps (hygiene + check before submit)\n'
   printf '  heartbeat [--note "<text>"] [--slug <lease>]          stamp the live lease activity time and optional "what I am working on" note (peers shows active vs idle)\n'
