@@ -5977,6 +5977,21 @@
       "submittedAt": "2026-12-09T05:07:44Z",
       "mergedAt": "2026-12-09T05:10:42Z",
       "mergedInto": "dev"
+    },
+    "jsonc-unterminated-comment": {
+      "agent": "build",
+      "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts,SPEC.md",
+      "branch": "wt/jsonc-unterminated-comment",
+      "worktree": "worktree/wt-jsonc-unterminated-comment",
+      "status": "done",
+      "createdAt": "2026-12-09T05:54:36Z",
+      "activityAt": "2026-12-09T05:59:41Z",
+      "activity": "submitted jsonc-unterminated-comment — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T05:54:36Z",
+      "submittedAt": "2026-12-09T05:59:41Z",
+      "mergedAt": "2026-12-09T06:02:46Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
