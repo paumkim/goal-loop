@@ -6007,6 +6007,21 @@
       "submittedAt": "2026-12-09T06:18:45Z",
       "mergedAt": "2026-12-09T06:21:48Z",
       "mergedInto": "dev"
+    },
+    "update-main-skips-prerelease": {
+      "agent": "build",
+      "paths": "bin/goal-loop.mjs,test/script/updates.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/update-main-skips-prerelease",
+      "worktree": "worktree/wt-update-main-skips-prerelease",
+      "status": "done",
+      "createdAt": "2026-12-09T06:34:26Z",
+      "activityAt": "2026-12-09T06:39:09Z",
+      "activity": "submitted update-main-skips-prerelease — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T06:34:26Z",
+      "submittedAt": "2026-12-09T06:39:09Z",
+      "mergedAt": "2026-12-09T06:42:12Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
