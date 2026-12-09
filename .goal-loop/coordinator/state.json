@@ -6037,6 +6037,21 @@
       "submittedAt": "2026-12-09T06:50:14Z",
       "mergedAt": "2026-12-09T06:53:15Z",
       "mergedInto": "dev"
+    },
+    "get-event-detail-output-cap": {
+      "agent": "build",
+      "paths": "packages/local-context/src/retrieval.ts,packages/local-context/test/retrieval.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/get-event-detail-output-cap",
+      "worktree": "worktree/wt-get-event-detail-output-cap",
+      "status": "done",
+      "createdAt": "2026-12-09T07:02:06Z",
+      "activityAt": "2026-12-09T07:07:36Z",
+      "activity": "submitted get-event-detail-output-cap — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T07:02:06Z",
+      "submittedAt": "2026-12-09T07:07:36Z",
+      "mergedAt": "2026-12-09T07:10:40Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
