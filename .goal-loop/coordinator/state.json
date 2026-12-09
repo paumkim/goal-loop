@@ -6052,6 +6052,21 @@
       "submittedAt": "2026-12-09T07:07:36Z",
       "mergedAt": "2026-12-09T07:10:40Z",
       "mergedInto": "dev"
+    },
+    "token-pattern-trailing-dash": {
+      "agent": "build",
+      "paths": "packages/local-context/src/redact.ts,packages/local-context/test/redact.test.ts,script/gate/secret-scan.ts,test/script/secret-scan.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/token-pattern-trailing-dash",
+      "worktree": "worktree/wt-token-pattern-trailing-dash",
+      "status": "done",
+      "createdAt": "2026-12-09T07:20:25Z",
+      "activityAt": "2026-12-09T07:28:14Z",
+      "activity": "submitted token-pattern-trailing-dash — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T07:20:26Z",
+      "submittedAt": "2026-12-09T07:28:14Z",
+      "mergedAt": "2026-12-09T07:31:22Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
