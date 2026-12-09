@@ -5,8 +5,10 @@
  */
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ALLOWLIST, formatFindings, isBinary, maskSecret, scanFiles, scanText } from "../../script/gate/secret-scan.ts"
+import { ALLOWLIST, formatFindings, isBinary, maskSecret, readTrackedFiles, scanFiles, scanText } from "../../script/gate/secret-scan.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const SCRIPT = join(ROOT, "script", "gate", "secret-scan.ts")
@@ -97,7 +99,48 @@ describe("binary detection", () => {
   })
 })
 
+describe("tracked tree reads", () => {
+  test("symlinks are read as target text, never followed; gitlinks and absent paths are skipped", () => {
+    const root = mkdtempSync(join(tmpdir(), "secret-scan-tree-"))
+    try {
+      writeFileSync(join(root, "real.ts"), `const token = "${AWS_KEY}"`)
+      writeFileSync(join(root, "outside.ts"), `const token = "${GITHUB_TOKEN}"`)
+      symlinkSync("outside.ts", join(root, "link.ts"))
+      symlinkSync("gone.ts", join(root, "dangling.ts"))
+      mkdirSync(join(root, "submodule"))
+      const files = readTrackedFiles(root, ["real.ts", "link.ts", "dangling.ts", "submodule", "deleted.ts"])
+      expect(Object.keys(files)).toEqual(["real.ts", "link.ts", "dangling.ts"])
+      expect(files["link.ts"]).toBe("outside.ts")
+      expect(scanFiles(files).map((finding) => finding.kind)).toEqual(["aws-access-key-id"])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("binary files are skipped", () => {
+    const root = mkdtempSync(join(tmpdir(), "secret-scan-tree-"))
+    try {
+      writeFileSync(join(root, "blob.bin"), Buffer.from([0x61, 0x00, 0x62]))
+      expect(readTrackedFiles(root, ["blob.bin"])).toEqual({})
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
 describe("CLI", () => {
+  test("--help prints the usage and exits 0", () => {
+    const result = spawnSync("bun", [SCRIPT, "--help"], { cwd: ROOT, encoding: "utf8" })
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("usage: bun script/gate/secret-scan.ts")
+  })
+
+  test("an unknown argument is a usage error", () => {
+    const result = spawnSync("bun", [SCRIPT, "--bogus"], { cwd: ROOT, encoding: "utf8" })
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain("usage:")
+  })
+
   test("the tracked tree is clean and the gate reports it", () => {
     const result = spawnSync("bun", [SCRIPT], { cwd: ROOT, encoding: "utf8" })
     expect(result.status).toBe(0)
