@@ -348,6 +348,14 @@ export function addPluginText(text, spec = PLUGIN_SPEC) {
     const inner = text.slice(arr.start + 1, arr.end - 1);
     const kept = inner.trim();
     if (kept) {
+      // A single-line array (`[ /* c */ ]`) stays single-line: the entry goes inline right
+      // before the bracket, so uninstall removes just the entry and the original bytes come
+      // back. Breaking the array into two lines stranded the comment's trailing space.
+      if (!inner.includes("\n") && !inner.includes(",")) {
+        const before = text[arr.end - 2] ?? "";
+        const sep = before === "" || /\s/.test(before) ? "" : " ";
+        return { text: text.slice(0, arr.end - 1) + `${sep}${entry}` + text.slice(arr.end - 1), already: false };
+      }
       // Comments between [ and ] keep their lines: the entry goes on a line of its own just
       // before the closing bracket, so uninstall drops exactly that line and restores the
       // original bytes (an inline `entry // comment` left an extra space on removal).
