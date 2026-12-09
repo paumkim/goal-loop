@@ -73,6 +73,7 @@ const TOKEN_PATTERNS: readonly RegExp[] = [
   /\bASIA[0-9A-Z]{16}\b/g,
   /\bAIza[0-9A-Za-z_-]{35,}/g,
   /\bnpm_[A-Za-z0-9]{30,}\b/g,
+  /\bAGE-SECRET-KEY-1[0-9A-Z]{20,}/g,
   /\bhf_[A-Za-z0-9]{30,}\b/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
@@ -88,7 +89,7 @@ const BASIC_AUTH_FLAG = /(^|\s)(-u|--user)(=|\s+)[^\s"';,]+/g
 /** CLI flag `--sensitive-key value` / `--sensitive-key=value`, shell `KEY=value`, `KEY: value`. */
 const FLAG_OR_ASSIGN = new RegExp(`(--?${KEY_SEGMENT_SOURCE}(?:=|\\s+))${VALUE_SOURCE}`, "gi")
 const COLON_ASSIGN = new RegExp(`\\b(${KEY_SEGMENT_SOURCE}\\s*:\\s*)${VALUE_SOURCE}`, "gi")
-const EQUALS_ASSIGN = new RegExp(`\\b(${KEY_SEGMENT_SOURCE}=)${VALUE_SOURCE}`, "gi")
+const EQUALS_ASSIGN = new RegExp(`\\b(${KEY_SEGMENT_SOURCE}\\s*=\\s*)${VALUE_SOURCE}`, "gi")
 
 /** Redact secrets in a free-form string. `extraPatterns` are user-configured regex sources. */
 export function redactSecrets(text: string, extraPatterns: readonly RegExp[] = []): string {
