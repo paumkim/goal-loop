@@ -93,13 +93,12 @@ interface StartupScaffoldOptions {
  */
 /**
  * Seed every skill under the plugin checkout's `.agents/skills/` into the project,
- * create-if-missing only. This is what makes the cleancode merge gate reproducible on a
- * clean machine: the shipped plugin carries its skills, bootstrap lands them in each repo,
- * and the advancement checklist finds the configured hygiene script where it expects it.
- * Swapping a skill is dropping a directory in the plugin root (or editing the seeded copy in
- * the project) plus pointing the coordinator's `cleancode` config at it. A user's edited copy
- * always wins (never overwritten). No plugin root -> silent skip (direct unit calls); a
- * plugin root without a skills dir -> traced note.
+ * create-if-missing only, so the cleancode gate stays reproducible on a clean machine:
+ * the shipped plugin carries its skills and the checklist finds the configured
+ * hygiene script. Swapping one is dropping a directory in the plugin root (or editing
+ * the seeded copy) plus pointing the coordinator's `cleancode` config at it; a user's
+ * edited copy always wins. No plugin root -> silent skip (direct unit calls); no
+ * skills dir -> traced note.
  */
 const seedSkills = (
   projectRoot: string,

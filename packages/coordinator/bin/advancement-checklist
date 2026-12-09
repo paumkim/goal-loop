@@ -216,10 +216,7 @@ if [ -n "${GOAL_LOOP_HYGIENE_SCRIPT:-}" ]; then
     *) hygiene_script="$repo/$GOAL_LOOP_HYGIENE_SCRIPT" ;;
   esac
 fi
-hygiene_label="$hygiene_script"
-case "$hygiene_label" in
-  "$repo"/*) hygiene_label="${hygiene_label#"$repo"/}" ;;
-esac
+hygiene_label="${hygiene_script#"$repo"/}"
 fix_cleancode="run '$hygiene_label <touched source paths>' in the merged tree, fix the reported errors, apply the clean-code habits (.agents/skills/$cleancode_skill/SKILL.md), keep style-only cleanup separate from behavior changes, commit, then re-run: coordinator merge-next"
 source_pattern='\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|rb|php|cs|c|h|cpp|swift|sh|sql)$'
 
