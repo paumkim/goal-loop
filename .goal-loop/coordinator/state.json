@@ -6242,6 +6242,48 @@
       "submittedAt": "2026-12-09T15:08:47Z",
       "mergedAt": "2026-12-09T15:13:45Z",
       "mergedInto": "dev"
+    },
+    "opencode-adapter-contract": {
+      "agent": "build",
+      "paths": "packages/loop/src/opencode.ts,packages/loop/test/opencode.test.ts",
+      "branch": "wt/opencode-adapter-contract",
+      "worktree": "worktree/wt-opencode-adapter-contract",
+      "status": "done",
+      "createdAt": "2026-12-09T15:30:52Z",
+      "activityAt": "2026-12-09T15:30:52Z",
+      "activity": "claimed opencode-adapter-contract — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T15:30:52Z",
+      "releasedAt": "2026-12-09T15:32:11Z",
+      "releaseReason": "released"
+    },
+    "work-idle-probe": {
+      "agent": "savant",
+      "paths": "src/plugin/goal-loop,src/plugin/setup.ts,test/plugin",
+      "branch": "wt/work-idle-probe",
+      "worktree": "worktree/wt-work-idle-probe",
+      "status": "done",
+      "createdAt": "2026-12-09T16:07:42Z",
+      "activityAt": "2026-12-09T16:28:13Z",
+      "activity": "submitted work-idle-probe — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T16:07:42Z",
+      "submittedAt": "2026-12-09T16:28:13Z",
+      "mergedAt": "2026-12-09T16:48:05Z",
+      "mergedInto": "dev"
+    },
+    "swappable-cleancode-skill": {
+      "agent": "savant",
+      "paths": ".agents/skills,AGENTS.md,GLOSSARY.md,SPEC.md,docs/changelog.html,package.json,packages/coordinator/README.md,packages/coordinator/bin/advancement-checklist,packages/coordinator/bin/coordinator,packages/coordinator/test/advancement-checklist.test.ts,src/core/foundation/bootstrap.ts,test/coordinator/bootstrap.test.ts,test/docs/clean-code-habits.test.ts,test/release/package-integrity.test.ts",
+      "branch": "wt/swappable-cleancode-skill",
+      "worktree": "worktree/wt-swappable-cleancode-skill",
+      "status": "submitted",
+      "createdAt": "2026-12-09T16:28:04Z",
+      "activityAt": "2026-12-09T16:45:47Z",
+      "activity": "submitted swappable-cleancode-skill — awaiting merge",
+      "session": "ses_da46297eefferl9JMBORq7HQ71",
+      "sessionAt": "2026-12-09T16:28:04Z",
+      "submittedAt": "2026-12-09T16:45:47Z"
     }
   },
   "mergeLock": null,
