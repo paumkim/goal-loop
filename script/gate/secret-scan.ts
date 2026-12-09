@@ -36,12 +36,14 @@ export const PATTERNS: readonly SecretPattern[] = [
   { kind: "private-key", pattern: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]{60,}?-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----/g },
   { kind: "aws-access-key-id", pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
   { kind: "github-token", pattern: /\b(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{22,}\b/g },
-  { kind: "google-api-key", pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g },
-  { kind: "slack-token", pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g },
+  // A body whose class includes `-` takes no trailing `\b` (no boundary after a non-word char at
+  // the end of a token) and an unbounded tail, so a key ending in `-` is still reported whole.
+  { kind: "google-api-key", pattern: /\bAIza[0-9A-Za-z_-]{35,}/g },
+  { kind: "slack-token", pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}/g },
   { kind: "stripe-key", pattern: /\b[rs]k_(?:live|test)_[A-Za-z0-9]{20,}\b/g },
-  { kind: "openai-style-key", pattern: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}\b/g },
+  { kind: "openai-style-key", pattern: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}/g },
   { kind: "npm-token", pattern: /\bnpm_[A-Za-z0-9]{36}\b/g },
-  { kind: "jwt", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
+  { kind: "jwt", pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
   { kind: "url-credentials", pattern: /[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@/gi },
 ]
 

@@ -53,21 +53,25 @@ const isSensitiveKey = (key: string): boolean => {
 /** PEM blocks: `-----BEGIN ... PRIVATE KEY----- ... -----END ... PRIVATE KEY-----`. */
 const PEM_BLOCK = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/g
 
-/** Well-known token shapes. */
+/** Well-known token shapes.
+ *  A body whose class includes `-` takes no trailing `\b`: `-` is a non-word character, so at the
+ *  end of a token there is no boundary before a space or end of string and the secret survived.
+ *  Its quantifier is unbounded so the whole run is consumed; over-redaction is safe, a leak is not.
+ *  Word-character-only bodies keep `\b`. */
 const TOKEN_PATTERNS: readonly RegExp[] = [
-  /\bsk-ant-[A-Za-z0-9_-]{16,}\b/g,
-  /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}\b/g,
+  /\bsk-ant-[A-Za-z0-9_-]{16,}/g,
+  /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{16,}\b/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
-  /\bglpat-[A-Za-z0-9_-]{16,}\b/g,
-  /\bxox[abprs]-[A-Za-z0-9-]{8,}\b/g,
-  /\bxapp-[A-Za-z0-9-]{8,}\b/g,
+  /\bglpat-[A-Za-z0-9_-]{16,}/g,
+  /\bxox[abprs]-[A-Za-z0-9-]{8,}/g,
+  /\bxapp-[A-Za-z0-9-]{8,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\bASIA[0-9A-Z]{16}\b/g,
-  /\bAIza[0-9A-Za-z_-]{35}\b/g,
+  /\bAIza[0-9A-Za-z_-]{35,}/g,
   /\bnpm_[A-Za-z0-9]{30,}\b/g,
   /\bhf_[A-Za-z0-9]{30,}\b/g,
-  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,
   /\bBasic\s+[A-Za-z0-9+/=]+/gi,
   /(?<=:\/\/)[^\s:@/]+:[^\s@/]+(?=@)/g,

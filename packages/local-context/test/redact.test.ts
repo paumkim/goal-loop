@@ -37,6 +37,19 @@ describe("redactSecrets", () => {
     expect(redactSecrets("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFEMSsa_XYZ")).not.toContain("dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFEMSsa_XYZ")
   })
 
+  test("scrubs token shapes whose last character is a non-word character", () => {
+    // A base64url body can end in `-`. A trailing `\b` then has no boundary before a space or the
+    // end of the string: a fixed-length token survived whole, a variable-length one left its tail.
+    const googleKey = "AIza" + "B".repeat(34) + "-"
+    expect(redactSecrets(`see ${googleKey} here`)).not.toContain(googleKey)
+    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0." + "f".repeat(10) + "-"
+    expect(redactSecrets(`bearer ${jwt} x`)).toBe("bearer [REDACTED] x")
+    const slack = "xapp-" + "1A2B3C4D5E" + "-"
+    expect(redactSecrets(`slack ${slack} x`)).toBe("slack [REDACTED] x")
+    const skToken = "sk-" + "a".repeat(20) + "-"
+    expect(redactSecrets(`curl ${skToken} x`)).toBe("curl [REDACTED] x")
+  })
+
   test("scrubs PEM private key blocks", () => {
     const pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBg\n-----END PRIVATE KEY-----"
     const out = redactSecrets(`key material: ${pem}`)
