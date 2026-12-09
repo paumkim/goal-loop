@@ -42,7 +42,11 @@ class RecentIds {
  * A turn is judged only once its provider stream goes quiet. `session.execution.succeeded` is not that
  * signal: the host can emit it while the final report is still streaming, and judging there reads a
  * half-written report. Streaming deltas and tool calls are the liveness signal; when none arrives for
- * this window the turn has actually stopped streaming and is ready to judge.
+ * this window the turn has stopped streaming and is ready to judge.
+ *
+ * Quiet is not finished: a long tool call or a reasoning gap emits no delta while the execution is
+ * still in flight, and judging there scores partial work as the turn's report. The execution's own
+ * terminal event re-arms this window, so waiting for it loses no turn end.
  */
 export const STREAM_IDLE_MS = 400
 
@@ -52,10 +56,15 @@ export function createRouter(input: {
   background: BackgroundTracker
   log: Logger
   compactor: AutoCompactor
+  /**
+   * Host-authoritative busy probe for the goal owner, spanning a plugin reload (the in-memory tracker
+   * cannot). The plugin wires it to the host's busy/idle stamps; tests substitute a fake.
+   */
+  parentBusy?: (sessionID: string) => Promise<boolean>
   /** A turn failed with the provider's error; the work loop uses it to rotate a dead model. */
   onExecutionFailed?: (sessionID: string, error: FailureInfo | undefined) => void
 }) {
-  const { controller, background, log, compactor, onExecutionFailed } = input
+  const { controller, background, log, compactor, parentBusy, onExecutionFailed } = input
   const recent = new RecentIds()
   const fail = (error: unknown) => log.error("goal event handler failed", { error: String(error) })
   /** Pending idle timers, one per session: live streaming or tool work keeps pushing the turn end out. */
@@ -80,8 +89,11 @@ export function createRouter(input: {
     if (pending !== undefined) clearTimeout(pending)
     const timer = setTimeout(() => {
       streamIdle.delete(sessionID)
-      // The session's own stream stopped: this is the single judge trigger. No terminal event is consulted.
-      guard(() => {
+      guard(async () => {
+        // A quiet stream is not a finished turn. The tracker is fed by terminal events only, so it
+        // spans the whole execution including long tools and reasoning gaps; the host stamp adds
+        // the reload-proof half. A busy owner re-arms on its next activity or terminal event.
+        if (background.executionInFlight(sessionID) || await parentBusy?.(sessionID)) return
         const settled = Promise.resolve(controller.onExecutionSucceeded(sessionID))
         void settled.catch(fail)
         return settled.then(() => controller.onBackgroundDrained(), () => controller.onBackgroundDrained())

@@ -29,7 +29,7 @@ describe("event router drain ordering", () => {
     const route = createRouter({
       controller: controller as any,
       background: {
-        executionStarted: () => {}, executionEnded: () => {}, sessionCreated: () => {}, sessionDeleted: () => {},
+        executionStarted: () => {}, executionEnded: () => {}, executionInFlight: () => false, sessionCreated: () => {}, sessionDeleted: () => {},
         internalAgentOf: () => undefined,
       } as any,
       log: { info() {}, warn() {}, error() {} } as any,

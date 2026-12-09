@@ -12,6 +12,7 @@ import { isSessionId } from "../../core/coordinator/coordinator-wait.ts"
 import { removeSessionHandoff } from "../goal-loop/work-directive.ts"
 import { createRouter } from "../../runtime/events.ts"
 import { extractSessionReportText, saveSessionReport } from "../../runtime/session-reports.ts"
+import { hostSessionBusy } from "./standby.ts"
 
 export interface EventPumpDeps {
   readonly ctx: Plugin.Context
@@ -50,6 +51,9 @@ export function startEventPump(deps: EventPumpDeps): void {
     background,
     log,
     compactor,
+    // The host's busy/idle stamps span a whole execution, including across a plugin reload that
+    // empties the in-memory tracker. Discount a stamp only when this instance observed the end.
+    parentBusy: (sessionID) => hostSessionBusy(ctx, sessionID, { endedAfterMs: background.lastExecutionEndedAt(sessionID) }),
     onExecutionFailed: onSessionFailure,
   })
   const terminalTypes = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
