@@ -5848,24 +5848,28 @@
       "paths": "src/runtime/events.ts,src/plugin/hooks/events.ts,test/runtime,SPEC.md,docs/changelog.html,docs/judge-flow.md,script/gate/bloat-budget.json",
       "branch": "wt/stream-idle-parent-inflight",
       "worktree": "worktree/wt-stream-idle-parent-inflight",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-09T02:38:40Z",
-      "activityAt": "2026-12-09T02:38:40Z",
-      "activity": "claimed stream-idle-parent-inflight — ready for work",
+      "activityAt": "2026-12-09T02:54:14Z",
+      "activity": "submitted stream-idle-parent-inflight — awaiting merge",
       "session": "ses_da782e952ffeLJ6FPahqD0PDSw",
-      "sessionAt": "2026-12-09T02:38:40Z"
+      "sessionAt": "2026-12-09T02:38:40Z",
+      "submittedAt": "2026-12-09T02:54:14Z",
+      "mergedAt": "2026-12-09T03:10:41Z",
+      "mergedInto": "dev"
     },
     "work-scan-counter": {
       "agent": "build",
       "paths": "src/plugin/goal-loop/work-watcher.ts,src/plugin/goal-loop/work-directive.ts,src/core/telemetry/todo-candidates.ts,script/diag/backlog-harvest.ts,script/gate/bloat-budget.json,script/gate/codequality.ts,.goal-loop/changelog-pending/work-scan-counter.md,test/plugin/work-loop.test.ts,test/core/todo-candidates.test.ts,test/core/todo-candidates-collect.test.ts,test/script/backlog-harvest.test.ts",
       "branch": "wt/work-scan-counter",
       "worktree": "worktree/wt-work-scan-counter",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-09T02:45:32Z",
-      "activityAt": "2026-12-09T02:45:32Z",
-      "activity": "claimed work-scan-counter — ready for work",
+      "activityAt": "2026-12-09T03:03:05Z",
+      "activity": "submitted work-scan-counter — awaiting merge",
       "session": "ses_da771f84dffeW79JnjS9TXI3Ra",
-      "sessionAt": "2026-12-09T02:45:32Z"
+      "sessionAt": "2026-12-09T02:45:32Z",
+      "submittedAt": "2026-12-09T03:03:05Z"
     },
     "secret-scan-tracked-tree-edges": {
       "agent": "build",
@@ -5881,6 +5885,31 @@
       "submittedAt": "2026-12-09T02:45:00Z",
       "mergedAt": "2026-12-09T02:48:04Z",
       "mergedInto": "dev"
+    },
+    "clean-machine-bringup": {
+      "agent": "subq",
+      "paths": "package.json,CONTRIBUTING.md,README.md,packages/coordinator/README.md,test/release/ci-workflow.test.ts",
+      "branch": "wt/clean-machine-bringup",
+      "worktree": "worktree/wt-clean-machine-bringup",
+      "status": "submitted",
+      "createdAt": "2026-12-09T02:54:14Z",
+      "activityAt": "2026-12-09T03:01:23Z",
+      "activity": "submitted clean-machine-bringup — awaiting merge",
+      "session": "ses_da7550e90ffe7J4R0eD2AlHVlJ",
+      "sessionAt": "2026-12-09T02:54:14Z",
+      "submittedAt": "2026-12-09T03:01:23Z"
+    },
+    "ignore-trailing-slash-dirs": {
+      "agent": "build",
+      "paths": "packages/local-context/src/ignore.ts,packages/local-context/test/ignore.test.ts",
+      "branch": "wt/ignore-trailing-slash-dirs",
+      "worktree": "worktree/wt-ignore-trailing-slash-dirs",
+      "status": "claimed",
+      "createdAt": "2026-12-09T03:09:19Z",
+      "activityAt": "2026-12-09T03:09:19Z",
+      "activity": "claimed ignore-trailing-slash-dirs — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T03:09:19Z"
     }
   },
   "mergeLock": null,
