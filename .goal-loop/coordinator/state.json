@@ -5953,12 +5953,15 @@
       "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts,SPEC.md",
       "branch": "wt/installer-uninstall-fidelity",
       "worktree": "worktree/wt-installer-uninstall-fidelity",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-09T04:21:39Z",
-      "activityAt": "2026-12-09T04:21:39Z",
-      "activity": "claimed installer-uninstall-fidelity — ready for work",
+      "activityAt": "2026-12-09T04:34:16Z",
+      "activity": "submitted installer-uninstall-fidelity — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-09T04:21:39Z"
+      "sessionAt": "2026-12-09T04:21:39Z",
+      "submittedAt": "2026-12-09T04:34:16Z",
+      "mergedAt": "2026-12-09T04:42:52Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
