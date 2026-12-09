@@ -6127,6 +6127,21 @@
       "submittedAt": "2026-12-09T09:53:21Z",
       "mergedAt": "2026-12-09T09:56:54Z",
       "mergedInto": "dev"
+    },
+    "install-overrides-documented": {
+      "agent": "build",
+      "paths": "docs/install.html,test/docs/docs-coverage.test.ts",
+      "branch": "wt/install-overrides-documented",
+      "worktree": "worktree/wt-install-overrides-documented",
+      "status": "done",
+      "createdAt": "2026-12-09T10:10:51Z",
+      "activityAt": "2026-12-09T10:17:45Z",
+      "activity": "submitted install-overrides-documented — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T10:10:51Z",
+      "submittedAt": "2026-12-09T10:17:45Z",
+      "mergedAt": "2026-12-09T10:53:49Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
