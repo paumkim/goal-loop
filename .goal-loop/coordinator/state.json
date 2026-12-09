@@ -5891,25 +5891,28 @@
       "paths": "package.json,CONTRIBUTING.md,README.md,packages/coordinator/README.md,test/release/ci-workflow.test.ts",
       "branch": "wt/clean-machine-bringup",
       "worktree": "worktree/wt-clean-machine-bringup",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-09T02:54:14Z",
       "activityAt": "2026-12-09T03:01:23Z",
       "activity": "submitted clean-machine-bringup — awaiting merge",
       "session": "ses_da7550e90ffe7J4R0eD2AlHVlJ",
       "sessionAt": "2026-12-09T02:54:14Z",
-      "submittedAt": "2026-12-09T03:01:23Z"
+      "submittedAt": "2026-12-09T03:01:23Z",
+      "mergedAt": "2026-12-09T03:18:30Z",
+      "mergedInto": "dev"
     },
     "ignore-trailing-slash-dirs": {
       "agent": "build",
       "paths": "packages/local-context/src/ignore.ts,packages/local-context/test/ignore.test.ts",
       "branch": "wt/ignore-trailing-slash-dirs",
       "worktree": "worktree/wt-ignore-trailing-slash-dirs",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-09T03:09:19Z",
-      "activityAt": "2026-12-09T03:09:19Z",
-      "activity": "claimed ignore-trailing-slash-dirs — ready for work",
+      "activityAt": "2026-12-09T03:11:22Z",
+      "activity": "submitted ignore-trailing-slash-dirs — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-09T03:09:19Z"
+      "sessionAt": "2026-12-09T03:09:19Z",
+      "submittedAt": "2026-12-09T03:11:22Z"
     }
   },
   "mergeLock": null,
