@@ -520,7 +520,7 @@
       "related": []
     },
     {
-      "status": "open",
+      "status": "done",
       "id": "judge-independence-default",
       "title": "Decide whether broad goals default to the independent second vote",
       "category": "product",
@@ -532,7 +532,8 @@
       "evidence": [
         "src/runtime/evaluator.ts consensus branch",
         "src/core/foundation/config.ts evaluator.consensus",
-        "docs/judge-flow.md"
+        "docs/judge-flow.md",
+        "Decided in judge-independence-default (2026-12-09): keep the opt-in default consensus 1, recorded in docs/judge-flow.md#consensus-default. A 2 default would fail closed with no independent model configured (default), inherit shares the worker model so it buys no independence, and the extra generation can hit the free-tier gate; verifyCommand corroborates goals that define one. No behavior change."
       ],
       "dedupeKeys": [
         "judge-independence-default",
