@@ -81,6 +81,7 @@
 <!-- behavior-change: ignore-trailing-slash-dirs — automated merge-next note for ignore-trailing-slash-dirs: 2 tracked files changed; commits: fix(local-context): match trailing-slash ignore patterns by their real scope; changed paths: packages/local-context/src/ignore.ts, packages/local-context/test/ignore.test.ts; no manual docs editing required -->
 <!-- behavior-change: widen-work-belt — the empty-belt rotation now runs every tree-reading gate check the project has: beltStepsFor adds one step per existing check:<name> script for boundaries, wiring, secrets, src-reads, bloat, codequality, version, dist, tui and shell, after goal-loop's own steps and before the generic test/typecheck/lint scripts (8 to 18 steps in this repo), so a proactive wake always has a real machine check to run instead of re-reading the same tree by eye. Suite runners (check, check:spec, check:advancement) stay out because the test step already runs the suite, and check:invariant only judges a change set. No new state, tool, file or version stamp; the recap's repeat badge is unchanged. Pinned by test/plugin/work-loop.test.ts. -->
 <!-- changes:start -->
+<tr><td><code>2026-12-08 22:21 UTC</code></td><td>feat(work): rotate the belt through every tree-reading gate check</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 22:07 UTC</code></td><td>installer-array-fidelity: single-line plugins arrays round-trip and inserted lines keep the file's EOL</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 21:22 UTC</code></td><td>docs: fold changelog pending for work-scan-counter</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 21:20 UTC</code></td><td>feat(work): count repeated belt scans in the reset recap</td><td>commit</td></tr>
@@ -110,11 +111,10 @@
 <tr><td><code>2026-12-08 00:09 UTC</code></td><td>diag-runtime-visibility: report from the main checkout and surface the journal</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 23:54 UTC</code></td><td>facade-import-surface-smoke-test: fold the facade pin into the boundary test</td><td>commit</td></tr>
 <tr><td><code>2026-12-07 23:49 UTC</code></td><td>facade-import-surface-smoke-test: pin every facade re-export to its implementation</td><td>commit</td></tr>
-<tr><td><code>2026-12-07 23:42 UTC</code></td><td>docs-rag-assistant: replace the docs search bar with a RAG chat window</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-08 22:07 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-08 22:21 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
