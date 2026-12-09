@@ -24,7 +24,7 @@ import { GoalStore } from "../runtime/store.ts"
 import { withFileSink } from "../core/telemetry/file-log.ts"
 import { registerAgents } from "./agents.ts"
 import { queueStatus, startQueueLoop, stopQueueLoop, type QueueStartInput, type QueueStartResult } from "./goal-loop/queue-adapter.ts"
-import { createSetupWorkWatcher, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
+import { createIdleProbe, createSetupWorkWatcher, WORK_WATCHER_TICK_MS } from "./goal-loop/work-watcher.ts"
 import { beltStepsFor } from "./goal-loop/work-belt.ts"
 import { createBareLoopHandler, registerCommands } from "./commands.ts"
 import { hostSessionBusy, registerToolHooks, registerTools, setupMessaging, startEventPump, startStandbyWatcher } from "./hooks/index.ts"
@@ -442,14 +442,14 @@ export default Plugin.define({
     // Work-loop watcher: armed by a bare `work` prompt, disarmed by `stop`. Its idle probe is the
     // standby wait's composition (executing flag + host busy stamps + live shells/subagents), so a
     // wake can only land after 1 minute of complete idleness — never into an active session.
-    // Which probe component currently blocks an armed session, logged once per change: without this a
-    // permanently-blocked idle probe (leaked shell, stale host busy stamp) fails silently forever.
-    const workIdleBlockers = new Map<string, string>()
-    const noteIdleBlocker = (sessionID: string, blocker: string): void => {
-      if (workIdleBlockers.get(sessionID) === blocker) return
-      workIdleBlockers.set(sessionID, blocker)
-      log.warn("goal work-loop idle blocked", { sessionID, blocker })
-    }
+    const idleProbe = createIdleProbe({
+      executing: (sessionID) => controller.isExecuting(sessionID),
+      executionInFlight: (sessionID) => background.executionInFlight(sessionID),
+      lastExecutionEndedAt: (sessionID) => background.lastExecutionEndedAt(sessionID),
+      hostBusy: (sessionID, endedAfterMs) => hostSessionBusy(ctx, sessionID, { endedAfterMs }),
+      backgroundBusy: (sessionID) => background.busy(sessionID),
+      warn: (message, fields) => log.warn(message, fields),
+    })
     const workWatcher = createSetupWorkWatcher({
       probe,
       // Armed state is durable (plugin storage), not instance memory: the host reloads this
@@ -457,45 +457,7 @@ export default Plugin.define({
       // arm died in that reload, before the timer could paint or the wake could fire.
       storage: ctx.storage,
       now: () => systemClock.now(),
-      isIdle: async (sessionID) => {
-        if (controller.isExecuting(sessionID)) {
-          noteIdleBlocker(sessionID, "executing")
-          return false
-        }
-        try {
-          // Terminal-event-fed in-flight flag: unlike `controller.isExecuting` above (dropped 400ms
-          // after the last stream delta, never re-added within the same execution), stream gaps and
-          // running tools do not clear it — only the execution's own terminal event does.
-          if (background.executionInFlight(sessionID)) {
-            noteIdleBlocker(sessionID, "execution-in-flight")
-            return false
-          }
-          // The host busy stamp is the only signal spanning a whole execution (and the only one that
-          // survives a plugin reload), so its age alone must never discount it: a stamp older than a
-          // minute is a live long turn far more often than abort residue, and between tool calls the
-          // two in-memory probes above/below both read idle — an age discount woke busy sessions on a
-          // 60s loop. Discount only on an observed end: this instance saw the execution's terminal
-          // event at/after the stamp, so a still-`busy > idle` stamp is the compaction-abort residue
-          // (the host never stamped `idle`), not a live turn.
-          if (await hostSessionBusy(ctx, sessionID, { endedAfterMs: background.lastExecutionEndedAt(sessionID) })) {
-            noteIdleBlocker(sessionID, "host-busy")
-            return false
-          }
-          const work = await background.busy(sessionID)
-          if (work.subagents + work.shells > 0) {
-            noteIdleBlocker(sessionID, `background shells=${work.shells} subagents=${work.subagents}`)
-            return false
-          }
-          workIdleBlockers.delete(sessionID)
-          return true
-        } catch (error) {
-          // Note the blocker for the RPC snapshot, then rethrow: the work watcher owns the
-          // fail-closed log line for a thrown idle probe, so swallowing it here would hide
-          // a persistently failing host read behind an unlogged "probe-error".
-          noteIdleBlocker(sessionID, "probe-error")
-          throw error
-        }
-      },
+      isIdle: idleProbe.isIdle,
       synthetic: async (input) => {
         await ctx.session.synthetic(input as Parameters<typeof ctx.session.synthetic>[0])
       },
@@ -510,10 +472,10 @@ export default Plugin.define({
       belt: workBelt,
       log,
     })
-    // The TUI idle timer reads this over RPC: watcher state plus the probe blocker this closure owns.
+    // The TUI idle timer reads this over RPC: watcher state plus the probe's current blocker.
     wiring.setWorkStatus((sessionID) => {
       const snapshot = workWatcher.snapshot(sessionID)
-      return snapshot ? { ...snapshot, blocker: workIdleBlockers.get(sessionID) } : undefined
+      return snapshot ? { ...snapshot, blocker: idleProbe.blockerOf(sessionID) } : undefined
     })
 
     await registerHooks({
@@ -528,7 +490,7 @@ export default Plugin.define({
       },
       onWorkStop: (sessionID) => {
         workWatcher.stop(sessionID)
-        workIdleBlockers.delete(sessionID)
+        idleProbe.forget(sessionID)
       },
       messaging: messaging.messaging,
       background,
@@ -589,7 +551,7 @@ export default Plugin.define({
         seenBackgroundResults.delete(sessionID)
         resetPending.delete(sessionID)
         resetTrimSessions.delete(sessionID)
-        workIdleBlockers.delete(sessionID)
+        idleProbe.forget(sessionID)
         for (const [address, pending] of pendingMessageWakes) {
           if (address === sessionID || pending.sessionID === sessionID) pendingMessageWakes.delete(address)
         }
