@@ -6112,6 +6112,21 @@
       "submittedAt": "2026-12-09T08:26:05Z",
       "mergedAt": "2026-12-09T09:20:43Z",
       "mergedInto": "dev"
+    },
+    "credential-shape-parity": {
+      "agent": "build",
+      "paths": "script/gate/secret-scan.ts,packages/local-context/src/redact.ts,test/script/secret-scan.test.ts,SPEC.md,docs/changelog.html,specs/archive/changelog-behavior-changes.html",
+      "branch": "wt/credential-shape-parity",
+      "worktree": "worktree/wt-credential-shape-parity",
+      "status": "done",
+      "createdAt": "2026-12-09T09:36:17Z",
+      "activityAt": "2026-12-09T09:53:21Z",
+      "activity": "submitted credential-shape-parity — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T09:36:17Z",
+      "submittedAt": "2026-12-09T09:53:21Z",
+      "mergedAt": "2026-12-09T09:56:54Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
