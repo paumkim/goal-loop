@@ -10,8 +10,11 @@
  * `work` arms the watcher in `./work-watcher.ts`, which knows real idleness (execution,
  * host busy stamps, live shells/subagents) and, after 1 minute completely idle, re-runs this
  * trigger when the cycle produced a summary report or sends a retry wake when it did not.
- * Watcher report wakes now reset plugin-side before sending `workWakeText` (the POST-reset
- * prompt); manual `work` stays agent-mediated via `workStartText`.
+ * Watcher report wakes send `workWakeText` — the recap itself, with no host compaction or reset:
+ * a compaction turn to carry two lines the wake already states is wasted tokens. The context hook
+ * slices pre-wake history off model-bound requests at the wake message (`sliceFromLastWorkWake`),
+ * so the recap bounds the next cycle exactly as a cold reset would. Manual `work` stays
+ * agent-mediated via `workStartText`.
  * Typing exactly `stop` disarms the watcher and deletes any legacy "Work Loop" automation a
  * session may still carry from the earlier design. The hook never resets or touches
  * automations itself — the reset tool and the automation tools belong to the agent/host —
@@ -36,6 +39,7 @@
 import { rm } from "node:fs/promises"
 import { join } from "node:path"
 import { parseWorkTrigger } from "../../core/parse.ts"
+import { WORK_WAKE_PREFIX } from "../../core/prompts/shared.ts"
 import { BELT_STEPS, beltStepFor, type BeltStep } from "./work-belt.ts"
 
 export { BELT_STEPS, beltStepFor, type BeltStep } from "./work-belt.ts"
@@ -146,15 +150,15 @@ ${recap}
 }
 
 /**
- * The POST-reset wake prompt for a watcher report wake: the plugin has already reset the
- * context cold (carrying the recap below), so this turn runs the cycle end-to-end instead of
- * instructing another `goal_reset_context` call. Duplicating the checkpoint summary in the
- * `---` block is deliberate: the belt step must be visible even if the host does not surface
- * the summary.
+ * The wake prompt for a watcher report wake: the recap itself is the carried context — no host
+ * compaction, no reset call, this turn runs the cycle end-to-end. The context hook slices model-bound
+ * history at this message (`sliceFromLastWorkWake` anchors on the prefix + recap state line), so
+ * cycles stay bounded without a compaction turn. Duplicating the recap in the `---` block is
+ * deliberate: the belt step must be visible even if the host does not surface anything else.
  */
 export function workWakeText(_sessionID: string, options?: { stepIndex?: number; belt?: readonly BeltStep[] }): string {
   const recap = workRecap(options?.stepIndex ?? 0, options?.belt ?? BELT_STEPS)
-  return `Work loop wake: your context was just reset cold — the recap below is already your carried context; do not call goal_reset_context again. You are autonomous now — no check-ins, no permission-seeking. Run ONE full careful-agent cycle in this turn, end to end: first call goal_handoff_path, read that note, verify-or-discard vs tree/backlog, delete it (never carry forward); then backlog/specs/tests/tree, clean+green baseline, claim work per the recap; finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.
+  return `${WORK_WAKE_PREFIX} this recap is your carried context from here on — history before this wake is not carried forward, and there is no compaction: do not call goal_reset_context. You are autonomous now — no check-ins, no permission-seeking. Run ONE full careful-agent cycle in this turn, end to end: first call goal_handoff_path, read that note, verify-or-discard vs tree/backlog, delete it (never carry forward); then backlog/specs/tests/tree, clean+green baseline, claim work per the recap; finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.
 ---
 ${recap}
 ---`
