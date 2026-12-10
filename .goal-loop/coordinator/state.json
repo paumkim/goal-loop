@@ -6739,12 +6739,15 @@
       "paths": "script/gate/build.ts,script/gate/codequality.ts,script/gate/version-pins.ts,test/script/gate-diag-presence-probes.test.ts,SPEC.md",
       "branch": "wt/gate-missing-tree-reports",
       "worktree": "worktree/wt-gate-missing-tree-reports",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T07:09:18Z",
-      "activityAt": "2026-12-10T07:09:18Z",
-      "activity": "claimed gate-missing-tree-reports — ready for work",
+      "activityAt": "2026-12-10T07:13:36Z",
+      "activity": "submitted gate-missing-tree-reports — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-10T07:09:19Z"
+      "sessionAt": "2026-12-10T07:09:19Z",
+      "submittedAt": "2026-12-10T07:13:36Z",
+      "mergedAt": "2026-12-10T07:20:33Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
