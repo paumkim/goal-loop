@@ -1,0 +1,144 @@
+import { describe, expect, test } from "bun:test";
+import { providerById } from "../src/registry.ts";
+import { bindGenerate, generateWith, probeVersion, runProcess } from "../src/run.ts";
+import type { GenerateRequest, HarnessProvider } from "../src/types.ts";
+
+const CWD = process.cwd();
+
+/** Run a node one-liner through the real spawn path. */
+const nodeRun = (script: string, opts: { timeoutMs?: number; signal?: AbortSignal } = {}) =>
+  runProcess(process.execPath, ["-e", script], { cwd: CWD, ...opts });
+
+/** A real provider's shape with the command/parser swapped for a fixture. */
+const fakeProvider = (over: Partial<HarnessProvider> = {}): HarnessProvider => ({
+  ...providerById("opencode"),
+  generateCommand: () => ({ file: "fake-bin", args: ["--flag"] }),
+  parseGenerateOutput: (stdout: string) => stdout.trim(),
+  ...over,
+});
+
+const req: GenerateRequest = { prompt: "do the thing", cwd: CWD };
+
+describe("runProcess", () => {
+  test("captures stdout, stderr and the exit code", async () => {
+    const captured = await nodeRun('process.stdout.write("out"); process.stderr.write("err"); process.exitCode = 3');
+    expect(captured).toEqual({ code: 3, stdout: "out", stderr: "err" });
+  });
+
+  test("feeds stdin and closes it", async () => {
+    const closed = await nodeRun("process.stdin.pipe(process.stdout)", {});
+    expect(closed.code).toBe(0);
+    expect(closed.stdout).toBe("");
+    const fed = await runProcess(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"], { cwd: CWD, stdin: "hello" });
+    expect(fed).toEqual({ code: 0, stdout: "hello", stderr: "" });
+  });
+
+  test("a missing binary is named in the rejection", async () => {
+    await expect(runProcess("definitely-not-a-real-binary-xyz", [], { cwd: CWD })).rejects.toThrow(
+      /harness binary not found on PATH: definitely-not-a-real-binary-xyz/,
+    );
+  });
+
+  test("times out, kills the hung child and rejects", async () => {
+    const started = Date.now();
+    await expect(nodeRun("setTimeout(() => {}, 10_000)", { timeoutMs: 150 })).rejects.toThrow(/timed out after 150ms/);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  test("abort kills a running child", async () => {
+    const controller = new AbortController();
+    const pending = nodeRun("setTimeout(() => {}, 10_000)", { signal: controller.signal });
+    setTimeout(() => controller.abort(), 50);
+    const aborted = await pending;
+    expect(aborted.code).toBeNull();
+  });
+
+  test("an already-aborted signal kills before the child can run", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const killed = await nodeRun("process.exit(0)", { signal: controller.signal });
+    expect(killed.code).toBeNull();
+  });
+
+  test("capture is tail-bounded", async () => {
+    const bounded = await nodeRun('process.stdout.write("x".repeat(5_000_000) + "END")');
+    expect(bounded.stdout.length).toBe(4_000_000);
+    expect(bounded.stdout.endsWith("END")).toBe(true);
+  });
+});
+
+describe("generateWith", () => {
+  test("returns the parsed text and forwards cwd/timeout to the runner", async () => {
+    let seen: unknown;
+    const run = async (file: string, args: readonly string[], opts: { cwd: string; timeoutMs?: number }) => {
+      seen = { file, args, opts };
+      return { code: 0, stdout: "ok\n", stderr: "" };
+    };
+    expect(await generateWith(fakeProvider(), { ...req, cwd: "/somewhere" }, { run, timeoutMs: 1234 })).toBe("ok");
+    expect(seen).toMatchObject({ file: "fake-bin", args: ["--flag"], opts: { cwd: "/somewhere", timeoutMs: 1234 } });
+  });
+
+  test("a parser failure carries the stderr detail", async () => {
+    const provider = fakeProvider({
+      parseGenerateOutput: () => {
+        throw new Error("bad json");
+      },
+    });
+    await expect(
+      generateWith(provider, req, { run: async () => ({ code: 0, stdout: "", stderr: "boom detail\n" }) }),
+    ).rejects.toThrow(/opencode generation failed: bad json \(boom detail\)/);
+  });
+
+  test("the parser failure wins over a non-zero exit", async () => {
+    const provider = fakeProvider({
+      parseGenerateOutput: () => {
+        throw new Error("unreadable");
+      },
+    });
+    await expect(
+      generateWith(provider, req, { run: async () => ({ code: 1, stdout: "", stderr: "err-detail" }) }),
+    ).rejects.toThrow(/opencode generation failed: unreadable \(err-detail\)/);
+  });
+
+  test("a non-zero exit reports stderr", async () => {
+    await expect(
+      generateWith(fakeProvider(), req, { run: async () => ({ code: 2, stdout: "partial", stderr: "kaput" }) }),
+    ).rejects.toThrow(/opencode generation exited 2: kaput/);
+  });
+
+  test("a non-zero exit without stderr reports the parsed text", async () => {
+    await expect(
+      generateWith(fakeProvider(), req, { run: async () => ({ code: 2, stdout: "partial", stderr: "" }) }),
+    ).rejects.toThrow(/opencode generation exited 2: partial/);
+  });
+
+  test("bindGenerate forwards to the injected runner", async () => {
+    const generate = bindGenerate({ run: async () => ({ code: 0, stdout: "bound", stderr: "" }) });
+    expect(await generate(fakeProvider(), req)).toBe("bound");
+  });
+});
+
+describe("probeVersion", () => {
+  const probe = (over: Partial<HarnessProvider>) =>
+    probeVersion({ ...providerById("opencode"), binaries: [process.execPath], ...over }, CWD);
+
+  test("returns the first non-empty version line", async () => {
+    expect(await probe({ versionArgs: ["--version"] })).toMatch(/^v?\d+\.\d+/);
+  });
+
+  test("falls back to stderr", async () => {
+    expect(await probe({ versionArgs: ["-e", 'console.error("only-err")'] })).toBe("only-err");
+  });
+
+  test("reports the exit code when there is no output", async () => {
+    expect(await probe({ versionArgs: ["-e", "process.exit(0)"] })).toBe("exit 0 with no output");
+  });
+
+  test("never throws on a missing binary", async () => {
+    expect(await probe({ binaries: ["definitely-not-a-real-binary-xyz"] })).toContain("harness binary not found on PATH");
+  });
+
+  test("truncates a long version line", async () => {
+    expect(await probe({ versionArgs: ["-e", 'process.stdout.write("x".repeat(200))'] })).toHaveLength(120);
+  });
+});
