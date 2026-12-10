@@ -6629,13 +6629,15 @@
       "paths": "test/plugin,test/coordinator,test/core,test/runtime,test/script,test/rubric,test/release,test/agents,test/tui,packages/loop/test,packages/coordinator/test,script/gate/selfcleanup.ts,GLOSSARY.md,AGENTS.md,script/README.md",
       "branch": "wt/tmp-test-leak-cleanup",
       "worktree": "worktree/wt-tmp-test-leak-cleanup",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-10T06:05:15Z",
       "activityAt": "2026-12-10T06:18:10Z",
       "activity": "submitted tmp-test-leak-cleanup — awaiting merge",
       "session": "ses_da1731d17ffeIqQrfop4y2iTcZ",
       "sessionAt": "2026-12-10T06:05:15Z",
-      "submittedAt": "2026-12-10T06:18:10Z"
+      "submittedAt": "2026-12-10T06:18:10Z",
+      "mergedAt": "2026-12-10T06:30:41Z",
+      "mergedInto": "dev"
     },
     "work-wake-recap-no-compact": {
       "agent": "muse-ember",
