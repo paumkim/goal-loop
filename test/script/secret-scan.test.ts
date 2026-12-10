@@ -150,6 +150,14 @@ describe("findings", () => {
     expect(formatFindings(scanText("f.ts", AWS_KEY))).not.toContain(AWS_KEY)
   })
 
+  test("same-line findings tiebreak by code-unit kind order, not pattern order", () => {
+    // PATTERNS lists aws-access-key-id before age-secret-key, but code-unit order puts
+    // "age-…" first ('g' < 'w'); the report order must follow the kind, deterministically.
+    const findings = scanText("f.ts", `${AWS_KEY} ${AGE_KEY}`)
+    expect(findings.map((finding) => finding.kind)).toEqual(["age-secret-key", "aws-access-key-id"])
+    expect(findings.every((finding) => finding.line === 1)).toBe(true)
+  })
+
   test("scanFiles walks paths in stable order", () => {
     const findings = scanFiles({ "b.ts": AWS_KEY, "a.ts": `x\n${GITHUB_TOKEN}` })
     expect(findings.map((finding) => `${finding.path}:${finding.line}:${finding.kind}`)).toEqual([
