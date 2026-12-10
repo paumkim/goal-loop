@@ -6754,12 +6754,13 @@
       "paths": "packages/coordinator/bin/merge-next.sh,test/coordinator/coordinator.test.ts,specs/archive/changelog-behavior-changes.html,SPEC.md,docs/changelog.html",
       "branch": "wt/merge-docs-archive-commit",
       "worktree": "worktree/wt-merge-docs-archive-commit",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-10T07:28:56Z",
-      "activityAt": "2026-12-10T07:28:56Z",
-      "activity": "claimed merge-docs-archive-commit — ready for work",
+      "activityAt": "2026-12-10T07:36:34Z",
+      "activity": "submitted merge-docs-archive-commit — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-10T07:28:56Z"
+      "sessionAt": "2026-12-10T07:28:56Z",
+      "submittedAt": "2026-12-10T07:36:34Z"
     },
     "gate-absent-root-reports": {
       "agent": "build",
@@ -6781,12 +6782,33 @@
       "paths": "src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/work-watcher.ts,src/plugin/setup.ts,src/plugin/host-hooks.ts,test/plugin/work-loop.test.ts,GLOSSARY.md,script/gate/bloat-budget.json,script/gate/codequality.ts",
       "branch": "wt/work-wake-reset-context",
       "worktree": "worktree/wt-work-wake-reset-context",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T07:27:43Z",
-      "activityAt": "2026-12-10T07:27:43Z",
-      "activity": "claimed work-wake-reset-context — ready for work",
+      "activityAt": "2026-12-10T07:32:40Z",
+      "activity": "submitted work-wake-reset-context — awaiting merge",
       "session": "ses_da13349c6ffe72nnOsXHXOblEI",
-      "sessionAt": "2026-12-10T07:27:43Z"
+      "sessionAt": "2026-12-10T07:27:43Z",
+      "submittedAt": "2026-12-10T07:32:40Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-10T07:32:40Z",
+      "forcedScopeFiles": [
+        "SPEC.md"
+      ],
+      "mergedAt": "2026-12-10T07:38:53Z",
+      "mergedInto": "dev"
+    },
+    "gate-diag-non-git-reports": {
+      "agent": "muse-ember",
+      "paths": "script/gate/invariant-sweep.ts,src/core/telemetry/todo-candidates.ts,script/diag/todo-triage-audit.ts,script/diag/backlog-harvest.ts,test/script/gate-diag-presence-probes.test.ts",
+      "branch": "wt/gate-diag-non-git-reports",
+      "worktree": "worktree/wt-gate-diag-non-git-reports",
+      "status": "submitted",
+      "createdAt": "2026-12-10T07:32:20Z",
+      "activityAt": "2026-12-10T07:33:16Z",
+      "activity": "submitted gate-diag-non-git-reports — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T07:32:20Z",
+      "submittedAt": "2026-12-10T07:33:16Z"
     }
   },
   "mergeLock": null,
