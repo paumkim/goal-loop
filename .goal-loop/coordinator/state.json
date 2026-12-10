@@ -7133,6 +7133,21 @@
       "submittedAt": "2026-12-10T13:15:28Z",
       "mergedAt": "2026-12-10T13:18:32Z",
       "mergedInto": "dev"
+    },
+    "readonly-no-state-init": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator-merge-safety.test.ts,test/coordinator/coordinator-wake-recovery.test.ts",
+      "branch": "wt/readonly-no-state-init",
+      "worktree": "worktree/wt-readonly-no-state-init",
+      "status": "done",
+      "createdAt": "2026-12-10T13:22:08Z",
+      "activityAt": "2026-12-10T13:25:25Z",
+      "activity": "submitted readonly-no-state-init — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T13:22:08Z",
+      "submittedAt": "2026-12-10T13:25:25Z",
+      "mergedAt": "2026-12-10T13:28:22Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
