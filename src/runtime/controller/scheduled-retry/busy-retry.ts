@@ -14,13 +14,17 @@ import { defer, ensureDeferredState, evaluate, logStaleDrop, type EvalHost } fro
 export function scheduleBusyRetry(host: EvalHost, record: GoalRecord, runtime: Runtime): void {
   const sessionID = record.sessionID
   const attempt = runtime.busyRetries ?? 0
-  if (attempt >= MAX_BUSY_RETRIES) {
+  // Past the fallback below nothing is left to retry: the next real event (drain, turn, prompt)
+  // re-probes instead of restarting the ladder and its notices forever.
+  if (attempt > MAX_BUSY_RETRIES) return
+  if (attempt === MAX_BUSY_RETRIES) {
     host.deps.log.warn("busy-check retries exhausted; evaluating with carried tools", { sessionID })
-    runtime.busyRetries = undefined
     // Fall through to evaluate with whatever tools we have — better than hanging forever.
     const carried = runtime.carriedToolCalls
     runtime.carriedToolCalls = 0
     host.clearDeferred(runtime, record)
+    // clearDeferred restarts the counter; the sentinel keeps this fallback one-shot.
+    runtime.busyRetries = MAX_BUSY_RETRIES + 1
     void evaluate(host, record, runtime, ++runtime.epoch, carried, true).catch((e) => host.deps.log.error("fallback evaluation failed", { error: errorMessage(e) }))
     return
   }
