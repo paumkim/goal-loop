@@ -6677,13 +6677,15 @@
       "paths": "script/gate/docs-watch.ts,test/docs/docs-watch.test.ts",
       "branch": "wt/docs-watch-dead-relative-links",
       "worktree": "worktree/wt-docs-watch-dead-relative-links",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-10T06:17:18Z",
       "activityAt": "2026-12-10T06:20:47Z",
       "activity": "submitted docs-watch-dead-relative-links — awaiting merge",
       "session": "ses_da21c9186ffeaIdaQyBW58pfCQ",
       "sessionAt": "2026-12-10T06:17:18Z",
-      "submittedAt": "2026-12-10T06:20:47Z"
+      "submittedAt": "2026-12-10T06:20:47Z",
+      "mergedAt": "2026-12-10T06:33:37Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
