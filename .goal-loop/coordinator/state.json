@@ -7698,6 +7698,33 @@
       "submittedAt": "2026-12-10T20:52:32Z",
       "mergedAt": "2026-12-10T20:55:38Z",
       "mergedInto": "dev"
+    },
+    "harness-turn-cap-guard": {
+      "agent": "build",
+      "paths": "packages/harness/src/driver.ts,packages/harness/src/cli.ts,packages/harness/test/driver.test.ts,packages/harness/test/cli.test.ts",
+      "branch": "wt/harness-turn-cap-guard",
+      "worktree": "worktree/wt-harness-turn-cap-guard",
+      "status": "done",
+      "createdAt": "2026-12-10T21:09:18Z",
+      "activityAt": "2026-12-10T21:14:38Z",
+      "activity": "submitted harness-turn-cap-guard — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T21:09:18Z",
+      "submittedAt": "2026-12-10T21:14:38Z",
+      "mergedAt": "2026-12-10T21:17:56Z",
+      "mergedInto": "dev"
+    },
+    "pi-bare-goal-status": {
+      "agent": "muse-ember",
+      "paths": "packages/harness/pi-extension/goal-loop.ts,packages/harness/test/pi-extension.test.ts,.goal-loop/changelog-pending/pi-bare-goal-status.md",
+      "branch": "wt/pi-bare-goal-status",
+      "worktree": "worktree/wt-pi-bare-goal-status",
+      "status": "claimed",
+      "createdAt": "2026-12-10T21:14:50Z",
+      "activityAt": "2026-12-10T21:14:50Z",
+      "activity": "claimed pi-bare-goal-status — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T21:14:50Z"
     }
   },
   "mergeLock": null,
