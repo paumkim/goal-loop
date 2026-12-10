@@ -708,7 +708,10 @@ merge_next_gate() {
     fi
   fi
   if [ -n "$check_cmd" ]; then
-    if ! (cd "$merge_wt" && eval "$check_cmd" >/dev/null 2>&1); then
+    # The check validates the merged tree on its own terms: scrub this merge's
+    # control switches so a check script (or a nested coordinator suite it
+    # spawns) cannot inherit the outer merge's skips or check-command override.
+    if ! (cd "$merge_wt" && unset COORDINATOR_SKIP_SPEC_WRITE COORDINATOR_SKIP_CHANGELOG_FOLD COORDINATOR_SKIP_DOCS_AUTO COORDINATOR_SKIP_DOCS_WATCH COORDINATOR_SKIP_TERM_MIGRATION COORDINATOR_CHECK_CMD CHECK_COMMAND COORDINATOR_TEST_FF_FAIL && eval "$check_cmd" >/dev/null 2>&1); then
       # After an auto-rebase the branch ref already moved; point the recovery at
       # syncing the claimant worktree to it instead of the deleted scratch branch.
       local gate_recovery="fix the branch so '$check_cmd' is green in the merged tree (reproduce with: git worktree add /tmp/repro $scratch && cd /tmp/repro && $check_cmd), then re-run coordinator merge-next"

@@ -1232,6 +1232,22 @@ describe("fail-closed residuals (coordinator-fail-closed)", () => {
     expect(lease("delete-manifest")?.status).toBe("submitted")
   })
 
+  test("the merged-tree gate runs without the outer merge's COORDINATOR_SKIP_* switches", () => {
+    // The fixture check sees the env the gate child inherits. The outer merge
+    // legitimately runs with COORDINATOR_SKIP_DOCS_WATCH=1 above (its own
+    // phases honour it); the check it evals on the merged tree must not, or a
+    // check script (or nested coordinator suite) validates with the outer
+    // merge's skips applied. Pre-fix this fails the gate; post-fix it lands.
+    setup('test -z "${COORDINATOR_SKIP_DOCS_WATCH:-}"')
+    const wt = claimCommitSubmit("gate-env-scrub", { "landed.txt": "x\n" }, "2026-11-02T10:00:00+00:00", "landed.txt")
+    const before = devTipOf()
+    const result = run(wt, ["merge-next"], { COORDINATOR_SKIP_DOCS_WATCH: "1" })
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("green on merged tree")
+    expect(devTipOf()).not.toBe(before)
+    expect(lease("gate-env-scrub")?.status).toBe("done")
+  })
+
   test("a failed state restore on the fail() release path is loud and keeps the lock evidence", async () => {
     setup("false")
     const wt = claimCommitSubmit("restore-fail-release", { "landed.txt": "x\n" }, "2026-11-02T10:00:00+00:00", "landed.txt")
