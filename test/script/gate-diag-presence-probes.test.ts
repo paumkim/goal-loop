@@ -16,7 +16,7 @@ import { collectTrackedTextFiles } from "../../src/core/telemetry/todo-candidate
 import { loadArtifacts } from "../../script/diag/diagnostics-summary.ts";
 import { readModelCatalog } from "../../script/diag/model-switch.ts";
 import { clearCaches, presentOrUnknown, type CacheFs } from "../../script/diag/clear-caches.ts";
-import { runSelfcleanup } from "../../script/gate/selfcleanup.ts";
+import { hygieneScriptOf, runSelfcleanup, touchedPaths } from "../../script/gate/selfcleanup.ts";
 import { parseApiSessions, parseCliSessions, statusOf } from "../../script/diag/tabs.ts";
 import { ensureMaintenanceScaffold } from "../../src/core/foundation/bootstrap.ts";
 
@@ -191,6 +191,52 @@ describe("selfcleanup hygiene looped script", () => {
       expect(report.lines.join("\n")).toContain("hygiene: FAILED");
       expect(report.lines.join("\n")).toContain("ELOOP");
       expect(report.lines.join("\n")).not.toContain("skipped");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("selfcleanup presence-unknown probes", () => {
+  test("a looped touched path fails compile instead of silently skipping it; a deleted path still skips", () => {
+    const dir = scratch("selfcleanup-touched-presence-");
+    try {
+      gitRepo(dir);
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(join(dir, "src", "tui.tsx"), "x\n");
+      git(dir, ["add", "-A"]);
+      git(dir, ["commit", "-q", "-m", "initial"]);
+      // Deleted tracked path: ENOENT proves absence, so it stays excluded and compile skips.
+      rmSync(join(dir, "src", "tui.tsx"));
+      expect(touchedPaths(dir)).toEqual([]);
+      const deleted = runSelfcleanup({ root: dir, mainRoot: dir, apply: false, only: ["compile"] });
+      expect(deleted.failed).toBe(false);
+      expect(deleted.lines.join("\n")).toContain("compile: skipped — TUI sources unchanged");
+      // Looped symlink at the touched path: presence unknown, so the step must FAIL.
+      looped(join(dir, "src", "tui.tsx"));
+      expect(() => touchedPaths(dir)).toThrow(/ELOOP/);
+      const report = runSelfcleanup({ root: dir, mainRoot: dir, apply: false, only: ["compile"] });
+      expect(report.failed).toBe(true);
+      expect(report.lines.join("\n")).toContain("compile: FAILED");
+      expect(report.lines.join("\n")).toContain("ELOOP");
+      expect(report.lines.join("\n")).not.toContain("skipped");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a looped coordinator config fails hygiene resolution instead of silently falling back; absent/unparseable still defaults", () => {
+    const dir = scratch("selfcleanup-config-presence-");
+    try {
+      const fallback = join(dir, ".agents", "skills", "clean-code-habits", "scripts", "code-hygiene.sh");
+      expect(hygieneScriptOf(dir, dir, undefined)).toBe(fallback);
+      const config = join(dir, ".goal-loop", "coordinator", "config.json");
+      mkdirSync(join(config, ".."), { recursive: true });
+      writeFileSync(config, "{not json");
+      expect(hygieneScriptOf(dir, dir, undefined)).toBe(fallback);
+      rmSync(config);
+      looped(config);
+      expect(() => hygieneScriptOf(dir, dir, undefined)).toThrow(/ELOOP/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
