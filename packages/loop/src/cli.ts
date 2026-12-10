@@ -17,6 +17,12 @@ interface Args {
 }
 
 const VALUE_FLAGS = new Set(["--parent", "--dir", "--min", "--stale-ms", "--cooldown-ms", "--agent", "--keep", "--max-loops"]);
+// Valued flags only some commands read (usage scopes them per command; --dir is the
+// all-commands exception). Accepting one elsewhere would silently drop the caller's intent.
+const FLAG_COMMANDS: Readonly<Record<string, readonly string[]>> = {
+  "--parent": ["init", "start"], "--min": ["init", "start"], "--stale-ms": ["init", "start"],
+  "--cooldown-ms": ["init", "start"], "--agent": ["init", "start"], "--max-loops": ["init", "start"], "--keep": ["compact"],
+};
 const STRUCTURED_COMMANDS = new Set(["init", "tick", "status", "stop", "clear", "compact", "drop"]);
 const FREE_TEXT_COMMANDS = new Set(["start", "add", "done"]);
 const NO_ARG_COMMANDS = new Set(["status", "tick", "stop", "clear", "init", "compact"]);
@@ -48,6 +54,10 @@ function parse(argv: string[]): Args {
     if (VALUE_FLAGS.has(a)) {
       if (seenValueFlags.has(a)) throw new Error(`${a} given twice`);
       seenValueFlags.add(a);
+      const appliesTo = FLAG_COMMANDS[a];
+      if (appliesTo !== undefined && KNOWN_COMMANDS.has(out.cmd) && !appliesTo.includes(out.cmd)) {
+        throw new Error(`${a} only applies to ${appliesTo.join(" and ")}`);
+      }
     }
     switch (a) {
       case "--parent": out.parent = flagValue(tail, i, a); i += 1; break;
@@ -86,7 +96,7 @@ Commands:
   done <id> "<summary>"   Mark a goal done, then dispatch next immediately.
   status                  Show queue counts.
   drop <id>               Drop one pending (queued/active) goal by id.
-  stop                    Stop the loop: drop pending goals and close it until the next start.
+  stop (alias clear)      Stop the loop: drop pending goals and close it until the next start.
   compact [--keep 20]     Trim old done goals and planner markers.
 
 All commands accept --dir <loop-dir> to point at a queue other than <cwd>/${".goal-loop/loop"}.
