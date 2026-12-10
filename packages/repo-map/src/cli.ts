@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /** CLI: map | files | pack. Selection is deterministic; no model call is made here. */
-import { existsSync, statSync } from "node:fs"
+import { statSync } from "node:fs"
 import { resolve } from "node:path"
 import { listChangedFiles } from "./git.ts"
 import { buildImportGraph } from "./imports.ts"
@@ -38,6 +38,18 @@ interface Flags {
 const fail = (message: string): never => {
   console.error(`repo-map: ${message}`)
   process.exit(2)
+}
+
+// execFileSync errors wrap git's stderr in a "Command failed:" message (with a
+// stack when uncaught); surface git's own first line — e.g. "not a git
+// repository" — stripped of its "fatal:" prefix, so every failure is one
+// clean repo-map line.
+const errorMessage = (error: unknown): string => {
+  const stderr = (error as { stderr?: unknown } | null)?.stderr
+  const text = typeof stderr === "string" && stderr.trim() ? stderr : error instanceof Error ? error.message : String(error)
+  const lines = text.split("\n").map((line) => line.trim()).filter((line) => line.length > 0)
+  const detail = lines.find((line) => !line.startsWith("Command failed:")) ?? lines[0] ?? "unknown error"
+  return detail.replace(/^fatal:\s*/, "")
 }
 
 // `repo-map map | head` should end quietly, not with an EPIPE stack.
@@ -137,7 +149,18 @@ const main = (): void => {
   if (!(COMMANDS as readonly string[]).includes(command)) fail(`unknown command: ${command}`)
   const flags = parseFlags(rest)
   const root = resolve(flags.root)
-  if (!existsSync(root) || !statSync(root).isDirectory()) fail(`not a directory: ${root}`)
+  // Only ENOENT/ENOTDIR prove the root absent (a plain "not a directory"); a
+  // looped or unreadable root (ELOOP/EACCES) says nothing about existence, so
+  // name the actual error instead of misreporting it as absent. existsSync
+  // cannot make this split: it answers false for every error, ELOOP included.
+  try {
+    if (!statSync(root).isDirectory()) fail(`not a directory: ${root}`)
+  } catch (error) {
+    // fail() exits rather than throwing, so only statSync errors land here.
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === "ENOENT" || code === "ENOTDIR") fail(`not a directory: ${root}`)
+    fail(`cannot read root: ${root} (${code ?? errorMessage(error)})`)
+  }
 
   const map = buildRepoMap(root)
   if (command === "map") {
@@ -180,4 +203,11 @@ const main = (): void => {
   }
 }
 
-main()
+// Every failure path is the one-line `repo-map: ...` exit-2 contract above;
+// an uncaught throw (e.g. git ls-files on a non-repository root) would leak a
+// stack and exit 1 instead. fail() exits directly, so validation is unaffected.
+try {
+  main()
+} catch (error) {
+  fail(errorMessage(error))
+}
