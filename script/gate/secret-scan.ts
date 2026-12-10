@@ -138,7 +138,10 @@ export function scanText(path: string, text: string, allowlist: readonly string[
       findings.push({ path, line: lineAt(text, match.index ?? 0), kind, value })
     }
   }
-  return findings.sort((a, b) => a.line - b.line || a.kind.localeCompare(b.kind))
+  // Equal lines tiebreak by code-unit order, not localeCompare: ICU collation is locale-dependent
+  // (case, punctuation and accents rank differently per locale), so the same report could order
+  // differently on different machines — mirroring the telemetry/session-report siblings.
+  return findings.sort((a, b) => a.line - b.line || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0))
 }
 
 /** Findings across a path-to-text map, in stable path order. */
