@@ -26,7 +26,7 @@ bun packages/repo-map/src/cli.ts files --query "coordinator lease merge"
 # Pack whole files with <file path="..."> tags under a token budget.
 bun packages/repo-map/src/cli.ts pack --query "coordinator lease merge" --budget 200000
 
-# Include the map as a header, and get machine-readable output.
+# Include the map as a header, and get machine-readable output (`map` field).
 bun packages/repo-map/src/cli.ts pack --query "repo map" --map --json
 ```
 
