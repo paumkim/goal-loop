@@ -22,6 +22,17 @@ describe("extractImportSpecifiers", () => {
     expect(extractImportSpecifiers("python", content).sort()).toEqual(["json", "os", "pkg.mod"])
   })
 
+  test("collects relative Python from-imports, including bare-dot packages", () => {
+    const content = [
+      "from .pkg import a",
+      "from ..pkg.sub import b",
+      "from . import c",
+      "from .. import d",
+      "import os",
+    ].join("\n")
+    expect(extractImportSpecifiers("python", content).sort()).toEqual([".", "..", ".pkg", "..pkg.sub", "os"].sort())
+  })
+
   test("returns nothing for unsupported languages", () => {
     expect(extractImportSpecifiers("rust", "use crate::x;")).toEqual([])
   })
@@ -42,6 +53,9 @@ describe("resolveImport", () => {
   test("resolves relative specifiers with extensions and index files", () => {
     expect(resolveImport("src/main.ts", "./a", known)).toBe("src/a.ts")
     expect(resolveImport("src/main.ts", "./lib", known)).toBe("src/lib/index.ts")
+    // A bare "." / ".." directory import still resolves through the generic index fallback.
+    const jsKnown = new Set(["src/index.ts", "index.ts"])
+    expect(resolveImport("src/main.ts", ".", jsKnown)).toBe("src/index.ts")
     expect(resolveImport("src/main.ts", "./d", known)).toBe("src/d.mts")
   })
 
@@ -60,6 +74,29 @@ describe("resolveImport", () => {
 
   test("resolves dotted Python modules", () => {
     expect(resolveImport("main.py", "pkg.mod", known)).toBe("pkg/mod.py")
+  })
+
+  test("resolves relative Python modules by leading-dot level", () => {
+    const pyKnown = new Set([
+      "pkg/__init__.py",
+      "pkg/top.py",
+      "pkg/sub/__init__.py",
+      "pkg/sub/sibling.py",
+      "pkg/sub/nested/deep.py",
+      "pkg/sub/nested/__init__.py",
+      "pkg/sub/mod.py",
+    ])
+    expect(resolveImport("pkg/sub/mod.py", ".sibling", pyKnown)).toBe("pkg/sub/sibling.py")
+    expect(resolveImport("pkg/sub/mod.py", ".nested.deep", pyKnown)).toBe("pkg/sub/nested/deep.py")
+    expect(resolveImport("pkg/sub/mod.py", ".nested", pyKnown)).toBe("pkg/sub/nested/__init__.py")
+    expect(resolveImport("pkg/sub/mod.py", "..top", pyKnown)).toBe("pkg/top.py")
+    expect(resolveImport("pkg/sub/mod.py", ".", pyKnown)).toBe("pkg/sub/__init__.py")
+    expect(resolveImport("pkg/sub/mod.py", "..", pyKnown)).toBe("pkg/__init__.py")
+    // An __init__ module lives in its own package directory, so level 1 is that directory.
+    expect(resolveImport("pkg/sub/__init__.py", ".sibling", pyKnown)).toBe("pkg/sub/sibling.py")
+    // Climbing past the repo root cannot resolve.
+    expect(resolveImport("pkg/mod.py", "...above", pyKnown)).toBeNull()
+    expect(resolveImport("main.py", "..above", pyKnown)).toBeNull()
   })
 
   test("returns null for external packages", () => {
@@ -122,6 +159,27 @@ describe("buildImportGraph", () => {
         { path: "src/main.ts", language: "typescript", bytes: 80 },
       ])
       expect(graph.get("src/main.ts")).toEqual(["src/app/feature.ts", "src/lib.ts"])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("maps relative Python imports to their package files", () => {
+    const fixture = makeRepo({
+      "pkg/top.py": "x = 1\n",
+      "pkg/sub/sibling.py": "from ..top import x\nfrom . import helper\n",
+      "pkg/sub/__init__.py": "y = 2\n",
+      "pkg/sub/helper.py": "z = 3\n",
+    })
+    try {
+      const graph = buildImportGraph(fixture.root, [
+        { path: "pkg/top.py", language: "python", bytes: 6 },
+        { path: "pkg/sub/sibling.py", language: "python", bytes: 44 },
+        { path: "pkg/sub/__init__.py", language: "python", bytes: 6 },
+        { path: "pkg/sub/helper.py", language: "python", bytes: 6 },
+      ])
+      // `from . import helper` names the package itself, not the submodule file.
+      expect(graph.get("pkg/sub/sibling.py")).toEqual(["pkg/sub/__init__.py", "pkg/top.py"])
     } finally {
       fixture.cleanup()
     }

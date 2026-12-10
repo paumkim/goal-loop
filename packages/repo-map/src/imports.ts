@@ -28,7 +28,7 @@ const JS_SPECIFIER_PATTERNS: readonly RegExp[] = [
 const pythonSpecifiers = (content: string): string[] => {
   const specifiers = new Set<string>()
   for (const line of content.split("\n")) {
-    const from = line.match(/^\s*from\s+([A-Za-z_][\w.]*)\s+import\b/)
+    const from = line.match(/^\s*from\s+(\.*[A-Za-z_][\w.]*|\.+)\s+import\b/)
     if (from?.[1]) {
       specifiers.add(from[1])
       continue
@@ -73,8 +73,28 @@ const resolveBase = (base: string, known: ReadonlySet<string>): string | null =>
   return candidates.find((candidate) => known.has(candidate)) ?? null
 }
 
+/**
+ * Resolve a relative Python specifier (`.pkg`, `..pkg.sub`, `.`, `..`): each leading dot past
+ * the first climbs one directory above the importing file's package directory, and the rest is
+ * a dotted module path under it. A bare-dot specifier names that package's `__init__.py`.
+ * JS-style `./`/`../` specifiers are not this form and fall through to the path handling below.
+ */
+const resolvePythonRelative = (fromPath: string, specifier: string, known: ReadonlySet<string>): string | null => {
+  const level = specifier.match(/^\.+/)?.[0].length ?? 0
+  const rest = specifier.slice(level).split(".").filter(Boolean)
+  const segments = posix.dirname(fromPath).split("/").filter((part) => part !== "" && part !== ".")
+  for (let climb = 1; climb < level; climb += 1) {
+    if (segments.pop() === undefined) return null // climbed past the repo root
+  }
+  const base = [...segments, ...rest].join("/")
+  const candidates = rest.length === 0 ? [base ? `${base}/__init__.py` : "__init__.py"] : [`${base}.py`, `${base}/__init__.py`]
+  // Fall back to the generic resolver so a bare "." / ".." JS directory import still finds its index file.
+  return candidates.find((candidate) => known.has(candidate)) ?? resolveBase(base, known)
+}
+
 /** Resolve a specifier to a repo-relative path when it points inside the repo; null for packages. */
 export const resolveImport = (fromPath: string, specifier: string, known: ReadonlySet<string>): string | null => {
+  if (/^\.+(?:[A-Za-z_][\w.]*|)$/.test(specifier)) return resolvePythonRelative(fromPath, specifier, known)
   if (specifier.startsWith(".")) {
     const base = posix.normalize(posix.join(posix.dirname(fromPath), specifier))
     return resolveBase(base, known)
