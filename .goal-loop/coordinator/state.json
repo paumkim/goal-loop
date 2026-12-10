@@ -7368,6 +7368,21 @@
       "submittedAt": "2026-12-10T17:36:50Z",
       "mergedAt": "2026-12-10T17:39:51Z",
       "mergedInto": "dev"
+    },
+    "local-context-empty-notice": {
+      "agent": "build",
+      "paths": "packages/local-context/src/cli.ts,packages/local-context/src/mcp.ts,packages/local-context/test/cli-args.test.ts,packages/local-context/test/mcp.test.ts",
+      "branch": "wt/local-context-empty-notice",
+      "worktree": "worktree/wt-local-context-empty-notice",
+      "status": "done",
+      "createdAt": "2026-12-10T17:52:51Z",
+      "activityAt": "2026-12-10T17:57:13Z",
+      "activity": "submitted local-context-empty-notice — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T17:52:51Z",
+      "submittedAt": "2026-12-10T17:57:13Z",
+      "mergedAt": "2026-12-10T18:00:15Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
