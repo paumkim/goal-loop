@@ -7308,6 +7308,21 @@
       "submittedAt": "2026-12-10T16:27:43Z",
       "mergedAt": "2026-12-10T16:30:45Z",
       "mergedInto": "dev"
+    },
+    "repo-map-cli-root-errors": {
+      "agent": "build",
+      "paths": "packages/repo-map/src/cli.ts,packages/repo-map/test/cli.test.ts",
+      "branch": "wt/repo-map-cli-root-errors",
+      "worktree": "worktree/wt-repo-map-cli-root-errors",
+      "status": "done",
+      "createdAt": "2026-12-10T16:39:23Z",
+      "activityAt": "2026-12-10T16:40:26Z",
+      "activity": "submitted repo-map-cli-root-errors — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T16:39:23Z",
+      "submittedAt": "2026-12-10T16:40:26Z",
+      "mergedAt": "2026-12-10T16:43:27Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
