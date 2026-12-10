@@ -1,0 +1,1 @@
+<!-- behavior-change: tabs-roster-newest-first — `bun run tabs` now actually sorts the roster newest first by session `updated` (the header always promised "newest first" but `roster()` printed raw `session list` order, and `#N` indexed that unsorted order); ties keep input order and the input array is not mutated. Pinned by test/script/gate-diag-presence-probes.test.ts. -->
