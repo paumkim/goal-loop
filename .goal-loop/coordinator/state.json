@@ -6349,15 +6349,18 @@
     },
     "work-loop-wake-reset-one-shot": {
       "agent": "Muse-ember",
-      "paths": "src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/work-watcher.ts,src/plugin/setup.ts,test/plugin/work-loop.test.ts,docs/changelog.html,GLOSSARY.md",
+      "paths": "src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/work-watcher.ts,src/plugin/setup.ts,test/plugin/work-loop.test.ts,docs/changelog.html,GLOSSARY.md,SPEC.md,script/gate/bloat-budget.json,script/gate/codequality.ts",
       "branch": "wt/work-loop-wake-reset-one-shot",
       "worktree": "worktree/wt-work-loop-wake-reset-one-shot",
-      "status": "claimed",
-      "createdAt": "2026-12-10T00:22:28Z",
-      "activityAt": "2026-12-10T00:22:28Z",
-      "activity": "claimed work-loop-wake-reset-one-shot — ready for work",
+      "status": "done",
+      "createdAt": "2026-12-10T00:34:57Z",
+      "activityAt": "2026-12-10T00:35:09Z",
+      "activity": "submitted work-loop-wake-reset-one-shot — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-10T00:22:28Z"
+      "sessionAt": "2026-12-10T00:34:57Z",
+      "submittedAt": "2026-12-10T00:35:09Z",
+      "mergedAt": "2026-12-10T00:50:40Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
