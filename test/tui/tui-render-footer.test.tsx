@@ -15,7 +15,7 @@ describe("DialogFooter (80-column floor)", () => {
 
   test("at 80 cells the short hint and compact labels render unclipped", async () => {
     const frame = await renderFooter(80)
-    expect(frame).toContain("up/down scroll · p pin · c copy · x older")
+    expect(frame).toContain("up/down scroll · p pin · c copy")
     expect(frame).toContain("[copy]")
     expect(frame).toContain("[pin]")
     expect(frame).toContain("[clear]")
@@ -23,8 +23,8 @@ describe("DialogFooter (80-column floor)", () => {
     expect(frame).not.toContain("[copy condition]")
   })
 
-  test("at 92 cells the noun labels overflow — compact labels hold the row (audit finding A1)", async () => {
-    const frame = await renderFooter(92)
+  test("at 85 cells the noun labels do not yet fit — compact labels hold the row (audit finding A1)", async () => {
+    const frame = await renderFooter(85)
     expect(frame).toContain("[copy]")
     expect(frame).toContain("[pin]")
     expect(frame).toContain("[clear]")

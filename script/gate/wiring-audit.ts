@@ -153,7 +153,7 @@ pattern("rpc-notice-event-emitted", "src/plugin/host-adapters.ts", /rpc\.events\
 // ---- 4. status-dialog keymap is defined and mounted ----------------------------------------------------
 const dialogKeys = read("src/core/ui/dialog-keys.ts")
 const binds = [...dialogKeys.matchAll(/bind: "([^"]+)"/g)].map((m) => m[1]!)
-const expectedBinds = ["p", "x", "c", "r", "up", "down", "pageup", "pagedown", "home", "end"]
+const expectedBinds = ["p", "c", "r", "up", "down", "pageup", "pagedown", "home", "end"]
 const missingBinds = expectedBinds.filter((b) => !binds.includes(b))
 check("dialog-core-binds-defined", missingBinds.length === 0,
   missingBinds.length ? `missing: ${missingBinds.join(", ")}` : `${expectedBinds.length}/${expectedBinds.length} core binds`)

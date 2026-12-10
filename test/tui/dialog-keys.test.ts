@@ -1,5 +1,5 @@
 /**
- * The dialog's advertised keyboard — the `p` / `x` / `c` / `r` chords and the four scroll keys —
+ * The dialog's advertised keyboard — the `p` / `c` / `r` chords and the four scroll keys —
  * with the host subtracted. The commands are the pure factory from src/core/ui/dialog-keys.ts (the
  * same array the TUI spreads into context.keymap.layer), so a binding regression or a lost catch
  * fails here, not in someone's key event. The layer-level reachability gate (`enabled`) and each
@@ -9,19 +9,16 @@ import { describe, expect, test } from "bun:test"
 import { DIALOG_LINE_CELLS, DIALOG_PAGE_CELLS, SCROLL_END, dialogStatusCommands, safeRun, type DialogStatusDeps } from "../../src/core/ui/dialog-keys.ts"
 
 interface SpyDeps extends DialogStatusDeps {
-  readonly calls: { togglePin: (string | undefined)[]; toggleExpanded: number; copy: [string, string | undefined, string | undefined][]; flashCopied: number; scrollBy: number[]; scrollTo: number[] }
+  readonly calls: { togglePin: (string | undefined)[]; copy: [string, string | undefined, string | undefined][]; flashCopied: number; scrollBy: number[]; scrollTo: number[] }
 }
 
 const spyDeps = (overrides: Partial<DialogStatusDeps> = {}): SpyDeps => {
-  const calls = { togglePin: [] as (string | undefined)[], toggleExpanded: 0, copy: [] as [string, string | undefined, string | undefined][], flashCopied: 0, scrollBy: [] as number[], scrollTo: [] as number[] }
+  const calls = { togglePin: [] as (string | undefined)[], copy: [] as [string, string | undefined, string | undefined][], flashCopied: 0, scrollBy: [] as number[], scrollTo: [] as number[] }
   const deps: SpyDeps = {
     open: () => true,
     session: () => "ses_1",
     togglePin: (sessionID) => {
       calls.togglePin.push(sessionID)
-    },
-    toggleExpanded: () => {
-      calls.toggleExpanded += 1
     },
     condition: () => "make every iteration visible",
     reason: () => "evaluator: not yet",
@@ -47,11 +44,10 @@ const spyDeps = (overrides: Partial<DialogStatusDeps> = {}): SpyDeps => {
 const byId = (deps: SpyDeps) => Object.fromEntries(dialogStatusCommands(deps).map((command) => [command.id, command]))
 
 describe("dialogStatusCommands", () => {
-  test("returns the ten advertised commands in footer order with stable ids and binds", () => {
+  test("returns the nine advertised commands in footer order with stable ids and binds", () => {
     const commands = dialogStatusCommands(spyDeps())
     expect(commands.map((command) => [command.id, command.bind])).toEqual([
       ["goal.status.pin", "p"],
-      ["goal.status.history", "x"],
       ["goal.status.copy", "c"],
       ["goal.status.copy-evaluator-reason", "r"],
       ["goal.status.scroll-up", "up"],
@@ -64,7 +60,7 @@ describe("dialogStatusCommands", () => {
     expect(new Set(commands.map((command) => command.group))).toEqual(new Set(["Goal"]))
   })
 
-  test("fully wired, the count is sixteen — the four digit chords, m and t included once each", () => {
+  test("fully wired, the count is fifteen — the four digit chords, m and t included once each", () => {
     const commands = dialogStatusCommands(spyDeps({
       transcriptFor: () => "ses_other",
       openTranscript: () => {},
@@ -72,13 +68,13 @@ describe("dialogStatusCommands", () => {
       toggleForeignMore: () => {},
       toggleView: () => {},
     }))
-    expect(commands.length).toBe(16)
-    expect(commands.map((command) => command.bind)).toEqual(["p", "x", "c", "r", "1", "2", "3", "4", "m", "t", "up", "down", "pageup", "pagedown", "home", "end"])
+    expect(commands.length).toBe(15)
+    expect(commands.map((command) => command.bind)).toEqual(["p", "c", "r", "1", "2", "3", "4", "m", "t", "up", "down", "pageup", "pagedown", "home", "end"])
   })
 
   test("every command's enabled() mirrors the dialog-open gate — closed dialog, no reachable command", () => {
     const commands = dialogStatusCommands(spyDeps({ open: () => false }))
-    expect(commands.length).toBe(10)
+    expect(commands.length).toBe(9)
     for (const command of commands) expect(command.enabled()).toBe(false)
     const open = dialogStatusCommands(spyDeps({ open: () => true }))
     for (const command of open) expect(command.enabled()).toBe(true)
@@ -144,13 +140,6 @@ describe("dialogStatusCommands", () => {
     expect(deps.calls.flashCopied).toBe(0)
   })
 
-  test("x toggles the older-iterations fold once per press", () => {
-    const deps = spyDeps()
-    byId(deps)["goal.status.history"]!.run()
-    byId(deps)["goal.status.history"]!.run()
-    expect(deps.calls.toggleExpanded).toBe(2)
-  })
-
   test("with the elsewhere jump wired, the four digit chords join after the reason chord — and only then", () => {
     const jumps: string[] = []
     const wired = spyDeps({
@@ -162,7 +151,6 @@ describe("dialogStatusCommands", () => {
     const commands = dialogStatusCommands(wired)
     expect(commands.map((command) => [command.id, command.bind])).toEqual([
       ["goal.status.pin", "p"],
-      ["goal.status.history", "x"],
       ["goal.status.copy", "c"],
       ["goal.status.copy-evaluator-reason", "r"],
       ["goal.status.transcript-1", "1"],
@@ -211,7 +199,6 @@ describe("dialogStatusCommands", () => {
     )
     expect(bothWired.map((command) => command.id)).toEqual([
       "goal.status.pin",
-      "goal.status.history",
       "goal.status.copy",
       "goal.status.copy-evaluator-reason",
       "goal.status.transcript-1",
@@ -231,7 +218,6 @@ describe("dialogStatusCommands", () => {
     const foldOnly = dialogStatusCommands(spyDeps({ foreignMoreVisible: () => true, toggleForeignMore: () => {} }))
     expect(foldOnly.map((command) => command.id)).toEqual([
       "goal.status.pin",
-      "goal.status.history",
       "goal.status.copy",
       "goal.status.copy-evaluator-reason",
       "goal.status.elsewhere-more",
@@ -246,7 +232,7 @@ describe("dialogStatusCommands", () => {
     expect(halfWired.some((command) => command.id === "goal.status.elsewhere-more")).toBe(false)
     const otherHalf = dialogStatusCommands(spyDeps({ toggleForeignMore: () => {} }))
     expect(otherHalf.some((command) => command.id === "goal.status.elsewhere-more")).toBe(false)
-    expect(halfWired.length + 1).toBe(otherHalf.length + 1) // ten core either way
+    expect(halfWired.length + 1).toBe(otherHalf.length + 1) // nine core either way
   })
 
   test("the `m` chord mirrors the dialog-open gate and the overflow gate — no overflow, no reachable fold", () => {
@@ -272,9 +258,8 @@ describe("dialogStatusCommands", () => {
 
   test("the `t` chord joins when the host wires toggleView — id, bind, group, footer-omission contract", () => {
     const withView = dialogStatusCommands(spyDeps({ toggleView: () => {} }))
-    expect(withView.map((command) => [command.id, command.bind]).slice(0, 5)).toEqual([
+    expect(withView.map((command) => [command.id, command.bind]).slice(0, 4)).toEqual([
       ["goal.status.pin", "p"],
-      ["goal.status.history", "x"],
       ["goal.status.copy", "c"],
       ["goal.status.copy-evaluator-reason", "r"],
       ["goal.status.view-toggle", "t"],

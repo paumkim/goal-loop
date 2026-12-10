@@ -64,10 +64,10 @@ modal, so the copy button acknowledges with a transient `✓ copied` label inste
 object noun across states at the roomy tier — `pin condition` ↔ `unpin condition` (`footerPinLabel`) — so the
 mouse target does not shrink mid-toggle; compact tiers render bare `pin` ↔ `unpin`. The footer degrades in two
 steps so it never clips mid-word: above
-140 columns the full key hint (`up/down scroll · pgup/pgdn · home/end · p pin · c copy · x older`, sized to the host dialog's real inner width — the centered dialog leaves the hint ~59 cells at a 160-cell terminal (the hint itself is 64 cells, measured), so a longer hint clips mid-word) plus full button labels; above 96 the short hint (`up/down scroll · p pin · c copy · x older`, Esc stays visible in the host dialog chrome) with full labels; below that, compact button labels
+140 columns the full key hint (`up/down scroll · pgup/pgdn · home/end · p pin · c copy`, sized to the host dialog's real inner width — the centered dialog leaves the hint ~59 cells at a 160-cell terminal (the hint itself is 54 cells, measured)) plus full button labels; above 96 the short hint (`up/down scroll · p pin · c copy`, Esc stays visible in the host dialog chrome) with full labels; below that, compact button labels
 (`copy` / `pin` / `clear`) — the 80-column
 floor always fits. No tier repeats the Esc chord: it stays in the host dialog chrome, and the full hint documents
-the plugin chords (`p pin · c copy · x older`) the short hint does, plus paging. The same env guard governs color as motion: under `NO_COLOR` (or `TERM=dumb`) every
+the plugin chords (`p pin · c copy`) the short hint does, plus paging. The same env guard governs color as motion: under `NO_COLOR` (or `TERM=dumb`) every
 chromatic accent is dropped from the plugin's own surfaces — the pill, card, dialog and history render with
 neutral tokens only, hover becomes weight instead of a background fill, and status words, verdict
 glyphs (✓ / ⊘ / ○) and weight (bold) carry all meaning; meaning never depended on color alone. The host's

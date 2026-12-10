@@ -855,28 +855,28 @@ exports[`full-frame snapshots (chrome tiers and reduced-color frames) HudCard ·
 `;
 
 exports[`full-frame snapshots (chrome tiers and reduced-color frames) DialogFooter · 80 columns (short hint · compact labels) 1`] = `
-"up/down scroll · p pin · c copy · x older              [copy]   [pin]   [clear] 
+"up/down scroll · p pin · c copy                        [copy]   [pin]   [clear] 
                                                                                 
                                                                                 
 "
 `;
 
-exports[`full-frame snapshots (chrome tiers and reduced-color frames) DialogFooter · 92 columns (short hint · compact labels — the noun labels overflow at 92) 1`] = `
-"up/down scroll · p pin · c copy · x older                          [copy]   [pin]   [clear] 
+exports[`full-frame snapshots (chrome tiers and reduced-color frames) DialogFooter · 92 columns (short hint · noun labels fit at 92) 1`] = `
+"up/down scroll · p pin · c copy           [copy condition]   [pin condition]   [clear goal] 
                                                                                             
                                                                                             
 "
 `;
 
 exports[`full-frame snapshots (chrome tiers and reduced-color frames) DialogFooter · 100 columns (short hint · noun labels) 1`] = `
-"up/down scroll · p pin · c copy · x older         [copy condition]   [pin condition]   [clear goal] 
+"up/down scroll · p pin · c copy                   [copy condition]   [pin condition]   [clear goal] 
                                                                                                     
                                                                                                     
 "
 `;
 
 exports[`full-frame snapshots (chrome tiers and reduced-color frames) DialogFooter · 140 columns (full hint · full labels) 1`] = `
-"up/down scroll · pgup/pgdn · home/end · p pin · c copy · x older                          [copy condition]   [pin condition]   [clear goal] 
+"up/down scroll · pgup/pgdn · home/end · p pin · c copy                                    [copy condition]   [pin condition]   [clear goal] 
                                                                                                                                             
                                                                                                                                             
 "

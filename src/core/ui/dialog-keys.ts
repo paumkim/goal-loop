@@ -1,6 +1,6 @@
 /**
  * The status dialog's keyboard commands, as a pure factory — so the advertised keymap (the footer's
- * `up/down`, `pgup/pgdn`, `home/end`, and the `p` / `c` / `x` chords, plus the reason chord `r`) is
+ * `up/down`, `pgup/pgdn`, `home/end`, and the `p` / `c` chords, plus the reason chord `r`) is
  * testable without the host. The TUI plugin spreads the returned commands straight into
  * `context.keymap.layer({ mode: "global", priority: 100, ... })`; this module imports nothing from
  * @opentui on purpose. The structural command shape matches the host's KeymapCommand contract —
@@ -13,8 +13,8 @@
  * fold), the `m` chord joins after the digits — it flips the same controlled flag the click-to-expand
  * fold row flips. Absent wiring, no chord exists. The `t` chord (cycles the view tab: overview →
  * ledger → dossier) joins after `m` when the host wires `toggleView` — the keyboard twin of the tab
- * strip. Absent wiring, no chord exists. None of the three is advertised in the footer (the three
- * plugin chords stay p/c/x); they ride the same grammar as `r`.
+ * strip. Absent wiring, no chord exists. None of the three is advertised in the footer (the two
+ * plugin chords stay p/c); they ride the same grammar as `r`.
  *
  * When the host wires `findOpen`, the single-letter and digit chords disarm while the dossier's find
  * input is open — those keystrokes belong to the query, never to a dialog command.
@@ -67,8 +67,6 @@ export interface DialogStatusDeps {
   readonly session: () => string | undefined
   /** Toggle the pinned condition for a session. */
   readonly togglePin: (sessionID: string | undefined) => void
-  /** Expand or fold older iterations (the rail's `x` chord and its fold row). */
-  readonly toggleExpanded: () => void
   /** The dialog goal's condition, when the snapshot has one. */
   readonly condition: () => string | undefined
   /** The dialog goal's reason, when the snapshot has one. */
@@ -98,7 +96,7 @@ export interface DialogStatusDeps {
 }
 
 /**
- * The ten core commands, in footer-reading order (pin, fold, copies, then the scroll ladder). Sixteen with every wired extra in place — the four digit chords, `m`, and the `t` view chord, none of them counted twice.
+ * The nine core commands, in footer-reading order (pin, copies, then the scroll ladder). Fifteen with every wired extra in place — the four digit chords, `m`, and the `t` view chord, none of them counted twice.
  * Every handler routes through `safeRun`: its errors are logged and swallowed, never thrown out
  * of a key event — host modal chrome owns the interaction, the plugin owns nothing here.
  */
@@ -120,19 +118,6 @@ export const dialogStatusCommands = (deps: DialogStatusDeps): readonly DialogSta
         if (typing()) return false
         safeRun(() => {
           deps.togglePin(deps.session())
-        })
-      },
-    },
-    {
-      id: "goal.status.history",
-      title: "Goal status: show or fold older iterations",
-      group: "Goal",
-      bind: "x",
-      enabled: chordEnabled,
-      run: () => {
-        if (typing()) return false
-        safeRun(() => {
-          deps.toggleExpanded()
         })
       },
     },

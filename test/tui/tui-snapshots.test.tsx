@@ -330,7 +330,7 @@ describe("full-frame snapshots (chrome tiers and reduced-color frames)", () => {
     expect(snapshot).toMatchSnapshot()
   })
 
-  test("DialogFooter · 92 columns (short hint · compact labels — the noun labels overflow at 92)", async () => {
+  test("DialogFooter · 92 columns (short hint · noun labels fit at 92)", async () => {
     const snapshot = await frame(
       () => <DialogFooter theme={theme} pinned={() => false} copied={() => false} onCopy={() => {}} onTogglePin={() => {}} onClear={() => {}} />,
       92,

@@ -9,11 +9,10 @@ import { describe, expect, test } from "bun:test"
 import { dialogStatusCommands, type DialogStatusDeps } from "../../src/core/ui/dialog-keys.ts"
 
 /** Every single-letter or digit chord the dialog factory can emit. */
-const CHARS = ["p", "x", "c", "r", "m", "t", "1", "2", "3", "4"] as const
+const CHARS = ["p", "c", "r", "m", "t", "1", "2", "3", "4"] as const
 
 interface Spy {
   pins: (string | undefined)[]
-  expanded: number
   copies: [string, string | undefined, string | undefined][]
   reasons: number
   transcripts: string[]
@@ -22,16 +21,13 @@ interface Spy {
 }
 
 const fullDeps = (findOpen?: () => boolean): { deps: DialogStatusDeps; spy: Spy } => {
-  const spy: Spy = { pins: [], expanded: 0, copies: [], reasons: 0, transcripts: [], foreign: 0, views: 0 }
+  const spy: Spy = { pins: [], copies: [], reasons: 0, transcripts: [], foreign: 0, views: 0 }
   const deps: DialogStatusDeps = {
     open: () => true,
     ...(findOpen ? { findOpen } : {}),
     session: () => "ses_1",
     togglePin: (sessionID) => {
       spy.pins.push(sessionID)
-    },
-    toggleExpanded: () => {
-      spy.expanded += 1
     },
     condition: () => "make every iteration visible",
     reason: () => {
@@ -72,7 +68,6 @@ const typeChar = (deps: DialogStatusDeps, char: string, query: string): { query:
 
 const noChords = (spy: Spy) => {
   expect(spy.pins).toEqual([])
-  expect(spy.expanded).toBe(0)
   expect(spy.copies).toEqual([])
   expect(spy.reasons).toBe(0)
   expect(spy.transcripts).toEqual([])
@@ -89,7 +84,7 @@ describe("dialog find field vs single-letter/digit chords", () => {
       expect(outcome.consumed).toBe(false)
       query = outcome.query
     }
-    expect(query).toBe("pxcrmt1234")
+    expect(query).toBe("pcrmt1234")
     noChords(spy)
   })
 
@@ -112,7 +107,6 @@ describe("dialog find field vs single-letter/digit chords", () => {
     }
     expect(query).toBe("")
     expect(spy.pins).toEqual(["ses_1"])
-    expect(spy.expanded).toBe(1)
     expect(spy.copies).toEqual([
       ["make every iteration visible", "ses_1", undefined],
       ["evaluator: not yet", "ses_1", "reason"],

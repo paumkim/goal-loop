@@ -527,8 +527,6 @@ export default Plugin.define({
         findOpen: statusFindOpen,
         session: statusDialogSession,
         togglePin: hud.togglePin,
-        // No iteration rail remains; the chord is a no-op until core/dialog-keys.ts drops it.
-        toggleExpanded: () => {},
         condition: () => {
           const sessionID = statusDialogSession()
           return sessionID ? entries()[sessionID]?.goal?.condition : undefined

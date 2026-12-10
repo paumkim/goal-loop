@@ -164,11 +164,11 @@ export const hudCardRows = (goal: GoalSnapshot, contextOpen = false, maxRows: nu
 export const pinBudget = (terminalWidth: number, pillText: string, reservedCells: number = 0): number =>
   Math.floor(terminalWidth) - cellWidth(pillText) - cellWidth(PIN_PREFIX) - 1 - 2 - (Number.isFinite(reservedCells) ? Math.max(0, Math.floor(reservedCells)) : 0)
 
-// Neither hint repeats the Esc chord — Esc stays in the host dialog chrome at every width tier; the hint spends its cells on scrolling and the three plugin chords.
-export const DIALOG_FOOTER_FULL_HINT = "up/down scroll · pgup/pgdn · home/end · p pin · c copy · x older"
-export const DIALOG_FOOTER_SHORT_HINT = "up/down scroll · p pin · c copy · x older"
+// Neither hint repeats the Esc chord — Esc stays in the host dialog chrome at every width tier; the hint spends its cells on scrolling and the two plugin chords.
+export const DIALOG_FOOTER_FULL_HINT = "up/down scroll · pgup/pgdn · home/end · p pin · c copy"
+export const DIALOG_FOOTER_SHORT_HINT = "up/down scroll · p pin · c copy"
 
-/** Copy button label: transient in-modal acknowledgment wins; otherwise full at ≥96 cells, compact below. */
+/** Copy button label: transient in-modal acknowledgment wins; otherwise full at the roomy tier, compact below. */
 export const footerCopyLabel = (copied: boolean, roomy: boolean, ascii: boolean = false): string =>
   copied ? (ascii ? "+ copied" : "✓ copied") : roomy ? "copy condition" : "copy"
 
@@ -187,7 +187,7 @@ const footerClearLabel = (roomy: boolean): string => (roomy ? "clear goal" : "cl
  * arithmetic. `budget` is the terminal width minus BOTH ClampedColumn paddings (`paddingLeft={1}` and
  * `paddingRight={1}` — the footer row's left edge starts at x=1, so the content ceiling is width−2); the host owns its
  * own frame. full (FULL_HINT + noun labels) unlocks only when everything fits; roomy (SHORT_HINT +
- * noun labels) one notch below; below that the compact labels hold the 80-column floor (≈69 cells).
+ * noun labels) one notch below; below that the compact labels hold the 80-column floor (≈59 cells).
  * Copied/pinned flip the labels and re-measure — the tier never paints past budget in any state.
  */
 export const dialogFooterTier = (width: number, copied: boolean, pinned: boolean): { wide: boolean; roomy: boolean } => {
@@ -206,7 +206,7 @@ export const dialogFooterTier = (width: number, copied: boolean, pinned: boolean
  * so the tier degrades in two steps computed from measured cells (dialogFooterTier): full hint when the whole
  * row fits the budget, short hint + noun labels one notch below, compact labels at the 80-column floor.
  * No tier repeats the Esc chord — it stays visible in the host
- * dialog chrome; the hint spends its cells on scrolling and the three plugin chords instead.
+ * dialog chrome; the hint spends its cells on scrolling and the two plugin chords instead.
  * `copied` flips the copy button's label to `✓ copied` (host toasts do not render above the modal).
  * The pin button keeps its object noun at the roomy tier across states (`pin condition` ↔ `unpin condition`),
  * so the mouse target does not shrink mid-toggle; compact tiers use `pin` ↔ `unpin`.
