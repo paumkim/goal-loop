@@ -7028,6 +7028,21 @@
       "submittedAt": "2026-12-10T11:02:08Z",
       "mergedAt": "2026-12-10T11:05:05Z",
       "mergedInto": "dev"
+    },
+    "claim-force-overlap-persist": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/README.md,test/coordinator/coordinator.test.ts,docs/parallel-work.md",
+      "branch": "wt/claim-force-overlap-persist",
+      "worktree": "worktree/wt-claim-force-overlap-persist",
+      "status": "done",
+      "createdAt": "2026-12-10T11:26:20Z",
+      "activityAt": "2026-12-10T11:28:45Z",
+      "activity": "submitted claim-force-overlap-persist — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T11:26:20Z",
+      "submittedAt": "2026-12-10T11:28:45Z",
+      "mergedAt": "2026-12-10T11:31:51Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
