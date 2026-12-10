@@ -569,4 +569,43 @@ describe("migrateLegacyTermDir (.term -> .goal-loop)", () => {
     expect(existsSync(join(root, ".goal-loop/diagnostics/d.json"))).toBe(true)
     expect(existsSync(join(root, ".term"))).toBe(true)
   })
+
+  test("rewrites a loop config whose recorded queue dir is the migrated .term/loop", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".term/loop"), { recursive: true })
+    writeFileSync(join(root, ".term/loop/config.json"), JSON.stringify({ parent: "ses_x", dir: join(root, ".term/loop") }) + "\n")
+    writeFileSync(join(root, ".term/loop/queue.jsonl"), "{}\n")
+    const result = migrateLegacyTermDir(root)
+    expect(result.moved).toContain(".goal-loop/loop")
+    expect(result.repaired).toEqual([".goal-loop/loop/config.json"])
+    const cfg = JSON.parse(readFileSync(join(root, ".goal-loop/loop/config.json"), "utf8"))
+    // Only the invalidated path changes: the rest of the config is the loop's own state.
+    expect(cfg).toEqual({ parent: "ses_x", dir: join(root, ".goal-loop/loop") })
+  })
+
+  test("repairs a stale loop dir on an already-migrated tree, never a deliberate one", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".goal-loop/loop"), { recursive: true })
+    const configPath = join(root, ".goal-loop/loop/config.json")
+    writeFileSync(configPath, JSON.stringify({ parent: "ses_x", dir: join(root, ".term/loop") }) + "\n")
+    expect(migrateLegacyTermDir(root).repaired).toEqual([".goal-loop/loop/config.json"])
+    expect(JSON.parse(readFileSync(configPath, "utf8")).dir).toBe(join(root, ".goal-loop/loop"))
+    // Idempotent: the repaired config names the live root, so a second pass leaves it alone.
+    expect(migrateLegacyTermDir(root).repaired).toEqual([])
+    // A custom queue dir is a deliberate choice and stays exactly as recorded.
+    writeFileSync(configPath, JSON.stringify({ parent: "ses_x", dir: join(root, "custom-queue") }) + "\n")
+    expect(migrateLegacyTermDir(root).repaired).toEqual([])
+    expect(JSON.parse(readFileSync(configPath, "utf8")).dir).toBe(join(root, "custom-queue"))
+  })
+
+  test("keeps the recorded .term/loop dir while a colliding legacy loop dir survives", () => {
+    const root = plainRepo()
+    mkdirSync(join(root, ".term/loop"), { recursive: true })
+    mkdirSync(join(root, ".goal-loop/loop"), { recursive: true })
+    writeFileSync(join(root, ".term/loop/config.json"), JSON.stringify({ parent: "ses_x", dir: join(root, ".term/loop") }) + "\n")
+    writeFileSync(join(root, ".goal-loop/loop/config.json"), JSON.stringify({ parent: "ses_y", dir: join(root, ".term/loop") }) + "\n")
+    // The file collision leaves the legacy loop dir (and its queue) in place for a human.
+    expect(migrateLegacyTermDir(root).repaired).toEqual([])
+    expect(JSON.parse(readFileSync(join(root, ".goal-loop/loop/config.json"), "utf8")).dir).toBe(join(root, ".term/loop"))
+  })
 })
