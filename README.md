@@ -71,7 +71,7 @@ Preferences live in the same config as the pin — `plugins[].options.update = {
 ## How it works
 
 1. Claims without fresh output at the current git HEAD are rejected as `not_met`.
-2. `evaluator.verifyCommand` runs in bash; exit 0 is required, otherwise the verdict drops to `not_met` and the output tail feeds back to the agent.
+2. `evaluator.verifyCommand` runs (a bash string, or an argv array with no shell); exit 0 is required, otherwise the verdict drops to `not_met` and the output tail feeds back to the agent.
 3. Work must be committed to `commitBranch` (`dev` by default). In a coordinator repo: commit on `wt/<slug>`, `submit`, then `coordinator merge-next` with the lease `done`. `submit` alone is not completion evidence.
 4. `/loop` queues the objective in `packages/loop`, dispatches it as the next worker turn, and closes after `maxLoops` completed goals. The queue file at `.goal-loop/loop/queue.jsonl` is the durable history.
 
@@ -117,7 +117,7 @@ Full reference table: see [docs/config.html](https://paumkim.github.io/goal-loop
 | `evaluator.maxTranscriptChars` | `20000` | Max transcript digest characters for evaluation |
 | `evaluator.maxOutputTokens` | `4096` | Max token budget for evaluator verdict |
 | `evaluator.timeoutMs` | `0` | Per-generation wall-clock ceiling for judge generations; `0` (default) waits on the judge child's terminal event like a native agent session — only your interrupt ends the wait |
-| `evaluator.verifyCommand` | `""` | Command that must exit 0 before `met` is accepted (e.g. `bun run check`) |
+| `evaluator.verifyCommand` | `""` | Command that must exit 0 before `met` is accepted: a string (e.g. `bun run check`) runs via bash, an argv array (e.g. `["bun", "run", "check"]`) runs directly with no shell |
 | `evaluator.verifyTimeoutMs` | `900000` | Silence window in ms for verification runs: killed only after this long with no output, so a long progressing run is never cut off; `0` disables |
 | `evaluator.verifyProfile` | `default` | Verification profile: `default` or `broad` |
 | `evaluator.verifyConcurrency` | `2` | Max concurrent verification check commands |

@@ -39,8 +39,8 @@ export interface GoalConfig {
     readonly maxOutputTokens: number
     /** Per-generation wall-clock ceiling for auxiliary judge generations (model lookup, transcript read, consensus second vote). `0` (default) is the native OpenCode agent-session flow: wait for the reused evaluator child's terminal event and let only the caller's abort (user interrupt / session teardown) end the wait — the host provider layer owns silence detection (header/chunk timeouts). A positive value is an opt-in hard cap. */
     readonly timeoutMs: number
-    /** When set, a `met` verdict is not accepted until this command exits 0 (the verifier, not the transcriber). Empty disables. Env GOAL_LOOP_VERIFY_COMMAND. Backward-compatible single-check alias. */
-    readonly verifyCommand: string
+    /** When set, a `met` verdict is not accepted until this command exits 0 (the verifier, not the transcriber). A string runs via `bash -c`; an argv string array runs directly with no shell (same form as a `verifyChecks` command). Empty disables. Env GOAL_LOOP_VERIFY_COMMAND overrides as a string. Backward-compatible single-check alias. */
+    readonly verifyCommand: VerifyCommand
     /** Silence window for one verification run, in ms: the command is killed only after this long with no output (the native provider `chunkTimeout` semantics), so total runtime is unbounded while it keeps producing output. `0` disables the window and waits for exit. Env GOAL_LOOP_VERIFY_TIMEOUT_MS. */
     readonly verifyTimeoutMs: number
     /** Profile-aware verification matrix: required command checks run on candidate met verdicts. Legacy `verifyCommand` is synthesized when no explicit checks are provided. */
@@ -349,7 +349,15 @@ function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number, report?: I
 }
 
 function resolveVerifyMatrix(evaluator: Record<string, unknown>, env: Readonly<Record<string, string | undefined>>, report: InvalidFieldReport) {
-  const verifyCommand = readStr(firstNonEmpty(env.GOAL_LOOP_VERIFY_COMMAND, evaluator.verifyCommand), "", "evaluator.verifyCommand", report)
+  // Same command forms as verifyChecks: env (always a string) wins, else the configured string or
+  // argv array. A present-but-invalid shape traces once instead of silently disabling the verifier;
+  // blank/absent reads as unset, silently, as before.
+  const verifySource = firstNonEmpty(env.GOAL_LOOP_VERIFY_COMMAND, evaluator.verifyCommand)
+  const parsedVerifyCommand = parseVerifyCommand(verifySource)
+  const verifyCommand: VerifyCommand = parsedVerifyCommand ?? ""
+  if (parsedVerifyCommand === undefined && verifySource !== undefined) {
+    reportInvalidField(report, "evaluator.verifyCommand", "a non-empty string or an argv string array")
+  }
   const verifyTimeoutMs = readIntFrom([env.GOAL_LOOP_VERIFY_TIMEOUT_MS, evaluator.verifyTimeoutMs], DEFAULTS.verifyTimeoutMs, 0, Number.MAX_SAFE_INTEGER, "evaluator.verifyTimeoutMs", report)
   const verifyProfile = readStr(firstNonEmpty(env.GOAL_LOOP_VERIFY_PROFILE, evaluator.verifyProfile), DEFAULTS.verifyProfile, "evaluator.verifyProfile", report)
   const verifyConcurrency = readIntFrom([env.GOAL_LOOP_VERIFY_CONCURRENCY, evaluator.verifyConcurrency], DEFAULTS.verifyConcurrency, 1, 8, "evaluator.verifyConcurrency", report)
