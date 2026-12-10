@@ -1375,6 +1375,8 @@ function usage() {
     "  --dry-run   print what would change; write nothing",
     "  --restore   uninstall only: copy the pre-install .bak back over the config",
     "  --self      uninstall only: also delete the goal-loop CLI script itself",
+    "  --help      print this usage and exit; write nothing",
+    "  --version   print the goal-loop version and exit; write nothing",
     "",
   ].join("\n");
 }

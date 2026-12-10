@@ -1000,6 +1000,8 @@ describe("goal-loop identity", () => {
     expect(r.stdout).toContain("goal-loop update");
     expect(r.stdout).toContain("goal-loop channel   <main|dev> [--check|--dry-run]");
     expect(r.stdout).toContain("goal-loop updates");
+    expect(r.stdout).toMatch(/^ {2}--help\b/m);
+    expect(r.stdout).toMatch(/^ {2}--version\b/m);
   });
   test("--version prints the goal-loop name and package.json's version", async () => {
     const pkg = await Bun.file(new URL("../../package.json", import.meta.url)).json();
