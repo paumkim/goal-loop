@@ -7323,6 +7323,21 @@
       "submittedAt": "2026-12-10T16:40:26Z",
       "mergedAt": "2026-12-10T16:43:27Z",
       "mergedInto": "dev"
+    },
+    "loop-init-restarts-closed": {
+      "agent": "build",
+      "paths": "packages/loop/src/cli.ts,packages/loop/test/cli.test.ts",
+      "branch": "wt/loop-init-restarts-closed",
+      "worktree": "worktree/wt-loop-init-restarts-closed",
+      "status": "done",
+      "createdAt": "2026-12-10T16:54:06Z",
+      "activityAt": "2026-12-10T16:54:51Z",
+      "activity": "submitted loop-init-restarts-closed — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T16:54:06Z",
+      "submittedAt": "2026-12-10T16:54:51Z",
+      "mergedAt": "2026-12-10T16:57:52Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
