@@ -7809,25 +7809,28 @@
       "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/channel-check-usage",
       "worktree": "worktree/wt-channel-check-usage",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-10T22:47:24Z",
       "activityAt": "2026-12-10T22:55:31Z",
       "activity": "submitted channel-check-usage — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
       "sessionAt": "2026-12-10T22:47:24Z",
-      "submittedAt": "2026-12-10T22:55:31Z"
+      "submittedAt": "2026-12-10T22:55:31Z",
+      "mergedAt": "2026-12-10T23:17:11Z",
+      "mergedInto": "dev"
     },
     "repo-map-command-flags": {
       "agent": "muse-ember",
       "paths": "packages/repo-map/src/cli.ts,packages/repo-map/test/cli.test.ts",
       "branch": "wt/repo-map-command-flags",
       "worktree": "worktree/wt-repo-map-command-flags",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-10T22:59:22Z",
-      "activityAt": "2026-12-10T22:59:22Z",
-      "activity": "claimed repo-map-command-flags — ready for work",
+      "activityAt": "2026-12-10T23:10:10Z",
+      "activity": "submitted repo-map-command-flags — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-10T22:59:22Z"
+      "sessionAt": "2026-12-10T22:59:22Z",
+      "submittedAt": "2026-12-10T23:10:10Z"
     }
   },
   "mergeLock": null,
