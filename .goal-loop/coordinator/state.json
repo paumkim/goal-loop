@@ -6968,6 +6968,21 @@
       "submittedAt": "2026-12-10T09:31:39Z",
       "mergedAt": "2026-12-10T09:43:18Z",
       "mergedInto": "dev"
+    },
+    "selfcleanup-presence-unknown": {
+      "agent": "build",
+      "paths": "script/gate/selfcleanup.ts,test/script/gate-diag-presence-probes.test.ts",
+      "branch": "wt/selfcleanup-presence-unknown",
+      "worktree": "worktree/wt-selfcleanup-presence-unknown",
+      "status": "done",
+      "createdAt": "2026-12-10T09:52:03Z",
+      "activityAt": "2026-12-10T09:53:05Z",
+      "activity": "submitted selfcleanup-presence-unknown — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T09:52:03Z",
+      "submittedAt": "2026-12-10T09:53:05Z",
+      "mergedAt": "2026-12-10T09:56:04Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
