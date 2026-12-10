@@ -29,11 +29,52 @@ if (import.meta.main) {
 }
 
 const ROOT = join(import.meta.dir, "..", "..")
-const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8")
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown and stay loud. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+/**
+ * A deleted pinned file must fail its checks in the report, not crash the audit before
+ * any PASS/FAIL line prints: a proved-absent read is empty text (every presence check on
+ * it fails), while a presence-unknown read (looped symlink, permission) still throws.
+ */
+const read = (rel: string): string => {
+  try {
+    return readFileSync(join(ROOT, rel), "utf8")
+  } catch (error) {
+    if (provesAbsence(error)) return ""
+    throw error
+  }
+}
+/** True when present, false when proved absent; presence-unknown errors throw. */
+const present = (rel: string): boolean => {
+  try {
+    statSync(join(ROOT, rel))
+    return true
+  } catch (error) {
+    if (provesAbsence(error)) return false
+    throw error
+  }
+}
 const walk = (rel: string, out: string[] = []): string[] => {
-  for (const name of readdirSync(join(ROOT, rel))) {
+  let names: string[]
+  try {
+    names = readdirSync(join(ROOT, rel))
+  } catch (error) {
+    if (provesAbsence(error)) return out
+    throw error
+  }
+  for (const name of names) {
     const full = join(rel, name)
-    if (statSync(join(ROOT, full)).isDirectory()) walk(full, out)
+    let isDir: boolean
+    try {
+      isDir = statSync(join(ROOT, full)).isDirectory()
+    } catch (error) {
+      if (provesAbsence(error)) continue
+      throw error
+    }
+    if (isDir) walk(full, out)
     else if (/\.tsx?$/.test(name)) out.push(full)
   }
   return out
@@ -50,6 +91,10 @@ const check = (id: string, ok: boolean, detail: string): void => {
 }
 /** A pattern must occur in a named file, or anywhere under a named directory, at least `min` times. */
 const pattern = (id: string, target: string, re: RegExp, min = 1): void => {
+  if (!present(target)) {
+    check(id, false, `${target}: missing (need >= ${min} match(es) of ${re})`)
+    return
+  }
   const files = statSync(join(ROOT, target)).isDirectory() ? walk(target) : [target]
   const src = files.map(read).join("\n")
   const global = new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`)
@@ -167,6 +212,8 @@ const stripComments = (raw: string): string => raw.replace(/\/\*[\s\S]*?\*\//g, 
 const absentWords = (id: string, files: readonly string[], words: readonly string[], strip = false): void => {
   const hits: string[] = []
   for (const file of files) {
+    // Absence in an empty read would pass vacuously; a missing file proves nothing.
+    if (!present(file)) { hits.push(`${file}: missing`); continue }
     const text = strip ? stripComments(read(file)) : read(file)
     for (const word of words) if (new RegExp(`\\b${word.replace(/[.*+?^${"}"}()|[\]\\]/g, "\\$&")}\\b`).test(text)) hits.push(`${file}:${word}`)
   }
