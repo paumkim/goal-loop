@@ -1,7 +1,8 @@
 /**
  * goal-loop native extension for Pi (Tier A).
  *
- * Registers /goal: `/goal <condition>` arms a goal, `/goal clear` disarms.
+ * Registers /goal: `/goal <condition>` arms a goal, bare `/goal` shows
+ * status, `/goal clear` disarms.
  * At `agent_before_settle` — Pi's final actionable boundary before a run
  * ends — the extension judges the finished turn with one headless,
  * tool-free nested Pi generation (`pi -p --no-tools --mode json`). A
@@ -208,12 +209,11 @@ export default function goalLoopExtension(pi: PiLike): void {
   });
 
   pi.registerCommand("goal", {
-    description: "Arm a goal-loop goal: /goal <condition> judges each finished turn; /goal clear disarms.",
-    handler: (args: string) => {
+    description: "Arm a goal-loop goal: /goal <condition> judges each finished turn; bare /goal shows status; /goal clear disarms.",
+    handler: (args: string, ctx: ExtensionContextLike) => {
       const condition = args.trim();
       if (!condition) {
-        active = undefined;
-        persist();
+        notify(ctx, active ? `goal-loop: goal armed — ${active.condition} (${active.continuations}/${active.maxContinuations} continuations)` : "goal-loop: no goal armed");
         return;
       }
       if (condition === "clear") {
