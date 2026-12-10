@@ -3030,7 +3030,10 @@ do_peers() {
                         state: (if $L[$self].status == "submitted" then "idle" else "active" end),
                         activity: ($L[$self].activity // null),
                         activityAt: ($L[$self].activityAt // null),
-                        turn: ($turns[$self] // null) }
+                        paths: ($L[$self].paths // ""),
+                        worktree: ($L[$self].worktree // ""),
+                        turn: ($turns[$self] // null),
+                        mergeInProgress: ($lock == $self) }
                  else null end),
           peers: [ $live[]
                    | select(.key != $self)

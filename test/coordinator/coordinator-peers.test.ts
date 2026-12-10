@@ -64,6 +64,12 @@ describe("coordinator room protocol", () => {
     const fromAlpha = peers(alpha)
     expect(fromAlpha.self.slug).toBe("alpha")
     expect(fromAlpha.self.session).toBe(null)
+    // Self carries the same fields as a peer entry, so a JSON consumer need not special-case it.
+    expect(fromAlpha.self).toMatchObject({
+      paths: "alpha.txt",
+      worktree: "worktree/wt-alpha",
+      mergeInProgress: false,
+    })
     expect(fromAlpha.peers.map((p: { slug: string }) => p.slug)).toEqual(["beta"])
     expect(fromAlpha.peers[0]).toMatchObject({
       agent: "beta",
