@@ -7458,6 +7458,21 @@
       "submittedAt": "2026-12-10T18:33:02Z",
       "mergedAt": "2026-12-10T18:36:03Z",
       "mergedInto": "dev"
+    },
+    "store-events-by-ts": {
+      "agent": "muse-ember",
+      "paths": "packages/local-context/src/store.ts,packages/local-context/test/store.test.ts",
+      "branch": "wt/store-events-by-ts",
+      "worktree": "worktree/wt-store-events-by-ts",
+      "status": "done",
+      "createdAt": "2026-12-10T18:40:48Z",
+      "activityAt": "2026-12-10T18:41:23Z",
+      "activity": "submitted store-events-by-ts — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T18:40:48Z",
+      "submittedAt": "2026-12-10T18:41:23Z",
+      "mergedAt": "2026-12-10T18:44:25Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
