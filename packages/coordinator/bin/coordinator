@@ -1268,14 +1268,16 @@ do_pickup() {
     case "$1" in
       --agent)
         [ $# -ge 2 ] || { printf 'error: --agent requires a value\n' >&2; return 2; }
-        case "${2:-}" in --*) printf 'error: --agent requires a value\n' >&2; return 2 ;; esac
+        case "${2:-}" in ''|--*) printf 'error: --agent requires a value\n' >&2; return 2 ;; esac
         [ "$_agent_seen" -eq 0 ] || { printf 'error: --agent given twice\n' >&2; return 2; }
         _agent_seen=1
         agent="$2"; shift 2 ;;
       --agent=*)
         [ "$_agent_seen" -eq 0 ] || { printf 'error: --agent given twice\n' >&2; return 2; }
         _agent_seen=1
-        agent="${1#--agent=}"; shift ;;
+        agent="${1#--agent=}"
+        [ -n "$agent" ] || { printf 'error: --agent requires a value\n' >&2; return 2; }
+        shift ;;
       -h|--help)
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 2; fi
         printf 'usage: coordinator pickup <slug> --agent <you>\n'
@@ -2183,6 +2185,12 @@ do_checklist() {
   fi
   if [ "$json" -eq 1 ]; then
     printf '%s\n' "$records"
+  elif [ "$records" = "[]" ]; then
+    if [ -n "$slug" ]; then
+      printf 'advancement: no checklist records for %s\n' "$slug"
+    else
+      printf 'advancement: no checklist records yet\n'
+    fi
   else
     printf '%s' "$records" | jq -r \
       '.[] | "advancement checklist for " + .slug + " (" + .verdict + "):",
