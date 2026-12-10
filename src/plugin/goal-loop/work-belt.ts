@@ -33,6 +33,7 @@ const STEP_MAX_CHARS = 60
  * `beltStepsFor(directory)` instead.
  */
 export const BELT_STEPS: readonly BeltStep[] = [
+  { id: "cleanup", run: "bun script/gate/selfcleanup.ts --apply" },
   { id: "harvest", run: "bun script/diag/backlog-harvest.ts --candidates" },
   { id: "doctor", run: "packages/coordinator/bin/coordinator doctor --json" },
   { id: "hygiene-core", run: "bun run hygiene src/core" },
@@ -97,6 +98,10 @@ export function beltStepsFor(projectRoot: string): readonly BeltStep[] {
   const scripts = scriptsOf(projectRoot)
   const pm = packageManagerOf(projectRoot)
   const candidates: Array<BeltStep & { readonly applies: boolean }> = [
+    // First, because it is the only mutating step: backlog upsert, ledger compaction,
+    // docs/compile refresh and hygiene on touched paths, so later read-only steps
+    // inspect the cleaned tree. Offered only where the script itself is present.
+    { id: "cleanup", run: "bun script/gate/selfcleanup.ts --apply", applies: existsAt(projectRoot, "script/gate/selfcleanup.ts") },
     { id: "harvest", run: "bun script/diag/backlog-harvest.ts --candidates", applies: existsAt(projectRoot, "script/diag/backlog-harvest.ts") },
     { id: "doctor", run: "packages/coordinator/bin/coordinator doctor --json", applies: executableAt(projectRoot, "packages/coordinator/bin/coordinator") },
     { id: "hygiene-core", run: `${pm} run hygiene src/core`, applies: scripts.hygiene !== undefined && existsAt(projectRoot, "src/core") },

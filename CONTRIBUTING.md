@@ -21,7 +21,8 @@ bun run check        # typecheck, shell syntax, tests, dist, TUI, docs, invarian
 server + model smoke run (~10 min), not part of `check`. To wire the plugin into OpenCode, run
 `install.sh` (see `README.md`) or copy `opencode.json.example`.
 
-Never edit `tui.ts` or `dist/`: `bun run compile` rebuilds `dist/tui.js` after a `src/tui.tsx` change.
+Never edit `tui.ts` or `dist/`: `bun run compile` rebuilds `dist/tui.js` after a `src/tui.tsx` change
+(`bun run selfcleanup` runs it automatically when TUI sources changed).
 
 ## Branching and commits
 
@@ -46,8 +47,9 @@ If `dev` moved while you worked, rebase `wt/<slug>` onto `dev`, re-run the full 
 - `SPEC.md` is capped at 2,070 lines — never hand-rotate: `spec-anchors ensure`/`append` and
   `merge-next`'s docs-auto archive the oldest per-slug blocks into `specs/archive/workstreams.md`
   automatically when the cap is exceeded.
-- Regenerate `docs/changelog.html` with `bun run docs:once` after committing docs page changes;
-  `bun run docs:check` must stay green.
+- Regenerate `docs/changelog.html` with `bun run docs:once` after committing docs page changes
+  (`bun run selfcleanup` runs that refresh, plus the backlog upsert, conditional TUI rebuild,
+  touched-path hygiene and ledger compaction, automatically); `bun run docs:check` must stay green.
 
 ## Releases
 

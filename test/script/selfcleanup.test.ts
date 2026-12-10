@@ -1,0 +1,209 @@
+/**
+ * Pins for script/gate/selfcleanup.ts. The ledger planner is checked byte-for-byte
+ * (keep + archive reconstruct the original; the kept tail is exactly what the
+ * tail-bounded reader sees), and the apply paths run only in temp directories —
+ * never the live .goal-loop.
+ */
+import { describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { parseJsonStream } from "../../src/core/coordinator/advancement-ledger.ts"
+import {
+  LEDGER_TAIL_MAX_BYTES,
+  alignedTailStart,
+  compactLedger,
+  parseSelfcleanupArgs,
+  planLedgerCompaction,
+  planRuntimePrune,
+  planTailTrim,
+  runSelfcleanup,
+} from "../../script/gate/selfcleanup.ts"
+
+const record = (index: number): string =>
+  `${JSON.stringify({ slug: `lease-${index}`, verdict: index % 3 === 0 ? "no" : "yes", checks: [{ id: "gate", ok: index % 3 === 0 ? "no" : "yes" }] }, null, 2)}\n`
+
+/** A ledger comfortably past the tail window: ~3000 pretty records (~270 KiB). */
+const largeLedger = (count = 3000): string => Array.from({ length: count }, (_, index) => record(index)).join("")
+
+const slugsOf = (text: string): string[] =>
+  parseJsonStream(text)
+    .map((value) => (value as { slug?: unknown }).slug)
+    .filter((slug): slug is string => typeof slug === "string")
+
+function tempDir(prefix: string): string {
+  return mkdtempSync(join(tmpdir(), prefix))
+}
+
+describe("planLedgerCompaction", () => {
+  test("a ledger within the tail window needs no compaction", () => {
+    expect(planLedgerCompaction(record(1).repeat(10))).toBeUndefined()
+  })
+
+  test("keep + archive reconstruct the original byte-for-byte, keep starts at a record boundary", () => {
+    const text = largeLedger()
+    expect(Buffer.byteLength(text)).toBeGreaterThan(LEDGER_TAIL_MAX_BYTES)
+    const plan = planLedgerCompaction(text)
+    expect(plan).toBeDefined()
+    expect(plan!.archive + plan!.keep).toBe(text)
+    expect(plan!.keep.startsWith("{\n")).toBe(true)
+    expect(plan!.archive.endsWith("}\n")).toBe(true)
+    expect(alignedTailStart(text, LEDGER_TAIL_MAX_BYTES)).toBe(plan!.archive.length)
+  })
+
+  test("the kept tail carries the newest verdicts, exactly what the bounded reader sees", () => {
+    const text = largeLedger()
+    const plan = planLedgerCompaction(text)!
+    const keptSlugs = slugsOf(plan.keep)
+    const allSlugs = slugsOf(text)
+    expect(keptSlugs.length).toBeGreaterThan(0)
+    expect(keptSlugs.at(-1)).toBe(allSlugs.at(-1))
+    expect(keptSlugs[0]).not.toBe(allSlugs[0])
+    // The window minus at most one partial first line (one pretty-printed record line here).
+    expect(Buffer.byteLength(plan.keep)).toBeLessThanOrEqual(LEDGER_TAIL_MAX_BYTES)
+    expect(Buffer.byteLength(plan.keep)).toBeGreaterThan(LEDGER_TAIL_MAX_BYTES - 1024)
+    // The archive's slugs are exactly the prefix the reader never reaches.
+    expect(slugsOf(plan.archive)).toEqual(allSlugs.slice(0, allSlugs.length - keptSlugs.length))
+  })
+
+  test("a malformed span in the prefix archives verbatim; records around it still split at boundaries", () => {
+    const head = Array.from({ length: 100 }, (_, index) => record(index)).join("")
+    const tail = Array.from({ length: 3000 }, (_, index) => record(index + 100)).join("")
+    const text = `${head}{ not json\n${tail}`
+    const plan = planLedgerCompaction(text)!
+    expect(plan.archive).toContain("{ not json\n")
+    expect(plan.archive + plan.keep).toBe(text)
+    expect(slugsOf(plan.keep).at(-1)).toBe("lease-3099")
+  })
+
+  test("one record larger than the window has no boundary to align to: no compaction", () => {
+    const huge = `${JSON.stringify({ slug: "huge", verdict: "yes", detail: "x".repeat(LEDGER_TAIL_MAX_BYTES + 1024), checks: [{ id: "gate", ok: "yes" }] }, null, 2)}\n`
+    expect(Buffer.byteLength(huge)).toBeGreaterThan(LEDGER_TAIL_MAX_BYTES)
+    expect(planLedgerCompaction(huge)).toBeUndefined()
+  })
+})
+
+describe("planTailTrim", () => {
+  test("trims to the aligned tail and leaves small text alone", () => {
+    const text = largeLedger()
+    const trimmed = planTailTrim(text, 64 * 1024)!
+    expect(trimmed.startsWith("{\n")).toBe(true)
+    expect(text.endsWith(trimmed)).toBe(true)
+    expect(planTailTrim(record(1), 64 * 1024)).toBeUndefined()
+  })
+})
+
+describe("compactLedger", () => {
+  test("dry run reports pending and writes nothing; apply keeps the tail, archives the prefix, then is bounded", () => {
+    const dir = tempDir("selfcleanup-ledger-")
+    try {
+      const ledger = join(dir, "advancement.jsonl")
+      const archive = join(dir, "advancement.archive.jsonl")
+      const text = largeLedger()
+      writeFileSync(ledger, text)
+      const plan = planLedgerCompaction(text)!
+
+      const dry = compactLedger(ledger, archive, false)
+      expect(dry.status).toBe("pending")
+      expect(readFileSync(ledger, "utf8")).toBe(text)
+
+      const applied = compactLedger(ledger, archive, true)
+      expect(applied.status).toBe("fixed")
+      if (applied.status === "fixed") {
+        expect(applied.keptBytes).toBe(Buffer.byteLength(plan.keep))
+        expect(applied.archivedBytes).toBe(Buffer.byteLength(plan.archive))
+      }
+      expect(readFileSync(ledger, "utf8")).toBe(plan.keep)
+      expect(readFileSync(archive, "utf8")).toBe(plan.archive)
+
+      const again = compactLedger(ledger, archive, true)
+      expect(again).toEqual({ status: "skipped", reason: "ledger already bounded" })
+      expect(readFileSync(archive, "utf8")).toBe(plan.archive)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a missing ledger skips instead of failing", () => {
+    const dir = tempDir("selfcleanup-missing-")
+    try {
+      const outcome = compactLedger(join(dir, "advancement.jsonl"), join(dir, "advancement.archive.jsonl"), true)
+      expect(outcome).toEqual({ status: "skipped", reason: "no advancement ledger" })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("planRuntimePrune", () => {
+  test("only files past 30 days: old diagnostics and handoff notes, never fresh files, dirs, or other names", () => {
+    const dir = tempDir("selfcleanup-runtime-")
+    try {
+      const runtimeRoot = join(dir, ".goal-loop")
+      const diagnostics = join(runtimeRoot, "diagnostics")
+      mkdirSync(diagnostics, { recursive: true })
+      const old = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000)
+      const fresh = new Date()
+      const place = (path: string, when: Date): string => {
+        writeFileSync(path, "x")
+        utimesSync(path, when, when)
+        return path
+      }
+      const oldDiag = place(join(diagnostics, "old.json"), old)
+      place(join(diagnostics, "new.json"), fresh)
+      const oldHandoff = place(join(runtimeRoot, "handoff-ses_old.md"), old)
+      place(join(runtimeRoot, "handoff-ses_new.md"), fresh)
+      place(join(runtimeRoot, "notes.md"), old)
+      mkdirSync(join(diagnostics, "nested"))
+      utimesSync(join(diagnostics, "nested"), old, old)
+
+      const planned = planRuntimePrune(runtimeRoot, Date.now())
+      expect(planned.sort()).toEqual([oldDiag, oldHandoff].sort())
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("parseSelfcleanupArgs", () => {
+  test("defaults to a dry run over every step; --apply and --only narrow it", () => {
+    expect(parseSelfcleanupArgs([]).apply).toBe(false)
+    expect(parseSelfcleanupArgs([]).only.length).toBe(6)
+    expect(parseSelfcleanupArgs(["--apply", "--only", "ledger,backlog"])).toEqual({ apply: true, only: ["ledger", "backlog"] })
+  })
+
+  test("unknown steps and stray arguments throw", () => {
+    expect(() => parseSelfcleanupArgs(["--only", "bogus"])).toThrow("unknown step")
+    expect(() => parseSelfcleanupArgs(["--apply", "extra"])).toThrow("unknown argument")
+    expect(() => parseSelfcleanupArgs(["--only"])).toThrow()
+  })
+})
+
+describe("runSelfcleanup on a temp checkout", () => {
+  test("ledger + runtime + hygiene + compile steps report without touching a git-less tree's tracked files", () => {
+    const dir = tempDir("selfcleanup-run-")
+    try {
+      const mainRoot = dir
+      const ledgerPath = join(mainRoot, ".goal-loop", "coordinator", "advancement.jsonl")
+      mkdirSync(join(mainRoot, ".goal-loop", "coordinator"), { recursive: true })
+      writeFileSync(ledgerPath, largeLedger())
+
+      const dry = runSelfcleanup({ root: dir, mainRoot, apply: false, only: ["ledger", "runtime", "hygiene", "compile"] })
+      expect(dry.failed).toBe(false)
+      expect(dry.lines).toEqual([
+        expect.stringContaining("ledger: pending"),
+        expect.stringContaining("compile: skipped"),
+        expect.stringContaining("hygiene: skipped"),
+        expect.stringContaining("runtime: ok"),
+      ])
+      expect(statSync(ledgerPath).size).toBeGreaterThan(LEDGER_TAIL_MAX_BYTES)
+
+      const applied = runSelfcleanup({ root: dir, mainRoot, apply: true, only: ["ledger"] })
+      expect(applied.failed).toBe(false)
+      expect(applied.lines[0]).toContain("ledger: fixed")
+      expect(statSync(join(mainRoot, ".goal-loop", "coordinator", "advancement.archive.jsonl")).size).toBeGreaterThan(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
