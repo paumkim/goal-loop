@@ -16,7 +16,7 @@ const req = (over: Partial<{ prompt: string; model: string; noTools: boolean }> 
 
 describe("registry shape", () => {
   test("eight providers with unique ids, opencode first", () => {
-    expect(PROVIDERS.map((p) => p.id)).toEqual(["opencode", "claude-code", "codex", "pi", "kilo", "cline", "kiro", "img"]);
+    expect(PROVIDERS.map((p) => p.id)).toEqual(["opencode", "claude-code", "codex", "pi", "kilo", "cline", "kiro", "oh-my-pi"]);
     expect(new Set(PROVIDERS.map((p) => p.id)).size).toBe(8);
   });
 
@@ -24,11 +24,16 @@ describe("registry shape", () => {
     expect(() => providerById("aider")).toThrow(/unknown harness "aider"; valid ids: opencode/);
   });
 
-  test("img slot declares no capabilities and refuses generation", () => {
-    const img = providerById("img");
-    expect(img.capabilities).toEqual({ nativeExtension: false, stopHook: false, headless: false, evaluatorNoTools: false, sessionResume: false });
-    expect(() => img.generateCommand(req())).toThrow(/not identified/);
-    expect(img.installPlan("project", { projectDir: CWD, homeDir: CWD, configDir: CWD, packageDir: CWD })).toEqual([]);
+  test("oh-my-pi is Pi-family: omp binary, pi command shape, pi parser, instructions-only install", () => {
+    const omp = providerById("oh-my-pi");
+    expect(omp.binaries).toEqual(["omp", "oh-my-pi"]);
+    expect(omp.generateCommand(req())).toEqual({ file: "omp", args: ["-p", "--no-session", "--mode", "json", "do the thing"] });
+    expect(omp.generateCommand(req({ noTools: true })).args).toContain("--no-tools");
+    // The parser is Pi's own: the same message_end JSONL shape its sessions use.
+    expect(omp.parseGenerateOutput(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } }))).toBe("ok");
+    const plan = omp.installPlan("project", { projectDir: CWD, homeDir: CWD, configDir: CWD, packageDir: CWD });
+    expect(plan).toHaveLength(1);
+    expect(plan[0]).toMatchObject({ kind: "append-block", path: `${CWD}/AGENTS.md` });
   });
 });
 

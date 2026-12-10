@@ -52,7 +52,7 @@ export function configHintsFor(id: HarnessId, homeDir: string, configDir: string
     kilo: [join(configDir, "kilo", "kilo.jsonc")],
     cline: [join(homeDir, ".cline")],
     kiro: [join(homeDir, ".kiro", "agents")],
-    img: [join(homeDir, ".img")],
+    "oh-my-pi": [join(homeDir, ".omp", "agent")],
   };
   return hints[id];
 }

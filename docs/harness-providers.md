@@ -50,7 +50,7 @@ unit-testable with recorded fixtures and no live binary.
 
 ```ts
 interface HarnessProvider {
-  id: HarnessId;                 // "opencode" | "claude-code" | "codex" | "pi" | "kilo" | "cline" | "kiro" | "img"
+  id: HarnessId;                 // "opencode" | "claude-code" | "codex" | "pi" | "kilo" | "cline" | "kiro" | "oh-my-pi"
   displayName: string;
   binaries: string[];            // detection probes, first hit wins
   capabilities: {
@@ -83,7 +83,7 @@ probes `--version` per provider and reports, never repairs.
 | Kilo Code (`kilo` 7.4.16) | C | `kilo run --format json` | prompt-only | **Hangs with no output** on this machine (3 attempts, `--auto`, logs); parser accepts the OpenCode-family JSON event shape, marked unverified live |
 | Cline (`cline` 3.0.74) | C (+ journal hooks) | `cline --json "<prompt>"` | prompt-only | Ran: `{"type":"error","message":"cline requires re-authentication."}` — error shape captured; success path fixture-only until re-auth |
 | Kiro CLI (`kiro-cli` 2.35.1) | C | `kiro-cli chat --no-interactive --output-format stream-json` | prompt-only | **Passed**: final text from `runFinished.data.finalText` |
-| img | — | — | — | **Unidentified target.** No binary or public harness named `img` found; provider registers detection only and every capability false until the target is specified |
+| Oh My Pi (`omp`) | C (family-inferred) | `omp -p --mode json` (mirrors Pi) | `--no-tools` (mirrors Pi) | Not installed; Pi-family evidence: `~/.omp/agent/sessions` with the same JSONL session header as Pi (agenttrace parser, 2026-12-10). Parser is Pi's own; a divergent omp CLI fails with a clear generation error |
 
 Tier notes:
 
@@ -154,5 +154,5 @@ Tier notes:
 
 - No native Kilo/Cline/Kiro in-process plugin (APIs verified insufficient or
   divergent; Tier C is the honest support level).
-- No `img` capabilities until the target harness is identified.
+- No verified omp CLI claims: Oh My Pi reuses Pi's command shape and parser until its binary is installed and smoked.
 - No change to the OpenCode plugin, installer, or loop package behavior.

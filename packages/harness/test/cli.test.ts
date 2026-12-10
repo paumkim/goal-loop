@@ -32,7 +32,7 @@ describe("cli", () => {
     const { io, out } = capture();
     expect(await main(["list"], io)).toBe(0);
     const text = out.join("");
-    for (const id of ["opencode", "claude-code", "codex", "pi", "kilo", "cline", "kiro", "img"]) expect(text).toContain(id);
+    for (const id of ["opencode", "claude-code", "codex", "pi", "kilo", "cline", "kiro", "oh-my-pi"]) expect(text).toContain(id);
     expect(text).toContain("tier A");
   });
 
@@ -48,10 +48,11 @@ describe("cli", () => {
     expect(out.join("")).toContain("bin/goal-loop.mjs");
   });
 
-  test("install --harness img exits 2 with the unidentified-target reason", async () => {
+  test("install --harness oh-my-pi merges instructions and reports the family-inferred note", async () => {
     const { io, out } = capture();
-    expect(await main(["install", "--harness", "img"], io)).toBe(2);
-    expect(out.join("")).toContain("not identified");
+    expect(await main(["install", "--harness", "oh-my-pi"], io)).toBe(0);
+    expect(existsSync(join(dir, "AGENTS.md"))).toBe(true);
+    expect(out.join("")).toContain("Pi-family");
   });
 
   test("arm refuses harnesses without a stop-hook tier", async () => {
@@ -75,9 +76,9 @@ describe("cli", () => {
     expect(parsed).toHaveLength(8);
   });
 
-  test("doctor --harness img reports not on PATH and exits 1", async () => {
+  test("doctor --harness oh-my-pi reports not on PATH and exits 1", async () => {
     const { io, out } = capture();
-    expect(await main(["doctor", "--harness", "img"], io)).toBe(1);
-    expect(out.join("")).toContain("img: not on PATH");
+    expect(await main(["doctor", "--harness", "oh-my-pi"], io)).toBe(1);
+    expect(out.join("")).toContain("oh-my-pi: not on PATH");
   });
 });

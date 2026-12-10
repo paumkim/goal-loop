@@ -13,7 +13,7 @@ const ARMING: Record<HarnessId, string> = {
   kilo: "Arming is `harness goal --harness kilo \"<condition>\"`, which drives headless kilo turns from outside the session.",
   cline: "Arming is `harness goal --harness cline \"<condition>\"`, which drives headless cline turns from outside the session.",
   kiro: "Arming is `harness goal --harness kiro \"<condition>\"`, which drives headless kiro-cli turns from outside the session.",
-  img: "No arming path exists yet: the img harness target is not identified.",
+  "oh-my-pi": "Arming is `harness goal --harness oh-my-pi \"<condition>\"`, which drives headless omp turns from outside the session.",
 };
 
 export function instructionsBlock(id: HarnessId): string {

@@ -51,9 +51,12 @@ describe("detection", () => {
     expect(() => resolveProvider(undefined, only("/nope"))).toThrow(/no harness detected/);
   });
 
-  test("img is never auto-resolved", () => {
-    const deps = { pathEnv: "/fake/bin", isExecutable: (p: string) => p === "/fake/bin/img", exists: () => false, homeDir: "/home/u", configDir: "/home/u/.config" };
-    expect(detectAll(PROVIDERS, deps).find((d) => d.id === "img")?.found).toBe(true);
-    expect(() => resolveProvider(undefined, deps)).toThrow(/no harness detected/);
+  test("oh-my-pi detects via omp and its ~/.omp config hint", () => {
+    const deps = { pathEnv: "/fake/bin", isExecutable: (p: string) => p === "/fake/bin/omp", exists: (p: string) => p === "/home/u/.omp/agent", homeDir: "/home/u", configDir: "/home/u/.config" };
+    const detection = detectAll(PROVIDERS, deps).find((d) => d.id === "oh-my-pi");
+    expect(detection?.found).toBe(true);
+    expect(detection?.binary).toBe("/fake/bin/omp");
+    expect(detection?.configHints).toEqual(["/home/u/.omp/agent"]);
+    expect(resolveProvider(undefined, deps).provider.id).toBe("oh-my-pi");
   });
 });
