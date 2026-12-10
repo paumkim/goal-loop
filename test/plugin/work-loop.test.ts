@@ -1290,6 +1290,16 @@ describe("the prompt hook triggers on bare `work`", () => {
     const second: any = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: history(), tools: {}, options: {} }
     await hooks.context!(second)
     expect(second.messages).toHaveLength(2)
+    // The live host shape: SessionPrompt carries metadata.source at the event's top level and the
+    // prompt itself carries no marker, so isInjectedPrompt's field scan can miss it. The wake-shaped
+    // text must still never clear the trim it armed (regression: ses_dad3708c8ffe wake at seq 30608
+    // carried the full pre-wake transcript because this clear ran before the first context request).
+    workWakeTrim.add("ses_1")
+    await hooks.prompt!({ sessionID: "ses_1", messageID: "msg_probe", delivery: "steer", metadata: { source: goalMarker }, prompt: { text: wakeText } })
+    expect(workWakeTrim.has("ses_1")).toBe(true)
+    const hostShaped: any = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: history(), tools: {}, options: {} }
+    await hooks.context!(hostShaped)
+    expect(hostShaped.messages).toHaveLength(2)
     // A genuine user prompt clears the mark: full history rides again.
     await hooks.prompt!({ sessionID: "ses_1", prompt: { text: "hello again" } })
     expect(workWakeTrim.has("ses_1")).toBe(false)
