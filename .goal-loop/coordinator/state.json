@@ -7758,6 +7758,21 @@
       "submittedAt": "2026-12-10T21:40:30Z",
       "mergedAt": "2026-12-10T21:56:06Z",
       "mergedInto": "dev"
+    },
+    "repo-map-bare-module-resolution": {
+      "agent": "orchestrator",
+      "paths": "packages/repo-map/src/imports.ts,packages/repo-map/test/imports.test.ts",
+      "branch": "wt/repo-map-bare-module-resolution",
+      "worktree": "worktree/wt-repo-map-bare-module-resolution",
+      "status": "done",
+      "createdAt": "2026-12-10T21:57:16Z",
+      "activityAt": "2026-12-10T22:04:49Z",
+      "activity": "submitted repo-map-bare-module-resolution — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-10T21:57:16Z",
+      "submittedAt": "2026-12-10T22:04:49Z",
+      "mergedAt": "2026-12-10T22:07:54Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
