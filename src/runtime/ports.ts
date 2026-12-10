@@ -70,7 +70,8 @@ export interface BackgroundWork {
 }
 
 export interface VerifyRequest {
-  readonly command: string
+  /** Shell string (run via `bash -c`) or argv array (executed directly, no shell). */
+  readonly command: string | readonly string[]
   readonly cwd: string
   readonly timeoutMs: number
   readonly signal: AbortSignal

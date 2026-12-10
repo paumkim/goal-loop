@@ -6,10 +6,18 @@ export type { VerifyCheckType, VerifyEvidenceMode } from "./types.ts"
 
 type EvaluatorMode = "auto" | "session" | "independent"
 
+/** A verification command: a shell string (run via `bash -c`) or an argv array (executed directly, no shell). */
+export type VerifyCommand = string | readonly string[]
+
+/** Display/store form of a verify command: strings verbatim, argv as its JSON array text. */
+export function formatVerifyCommand(command: VerifyCommand): string {
+  return typeof command === "string" ? command : JSON.stringify(command)
+}
+
 export interface VerifyCheckConfig {
   readonly id: string
   readonly type: VerifyCheckType
-  readonly command: string
+  readonly command: VerifyCommand
   readonly timeoutMs?: number
   readonly required?: boolean
   readonly when?: "always" | "broad"
@@ -260,6 +268,14 @@ const readSection = (value: unknown, field: string, report: InvalidFieldReport):
 
 
 
+function parseVerifyCommand(value: unknown): VerifyCommand | undefined {
+  if (typeof value === "string") return value.trim() || undefined
+  // Argv runs with no shell, so elements are kept verbatim (spaces, metacharacters, and empty
+  // arguments are data); the array must be non-empty, every element a string, and argv[0] usable.
+  if (Array.isArray(value) && value.length > 0 && value[0] !== "" && value.every((x): x is string => typeof x === "string")) return value
+  return undefined
+}
+
 function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number, report?: InvalidFieldReport): VerifyCheckConfig[] {
   if (value === undefined) return []
   if (!Array.isArray(value)) {
@@ -277,11 +293,11 @@ function parseVerifyChecks(value: unknown, fallbackTimeoutMs: number, report?: I
       continue
     }
     const v = item as Record<string, unknown>
-    const command = typeof v.command === "string" ? v.command.trim() : ""
-    if (!command) {
+    const command = parseVerifyCommand(v.command)
+    if (command === undefined) {
       // A dropped entry is a required check that will never run: trace it instead of letting a
       // `met` verdict be accepted with no check having run and no record why the check vanished.
-      reportInvalidField(report, `${field}.command`, "a non-empty string")
+      reportInvalidField(report, `${field}.command`, "a non-empty string or an argv string array")
       continue
     }
     const typeRaw = typeof v.type === "string" ? v.type.trim().toLowerCase() : ""

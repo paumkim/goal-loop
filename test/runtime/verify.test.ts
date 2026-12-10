@@ -667,6 +667,19 @@ test("config: verifyChecks and verifyProfile resolve; legacy verifyCommand synth
     expect(v.timing!.reused).toBe(1)
   })
 
+  test("an argv configured check reaches the verifier as argv and evidence records its JSON form", async () => {
+    const h = harness({ evaluator: { verifyChecks: [{ id: "t1", type: "tests", command: ["bun", "test", "a; b"] }] } })
+    await h.set("fix parser")
+    h.verdicts.push(met())
+    h.verifyResults.push({ code: 0, output: "ok", timedOut: false })
+    await h.turn(1)
+    expect(h.controller.get(SID)!.status).toBe("achieved")
+    expect(h.verifyCalls.map((c) => c.command)).toEqual([["bun", "test", "a; b"]])
+    const check = h.controller.get(SID)!.history.at(-1)!.verification!.checks[0]!
+    expect(check.command).toBe(JSON.stringify(["bun", "test", "a; b"]))
+    expect(check.pass).toBe(true)
+  })
+
   test("an identical command check re-executes on the next evaluated turn instead of reusing prior evidence", async () => {
     const h = harness({ evaluator: { verifyChecks: [{ id: "t1", type: "tests", command: "bun test same" }] } })
     await h.set("fix parser")

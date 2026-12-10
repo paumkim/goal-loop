@@ -654,7 +654,7 @@ coordinator submit + merge-next (this branch's own merge exercises the new auto-
 then commit the state.json bookkeeping via the merge itself.
 
 Out of scope / follow-ups (bigger than one iteration; not this loop's job):
-- An argv-based verifier (skip `bash -c`) for hosts without a shell; quoting bugs in complex verifyCommands.
+- An argv-based verifier for goal-declared and env/legacy verify commands (configured `verifyChecks` shipped: a string-array `command` runs directly with no shell, evidence records its JSON form; goal-declared `verify:` directives and `verifyCommand` remain `bash -c` strings).
 - spec-check enforcing tarball size bands, and SPEC counts beyond the marker (per-workstream historical claims).
 - A host-side fix for prompt.footer staleness after the first loop arm (already a known host issue).
 - Wiring verifyCommand into the live dev repo's own `opencode.json` (policy choice, not a code change).
