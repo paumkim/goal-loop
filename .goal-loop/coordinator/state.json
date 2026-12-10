@@ -6608,6 +6608,45 @@
       "submittedAt": "2026-12-10T05:54:22Z",
       "mergedAt": "2026-12-10T05:57:35Z",
       "mergedInto": "dev"
+    },
+    "docs-watch-missing-docs-dir": {
+      "agent": "muse-ember",
+      "paths": "script/gate/docs-watch.ts,test/docs/docs-watch.test.ts,SPEC.md",
+      "branch": "wt/docs-watch-missing-docs-dir",
+      "worktree": "worktree/wt-docs-watch-missing-docs-dir",
+      "status": "done",
+      "createdAt": "2026-12-10T05:57:42Z",
+      "activityAt": "2026-12-10T06:05:52Z",
+      "activity": "submitted docs-watch-missing-docs-dir — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T05:57:43Z",
+      "submittedAt": "2026-12-10T06:05:52Z",
+      "mergedAt": "2026-12-10T06:09:02Z",
+      "mergedInto": "dev"
+    },
+    "tmp-test-leak-cleanup": {
+      "agent": "muse-ember",
+      "paths": "test/plugin,test/coordinator,test/core,test/runtime,test/script,test/rubric,test/release,test/agents,test/tui,packages/loop/test,packages/coordinator/test,script/gate/selfcleanup.ts,GLOSSARY.md,AGENTS.md,script/README.md",
+      "branch": "wt/tmp-test-leak-cleanup",
+      "worktree": "worktree/wt-tmp-test-leak-cleanup",
+      "status": "claimed",
+      "createdAt": "2026-12-10T06:05:15Z",
+      "activityAt": "2026-12-10T06:05:15Z",
+      "activity": "claimed tmp-test-leak-cleanup — ready for work",
+      "session": "ses_da1731d17ffeIqQrfop4y2iTcZ",
+      "sessionAt": "2026-12-10T06:05:15Z"
+    },
+    "work-wake-recap-no-compact": {
+      "agent": "muse-ember",
+      "paths": "src/plugin/setup.ts,src/plugin/host-hooks.ts,src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/work-watcher.ts,test/plugin/work-loop.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html",
+      "branch": "wt/work-wake-recap-no-compact",
+      "worktree": "worktree/wt-work-wake-recap-no-compact",
+      "status": "claimed",
+      "createdAt": "2026-12-10T06:06:11Z",
+      "activityAt": "2026-12-10T06:06:11Z",
+      "activity": "claimed work-wake-recap-no-compact — ready for work",
+      "session": "ses_da1717cd5ffevesDI4tihJ2al1",
+      "sessionAt": "2026-12-10T06:06:11Z"
     }
   },
   "mergeLock": null,
