@@ -167,7 +167,15 @@ function main(): void {
     console.error(usage)
     process.exit(2)
   }
-  const listed = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+  // Outside a git checkout git dies with a raw fatal + stack; report the failed
+  // listing as one line instead. stdio is piped so the child's stderr cannot leak raw.
+  let listed: string
+  try {
+    listed = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] })
+  } catch {
+    console.error("secret-scan: git ls-files failed; run inside a git checkout")
+    process.exit(1)
+  }
   const files = readTrackedFiles(ROOT, listed.split("\0").filter((path) => path.length > 0))
   const findings = scanFiles(files)
   if (findings.length > 0) {
