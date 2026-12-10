@@ -6376,6 +6376,38 @@
       "submittedAt": "2026-12-10T01:04:00Z",
       "mergedAt": "2026-12-10T01:07:06Z",
       "mergedInto": "dev"
+    },
+    "auto-selfcleanup": {
+      "agent": "muse-ember",
+      "paths": "script/gate,src/plugin/goal-loop,packages/coordinator,package.json,AGENTS.md,CONTRIBUTING.md,GLOSSARY.md,docs,src/core/coordinator,test",
+      "branch": "wt/auto-selfcleanup",
+      "worktree": "worktree/wt-auto-selfcleanup",
+      "status": "done",
+      "createdAt": "2026-12-10T01:10:56Z",
+      "activityAt": "2026-12-10T01:25:40Z",
+      "activity": "submitted auto-selfcleanup — awaiting merge",
+      "session": "ses_da282381affexwgFamUJfhI6XA",
+      "sessionAt": "2026-12-10T01:10:57Z",
+      "submittedAt": "2026-12-10T01:25:40Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-10T01:25:40Z",
+      "forcedScopeFiles": [
+        ".gitignore",
+        "SPEC.md",
+        "script/README.md"
+      ],
+      "mergedAt": "2026-12-10T01:28:52Z",
+      "mergedInto": "dev"
+    },
+    "work-loop-wake-virtual-trim": {
+      "agent": "muse-ember",
+      "paths": "src/plugin/host-hooks.ts,src/plugin/setup.ts",
+      "branch": "wt/work-loop-wake-virtual-trim",
+      "worktree": "worktree/wt-work-loop-wake-virtual-trim",
+      "status": "claimed",
+      "createdAt": "2026-12-10T01:16:44Z",
+      "activityAt": "2026-12-10T01:16:44Z",
+      "activity": "claimed work-loop-wake-virtual-trim — ready for work"
     }
   },
   "mergeLock": null,
