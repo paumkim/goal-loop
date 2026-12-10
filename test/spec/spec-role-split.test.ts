@@ -64,6 +64,17 @@ describe("SPEC role split", () => {
     expect(new Set(inArchive).size).toBe(inArchive.length)
   })
 
+  test("Workstream K's iteration rail is annotated superseded, with the surviving history block named", () => {
+    // The rail/bar/now-row/fold surface of Workstreams K–O was removed with the loop state machine,
+    // but the historical items stay verbatim — the dated note at the head of K is what keeps a reader
+    // from taking §52's fold row (and §§53–73's rail items) as current behavior.
+    const kBlock = spec.split("## Workstream K —")[1]?.split("## Workstream L —")[0] ?? ""
+    expect(kBlock).toContain("superseded and removed with the loop state machine")
+    expect(kBlock).toContain("older-iterations fold")
+    // The note must name what replaced the rail, so the annotation points at live code, not a void.
+    expect(kBlock).toContain("`HistoryBlock`/`VerdictTrail` in `src/tui/history/index.tsx`")
+  })
+
   test("the archive index has one row and one unique slug per archived workstream", () => {
     const indexText = archive.split("\n## Workstream")[0]!
     const rows = indexText.split("\n").filter((line) => /^\| .* \| `[^`]+` \| /.test(line))
