@@ -225,9 +225,24 @@ describe("queue event log", () => {
   test("drop lets the same goal be re-added", () => {
     const p = join(tmp(), "queue.jsonl");
     const a = Q.addGoal(p, "g", 1);
-    Q.drop(p, a.id, 2, "no longer relevant");
+    expect(Q.drop(p, a.id, 2, "no longer relevant")).toBe(true);
     const b = Q.addGoal(p, "g", 3);
     expect(b.added).toBe(true);
+  });
+
+  test("drop never rewrites a completed goal or the stop marker", () => {
+    const p = join(tmp(), "queue.jsonl");
+    const a = Q.addGoal(p, "g", 1);
+    Q.markActive(p, a.id, 2, "w");
+    Q.markDone(p, a.id, 3, "ok");
+    // A done goal is terminal: rewriting it would lower the completed count below maxLoops
+    // and reopen a loop the README says stays complete until init/start.
+    expect(Q.drop(p, a.id, 4, "cleanup")).toBe(false);
+    expect(Q.count(p, "done")).toBe(1);
+    Q.stop(p, 5);
+    // The stop marker is terminal too: dropping it would un-stop the loop.
+    expect(Q.drop(p, Q.STOP_ID, 6, "cleanup")).toBe(false);
+    expect(Q.isStopped(p)).toBe(true);
   });
 
   test("reset clears every event so a restarted loop starts at zero", () => {

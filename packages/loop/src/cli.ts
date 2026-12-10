@@ -85,7 +85,7 @@ Commands:
   tick                    One event: stock queue, dispatch next goal if free.
   done <id> "<summary>"   Mark a goal done, then dispatch next immediately.
   status                  Show queue counts.
-  drop <id>               Drop one goal by id.
+  drop <id>               Drop one pending (queued/active) goal by id.
   stop                    Stop the loop: drop pending goals and close it until the next start.
   compact [--keep 20]     Trim old done goals and planner markers.
 
@@ -160,8 +160,8 @@ function main(): void {
   if (args.cmd === "drop") {
     const id = args.rest[0];
     if (!id) throw new Error("loop drop needs a goal id");
-    Q.drop(engine.queuePath, id, Date.now(), "dropped");
-    process.stdout.write(`loop: dropped ${id}` + "\n");
+    if (Q.drop(engine.queuePath, id, Date.now(), "dropped")) process.stdout.write(`loop: dropped ${id}` + "\n");
+    else process.stdout.write(`loop: ${id} is not a pending goal (done, dropped or stopped); nothing dropped` + "\n");
     return;
   }
 
