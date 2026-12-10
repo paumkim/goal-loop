@@ -1582,6 +1582,22 @@ describe("coordinator state-read unknowns fail closed (coordinator-state-read-un
     expect(lease("younger-tail")?.status).toBe("submitted")
   })
 
+  test("the no-target error names the FIFO head, not the first inserted submitted lease", () => {
+    setup("true")
+    claimCommitSubmit("inserted-first", { "first.txt": "f\n" }, "2026-11-02T10:00:00+00:00", "first.txt")
+    claimCommitSubmit("submitted-earlier", { "earlier.txt": "e\n" }, "2026-11-02T10:01:00+00:00", "earlier.txt")
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
+    const state = JSON.parse(readFileSync(statePath, "utf8"))
+    state.leases["inserted-first"].submittedAt = "2026-11-03T10:01:00Z"
+    state.leases["submitted-earlier"].submittedAt = "2026-11-03T10:00:00Z"
+    writeFileSync(statePath, JSON.stringify(state) + "\n")
+    const result = run(dir, ["merge-next"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("merge-next must target a lease explicitly")
+    expect(result.stderr).toContain("(submitted: submitted-earlier)")
+    expect(result.stderr).not.toContain("(submitted: inserted-first)")
+  })
+
   test("bookkeeping warns when the unmerged count for a committed-only lease cannot be read", () => {
     setup("true")
     expect(run(dir, ["claim", "extra", "--agent", "t", "--paths", "."]).status).toBe(0)

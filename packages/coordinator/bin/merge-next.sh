@@ -847,7 +847,7 @@ do_merge_next() {
     slug="$caller_slug"
     if [ -z "$slug" ]; then
       local any_submitted
-      if ! any_submitted=$(jq -r '[.leases | to_entries[] | select(.value.status=="submitted") | .key] | .[0] // empty' "$(merge_state_snapshot)" 2>/dev/null); then
+      if ! any_submitted=$(fifo_head); then
         printf 'error: could not read submitted leases from coordinator state (state read failed)\n' >&2
         exit 1
       fi
