@@ -6909,12 +6909,20 @@
       "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,.goal-loop/changelog-pending/scratch-prune-ignored-stash.md",
       "branch": "wt/scratch-prune-ignored-stash",
       "worktree": "worktree/wt-scratch-prune-ignored-stash",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T09:04:03Z",
-      "activityAt": "2026-12-10T09:04:03Z",
-      "activity": "claimed scratch-prune-ignored-stash — ready for work",
+      "activityAt": "2026-12-10T09:22:31Z",
+      "activity": "submitted scratch-prune-ignored-stash — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-10T09:04:03Z"
+      "sessionAt": "2026-12-10T09:04:03Z",
+      "submittedAt": "2026-12-10T09:22:31Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-10T09:22:31Z",
+      "forcedScopeFiles": [
+        "SPEC.md"
+      ],
+      "mergedAt": "2026-12-10T09:40:11Z",
+      "mergedInto": "dev"
     },
     "coordinator-test-env-scrub": {
       "agent": "muse-ember",
@@ -6945,6 +6953,19 @@
       "submittedAt": "2026-12-10T09:15:28Z",
       "mergedAt": "2026-12-10T09:18:24Z",
       "mergedInto": "dev"
+    },
+    "selfcleanup-hygiene-looped-skip": {
+      "agent": "muse-ember",
+      "paths": "script/gate/selfcleanup.ts,test/script/gate-diag-presence-probes.test.ts,.goal-loop/changelog-pending/selfcleanup-hygiene-looped-skip.md",
+      "branch": "wt/selfcleanup-hygiene-looped-skip",
+      "worktree": "worktree/wt-selfcleanup-hygiene-looped-skip",
+      "status": "submitted",
+      "createdAt": "2026-12-10T09:26:40Z",
+      "activityAt": "2026-12-10T09:31:39Z",
+      "activity": "submitted selfcleanup-hygiene-looped-skip — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T09:26:40Z",
+      "submittedAt": "2026-12-10T09:31:39Z"
     }
   },
   "mergeLock": null,
