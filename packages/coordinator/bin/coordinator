@@ -2995,7 +2995,7 @@ show_help() {
   printf '  await-merge [--timeout SECONDS]                     poll the existing merge lock until free, then print merge-status JSON (exit 1 on timeout)\n'
   printf '  migrate-worktree-dir [--dry-run] [--with-live-leases]  move legacy worktrees/ to worktree/, repair git records and rewrite config/lease paths\n'
   printf '  recover [--json]                                    report the submitted head lease awaiting its merge wake, with the merge-next command that lands it (read-only)\n'
-  printf '  doctor [--json]                                     health checks: main checkout, worktree, node_modules, SPEC marker, merge lock, stale claimed leases (warn only); --json emits {ok,failures,checks:[{name,level,message}]}\n'
+  printf '  doctor [--json] [--quick]                           health checks: main checkout, worktree, node_modules, spec-check gate, merge lock, stale claimed leases (warn only); --json emits {ok,failures,checks:[{name,level,message}]}; --quick skips the spec-check probe\n'
   printf '  identify <session-id> [--slug <lease>]              register your session id on your live lease so peers can message you\n'
   printf '  peers [--json]                                      read-only roster of live agents, their sessions, paths and merge turn\n'
 }

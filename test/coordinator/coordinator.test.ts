@@ -1217,12 +1217,15 @@ describe("coordinator help discoverability", () => {
     expect(help.stdout).toContain("--target names a lease from the main repo")
   })
 
-  test("top-level help advertises doctor --json", () => {
+  test("top-level help advertises doctor --json --quick and the spec-check gate", () => {
     setup("true")
     const help = run(dir, ["--help"])
     expect(help.status).toBe(0)
-    expect(help.stdout).toContain("doctor [--json]")
+    expect(help.stdout).toContain("doctor [--json] [--quick]")
     expect(help.stdout).toContain("--json emits {ok,failures,checks:[{name,level,message}]}")
+    expect(help.stdout).toContain("--quick skips the spec-check probe")
+    expect(help.stdout).toContain("spec-check gate")
+    expect(help.stdout).not.toContain("SPEC marker")
   })
 
   test("claim --help is its own usage line, with no merge-status advisory in front", () => {
