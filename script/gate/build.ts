@@ -20,7 +20,7 @@
  * repair. This holds even when the artifact is missing.
  */
 import { createSolidTransformPlugin } from "@opentui/solid/bun-plugin"
-import { mkdtempSync, renameSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, rmdirSync } from "node:fs"
 import path from "node:path"
 const root = path.resolve(import.meta.dir, "..", "..")
 const args = process.argv.slice(2)
@@ -57,6 +57,13 @@ const compared = check ? await Bun.file(outFile).text().catch(() => undefined) :
 // A check builds off to the side: dist is never a write target, so there is nothing to restore when the
 // artifact is absent or the comparison fails. The temp dir lives under dist so Bun's module-path comments
 // stay relative to the checkout and normalize identically to a normal compile.
+// Both temp dirs live under dist/, so an absent dist/ is created first — otherwise a checkout without
+// one dies in mkdtempSync with a raw ENOENT before the check can report its missing artifact or the
+// compile it prescribes as the repair can run. A check removes a dist/ it created (finish below):
+// --check is read-only and must leave the tree exactly as found.
+const distDir = path.join(root, "dist")
+const createdDist = !existsSync(distDir)
+if (createdDist) mkdirSync(distDir, { recursive: true })
 const checkDir = check ? mkdtempSync(path.join(root, "dist", ".check-")) : undefined
 // Build off to the side in compile mode too. Bun.build writes entrypoint outputs into its outdir; pointing
 // that at dist/tui.js made the committed artifact briefly disappear on every rebuild. The host reconciles
@@ -66,6 +73,9 @@ const outdir = checkDir ?? buildDir ?? path.join(root, "dist")
 const finish: (code: number) => never = (code) => {
   if (checkDir) rmSync(checkDir, { recursive: true, force: true })
   if (buildDir) rmSync(buildDir, { recursive: true, force: true })
+  // Compile keeps a created dist/ (the artifact is published into it); a check removes it again once
+  // its temp dir is gone and nothing else landed there, restoring the tree exactly as found.
+  if (check && createdDist && existsSync(distDir) && readdirSync(distDir).length === 0) rmdirSync(distDir)
   process.exit(code)
 }
 /** A path fit for a message: repo-relative inside the checkout, absolute outside it (tests point at temp files). */
