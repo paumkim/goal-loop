@@ -7428,6 +7428,21 @@
       "submittedAt": "2026-12-10T18:19:26Z",
       "mergedAt": "2026-12-10T18:22:28Z",
       "mergedInto": "dev"
+    },
+    "compact-planner-by-at": {
+      "agent": "build",
+      "paths": "packages/loop/src/queue.ts,packages/loop/test/queue.test.ts",
+      "branch": "wt/compact-planner-by-at",
+      "worktree": "worktree/wt-compact-planner-by-at",
+      "status": "done",
+      "createdAt": "2026-12-10T18:24:38Z",
+      "activityAt": "2026-12-10T18:25:12Z",
+      "activity": "submitted compact-planner-by-at — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T18:24:38Z",
+      "submittedAt": "2026-12-10T18:25:12Z",
+      "mergedAt": "2026-12-10T18:28:13Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
