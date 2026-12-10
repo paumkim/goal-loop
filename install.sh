@@ -86,6 +86,20 @@ else
   die "need node or bun on PATH to run the goal-loop CLI"
 fi
 
+# --dry-run is a preview: never write the CLI or the bin directory. When a CLI
+# is already installed, forward the flag so it can preview the config change
+# too; otherwise report what the real run would do.
+case " $* " in
+  *" --dry-run "*)
+    if [ -f "$TARGET" ]; then
+      "$TARGET" install "$@"
+    else
+      say "dry-run: would install the CLI: $TARGET ($RUNTIME)"
+      say "dry-run: would run: $TARGET install $*"
+    fi
+    exit 0 ;;
+esac
+
 mkdir -p "$BIN_DIR"
 TMP="$TARGET.tmp.$$"
 BUN_TMP="$TMP.bun"

@@ -1139,6 +1139,34 @@ describe("install.sh (the GitHub one-liner)", () => {
     expect(existsSync(target)).toBe(false);
     cleanup();
   });
+  test("--dry-run previews without installing the CLI or writing the config", () => {
+    const { spawned, target, config, cleanup } = runInstaller(["--dry-run"]);
+    expect(spawned.status).toBe(0);
+    expect(spawned.stdout).toContain("dry-run: would install the CLI");
+    expect(existsSync(target)).toBe(false);
+    expect(existsSync(config)).toBe(false);
+    cleanup();
+  });
+  test("--dry-run with an installed CLI forwards the flag and keeps the binary", () => {
+    const home = fakeHome();
+    const binDir = join(home, "bin");
+    mkdirSync(binDir, { recursive: true });
+    const target = join(binDir, "goal-loop");
+    writeFileSync(target, '#!/bin/sh\nprintf "cli: %s\\n" "$*"\n', { mode: 0o755 });
+    const r = spawnSync("sh", [installer, "--dry-run", "--project"], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: home,
+        GOAL_LOOP_BIN_DIR: binDir,
+        GOAL_LOOP_SOURCE: new URL("../../bin/goal-loop.mjs", import.meta.url).pathname,
+      },
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("cli: install --dry-run --project");
+    expect(readFileSync(target, "utf8")).toContain("printf");
+    rmSync(home, { recursive: true, force: true });
+  });
   test("--global --project exits 1 before installing anything", () => {
     const { spawned, target, cleanup } = runInstaller(["--global", "--project"], { GOAL_LOOP_NO_RUN: "1" });
     expect(spawned.status).toBe(1);
