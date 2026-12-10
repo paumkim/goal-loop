@@ -154,4 +154,12 @@ describe("docs assistant dock", () => {
     expect(styles).toContain(".chat-log:empty{display:none}")
     expect(assistant).toContain("entries = readLog()")
   })
+
+  test("the page reserves the space the fixed dock can cover", () => {
+    // The dock floats over the page, so the body must reserve its tallest size (the log
+    // cap plus the form and settings rows) or the end of the page hides under it.
+    const reserve = /body:has\(\.chat-dock\)\{padding-bottom:([^}]*)\}/.exec(styles)?.[1] ?? ""
+    expect(reserve).toContain("min(45vh,420px)")
+    expect(reserve).not.toMatch(/^\d+rem$/)
+  })
 })

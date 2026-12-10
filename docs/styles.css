@@ -188,7 +188,9 @@ td .copybtn{top:.25rem;right:.3rem;padding:.2rem .45rem;font-size:.65rem}
 
 /* ---------- docs assistant ---------- */
 .assistant-intro{max-width:72ch}
-body:has(.chat-dock){padding-bottom:7rem}
+/* The dock is fixed and can cover up to the log cap plus the form and settings rows:
+   reserve that, or the end of the page hides under it with no way to scroll clear. */
+body:has(.chat-dock){padding-bottom:calc(min(45vh,420px) + 11rem)}
 .chat-dock{
   position:fixed;left:50%;bottom:max(1rem,env(safe-area-inset-bottom));transform:translateX(-50%);
   width:min(760px,calc(100% - 2rem));z-index:20;
@@ -342,6 +344,7 @@ body:has(.chat-dock){padding-bottom:7rem}
   .chat-form textarea{flex-basis:100%}
   .chat-dock{width:calc(100% - 1rem);bottom:max(.5rem,env(safe-area-inset-bottom))}
   .chat-log{max-height:40vh}
+  body:has(.chat-dock){padding-bottom:calc(min(40vh,420px) + 11rem)}
 }
 
 /* ---------- motion ---------- */
