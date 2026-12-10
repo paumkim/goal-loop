@@ -155,6 +155,34 @@ describe("repo-map CLI argument validation", () => {
     }
   })
 
+  test("pack --map --json delivers the header it charges tokens for", () => {
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      const run = runCli(fixture.root, ["pack", "--map", "--json"])
+      expect(run.status).toBe(0)
+      const parsed = JSON.parse(run.stdout) as { included: string[]; tokens: number; map?: string }
+      expect(parsed.included).toContain("a.ts")
+      expect(parsed.map).toContain("# repo map:")
+      expect(parsed.map).toContain("a.ts")
+      expect(parsed.tokens).toBeGreaterThan(0)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("pack --json without --map keeps the original shape (no map field)", () => {
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      const run = runCli(fixture.root, ["pack", "--json"])
+      expect(run.status).toBe(0)
+      const parsed = JSON.parse(run.stdout) as { included: string[] }
+      expect(parsed.included).toContain("a.ts")
+      expect("map" in parsed).toBe(false)
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   test("flags-first invocation defaults to the map command", () => {
     const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
     try {

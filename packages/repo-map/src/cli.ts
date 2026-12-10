@@ -192,12 +192,16 @@ const main = (): void => {
     return
   }
 
+  const header = flags.map ? renderRepoMap(map) : undefined
   const packed = packFiles(root, selection.paths, {
     budgetTokens: flags.budget,
-    header: flags.map ? renderRepoMap(map) : undefined,
+    header,
   })
   if (flags.json) {
-    process.stdout.write(`${JSON.stringify({ included: packed.included, skipped: packed.skipped, tokens: packed.tokens, truncated: packed.truncated }, null, 2)}\n`)
+    // The header is charged against the budget and reported tokens, so JSON
+    // consumers must receive it too — otherwise they pay for discarded text.
+    const payload = { included: packed.included, skipped: packed.skipped, tokens: packed.tokens, truncated: packed.truncated, ...(header !== undefined ? { map: header } : {}) }
+    process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`)
   } else {
     process.stdout.write(packed.text)
   }
