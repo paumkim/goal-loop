@@ -4701,6 +4701,15 @@ var HudCard = (props) => {
   const conditionCells = () => conditionWidth(width());
   const [conditionHovered, setConditionHovered] = createSignal5(false);
   const [whyHovered, setWhyHovered] = createSignal5(false);
+  const [copyAck, setCopyAck] = createSignal5({});
+  let copyAckTimer;
+  const acknowledgeCopy = (key) => {
+    setCopyAck({
+      [key]: ascii() ? "+ copied" : "\u2713 copied"
+    });
+    clearTimeout(copyAckTimer);
+    copyAckTimer = setTimeout(setCopyAck, COPY_ACK_MS, {});
+  };
   const title = () => `${goalGlyph(ascii())} /goal`;
   const borderColor = () => borderAccentColor(theme(), g().status, {
     stuck: isRetryStuck(g())
@@ -4719,6 +4728,7 @@ var HudCard = (props) => {
   const copyCondition = () => {
     try {
       props.onCopyCondition(g().condition);
+      acknowledgeCopy("condition");
     } catch (error) {
       logUiError("hud copy condition failed", error);
     }
@@ -4789,6 +4799,9 @@ var HudCard = (props) => {
       verb: "copy",
       get hovered() {
         return conditionHovered();
+      },
+      get ack() {
+        return copyAck().condition;
       }
     }), null);
     _$insertNode9(_el$14, _el$15);
@@ -5022,6 +5035,9 @@ var HudCard = (props) => {
                 verb: "copy",
                 get hovered() {
                   return whyHovered();
+                },
+                get ack() {
+                  return copyAck().why;
                 }
               }) : null;
             })(), null);
@@ -5031,6 +5047,7 @@ var HudCard = (props) => {
                   return;
                 event.stopPropagation();
                 props.onCopyReason?.(whyReason());
+                acknowledgeCopy("why");
               } : undefined, _v$35 = copyable() ? () => setWhyHovered(true) : undefined, _v$36 = copyable() ? () => setWhyHovered(false) : undefined, _v$37 = theme().text.faint, _v$38 = theme().text.muted;
               _v$34 !== _p$.e && (_p$.e = _$setProp10(_el$45, "onMouseUp", _v$34, _p$.e));
               _v$35 !== _p$.t && (_p$.t = _$setProp10(_el$45, "onMouseOver", _v$35, _p$.t));
