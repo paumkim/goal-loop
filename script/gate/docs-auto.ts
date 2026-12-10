@@ -206,7 +206,15 @@ const capNote = (note: string): string => {
  * Factual note derived from git only. `subjects` are non-docs commit subjects in base..HEAD;
  * `changedPaths` are tracked paths in base..HEAD. No semantic claims are invented.
  */
-export function deriveNote(slug: string, subjects: readonly string[], changedPaths: readonly string[]): string {
+export function deriveNote(
+  slug: string,
+  subjects: readonly string[],
+  changedPaths: readonly string[],
+  // Paths still present on the merged tree. A deleted path stays in the count but is not
+  // shown: the generated note lands in docs/changelog.html, where docs-line-refs requires
+  // every cited src/… path to exist — naming a just-deleted file would fail the merged gate.
+  existingPaths: readonly string[] = changedPaths,
+): string {
   const relevant = subjects.filter(isRelevantSubject);
   const fileSummary = changedPaths.length
     ? `${plural(changedPaths.length, "tracked file", "tracked files")} changed`
@@ -214,9 +222,9 @@ export function deriveNote(slug: string, subjects: readonly string[], changedPat
   const subjectSummary = relevant.length
     ? `commits: ${relevant.slice(0, 3).join("; ")}${relevant.length > 3 ? "; ..." : ""}`
     : "no non-docs commit subject available";
-  const shownPaths = changedPaths.slice(0, 5);
+  const shownPaths = existingPaths.slice(0, 5);
   const pathSummary = shownPaths.length
-    ? `changed paths: ${shownPaths.join(", ")}${changedPaths.length > shownPaths.length ? `, +${changedPaths.length - shownPaths.length} more` : ""}`
+    ? `changed paths: ${shownPaths.join(", ")}${existingPaths.length > shownPaths.length ? `, +${existingPaths.length - shownPaths.length} more` : ""}`
     : "changed paths: none";
   return capNote(`automated merge-next note for ${slug}: ${fileSummary}; ${subjectSummary}; ${pathSummary}; no manual docs editing required`);
 }
@@ -308,7 +316,7 @@ const main = (): void => {
     process.exit(1);
   }
 
-  const note = deriveNote(slug, subjects, changedPaths);
+  const note = deriveNote(slug, subjects, changedPaths, changedPaths.filter((path) => presentOrUnknown(join(root, path))));
   const changelog = readFileSync(changelogPath, "utf8");
   const spec = readFileSync(specPath, "utf8");
   const archivePath = join(root, WORKSTREAM_ARCHIVE_PATH);
