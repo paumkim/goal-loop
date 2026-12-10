@@ -99,8 +99,8 @@ export const resolveImport = (fromPath: string, specifier: string, known: Readon
     const base = posix.normalize(posix.join(posix.dirname(fromPath), specifier))
     return resolveBase(base, known)
   }
-  if (!specifier.includes("/") && !specifier.includes(".")) return null
-  // Path-like or dotted specifier (a Python module, or an unresolved alias): try it from the repo root.
+  // Any remaining specifier: a bare or dotted Python module, or an unresolved alias. Try it from
+  // the repo root; external packages return null because none of the candidates are repo files.
   const base = specifier.replaceAll(".", "/")
   const candidates = [`${base}.py`, `${base}/__init__.py`, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`]
   return candidates.find((candidate) => known.has(candidate)) ?? null
