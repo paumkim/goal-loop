@@ -7,7 +7,7 @@ import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { MARKER } from "../../src/core/prompts.ts"
 import type { ModelRef } from "../../src/core/foundation/types.ts"
 import { RECAP_MAX_CHARS } from "../../src/index.ts"
-import { BELT_STEPS, beltStepFor, HANDOFF_PATH, WORK_RECAP, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workStartText, workStopText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { BELT_STEPS, beltStepFor, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workStartText, workStopText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
 import { createIdleProbe, createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type IdleProbeDeps, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
@@ -16,6 +16,9 @@ import { workIdleText } from "../../src/core/ui/hud.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
 import { repository, context, cleanupRepositories } from "./helpers"
 afterAll(cleanupRepositories)
+
+/** Legacy shared handoff path (retired export); session recaps/notes must never name it. */
+const LEGACY_HANDOFF_PATH = ".goal-loop/handoff.md"
 
 describe("parseWorkTrigger (exact typed trigger)", () => {
   test("bare work starts and bare stop stops, forgiving trim and case", () => {
@@ -33,33 +36,33 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
 
   test("the reset recap carries the distilled cycle and the no-wake rule", () => {
     // Proactive mandate: the post-reset turn owns the cycle end-to-end without asking.
-    expect(WORK_RECAP).toContain("work loop armed, autonomous")
-    expect(WORK_RECAP).toContain("resume an existing claimed lease")
-    expect(WORK_RECAP).toContain("hygiene")
-    expect(WORK_RECAP).toContain("own one full cycle now, no asking")
-    expect(WORK_RECAP).toContain("clean+green baseline")
-    expect(WORK_RECAP).toContain("ONE batched lease per theme/subsystem")
-    expect(WORK_RECAP).toContain("behavior fixes first, pure logging last")
-    expect(WORK_RECAP).toContain("never a lone tiny slice")
-    expect(WORK_RECAP).not.toContain("smallest safe")
-    expect(WORK_RECAP).toContain("regression test")
-    expect(WORK_RECAP).toContain("verified facts vs assumptions")
-    expect(WORK_RECAP).toContain("WAKE: 1 min fully idle post-report re-triggers (none → retry)")
-    expect(WORK_RECAP).toContain("never manufacture churn")
-    expect(WORK_RECAP).toContain("1 short line, hash+why")
-    expect(WORK_RECAP).not.toContain("≤3 lines")
-    expect(WORK_RECAP).not.toContain("every 1 minute")
+    expect(workRecap()).toContain("work loop armed, autonomous")
+    expect(workRecap()).toContain("resume an existing claimed lease")
+    expect(workRecap()).toContain("hygiene")
+    expect(workRecap()).toContain("own one full cycle now, no asking")
+    expect(workRecap()).toContain("clean+green baseline")
+    expect(workRecap()).toContain("ONE batched lease per theme/subsystem")
+    expect(workRecap()).toContain("behavior fixes first, pure logging last")
+    expect(workRecap()).toContain("never a lone tiny slice")
+    expect(workRecap()).not.toContain("smallest safe")
+    expect(workRecap()).toContain("regression test")
+    expect(workRecap()).toContain("verified facts vs assumptions")
+    expect(workRecap()).toContain("WAKE: 1 min fully idle post-report re-triggers (none → retry)")
+    expect(workRecap()).toContain("never manufacture churn")
+    expect(workRecap()).toContain("1 short line, hash+why")
+    expect(workRecap()).not.toContain("≤3 lines")
+    expect(workRecap()).not.toContain("every 1 minute")
   })
 
   test("a clean belt step turns into one evidenced hunt before nothing-safe is reported", () => {
     // An empty backlog is not a stop: look for real work first, and only an exhausted hunt reports none.
-    expect(WORK_RECAP).toContain("clean→hunt")
-    expect(WORK_RECAP).toContain("Hunt: ONE evidenced gap")
-    expect(WORK_RECAP).toContain("missing feature")
-    expect(WORK_RECAP).toContain("uncovered edge")
-    expect(WORK_RECAP).toContain("dead path")
-    expect(WORK_RECAP).toContain("→claim")
-    expect(WORK_RECAP).toContain("exhausted: 1 short line, hash+why")
+    expect(workRecap()).toContain("clean→hunt")
+    expect(workRecap()).toContain("Hunt: ONE evidenced gap")
+    expect(workRecap()).toContain("missing feature")
+    expect(workRecap()).toContain("uncovered edge")
+    expect(workRecap()).toContain("dead path")
+    expect(workRecap()).toContain("→claim")
+    expect(workRecap()).toContain("exhausted: 1 short line, hash+why")
   })
 
   test("a repeat-pass clean belt step owes one small promised feature instead of a repeated hunt", () => {
@@ -79,17 +82,16 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
       expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     }
     // The first pass is unchanged: hunt first, features only after a full clean belt.
-    expect(WORK_RECAP).toContain("clean→hunt")
-    expect(WORK_RECAP).not.toContain("promised-but-absent")
+    expect(workRecap()).toContain("clean→hunt")
+    expect(workRecap()).not.toContain("promised-but-absent")
   })
 
   test("the reset recap carries the one-shot passing-note handoff, stale-proofed", () => {
     // One session-owned file, consumed by the post-reset cycle and never carried forward.
     const recap = workStartText("ses_1")
-    expect(HANDOFF_PATH).toBe(".goal-loop/handoff.md") // legacy shared export; session recaps use session paths
     expect(recap).toContain("HANDOFF:")
     expect(recap).toContain("goal_handoff_path")
-    expect(recap).not.toContain(`HANDOFF: ${HANDOFF_PATH}:`)
+    expect(recap).not.toContain(`HANDOFF: ${LEGACY_HANDOFF_PATH}:`)
     expect(recap).toContain("read first")
     expect(recap).toContain("verify-or-discard vs tree/backlog")
     expect(recap).toContain("delete; never carry forward")
@@ -103,7 +105,7 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     const stop = workStopText("ses_1")
     expect(stop).toContain(`delete ${handoffPathForSession("ses_1")} in the project directory if present`)
     expect(stop).not.toContain(`delete ${handoffPathForSession("ses_2")} `)
-    expect(stop).not.toContain(`delete ${HANDOFF_PATH} `)
+    expect(stop).not.toContain(`delete ${LEGACY_HANDOFF_PATH} `)
     expect(stop).toContain("stale passing note must not survive a stop")
   })
 
@@ -113,15 +115,15 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     const onePath = handoffPathForSession(sessionOne)
     const twoPath = handoffPathForSession(sessionTwo)
     expect(onePath).not.toBe(twoPath)
-    expect(onePath).not.toBe(HANDOFF_PATH)
-    expect(twoPath).not.toBe(HANDOFF_PATH)
+    expect(onePath).not.toBe(LEGACY_HANDOFF_PATH)
+    expect(twoPath).not.toBe(LEGACY_HANDOFF_PATH)
 
     const oneRecap = workStartText(sessionOne)
     const twoRecap = workStartText(sessionTwo)
     expect(oneRecap).toContain("goal_handoff_path")
-    expect(oneRecap).not.toContain(HANDOFF_PATH)
+    expect(oneRecap).not.toContain(LEGACY_HANDOFF_PATH)
     expect(twoRecap).toContain("goal_handoff_path")
-    expect(twoRecap).not.toContain(HANDOFF_PATH)
+    expect(twoRecap).not.toContain(LEGACY_HANDOFF_PATH)
     expect(workRetryText(sessionOne)).toContain("goal_handoff_path")
     expect(workRetryText(sessionOne)).not.toContain(onePath)
     expect(workRetryText(sessionOne)).not.toContain(twoPath)
@@ -133,7 +135,7 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
       mkdirSync(join(root, ".goal-loop"), { recursive: true })
       const oneFile = join(root, onePath)
       const twoFile = join(root, twoPath)
-      const legacyFile = join(root, HANDOFF_PATH)
+      const legacyFile = join(root, LEGACY_HANDOFF_PATH)
       writeFileSync(oneFile, "session one")
       writeFileSync(twoFile, "session two")
       writeFileSync(legacyFile, "legacy shared note")
@@ -161,7 +163,7 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
       return start.split("---\n")[1]!.split("\n---")[0]!
     }
     const maxSessionID = `ses_${"a".repeat(124)}`
-    for (const recap of [WORK_RECAP, sessionRecap("ses_1"), sessionRecap(maxSessionID)]) {
+    for (const recap of [workRecap(), sessionRecap("ses_1"), sessionRecap(maxSessionID)]) {
       expect(recap.split("\n").length).toBeLessThanOrEqual(10)
       expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     }
@@ -196,7 +198,6 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
       expect(recap.split("\n").length).toBeLessThanOrEqual(10)
       expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     }
-    expect(WORK_RECAP).toBe(workRecap(0))
   })
 
   test("the goal-loop repo's belt keeps its own checks first, then its standard scripts", () => {
