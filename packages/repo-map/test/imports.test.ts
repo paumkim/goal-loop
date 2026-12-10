@@ -76,6 +76,12 @@ describe("resolveImport", () => {
     expect(resolveImport("main.py", "pkg.mod", known)).toBe("pkg/mod.py")
   })
 
+  test("resolves bare Python modules to repo files", () => {
+    const bareKnown = new Set(["mymodule.py", "pkg/__init__.py"])
+    expect(resolveImport("main.py", "mymodule", bareKnown)).toBe("mymodule.py")
+    expect(resolveImport("main.py", "pkg", bareKnown)).toBe("pkg/__init__.py")
+  })
+
   test("resolves relative Python modules by leading-dot level", () => {
     const pyKnown = new Set([
       "pkg/__init__.py",
@@ -180,6 +186,22 @@ describe("buildImportGraph", () => {
       ])
       // `from . import helper` names the package itself, not the submodule file.
       expect(graph.get("pkg/sub/sibling.py")).toEqual(["pkg/sub/__init__.py", "pkg/top.py"])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("maps a bare Python module import to its repo file", () => {
+    const fixture = makeRepo({
+      "mymodule.py": "x = 1\n",
+      "main.py": "import mymodule\nprint(mymodule.x)\n",
+    })
+    try {
+      const graph = buildImportGraph(fixture.root, [
+        { path: "mymodule.py", language: "python", bytes: 6 },
+        { path: "main.py", language: "python", bytes: 34 },
+      ])
+      expect(graph.get("main.py")).toEqual(["mymodule.py"])
     } finally {
       fixture.cleanup()
     }
