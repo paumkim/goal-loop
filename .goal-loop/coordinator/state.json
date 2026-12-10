@@ -6754,13 +6754,15 @@
       "paths": "packages/coordinator/bin/merge-next.sh,test/coordinator/coordinator.test.ts,specs/archive/changelog-behavior-changes.html,SPEC.md,docs/changelog.html",
       "branch": "wt/merge-docs-archive-commit",
       "worktree": "worktree/wt-merge-docs-archive-commit",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-10T07:28:56Z",
       "activityAt": "2026-12-10T07:36:34Z",
       "activity": "submitted merge-docs-archive-commit — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
       "sessionAt": "2026-12-10T07:28:56Z",
-      "submittedAt": "2026-12-10T07:36:34Z"
+      "submittedAt": "2026-12-10T07:36:34Z",
+      "mergedAt": "2026-12-10T07:55:21Z",
+      "mergedInto": "dev"
     },
     "gate-absent-root-reports": {
       "agent": "build",
@@ -6811,6 +6813,19 @@
       "submittedAt": "2026-12-10T07:33:16Z",
       "mergedAt": "2026-12-10T07:46:57Z",
       "mergedInto": "dev"
+    },
+    "docs-auto-nongit-report": {
+      "agent": "build",
+      "paths": "script/gate/docs-auto.ts,test/script/gate-diag-presence-probes.test.ts",
+      "branch": "wt/docs-auto-nongit-report",
+      "worktree": "worktree/wt-docs-auto-nongit-report",
+      "status": "submitted",
+      "createdAt": "2026-12-10T07:49:56Z",
+      "activityAt": "2026-12-10T07:53:27Z",
+      "activity": "submitted docs-auto-nongit-report — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T07:49:56Z",
+      "submittedAt": "2026-12-10T07:53:27Z"
     }
   },
   "mergeLock": null,
