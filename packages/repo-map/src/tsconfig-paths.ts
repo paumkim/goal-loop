@@ -1,6 +1,6 @@
 /** tsconfig `paths` aliases resolved against the repo root, used by the import graph. */
-import { readFileSync } from "node:fs"
-import { join, posix } from "node:path"
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, join, relative, resolve } from "node:path"
 
 /** One `compilerOptions.paths` entry: a pattern (at most one `*`) and its repo-relative targets. */
 export interface TsconfigAlias {
@@ -43,35 +43,103 @@ const stripJsonComments = (text: string): string => {
   return stripped.replace(/,(\s*[}\]])/g, "$1")
 }
 
-const toRepoRelative = (baseUrl: string, target: string): string =>
-  posix.normalize(posix.join(baseUrl.replaceAll("\\", "/"), target.replaceAll("\\", "/")))
+const readConfig = (file: string): Readonly<Record<string, unknown>> | null => {
+  try {
+    const parsed = JSON.parse(stripJsonComments(readFileSync(file, "utf8"))) as unknown
+    return isRecord(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+const withJsonExtension = (path: string): readonly string[] =>
+  path.endsWith(".json") ? [path] : [path, `${path}.json`]
+
+const firstExisting = (candidates: readonly string[]): string | null =>
+  candidates.find((candidate) => existsSync(candidate)) ?? null
 
 /**
- * Aliases from the root tsconfig.json (or tsconfig.base.json), longest prefix first.
- * `extends` chains are not followed, and a missing or malformed file yields no aliases:
- * the import graph then keeps its plain root-relative fallback.
+ * Resolve one `extends` entry against its declaring file: a relative/absolute path, or a
+ * package under the nearest node_modules walking up from the declaring directory.
+ */
+const resolveExtends = (spec: string, fromDir: string): string | null => {
+  if (spec.startsWith(".") || spec.startsWith("/") || spec.startsWith("\\")) {
+    return firstExisting(withJsonExtension(resolve(fromDir, spec)))
+  }
+  const segments = spec.split("/")
+  const scoped = spec.startsWith("@")
+  const pkg = (scoped ? segments.slice(0, 2) : segments.slice(0, 1)).join("/")
+  if (pkg.length === 0 || pkg.endsWith("/")) return null
+  const subpath = segments.slice(scoped ? 2 : 1).join("/")
+  const tail = subpath.length > 0 ? subpath : "tsconfig.json"
+  let dir = fromDir
+  let found: string | null = null
+  while (found === null) {
+    found = firstExisting(withJsonExtension(join(dir, "node_modules", pkg, tail)))
+    const parent = dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return found
+}
+
+interface EffectiveOptions {
+  baseUrl?: { readonly value: string; readonly dir: string }
+  paths?: { readonly value: Readonly<Record<string, unknown>>; readonly dir: string }
+}
+
+/**
+ * Effective compilerOptions for a config file, following `extends` chains (string or array,
+ * later entries win, the declaring file wins over all its bases). `baseUrl` and `paths`
+ * keep the directory of the file that declared them, so inherited options resolve against
+ * that file, as tsc does. A cycle closes the branch it revisits; a missing or malformed
+ * base is skipped. Returns null when the file itself is unreadable or malformed.
+ */
+const loadEffective = (file: string, visited: ReadonlySet<string>): EffectiveOptions | null => {
+  if (visited.has(file)) return {}
+  const parsed = readConfig(file)
+  if (parsed === null) return null
+  const chain = new Set(visited).add(file)
+  const effective: EffectiveOptions = {}
+  const specs = typeof parsed.extends === "string" ? [parsed.extends] : Array.isArray(parsed.extends) ? parsed.extends : []
+  for (const spec of specs) {
+    if (typeof spec !== "string" || spec.length === 0) continue
+    const target = resolveExtends(spec, dirname(file))
+    if (target === null) continue
+    const base = loadEffective(target, chain)
+    if (base?.baseUrl !== undefined) effective.baseUrl = base.baseUrl
+    if (base?.paths !== undefined) effective.paths = base.paths
+  }
+  if (isRecord(parsed.compilerOptions)) {
+    const options = parsed.compilerOptions
+    if (typeof options.baseUrl === "string" && options.baseUrl.length > 0) {
+      effective.baseUrl = { value: options.baseUrl, dir: dirname(file) }
+    }
+    if (isRecord(options.paths)) effective.paths = { value: options.paths, dir: dirname(file) }
+  }
+  return effective
+}
+
+/**
+ * Aliases from the root tsconfig.json (or tsconfig.base.json), following `extends`
+ * chains, longest prefix first. Targets resolve against the effective baseUrl (or the
+ * declaring file's directory when no baseUrl is declared), as repo-relative paths.
+ * A missing or malformed root config yields no aliases: the import graph then keeps
+ * its plain root-relative fallback.
  */
 export const loadTsconfigAliases = (root: string): readonly TsconfigAlias[] => {
-  let parsed: unknown
-  try {
-    const text = readFileSync(join(root, "tsconfig.json"), "utf8")
-    parsed = JSON.parse(stripJsonComments(text)) as unknown
-  } catch {
-    try {
-      parsed = JSON.parse(stripJsonComments(readFileSync(join(root, "tsconfig.base.json"), "utf8"))) as unknown
-    } catch {
-      return []
-    }
-  }
-  if (!isRecord(parsed) || !isRecord(parsed.compilerOptions)) return []
-  const options = parsed.compilerOptions
-  const baseUrl = typeof options.baseUrl === "string" && options.baseUrl.length > 0 ? options.baseUrl : "."
-  if (!isRecord(options.paths)) return []
+  const effective =
+    loadEffective(join(root, "tsconfig.json"), new Set()) ?? loadEffective(join(root, "tsconfig.base.json"), new Set())
+  if (effective?.paths === undefined) return []
+  const declared = effective.paths
+  const baseDir = effective.baseUrl !== undefined ? resolve(effective.baseUrl.dir, effective.baseUrl.value) : declared.dir
   const aliases: TsconfigAlias[] = []
-  for (const [pattern, targets] of Object.entries(options.paths)) {
+  for (const [pattern, targets] of Object.entries(declared.value)) {
     if (!Array.isArray(targets)) continue
     const usable = targets.filter((target): target is string => typeof target === "string" && target.length > 0)
-    if (usable.length > 0) aliases.push({ pattern, targets: usable.map((target) => toRepoRelative(baseUrl, target)) })
+    if (usable.length > 0) {
+      aliases.push({ pattern, targets: usable.map((target) => relative(root, resolve(baseDir, target)).replaceAll("\\", "/")) })
+    }
   }
   const prefixLength = (alias: TsconfigAlias): number => alias.pattern.indexOf("*")
   return aliases.sort((left, right) => {

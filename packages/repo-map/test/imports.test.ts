@@ -113,6 +113,48 @@ describe("tsconfig paths", () => {
     }
   })
 
+  test("follows chained relative extends, child paths replacing base paths", () => {
+    const fixture = makeDir({
+      "tsconfig.root.json": '{ "compilerOptions": { "baseUrl": ".", "paths": { "@old/*": ["legacy/*"] } } }',
+      "configs/base.json": '{ "extends": "../tsconfig.root", "compilerOptions": { "paths": { "@app/*": ["src/app/*"] } } }',
+      "tsconfig.json": '{ "extends": "./configs/base.json" }',
+    })
+    try {
+      const aliases = loadTsconfigAliases(fixture.root)
+      expect(aliasCandidateBases("@app/feature", aliases)).toEqual(["src/app/feature"])
+      expect(aliasCandidateBases("@old/feature", aliases)).toEqual([])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("resolves package extends from node_modules, baseUrl relative to its declaring file", () => {
+    const fixture = makeDir({
+      "node_modules/@cfg/base/tsconfig.json":
+        '{ "compilerOptions": { "baseUrl": "../../..", "paths": { "@lib/*": ["src/lib/*"] } } }',
+      "tsconfig.json": '{ "extends": "@cfg/base/tsconfig.json" }',
+    })
+    try {
+      const aliases = loadTsconfigAliases(fixture.root)
+      expect(aliasCandidateBases("@lib/util", aliases)).toEqual(["src/lib/util"])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("skips missing extends entries and closes extends cycles", () => {
+    const fixture = makeDir({
+      "base.json": '{ "extends": "./tsconfig.json", "compilerOptions": { "paths": { "@x/*": ["x/*"] } } }',
+      "tsconfig.json": '{ "extends": ["./missing.json", "./base.json"] }',
+    })
+    try {
+      const aliases = loadTsconfigAliases(fixture.root)
+      expect(aliasCandidateBases("@x/thing", aliases)).toEqual(["x/thing"])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   test("returns no aliases without a readable tsconfig", () => {
     const fixture = makeDir({})
     try {
