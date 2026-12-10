@@ -7719,12 +7719,15 @@
       "paths": "packages/harness/pi-extension/goal-loop.ts,packages/harness/test/pi-extension.test.ts,.goal-loop/changelog-pending/pi-bare-goal-status.md",
       "branch": "wt/pi-bare-goal-status",
       "worktree": "worktree/wt-pi-bare-goal-status",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T21:14:50Z",
-      "activityAt": "2026-12-10T21:14:50Z",
-      "activity": "claimed pi-bare-goal-status — ready for work",
+      "activityAt": "2026-12-10T21:22:22Z",
+      "activity": "submitted pi-bare-goal-status — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-10T21:14:50Z"
+      "sessionAt": "2026-12-10T21:14:50Z",
+      "submittedAt": "2026-12-10T21:22:22Z",
+      "mergedAt": "2026-12-10T21:25:38Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
