@@ -1006,9 +1006,6 @@ do_claim() {
   need_jq
   ensure_state
   read_config
-  # Automatic merge preflight (was a "remember to run merge-status" rule in AGENTS.md). Claim
-  # stays legal while a peer merges; the advisory is printed from the same read-only probe.
-  report_merge_status || exit 1
   local task="" agent="" paths="" force=0 _argc=$# _agent_seen=0 _paths_seen=0
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1050,6 +1047,10 @@ do_claim() {
         if [ -z "$task" ]; then task="$1"; else task="$task $1"; fi; shift ;;
     esac
   done
+  # Automatic merge preflight (was a "remember to run merge-status" rule in AGENTS.md). Claim
+  # stays legal while a peer merges; the advisory is printed from the same read-only probe.
+  # Parsed first so -h/--help stays a pure usage print with no merge-status line ahead of it.
+  report_merge_status || exit 1
   # canonicalize the scope list: accept comma- and/or whitespace-separated input and store
   # comma-joined. Paths in this repo never contain spaces; a space in --paths used to
   # silently become one bogus scope token, disabling the overlap check for it.
@@ -2129,7 +2130,8 @@ do_status() {
       --all) all=1 ;;
       -h|--help)
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
-        show_help; return 0 ;;
+        printf 'usage: coordinator status [--json] [--all]\n'
+        return 0 ;;
       *) printf 'unknown status option: %s\n' "$1" >&2; return 1 ;;
     esac
     shift
@@ -2233,7 +2235,8 @@ do_queue() {
       --json) json=1; shift ;;
       -h|--help)
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
-        show_help; return 0 ;;
+        printf 'usage: coordinator queue [--json]\n'
+        return 0 ;;
       *) printf 'unknown queue option: %s\n' "$1" >&2; return 1 ;;
     esac
   done

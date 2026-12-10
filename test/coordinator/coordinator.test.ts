@@ -1107,6 +1107,24 @@ describe("coordinator help discoverability", () => {
     expect(help.stdout).toContain("doctor [--json]")
     expect(help.stdout).toContain("--json emits {ok,failures,checks:[{name,level,message}]}")
   })
+
+  test("claim --help is its own usage line, with no merge-status advisory in front", () => {
+    setup("true")
+    const help = run(dir, ["claim", "--help"])
+    expect(help.status).toBe(0)
+    expect(help.stdout).not.toContain("merge-status:")
+    expect(help.stdout.trim()).toBe("usage: coordinator claim <task> --agent <you> --paths <scope> [--force]")
+  })
+
+  test("status --help and queue --help print their own usage, not the top-level help", () => {
+    setup("true")
+    for (const [cmd, usage] of [["status", "usage: coordinator status [--json] [--all]"], ["queue", "usage: coordinator queue [--json]"]] as const) {
+      const help = run(dir, [cmd, "--help"])
+      expect(help.status).toBe(0)
+      expect(help.stdout.trim()).toBe(usage)
+      expect(help.stdout).not.toContain("claim <task>")
+    }
+  })
 })
 
 describe("unreadable coordinator state fails closed (coordinator-state-read-unknowns)", () => {
