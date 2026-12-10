@@ -178,6 +178,43 @@ describe("merge-next advancement gate", () => {
   })
 })
 
+describe("test-process env scrub (packages/coordinator/bunfig.toml)", () => {
+  test("ambient coordinator control switches are scrubbed before this suite captures its env", () => {
+    // The helpers above build child env by spreading process.env, and this
+    // suite drives real merge-next runs: an ambient COORDINATOR_TEST_FF_FAIL=1
+    // (or SKIP_* / CHECK_CMD) in the shell that launched `bun test` would
+    // silently change the inner coordinator's behavior. The package bunfig's
+    // [test] preload runs the root scrub (test/preload-env-scrub.ts) before
+    // any test file here captures env — the root suite's [test] entry never
+    // reaches a bun run from this directory. Probe it behaviorally: a nested
+    // `bun test` from the package dir, launched with the switches set, must
+    // start with them already deleted. (Mutation-checked: with the bunfig
+    // moved aside the probe is red.)
+    const probeDir = mkdtempSync(join(tmpdir(), "adv-env-probe-"))
+    scratchDirs.push(probeDir)
+    const probe = join(probeDir, "probe-env.test.ts")
+    writeFileSync(
+      probe,
+      [
+        'import { expect, test } from "bun:test"',
+        'test("ambient switches scrubbed at preload", () => {',
+        "  expect(process.env.COORDINATOR_TEST_FF_FAIL).toBeUndefined()",
+        "  expect(process.env.COORDINATOR_SKIP_DOCS_WATCH).toBeUndefined()",
+        "  expect(process.env.COORDINATOR_CHECK_CMD).toBeUndefined()",
+        "})",
+        "",
+      ].join("\n"),
+    )
+    const result = spawnSync("bun", ["test", probe], {
+      cwd: join(import.meta.dir, ".."),
+      encoding: "utf8",
+      env: { ...process.env, COORDINATOR_TEST_FF_FAIL: "1", COORDINATOR_SKIP_DOCS_WATCH: "1", COORDINATOR_CHECK_CMD: "false" },
+    })
+    expect(result.status, result.stderr).toBe(0)
+    expect(`${result.stdout}${result.stderr}`).toContain("1 pass")
+  })
+})
+
 describe("advancement-checklist", () => {
   test("an advancing change is six yes", () => {
     const { dir, old, next } = fixture()
