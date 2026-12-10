@@ -279,7 +279,13 @@ const main = (): void => {
     console.error(usage);
     process.exit(2);
   }
-  const root = repoRoot();
+  let root: string;
+  try {
+    root = repoRoot();
+  } catch {
+    console.error("docs-auto: not a git repo (git rev-parse --show-toplevel failed); nothing to update");
+    process.exit(1);
+  }
   const changelogPath = join(root, CHANGELOG_PATH);
   const specPath = join(root, SPEC_PATH);
   if (!presentOrUnknown(changelogPath)) {
