@@ -6452,12 +6452,20 @@
       "paths": "src/core/coordinator/wire.ts,src/core/foundation/host-platform.ts,script/gate/wiring-audit.ts,test/runtime/store.test.ts,test/tui/wire.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/host-platform-wiring",
       "worktree": "worktree/wt-host-platform-wiring",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T02:36:26Z",
-      "activityAt": "2026-12-10T02:36:26Z",
-      "activity": "claimed host-platform-wiring — ready for work",
+      "activityAt": "2026-12-10T02:47:58Z",
+      "activity": "submitted host-platform-wiring — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-10T02:36:26Z"
+      "sessionAt": "2026-12-10T02:36:26Z",
+      "submittedAt": "2026-12-10T02:47:58Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-10T02:47:58Z",
+      "forcedScopeFiles": [
+        "dist/tui.js"
+      ],
+      "mergedAt": "2026-12-10T03:00:03Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
