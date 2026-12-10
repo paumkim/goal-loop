@@ -7118,6 +7118,21 @@
       "submittedAt": "2026-12-10T12:48:54Z",
       "mergedAt": "2026-12-10T12:53:51Z",
       "mergedInto": "dev"
+    },
+    "peers-no-state-init": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator-peers.test.ts",
+      "branch": "wt/peers-no-state-init",
+      "worktree": "worktree/wt-peers-no-state-init",
+      "status": "done",
+      "createdAt": "2026-12-10T13:13:25Z",
+      "activityAt": "2026-12-10T13:15:28Z",
+      "activity": "submitted peers-no-state-init — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T13:13:25Z",
+      "submittedAt": "2026-12-10T13:15:28Z",
+      "mergedAt": "2026-12-10T13:18:32Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
