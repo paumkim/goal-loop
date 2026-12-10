@@ -63,6 +63,7 @@
 <!-- behavior-change: work-loop-exhausted-continue — automated merge-next note for work-loop-exhausted-continue: 11 tracked files changed; commits: fix(work-loop): keep the worker busy after an exhausted hunt; changed paths: GLOSSARY.md, SPEC.md, docs/changelog.html, script/gate/bloat-budget.json, script/gate/codequality.ts, +6 more; no manual docs editing required -->
 <!-- behavior-change: judge-independence-default — automated merge-next note for judge-independence-default: 4 tracked files changed; commits: test(judge): pin the opt-in consensus decision; changed paths: docs/changelog.html, docs/improvement-backlog.json, docs/judge-flow.md, test/docs/judge-consensus-decision.test.ts; no manual docs editing required -->
 <!-- changes:start -->
+<tr><td><code>2026-12-09 18:37 UTC</code></td><td>feat(work-loop): reset context plugin-side before wake</td><td>commit</td></tr>
 <tr><td><code>2026-12-09 18:20 UTC</code></td><td>docs: fold changelog pending for busy-retry-bound</td><td>commit</td></tr>
 <tr><td><code>2026-12-09 18:20 UTC</code></td><td>busy-retry-bound: stop restarting the exhausted busy-check ladder</td><td>commit</td></tr>
 <tr><td><code>2026-12-09 16:10 UTC</code></td><td>docs(judge): record the consensus default decision</td><td>commit</td></tr>
@@ -92,11 +93,10 @@
 <tr><td><code>2026-12-08 22:36 UTC</code></td><td>installer-uninstall-fidelity: uninstall leaves neighbours' formatting intact and keeps a trailing comma</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 22:21 UTC</code></td><td>feat(work): rotate the belt through every tree-reading gate check</td><td>commit</td></tr>
 <tr><td><code>2026-12-08 22:07 UTC</code></td><td>installer-array-fidelity: single-line plugins arrays round-trip and inserted lines keep the file's EOL</td><td>commit</td></tr>
-<tr><td><code>2026-12-08 21:22 UTC</code></td><td>docs: fold changelog pending for work-scan-counter</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-09 18:20 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-09 18:37 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
