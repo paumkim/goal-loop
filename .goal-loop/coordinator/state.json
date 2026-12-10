@@ -7213,6 +7213,21 @@
       "submittedAt": "2026-12-10T15:24:18Z",
       "mergedAt": "2026-12-10T15:27:26Z",
       "mergedInto": "dev"
+    },
+    "repo-map-tsconfig-extends": {
+      "agent": "build",
+      "paths": "packages/repo-map/src/tsconfig-paths.ts,packages/repo-map/test/imports.test.ts",
+      "branch": "wt/repo-map-tsconfig-extends",
+      "worktree": "worktree/wt-repo-map-tsconfig-extends",
+      "status": "done",
+      "createdAt": "2026-12-10T15:30:40Z",
+      "activityAt": "2026-12-10T15:31:30Z",
+      "activity": "submitted repo-map-tsconfig-extends — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T15:30:40Z",
+      "submittedAt": "2026-12-10T15:31:30Z",
+      "mergedAt": "2026-12-10T15:34:36Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
