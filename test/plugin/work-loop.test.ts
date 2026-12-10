@@ -60,6 +60,27 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     expect(WORK_RECAP).toContain("exhausted: 1 short line, hash+why")
   })
 
+  test("a repeat-pass clean belt step owes one small promised feature instead of a repeated hunt", () => {
+    // Pass 2 means every step was already offered once and found nothing safe: clean no
+    // longer re-hunts, it builds the smallest spec/README-promised feature the code lacks.
+    for (const stepIndex of [BELT_STEPS.length, BELT_STEPS.length * 100]) {
+      const recap = workRecap(stepIndex)
+      expect(recap).toContain("clean→feature")
+      expect(recap).toContain("Feature: ONE small promised-but-absent feature")
+      expect(recap).toContain("spec/README≠code, quote both")
+      expect(recap).toContain("claim+test+land on existing surface")
+      expect(recap).toContain("too big→backlog")
+      expect(recap).toContain("lone small feature ok")
+      expect(recap).toContain("Build→new test→hygiene→land")
+      expect(recap).not.toContain("Hunt: ONE evidenced gap")
+      expect(recap).not.toContain("never a lone tiny slice")
+      expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
+    }
+    // The first pass is unchanged: hunt first, features only after a full clean belt.
+    expect(WORK_RECAP).toContain("clean→hunt")
+    expect(WORK_RECAP).not.toContain("promised-but-absent")
+  })
+
   test("the reset recap carries the one-shot passing-note handoff, stale-proofed", () => {
     // One session-owned file, consumed by the post-reset cycle and never carried forward.
     const recap = workStartText("ses_1")
