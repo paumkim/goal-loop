@@ -48,7 +48,9 @@ describe("selectFiles", () => {
   })
 
   test("caps the selection and falls back deterministically", () => {
-    const selection = selectFiles({ files, symbolsByPath, importsByPath, changed: [], query: "", maxFiles: 2 })
+    // Input order must not matter: the fallback is the first files by path,
+    // so a reversed listing still selects docs/readme.md and src/a.ts.
+    const selection = selectFiles({ files: [...files].reverse(), symbolsByPath, importsByPath, changed: [], query: "", maxFiles: 2 })
     expect(selection.paths).toEqual(["docs/readme.md", "src/a.ts"])
     expect(selection.reasons.get("src/a.ts")).toEqual(["fallback"])
   })
