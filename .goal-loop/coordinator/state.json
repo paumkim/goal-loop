@@ -6578,6 +6578,21 @@
       "submittedAt": "2026-12-10T05:24:18Z",
       "mergedAt": "2026-12-10T05:35:22Z",
       "mergedInto": "dev"
+    },
+    "version-pins-missing-specifier": {
+      "agent": "muse-ember",
+      "paths": "script/gate/version-pins.ts,test/release/version-pins.test.ts,SPEC.md",
+      "branch": "wt/version-pins-missing-specifier",
+      "worktree": "worktree/wt-version-pins-missing-specifier",
+      "status": "done",
+      "createdAt": "2026-12-10T05:43:21Z",
+      "activityAt": "2026-12-10T05:47:05Z",
+      "activity": "submitted version-pins-missing-specifier — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T05:43:21Z",
+      "submittedAt": "2026-12-10T05:47:05Z",
+      "mergedAt": "2026-12-10T05:50:16Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
