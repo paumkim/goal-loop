@@ -6802,13 +6802,15 @@
       "paths": "script/gate/invariant-sweep.ts,src/core/telemetry/todo-candidates.ts,script/diag/todo-triage-audit.ts,script/diag/backlog-harvest.ts,test/script/gate-diag-presence-probes.test.ts",
       "branch": "wt/gate-diag-non-git-reports",
       "worktree": "worktree/wt-gate-diag-non-git-reports",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-10T07:32:20Z",
       "activityAt": "2026-12-10T07:33:16Z",
       "activity": "submitted gate-diag-non-git-reports — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
       "sessionAt": "2026-12-10T07:32:20Z",
-      "submittedAt": "2026-12-10T07:33:16Z"
+      "submittedAt": "2026-12-10T07:33:16Z",
+      "mergedAt": "2026-12-10T07:46:57Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
