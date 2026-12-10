@@ -206,6 +206,20 @@ describe("verification gate (verifier, not transcriber)", () => {
     expect(h.controller.get(SID)!.reason).toContain("spawn blew up")
   })
 
+  test("argv verifyCommand reaches the verifier port as argv and gates the verdict", async () => {
+    const argv = ["bun", "run", "check"]
+    const h = harness({ evaluator: { verifyCommand: argv } })
+    await h.set()
+    h.verdicts.push(met())
+    h.verifyResults.push(pass)
+    await h.turn(1)
+    expect(h.controller.get(SID)!.status).toBe("achieved")
+    expect(h.verifyCalls).toHaveLength(1)
+    expect(h.verifyCalls[0]!.command).toEqual(argv)
+    // Evidence records the argv JSON form, like a verifyChecks argv command.
+    expect(h.controller.get(SID)!.lastVerify!.command).toBe(JSON.stringify(argv))
+  })
+
   test("fail closed: a verifyCommand with no verifier wired is not_met, never met", async () => {
     const h = harness({ evaluator: { verifyCommand: "bun run check" } }, { withVerifier: false })
     await h.set()
@@ -258,6 +272,34 @@ describe("verification gate config", () => {
   test("whitespace-only verifyCommand is treated as disabled", () => {
     const config = resolveConfig({ evaluator: { verifyCommand: "   " } })
     expect(config.evaluator.verifyCommand).toBe("")
+  })
+
+  test("argv verifyCommand resolves verbatim and synthesizes a no-shell check", () => {
+    const argv = ["bun", "run", "check", "--flag with spaces", "$(not-a-shell-expansion)"]
+    const config = resolveConfig({ evaluator: { verifyCommand: argv } })
+    expect(config.evaluator.verifyCommand).toEqual(argv)
+    expect(config.evaluator.verifyChecks).toEqual([
+      { id: "verify-command", type: "custom", command: argv, timeoutMs: 900_000, required: true, when: "always", label: "verifyCommand", evidence: "command" },
+    ])
+  })
+
+  test("env verifyCommand string overrides a configured argv verifyCommand", () => {
+    const config = resolveConfig(
+      { evaluator: { verifyCommand: ["from-options"] } },
+      { GOAL_LOOP_VERIFY_COMMAND: "from-env" },
+    )
+    expect(config.evaluator.verifyCommand).toBe("from-env")
+    expect(config.evaluator.verifyChecks[0]!.command).toBe("from-env")
+  })
+
+  test("invalid argv verifyCommand traces and disables instead of silently dropping the gate", () => {
+    for (const bad of [[], ["bun", 42], ["", "x"], 42]) {
+      const reported: string[] = []
+      const config = resolveConfig({ evaluator: { verifyCommand: bad } }, {}, (error) => reported.push(String(error)))
+      expect(config.evaluator.verifyCommand).toBe("")
+      expect(config.evaluator.verifyChecks).toEqual([])
+      expect(reported.join("\n")).toContain('"evaluator.verifyCommand"')
+    }
   })
 })
 
