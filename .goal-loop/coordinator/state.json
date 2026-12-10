@@ -7058,6 +7058,21 @@
       "submittedAt": "2026-12-10T11:45:56Z",
       "mergedAt": "2026-12-10T11:49:04Z",
       "mergedInto": "dev"
+    },
+    "check-command-env-alias": {
+      "agent": "muse-ember",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts",
+      "branch": "wt/check-command-env-alias",
+      "worktree": "worktree/wt-check-command-env-alias",
+      "status": "done",
+      "createdAt": "2026-12-10T12:24:47Z",
+      "activityAt": "2026-12-10T12:25:37Z",
+      "activity": "submitted check-command-env-alias — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T12:24:47Z",
+      "submittedAt": "2026-12-10T12:25:37Z",
+      "mergedAt": "2026-12-10T12:28:35Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
