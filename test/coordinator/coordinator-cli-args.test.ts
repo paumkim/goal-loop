@@ -400,6 +400,44 @@ describe("coordinator flag-eaten value validation", () => {
     expect(leases().s1.agent).toBe("orig")
   })
 
+  test("pickup --agent with an empty value exits 2 in both forms and leaves the lease unchanged", () => {
+    setup()
+    const claimed = run(dir, ["claim", "s1", "--agent", "orig", "--paths", "src/x"])
+    expect(claimed.status).toBe(0)
+    for (const args of [
+      ["pickup", "s1", "--agent="],
+      ["pickup", "s1", "--agent", ""],
+    ]) {
+      const result = run(dir, args)
+      expect(result.status).toBe(2)
+      expect(result.stderr).toContain("--agent requires a value")
+      expect(result.stdout).not.toContain("reclaiming")
+      expect(leases().s1.agent).toBe("orig")
+    }
+  })
+
+  test("checklist in human mode names an unmatched slug instead of printing nothing", () => {
+    setup()
+    writeFileSync(
+      join(dir, ".goal-loop/coordinator/advancement.jsonl"),
+      JSON.stringify({ slug: "other-slug", verdict: "yes", checks: [] }) + "\n",
+    )
+    const unmatched = run(dir, ["checklist", "--slug", "no-such-slug"])
+    expect(unmatched.status).toBe(0)
+    expect(unmatched.stdout).toContain("advancement: no checklist records for no-such-slug")
+    const json = run(dir, ["checklist", "--slug", "no-such-slug", "--json"])
+    expect(json.status).toBe(0)
+    expect(JSON.parse(json.stdout)).toEqual([])
+  })
+
+  test("checklist in human mode on an empty ledger says no records yet", () => {
+    setup()
+    writeFileSync(join(dir, ".goal-loop/coordinator/advancement.jsonl"), "")
+    const result = run(dir, ["checklist"])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("advancement: no checklist records yet")
+  })
+
   test("heartbeat --note with a flag-like value exits 1", () => {
     setup()
     const claimed = run(dir, ["claim", "s1", "--agent", "orig", "--paths", "src/x"])
