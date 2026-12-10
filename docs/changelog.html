@@ -75,6 +75,7 @@
 <!-- behavior-change: work-wake-trigger-reset-context — automated merge-next note for work-wake-trigger-reset-context: 5 tracked files changed; commits: fix(work-loop): wake triggers real reset again, virtual trim removed; changed paths: SPEC.md, docs/changelog.html, src/plugin/host-hooks.ts, src/plugin/setup.ts, test/plugin/work-loop.test.ts; no manual docs editing… -->
 <!-- behavior-change: history-dead-helpers — removed the eleven history helpers no production code rendered (renderBar/barCaption, renderPips, paceEstimate, pauseDiagnostics, localTime, durationShares, contextSparkline and their cell/glyph constants), which were kept alive only by their unit tests; the history rail and status dialog keep the helpers they use, and the ratchet headroom grows (sourceLines -142, cyclomatic -31, cognitive -20, exits -14). test/core/history.test.ts keeps the surviving helpers covered. -->
 <!-- changes:start -->
+<tr><td><code>2026-12-09 21:20 UTC</code></td><td>history-dead-helpers: drop the history helpers nothing rendered</td><td>commit</td></tr>
 <tr><td><code>2026-12-09 21:14 UTC</code></td><td>fix(work-loop): wake triggers real reset again, virtual trim removed</td><td>commit</td></tr>
 <tr><td><code>2026-12-09 20:51 UTC</code></td><td>host-platform-wiring: branch path checks on the host-platform helper</td><td>commit</td></tr>
 <tr><td><code>2026-12-09 20:35 UTC</code></td><td>fix(work-loop): wake prompt no longer clears its own virtual trim</td><td>commit</td></tr>
@@ -104,11 +105,10 @@
 <tr><td><code>2026-12-09 01:45 UTC</code></td><td>ignore-root-ancestor-segments: match ignore rules relative to the root</td><td>commit</td></tr>
 <tr><td><code>2026-12-09 01:28 UTC</code></td><td>token-pattern-trailing-dash: catch secrets ending in a non-word char</td><td>commit</td></tr>
 <tr><td><code>2026-12-09 01:07 UTC</code></td><td>get-event-detail-output-cap: get_event detail honors its byte cap</td><td>commit</td></tr>
-<tr><td><code>2026-12-09 00:50 UTC</code></td><td>installer-inline-comment-array: single-line comment-only array round-trips</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-09 21:14 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-09 21:20 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.
