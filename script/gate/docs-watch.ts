@@ -63,6 +63,16 @@ const presentOrUnknown = (path: string): boolean => {
   }
 };
 
+/** Entry names in docs/, or [] when docs/ is absent. Any other error (ELOOP, EACCES) fails loudly. */
+const docsEntries = (root: string): string[] => {
+  try {
+    return readdirSync(join(root, "docs"));
+  } catch (error) {
+    if (provesAbsence(error)) return [];
+    throw error;
+  }
+};
+
 const LOG = ".docs-watch.log";
 const STATE = ".docs-watch-state.json";
 export const CHANGE_START = "<!-- changes:start -->";
@@ -176,7 +186,7 @@ const appendLog = (root: string, lines: string[]): void => {
 const restampPages = (root: string): string[] => {
   const touched: string[] = [];
   const docsDir = join(root, "docs");
-  for (const name of readdirSync(docsDir)) {
+  for (const name of docsEntries(root)) {
     if (!name.endsWith(".html")) continue;
     const pageRel = `docs/${name}`;
     const full = join(docsDir, name);
@@ -326,7 +336,7 @@ export function formatFailures(failures: readonly string[]): string {
 const stalePages = (root: string): string[] => {
   const stale: string[] = [];
   const docsDir = join(root, "docs");
-  for (const name of readdirSync(docsDir)) {
+  for (const name of docsEntries(root)) {
     if (!name.endsWith(".html")) continue;
     const pageRel = `docs/${name}`;
     const html = readFileSync(join(docsDir, name), "utf8");
@@ -352,7 +362,7 @@ const staleChangelog = (root: string): string | undefined => {
 const escapingLinks = (root: string): string[] => {
   const failures: string[] = [];
   const docsDir = join(root, "docs");
-  for (const name of readdirSync(docsDir)) {
+  for (const name of docsEntries(root)) {
     if (!name.endsWith(".html")) continue;
     const verdict = parentLinkVerdict(`docs/${name}`, readFileSync(join(docsDir, name), "utf8"));
     if (verdict) failures.push(verdict);
@@ -364,7 +374,7 @@ const escapingLinks = (root: string): string[] => {
 const malformedPages = (root: string): string[] => {
   const failures: string[] = [];
   const docsDir = join(root, "docs");
-  for (const name of readdirSync(docsDir)) {
+  for (const name of docsEntries(root)) {
     if (!name.endsWith(".html")) continue;
     const verdict = pageStructureVerdict(`docs/${name}`, readFileSync(join(docsDir, name), "utf8"));
     if (verdict) failures.push(verdict);

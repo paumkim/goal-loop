@@ -170,6 +170,33 @@ describe("docs-watch in an empty repository (zero commits)", () => {
   })
 })
 
+describe("docs-watch in a repository with no docs/ directory", () => {
+  test("check reports the missing changelog instead of crashing; once completes and never duplicates baseline", () => {
+    const bare = mkdtempSync(join(tmpdir(), "docs-watch-nodocs-test-"))
+    try {
+      execFileSync("git", ["init", "-q", "-b", "dev"], { cwd: bare, env: GIT_ENV })
+      writeFileSync(join(bare, "README.md"), "# bare\n")
+      execFileSync("git", ["add", "-A"], { cwd: bare, env: GIT_ENV })
+      execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "initial"], { cwd: bare, env: GIT_ENV })
+      const check = spawnSync("bun", [SCRIPT, "check"], { cwd: bare, encoding: "utf8", env: GIT_ENV })
+      expect(check.status).toBe(1)
+      const out = `${check.stdout}\n${check.stderr}`
+      expect(out).toContain("docs/changelog.html is missing")
+      expect(out).not.toContain("ENOENT")
+      expect(out).not.toContain("    at ")
+      for (let i = 0; i < 2; i++) {
+        const once = spawnSync("bun", [SCRIPT, "once"], { cwd: bare, encoding: "utf8", env: GIT_ENV })
+        expect(once.status).toBe(0)
+      }
+      expect(readdirSync(bare)).toContain(".docs-watch-state.json")
+      const logLines = readFileSync(join(bare, ".docs-watch.log"), "utf8").trim().split("\n")
+      expect(logLines.filter((l) => l.includes("baseline")).length).toBe(1)
+    } finally {
+      rmSync(bare, { recursive: true, force: true })
+    }
+  })
+})
+
 describe("docs-watch state shape guards", () => {
   const stateFile = () => join(dir, ".docs-watch-state.json")
   const withCapturedErrors = (fn: () => Record<string, string>): { value: Record<string, string>; errors: string } => {
