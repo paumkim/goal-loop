@@ -6331,6 +6331,33 @@
       "submittedAt": "2026-12-09T22:10:57Z",
       "mergedAt": "2026-12-09T22:24:22Z",
       "mergedInto": "dev"
+    },
+    "busy-retry-bound": {
+      "agent": "build",
+      "paths": "src/runtime/controller/scheduled-retry/busy-retry.ts,src/runtime/controller/state.ts,src/runtime/controller/persistence.ts,src/runtime/controller/evaluation.ts,src/runtime/controller/lifecycle.ts,test/runtime/controller-background-deferral.test.ts",
+      "branch": "wt/busy-retry-bound",
+      "worktree": "worktree/wt-busy-retry-bound",
+      "status": "done",
+      "createdAt": "2026-12-09T23:45:14Z",
+      "activityAt": "2026-12-10T00:10:49Z",
+      "activity": "submitted busy-retry-bound — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-09T23:45:15Z",
+      "submittedAt": "2026-12-10T00:10:49Z",
+      "mergedAt": "2026-12-10T00:24:02Z",
+      "mergedInto": "dev"
+    },
+    "work-loop-wake-reset-one-shot": {
+      "agent": "Muse-ember",
+      "paths": "src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/work-watcher.ts,src/plugin/setup.ts,test/plugin/work-loop.test.ts,docs/changelog.html,GLOSSARY.md",
+      "branch": "wt/work-loop-wake-reset-one-shot",
+      "worktree": "worktree/wt-work-loop-wake-reset-one-shot",
+      "status": "claimed",
+      "createdAt": "2026-12-10T00:22:28Z",
+      "activityAt": "2026-12-10T00:22:28Z",
+      "activity": "claimed work-loop-wake-reset-one-shot — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T00:22:28Z"
     }
   },
   "mergeLock": null,
