@@ -13,7 +13,8 @@
  *   check  Read-only freshness gate: exits 1 listing every docs page whose
  *          "Last updated" stamp trails the last commit touching it, a changelog
  *          table that does not match git history, or a relative link that climbs
- *          above the published docs root (404 on Pages). Exits 0 when all are clean.
+ *          above the published docs root or points at a missing file (both 404 on
+ *          Pages). Exits 0 when all are clean.
  *          Never writes anything. Wired into `bun run check` and CI.
  *
  * Freshness anchor: the newest non-merge commit touching the path, excluding
@@ -38,6 +39,7 @@
  */
 import { execFileSync } from "node:child_process";
 import {
+  existsSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -301,6 +303,31 @@ export function parentLinkVerdict(pageRel: string, html: string): string | undef
 }
 
 /**
+ * Relative links whose target is missing under the published docs root 404 on GitHub Pages exactly
+ * like an escaping one: a renamed or deleted page leaves every link to it dead, and the parent-link
+ * check only sees `../`. `exists` takes a root-relative path so the scan stays pure enough to unit
+ * test; links that leave the root remain `parentLinkVerdict`'s to report.
+ */
+export function brokenLinkVerdict(
+  pageRel: string,
+  html: string,
+  exists: (targetRel: string) => boolean,
+): string | undefined {
+  const broken: string[] = [];
+  for (const match of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+    const href = match[1];
+    if (!href) continue;
+    // A scheme (http:, mailto:, data:), an anchor or a protocol-relative URL never resolves against the tree.
+    if (/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(href)) continue;
+    const target = href.replace(/[#?].*$/, "");
+    if (!target || target.startsWith("../")) continue;
+    const targetRel = target.startsWith("/") ? join("docs", target) : join(dirname(pageRel), target);
+    if (!exists(targetRel)) broken.push(href);
+  }
+  return broken.length ? `${pageRel}: link target(s) missing under docs/: ${broken.join(", ")}` : undefined;
+}
+
+/**
  * Structural verdict for a docs page: exactly one footer, no bare text after that footer, and
  * nothing renderable after `</html>`. The changelog keeps its behavior-change log in comments
  * after the close tag, so comments are stripped before the content checks — a raw prose line
@@ -370,6 +397,20 @@ const escapingLinks = (root: string): string[] => {
   return failures;
 };
 
+/** Read-only: pages whose relative links point at a file missing under docs/. */
+const brokenLinks = (root: string): string[] => {
+  const failures: string[] = [];
+  const docsDir = join(root, "docs");
+  for (const name of docsEntries(root)) {
+    if (!name.endsWith(".html")) continue;
+    const verdict = brokenLinkVerdict(`docs/${name}`, readFileSync(join(docsDir, name), "utf8"), (targetRel) =>
+      existsSync(join(root, targetRel)),
+    );
+    if (verdict) failures.push(verdict);
+  }
+  return failures;
+};
+
 /** Read-only: pages with a duplicated/missing footer or renderable content after `</html>`. */
 const malformedPages = (root: string): string[] => {
   const failures: string[] = [];
@@ -390,10 +431,10 @@ const check = (root: string): number => {
     console.error(formatFailures(stale));
     return 1;
   }
-  const escaping = escapingLinks(root);
-  if (escaping.length) {
+  const linkFailures = [...escapingLinks(root), ...brokenLinks(root)];
+  if (linkFailures.length) {
     console.error(
-      ["docs link check failed (pages are published from docs/ as the root):", ...escaping.map((e) => `  - ${e}`)].join("\n"),
+      ["docs link check failed (pages are published from docs/ as the root):", ...linkFailures.map((e) => `  - ${e}`)].join("\n"),
     );
     return 1;
   }
