@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { GoalRecord } from "../../src/core/foundation/types.ts"
 import type { EvaluationRequest, EvaluationResult } from "../../src/runtime/ports.ts"
-import { SID, flush, MemoryStorage, harness, notMet } from "./controller-harness.ts"
+import { SID, flush, MemoryStorage, harness, met, notMet } from "./controller-harness.ts"
 
 describe("an interrupted evaluation resumes after restart (CXVI)", () => {
   const KEY = (sessionID: string) => `goal/v1/${sessionID}`
@@ -179,5 +179,57 @@ describe("an interrupted evaluation resumes after restart (CXVI)", () => {
     gate2.resolve(notMet("late"))
     await turning2
     await other.controller.dispose()
+  })
+
+  test("a directory move during the evaluation's usage read drops the marker before any judge", async () => {
+    const storage = new MemoryStorage()
+    const warns: Array<{ message: string; extra?: unknown }> = []
+    const h = harness(
+      { log: { info() {}, warn: (message: string, extra?: unknown) => void warns.push({ message, extra }), error() {} } },
+      storage,
+    )
+    await h.set("restore the check")
+    // The move lands while evaluate() is still reading usage, before it starts the judge. It supersedes this
+    // attempt, so the marker written a moment earlier must not survive to be replayed by a restart.
+    h.setUsageFn(async () => {
+      h.controller.noteSessionDirectory(SID, "D:/other/project")
+      return { cost: 1, input: 100, output: 10, reasoning: 0, cacheRead: 0, cacheWrite: 0 }
+    })
+    await h.turn()
+    expect(h.requests).toHaveLength(0)
+    expect(h.controller.get(SID)?.pendingEvaluation).toBeUndefined()
+    expect(warns.some((w) => w.message === "goal evaluation step dropped as stale" && JSON.stringify(w.extra).includes("before evaluation"))).toBeTrue()
+    await h.store.flush()
+    expect((storage.data.get(KEY(SID)) as GoalRecord).pendingEvaluation).toBeUndefined()
+    // The record now lives in the new checkout: a restart there adopts it, but there is no marker to replay.
+    const second = harness({}, storage, { required: false, branch: "dev", reason: "test" }, "D:/other/project")
+    expect(await second.controller.restore()).toBe(1)
+    await flush()
+    expect(second.requests).toHaveLength(0)
+  })
+
+  test("a directory move during the judge keeps the marker for restart, and its verdict never lands", async () => {
+    const storage = new MemoryStorage()
+    const h = harness({}, storage)
+    await h.set("restore the check")
+    h.verdicts.push(async () => {
+      h.controller.noteSessionDirectory(SID, "D:/other/project")
+      return met("late verdict from the old checkout")
+    })
+    await h.turn()
+    // The move supersedes the in-flight judge: its verdict belongs to the old checkout and must not land,
+    // and no guarded re-land timer is parked behind it (a move is a real supersession, not a wake).
+    expect(h.controller.get(SID)?.status).toBe("active")
+    expect(h.controller.get(SID)?.directory).toBe("D:/other/project")
+    expect(h.clock.pending).toBe(0)
+    // But the marker survives: a restart re-checks the interrupted turn from the new checkout.
+    await h.store.flush()
+    expect((storage.data.get(KEY(SID)) as GoalRecord).pendingEvaluation).toMatchObject({ turn: 1, phase: "evaluate" })
+    const second = harness({}, storage, { required: false, branch: "dev", reason: "test" }, "D:/other/project")
+    second.verdicts.push(notMet("resumed gap"))
+    expect(await second.controller.restore()).toBe(1)
+    await flush()
+    expect(second.requests).toHaveLength(1)
+    expect(second.requests[0]!.turn).toBe(1)
   })
 })
