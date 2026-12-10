@@ -5,8 +5,6 @@
 import { nonNegative } from "../ui/format.ts"
 import type { VerdictEntry } from "../foundation/types.ts"
 
-export const BAR_CELLS = 18
-
 /** Width of the label column in the goal surfaces (detail dialog rows, history rail). */
 export const LABEL = 10
 
@@ -16,26 +14,6 @@ const BAR_EMPTY = "░"
 /** ASCII bar pair — selected under NO_COLOR / TERM=dumb (the same predicate as reduced motion), where eighth-block glyphs are not guaranteed to exist. */
 const BAR_FILLED_ASCII = "#"
 const BAR_EMPTY_ASCII = "-"
-
-/** Block bar for the loop progress: filled cells as `filled`, the rest empty. Never divides by zero; clamps to [0, cells]. Any completed iteration paints at least one cell — a proportional bar must not round "just started" down to "nothing happened", the same floor the pips use. `ascii` swaps the pair for the same swap the sparkline does. */
-export function renderBar(done: number, max: number | undefined, cells: number = BAR_CELLS, ascii: boolean = false): { filled: number; text: string } {
-  const width = Math.max(1, Math.floor(cells))
-  const safeMax = typeof max === "number" && Number.isFinite(max) && max > 0 ? max : 0
-  const safeDone = nonNegative(done)
-  const filled = safeMax === 0 || safeDone <= 0 ? 0 : Math.min(width, Math.max(1, Math.round((safeDone / safeMax) * width)))
-  const filledGlyph = ascii ? BAR_FILLED_ASCII : BAR_FILLED
-  const emptyGlyph = ascii ? BAR_EMPTY_ASCII : BAR_EMPTY
-  return { filled, text: filledGlyph.repeat(filled) + emptyGlyph.repeat(width - filled) }
-}
-
-/** Caption under/near the bar, e.g. `v3 of at most 5 · 2 complete`. */
-export function barCaption(current: number, max: number | undefined, done: number): string {
-  const safeDone = nonNegative(done)
-  const v = Number.isFinite(current) && current >= 1 ? Math.floor(current) : 1
-  return typeof max === "number" && Number.isFinite(max) && max > 0
-    ? `v${v} of at most ${Math.floor(max)} · ${safeDone} complete`
-    : `v${v} · ${safeDone} complete`
-}
 
 const VERDICT_MET_ASCII = "+"
 const VERDICT_IMPOSSIBLE_ASCII = "!"
@@ -105,47 +83,6 @@ export function lastVerdict(history: readonly VerdictEntry[]): VerdictEntry | un
   return history.length === 0 ? undefined : history[history.length - 1]
 }
 
-/** Unicode pip pair — the default everywhere UTF-8 renders. */
-const PIP_FILLED = "●"
-const PIP_EMPTY = "○"
-/** ASCII pip pair — selected under NO_COLOR / TERM=dumb, where the bullet glyphs are not guaranteed to exist. Matches the bar demotion pair so the two read as one family. */
-const PIP_FILLED_ASCII = "#"
-const PIP_EMPTY_ASCII = "-"
-
-/** Cell budget for the loop-position pips. Caps at or under it paint one pip per iteration slot; larger caps compress into this fixed width (see `renderPips`). */
-export const PIP_CELLS = 8
-/**
- * Iteration pips for the prompt-footer loop indicator. Two forms, one reading:
- *   - a known cap of 1..`PIP_CELLS` paints one pip per iteration slot (`v3/5` → `●●●○○`), exact;
- *   - a larger cap (9..1000) compresses the same progress into `PIP_CELLS` cells proportionally, so
- *     the visual never drops out of the row just because the cap is big. `v3/100` → `●○○○○○○○`
- *     (rounded down to a whole cell, floored at one cell once any iteration completed, so "some
- *     progress" is never painted as none). The exact position stays in the `vX/Y` text beside it.
- * Unknown caps (missing, zero, negative, NaN) render nothing — there is no position to show.
- * `ascii` swaps the pair for `#`/`-` under NO_COLOR / TERM=dumb.
- */
-export function renderPips(done: number, max: number | undefined, ascii: boolean = false): string {
-  if (typeof max !== "number" || !Number.isFinite(max)) return ""
-  const cap = Math.floor(max)
-  if (cap < 1) return ""
-  const filled = Math.min(Math.max(0, Math.floor(Number.isFinite(done) ? done : 0)), cap)
-  const filledGlyph = ascii ? PIP_FILLED_ASCII : PIP_FILLED
-  const emptyGlyph = ascii ? PIP_EMPTY_ASCII : PIP_EMPTY
-  if (cap <= PIP_CELLS) return filledGlyph.repeat(filled) + emptyGlyph.repeat(cap - filled)
-  const cells = filled === 0 ? 0 : Math.min(PIP_CELLS, Math.max(1, Math.round((filled / cap) * PIP_CELLS)))
-  return filledGlyph.repeat(cells) + emptyGlyph.repeat(PIP_CELLS - cells)
-}
-
-/** Mean per-iteration duration (ms) and estimated remaining wall time (ms) at that pace. Undefined when no iteration has completed or the cap is unknown/exhausted. */
-export function paceEstimate(durations: readonly number[], max: number | undefined): { perIteration: number; remaining: number } | undefined {
-  if (durations.length === 0) return undefined
-  if (typeof max !== "number" || !Number.isFinite(max) || max <= 0) return undefined
-  const left = Math.floor(max) - durations.length
-  if (left <= 0) return undefined
-  const perIteration = durations.reduce((sum, span) => sum + span, 0) / durations.length
-  return { perIteration, remaining: perIteration * left }
-}
-
 /** Consecutive identical verdicts at the tail of the history. `count` is 0 when the history is empty. */
 export function verdictStreak(history: readonly VerdictEntry[]): { verdict: VerdictEntry["verdict"] | undefined; count: number } {
   const last = history[history.length - 1]
@@ -171,89 +108,10 @@ export function relativeTime(endedAt: number, nowMs: number): string {
   return `${days}d ${hours % 24}h ago`
 }
 
-/** Stall/retries diagnostics for a paused goal's now row. Values floor-clamp to >= 0; NaN degrades to 0. */
-export function pauseDiagnostics(stall: number, retries: number): string {
-  const clean = (value: number) => (Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0)
-  return `stall ${clean(stall)} · retries ${clean(retries)}`
-}
-
-/** Local wall-clock HH:MM for a timestamp (24h, zero-padded). Non-finite input yields "--:--". */
-export function localTime(ms: number): string {
-  if (!Number.isFinite(ms)) return "--:--"
-  const date = new Date(ms)
-  if (Number.isNaN(date.getTime())) return "--:--"
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
-}
-
 /** Evaluated turns after the given verdict's turn (same per-iteration counter). Clamps to >= 0. */
 export function turnsSinceVerdict(turns: number, verdictTurn: number): number {
   if (!Number.isFinite(turns) || !Number.isFinite(verdictTurn)) return 0
   return Math.max(0, Math.floor(turns) - Math.floor(verdictTurn))
-}
-
-/** Per-iteration share of completed wall time as integer percentages (rounds; may sum to ~100). Zero-sum input yields all zeros. */
-export function durationShares(durations: readonly number[]): number[] {
-  const total = durations.reduce((sum, span) => sum + Math.max(0, Number.isFinite(span) ? span : 0), 0)
-  if (total <= 0) return durations.map(() => 0)
-  return durations.map((span) => Math.round((Math.max(0, Number.isFinite(span) ? span : 0) / total) * 100))
-}
-
-const SPARK_GLYPHS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"] as const
-/** ASCII level ramp for dumb terminals — ascending ink density, the same shape as eighth-blocks without the font requirement. */
-const SPARK_GLYPHS_ASCII = [".", ":", "-", "=", "+", "*", "#", "@"] as const
-/** Gap in the sparkline: an unmeasurable arm renders as a void (space) in ASCII mode, `·` otherwise. */
-const SPARK_GAP_ASCII = " "
-/** Truncation lead-in for the sparkline: `>` in ASCII mode, `…` otherwise. */
-const SPARK_TRUNC_ASCII = ">"
-/** Bars the per-iteration context sparkline renders; older estimates fall off the left behind a leading … marker. */
-export const SPARK_MAX_CELLS = 16
-
-interface ContextSpark {
-  /** One glyph per recent entry, oldest → newest; `·` marks an entry whose arm could not measure the context. A leading `…` marks truncation past SPARK_MAX_CELLS. */
-  readonly bars: string
-  /** Highest estimate across ALL completed iterations (not just the visible window). */
-  readonly peak: number
-  /** Newest estimate present anywhere in the history. */
-  readonly latest: number
-  /** How many entries carry a finite estimate (gaps excluded). */
-  readonly shown: number
-  readonly truncated: boolean
-}
-
-/**
- * Per-iteration context timeline behind the progress dialog: each bar is the context size estimated at the
- * arm of that iteration (the boundary-compaction estimate tagged with the iteration). Never divides by
- * zero; a present-but-tiny estimate still renders `▁` (present data is not a gap). Entries without a
- * finite estimate render `·`. Returns undefined when NO entry carries an estimate — the caller omits the row.
- */
-export function contextSparkline(entries: readonly { readonly contextTokens?: number }[], ascii: boolean = false): ContextSpark | undefined {
-  const estimates = entries.map((entry) =>
-    typeof entry.contextTokens === "number" && Number.isFinite(entry.contextTokens) && entry.contextTokens >= 0 ? entry.contextTokens : undefined,
-  )
-  const present = estimates.filter((value): value is number => value !== undefined)
-  if (present.length === 0) return undefined
-  const peak = Math.max(...present)
-  let latest = 0
-  for (let index = estimates.length - 1; index >= 0; index -= 1) {
-    const value = estimates[index]
-    if (value !== undefined) {
-      latest = value
-      break
-    }
-  }
-  const window = estimates.slice(-SPARK_MAX_CELLS)
-  const truncated = window.length < estimates.length
-  const ramp = ascii ? SPARK_GLYPHS_ASCII : SPARK_GLYPHS
-  const gap = ascii ? SPARK_GAP_ASCII : "·"
-  const truncatedMarker = ascii ? SPARK_TRUNC_ASCII : "…"
-  const bars = window
-    .map((value) => {
-      if (value === undefined) return gap
-      if (peak === 0) return ramp[0]!
-      return ramp[Math.min(7, Math.floor((value / peak) * 8))]!
-    })
-    .join("")
-  return { bars: (truncated ? truncatedMarker : "") + bars, peak, latest, shown: present.length, truncated }
 }
 
 export const CONTEXT_BAR_CELLS = 16
