@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { runGoalLoop } from "../src/driver.ts";
+import { DEFAULT_MAX_TURNS, runGoalLoop } from "../src/driver.ts";
 import { providerById } from "../src/registry.ts";
 import type { GenerateFn, GenerateRequest } from "../src/types.ts";
 
@@ -36,6 +36,21 @@ describe("external driver", () => {
     const { generate } = scripted([notMet()]);
     const outcome = await runGoalLoop({ provider: providerById("kilo"), cwd: "/tmp", condition: "c", maxTurns: 3, generate });
     expect(outcome).toMatchObject({ status: "not_met", turns: 3 });
+  });
+
+  test("a non-finite turn cap falls back to the default instead of zero or unbounded turns", async () => {
+    for (const maxTurns of [NaN, Infinity]) {
+      const { generate, calls } = scripted([notMet()]);
+      const outcome = await runGoalLoop({ provider: providerById("kilo"), cwd: "/tmp", condition: "c", maxTurns, generate });
+      expect(outcome).toMatchObject({ status: "not_met", turns: DEFAULT_MAX_TURNS });
+      expect(calls.length).toBe(DEFAULT_MAX_TURNS * 2);
+    }
+  });
+
+  test("a fractional turn cap floors to whole turns", async () => {
+    const { generate } = scripted([notMet()]);
+    const outcome = await runGoalLoop({ provider: providerById("kilo"), cwd: "/tmp", condition: "c", maxTurns: 2.9, generate });
+    expect(outcome).toMatchObject({ status: "not_met", turns: 2 });
   });
 
   test("unreadable verdict continues once then fails the run", async () => {

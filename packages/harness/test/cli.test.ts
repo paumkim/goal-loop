@@ -69,6 +69,14 @@ describe("cli", () => {
     expect(existsSync(join(dir, ".goal-loop", "harness", "claude-code.json"))).toBe(true);
   });
 
+  test("goal rejects an unusable --max-turns before generating", async () => {
+    for (const bad of ["abc", "0"]) {
+      const { io, out } = capture();
+      expect(await main(["goal", "--harness", "kilo", "condition", "--max-turns", bad], io)).toBe(2);
+      expect(out.join("")).toContain(`--max-turns must be a positive number, got "${bad}"`);
+    }
+  });
+
   test("detect --json emits the eight detections", async () => {
     const { io, out } = capture();
     expect(await main(["detect", "--json"], io)).toBe(0);

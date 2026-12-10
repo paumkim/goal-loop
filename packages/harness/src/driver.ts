@@ -28,8 +28,20 @@ export interface DriverInput {
   readonly onTurn?: (turn: number, workerText: string, reason: string) => void;
 }
 
+/** Turns the driver runs when the caller names no usable cap. */
+export const DEFAULT_MAX_TURNS = 8;
+
+/**
+ * The driver's hard turn bound: a finite, floored cap of at least one, or the default.
+ * A caller can hand over NaN (a bad CLI number) or Infinity (1e999): NaN makes every
+ * `turn <= maxTurns` comparison false and silently runs zero turns, and Infinity removes the
+ * bound entirely, so neither is a usable cap.
+ */
+const turnCap = (value: number | undefined): number =>
+  typeof value === "number" && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : DEFAULT_MAX_TURNS;
+
 export async function runGoalLoop(input: DriverInput): Promise<DriverOutcome> {
-  const maxTurns = Math.max(1, input.maxTurns ?? 8);
+  const maxTurns = turnCap(input.maxTurns);
   let lastReason: string | undefined;
   let unreadableStreak = 0;
   for (let turn = 1; turn <= maxTurns; turn++) {
