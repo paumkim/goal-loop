@@ -7073,6 +7073,21 @@
       "submittedAt": "2026-12-10T12:25:37Z",
       "mergedAt": "2026-12-10T12:28:35Z",
       "mergedInto": "dev"
+    },
+    "tool-claim-handoff-path": {
+      "agent": "build",
+      "paths": "src/core/prompts/tool-claim.ts,test/core/tool-claim.test.ts",
+      "branch": "wt/tool-claim-handoff-path",
+      "worktree": "worktree/wt-tool-claim-handoff-path",
+      "status": "done",
+      "createdAt": "2026-12-10T12:34:07Z",
+      "activityAt": "2026-12-10T12:34:27Z",
+      "activity": "submitted tool-claim-handoff-path — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T12:34:07Z",
+      "submittedAt": "2026-12-10T12:34:27Z",
+      "mergedAt": "2026-12-10T12:37:24Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
