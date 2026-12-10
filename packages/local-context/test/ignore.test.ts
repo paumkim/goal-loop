@@ -119,6 +119,74 @@ describe(".local-contextignore", () => {
     }
   })
 
+  test("a negated glob re-includes one file an earlier custom glob excluded", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      writeFileSync(join(root, ".local-contextignore"), ["*.draft.md", "!keep.draft.md"].join("\n"))
+      const custom = loadIgnoreRules(root)
+      expect(isIgnoredPath(join(root, "x.draft.md"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, "keep.draft.md"), root, custom)).toBe(false)
+      expect(isIgnoredPath(join(root, "src", "app.ts"), root, custom)).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("a negated prefix re-includes one file inside a custom-ignored directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      writeFileSync(join(root, ".local-contextignore"), ["notes", "!notes/keep.txt"].join("\n"))
+      const custom = loadIgnoreRules(root)
+      expect(isIgnoredPath(join(root, "notes", "other.txt"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, "notes", "keep.txt"), root, custom)).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("the last matching custom pattern wins, so a later pattern can re-ignore a negated file", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      writeFileSync(join(root, ".local-contextignore"), ["*.draft.md", "!keep.draft.md", "keep.draft.md"].join("\n"))
+      const custom = loadIgnoreRules(root)
+      expect(isIgnoredPath(join(root, "keep.draft.md"), root, custom)).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("negation never un-ignores built-in defaults, sensitive files included", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      writeFileSync(
+        join(root, ".local-contextignore"),
+        ["!.env", "!keys.pem", "!*.log", "!node_modules", "!.git"].join("\n"),
+      )
+      const custom = loadIgnoreRules(root)
+      expect(isIgnoredPath(join(root, ".env"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, "keys.pem"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, "src", "x.log"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, "node_modules", "a.js"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, ".git", "config"), root, custom)).toBe(true)
+      expect(isIgnoredPath(join(root, "src", "app.ts"), root, custom)).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("a negation with no earlier custom match, and a bare `!`, change nothing", () => {
+    const root = mkdtempSync(join(tmpdir(), "lc-ignore-"))
+    try {
+      writeFileSync(join(root, ".local-contextignore"), ["!", "!keep.txt", "!/"].join("\n"))
+      const custom = loadIgnoreRules(root)
+      expect(isIgnoredPath(join(root, "keep.txt"), root, custom)).toBe(false)
+      expect(isIgnoredPath(join(root, "src", "app.ts"), root, custom)).toBe(false)
+      expect(isIgnoredPath(join(root, ".env"), root, custom)).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("a missing ignore file is the ordinary case and stays silent", () => {
     const errors: unknown[] = []
     loadIgnoreRules("/nonexistent-root-for-defaults", (error) => errors.push(error))
