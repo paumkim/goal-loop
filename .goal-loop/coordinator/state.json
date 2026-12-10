@@ -6528,13 +6528,37 @@
       "paths": "docs/assistant.js,docs/styles.css,test/docs/docs-search-unique-id.test.ts",
       "branch": "wt/docs-assistant-dock-clearance",
       "worktree": "worktree/wt-docs-assistant-dock-clearance",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-10T03:55:24Z",
       "activityAt": "2026-12-10T04:03:03Z",
       "activity": "submitted docs-assistant-dock-clearance — awaiting merge",
       "session": "ses_da21c9186ffeaIdaQyBW58pfCQ",
       "sessionAt": "2026-12-10T03:55:24Z",
-      "submittedAt": "2026-12-10T04:03:03Z"
+      "submittedAt": "2026-12-10T04:03:03Z",
+      "mergedAt": "2026-12-10T04:49:34Z",
+      "mergedInto": "dev"
+    },
+    "coordinator-help-per-command": {
+      "agent": "subq-savant",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,docs/changelog.html",
+      "branch": "wt/coordinator-help-per-command",
+      "worktree": "worktree/wt-coordinator-help-per-command",
+      "status": "claimed",
+      "createdAt": "2026-12-10T04:40:53Z",
+      "activityAt": "2026-12-10T04:40:53Z",
+      "activity": "claimed coordinator-help-per-command — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T04:40:53Z"
+    },
+    "context-hook-failure-log-errors": {
+      "agent": "muse-ember",
+      "paths": "src/plugin/host-hooks.ts,src/plugin/setup.ts,test/runtime/hooks-unread-fail-closed.test.ts,SPEC.md",
+      "branch": "wt/context-hook-failure-log-errors",
+      "worktree": "worktree/wt-context-hook-failure-log-errors",
+      "status": "claimed",
+      "createdAt": "2026-12-10T04:46:50Z",
+      "activityAt": "2026-12-10T04:46:50Z",
+      "activity": "claimed context-hook-failure-log-errors — ready for work"
     }
   },
   "mergeLock": null,
