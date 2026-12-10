@@ -160,7 +160,10 @@ export class Engine {
   /** Stock the planner when the queue is low. Best-effort: a create/prompt failure never blocks or
    *  crashes dispatch, but it is traced — a fenced warn for heartbeat callers (which discard the
    *  decision) and the failure text in the outcome for CLI/start callers (which print the reason).
-   *  Swallowing it silently read as plain "no queued goal"/"waiting" while the queue starved. */
+   *  Swallowing it silently read as plain "no queued goal"/"waiting" while the queue starved.
+   *  A failed attempt still records the plan marker, so `planCooldownMs` bounds retries too:
+   *  without it a broken planner is re-spawned on every tick (orphaning a child per attempt
+   *  when the prompt is what throws), which is exactly the spawn storm the cooldown exists to stop. */
   private stockPlanner(p: string, t: number, completed: number): PlannerOutcome {
     if (Q.count(p, "queued") >= this.cfg.minQueue) return { spawned: false };
     if (t - Q.lastPlan(p) < this.cfg.planCooldownMs) return { spawned: false };
@@ -181,7 +184,12 @@ export class Engine {
     } catch (error) {
       const failure = error instanceof Error ? error.message : String(error);
       try {
-        console.warn("loop planner spawn failed; queue will not be restocked until it succeeds", { error: failure });
+        Q.notePlan(p, t);
+      } catch {
+        // Cooldown marking is best-effort: a queue-write failure must not break the non-fatal path.
+      }
+      try {
+        console.warn("loop planner spawn failed; queue will not be restocked until the cooldown expires and a retry succeeds", { error: failure });
       } catch {
         // Logging is best-effort: a throwing logger must not break the non-fatal planner path.
       }

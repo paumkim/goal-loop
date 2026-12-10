@@ -83,6 +83,21 @@ describe("engine tick", () => {
     expect(api.children.length).toBe(2);
   });
 
+  test("a failing planner spawn starts the cooldown instead of a spawn storm", () => {
+    const { engine, api, advance } = setup({ minQueue: 3, planCooldownMs: 120_000 });
+    api.failPrompt = true;               // createChild succeeds, prompt throws (orphan path)
+    const first = engine.tick();          // empty queue -> planner attempt fails
+    expect(first.reason).toContain("planner failed: prompt failed");
+    expect(api.children.length).toBe(1);
+    advance(1_000);                       // well inside cooldown
+    engine.tick();
+    expect(api.children.length).toBe(1);  // no second child spawned inside the cooldown
+    advance(130_000);                     // past cooldown
+    api.failPrompt = false;
+    engine.tick();
+    expect(api.children.length).toBe(2);  // retries resume after the window
+  });
+
   test("queued goal is dispatched to parent with delivery queue", () => {
     const { engine, api } = setup();
     engine.add("do the thing");
@@ -134,7 +149,8 @@ describe("engine tick", () => {
     const d = engine.tick();
     expect(["idle", "spawn-planner"]).toContain(d.action);
     expect(Q.count(engine.queuePath, "queued")).toBe(0);
-    expect(Q.count(engine.queuePath, "planner")).toBe(0);
+    // The failed attempt still records the cooldown marker, so the next tick does not retry at once.
+    expect(Q.count(engine.queuePath, "planner")).toBe(1);
   });
 
   test("planner create failure warns and names the failure in the decision reason", () => {
