@@ -7383,6 +7383,21 @@
       "submittedAt": "2026-12-10T17:57:13Z",
       "mergedAt": "2026-12-10T18:00:15Z",
       "mergedInto": "dev"
+    },
+    "repo-map-fallback-sort-order": {
+      "agent": "build",
+      "paths": "packages/repo-map/src/select.ts,packages/repo-map/test/select.test.ts",
+      "branch": "wt/repo-map-fallback-sort-order",
+      "worktree": "worktree/wt-repo-map-fallback-sort-order",
+      "status": "done",
+      "createdAt": "2026-12-10T18:02:55Z",
+      "activityAt": "2026-12-10T18:03:19Z",
+      "activity": "submitted repo-map-fallback-sort-order — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T18:02:55Z",
+      "submittedAt": "2026-12-10T18:03:19Z",
+      "mergedAt": "2026-12-10T18:06:21Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
