@@ -7353,6 +7353,21 @@
       "submittedAt": "2026-12-10T17:20:16Z",
       "mergedAt": "2026-12-10T17:23:18Z",
       "mergedInto": "dev"
+    },
+    "pack-map-json-header": {
+      "agent": "build",
+      "paths": "packages/repo-map/src/cli.ts,packages/repo-map/test/cli.test.ts,packages/repo-map/README.md",
+      "branch": "wt/pack-map-json-header",
+      "worktree": "worktree/wt-pack-map-json-header",
+      "status": "done",
+      "createdAt": "2026-12-10T17:33:16Z",
+      "activityAt": "2026-12-10T17:36:50Z",
+      "activity": "submitted pack-map-json-header — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T17:33:16Z",
+      "submittedAt": "2026-12-10T17:36:50Z",
+      "mergedAt": "2026-12-10T17:39:51Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
