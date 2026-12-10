@@ -43,7 +43,7 @@ describe("repo-map CLI argument validation", () => {
   test("--query followed by another flag is a missing-value error, not a swallowed flag", () => {
     const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
     try {
-      const run = runCli(fixture.root, ["map", "--query", "--json"])
+      const run = runCli(fixture.root, ["pack", "--query", "--json"])
       expect(run.status).toBe(2)
       expect(run.stderr).toContain("--query needs a value")
     } finally {
@@ -54,7 +54,7 @@ describe("repo-map CLI argument validation", () => {
   test("--budget with a non-positive-integer value exits 2", () => {
     const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
     try {
-      const run = runCli(fixture.root, ["map", "--budget", "abc"])
+      const run = runCli(fixture.root, ["pack", "--budget", "abc"])
       expect(run.status).toBe(2)
       expect(run.stderr).toContain("--budget needs a positive integer")
     } finally {
@@ -80,9 +80,33 @@ describe("repo-map CLI argument validation", () => {
       const rootRun = runCli(fixture.root, ["map", "--root", fixture.root, "--root", fixture.root])
       expect(rootRun.status).toBe(2)
       expect(rootRun.stderr).toContain("given twice")
-      const budgetRun = runCli(fixture.root, ["map", "--budget", "100", "--budget", "200"])
+      const budgetRun = runCli(fixture.root, ["pack", "--budget", "100", "--budget", "200"])
       expect(budgetRun.status).toBe(2)
       expect(budgetRun.stderr).toContain("given twice")
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("a flag that does not apply to the command exits 2 instead of being silently ignored", () => {
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      const cases: ReadonlyArray<readonly [args: string[], message: string]> = [
+        [["map", "--query", "alpha"], "--query only applies to files and pack"],
+        [["map", "--budget", "100"], "--budget only applies to pack"],
+        [["map", "--max-files", "3"], "--max-files only applies to files and pack"],
+        [["map", "--no-diff"], "--no-diff only applies to files and pack"],
+        [["map", "--map"], "--map only applies to pack"],
+        [["files", "--budget", "100"], "--budget only applies to pack"],
+        [["files", "--map"], "--map only applies to pack"],
+        // Flags-first invocation defaults to map, so selection/pack flags fail there too.
+        [["--query", "alpha"], "--query only applies to files and pack"],
+      ]
+      for (const [args, message] of cases) {
+        const run = runCli(fixture.root, args)
+        expect(run.status).toBe(2)
+        expect(run.stderr).toContain(message)
+      }
     } finally {
       fixture.cleanup()
     }

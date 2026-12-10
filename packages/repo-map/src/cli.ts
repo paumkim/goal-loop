@@ -16,11 +16,11 @@ pack   Print selected whole files inside <file path="..."> tags.
 
 options:
   --root <dir>        Repository root (default: current directory)
-  --query <text>      Rank files by path and symbol name matches
-  --budget <tokens>   Pack token budget (default: 200000)
-  --max-files <n>     Selection cap (default: 40)
-  --no-diff           Ignore uncommitted changes when selecting
-  --map               Prepend the repo map to packed output
+  --query <text>      Rank files by path and symbol name matches (files and pack)
+  --budget <tokens>   Pack token budget (pack only, default: 200000)
+  --max-files <n>     Selection cap (files and pack, default: 40)
+  --no-diff           Ignore uncommitted changes when selecting (files and pack)
+  --map               Prepend the repo map to packed output (pack only)
   --json              Machine-readable output
   -h, --help          Show this help
 `
@@ -72,7 +72,30 @@ const positiveOf = (flag: string, value: string | undefined): number => {
   return parsed
 }
 
-const parseFlags = (args: readonly string[]): Flags => {
+// Flags that only some commands read. Accepting one on a command that ignores
+// it would silently drop the caller's intent (e.g. `map --budget 100` packs
+// nothing), so an inapplicable flag exits 2 like the other validation errors.
+const FLAG_COMMANDS: Readonly<Record<string, string>> = {
+  "--query": "files and pack",
+  "--budget": "pack",
+  "--max-files": "files and pack",
+  "--no-diff": "files and pack",
+  "--map": "pack",
+}
+
+const flagsForCommand = (command: string): ReadonlySet<string> => {
+  const selection = command === "files" || command === "pack"
+  const packOnly = command === "pack"
+  return new Set([
+    "--root",
+    "--json",
+    ...(selection ? ["--query", "--max-files", "--no-diff"] : []),
+    ...(packOnly ? ["--budget", "--map"] : []),
+  ])
+}
+
+const parseFlags = (args: readonly string[], command: string): Flags => {
+  const applicable = flagsForCommand(command)
   const flags: Flags = {
     root: process.cwd(),
     query: "",
@@ -86,6 +109,8 @@ const parseFlags = (args: readonly string[]): Flags => {
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
     if (!arg) continue
+    const onlyAppliesTo = FLAG_COMMANDS[arg]
+    if (onlyAppliesTo !== undefined && !applicable.has(arg)) fail(`${arg} only applies to ${onlyAppliesTo}`)
     // A repeated valued flag silently last-wins; fail before assigning its value.
     // Boolean flags (--json/--map/--no-diff) stay idempotent.
     if (arg === "--root" || arg === "--query" || arg === "--budget" || arg === "--max-files") {
@@ -147,7 +172,7 @@ const main = (): void => {
   const rest = flagsFirst ? argv : argv.slice(1)
   // Validate the command before scanning: a typo must fail without building a map.
   if (!(COMMANDS as readonly string[]).includes(command)) fail(`unknown command: ${command}`)
-  const flags = parseFlags(rest)
+  const flags = parseFlags(rest, command)
   const root = resolve(flags.root)
   // Only ENOENT/ENOTDIR prove the root absent (a plain "not a directory"); a
   // looped or unreadable root (ELOOP/EACCES) says nothing about existence, so
