@@ -393,6 +393,27 @@ describe("learning-log core", () => {
     expect(readRecentLearnings(undefined, 5)).toEqual([])
   })
 
+  test("readRecentLearnings picks recent entries by ts, not journal position", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "goal-learning-recent-ts-"))
+    dirs.push(dir)
+    const file = join(dir, "learnings.jsonl")
+    const { writeFile } = await import("node:fs/promises")
+    // File order deliberately disagrees with ts: concurrent appends to the
+    // shared journal can land out of ts order, so position is not recency.
+    // Equal ts keeps append order (stable sort).
+    const line = (ts: string, lesson: string) =>
+      `${JSON.stringify({ version: 1, kind: "turn_verdict", ts, turn: 1, verdict: "not_met", sessionID: "s", goalID: "g", condition: "c", lesson })}\n`
+    await writeFile(
+      file,
+      line("2026-03-01T00:00:00.000Z", "newest by ts") +
+        line("2026-01-01T00:00:00.000Z", "oldest by ts") +
+        line("2026-02-01T00:00:00.000Z", "middle by ts") +
+        line("2026-02-01T00:00:00.000Z", "middle tie later by append"),
+    )
+    expect(readRecentLearnings(file, 2).map((entry) => entry.lesson)).toEqual(["middle tie later by append", "newest by ts"])
+    expect(readRecentLearnings(file, 5).map((entry) => entry.lesson)).toEqual(["oldest by ts", "middle by ts", "middle tie later by append", "newest by ts"])
+  })
+
   test("readLearningEntriesTail reads only complete tail lines and falls back for small files", async () => {
     const dir = await mkdtemp(join(tmpdir(), "goal-learning-tail-"))
     dirs.push(dir)

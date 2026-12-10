@@ -362,12 +362,20 @@ export function parseLearningEntries(text: string, onError?: (error: unknown) =>
   return out
 }
 
-/** Derive recent-learning summaries from already-parsed entries (most recent last). */
+/**
+ * Derive recent-learning summaries from already-parsed entries (most recent last).
+ *
+ * Recent means greatest `ts`, not last in the array: the journal is shared
+ * across processes, so appends can land out of ts order. The sort is stable,
+ * so equal timestamps keep append order; an unparseable ts parses to NaN,
+ * which Array.sort treats as a tie, so it also keeps append order.
+ */
 export function recentLearningsFromEntries(entries: readonly LearningEntry[], limit = 6): RecentLearning[] {
   if (limit <= 0) return []
+  const byTs = entries.slice().sort((left, right) => Date.parse(left.ts) - Date.parse(right.ts))
   const out: RecentLearning[] = []
-  for (let i = entries.length - 1; i >= 0 && out.length < limit; i--) {
-    const entry = entries[i]
+  for (let i = byTs.length - 1; i >= 0 && out.length < limit; i--) {
+    const entry = byTs[i]
     if (!entry) continue
     const lesson = typeof entry.lesson === "string" ? entry.lesson.trim() : ""
     if (!lesson) continue
