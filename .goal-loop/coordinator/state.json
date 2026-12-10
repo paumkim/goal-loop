@@ -7273,6 +7273,26 @@
       "submittedAt": "2026-12-10T15:53:50Z",
       "mergedAt": "2026-12-10T15:56:50Z",
       "mergedInto": "dev"
+    },
+    "legacy-verifycommand-argv": {
+      "agent": "build",
+      "paths": "src/core/foundation/config.ts,test/runtime/verify.test.ts,README.md,SPEC.md",
+      "branch": "wt/legacy-verifycommand-argv",
+      "worktree": "worktree/wt-legacy-verifycommand-argv",
+      "status": "done",
+      "createdAt": "2026-12-10T16:05:55Z",
+      "activityAt": "2026-12-10T16:10:52Z",
+      "activity": "submitted legacy-verifycommand-argv — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T16:05:55Z",
+      "submittedAt": "2026-12-10T16:10:52Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-10T16:10:52Z",
+      "forcedScopeFiles": [
+        "script/gate/codequality.ts"
+      ],
+      "mergedAt": "2026-12-10T16:13:59Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
