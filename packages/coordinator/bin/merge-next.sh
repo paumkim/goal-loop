@@ -610,8 +610,20 @@ merge_next_docs_fold() {
         "fix docs/changelog.html or SPEC.md in the branch, then re-run coordinator merge-next"
     fi
     printf '%s\n' "$docs_auto_out"
-    if ! git -C "$merge_wt" diff --quiet -- docs/changelog.html SPEC.md; then
-      if ! git -C "$merge_wt" add -- docs/changelog.html SPEC.md ||
+    # docs-auto owns four pages, not two: besides the live changelog and SPEC it rotates
+    # the oldest changelog notes into specs/archive/changelog-behavior-changes.html and
+    # archived SPEC blocks into specs/archive/workstreams.md. Committing only the live
+    # pages left a rotation's archive write uncommitted in the merge worktree, so the
+    # notes were gone from the live page and never arrived in the archive (they survived
+    # only as stashed scratch work). Include each archive only when it exists: git add
+    # refuses an unmatched pathspec, and a project without one has nothing to commit.
+    local -a docs_auto_paths=(docs/changelog.html SPEC.md)
+    local archive_rel
+    for archive_rel in specs/archive/changelog-behavior-changes.html specs/archive/workstreams.md; do
+      if present_or_unknown "$merge_wt/$archive_rel"; then docs_auto_paths+=("$archive_rel"); fi
+    done
+    if ! git -C "$merge_wt" diff --quiet -- "${docs_auto_paths[@]}"; then
+      if ! git -C "$merge_wt" add -- "${docs_auto_paths[@]}" ||
          ! git -C "$merge_wt" commit -q -m "docs: refresh auto docs for $slug"; then
         fail "could not commit auto docs on $scratch; dev untouched" \
           "inspect the merge worktree $merge_wt (git status), fix the cause, then re-run coordinator merge-next"
