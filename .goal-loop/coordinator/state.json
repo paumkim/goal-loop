@@ -6864,12 +6864,15 @@
       "paths": "SPEC.md,test/spec/spec-role-split.test.ts,docs/changelog.html",
       "branch": "wt/spec-history-rail-superseded",
       "worktree": "worktree/wt-spec-history-rail-superseded",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T08:39:19Z",
-      "activityAt": "2026-12-10T08:39:19Z",
-      "activity": "claimed spec-history-rail-superseded — ready for work",
+      "activityAt": "2026-12-10T08:44:24Z",
+      "activity": "submitted spec-history-rail-superseded — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-10T08:39:20Z"
+      "sessionAt": "2026-12-10T08:39:20Z",
+      "submittedAt": "2026-12-10T08:44:24Z",
+      "mergedAt": "2026-12-10T08:47:22Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
