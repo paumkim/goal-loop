@@ -7198,6 +7198,21 @@
       "submittedAt": "2026-12-10T14:48:26Z",
       "mergedAt": "2026-12-10T14:51:28Z",
       "mergedInto": "dev"
+    },
+    "repo-map-tsconfig-paths": {
+      "agent": "build",
+      "paths": "packages/repo-map/src/tsconfig-paths.ts,packages/repo-map/src/imports.ts,packages/repo-map/test/imports.test.ts,script/gate/bloat-budget.json",
+      "branch": "wt/repo-map-tsconfig-paths",
+      "worktree": "worktree/wt-repo-map-tsconfig-paths",
+      "status": "done",
+      "createdAt": "2026-12-10T15:20:23Z",
+      "activityAt": "2026-12-10T15:24:18Z",
+      "activity": "submitted repo-map-tsconfig-paths — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T15:20:23Z",
+      "submittedAt": "2026-12-10T15:24:18Z",
+      "mergedAt": "2026-12-10T15:27:26Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
