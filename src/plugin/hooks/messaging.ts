@@ -164,9 +164,6 @@ export function setupMessaging(deps: MessagingDeps) {
       .join("\n\n")
     try {
       await ctx.session.prompt({ sessionID, text, delivery } as Parameters<typeof ctx.session.prompt>[0])
-      await messaging.drainDelivered(address, messages.map((message) => message.id))
-      pendingMessageWakes.delete(address)
-      return delivery
     } catch (error) {
       const attempts = (pendingMessageWakes.get(address)?.attempts ?? 0) + 1
       if (attempts < MAX_MESSAGE_WAKE_ATTEMPTS) pendingMessageWakes.set(address, { sessionID, attempts })
@@ -174,6 +171,17 @@ export function setupMessaging(deps: MessagingDeps) {
       log.warn("goal message wake failed", { sessionID, address, delivery, attempts, error: String(error) })
       return undefined
     }
+    // The prompt landed, so the wake delivered: a failed mailbox drain must not flip this to a
+    // failed wake — the caller would fall back and steer the same body a second time, and a later
+    // retry would re-prompt it again. Undrained copies stay in the peek inbox as the manual
+    // goal_msg_read fallback, matching the standby wake path's drain handling.
+    try {
+      await messaging.drainDelivered(address, messages.map((message) => message.id))
+    } catch (error) {
+      log.warn("goal message wake mailbox drain failed", { sessionID, address, error: String(error) })
+    }
+    pendingMessageWakes.delete(address)
+    return delivery
   }
   // A wake is a prompt, not durable state: a host restart can drop it after the message itself was stored.
   // Re-wake every address that still holds a real message at setup, so a mailbox can never be stranded by a
