@@ -67,6 +67,33 @@ describe("measure", () => {
     }
   })
 
+  test("a tracked-but-deleted file counts as zero lines instead of crashing measure", () => {
+    const root = mkdtempSync(join(tmpdir(), "bloat-budget-deleted-"))
+    try {
+      execFileSync("git", ["init", "-q"], { cwd: root })
+      const write = (path: string, content: string): void => {
+        mkdirSync(dirname(join(root, path)), { recursive: true })
+        writeFileSync(join(root, path), content)
+      }
+      write("src/a.ts", "a\nb\n")
+      write("README.md", "line\n")
+      execFileSync("git", ["add", "-A"], { cwd: root })
+      // Tracked but gone from the worktree: git ls-files still lists it, so the read
+      // proves absence (ENOENT) and counts 0 — same split as the absent changelog.
+      rmSync(join(root, "src", "a.ts"))
+      const measured = measure(root)
+      expect(measured.trackedFiles).toBe(2)
+      expect(measured.sourceLines).toBe(0)
+      expect(measured.markdownLines).toBe(1)
+      expect(measured.changelogBytes).toBe(0)
+      // A looped tracked source file proves nothing: measure still throws ELOOP.
+      symlinkSync(join(root, "src", "a.ts"), join(root, "src", "a.ts"))
+      expect(() => measure(root)).toThrow(/ELOOP/)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("a looped changelog fails loudly instead of counting as zero bytes", () => {
     const root = mkdtempSync(join(tmpdir(), "bloat-budget-loop-"))
     try {

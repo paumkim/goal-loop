@@ -61,6 +61,21 @@ describe("backlog-harvest looped ledger", () => {
     }
   });
 
+  test("saveLedger creates a missing docs/ directory instead of crashing on the temp write", () => {
+    const dir = scratch();
+    try {
+      // loadLedger already promises a missing ledger loads empty; the save must keep that
+      // promise when docs/ itself does not exist yet (the temp write used to die with ENOENT).
+      const path = join(dir, "docs", "improvement-backlog.json");
+      expect(loadLedger(path).items).toEqual([]);
+      saveLedger(path, { version: 1, updatedAt: new Date().toISOString(), description: "x", items: [] });
+      expect(existsSync(path)).toBe(true);
+      expect(loadLedger(path).items).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("saveLedger refuses a looped ledger instead of rename-replacing the link", () => {
     const dir = scratch();
     try {
@@ -262,6 +277,79 @@ describe("gate CLI looped paths fail before side effects", () => {
       const run = spawnSync("bun", [join(GATE_DIR, "diag", "rearm.ts")], { cwd: dir, encoding: "utf8" });
       expect(run.status).not.toBe(0);
       expect(run.stdout).not.toContain("skipped (no coordinator bin/config)");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("gate CLIs under absent trees report instead of crashing", () => {
+  test("wiring-audit prints FAIL lines and a full report when pinned targets are missing", () => {
+    const dir = scratch("wiring-audit-absent-");
+    try {
+      // wiring-audit resolves ROOT from its own location; copy it into a tree with an empty
+      // src/: every pattern/read target is proved absent (ENOENT), so each check must FAIL
+      // in the report instead of the first pattern() statSync killing the run with a stack.
+      const copied = join(dir, "script", "gate", "wiring-audit.ts");
+      mkdirSync(join(copied, ".."), { recursive: true });
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(copied, readFileSync(join(GATE_DIR, "gate", "wiring-audit.ts"), "utf8"));
+      const run = spawnSync("bun", [copied], { cwd: dir, encoding: "utf8" });
+      expect(run.status).toBe(1);
+      expect(run.stdout).toMatch(/^FAIL\s+config-fields-consumed\s/m);
+      expect(run.stdout).toMatch(/^FAIL\s+command-goal-registered\s/m);
+      expect(run.stdout).toContain("wiring-audit:");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("ENOENT");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("wiring-audit still fails loudly on a looped pinned target", () => {
+    const dir = scratch("wiring-audit-looped-");
+    try {
+      const copied = join(dir, "script", "gate", "wiring-audit.ts");
+      mkdirSync(join(copied, ".."), { recursive: true });
+      mkdirSync(join(dir, "src"), { recursive: true });
+      writeFileSync(copied, readFileSync(join(GATE_DIR, "gate", "wiring-audit.ts"), "utf8"));
+      looped(join(dir, "src", "plugin", "commands.ts"));
+      const run = spawnSync("bun", [copied], { cwd: dir, encoding: "utf8" });
+      expect(run.status).not.toBe(0);
+      expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
+      expect(run.stdout).not.toContain("wiring-audit:");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("src-read-lint reaches the stale-allowlist diagnosis when test/ is absent", () => {
+    const dir = scratch("src-read-lint-absent-");
+    try {
+      // With no test/ directory every allowlist entry is stale; collectTestFiles must yield
+      // no files so diagnose() can say so, instead of dying on readdirSync with a stack.
+      const copied = join(dir, "script", "gate", "src-read-lint.ts");
+      mkdirSync(join(copied, ".."), { recursive: true });
+      writeFileSync(copied, readFileSync(join(GATE_DIR, "gate", "src-read-lint.ts"), "utf8"));
+      const run = spawnSync("bun", [copied], { cwd: dir, encoding: "utf8" });
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("src-read lint: test/src inventory drifted:");
+      expect(run.stderr).toContain("stale");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("ENOENT");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("src-read-lint still fails loudly on a looped test/ directory", () => {
+    const dir = scratch("src-read-lint-looped-");
+    try {
+      const copied = join(dir, "script", "gate", "src-read-lint.ts");
+      mkdirSync(join(copied, ".."), { recursive: true });
+      writeFileSync(copied, readFileSync(join(GATE_DIR, "gate", "src-read-lint.ts"), "utf8"));
+      looped(join(dir, "test"));
+      const run = spawnSync("bun", [copied], { cwd: dir, encoding: "utf8" });
+      expect(run.status).not.toBe(0);
+      expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

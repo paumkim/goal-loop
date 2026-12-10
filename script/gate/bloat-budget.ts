@@ -58,9 +58,25 @@ export function parseCaps(text: string): Caps {
   return caps
 }
 
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
 export const measure = (root: string): Caps => {
   const files = git(root, ["ls-files", "-z"]).split("\0").filter((file) => file.length > 0)
-  const read = (path: string): string => readFileSync(join(root, path), "utf8")
+  // A tracked-but-deleted file (still in the index, gone from the worktree) proves
+  // absence and counts as zero lines; a presence-unknown read (looped symlink,
+  // permission) still fails the gate instead of silently counting as zero.
+  const read = (path: string): string => {
+    try {
+      return readFileSync(join(root, path), "utf8")
+    } catch (error) {
+      if (provesAbsence(error)) return ""
+      throw error
+    }
+  }
   const sumLines = (paths: readonly string[]): number =>
     paths.reduce((total, path) => total + lineCount(read(path)), 0)
   const changelog = join(root, "docs/changelog.html")
@@ -70,8 +86,7 @@ export const measure = (root: string): Caps => {
     try {
       return Buffer.byteLength(readFileSync(changelog))
     } catch (error) {
-      const code = (error as { code?: unknown } | null)?.code
-      if (code === "ENOENT" || code === "ENOTDIR") return 0
+      if (provesAbsence(error)) return 0
       throw error
     }
   }

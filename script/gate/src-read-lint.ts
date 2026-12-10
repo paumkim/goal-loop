@@ -167,8 +167,24 @@ export function formatFailures(failures: readonly string[]): string {
   return ["src-read lint: test/src inventory drifted:", ...failures.map((f) => `  - ${f}`)].join("\n")
 }
 
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
 function collectTestFiles(dir: string, out: string[] = []): string[] {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+  // An absent test/ tree collects no files, so diagnose() reports every allowlist
+  // entry as stale instead of the scan dying on readdirSync before it can diagnose.
+  // A presence-unknown directory (looped, unreadable) still fails loudly.
+  let entries
+  try {
+    entries = readdirSync(dir, { withFileTypes: true })
+  } catch (error) {
+    if (provesAbsence(error)) return out
+    throw error
+  }
+  for (const entry of entries) {
     const full = join(dir, entry.name)
     if (entry.isDirectory()) collectTestFiles(full, out)
     else if (/\.tsx?$/.test(entry.name)) out.push(full)

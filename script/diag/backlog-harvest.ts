@@ -13,8 +13,8 @@
  *
  * The classifier lives in src/core/telemetry/todo-candidates.ts; this script only writes.
  */
-import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { triageTrackedFiles, type TodoCandidate } from "../../src/core/telemetry/todo-candidates.ts"
 
 /** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
@@ -156,6 +156,10 @@ export function saveLedger(path: string, ledger: BacklogLedger): void {
   } catch (error) {
     if (!provesAbsence(error)) throw error
   }
+  // loadLedger treats a missing ledger as empty, so the first save in a tree with no
+  // docs/ yet creates its home instead of dying on the temp write with a raw ENOENT.
+  // The looped-ledger refusal above runs first, so a looped parent still fails loudly here.
+  mkdirSync(dirname(path), { recursive: true })
   const stamped = { ...ledger, updatedAt: new Date().toISOString() }
   const tempPath = `${path}.tmp`
   writeFileSync(tempPath, `${JSON.stringify(stamped, null, 2)}\n`)
