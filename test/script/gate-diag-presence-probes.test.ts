@@ -16,6 +16,7 @@ import { collectTrackedTextFiles } from "../../src/core/telemetry/todo-candidate
 import { loadArtifacts } from "../../script/diag/diagnostics-summary.ts";
 import { readModelCatalog } from "../../script/diag/model-switch.ts";
 import { clearCaches, presentOrUnknown, type CacheFs } from "../../script/diag/clear-caches.ts";
+import { runSelfcleanup } from "../../script/gate/selfcleanup.ts";
 import { parseApiSessions, parseCliSessions, statusOf } from "../../script/diag/tabs.ts";
 import { ensureMaintenanceScaffold } from "../../src/core/foundation/bootstrap.ts";
 
@@ -161,6 +162,35 @@ describe("clear-caches looped cache", () => {
       expect(outcome.plan.map((p) => p.path)).toEqual([cachePath]);
       expect(removed).toEqual([cachePath]);
       expect(() => lstatSync(cachePath)).toThrow(/ENOENT/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("selfcleanup hygiene looped script", () => {
+  test("a looped hygiene script fails instead of silently skipping (exit 0); absent still skips", () => {
+    const dir = scratch("selfcleanup-presence-");
+    try {
+      gitRepo(dir);
+      writeFileSync(join(dir, "a.txt"), "x\n");
+      git(dir, ["add", "-A"]);
+      git(dir, ["commit", "-q", "-m", "initial"]);
+      writeFileSync(join(dir, "a.txt"), "y\n");
+      const absent = runSelfcleanup({ root: dir, mainRoot: dir, apply: false, only: ["hygiene"], env: join(dir, "missing.sh") });
+      expect(absent.failed).toBe(false);
+      expect(absent.lines.join("\n")).toContain("hygiene: skipped — no hygiene script");
+      const report = runSelfcleanup({
+        root: dir,
+        mainRoot: dir,
+        apply: false,
+        only: ["hygiene"],
+        env: looped(join(dir, "hygiene.sh")),
+      });
+      expect(report.failed).toBe(true);
+      expect(report.lines.join("\n")).toContain("hygiene: FAILED");
+      expect(report.lines.join("\n")).toContain("ELOOP");
+      expect(report.lines.join("\n")).not.toContain("skipped");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
