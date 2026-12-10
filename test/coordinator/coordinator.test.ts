@@ -447,6 +447,32 @@ describe("coordinator merge-next", () => {
     expect(lease("env-gate").status).toBe("submitted")
   })
 
+  test("CHECK_COMMAND alias overrides discovery when the repo has no check script", () => {
+    setupNoManifest()
+    const wt = claimCommitSubmit("alias-gate", { FILE: "x\n" }, "2026-11-02T10:00:00+00:00")
+    const result = spawnSync(SCRIPT, ["merge-next"], {
+      cwd: wt,
+      encoding: "utf8",
+      env: { ...GIT_ENV, CHECK_COMMAND: "test -f NEVER" },
+    })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("merged result fails the check")
+    expect(lease("alias-gate").status).toBe("submitted")
+  })
+
+  test("COORDINATOR_CHECK_CMD wins over the CHECK_COMMAND alias", () => {
+    setupNoManifest()
+    const wt = claimCommitSubmit("alias-precedence", { FILE: "x\n" }, "2026-11-02T10:00:00+00:00")
+    const result = spawnSync(SCRIPT, ["merge-next"], {
+      cwd: wt,
+      encoding: "utf8",
+      env: { ...GIT_ENV, COORDINATOR_CHECK_CMD: "true", CHECK_COMMAND: "test -f NEVER" },
+    })
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain("merged into dev")
+    expect(lease("alias-precedence").status).toBe("done")
+  })
+
   test("config checkCommand gates a repo that has no check script", () => {
     setupNoManifest()
     writeFileSync(join(dir, ".goal-loop/coordinator/config.json"), '{"devBranch":"dev","worktreeDir":"worktree","checkCommand":"test -f NEVER"}\n')
