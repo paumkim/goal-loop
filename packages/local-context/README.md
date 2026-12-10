@@ -32,7 +32,9 @@ Unix socket ┘                                                         │
 **debounces rapid saves**; **no file contents by default**. Ignore rules (`ignore.ts`): always skip
 `.git`, `node_modules`, `target`, build outputs (`dist`, `build`, `out`, …), caches, generated
 files, noisy internals, sensitive files. Add `.local-contextignore` at a watched root
-(segment / `*.ext` / `/prefix`, `#` comments).
+(segment / `*.ext` / `/prefix`, `#` comments, `!pattern` to re-include a file an earlier
+custom pattern excluded — last matching custom pattern wins; built-in defaults always
+apply, so `!` can never un-ignore `.env`, keys, `.git`, `node_modules`, …).
 
 **Shell telemetry** (`daemon.ts`): local **Unix socket**, newline-delimited JSON, size-capped.
 The shell hook is **nonblocking** and never blocks or changes command results. Message:
