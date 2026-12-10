@@ -29,7 +29,9 @@
  * machine check, and the step for this wake rides in the recap's BELT line. A step either
  * surfaces items to claim or records clean. A clean step does not end the cycle: the recap
  * turns it into one evidenced hunt (missing feature, uncovered edge, dead path) so the agent
- * looks for real work before it reports none.
+ * looks for real work before it reports none. On a repeat pass the same clean step owes one
+ * small promised-but-absent feature instead of a repeated hunt, so a fully clean belt still
+ * improves the tree one increment at a time without bloating any single lease.
  */
 import { rm } from "node:fs/promises"
 import { join } from "node:path"
@@ -80,7 +82,9 @@ export const removeSessionHandoff = (projectDirectory: string, sessionID: string
  * The BELT line carries how many times this step has been offered since the loop was
  * armed, including this wake. It is the post-reset agent's backtracker: a step on its
  * second or third visit says the area was already scanned and found nothing, so the agent
- * must not repeat the same hunt. The count is derived from the persisted `stepIndex` (one
+ * must not repeat the same hunt — on a repeat pass a clean step instead owes one small
+ * spec/README-promised feature the code lacks (see `featurePass` below). The count is
+ * derived from the persisted `stepIndex` (one
  * wrap per full belt pass) instead of stored separately, so a failed wake's rolled-back
  * index rolls the count back too; a belt that changed length mid-session only shifts the
  * count. The badge is capped at four characters ("×99+") so the cap above holds for every
@@ -90,11 +94,22 @@ export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS)
   const step = beltStepFor(stepIndex, belt)
   const runs = belt.length > 0 && Number.isFinite(stepIndex) ? Math.floor(Math.max(0, stepIndex) / belt.length) + 1 : 1
   const badge = runs > 1 ? ` ×${runs > 99 ? "99+" : runs}` : ""
+  // A repeat pass (badge ×2+) has already offered every belt step once: a clean step there
+  // owes the smallest spec/README-promised feature the code lacks — one small increment per
+  // cycle on the existing surface — instead of repeating the first pass's hunt. The quoted
+  // promise vs absent code is its evidence, so it cannot become manufactured churn, and a
+  // feature too big for one cycle goes to the backlog rather than bloating this lease.
+  const featurePass = runs >= 2
+  const sliceRule = featurePass ? "lone small feature ok" : "never a lone tiny slice"
+  const buildRule = featurePass ? "Build→new test→hygiene→land." : "Fix→regression test→hygiene→land; verified facts vs assumptions."
+  const huntOrFeature = featurePass
+    ? "Feature: ONE small promised-but-absent feature (spec/README≠code, quote both)→claim+test+land on existing surface; too big→backlog."
+    : "Hunt: ONE evidenced gap (missing feature, uncovered edge, dead path)→claim; exhausted: 1 short line, hash+why; never manufacture churn."
   return [
     "STATE: work loop armed, autonomous.",
     `HANDOFF: call goal_handoff_path; read first, verify-or-discard vs tree/backlog, delete; never carry forward. Before report, overwrite (≤15 lines; After: <short HEAD>·<date>; Done/Watch out/Noted) only facts beyond commits/backlog/specs; else nothing.`,
-    `BELT ${step.index + 1}/${belt.length} ${step.id}${badge} (nothing safe): \`${step.run}\`; hit→claim, clean→hunt.`,
-    "NEXT: own one full cycle now, no asking: backlog/specs/tests/tree; clean+green baseline; ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), never a lone tiny slice; resume an existing claimed lease. Fix→regression test→hygiene→land; verified facts vs assumptions. Hunt: ONE evidenced gap (missing feature, uncovered edge, dead path)→claim; exhausted: 1 short line, hash+why; never manufacture churn.",
+    `BELT ${step.index + 1}/${belt.length} ${step.id}${badge} (nothing safe): \`${step.run}\`; hit→claim, clean→${featurePass ? "feature" : "hunt"}.`,
+    `NEXT: own one full cycle now, no asking: backlog/specs/tests/tree; clean+green baseline; ONE batched lease per theme/subsystem (behavior fixes first, pure logging last), ${sliceRule}; resume an existing claimed lease. ${buildRule} ${huntOrFeature}`,
     "WAKE: 1 min fully idle post-report re-triggers (none → retry).",
   ].join("\n")
 }
