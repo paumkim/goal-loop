@@ -607,6 +607,22 @@ describe("gate/diag CLIs outside a git checkout report instead of leaking or sil
     }
   });
 
+  test("docs-auto reports a non-git cwd instead of leaking a raw stack", () => {
+    const dir = scratch("docs-auto-nongit-");
+    try {
+      // docs-auto resolves the repo from cwd before any file probe; outside a checkout that
+      // rev-parse failure used to escape main() as a Bun stack with the raw git fatal.
+      const run = runCli(join(GATE_DIR, "gate", "docs-auto.ts"), dir, ["probe-slug"]);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("docs-auto: not a git repo");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("fatal:");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("Command failed");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("Bun v1");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("backlog-harvest reports a failed git ls-files instead of leaking raw git errors outside a repo", () => {
     const dir = scratch("backlog-harvest-nongit-");
     try {
