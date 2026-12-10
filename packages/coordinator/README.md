@@ -1,7 +1,7 @@
 # coordinator
 
 requires: bash, git and jq on PATH (bun for the merged-tree gate).
-claim: packages/coordinator/bin/coordinator claim <task> --agent <you> --paths <scope> [--force]
+claim: packages/coordinator/bin/coordinator claim <task> --agent <you> --paths <scope> [--force] (--force over a path overlap with a live lease is logged to the lease as `forcedOverlap*`).
 Work on wt/<slug> in worktree/wt-<slug>; work stays inside the claimed scope.
 pickup: coordinator pickup <slug> --agent <you> reclaims a stale claimed lease with its recorded paths (submitted/done leases refused, worktree bytes untouched) and prints resume steps including the code-hygiene run before submit — the one-step handoff when a session dies mid-lease.
 clean-code-habits: before editing in a coordinator claim, read `.agents/skills/clean-code-habits/SKILL.md`; apply its five habits before writing code, run `.agents/skills/clean-code-habits/scripts/code-hygiene.sh` on touched source paths, and keep style-only cleanup separate from behavior changes. The skill is rotatable: `cleancode.skill` and `cleancode.hygieneScript` in `.goal-loop/coordinator/config.json` point the gate at any skill under `.agents/skills/` (the shipped defaults are `clean-code-habits` + `scripts/code-hygiene.sh`), and `GOAL_LOOP_HYGIENE_SCRIPT` overrides both for one run. Coordinator does not inject the skill automatically; landing is still judged by `submit` scope checks plus `merge-next` (`bun run check`, advancement checklist, and repo rules).

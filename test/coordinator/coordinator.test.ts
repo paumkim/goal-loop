@@ -716,6 +716,18 @@ describe("coordinator scope parsing and scratch selection", () => {
     expect(blocked.stderr).toContain("path overlap with plain")
   })
 
+  test("claim --force persists the overlap it overrode on the new lease only", () => {
+    setup("true")
+    expect(run(dir, ["claim", "plain", "--agent", "t", "--paths", "docs"]).status).toBe(0)
+    const forced = run(dir, ["claim", "dotted", "--agent", "t", "--paths", "./docs/x", "--force"])
+    expect(forced.status).toBe(0)
+    expect(forced.stderr).toContain("path overlap with plain (forced)")
+    expect(lease("dotted").forcedOverlap).toBe(true)
+    expect(lease("dotted").forcedOverlapWith).toEqual(["plain"])
+    expect(typeof lease("dotted").forcedOverlapAt).toBe("string")
+    expect(lease("plain").forcedOverlap).toBeUndefined()
+  })
+
   test("claim refuses absolute --paths and .. segments instead of storing an unmatchable scope", () => {
     setup("true")
     const absolute = run(dir, ["claim", "abs", "--agent", "t", "--paths", "/tmp/docs"])
