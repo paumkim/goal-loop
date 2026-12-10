@@ -7088,6 +7088,21 @@
       "submittedAt": "2026-12-10T12:34:27Z",
       "mergedAt": "2026-12-10T12:37:24Z",
       "mergedInto": "dev"
+    },
+    "doctor-help-quick": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts",
+      "branch": "wt/doctor-help-quick",
+      "worktree": "worktree/wt-doctor-help-quick",
+      "status": "done",
+      "createdAt": "2026-12-10T12:41:58Z",
+      "activityAt": "2026-12-10T12:42:40Z",
+      "activity": "submitted doctor-help-quick — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T12:41:58Z",
+      "submittedAt": "2026-12-10T12:42:40Z",
+      "mergedAt": "2026-12-10T12:45:40Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
