@@ -7043,6 +7043,21 @@
       "submittedAt": "2026-12-10T11:28:45Z",
       "mergedAt": "2026-12-10T11:31:51Z",
       "mergedInto": "dev"
+    },
+    "secret-scan-codeunit-tiebreak": {
+      "agent": "build",
+      "paths": "script/gate/secret-scan.ts,test/script/secret-scan.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/secret-scan-codeunit-tiebreak",
+      "worktree": "worktree/wt-secret-scan-codeunit-tiebreak",
+      "status": "done",
+      "createdAt": "2026-12-10T11:44:17Z",
+      "activityAt": "2026-12-10T11:45:56Z",
+      "activity": "submitted secret-scan-codeunit-tiebreak — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T11:44:17Z",
+      "submittedAt": "2026-12-10T11:45:56Z",
+      "mergedAt": "2026-12-10T11:49:04Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
