@@ -260,6 +260,17 @@ describe("queue event log", () => {
     expect(Q.nextQueued(p)?.text).toBe("later");
   });
 
+  test("activeGoal is the earliest active goal by at, not the first-seen", () => {
+    const p = join(tmp(), "queue.jsonl");
+    // First-seen order is first, second; activation order by `at` is second (10), first (100).
+    Q.addGoal(p, "first", 0);
+    Q.addGoal(p, "second", 1);
+    Q.markActive(p, Q.goalId("second"), 10, "w");
+    Q.markActive(p, Q.goalId("first"), 100, "w");
+    expect(Q.activeGoal(p)?.text).toBe("second");
+    expect(Q.activeGoal(p)?.at).toBe(10);
+  });
+
   test("requeue rolls an active goal back to queued and is a no-op otherwise", () => {
     const p = join(tmp(), "queue.jsonl");
     const a = Q.addGoal(p, "g", 1);
