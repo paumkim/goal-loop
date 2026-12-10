@@ -20,6 +20,12 @@ import { join, relative } from "node:path"
 
 const ROOT = join(import.meta.dir, "..", "..")
 
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+
 export interface FunctionMetrics {
   readonly path: string
   readonly name: string
@@ -323,6 +329,15 @@ function main(): void {
   if (argv.length > 1 || (command !== "check" && command !== "report")) {
     console.error("usage: bun script/gate/codequality.ts [check|report]")
     process.exit(2)
+  }
+  // Probe src/ before the walk: an absent tree is a FAIL line, not a raw scandir ENOENT
+  // stack (and never a vacuous all-zero report). A looped src/ still throws, loudly.
+  try {
+    statSync(join(ROOT, "src"))
+  } catch (error) {
+    if (!provesAbsence(error)) throw error
+    console.error("codequality: src/ is missing; restore src/ and rerun")
+    process.exit(1)
   }
   const totals = analyzeRepo(ROOT)
   console.log(format(totals, CAPS))
