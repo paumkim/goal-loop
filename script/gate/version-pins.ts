@@ -38,8 +38,11 @@ export function pinDrift(version: string, files: Readonly<Record<string, string>
       continue
     }
     const seen = new Set([...text.matchAll(SPECIFIER)].map((m) => m[1]))
-    const wrong = [...seen].filter((pin) => pin !== version)
-    if (wrong.length > 0) failures.push(`${path}: pins v${wrong.join(", v")} expected v${version}`)
+    if (seen.size === 0) failures.push(`${path}: release specifier not found (expected v${version})`)
+    else {
+      const wrong = [...seen].filter((pin) => pin !== version)
+      if (wrong.length > 0) failures.push(`${path}: pins v${wrong.join(", v")} expected v${version}`)
+    }
   }
   return failures
 }
@@ -82,7 +85,20 @@ function main(): void {
     process.exit(1)
   }
   const files: Record<string, string> = {}
-  for (const path of PIN_PATHS) files[path] = readFileSync(join(ROOT, path), "utf8")
+  for (const path of PIN_PATHS) {
+    try {
+      files[path] = readFileSync(join(ROOT, path), "utf8")
+    } catch {
+      // Leave the path absent: reported as a missing file below (in both modes)
+      // instead of a raw ENOENT stack — a rewrite cannot invent a missing file.
+    }
+  }
+  const missing = PIN_PATHS.filter((path) => files[path] === undefined)
+  if (missing.length > 0) {
+    console.error(formatFailures(missing.map((path) => `${path}: missing file`)))
+    console.error(`fix: restore the missing file(s), then bun run release:prepare  (rewrites every pin from package.json v${version})`)
+    process.exit(1)
+  }
   if (write) {
     const changed = rewritePins(version, files)
     for (const [path, text] of Object.entries(changed)) writeFileSync(join(ROOT, path), text)
