@@ -7338,6 +7338,21 @@
       "submittedAt": "2026-12-10T16:54:51Z",
       "mergedAt": "2026-12-10T16:57:52Z",
       "mergedInto": "dev"
+    },
+    "model-switch-bare-shorthand": {
+      "agent": "build",
+      "paths": "script/diag/model-switch.ts,test/script/model-switch.test.ts",
+      "branch": "wt/model-switch-bare-shorthand",
+      "worktree": "worktree/wt-model-switch-bare-shorthand",
+      "status": "done",
+      "createdAt": "2026-12-10T17:15:33Z",
+      "activityAt": "2026-12-10T17:20:16Z",
+      "activity": "submitted model-switch-bare-shorthand — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T17:15:34Z",
+      "submittedAt": "2026-12-10T17:20:16Z",
+      "mergedAt": "2026-12-10T17:23:18Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
