@@ -7494,12 +7494,28 @@
       "paths": "docs/core.html,docs/index.html,docs/install.html,src/plugin/setup.ts,test/docs/startup-scaffold-doc-claims.test.ts,.goal-loop/changelog-pending/startup-scaffold-docs-truth.md",
       "branch": "wt/startup-scaffold-docs-truth",
       "worktree": "worktree/wt-startup-scaffold-docs-truth",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-10T19:02:05Z",
-      "activityAt": "2026-12-10T19:02:05Z",
-      "activity": "claimed startup-scaffold-docs-truth — ready for work",
+      "activityAt": "2026-12-10T19:09:18Z",
+      "activity": "submitted startup-scaffold-docs-truth — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-10T19:02:05Z"
+      "sessionAt": "2026-12-10T19:02:05Z",
+      "submittedAt": "2026-12-10T19:09:18Z"
+    },
+    "tabs-roster-newest-first": {
+      "agent": "muse-ember",
+      "paths": "script/diag/tabs.ts,test/script/gate-diag-presence-probes.test.ts,.goal-loop/changelog-pending/tabs-roster-newest-first.md",
+      "branch": "wt/tabs-roster-newest-first",
+      "worktree": "worktree/wt-tabs-roster-newest-first",
+      "status": "done",
+      "createdAt": "2026-12-10T19:05:53Z",
+      "activityAt": "2026-12-10T19:06:29Z",
+      "activity": "submitted tabs-roster-newest-first — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T19:05:53Z",
+      "submittedAt": "2026-12-10T19:06:29Z",
+      "mergedAt": "2026-12-10T19:09:30Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
