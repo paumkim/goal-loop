@@ -5,7 +5,7 @@
  * stale and missing fail, and a failing check never repairs the file it is complaining about.
  */
 import { afterAll, describe, expect, test } from "bun:test"
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 const root = join(import.meta.dir, "..", "..")
@@ -117,6 +117,50 @@ describe("byte-stable build in a scratch checkout with symlinked node_modules", 
       expect(result.stdout.toString()).toContain("matches a fresh build")
     } finally {
       rmSync(scratch, { recursive: true, force: true })
+    }
+  })
+})
+
+// The temp build dirs live under dist/, so a checkout with no dist/ at all used to die in mkdtempSync
+// with a raw ENOENT before either mode could do its job — including the compile that the check's own
+// "is missing" diagnostic prescribes as the repair. Check stays read-only (it must not leave a dist/
+// behind); compile creates dist/ and publishes the artifact.
+describe("build in a scratch checkout with no dist/ directory", () => {
+  const scratchNoDist = () => {
+    const main = realpathSync(root)
+    const scratchDir = mkdtempSync(join(tmpdir(), "goal-dist-nodist-"))
+    const wt = join(scratchDir, "wt")
+    cpSync(join(main, "src"), join(wt, "src"), { recursive: true })
+    mkdirSync(join(wt, "script", "gate"), { recursive: true })
+    copyFileSync(join(main, "script", "gate", "build.ts"), join(wt, "script", "gate", "build.ts"))
+    symlinkSync(realpathSync(join(main, "node_modules")), join(wt, "node_modules"))
+    return { scratchDir, wt }
+  }
+
+  test("check reports the missing artifact instead of crashing, and leaves no dist/ behind", () => {
+    const { scratchDir, wt } = scratchNoDist()
+    try {
+      const result = Bun.spawnSync(["bun", join(wt, "script", "gate", "build.ts"), "--check"], { cwd: wt })
+      const stderr = result.stderr.toString()
+      expect(result.exitCode).toBe(1)
+      expect(stderr).toContain("is missing")
+      expect(stderr).toContain("bun run compile")
+      expect(stderr).not.toContain("ENOENT")
+      expect(existsSync(join(wt, "dist"))).toBe(false)
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true })
+    }
+  })
+
+  test("compile creates dist/ and publishes the artifact", () => {
+    const { scratchDir, wt } = scratchNoDist()
+    try {
+      const result = Bun.spawnSync(["bun", join(wt, "script", "gate", "build.ts")], { cwd: wt })
+      expect(result.exitCode, result.stderr.toString()).toBe(0)
+      expect(existsSync(join(wt, "dist", "tui.js"))).toBe(true)
+      expect(existsSync(join(wt, "dist", "tui.d.ts"))).toBe(true)
+    } finally {
+      rmSync(scratchDir, { recursive: true, force: true })
     }
   })
 })
