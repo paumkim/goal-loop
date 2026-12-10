@@ -83,6 +83,31 @@ describe("docs-watch check", () => {
     expect(run("check").status).toBe(0)
   })
 
+  test("fails on a relative link to a missing page inside the docs root, passes once it points at a real page", () => {
+    expect(run("once").status).toBe(0)
+    git(["add", "-A"])
+    git(["commit", "-q", "-m", "docs: refresh stamps and changelog"], "2026-11-02T10:00:00+00:00")
+    expect(run("check").status).toBe(0)
+
+    const html = readFileSync(join(dir, "docs", "page.html"), "utf8")
+    writeFileSync(join(dir, "docs", "page.html"), html.replace("<p>content</p>", `<p><a href="missing.html#anchor">gone</a></p>`))
+    const bad = run("check")
+    expect(bad.status).toBe(1)
+    const out = `${bad.stdout}\n${bad.stderr}`
+    expect(out).toContain("docs link check failed")
+    expect(out).toContain("missing.html#anchor")
+
+    // Anchors, external URLs and query strings never resolve against the docs tree.
+    writeFileSync(
+      join(dir, "docs", "page.html"),
+      html.replace(
+        "<p>content</p>",
+        `<p><a href="#top">top</a> <a href="https://example.com/x">out</a> <a href="changelog.html?plain">plain</a></p>`,
+      ),
+    )
+    expect(run("check").status).toBe(0)
+  })
+
   test("passes after a restamp refresh commit, then fails again on a content change", () => {
     // Regenerate stamps + changelog from history and commit as the refresh commit.
     expect(run("once").status).toBe(0)
