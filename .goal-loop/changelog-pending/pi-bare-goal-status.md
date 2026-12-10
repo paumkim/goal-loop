@@ -1,1 +1,0 @@
-<!-- behavior-change: pi-bare-goal-status — bare `/goal` in the Pi extension now shows status (the armed condition and continuation count, or "no goal armed") instead of silently disarming the goal; `/goal clear` remains the only manual disarm. Pinned by packages/harness/test/pi-extension.test.ts. -->
