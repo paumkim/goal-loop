@@ -7168,6 +7168,21 @@
       ],
       "mergedAt": "2026-12-10T14:05:11Z",
       "mergedInto": "dev"
+    },
+    "planner-failure-cooldown": {
+      "agent": "build",
+      "paths": "packages/loop/src/engine.ts,packages/loop/test/engine.test.ts",
+      "branch": "wt/planner-failure-cooldown",
+      "worktree": "worktree/wt-planner-failure-cooldown",
+      "status": "done",
+      "createdAt": "2026-12-10T14:32:51Z",
+      "activityAt": "2026-12-10T14:36:32Z",
+      "activity": "submitted planner-failure-cooldown — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T14:32:51Z",
+      "submittedAt": "2026-12-10T14:36:32Z",
+      "mergedAt": "2026-12-10T14:39:36Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
