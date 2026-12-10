@@ -7443,6 +7443,21 @@
       "submittedAt": "2026-12-10T18:25:12Z",
       "mergedAt": "2026-12-10T18:28:13Z",
       "mergedInto": "dev"
+    },
+    "active-goal-by-at": {
+      "agent": "muse-ember",
+      "paths": "packages/loop/src/queue.ts,packages/loop/test/queue.test.ts",
+      "branch": "wt/active-goal-by-at",
+      "worktree": "worktree/wt-active-goal-by-at",
+      "status": "done",
+      "createdAt": "2026-12-10T18:32:29Z",
+      "activityAt": "2026-12-10T18:33:02Z",
+      "activity": "submitted active-goal-by-at — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T18:32:29Z",
+      "submittedAt": "2026-12-10T18:33:02Z",
+      "mergedAt": "2026-12-10T18:36:03Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
