@@ -179,6 +179,15 @@ describe("deriveNote", () => {
     expect(note).not.toContain("chore(coordinator): record done")
   })
 
+  test("a deleted path counts toward the total but is not shown in the note", () => {
+    // The note lands in docs/changelog.html, where docs-line-refs fails on any cited src/…
+    // path that no longer exists; a lease that deletes a file must not mint a failing citation.
+    const note = deriveNote("slug", ["feat: retire constants"], ["src/core/foundation/constants.ts", "src/a.ts"], ["src/a.ts"])
+    expect(note).toContain("2 tracked files changed")
+    expect(note).toContain("changed paths: src/a.ts")
+    expect(note).not.toContain("constants.ts")
+  })
+
   test("falls back honestly when no relevant subject exists", () => {
     const note = deriveNote("slug", ["docs: refresh stamps"], [])
     expect(note).toContain("no non-docs commit subject available")

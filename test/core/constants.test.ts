@@ -1,33 +1,16 @@
+import { existsSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
-import { BOUNDARY_DROP_FACTOR, BOUNDARY_MIN_TOKENS, COMPACT_COOLDOWN_MS } from "../../src/core/foundation/constants.ts"
 
-// The boundary-compaction constants are the single source of truth shared by the controller
-// (evidence checks) and the compactor (request cooldown, minimum size).
-// These tests pin the exact values and the relationships the two sides rely on, so an
-// edit to one side cannot silently desynchronize the other.
-
-describe("boundary-compaction constants", () => {
-  test("pinned values", () => {
-    expect(BOUNDARY_MIN_TOKENS).toBe(10_000)
-    expect(BOUNDARY_DROP_FACTOR).toBe(0.9)
-    expect(COMPACT_COOLDOWN_MS).toBe(120_000)
-  })
-
-  test("drop factor is a fraction the landing check can compare against", () => {
-    expect(BOUNDARY_DROP_FACTOR).toBeGreaterThan(0)
-    expect(BOUNDARY_DROP_FACTOR).toBeLessThan(1)
-  })
-
-  test("minimum size is a positive token count", () => {
-    expect(Number.isInteger(BOUNDARY_MIN_TOKENS)).toBe(true)
-    expect(BOUNDARY_MIN_TOKENS).toBeGreaterThan(0)
-  })
-})
-
-describe("retired constants", () => {
-  test("the compaction-miss retry allowance is not exported", async () => {
-    // The miss machinery it tuned is gone; a leftover export would read as a live policy knob.
-    const constants = await import("../../src/core/foundation/constants.ts")
-    expect("COMPACT_MISS_RETRY" in constants).toBe(false)
+// The boundary-compaction constants module is retired: BOUNDARY_MIN_TOKENS, BOUNDARY_DROP_FACTOR
+// and COMPACT_COOLDOWN_MS tuned machinery (controller evidence checks, compactor cooldown) that
+// no longer exists — the compactor only reports host compaction outcomes and records.ts notes
+// there is no estimator on the port. Leftover exports would read as live policy knobs (the same
+// reason COMPACT_MISS_RETRY was retired in dead-export-leftovers), so the module itself is gone.
+describe("retired boundary-compaction constants module", () => {
+  test("src/core/foundation/constants.ts does not exist", () => {
+    // Existence only: a literal import specifier would fail typecheck (TS2307) on the
+    // correctly-retired module, which is why this pin observes the file, not the import.
+    expect(existsSync(join(import.meta.dir, "../../src/core/foundation/constants.ts"))).toBe(false)
   })
 })

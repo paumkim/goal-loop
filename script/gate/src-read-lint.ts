@@ -42,6 +42,7 @@ export const SRC_READ_ALLOWLIST: Readonly<Record<string, SrcReadEntry>> = {
   // substring pin. The judge and goal-trigger pin suites are behavioral/docs-only now; their
   // mechanical absence invariants moved to script/gate/wiring-audit.ts.
   "test/plugin/command-separation.test.ts": { reason: "import-graph extractor over src/ surfaces (structural edges, not substring pins) plus behavioral registration capture", owner: "command-separation-source-pins" },
+  "test/core/constants.test.ts": { reason: "retired-module absence pin: observes src/core/foundation/constants.ts is gone; a deleted module has no importable behavior to test", owner: "dead-export-leftovers-round2" },
   // The residual migration item's 5 files (name-fields, loop-admission-contract, headless-background,
   // legacy-loop-absent, tui-error-surface) left this inventory: reachable behavior is behavioral now,
   // and the mechanical absence/count invariants moved to the wiring-audit gate checks.
