@@ -1,0 +1,8 @@
+# Scoped the same way as the root test config: the coordinator package suite
+# (`bun run check:advancement`, the macOS CI job) spawns the real coordinator
+# with env built by spreading process.env, so the same preload scrub the root
+# suite uses (test/preload-env-scrub.ts) must run here too — this directory's
+# bunfig is the nearest config when bun runs from packages/coordinator, and
+# the root [test] entry does not reach it. Scoped to [test] only.
+[test]
+preload = ["../../test/preload-env-scrub.ts"]
