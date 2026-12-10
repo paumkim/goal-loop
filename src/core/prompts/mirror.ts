@@ -79,8 +79,6 @@ export const backgroundResultIDs = (message: unknown): readonly string[] => {
   return texts.flatMap(backgroundResultIDsFromText)
 }
 
-export const backgroundResultID = (message: unknown): string | undefined => backgroundResultIDs(message)[0]
-
 /** Cheap stable digest of a report body; no crypto import on the context-hook hot path. */
 const reportDigest = (text: string): string => {
   let hash = 0x811c9dc5

@@ -24,6 +24,9 @@ const RETIRED_BUILDERS = [
   "isLoopComplete",
   "NO_GAP",
   "isNoGapSentinel",
+  // The singular first-id key: production dedupes by the whole backgroundResultIDs set, so a
+  // first-id-only key would hide every child added by a later merge (see mirror.ts).
+  "backgroundResultID",
 ] as const
 
 const COMMIT: CommitPolicy = { required: false, branch: "dev", reason: "test" }
