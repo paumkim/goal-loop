@@ -649,7 +649,22 @@ do_merge_status() {
 # Prints a final merge-status JSON; exit 0 when clear, 1 on timeout/error.
 do_await_merge() {
   need_jq
-  ensure_state
+  # Observe-only promise (docs/parallel-work.md: "merge-status and await-merge
+  # only observe and wait on the lock"): no state is written and no lock is
+  # taken. ensure_state would break it on a fresh repo — it creates DATA_DIR,
+  # takes the state lock and installs an empty state.json — so when the state
+  # file is proved absent, skip it: merge_status_json reads a proved-absent
+  # state as no recorded slug (see merge_lock_slug) and reports clear. A
+  # present file keeps ensure_state's validation (corrupt state still fails
+  # closed), and the guessed-root refusal is preserved either way. This is
+  # the same guard do_merge_status carries, for the command that polls it.
+  if [ "${MAIN_ROOT_GUESSED:-0}" -eq 1 ]; then
+    printf 'error: could not determine the main worktree (git worktree list gave no usable main worktree); refusing to guess a repository root for coordinator state — run from a git working tree\n' >&2
+    return 1
+  fi
+  if present_or_unknown "$STATE_FILE"; then
+    ensure_state
+  fi
   read_config
   local timeout=300 deadline _argc=$# _timeout_seen=0
   while [ $# -gt 0 ]; do
@@ -2182,7 +2197,24 @@ do_checklist() {
 
 do_status() {
   need_jq
-  ensure_state
+  # Pure view (docs/parallel-work.md passes status --json as the routine poll,
+  # including while a peer's merge runs): no state is written and no lock is
+  # taken. ensure_state would break it on a fresh repo — it creates DATA_DIR,
+  # takes the state lock and installs an empty state.json — so when the state
+  # file is proved absent, skip it and read a synthesized empty registry
+  # instead. A present file keeps ensure_state's validation (corrupt state
+  # still fails closed), and the guessed-root refusal is preserved either way.
+  if [ "${MAIN_ROOT_GUESSED:-0}" -eq 1 ]; then
+    printf 'error: could not determine the main worktree (git worktree list gave no usable main worktree); refusing to guess a repository root for coordinator state — run from a git working tree\n' >&2
+    return 1
+  fi
+  local state_json
+  if present_or_unknown "$STATE_FILE"; then
+    ensure_state
+    state_json=$(cat "$STATE_FILE")
+  else
+    state_json='{"version":1,"leases":{},"mergeLock":null}'
+  fi
   read_config
   local json=0 all=0 _argc=$#
   while [ $# -gt 0 ]; do
@@ -2207,12 +2239,12 @@ do_status() {
       return 1
     fi
     if [ "$all" -eq 1 ]; then
-      if ! selected=$(jq -r '.leases | to_entries[] | [.key, (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null); then
+      if ! selected=$(printf '%s' "$state_json" | jq -r '.leases | to_entries[] | [.key, (.value.worktree // "")] | @tsv' 2>/dev/null); then
         printf 'error: could not read leases from coordinator state\n' >&2
         return 1
       fi
     else
-      if ! selected=$(jq -r '.leases | to_entries[] | select(.value.status != "done") | [.key, (.value.worktree // "")] | @tsv' "$STATE_FILE" 2>/dev/null); then
+      if ! selected=$(printf '%s' "$state_json" | jq -r '.leases | to_entries[] | select(.value.status != "done") | [.key, (.value.worktree // "")] | @tsv' 2>/dev/null); then
         printf 'error: could not read leases from coordinator state\n' >&2
         return 1
       fi
@@ -2232,7 +2264,7 @@ do_status() {
       overrides+="$slug"$'\t'"$un"$'\n'
     done <<<"$selected"
     local status_json
-    if ! status_json=$(jq -c --arg root "$MAIN_ROOT" --arg lock "$lock_slug" --arg all "$all" --arg overrides "$overrides" '
+    if ! status_json=$(printf '%s' "$state_json" | jq -c --arg root "$MAIN_ROOT" --arg lock "$lock_slug" --arg all "$all" --arg overrides "$overrides" '
       ($overrides | split("\n") | map(select(length > 0)) | map(split("\t"))
         | map({key: .[0], value: .[1]}) | from_entries) as $dirty
       | .leases as $L
@@ -2256,7 +2288,7 @@ do_status() {
           ),
           mergeLock: (.mergeLock // null)
         }
-    ' "$STATE_FILE"); then
+    '); then
       printf 'error: could not read leases from coordinator state\n' >&2
       return 1
     fi
@@ -2264,11 +2296,11 @@ do_status() {
     return 0
   fi
   local submitted done
-  if ! submitted=$(jq '[.leases[] | select(.status=="submitted")] | length' "$STATE_FILE" 2>/dev/null); then
+  if ! submitted=$(printf '%s' "$state_json" | jq '[.leases[] | select(.status=="submitted")] | length' 2>/dev/null); then
     printf 'error: could not read lease counts from coordinator state\n' >&2
     return 1
   fi
-  if ! done=$(jq '[.leases[] | select(.status=="done")] | length' "$STATE_FILE" 2>/dev/null); then
+  if ! done=$(printf '%s' "$state_json" | jq '[.leases[] | select(.status=="done")] | length' 2>/dev/null); then
     printf 'error: could not read lease counts from coordinator state\n' >&2
     return 1
   fi
@@ -2288,7 +2320,24 @@ do_status() {
 # past done leases (mergedAt - submittedAt); falls back to 120s; never below 30s.
 do_queue() {
   need_jq
-  ensure_state
+  # Pure view (docs/parallel-work.md passes queue as the routine FIFO poll,
+  # including while a peer's merge runs): no state is written and no lock is
+  # taken. ensure_state would break it on a fresh repo — it creates DATA_DIR,
+  # takes the state lock and installs an empty state.json — so when the state
+  # file is proved absent, skip it and read a synthesized empty registry
+  # instead. A present file keeps ensure_state's validation (corrupt state
+  # still fails closed), and the guessed-root refusal is preserved either way.
+  if [ "${MAIN_ROOT_GUESSED:-0}" -eq 1 ]; then
+    printf 'error: could not determine the main worktree (git worktree list gave no usable main worktree); refusing to guess a repository root for coordinator state — run from a git working tree\n' >&2
+    return 1
+  fi
+  local state_json
+  if present_or_unknown "$STATE_FILE"; then
+    ensure_state
+    state_json=$(cat "$STATE_FILE")
+  else
+    state_json='{"version":1,"leases":{},"mergeLock":null}'
+  fi
   read_config
   local json=0 _argc=$#
   while [ $# -gt 0 ]; do
@@ -2302,12 +2351,12 @@ do_queue() {
     esac
   done
   local avg
-  avg=$(jq -r '[ .leases[] | select(.status=="done" and .mergedAt and .submittedAt)
+  avg=$(printf '%s' "$state_json" | jq -r '[ .leases[] | select(.status=="done" and .mergedAt and .submittedAt)
                  | ((.mergedAt|fromdateiso8601) - (.submittedAt|fromdateiso8601)) ]
-               | if length > 0 then (add / length | floor) else 120 end' "$STATE_FILE" 2>/dev/null || printf '120')
+               | if length > 0 then (add / length | floor) else 120 end' 2>/dev/null || printf '120')
   [ "${avg:-0}" -lt 30 ] 2>/dev/null && avg=30
   local entries
-  if ! entries=$(jq -r '[ .leases | to_entries[] | select(.value.status=="submitted") ]
+  if ! entries=$(printf '%s' "$state_json" | jq -r '[ .leases | to_entries[] | select(.value.status=="submitted") ]
                    | sort_by(.value.submittedAt // .value.createdAt // "")
                    | to_entries[]
                    | [ (.key + 1),
@@ -2315,7 +2364,7 @@ do_queue() {
                        (.value.value.branch // ("wt/" + .value.key)),
                        (.value.value.agent // "?"),
                        .value.key ]
-                   | @tsv' "$STATE_FILE" 2>/dev/null); then
+                   | @tsv' 2>/dev/null); then
     printf 'error: could not read submitted leases from coordinator state\n' >&2
     return 1
   fi
@@ -2325,14 +2374,14 @@ do_queue() {
     # `read` pass cannot unescape them, silently corrupting agent/branch names. A JSON object per
     # line round-trips every byte. Rows are built with jq and the array with jq, never by hand.
     local rows
-    if ! rows=$(jq -c '[ .leases | to_entries[] | select(.value.status=="submitted") ]
+    if ! rows=$(printf '%s' "$state_json" | jq -c '[ .leases | to_entries[] | select(.value.status=="submitted") ]
                    | sort_by(.value.submittedAt // .value.createdAt // "")
                    | [ to_entries[]
                        | {pos:(.key+1),
                           subm:(.value.value.submittedAt // .value.value.createdAt // ""),
                           branch:(.value.value.branch // ("wt/" + .value.key)),
                           agent:(.value.value.agent // "?"),
-                          idx:.value.key} ]' "$STATE_FILE" 2>/dev/null); then
+                          idx:.value.key} ]' 2>/dev/null); then
       printf 'error: could not read submitted leases from coordinator state\n' >&2
       return 1
     fi
