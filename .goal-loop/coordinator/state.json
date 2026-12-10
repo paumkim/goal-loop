@@ -7258,6 +7258,21 @@
       "submittedAt": "2026-12-10T15:47:27Z",
       "mergedAt": "2026-12-10T15:50:28Z",
       "mergedInto": "dev"
+    },
+    "local-context-ignore-negation": {
+      "agent": "build",
+      "paths": "packages/local-context/src/ignore.ts,packages/local-context/test/ignore.test.ts,packages/local-context/README.md",
+      "branch": "wt/local-context-ignore-negation",
+      "worktree": "worktree/wt-local-context-ignore-negation",
+      "status": "done",
+      "createdAt": "2026-12-10T15:52:35Z",
+      "activityAt": "2026-12-10T15:53:50Z",
+      "activity": "submitted local-context-ignore-negation — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T15:52:35Z",
+      "submittedAt": "2026-12-10T15:53:50Z",
+      "mergedAt": "2026-12-10T15:56:50Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
