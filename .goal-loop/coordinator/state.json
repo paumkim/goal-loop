@@ -6873,6 +6873,21 @@
       "submittedAt": "2026-12-10T08:44:24Z",
       "mergedAt": "2026-12-10T08:47:22Z",
       "mergedInto": "dev"
+    },
+    "merge-gate-env-scrub": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/merge-next.sh,test/coordinator/coordinator-merge-safety.test.ts",
+      "branch": "wt/merge-gate-env-scrub",
+      "worktree": "worktree/wt-merge-gate-env-scrub",
+      "status": "done",
+      "createdAt": "2026-12-10T08:51:58Z",
+      "activityAt": "2026-12-10T08:53:27Z",
+      "activity": "submitted merge-gate-env-scrub — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T08:51:58Z",
+      "submittedAt": "2026-12-10T08:53:27Z",
+      "mergedAt": "2026-12-10T08:56:25Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
