@@ -6361,6 +6361,21 @@
       "submittedAt": "2026-12-10T00:35:09Z",
       "mergedAt": "2026-12-10T00:50:40Z",
       "mergedInto": "dev"
+    },
+    "scheduled-retry-timer-pins": {
+      "agent": "build",
+      "paths": "test/runtime/controller-background-deferral.test.ts",
+      "branch": "wt/scheduled-retry-timer-pins",
+      "worktree": "worktree/wt-scheduled-retry-timer-pins",
+      "status": "done",
+      "createdAt": "2026-12-10T00:51:43Z",
+      "activityAt": "2026-12-10T01:04:00Z",
+      "activity": "submitted scheduled-retry-timer-pins — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T00:51:43Z",
+      "submittedAt": "2026-12-10T01:04:00Z",
+      "mergedAt": "2026-12-10T01:07:06Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
