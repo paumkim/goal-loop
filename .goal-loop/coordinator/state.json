@@ -7243,6 +7243,21 @@
       "submittedAt": "2026-12-10T15:40:49Z",
       "mergedAt": "2026-12-10T15:43:50Z",
       "mergedInto": "dev"
+    },
+    "repo-map-python-relative-imports": {
+      "agent": "build",
+      "paths": "packages/repo-map/src/imports.ts,packages/repo-map/test/imports.test.ts,packages/repo-map/README.md",
+      "branch": "wt/repo-map-python-relative-imports",
+      "worktree": "worktree/wt-repo-map-python-relative-imports",
+      "status": "done",
+      "createdAt": "2026-12-10T15:46:06Z",
+      "activityAt": "2026-12-10T15:47:27Z",
+      "activity": "submitted repo-map-python-relative-imports — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T15:46:06Z",
+      "submittedAt": "2026-12-10T15:47:27Z",
+      "mergedAt": "2026-12-10T15:50:28Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
