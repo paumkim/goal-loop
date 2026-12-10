@@ -6915,6 +6915,21 @@
       "activity": "claimed scratch-prune-ignored-stash — ready for work",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
       "sessionAt": "2026-12-10T09:04:03Z"
+    },
+    "coordinator-test-env-scrub": {
+      "agent": "muse-ember",
+      "paths": "packages/coordinator/bunfig.toml,packages/coordinator/test/advancement-checklist.test.ts,script/gate/bloat-budget.json,docs/changelog.html,.goal-loop/changelog-pending/coordinator-test-env-scrub.md",
+      "branch": "wt/coordinator-test-env-scrub",
+      "worktree": "worktree/wt-coordinator-test-env-scrub",
+      "status": "done",
+      "createdAt": "2026-12-10T09:07:33Z",
+      "activityAt": "2026-12-10T09:08:37Z",
+      "activity": "submitted coordinator-test-env-scrub — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T09:07:33Z",
+      "submittedAt": "2026-12-10T09:08:37Z",
+      "mergedAt": "2026-12-10T09:11:34Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
