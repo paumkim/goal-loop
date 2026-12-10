@@ -178,6 +178,9 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
   test("the goal-loop repo's belt keeps its own checks first, then its standard scripts", () => {
     // The static default and the probed belt share one order; drift between them is a bug.
     expect(goalLoopBelt.slice(0, BELT_STEPS.length).map((step) => step.id)).toEqual(BELT_STEPS.map((step) => step.id))
+    // Self-cleanup runs first: it is the one mutating step, so the read-only steps
+    // behind it inspect the cleaned tree (backlog upserted, ledger compacted).
+    expect(goalLoopBelt[0]).toEqual({ id: "cleanup", run: "bun script/gate/selfcleanup.ts --apply" })
     expect(goalLoopBelt.map((step) => step.id)).toContain("test")
     expect(goalLoopBelt.map((step) => step.id)).toContain("typecheck")
   })

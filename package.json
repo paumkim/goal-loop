@@ -90,7 +90,8 @@
     "hygiene": ".agents/skills/clean-code-habits/scripts/code-hygiene.sh",
     "tabs": "bun script/diag/tabs.ts",
     "model": "bun script/diag/model-switch.ts",
-    "check:dist": "bun script/gate/build.ts --check"
+    "check:dist": "bun script/gate/build.ts --check",
+    "selfcleanup": "bun script/gate/selfcleanup.ts --apply"
   },
   "dependencies": {
     "@opencode/client": "2.3.2",

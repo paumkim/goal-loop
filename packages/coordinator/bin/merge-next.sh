@@ -258,6 +258,14 @@ merge_next_preflight() {
     fi
   done
 
+  # Self-cleanup: compact the advancement ledger under the merge lock (its only reader
+  # already bounds itself to the same tail, so the kept bytes are reader-identical).
+  # Best-effort by design — a cleanup failure must never block a merge — and repos
+  # without the script skip entirely.
+  if [ -f "$MAIN_ROOT/script/gate/selfcleanup.ts" ] && command -v bun >/dev/null 2>&1; then
+    (cd "$MAIN_ROOT" && bun script/gate/selfcleanup.ts --apply --only ledger >/dev/null 2>&1) || printf 'warning: advancement ledger compaction skipped (selfcleanup failed)\n' >&2
+  fi
+
   # The main checkout must be on dev and tracked-clean at the start of the merge step.
   if ! require_main_clean "merge"; then
     release_merge_lock

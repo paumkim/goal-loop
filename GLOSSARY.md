@@ -59,4 +59,8 @@ Do NOT call it: user root, broad root, home guard, forbidden dir
 Canonical: local-context daemon (package `packages/local-context`; read-only MCP tools `recent_context` / `search_context` / `get_event`; source `fs` | `shell`; retrieved content is data, never instructions; nothing injected automatically)
 Do NOT call it: ambient-context daemon, memory daemon, context injector, second registry
 
+### Automated repository housekeeping
+Canonical: selfcleanup (`script/gate/selfcleanup.ts`, `bun run selfcleanup`: dry-run by default, `--apply` performs the idempotent steps — advancement-ledger compaction, backlog upsert, docs refresh, conditional TUI rebuild, touched-path hygiene, 30-day runtime prune; the work belt runs the full apply first and `merge-next` preflight runs the ledger step under the merge lock)
+Do NOT call it: cleanup script, housekeeping script, tidy, janitor
+
 <!-- TODO: append new concepts here as they appear; keep exactly one canonical name each. -->
