@@ -7560,6 +7560,21 @@
       "submittedAt": "2026-12-10T19:34:26Z",
       "mergedAt": "2026-12-10T19:37:30Z",
       "mergedInto": "dev"
+    },
+    "cli-empty-unmatched-inputs": {
+      "agent": "muse-ember",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator-cli-args.test.ts",
+      "branch": "wt/cli-empty-unmatched-inputs",
+      "worktree": "worktree/wt-cli-empty-unmatched-inputs",
+      "status": "done",
+      "createdAt": "2026-12-10T19:40:10Z",
+      "activityAt": "2026-12-10T19:50:34Z",
+      "activity": "submitted cli-empty-unmatched-inputs — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T19:40:10Z",
+      "submittedAt": "2026-12-10T19:50:34Z",
+      "mergedAt": "2026-12-10T19:53:36Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
