@@ -1118,7 +1118,14 @@ do_claim() {
         [ -n "$paths" ] || { printf 'error: --paths requires a value\n' >&2; exit 1; }
         shift ;;
       --)
-        shift ;;
+        # POSIX end of options: every remaining word is task text, so a task can
+        # start with a dash. Empty words stay refused like any other positional.
+        shift
+        while [ $# -gt 0 ]; do
+          [ -n "$1" ] || { printf 'error: empty argument\n' >&2; exit 1; }
+          if [ -z "$task" ]; then task="$1"; else task="$task $1"; fi
+          shift
+        done ;;
       -*)
         printf 'error: unknown flag %s\n' "$1" >&2; exit 1 ;;
       *)
