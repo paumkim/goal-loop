@@ -7148,6 +7148,26 @@
       "submittedAt": "2026-12-10T13:25:25Z",
       "mergedAt": "2026-12-10T13:28:22Z",
       "mergedInto": "dev"
+    },
+    "argv-verifier": {
+      "agent": "build",
+      "paths": "src/core/foundation/config.ts,src/runtime/ports.ts,src/runtime/controller/verify.ts,src/plugin/setup.ts,test/runtime/verifier.test.ts,test/runtime/verify.test.ts,test/core/config.test.ts,docs/config.html,SPEC.md,script/gate/codequality.ts,script/gate/bloat-budget.json",
+      "branch": "wt/argv-verifier",
+      "worktree": "worktree/wt-argv-verifier",
+      "status": "done",
+      "createdAt": "2026-12-10T13:49:12Z",
+      "activityAt": "2026-12-10T14:01:50Z",
+      "activity": "submitted argv-verifier — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T13:49:12Z",
+      "submittedAt": "2026-12-10T14:01:50Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-10T14:01:50Z",
+      "forcedScopeFiles": [
+        "test/runtime/verify-abort-owner.test.ts"
+      ],
+      "mergedAt": "2026-12-10T14:05:11Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
