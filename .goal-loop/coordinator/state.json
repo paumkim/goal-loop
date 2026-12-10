@@ -6466,6 +6466,31 @@
       ],
       "mergedAt": "2026-12-10T03:00:03Z",
       "mergedInto": "dev"
+    },
+    "history-dead-helpers": {
+      "agent": "build",
+      "paths": "src/core/telemetry/history.ts,test/core/history.test.ts,dist/tui.js,SPEC.md,docs/changelog.html",
+      "branch": "wt/history-dead-helpers",
+      "worktree": "worktree/wt-history-dead-helpers",
+      "status": "claimed",
+      "createdAt": "2026-12-10T03:09:09Z",
+      "activityAt": "2026-12-10T03:09:09Z",
+      "activity": "claimed history-dead-helpers — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T03:09:09Z"
+    },
+    "work-wake-trigger-reset-context": {
+      "agent": "muse-ember",
+      "paths": "src/plugin/setup.ts,src/plugin/host-hooks.ts,test/plugin/work-loop.test.ts,SPEC.md,docs/changelog.html,script/gate/bloat-budget.json,script/gate/codequality.ts",
+      "branch": "wt/work-wake-trigger-reset-context",
+      "worktree": "worktree/wt-work-wake-trigger-reset-context",
+      "status": "done",
+      "createdAt": "2026-12-10T03:10:32Z",
+      "activityAt": "2026-12-10T03:14:35Z",
+      "activity": "submitted work-wake-trigger-reset-context — awaiting merge",
+      "submittedAt": "2026-12-10T03:14:35Z",
+      "mergedAt": "2026-12-10T03:17:41Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
