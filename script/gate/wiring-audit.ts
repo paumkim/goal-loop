@@ -155,6 +155,15 @@ check(
 // script's job. Reachable behavior stays in tests (plugin ids via the default exports, loop admission
 // via injected deps, registry/planner via capture harnesses); what has no harness is pinned here.
 const stripComments = (raw: string): string => raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")
+// Platform branching has one source of truth: the foundation helper reads process.platform and
+// every other module branches on it, so a raw comparison here would be an untested second copy.
+{
+  const offenders = walk("src")
+    .filter((file) => file !== "src/core/foundation/host-platform.ts")
+    .filter((file) => stripComments(read(file)).includes("process.platform"))
+  check("platform-checks-via-foundation", offenders.length === 0,
+    offenders.length ? `raw process.platform in: ${offenders.join(", ")}` : "process.platform appears only in host-platform.ts")
+}
 const absentWords = (id: string, files: readonly string[], words: readonly string[], strip = false): void => {
   const hits: string[] = []
   for (const file of files) {
