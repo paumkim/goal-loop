@@ -350,4 +350,86 @@ describe("GoalController", () => {
     expect(warns.some((w) => w.message === "goal evaluation step dropped as stale" && JSON.stringify(w.extra).includes("before evaluation busy check"))).toBeTrue()
   })
 
+  // --- bounded self-healing timers ----------------------------------------------------------
+  // Both timers re-enter evaluation after the turn is over. They are the only thing between a
+  // timing abstention or a superseded turn and a goal stranded until the user prompts again, so
+  // each is pinned: armed, bounded, cancelled by newer evidence, and actually firing.
+
+  test("an evidence abstention re-reads the finished turn on the bounded retry", async () => {
+    await h.set()
+    h.verdicts.push({ verdict: "not_met", reason: "deferred: no fresh evidence", abstain: "no-fresh-evidence" })
+    await h.turn()
+    expect(h.requests).toHaveLength(1)
+    expect(h.clock.pending).toBe(1) // the short re-read is armed, no continuation dispatched
+
+    h.verdicts.push(met("late reply landed"))
+    await h.clock.advance(1_500)
+    expect(h.requests).toHaveLength(2)
+    expect(h.controller.get(SID)?.status).toBe("achieved")
+  })
+
+  test("the abstention re-read is bounded and a new turn restarts the budget", async () => {
+    await h.set()
+    // Exactly the budget's worth: the turn plus MAX_ABSTENTION_RETRIES re-reads.
+    for (let queued = 0; queued < 5; queued++) h.verdicts.push({ verdict: "not_met", reason: "deferred", abstain: "no-fresh-evidence" })
+    await h.turn()
+    for (let step = 0; step < 4; step++) await h.clock.advance(1_500)
+    expect(h.requests).toHaveLength(5)
+    expect(h.clock.pending).toBe(0) // exhausted: no timer restarts the re-read
+    await h.clock.advance(60_000)
+    expect(h.requests).toHaveLength(5)
+
+    // A new turn is new evidence: it restarts the budget instead of inheriting the exhausted count.
+    h.verdicts.push(met("fresh turn"))
+    await h.turn()
+    expect(h.controller.get(SID)?.status).toBe("achieved")
+  })
+
+  test("a permanent abstention never arms the re-read timer", async () => {
+    await h.set()
+    h.verdicts.push({ verdict: "not_met", reason: "deferred: empty", abstain: "empty-condition" })
+    await h.turn()
+    expect(h.clock.pending).toBe(0)
+    h.verdicts.push({ verdict: "not_met", reason: "deferred: nested", abstain: "nested-headless" })
+    await h.turn()
+    expect(h.clock.pending).toBe(0)
+    expect(h.requests).toHaveLength(2)
+  })
+
+  test("a new execution cancels a pending abstention re-read", async () => {
+    await h.set()
+    h.verdicts.push({ verdict: "not_met", reason: "deferred", abstain: "no-fresh-evidence" })
+    await h.turn()
+    expect(h.clock.pending).toBe(1)
+
+    h.verdicts.push(met("answered"))
+    await h.turn()
+    expect(h.clock.pending).toBe(0) // superseded: the stale re-read must not judge again
+    await h.clock.advance(60_000)
+    expect(h.requests).toHaveLength(2)
+  })
+
+  test("a stale acceptance check hands the preserved turn to one recovery pass", async () => {
+    await h.set()
+    let checks = 0
+    h.setBusyFn(async () => {
+      checks++
+      if (checks === 2) {
+        // Supersede the in-flight acceptance check like a shutdown interrupt: the epoch moves on,
+        // the goal stays active, and the running mark is cleared.
+        await h.controller.onExecutionInterrupted(SID, "shutdown")
+      }
+      return { subagents: 0, shells: 0 }
+    })
+    await h.turn(2)
+
+    // The turn is dropped as stale, but its tool work survives into an armed recovery pass.
+    expect(h.requests).toHaveLength(0)
+    expect(h.clock.pending).toBe(1)
+    h.verdicts.push(met("recovered"))
+    await h.clock.advance(15_000)
+    expect(h.requests).toHaveLength(1)
+    expect(h.controller.get(SID)?.status).toBe("achieved")
+  })
+
 })
