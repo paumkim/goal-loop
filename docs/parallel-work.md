@@ -258,7 +258,7 @@ what did not hold; every verdict was checked against `packages/coordinator/bin/c
 
 | Field note | Verdict | Working rule |
 |---|---|---|
-| Overlapping live lease rejects `claim` without `--force` | Accurate | Claim a broad scope up front. Caveat: `claim --force` only prints `warning: path overlap with <slug> (forced)` to stderr — it is **not** persisted to the lease (unlike `submit --force`, which records `forcedScope*`). Overlaps with `done` leases never block. |
+| Overlapping live lease rejects `claim` without `--force` | Accurate | Claim a broad scope up front. `claim --force` prints `warning: path overlap with <slug> (forced)` to stderr and persists the override on the new lease as `forcedOverlap`/`forcedOverlapAt`/`forcedOverlapWith` (mirroring `submit --force`, which records `forcedScope*`). Overlaps with `done` leases never block. |
 | Scope is checked at `submit`, not `claim`; `--force` overrides | Accurate | Submit from the worktree; expect listed violations and a logged override. Shared paths (`state.json`, `docs/changelog.html`, config `sharedPaths`) never fail the check. |
 | `submit` takes no slug argument | Accurate | It derives the slug from the current `wt/<slug>` branch; any positional arg is `unexpected argument`. |
 | `merge-next` needs an explicit target from the main repo | Accurate, now discoverable | From the main repo, pass `--target <slug>` (or the bare slug); from a `wt/<slug>` worktree it defaults to your own lease. Top-level `--help` now lists `[<slug>|--target <slug>]`. |

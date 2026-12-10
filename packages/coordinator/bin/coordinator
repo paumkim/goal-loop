@@ -133,6 +133,8 @@ STALE_SECONDS=3600
 # session holding a worktree. Doctor only WARNS past it and never releases the lease: the
 # session could still be live, so the decision stays with the agent or the operator.
 LEASE_IDLE_WARN_SECONDS=86400
+# Set by check_overlap when --force overrides a path overlap; do_claim persists it on the new lease.
+FORCED_OVERLAP_WITH=""
 
 read_config() {
   DEV_BRANCH="dev"
@@ -911,6 +913,7 @@ check_overlap() {
   local new_paths="$1"
   local cur_slug="${2:-}"
   local force="${3:-0}"
+  FORCED_OVERLAP_WITH=""
   [ -z "$new_paths" ] && return 0
   local others other other_paths
   if ! others=$(jq -r '.leases | keys[] // empty' "$STATE_FILE" 2>/dev/null); then
@@ -941,6 +944,7 @@ check_overlap() {
       for q in "${o_arr[@]}"; do
         if paths_overlap "$p" "$q"; then
           if [ "$force" = "1" ]; then
+            FORCED_OVERLAP_WITH="$other"
             printf 'warning: path overlap with %s (forced)\n' "$other" >&2
             return 0
           fi
@@ -1203,7 +1207,7 @@ do_claim() {
   # Automatic room heartbeat: peers can see a live claimant even when the agent never runs
   # `coordinator heartbeat --note`. A later explicit heartbeat still overrides the note.
   note="claimed $slug — ready for work"
-  state_write_filter --arg slug "$slug" --arg agent "$agent" --arg paths "$paths" --arg branch "$branch" --arg worktree "$worktree" --arg ts "$ts" --arg note "$note" '.leases[$slug] = {agent: $agent, paths: $paths, branch: $branch, worktree: $worktree, status: "claimed", createdAt: $ts, activityAt: $ts, activity: $note}'
+  state_write_filter --arg slug "$slug" --arg agent "$agent" --arg paths "$paths" --arg branch "$branch" --arg worktree "$worktree" --arg ts "$ts" --arg note "$note" --arg forced_overlap_with "$FORCED_OVERLAP_WITH" '.leases[$slug] = ({agent: $agent, paths: $paths, branch: $branch, worktree: $worktree, status: "claimed", createdAt: $ts, activityAt: $ts, activity: $note} + (if $forced_overlap_with == "" then {} else {forcedOverlap: true, forcedOverlapAt: $ts, forcedOverlapWith: [$forced_overlap_with]} end))'
   release_claim_lock
   printf 'claimed %s worktree %s\n' "$branch" "$worktree"
 }
