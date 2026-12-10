@@ -1232,6 +1232,80 @@ describe("the prompt hook triggers on bare `work`", () => {
       expect(event.prompt.text).toBe("work on the parser")
     })
   })
+
+  test("a watcher wake virtually trims pre-wake history on every request until a genuine prompt clears it", async () => {
+    // The full watcher wake is gated on a real 60s idle minute (systemClock), so pin the hook
+    // contract directly — the same registerHooks harness host-hooks.test.ts uses. The watcher arms
+    // the mark before sending the synthetic wake; here the mark is the shared Set itself.
+    const { registerHooks } = await import("../../src/plugin/host-hooks.ts")
+    const hooks: Record<string, (event: any) => any> = {}
+    const hookCtx = { session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) } }
+    const workWakeTrim = new Set<string>(["ses_1"])
+    const { MARKER: goalMarker } = await import("../../src/core/prompts.ts")
+    await registerHooks({
+      ctx: hookCtx as any,
+      config: { systemReminder: false, evaluator: {} } as any,
+      controller: {
+        hasRecord: async () => false,
+        live: () => undefined,
+        commitForSession: () => ({ required: false }),
+        activeCondition: () => undefined,
+        consumeFinalReport: () => undefined,
+        hasTerminalRecord: () => false,
+        onUserPrompt: async () => undefined,
+      } as any,
+      evaluator: { isEvaluating: () => false } as any,
+      nestedHeadless: false,
+      messaging: { count: async () => 0 } as any,
+      background: { otherParentAddresses: () => [] } as any,
+      agentIdFor: async () => "build",
+      handleBareLoop: async () => "status",
+      startQueueLoop: (() => ({})) as any,
+      stopQueueLoop: () => false,
+      resetPending: new Map<string, string>(),
+      workWakeTrim,
+      isInjectedPrompt: (event: any) => {
+        const fields = [event.metadata, event.prompt]
+        return fields.some((f: any) => f && typeof f === "object" && (f.source === goalMarker || f.source === "goal"))
+      },
+      evaluatorChildren: new Set<string>(),
+      seenBackgroundResults: new Map<string, Set<string>>(),
+      isPluginReport: () => false,
+      coldReplay: { summary: "", metadata: { recent: "" } },
+    } as any)
+    const wakeText = "Work loop wake: your context was just reset cold — run one cycle."
+    const history = (): any[] => [
+      { role: "user", content: [{ type: "text", text: "earlier user ask" }] },
+      { role: "assistant", content: [{ type: "text", text: "earlier answer" }] },
+      { role: "user", content: [{ type: "text", text: wakeText }] },
+      { role: "assistant", content: [{ type: "text", text: "cycle work" }] },
+    ]
+    // Armed: only the wake message onward rides the request.
+    const first: any = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: history(), tools: {}, options: {} }
+    await hooks.context!(first)
+    expect(first.messages).toHaveLength(2)
+    expect(first.messages[0].content[0].text).toBe(wakeText)
+    // The synthetic wake itself must not clear the trim the watcher just armed.
+    await hooks.prompt!({ sessionID: "ses_1", prompt: { text: wakeText }, metadata: { source: goalMarker } })
+    const second: any = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: history(), tools: {}, options: {} }
+    await hooks.context!(second)
+    expect(second.messages).toHaveLength(2)
+    // A genuine user prompt clears the mark: full history rides again.
+    await hooks.prompt!({ sessionID: "ses_1", prompt: { text: "hello again" } })
+    expect(workWakeTrim.has("ses_1")).toBe(false)
+    const third: any = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: history(), tools: {}, options: {} }
+    await hooks.context!(third)
+    expect(third.messages).toHaveLength(4)
+    // Retry wakes ("Work loop retry wake:") never become the anchor.
+    workWakeTrim.add("ses_1")
+    const retryHistory: any[] = [
+      { role: "user", content: [{ type: "text", text: "earlier" }] },
+      { role: "user", content: [{ type: "text", text: "Work loop retry wake: continue." }] },
+    ]
+    const fourth: any = { sessionID: "ses_1", agent: "build", model: {}, system: [], messages: retryHistory, tools: {}, options: {} }
+    await hooks.context!(fourth)
+    expect(fourth.messages).toHaveLength(2)
+  })
 })
 
 describe("createWorkLoopWatcher (adaptive wake model)", () => {
