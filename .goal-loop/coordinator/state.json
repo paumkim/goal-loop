@@ -6494,6 +6494,31 @@
       "submittedAt": "2026-12-10T03:14:35Z",
       "mergedAt": "2026-12-10T03:17:41Z",
       "mergedInto": "dev"
+    },
+    "docs-assistant-file-splits": {
+      "agent": "subq-savant",
+      "paths": "docs/assistant.js,test/docs/docs-search-unique-id.test.ts",
+      "branch": "wt/docs-assistant-file-splits",
+      "worktree": "worktree/wt-docs-assistant-file-splits",
+      "status": "done",
+      "createdAt": "2026-12-10T03:41:10Z",
+      "activityAt": "2026-12-10T03:46:10Z",
+      "activity": "submitted docs-assistant-file-splits — awaiting merge",
+      "session": "ses_da21c9186ffeaIdaQyBW58pfCQ",
+      "sessionAt": "2026-12-10T03:41:10Z",
+      "submittedAt": "2026-12-10T03:46:10Z",
+      "mergedAt": "2026-12-10T03:49:22Z",
+      "mergedInto": "dev"
+    },
+    "dead-export-leftovers-round2": {
+      "agent": "muse-ember",
+      "paths": "src/core/foundation/constants.ts,test/core/constants.test.ts,src/core/prompts/mirror.ts,src/core/prompts/index.ts,src/core/prompts.ts,test/core/notes.test.ts,test/core/prompt-retired-exports.test.ts,docs/core.html,SPEC.md,docs/changelog.html",
+      "branch": "wt/dead-export-leftovers-round2",
+      "worktree": "worktree/wt-dead-export-leftovers-round2",
+      "status": "claimed",
+      "createdAt": "2026-12-10T03:40:23Z",
+      "activityAt": "2026-12-10T03:40:23Z",
+      "activity": "claimed dead-export-leftovers-round2 — ready for work"
     }
   },
   "mergeLock": null,
