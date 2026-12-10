@@ -31,6 +31,7 @@ const FORBIDDEN: readonly RegExp[] = [
   /(^|\/)worktrees(\/|$)/, // legacy dir must not leak into the tarball either
   /(^|\/)node_modules(\/|$)/,
   /(^|\/)scripts(\/|$)/, // dev script dirs must not leak in; the shipped skill payload under .agents/skills/*/scripts is exempted in forbiddenIn below
+  /(^|\/)script(\/|$)/, // the live dev gate/tooling dir (script/gate, script/diag, ...); package.json files ships no script/ entry, so a leak here means the allowlist changed
   /(^|\/)opencode\.jsonc?$/,
   /\.test\.tsx?$/,
 ]
@@ -101,6 +102,11 @@ describe("package integrity", () => {
     for (const pattern of [".goal-loop/coordinator/.claim-lock-file", ".goal-loop/coordinator/.merge-lock-file", ".goal-loop/coordinator/.claim-lock/", ".goal-loop/coordinator/.merge-lock/", ".goal-loop/coordinator/.state-stash.*", ".goal-loop/coordinator/.state.*"]) {
       expect(gitignore, `.gitignore is missing ${pattern}`).toContain(pattern)
     }
+  })
+
+  test("forbiddenIn flags the dev script/ and scripts/ dirs but not shipped paths or the exempt skill payload", () => {
+    expect(forbiddenIn(["script/gate/build.ts", "packages/x/script/tool.ts", "scripts/dev.sh"])).toEqual(["script/gate/build.ts", "packages/x/script/tool.ts", "scripts/dev.sh"])
+    expect(forbiddenIn(["src/index.ts", "dist/tui.js", ".agents/skills/clean-code-habits/scripts/code-hygiene.sh"])).toEqual([])
   })
 
   test("bin/goal-loop.mjs exists and carries the executable bit", () => {
