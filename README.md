@@ -166,6 +166,7 @@ Many settings can be overridden via environment variables (the nested `update` g
 | `/goal` vs `/loop` command code | `src/plugin/goal/`, `src/plugin/goal-loop/`; `/loop` bridges to the queue loop in `packages/loop/src/` |
 | Coordinator binary | `packages/coordinator/` |
 | Local ambient-context daemon + read-only retrieval | `packages/local-context/` |
+| Other harnesses (Claude Code, Codex, Pi, Kilo, Cline, Kiro) | `packages/harness/`; plan and capability record in [docs/harness-providers.md](docs/harness-providers.md) |
 
 ## Documentation
 

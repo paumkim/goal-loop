@@ -1,0 +1,214 @@
+/**
+ * The `harness` CLI: list/detect/doctor for discovery, install/uninstall
+ * for provider files, arm for hook-mode goals, goal for driver-mode goals,
+ * generate for one-off headless runs, and hook as the stdin/stdout entry
+ * the installed wrappers call at turn end.
+ */
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { HarnessProvider, InstallRoots, InstallScope } from "./types.ts";
+import { HARNESS_IDS, PROVIDERS, providerById, resolveProvider } from "./registry.ts";
+import { detectAll, findOnPath } from "./detect.ts";
+import { bindGenerate, probeVersion } from "./run.ts";
+import { applyInstall, removeInstall } from "./install.ts";
+import { armState, DEFAULT_MAX_CONTINUATIONS } from "./state.ts";
+import { handleStopHook } from "./hook.ts";
+import { runGoalLoop } from "./driver.ts";
+import { kiroAgentConfig } from "./providers/kiro.ts";
+
+export interface CliIo {
+  readonly write: (text: string) => void;
+  readonly line: (text: string) => void;
+  readonly readStdin: () => Promise<string>;
+}
+
+const defaultIo: CliIo = {
+  write: (text) => process.stdout.write(text),
+  line: (text) => process.stdout.write(`${text}\n`),
+  readStdin: () => new Promise((resolveRead) => {
+    let data = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk: string) => { data += chunk; });
+    process.stdin.on("end", () => resolveRead(data));
+  }),
+};
+
+interface Flags {
+  readonly positionals: string[];
+  readonly values: Map<string, string>;
+  readonly booleans: Set<string>;
+}
+
+function parseFlags(argv: string[]): Flags {
+  const positionals: string[] = [];
+  const values = new Map<string, string>();
+  const booleans = new Set<string>();
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] as string;
+    if (arg.startsWith("--")) {
+      const eq = arg.indexOf("=");
+      if (eq !== -1) values.set(arg.slice(2, eq), arg.slice(eq + 1));
+      else if (["dry-run", "json", "no-tools"].includes(arg.slice(2))) booleans.add(arg.slice(2));
+      else values.set(arg.slice(2), argv[++i] ?? "");
+    } else positionals.push(arg);
+  }
+  return { positionals, values, booleans };
+}
+
+function packageDir(): string {
+  return resolve(dirname(fileURLToPath(import.meta.url)), "..");
+}
+
+function rootsFor(dir: string): InstallRoots {
+  const homeDir = process.env.HOME ?? homedir();
+  return {
+    projectDir: resolve(dir),
+    homeDir,
+    configDir: process.env.XDG_CONFIG_HOME ?? join(homeDir, ".config"),
+    packageDir: packageDir(),
+  };
+}
+
+function tierLabel(provider: HarnessProvider): string {
+  const tiers: string[] = [];
+  if (provider.capabilities.nativeExtension) tiers.push("A");
+  if (provider.capabilities.stopHook) tiers.push("B");
+  if (provider.capabilities.headless) tiers.push("C");
+  return tiers.length > 0 ? tiers.join("+") : "-";
+}
+
+const USAGE = `usage: harness <list|detect|doctor|install|uninstall|arm|goal|generate|hook> [options]
+  --harness <id>          ${HARNESS_IDS.join(" | ")}
+  --scope <project|global>  install/uninstall scope (default project)
+  --dir <path>            working directory (default cwd)
+  --model <model>         model override for headless generations
+  --max-turns <n>         driver turn cap (default 8)
+  --max-continuations <n> hook continuation cap (default ${DEFAULT_MAX_CONTINUATIONS})
+  --dry-run               install/uninstall: report without writing
+  --json                  machine-readable output (detect/doctor)
+  --no-tools              generate: request the harness no-tools mode`;
+
+export async function main(argv: string[], io: CliIo = defaultIo): Promise<number> {
+  const [command, ...rest] = argv;
+  const flags = parseFlags(rest);
+  const dir = flags.values.get("dir") ?? process.cwd();
+  const json = flags.booleans.has("json");
+  try {
+    switch (command) {
+      case "list": {
+        const detections = detectAll(PROVIDERS);
+        for (const provider of PROVIDERS) {
+          io.line(`${provider.id.padEnd(12)} tier ${tierLabel(provider).padEnd(4)} ${provider.displayName}  [${detections.find((d) => d.id === provider.id)?.found ? "found" : "missing"}]`);
+        }
+        return 0;
+      }
+      case "detect": {
+        const detections = detectAll(PROVIDERS);
+        if (json) io.line(JSON.stringify(detections, null, 2));
+        else for (const d of detections) io.line(`${d.id}: ${d.found ? `found (${d.binary})` : "not on PATH"}${d.configHints.length > 0 ? ` config hints: ${d.configHints.join(", ")}` : ""}`);
+        return 0;
+      }
+      case "doctor": {
+        const only = flags.values.get("harness");
+        const providers = only ? [providerById(only)] : [...PROVIDERS];
+        const report: Array<Record<string, unknown>> = [];
+        for (const provider of providers) {
+          const [detection] = detectAll([provider]);
+          const version = detection?.found ? await probeVersion(provider, dir) : undefined;
+          report.push({ id: provider.id, found: detection?.found ?? false, ...(detection?.binary ? { binary: detection.binary } : {}), ...(version ? { version } : {}), tiers: tierLabel(provider) });
+          if (!json) io.line(`${provider.id}: ${detection?.found ? `ok (${version})` : "not on PATH"}${provider.installNote ? ` — ${provider.installNote}` : ""}`);
+        }
+        const bun = findOnPath("bun");
+        report.push({ id: "bun", found: bun !== undefined, ...(bun ? { binary: bun } : {}) });
+        if (!json) io.line(`bun: ${bun ? `ok (${bun})` : "not on PATH (required for hook mode and this CLI)"}`);
+        else io.line(JSON.stringify(report, null, 2));
+        if (only && !(report[0]?.found)) return 1;
+        return 0;
+      }
+      case "install":
+      case "uninstall": {
+        const provider = providerById(flags.values.get("harness") ?? resolveProvider(undefined).provider.id);
+        const scope = (flags.values.get("scope") ?? "project") as InstallScope;
+        if (scope !== "project" && scope !== "global") throw new Error(`--scope must be project or global, got "${scope}"`);
+        const plan = provider.installPlan(scope, rootsFor(dir));
+        if (plan.length === 0) {
+          io.line(provider.installNote ?? `${provider.id}: nothing to install`);
+          return provider.id === "img" ? 2 : 0;
+        }
+        const opts = { packageDir: packageDir(), dryRun: flags.booleans.has("dry-run") };
+        const results = command === "install" ? applyInstall(plan, opts) : removeInstall(plan, opts);
+        for (const r of results) io.line(`${r.action.padEnd(14)} ${r.kind.padEnd(12)} ${r.path}`);
+        if (provider.id === "kiro" && command === "install") io.line(`note: select the agent with \`kiro-cli chat --agent goal-loop\` (validate: kiro-cli agent validate --path <file>)`);
+        return 0;
+      }
+      case "arm": {
+        const provider = providerById(flags.values.get("harness") ?? "");
+        if (!provider.capabilities.stopHook) throw new Error(`${provider.id} has no stop-hook tier; use \`harness goal --harness ${provider.id}\` (driver)${provider.id === "pi" ? " or the /goal extension command" : ""}`);
+        const condition = flags.positionals.join(" ").trim();
+        if (!condition) throw new Error("arm needs a condition: harness arm --harness <id> \"<condition>\"");
+        const max = Number(flags.values.get("max-continuations") ?? DEFAULT_MAX_CONTINUATIONS);
+        armState(resolve(dir), provider.id, condition, Number.isFinite(max) && max > 0 ? Math.floor(max) : DEFAULT_MAX_CONTINUATIONS, Date.now);
+        io.line(`armed ${provider.id} goal: ${condition}`);
+        return 0;
+      }
+      case "goal": {
+        const explicit = flags.values.get("harness");
+        const provider = explicit ? providerById(explicit) : resolveProvider(undefined).provider;
+        const condition = flags.positionals.join(" ").trim();
+        if (!condition) throw new Error("goal needs a condition: harness goal --harness <id> \"<condition>\"");
+        if (!provider.capabilities.headless) throw new Error(provider.installNote ?? `${provider.id} has no headless tier`);
+        const outcome = await runGoalLoop({
+          provider,
+          cwd: resolve(dir),
+          condition,
+          ...(flags.values.get("max-turns") ? { maxTurns: Number(flags.values.get("max-turns")) } : {}),
+          ...(flags.values.get("model") ? { model: flags.values.get("model") } : {}),
+          generate: bindGenerate(),
+          onTurn: (turn, _text, reason) => io.line(`turn ${turn}: ${reason}`),
+        });
+        io.line(JSON.stringify(outcome));
+        return outcome.status === "met" ? 0 : 1;
+      }
+      case "generate": {
+        const explicit = flags.values.get("harness");
+        const provider = explicit ? providerById(explicit) : resolveProvider(undefined).provider;
+        const prompt = flags.positionals.join(" ").trim();
+        if (!prompt) throw new Error("generate needs a prompt");
+        const text = await bindGenerate()(provider, {
+          prompt,
+          cwd: resolve(dir),
+          ...(flags.values.get("model") ? { model: flags.values.get("model") } : {}),
+          noTools: flags.booleans.has("no-tools"),
+        });
+        io.write(text.endsWith("\n") ? text : `${text}\n`);
+        return 0;
+      }
+      case "hook": {
+        const provider = providerById(flags.values.get("harness") ?? "");
+        const stdinText = await io.readStdin();
+        const result = await handleStopHook({ provider, dir: resolve(dir), stdinText, deps: { generate: bindGenerate() } });
+        io.write(result.stdout);
+        return 0;
+      }
+      case undefined:
+      case "-h":
+      case "--help":
+        io.line(USAGE);
+        return 0;
+      default:
+        io.line(`unknown command "${command}"\n${USAGE}`);
+        return 2;
+    }
+  } catch (error) {
+    io.line(`harness: ${error instanceof Error ? error.message : String(error)}`);
+    return 2;
+  }
+}
+
+// `kiroAgentConfig` is re-exported for tests that validate the installed agent shape.
+export { kiroAgentConfig };
+
+if (import.meta.main) {
+  main(process.argv.slice(2)).then((code) => process.exit(code));
+}

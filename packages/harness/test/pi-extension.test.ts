@@ -1,0 +1,148 @@
+import { describe, expect, test } from "bun:test";
+import goalLoopExtension, { finalTextFromPiJsonl, parseVerdictReply } from "../pi-extension/goal-loop.ts";
+
+interface FakePi {
+  handlers: Map<string, (event: any, ctx: any) => any>;
+  commands: Map<string, { handler: (args: string, ctx: any) => any }>;
+  sent: string[];
+  entries: Array<{ customType: string; data: unknown }>;
+  execCalls: Array<{ command: string; args: string[] }>;
+  execResult: { stdout: string; stderr: string; code: number; killed: boolean; truncated: boolean };
+}
+
+function fakePi(execStdout = ""): FakePi {
+  const pi: FakePi = {
+    handlers: new Map(),
+    commands: new Map(),
+    sent: [],
+    entries: [],
+    execCalls: [],
+    execResult: {
+      stdout: execStdout,
+      stderr: "",
+      code: 0,
+      killed: false,
+      truncated: false,
+    },
+  };
+  (pi as any).on = (event: string, handler: any) => {
+    pi.handlers.set(event, handler);
+    return () => {};
+  };
+  (pi as any).registerCommand = (name: string, options: any) => pi.commands.set(name, options);
+  (pi as any).sendUserMessage = (content: string) => pi.sent.push(content);
+  (pi as any).appendEntry = (customType: string, data?: unknown) => pi.entries.push({ customType, data });
+  (pi as any).exec = async (command: string, args: string[]) => {
+    pi.execCalls.push({ command, args });
+    return pi.execResult;
+  };
+  return pi;
+}
+
+const settleEvent = (entries: unknown[] = []) => ({
+  type: "agent_before_settle",
+  entries,
+  continue: false,
+  outcome: "completed",
+  context: {
+    contextMessages: [
+      { role: "user", content: "work" },
+      { role: "assistant", content: [{ type: "text", text: "I changed files and ran tests." }] },
+    ],
+  },
+});
+
+const ctxWith = (entries: unknown[] = []) => ({
+  cwd: "/proj",
+  sessionManager: { getEntries: () => entries },
+  ui: { notify: () => {} },
+});
+
+const judgeStdout = (verdict: string, reason: string) =>
+  [JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: JSON.stringify({ verdict, reason }) }] } })].join("\n");
+
+describe("pi extension pure helpers", () => {
+  test("finalTextFromPiJsonl takes the last assistant message_end", () => {
+    const stdout = [
+      JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "first" }] } }),
+      JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "thinking", thinking: "x" }, { type: "text", text: "second" }] } }),
+    ].join("\n");
+    expect(finalTextFromPiJsonl(stdout)).toBe("second");
+  });
+
+  test("parseVerdictReply is fail-closed", () => {
+    expect(parseVerdictReply('{"verdict":"met","reason":"ok"}').verdict).toBe("met");
+    expect(parseVerdictReply("looks done").verdict).toBe("unreadable");
+    expect(parseVerdictReply('{"verdict":"pass","reason":"ok"}').verdict).toBe("unreadable");
+  });
+});
+
+describe("pi extension /goal flow", () => {
+  test("/goal arms and kicks off the worker turn", async () => {
+    const pi = fakePi();
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("tests pass", ctxWith());
+    expect(pi.sent[0]).toContain("tests pass");
+    expect(pi.entries[0]?.data).toMatchObject({ condition: "tests pass" });
+  });
+
+  test("agent_before_settle continues with the evaluator gap on not_met", async () => {
+    const pi = fakePi(judgeStdout("not_met", "no test output in evidence"));
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("all tests pass", ctxWith());
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler(settleEvent([{ type: "custom", customType: "other" }]), ctxWith());
+    expect(result.continue).toBe(true);
+    expect(result.entries).toHaveLength(2);
+    expect(result.entries[1].content).toContain("no test output in evidence");
+    expect(pi.execCalls[0]?.args).toContain("--no-tools");
+    expect(pi.execCalls[0]?.args.join(" ")).toContain("all tests pass");
+    expect(pi.execCalls[0]?.args.join(" ")).toContain("I changed files and ran tests.");
+  });
+
+  test("met clears the goal with a visible note and no continuation", async () => {
+    const pi = fakePi(judgeStdout("met", "12 pass shown"));
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("all tests pass", ctxWith());
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler(settleEvent(), ctxWith());
+    expect(result.continue).toBeUndefined();
+    expect(result.entries[0].display).toBe(true);
+    expect(result.entries[0].content).toContain("condition met");
+    expect(pi.entries[pi.entries.length - 1]?.data).toEqual({ condition: null });
+  });
+
+  test("no armed goal means the settle handler is a no-op and never execs", async () => {
+    const pi = fakePi(judgeStdout("not_met", "x"));
+    goalLoopExtension(pi as any);
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler(settleEvent(), ctxWith());
+    expect(result).toBeUndefined();
+    expect(pi.execCalls).toHaveLength(0);
+  });
+
+  test("session_start restores the armed goal from custom entries", async () => {
+    const pi = fakePi(judgeStdout("met", "ok"));
+    goalLoopExtension(pi as any);
+    const start = pi.handlers.get("session_start") as (e: any, c: any) => any;
+    start({}, ctxWith([{ type: "custom", customType: "goal-loop-goal", data: { condition: "restored goal", continuations: 2, maxContinuations: 8 } }]));
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const result = await handler(settleEvent(), ctxWith());
+    expect(pi.execCalls[0]?.args.join(" ")).toContain("restored goal");
+    expect(result.entries[0].content).toContain("condition met");
+  });
+
+  test("/goal clear disarms; later settle is a no-op", async () => {
+    const pi = fakePi(judgeStdout("not_met", "x"));
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    await command.handler("some goal", ctxWith());
+    await command.handler("clear", ctxWith());
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    expect(await handler(settleEvent(), ctxWith())).toBeUndefined();
+    expect(pi.execCalls).toHaveLength(0);
+  });
+});

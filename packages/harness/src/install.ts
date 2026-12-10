@@ -1,0 +1,228 @@
+/**
+ * Install/uninstall application for provider install plans. Four kinds:
+ * write (our file), copy (our packaged file, e.g. the Pi extension),
+ * append-block (marker-delimited block inside a user file), json-merge
+ * (deep merge with array-append-by-identity, for hook configs). Every
+ * mutation backs up first (`<file>.bak-<timestamp>`, never overwritten);
+ * uninstall removes exactly what install added — a file the user edited
+ * since install is left in place and reported.
+ */
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { InstallFile } from "./types.ts";
+
+export const BLOCK_START = "<!-- goal-loop:harness:start -->";
+export const BLOCK_END = "<!-- goal-loop:harness:end -->";
+
+export type InstallAction = "created" | "updated" | "unchanged" | "removed" | "kept-modified" | "skipped";
+
+export interface InstallResult {
+  readonly path: string;
+  readonly kind: InstallFile["kind"];
+  readonly action: InstallAction;
+}
+
+export interface InstallOptions {
+  readonly packageDir: string;
+  readonly dryRun?: boolean;
+  readonly now?: () => number;
+}
+
+export function blockText(block: string): string {
+  return `${BLOCK_START}\n${block}\n${BLOCK_END}`;
+}
+
+function backup(path: string, now: () => number): void {
+  if (!existsSync(path)) return;
+  const stamp = new Date(now()).toISOString().replace(/[:.]/g, "-");
+  let target = `${path}.bak-${stamp}`;
+  for (let i = 1; existsSync(target); i++) target = `${path}.bak-${stamp}-${i}`;
+  renameSync(path, target);
+}
+
+function readOrEmpty(path: string): string {
+  return existsSync(path) ? readFileSync(path, "utf8") : "";
+}
+
+function writeWithBackup(path: string, content: string, opts: InstallOptions & { readonly now: () => number }): InstallAction {
+  const existing = existsSync(path) ? readFileSync(path, "utf8") : undefined;
+  if (existing === content) return "unchanged";
+  if (opts.dryRun) return existing === undefined ? "created" : "updated";
+  mkdirSync(dirname(path), { recursive: true });
+  if (existing !== undefined) backup(path, opts.now);
+  writeFileSync(path, content, "utf8");
+  return existing === undefined ? "created" : "updated";
+}
+
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== typeof b || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => deepEqual(v, b[i]));
+  }
+  if (typeof a === "object") {
+    const ra = a as Record<string, unknown>;
+    const rb = b as Record<string, unknown>;
+    const ka = Object.keys(ra).sort();
+    const kb = Object.keys(rb).sort();
+    return ka.length === kb.length && ka.every((k, i) => k === kb[i] && deepEqual(ra[k], rb[k]));
+  }
+  return false;
+}
+
+/** Deep-merge `value` into `doc`: objects recurse, arrays append items not already present (by deep equality). */
+export function mergeJson(doc: unknown, value: unknown): unknown {
+  if (Array.isArray(doc) && Array.isArray(value)) {
+    const out: unknown[] = [...doc];
+    for (const item of value) if (!out.some((d) => deepEqual(d, item))) out.push(item);
+    return out;
+  }
+  if (isPlainObject(doc) && isPlainObject(value)) {
+    const out: Record<string, unknown> = { ...doc };
+    for (const [key, v] of Object.entries(value)) out[key] = key in out ? mergeJson(out[key], v) : v;
+    return out;
+  }
+  return value;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Remove every subtree of `doc` deep-equal to a part of `value` (uninstall of a json-merge). */
+export function removeJson(doc: unknown, value: unknown): unknown {
+  if (deepEqual(doc, value)) return undefined;
+  if (Array.isArray(doc) && Array.isArray(value)) {
+    return doc.filter((item) => !value.some((v) => deepEqual(item, v)));
+  }
+  if (isPlainObject(doc) && isPlainObject(value)) {
+    const out: Record<string, unknown> = { ...doc };
+    for (const [key, v] of Object.entries(value)) {
+      if (!(key in out)) continue;
+      const next = removeJson(out[key], v);
+      if (next === undefined) delete out[key];
+      else out[key] = next;
+    }
+    return out;
+  }
+  if (Array.isArray(doc)) return doc.filter((item) => !deepEqual(item, value));
+  return doc;
+}
+
+function applyAppendBlock(path: string, block: string, opts: InstallOptions & { readonly now: () => number }): InstallAction {
+  const wrapped = blockText(block);
+  const existing = readOrEmpty(path);
+  const start = existing.indexOf(BLOCK_START);
+  const end = existing.indexOf(BLOCK_END);
+  let next: string;
+  if (start !== -1 && end !== -1 && end > start) {
+    next = existing.slice(0, start) + wrapped + existing.slice(end + BLOCK_END.length);
+  } else if (!existing) {
+    next = `${wrapped}\n`;
+  } else {
+    next = `${existing.endsWith("\n") ? existing : `${existing}\n`}\n${wrapped}\n`;
+  }
+  if (next === existing) return "unchanged";
+  return writeWithBackup(path, next, opts);
+}
+
+function removeAppendBlock(path: string, opts: InstallOptions & { readonly now: () => number }): InstallAction {
+  const existing = readOrEmpty(path);
+  const start = existing.indexOf(BLOCK_START);
+  const end = existing.indexOf(BLOCK_END);
+  if (start === -1 || end === -1 || end < start) return "unchanged";
+  const next = (existing.slice(0, start) + existing.slice(end + BLOCK_END.length)).replace(/\n{3,}/g, "\n\n");
+  if (opts.dryRun) return "updated";
+  return writeWithBackup(path, next, opts);
+}
+
+function applyJsonMerge(path: string, value: unknown, opts: InstallOptions & { readonly now: () => number }): InstallAction {
+  const existing = readOrEmpty(path);
+  let doc: unknown = {};
+  if (existing.trim()) {
+    try {
+      doc = JSON.parse(existing);
+    } catch {
+      throw new Error(`refusing to merge into unparseable JSON: ${path}`);
+    }
+  }
+  const merged = mergeJson(doc, value);
+  const content = `${JSON.stringify(merged, null, 2)}\n`;
+  if (content === existing) return "unchanged";
+  return writeWithBackup(path, content, opts);
+}
+
+function removeJsonMerge(path: string, value: unknown, opts: InstallOptions & { readonly now: () => number }): InstallAction {
+  const existing = readOrEmpty(path);
+  if (!existing.trim()) return "unchanged";
+  let doc: unknown;
+  try {
+    doc = JSON.parse(existing);
+  } catch {
+    return "kept-modified";
+  }
+  const next = removeJson(doc, value);
+  const content = `${JSON.stringify(next ?? {}, null, 2)}\n`;
+  if (content === existing) return "unchanged";
+  return writeWithBackup(path, content, opts);
+}
+
+function resolveContent(file: Extract<InstallFile, { kind: "write" } | { kind: "copy" }>, opts: InstallOptions): string {
+  if (file.kind === "write") return file.content;
+  const source = join(opts.packageDir, file.from);
+  if (!existsSync(source)) throw new Error(`install source missing: ${source}`);
+  return readFileSync(source, "utf8");
+}
+
+export function applyInstall(plan: readonly InstallFile[], opts: InstallOptions): InstallResult[] {
+  const withNow = { ...opts, now: opts.now ?? Date.now };
+  const results: InstallResult[] = [];
+  for (const file of plan) {
+    let action: InstallAction;
+    switch (file.kind) {
+      case "write":
+      case "copy":
+        action = writeWithBackup(file.path, resolveContent(file, opts), withNow);
+        if (!opts.dryRun && action !== "unchanged" && "executable" in file && file.executable) {
+          try { chmodSync(file.path, 0o755); } catch { /* best effort */ }
+        }
+        break;
+      case "append-block":
+        action = applyAppendBlock(file.path, file.block, withNow);
+        break;
+      case "json-merge":
+        action = applyJsonMerge(file.path, file.value, withNow);
+        break;
+    }
+    results.push({ path: file.path, kind: file.kind, action });
+  }
+  return results;
+}
+
+export function removeInstall(plan: readonly InstallFile[], opts: InstallOptions): InstallResult[] {
+  const withNow = { ...opts, now: opts.now ?? Date.now };
+  const results: InstallResult[] = [];
+  for (const file of plan) {
+    let action: InstallAction;
+    switch (file.kind) {
+      case "write":
+      case "copy": {
+        const current = existsSync(file.path) ? readFileSync(file.path, "utf8") : undefined;
+        if (current === undefined) action = "unchanged";
+        else if (current === resolveContent(file, opts)) {
+          if (!opts.dryRun) unlinkSync(file.path);
+          action = "removed";
+        } else action = "kept-modified";
+        break;
+      }
+      case "append-block":
+        action = removeAppendBlock(file.path, withNow);
+        break;
+      case "json-merge":
+        action = removeJsonMerge(file.path, file.value, withNow);
+        break;
+    }
+    results.push({ path: file.path, kind: file.kind, action });
+  }
+  return results;
+}

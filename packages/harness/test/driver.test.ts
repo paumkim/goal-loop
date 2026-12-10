@@ -1,0 +1,70 @@
+import { describe, expect, test } from "bun:test";
+import { runGoalLoop } from "../src/driver.ts";
+import { providerById } from "../src/registry.ts";
+import type { GenerateFn, GenerateRequest } from "../src/types.ts";
+
+function scripted(verdicts: string[]): { generate: GenerateFn; calls: GenerateRequest[] } {
+  const calls: GenerateRequest[] = [];
+  let evaluatorTurn = 0;
+  const generate: GenerateFn = async (_provider, req) => {
+    calls.push(req);
+    if (!req.noTools) return `worker summary ${calls.length}`;
+    const verdict = verdicts[Math.min(evaluatorTurn, verdicts.length - 1)] as string;
+    evaluatorTurn++;
+    return verdict;
+  };
+  return { generate, calls };
+}
+
+const met = (reason = "evidence shown") => JSON.stringify({ verdict: "met", reason });
+const notMet = (reason = "gap remains") => JSON.stringify({ verdict: "not_met", reason });
+
+describe("external driver", () => {
+  test("met ends the run and prior reasons reach the next worker prompt", async () => {
+    const { generate, calls } = scripted([notMet("no tests shown"), met()]);
+    const outcome = await runGoalLoop({ provider: providerById("pi"), cwd: "/tmp", condition: "tests pass", generate });
+    expect(outcome.status).toBe("met");
+    expect(outcome.turns).toBe(2);
+    const secondWorker = calls[2] as GenerateRequest;
+    expect(secondWorker.prompt).toContain("no tests shown");
+    const evaluatorCall = calls[1] as GenerateRequest;
+    expect(evaluatorCall.noTools).toBe(true);
+    expect(evaluatorCall.prompt).toContain("worker summary");
+  });
+
+  test("turn cap ends not_met", async () => {
+    const { generate } = scripted([notMet()]);
+    const outcome = await runGoalLoop({ provider: providerById("kilo"), cwd: "/tmp", condition: "c", maxTurns: 3, generate });
+    expect(outcome).toMatchObject({ status: "not_met", turns: 3 });
+  });
+
+  test("unreadable verdict continues once then fails the run", async () => {
+    const { generate } = scripted(["prose, not json"]);
+    const outcome = await runGoalLoop({ provider: providerById("cline"), cwd: "/tmp", condition: "c", maxTurns: 8, generate });
+    expect(outcome.status).toBe("failed");
+    expect(outcome.turns).toBe(2);
+  });
+
+  test("worker generation failure fails without judging", async () => {
+    const generate: GenerateFn = async () => {
+      throw new Error("binary missing");
+    };
+    const outcome = await runGoalLoop({ provider: providerById("kiro"), cwd: "/tmp", condition: "c", generate });
+    expect(outcome.status).toBe("failed");
+    expect(outcome.turns).toBe(0);
+    expect(outcome.reason).toContain("binary missing");
+  });
+
+  test("impossible ends the run as impossible", async () => {
+    const { generate } = scripted([JSON.stringify({ verdict: "impossible", reason: "condition contradicts itself" })]);
+    const outcome = await runGoalLoop({ provider: providerById("opencode"), cwd: "/tmp", condition: "c", generate });
+    expect(outcome.status).toBe("impossible");
+  });
+
+  test("onTurn reports each judged turn", async () => {
+    const { generate } = scripted([notMet("gap"), met("done")]);
+    const seen: string[] = [];
+    await runGoalLoop({ provider: providerById("pi"), cwd: "/tmp", condition: "c", generate, onTurn: (turn, _t, reason) => seen.push(`${turn}:${reason}`) });
+    expect(seen).toEqual(["1:gap", "2:done"]);
+  });
+});

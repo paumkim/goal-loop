@@ -1,0 +1,158 @@
+# Harness providers — support plan and capability record
+
+goal-loop today only runs inside OpenCode v2: the plugin entry, the evaluator
+child, the `/loop` package transport, and the installer all speak OpenCode.
+This page is the plan that widens that to other coding-agent harnesses, and
+the honest record of what each target can do today. "Supported" below always
+means a named tier with tested behavior — never a bare provider row.
+
+## Terms
+
+- **Harness**: the coding agent that owns the session (OpenCode, Claude Code,
+  Codex, Pi, Kilo Code, Cline, Kiro CLI). One canonical word; do not call a
+  harness a host, backend, or runtime.
+- **Harness provider**: goal-loop's adapter for one harness — detection,
+  headless generation, hook dialect, install plan. One per harness id in
+  `packages/harness/src/providers/`.
+- **Tier A (native)**: goal-loop runs in-process in the harness (OpenCode
+  plugin, Pi extension). Turn-end, continuation, and session context are real
+  harness signals.
+- **Tier B (hook)**: the harness fires a lifecycle hook at turn end and lets
+  the hook continue the turn (Claude Code `Stop`, Codex `Stop`). A goal-loop
+  hook handler judges the finished turn and blocks/allow-stops in the
+  harness's own decision dialect.
+- **Tier C (external driver)**: no usable turn-end continuation. The
+  `harness goal` command drives the loop from outside: one headless worker
+  generation per turn, one headless evaluator generation per turn, until the
+  evaluator returns `met`, `impossible`, or the turn cap. Every Tier B/C
+  harness also gets Tier C — it is the portable fallback and the smoke path.
+
+## Current coupling (what changes and what does not)
+
+- `src/plugin/`, `src/harness.ts`, `src/plugin/host-child.ts`: OpenCode v2
+  plugin wiring. **Unchanged.** Tier A for OpenCode is the existing plugin;
+  the provider only describes it and drives it headlessly for Tier C.
+- `src/runtime/ports.ts`: already host-agnostic. **Unchanged.**
+- `packages/loop/src/opencode.ts`: OpenCode-only transport for the queue
+  loop. **Unchanged**; the new package owns the multi-harness transport.
+- `bin/goal-loop.mjs`: OpenCode installer. **Unchanged**; `harness install`
+  is a separate, smaller installer for the new providers.
+- New: `packages/harness/` — provider contract, registry, detection,
+  headless runner/parsers, install plans, hook handler, external driver,
+  CLI, and the Pi extension. Separate package (like `packages/loop`) so the
+  `src/` boundary graph is untouched.
+
+## Provider contract
+
+Each provider is a pure descriptor plus two pure functions; process execution
+lives in one shared runner, so every command builder and output parser is
+unit-testable with recorded fixtures and no live binary.
+
+```ts
+interface HarnessProvider {
+  id: HarnessId;                 // "opencode" | "claude-code" | "codex" | "pi" | "kilo" | "cline" | "kiro" | "img"
+  displayName: string;
+  binaries: string[];            // detection probes, first hit wins
+  capabilities: {
+    nativeExtension: boolean;    // Tier A in-process integration exists
+    stopHook: boolean;           // Tier B: hook can continue the turn
+    headless: boolean;           // Tier C generation CLI exists
+    evaluatorNoTools: boolean;   // headless flag disables tools for the judge
+    sessionResume: boolean;      // headless runs can resume a session
+  };
+  instructionFiles: string[];    // project files the shared instruction block merges into
+  generateCommand(req): { file: string; args: string[] };
+  parseGenerateOutput(stdout: string): string;   // throws on error records
+  renderStopDecision(decision): string;          // hook stdout dialect
+  installPlan(scope, roots): InstallFile[];      // write | json-merge | append-block
+}
+```
+
+Detection is data, not guessing: a harness counts as detected when its binary
+is on `PATH` (config-dir presence is reported as a hint only). `doctor`
+probes `--version` per provider and reports, never repairs.
+
+## Capability matrix (verified 2026-12-10 against installed binaries and vendor docs)
+
+| Harness | Tier | Headless generation | Evaluator no-tools | Live smoke on this machine |
+| --- | --- | --- | --- | --- |
+| OpenCode v2 (`opencode` 2.5.1) | A (existing plugin) + C | `opencode run --format json` | prompt-only (no flag) | Ran: provider transport down; error-event shapes captured as fixtures |
+| Claude Code (`claude`) | B + C | `claude -p --output-format json` | `--tools ""` | Not installed; commands/parsers from vendor docs, fixture-tested |
+| Codex (`codex`) | B + C | `codex exec --json` | read-only sandbox | Not installed; vendor-docs JSONL sample is the parser fixture |
+| Pi (`pi` 1.7.0) | A (extension, this change) + C | `pi -p --mode json` | `--no-tools` | **Passed**: final text reconstructed from `message_end` records |
+| Kilo Code (`kilo` 7.4.16) | C | `kilo run --format json` | prompt-only | **Hangs with no output** on this machine (3 attempts, `--auto`, logs); parser accepts the OpenCode-family JSON event shape, marked unverified live |
+| Cline (`cline` 3.0.74) | C (+ journal hooks) | `cline --json "<prompt>"` | prompt-only | Ran: `{"type":"error","message":"cline requires re-authentication."}` — error shape captured; success path fixture-only until re-auth |
+| Kiro CLI (`kiro-cli` 2.35.1) | C | `kiro-cli chat --no-interactive --output-format stream-json` | prompt-only | **Passed**: final text from `runFinished.data.finalText` |
+| img | — | — | — | **Unidentified target.** No binary or public harness named `img` found; provider registers detection only and every capability false until the target is specified |
+
+Tier notes:
+
+- Claude Code `Stop` hooks return `{"decision":"block","reason":…}` to
+  continue (vendor hooks docs). Claude Code also ships a native `/goal`
+  prompt-based Stop hook; the goal-loop hook exists for a file-backed
+  condition judged by goal-loop's own evaluator contract.
+- Codex `Stop` hooks use the same decision shape; hooks live in
+  `.codex/hooks.json` (project, trusted) or `$CODEX_HOME/hooks.json`, and
+  non-managed hooks need a one-time trust review (`/hooks`).
+- Pi's `agent_before_settle` may append entries and request continuation —
+  the native extension evaluates there and continues with a custom message,
+  mirroring the vendor docs example.
+- Kilo's plugin API is an OpenCode-v1 fork; v2 plugin code does not load
+  there. Native Kilo support is future work, stated here instead of faked.
+- Cline file hooks (`TaskStart`/`TaskComplete` scripts in the hooks dir)
+  cannot continue a finished run in the CLI 3.x protocol we could verify;
+  they journal goal state only. Continuation is Tier C.
+- Kiro agent files (`.kiro/agents/*.json`) are installed with the shared
+  instructions as the agent prompt. Agent `hooks` blocks were probed
+  against `kiro-cli agent validate` in four shapes and rejected in all of
+  them, so the installed agent carries no hooks and Kiro stays Tier C.
+  Live-verified on the reference machine: the installed agent validates
+  and lists, a headless generation returns its final text, the Pi
+  extension loads in a real Pi run, and the Tier C driver reached `met`
+  on turn 1 through real Pi worker+evaluator generations.
+
+## Flows
+
+- **Install** (`harness install --harness <id> [--scope project|global]`):
+  instructions merged into the harness's instruction files between
+  `<!-- goal-loop:harness -->` markers (append-block, idempotent, user text
+  untouched); hook configs merged by exact handler-command identity
+  (json-merge: Claude `.claude/settings.json`, Codex `.codex/hooks.json`);
+  per-harness scripts written (hook wrapper, Pi extension copy, Kiro agent).
+  Every modified file gets a timestamped `.bak-…` sibling first; uninstall
+  removes exactly the entries/files install created.
+- **Hook mode** (`harness goal --harness <id> --arm "<condition>"`, then the
+  harness runs): the Stop hook reads stdin JSON, loads
+  `.goal-loop/harness/<id>-state.json`, judges `last_assistant_message` with
+  one headless evaluator generation, and renders the provider dialect:
+  allow-stop on `met`/`impossible`/cap (state cleared), block+reason on
+  `not_met` (counter incremented; Claude's own 8-continuation cap still
+  applies upstream). Unreadable verdicts fail closed: allow-stop with the
+  goal paused in state, never an infinite block loop.
+- **Driver mode** (`harness goal --harness <id> "<condition>"`): stateless
+  headless turns — worker prompt carries condition + last evaluator reason;
+  evaluator prompt carries condition + last worker text. Bounded by
+  `--max-turns` (default 8); `met`/`impossible` end the run; unreadable
+  verdict counts as `not_met` with reason, twice-unreadable ends `failed`.
+
+## Verification
+
+- Unit: every provider's command builder and parser against recorded
+  fixtures (including the live-captured error shapes above); detection with
+  fake PATH/env; install merge idempotency + uninstall exactness on temp
+  trees; hook decisions per dialect; driver loop against a fake generate;
+  Pi extension handlers driven by a fake Pi API.
+- Live (this machine): `doctor` for all providers; `generate` smoke for Pi
+  and Kiro (expected pass), OpenCode/Kilo/Cline attempted and recorded
+  above. Claude Code and Codex smokes require installations this machine
+  does not have — stated, not skipped silently.
+- Gates: per-package tests, `bun run check` in full. The bloat budget caps
+  are raised in this change by exactly the measured growth (reviewed-diff
+  path the gate documents).
+
+## Non-goals
+
+- No native Kilo/Cline/Kiro in-process plugin (APIs verified insufficient or
+  divergent; Tier C is the honest support level).
+- No `img` capabilities until the target harness is identified.
+- No change to the OpenCode plugin, installer, or loop package behavior.
