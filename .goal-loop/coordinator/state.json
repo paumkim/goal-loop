@@ -6472,12 +6472,15 @@
       "paths": "src/core/telemetry/history.ts,test/core/history.test.ts,dist/tui.js,SPEC.md,docs/changelog.html",
       "branch": "wt/history-dead-helpers",
       "worktree": "worktree/wt-history-dead-helpers",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T03:09:09Z",
-      "activityAt": "2026-12-10T03:09:09Z",
-      "activity": "claimed history-dead-helpers — ready for work",
+      "activityAt": "2026-12-10T03:19:29Z",
+      "activity": "submitted history-dead-helpers — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-10T03:09:09Z"
+      "sessionAt": "2026-12-10T03:09:09Z",
+      "submittedAt": "2026-12-10T03:19:29Z",
+      "mergedAt": "2026-12-10T03:27:26Z",
+      "mergedInto": "dev"
     },
     "work-wake-trigger-reset-context": {
       "agent": "muse-ember",
