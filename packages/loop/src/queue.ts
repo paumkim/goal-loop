@@ -210,8 +210,11 @@ export function nextQueued(path: string): Goal | undefined {
     .sort((a, b) => a.at - b.at)[0];
 }
 
+/** Earliest active goal by `at`, like `nextQueued`'s FIFO: `load` order is first-seen, not activation order. */
 export function activeGoal(path: string): Goal | undefined {
-  return load(path).find((g) => g.state === "active");
+  return load(path)
+    .filter((g) => g.state === "active")
+    .sort((a, b) => a.at - b.at)[0];
 }
 
 export function count(path: string, state: GoalState): number {
