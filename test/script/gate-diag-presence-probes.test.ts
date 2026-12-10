@@ -223,6 +223,31 @@ describe("gate CLI looped paths fail before side effects", () => {
     }
   });
 
+  test("spec-anchors archives into a specs/archive/ that does not exist yet", () => {
+    const dir = scratch("spec-anchors-no-archive-dir-");
+    try {
+      // spec-anchors resolves paths from its own location; copy it into a temp tree.
+      const copied = join(dir, "script", "diag", "spec-anchors.ts");
+      mkdirSync(join(copied, ".."), { recursive: true });
+      writeFileSync(copied, readFileSync(join(GATE_DIR, "diag", "spec-anchors.ts"), "utf8"));
+      // Over-cap SPEC with a movable block, but no specs/archive/ directory: the first
+      // rotation creates its home instead of dying with a raw ENOENT at the archive write.
+      const spec =
+        `# SPEC\n${"filler\n".repeat(2065)}<!-- per-slug-workstreams:start -->\n` +
+        `<!-- workstream:old:start -->\n${"old prose\n".repeat(10)}<!-- workstream:old:end -->\n<!-- per-slug-workstreams:end -->\n`;
+      writeFileSync(join(dir, "SPEC.md"), spec);
+      const run = spawnSync("bun", [copied, "archive"], { cwd: dir, encoding: "utf8" });
+      expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
+      expect(run.stdout).toContain("archived 1 oldest block(s)");
+      const archive = readFileSync(join(dir, "specs", "archive", "workstreams.md"), "utf8");
+      expect(archive).toContain("<!-- workstream:old:start -->");
+      expect(archive).toContain("old prose");
+      expect(readFileSync(join(dir, "SPEC.md"), "utf8")).not.toContain("old prose");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("rearm does not report a looped coordinator bin as skipped", () => {
     const dir = scratch("rearm-presence-");
     try {

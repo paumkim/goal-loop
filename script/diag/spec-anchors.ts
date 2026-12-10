@@ -30,8 +30,8 @@
  *
  * Pure helpers are exported for `test/spec-anchors.test.ts`; I/O lives in main().
  */
-import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 /** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
 const provesAbsence = (error: unknown): boolean => {
@@ -215,6 +215,9 @@ function autoArchive(spec: string, protectSlug: string): string {
   const archive = presentOrUnknown(ARCHIVE) ? readFileSync(ARCHIVE, "utf8") : "";
   const archival = archiveOldestBlocks(spec, archive, { protectSlug });
   if (archival.archivedSlugs.length) {
+    // The first rotation in a project without specs/archive/ creates its home instead of
+    // dying here with a raw ENOENT (docs-auto's changelog archive already does this).
+    mkdirSync(dirname(ARCHIVE), { recursive: true });
     writeFileSync(ARCHIVE, archival.archive);
     console.log(
       `spec-anchors: archived ${archival.archivedSlugs.length} oldest block(s) to ${WORKSTREAM_ARCHIVE_PATH}: ${archival.archivedSlugs.join(", ")}`,

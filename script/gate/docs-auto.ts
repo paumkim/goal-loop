@@ -333,7 +333,13 @@ const main = (): void => {
     mkdirSync(dirname(changelogArchivePath), { recursive: true });
     writeFileSync(changelogArchivePath, rotation.archive);
   }
-  if (next.archive !== archive) writeFileSync(archivePath, next.archive);
+  if (next.archive !== archive) {
+    // Same as the changelog archive above: the first rotation in a project without
+    // specs/archive/ creates its home instead of dying here with a raw ENOENT, before
+    // the SPEC write below — archives-first means the unarchived SPEC keeps its blocks.
+    mkdirSync(dirname(archivePath), { recursive: true });
+    writeFileSync(archivePath, next.archive);
+  }
   if (next.spec !== spec) writeFileSync(specPath, next.spec);
   if (rotation.changelog !== changelog) writeFileSync(changelogPath, rotation.changelog);
   console.log(`docs-auto: ${next.changelog === changelog ? "behavior-change already declared" : "behavior-change generated"} for ${slug}`);
