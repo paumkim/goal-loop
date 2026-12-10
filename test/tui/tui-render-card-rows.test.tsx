@@ -114,6 +114,60 @@ describe("HUD card why row", () => {
   })
 })
 
+describe("HUD card copy acknowledgment (rows flip ✓ copied)", () => {
+  test("clicking the condition row flips its affordance to ✓ copied", async () => {
+    const setup = await testRender(() => <HudCard goal={snapshotGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} />, { width: 80, height: 16 })
+    await setup.renderOnce()
+    const frame = setup.captureCharFrame()
+    expect(frame).not.toContain("✓ copied")
+    const at = findIn(frame, "ship the release notes")
+    expect(at).toBeDefined()
+    await setup.mockMouse.click(at!.x + 2, at!.y)
+    await setup.renderOnce()
+    expect(setup.captureCharFrame().split("\n")[at!.y]).toContain("✓ copied")
+    await setup.renderer.destroy()
+  })
+
+  test("clicking the why row flips its affordance to ✓ copied", async () => {
+    const setup = await testRender(() => <HudCard goal={snapshotGoal({ reason: "flaky test in ci" })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} onCopyReason={() => {}} />, { width: 80, height: 16 })
+    await setup.renderOnce()
+    const frame = setup.captureCharFrame()
+    expect(frame).not.toContain("✓ copied")
+    const at = findIn(frame, "flaky test in ci")
+    expect(at).toBeDefined()
+    await setup.mockMouse.click(at!.x + 2, at!.y)
+    await setup.renderOnce()
+    expect(setup.captureCharFrame().split("\n")[at!.y]).toContain("✓ copied")
+    await setup.renderer.destroy()
+  })
+
+  test("one acknowledgment at a time: the copied cell never leaks to the other row", async () => {
+    const setup = await testRender(() => <HudCard goal={snapshotGoal({ reason: "flaky test in ci" })} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} onCopyReason={() => {}} />, { width: 80, height: 16 })
+    await setup.renderOnce()
+    const at = findIn(setup.captureCharFrame(), "ship the release notes")
+    expect(at).toBeDefined()
+    await setup.mockMouse.click(at!.x + 2, at!.y)
+    await setup.renderOnce()
+    const frame = setup.captureCharFrame()
+    expect(frame.split("✓ copied").length - 1).toBe(1)
+    expect(frame).toContain("flaky test in ci")
+    await setup.renderer.destroy()
+  })
+
+  test("under mono the acknowledgment paints the ASCII twin", async () => {
+    const setup = await testRender(() => <HudCard goal={snapshotGoal()} theme={theme} elapsedMs={() => 1000 * 60 * 12} onClose={() => {}} onDetails={() => {}} onClear={() => {}} onCopyCondition={() => {}} mono />, { width: 80, height: 16 })
+    await setup.renderOnce()
+    const at = findIn(setup.captureCharFrame(), "ship the release notes")
+    expect(at).toBeDefined()
+    await setup.mockMouse.click(at!.x + 2, at!.y)
+    await setup.renderOnce()
+    const frame = setup.captureCharFrame()
+    expect(frame).toContain("+ copied")
+    expect(frame).not.toContain("✓ copied")
+    await setup.renderer.destroy()
+  })
+})
+
 describe("evaluator teaching hint (fresh goal)", () => {
   const fresh = (overrides: Partial<GoalSnapshot> = {}): GoalSnapshot => plainGoal({ turns: 0, history: [], reason: undefined, spend: undefined, ...overrides })
 

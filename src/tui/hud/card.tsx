@@ -29,6 +29,7 @@ import { LABEL, lastVerdict, turnsSinceVerdict, verdictEntryGlyph, contextMeter,
 import { isRetryStuck, remediationFor, PIN_PREFIX, borderAccentColor, fixAccentColor, stateAccentColor, verdictEntryAccentColor, evaluatorHint, motionDisabled, activityWord, flowBadge, contextMenuRows, CONTEXT_MENU_COPY_CONDITION, CONTEXT_MENU_COPY_REASON, CONTEXT_MENU_COPY_DOSSIER, CONTEXT_MENU_SAVE_DOSSIER, CONTEXT_MENU_CLEAR, type ContextMenuRow } from "../../core/ui/hud.ts"
 import type { GoalSnapshot } from "../../core/foundation/types.ts"
 import { Affordance } from "../affordance.tsx"
+import { COPY_ACK_MS } from "../constants.ts"
 import { logUiError } from "../app-helpers.ts"
 
 /** Structural subset of the host theme the card paints with; anything ColorInput-typed fits. Extra tokens degrade to sensible defaults. */
@@ -363,6 +364,14 @@ export const HudCard = (props: {
   const conditionCells = () => conditionWidth(width())
   const [conditionHovered, setConditionHovered] = createSignal(false)
   const [whyHovered, setWhyHovered] = createSignal(false)
+  // The copy rows share one acknowledgment: the row just copied holds the text, cleared after the window.
+  const [copyAck, setCopyAck] = createSignal<{ condition?: string; why?: string }>({})
+  let copyAckTimer: ReturnType<typeof setTimeout> | undefined
+  const acknowledgeCopy = (key: "condition" | "why") => {
+    setCopyAck({ [key]: ascii() ? "+ copied" : "✓ copied" })
+    clearTimeout(copyAckTimer)
+    copyAckTimer = setTimeout(setCopyAck, COPY_ACK_MS, {})
+  }
   const title = () => `${goalGlyph(ascii())} /goal`
   // A stuck-retrying goal joins the amber family: the card border is the one accent the eye scans first. Under mono the border override or faint — chrome never carries the signal.
   const borderColor = () => borderAccentColor(theme(), g().status, { stuck: isRetryStuck(g()) }, mono())
@@ -386,6 +395,7 @@ export const HudCard = (props: {
   const copyCondition = () => {
     try {
       props.onCopyCondition(g().condition)
+      acknowledgeCopy("condition")
     } catch (error) {
       // Best-effort copy; the fault still reaches the host log.
       logUiError("hud copy condition failed", error)
@@ -452,7 +462,7 @@ export const HudCard = (props: {
         <text wrapMode="none" flexGrow={1} fg={theme().text.base}>
           {truncate(g().condition, conditionCells(), ascii() ? "..." : "\u2026")}
         </text>
-        <Affordance theme={theme()} mono={mono} verb="copy" hovered={conditionHovered()} />
+        <Affordance theme={theme()} mono={mono} verb="copy" hovered={conditionHovered()} ack={copyAck().condition} />
       </box>
       {/* now — state, turns, elapsed */}
       <box flexDirection="row" gap={1}>
@@ -558,7 +568,7 @@ export const HudCard = (props: {
             <box
               flexDirection="row"
               gap={1}
-              onMouseUp={copyable() ? (event) => { if (event.button !== 0) return; event.stopPropagation(); props.onCopyReason?.(whyReason()) } : undefined}
+              onMouseUp={copyable() ? (event) => { if (event.button !== 0) return; event.stopPropagation(); props.onCopyReason?.(whyReason()); acknowledgeCopy("why") } : undefined}
               onMouseOver={copyable() ? () => setWhyHovered(true) : undefined}
               onMouseOut={copyable() ? () => setWhyHovered(false) : undefined}
             >
@@ -568,7 +578,7 @@ export const HudCard = (props: {
               <text wrapMode="none" flexGrow={1} fg={theme().text.muted}>
                 {truncate(whyReason(), conditionCells(), ascii() ? "..." : "\u2026")}
               </text>
-              {copyable() ? <Affordance theme={theme()} mono={mono} verb="copy" hovered={whyHovered()} /> : null}
+              {copyable() ? <Affordance theme={theme()} mono={mono} verb="copy" hovered={whyHovered()} ack={copyAck().why} /> : null}
             </box>
           )
         })()}
