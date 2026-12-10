@@ -16,7 +16,7 @@ export type HarnessId =
   | "kilo"
   | "cline"
   | "kiro"
-  | "img";
+  | "oh-my-pi";
 
 /** What integration depth a harness verifiably supports. False is stated, never implied. */
 export interface HarnessCapabilities {

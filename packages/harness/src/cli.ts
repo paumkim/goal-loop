@@ -134,11 +134,12 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         const plan = provider.installPlan(scope, rootsFor(dir));
         if (plan.length === 0) {
           io.line(provider.installNote ?? `${provider.id}: nothing to install`);
-          return provider.id === "img" ? 2 : 0;
+          return 0;
         }
         const opts = { packageDir: packageDir(), dryRun: flags.booleans.has("dry-run") };
         const results = command === "install" ? applyInstall(plan, opts) : removeInstall(plan, opts);
         for (const r of results) io.line(`${r.action.padEnd(14)} ${r.kind.padEnd(12)} ${r.path}`);
+        if (provider.installNote) io.line(`note: ${provider.installNote}`);
         if (provider.id === "kiro" && command === "install") io.line(`note: select the agent with \`kiro-cli chat --agent goal-loop\` (validate: kiro-cli agent validate --path <file>)`);
         return 0;
       }

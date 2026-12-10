@@ -19,7 +19,7 @@ bun packages/harness/bin/harness.mjs generate --harness <id> "<prompt>" [--no-to
 ```
 
 `--harness` ids: `opencode`, `claude-code`, `codex`, `pi`, `kilo`,
-`cline`, `kiro`, `img`. Omit it to auto-detect the first harness found on
+`cline`, `kiro`, `oh-my-pi`. Omit it to auto-detect the first harness found on
 PATH. Requires bun.
 
 ## Tiers
@@ -34,7 +34,7 @@ PATH. Requires bun.
 Per-harness capability flags and live-smoke status live in the evidence
 table in `docs/harness-providers.md` — including the honest gaps (Kilo
 live run hangs on the reference machine, Cline needs re-authentication,
-`img` is an unidentified target with detection only).
+`oh-my-pi` is Pi-family and its CLI is unverified live).
 
 ## Tests
 
