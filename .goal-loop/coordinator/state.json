@@ -7749,12 +7749,15 @@
       "paths": "packages/loop/src/queue.ts,packages/loop/src/cli.ts,packages/loop/test/queue.test.ts",
       "branch": "wt/loop-drop-terminal-guard",
       "worktree": "worktree/wt-loop-drop-terminal-guard",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T21:36:12Z",
-      "activityAt": "2026-12-10T21:36:12Z",
-      "activity": "claimed loop-drop-terminal-guard — ready for work",
+      "activityAt": "2026-12-10T21:40:30Z",
+      "activity": "submitted loop-drop-terminal-guard — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-10T21:36:12Z"
+      "sessionAt": "2026-12-10T21:36:12Z",
+      "submittedAt": "2026-12-10T21:40:30Z",
+      "mergedAt": "2026-12-10T21:56:06Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
