@@ -6819,13 +6819,15 @@
       "paths": "script/gate/docs-auto.ts,test/script/gate-diag-presence-probes.test.ts",
       "branch": "wt/docs-auto-nongit-report",
       "worktree": "worktree/wt-docs-auto-nongit-report",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-10T07:49:56Z",
       "activityAt": "2026-12-10T07:53:27Z",
       "activity": "submitted docs-auto-nongit-report — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
       "sessionAt": "2026-12-10T07:49:56Z",
-      "submittedAt": "2026-12-10T07:53:27Z"
+      "submittedAt": "2026-12-10T07:53:27Z",
+      "mergedAt": "2026-12-10T07:58:20Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
