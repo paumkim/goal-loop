@@ -202,16 +202,20 @@ export class EventStore {
   }
 }
 
-/** Recent events, newest first. */
+/**
+ * Recent events, newest first by event `ts` (id breaks ties). Arrival `id`
+ * must not be the sort key: shell/fs events can arrive out of ts order, and
+ * ordering by id would present a delayed older event as the newest.
+ */
 export function recentEvents(db: Database, filters: EventFilters): StoredEvent[] {
   const params: (string | number)[] = []
   const where = filterSql(filters, params)
-  const sql = `SELECT id, ts, source, kind, repo, cwd, payload, summary FROM events WHERE 1=1${where} ORDER BY id DESC LIMIT ?`
+  const sql = `SELECT id, ts, source, kind, repo, cwd, payload, summary FROM events WHERE 1=1${where} ORDER BY ts DESC, id DESC LIMIT ?`
   params.push(Math.max(1, filters.limit))
   return db.query(sql).all(...params) as StoredEvent[]
 }
 
-/** FTS5 full-text search over summary/repo/cwd/source/kind; query tokens are quoted, never raw FTS syntax. */
+/** FTS5 full-text search over summary/repo/cwd/source/kind; query tokens are quoted, never raw FTS syntax. Newest `ts` first, like `recentEvents`. */
 export function searchEvents(db: Database, query: string, filters: EventFilters): StoredEvent[] {
   const fts = ftsQueryFrom(query)
   if (fts === "") return []
@@ -222,7 +226,7 @@ export function searchEvents(db: Database, query: string, filters: EventFilters)
     SELECT e.id, e.ts, e.source, e.kind, e.repo, e.cwd, e.payload, e.summary
     FROM events_fts f JOIN events e ON e.id = f.rowid
     WHERE events_fts MATCH ?${where}
-    ORDER BY e.id DESC LIMIT ?`
+    ORDER BY e.ts DESC, e.id DESC LIMIT ?`
   params.push(...filterParams, Math.max(1, filters.limit))
   return db.query(sql).all(...params) as StoredEvent[]
 }
