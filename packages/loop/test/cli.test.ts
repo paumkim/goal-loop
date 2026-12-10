@@ -110,6 +110,23 @@ describe("loop CLI argument validation", () => {
     });
   });
 
+  test("a flag that only applies to another command fails instead of being silently dropped", () => {
+    withTmpDir((dir) => {
+      for (const [args, message] of [
+        [["status", "--parent", "ses_x"], "--parent only applies to init and start"],
+        [["compact", "--parent", "ses_x"], "--parent only applies to init and start"],
+        [["add", "--min", "3", "goal text"], "--min only applies to init and start"],
+        [["start", "objective", "--keep", "5", "--parent", "ses_x"], "--keep only applies to compact"],
+        [["init", "--parent", "ses_x", "--keep", "5"], "--keep only applies to compact"],
+      ] as Array<[string[], string]>) {
+        const run = runCli(dir, args);
+        expect(run.status).toBe(1);
+        expect(run.stderr).toContain(message);
+      }
+      expect(existsSync(join(dir, ".goal-loop", "loop", "config.json"))).toBe(false);
+    });
+  });
+
   test("status rejects extra arguments", () => {
     withTmpDir((dir) => {
       expect(runCli(dir, ["init", "--parent", "ses_x"]).status).toBe(0);
@@ -156,6 +173,7 @@ describe("loop CLI argument validation", () => {
       const run = runCli(dir, ["--help"]);
       expect(run.status).toBe(0);
       expect(run.stdout).toContain("loop — a queue");
+      expect(run.stdout).toContain("stop (alias clear)");
     });
   });
 
