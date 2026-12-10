@@ -4,7 +4,7 @@
  * Nothing is injected automatically; output only ever answers an explicit call.
  */
 import { withReadOnly } from "./store.ts"
-import { recentContext, searchContext, getEventDetail, parseSince, type ContextPage, type ContextEventDetail } from "./retrieval.ts"
+import { CONTEXT_NOTICE, recentContext, searchContext, getEventDetail, parseSince, type ContextPage, type ContextEventDetail } from "./retrieval.ts"
 import { dbPath as defaultDbPath } from "./paths.ts"
 
 export const MCP_SERVER_NAME = "local-context"
@@ -108,7 +108,7 @@ export function callTool(name: string, args: Record<string, unknown>, dbFile: st
             repo: asString(args["repo"]),
             since: typeof args["since"] === "string" || typeof args["since"] === "number" ? (args["since"] as string | number) : undefined,
           }),
-        { context_notice: "", count: 0, truncated: false, events: [] },
+        { context_notice: CONTEXT_NOTICE, count: 0, truncated: false, events: [] },
         reportStoreReadError,
       )
     }
@@ -129,7 +129,7 @@ export function callTool(name: string, args: Record<string, unknown>, dbFile: st
             repo: asString(args["repo"]),
             since: typeof args["since"] === "string" || typeof args["since"] === "number" ? (args["since"] as string | number) : undefined,
           }),
-        { context_notice: "", count: 0, truncated: false, events: [] },
+        { context_notice: CONTEXT_NOTICE, count: 0, truncated: false, events: [] },
         reportStoreReadError,
       )
     }
