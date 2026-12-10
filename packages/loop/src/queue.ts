@@ -239,10 +239,18 @@ export function markDone(path: string, id: string, now: number, summary?: string
   });
 }
 
-export function drop(path: string, id: string, now: number, reason: string): void {
-  withLock(path, () => {
+/**
+ * Drop one pending goal (queued or active) by id. Returns whether anything was dropped.
+ * Terminal goals are never rewritten: a done goal's `dropped` event would lower the completed
+ * count below `maxLoops` and reopen a completed loop, and dropping the stop marker would
+ * un-stop a stopped one. Both stay closed until `reset`/`start`, as the README promises.
+ */
+export function drop(path: string, id: string, now: number, reason: string): boolean {
+  return withLock(path, () => {
     const g = load(path).find((x) => x.id === id);
-    if (g) append(path, { id, text: g.text, state: "dropped", at: now, reason });
+    if (!g || (g.state !== "queued" && g.state !== "active")) return false;
+    append(path, { id, text: g.text, state: "dropped", at: now, reason });
+    return true;
   });
 }
 
