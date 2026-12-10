@@ -10,4 +10,4 @@ preload = ["@opentui/solid/preload"]
 # `bun run test` cd's into test/, where test/bunfig.toml installs the same preload; Bun prefers
 # test/bunfig.toml when the cwd is test/. Keeping the [test] entry guards both entry points.
 [test]
-preload = ["@opentui/solid/preload"]
+preload = ["@opentui/solid/preload", "./test/preload-env-scrub.ts"]

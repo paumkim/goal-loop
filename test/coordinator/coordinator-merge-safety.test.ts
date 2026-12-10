@@ -3,6 +3,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process"
 import { chmodSync, mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, symlinkSync, utimesSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
+import { COORDINATOR_CONTROL_ENV_VARS, scrubCoordinatorControlEnv } from "../preload-env-scrub.ts"
 
 const SCRIPT = join(import.meta.dir, "..", "..", "packages", "coordinator", "bin", "coordinator")
 
@@ -1246,6 +1247,38 @@ describe("fail-closed residuals (coordinator-fail-closed)", () => {
     expect(result.stdout).toContain("green on merged tree")
     expect(devTipOf()).not.toBe(before)
     expect(lease("gate-env-scrub")?.status).toBe("done")
+  })
+
+  test("the test-process preload scrubs the same control switches the gate child drops", () => {
+    // The direct-run counterpart of the gate-child scrub above: the helpers
+    // here spread process.env into GIT_ENV, so an ambient COORDINATOR_SKIP_*
+    // in the shell that launched `bun test` would disable the inner guards
+    // this suite pins. The preload (test/bunfig.toml + root [test]) deletes
+    // the switches before any test file captures its env; per-spawn
+    // overrides in run() still apply. The list mirrors merge-next.sh's unset.
+    expect([...COORDINATOR_CONTROL_ENV_VARS]).toEqual([
+      "COORDINATOR_SKIP_SPEC_WRITE",
+      "COORDINATOR_SKIP_CHANGELOG_FOLD",
+      "COORDINATOR_SKIP_DOCS_AUTO",
+      "COORDINATOR_SKIP_DOCS_WATCH",
+      "COORDINATOR_SKIP_TERM_MIGRATION",
+      "COORDINATOR_CHECK_CMD",
+      "CHECK_COMMAND",
+      "COORDINATOR_TEST_FF_FAIL",
+    ])
+    const env: NodeJS.ProcessEnv = { PATH: "/bin", HOME: "/home/test" }
+    for (const name of COORDINATOR_CONTROL_ENV_VARS) env[name] = "1"
+    expect(scrubCoordinatorControlEnv(env)).toBe(env)
+    expect(env).toEqual({ PATH: "/bin", HOME: "/home/test" })
+    const saved = process.env.COORDINATOR_SKIP_DOCS_WATCH
+    try {
+      process.env.COORDINATOR_SKIP_DOCS_WATCH = "1"
+      scrubCoordinatorControlEnv()
+      expect({ ...process.env }.COORDINATOR_SKIP_DOCS_WATCH).toBeUndefined()
+    } finally {
+      if (saved === undefined) delete process.env.COORDINATOR_SKIP_DOCS_WATCH
+      else process.env.COORDINATOR_SKIP_DOCS_WATCH = saved
+    }
   })
 
   test("a failed state restore on the fail() release path is loud and keeps the lock evidence", async () => {
