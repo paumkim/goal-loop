@@ -6998,6 +6998,21 @@
       "submittedAt": "2026-12-10T10:07:00Z",
       "mergedAt": "2026-12-10T10:09:58Z",
       "mergedInto": "dev"
+    },
+    "dead-work-recap-exports": {
+      "agent": "build",
+      "paths": "src/plugin/goal-loop/work-directive.ts,src/core/parse/work.ts,src/plugin/goal-loop/work-belt.ts,test/plugin/work-loop.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/dead-work-recap-exports",
+      "worktree": "worktree/wt-dead-work-recap-exports",
+      "status": "done",
+      "createdAt": "2026-12-10T10:34:57Z",
+      "activityAt": "2026-12-10T10:42:22Z",
+      "activity": "submitted dead-work-recap-exports — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T10:34:57Z",
+      "submittedAt": "2026-12-10T10:42:22Z",
+      "mergedAt": "2026-12-10T10:45:44Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
