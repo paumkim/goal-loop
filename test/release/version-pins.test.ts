@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test"
+import { spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { expectedSpecifier, formatFailures, pinDrift, rewritePins } from "../../script/gate/version-pins.ts"
 
 const pinned = (version: string) => ({
@@ -32,6 +36,38 @@ describe("release version pins", () => {
     const current = pinned("1.2.0")
     const withoutReadme = { "docs/install.html": current["docs/install.html"]!, "bin/goal-loop.mjs": current["bin/goal-loop.mjs"]! }
     expect(pinDrift("1.2.0", withoutReadme)).toContain("README.md: missing file")
+  })
+
+  test("a file with no release specifier at all fails instead of passing silently", () => {
+    const files = pinned("1.2.0")
+    files["README.md"] = "Install manually.\n"
+    files["docs/install.html"] = "<p>Install manually.</p>\n"
+    const drift = pinDrift("1.2.0", files)
+    expect(drift).toContain("README.md: release specifier not found (expected v1.2.0)")
+    expect(drift).toContain("docs/install.html: release specifier not found (expected v1.2.0)")
+  })
+
+  test("the CLI reports a missing pin file as drift, not a raw ENOENT stack", () => {
+    const dir = mkdtempSync(join(tmpdir(), "version-pins-missing-"))
+    try {
+      mkdirSync(join(dir, "script/gate"), { recursive: true })
+      mkdirSync(join(dir, "docs"), { recursive: true })
+      mkdirSync(join(dir, "bin"), { recursive: true })
+      writeFileSync(join(dir, "script/gate/version-pins.ts"), readFileSync(join(import.meta.dir, "../../script/gate/version-pins.ts"), "utf8"))
+      writeFileSync(join(dir, "package.json"), '{"version":"1.2.0"}\n')
+      // README.md deliberately absent; the other two pins are correct.
+      writeFileSync(join(dir, "docs/install.html"), `<code>${expectedSpecifier("1.2.0")}</code>\n`)
+      writeFileSync(join(dir, "bin/goal-loop.mjs"), 'const FALLBACK_VERSION = "1.2.0";\n')
+      const script = join(dir, "script/gate/version-pins.ts")
+      for (const args of [[], ["--write"]] as const) {
+        const run = spawnSync("bun", [script, ...args], { cwd: dir, encoding: "utf8" })
+        expect(run.status).toBe(1)
+        expect(run.stderr).toContain("README.md: missing file")
+        expect(run.stderr).not.toContain("ENOENT")
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   test("rewrite updates every pin and is a no-op when already current", () => {
