@@ -6555,10 +6555,13 @@
       "paths": "src/plugin/host-hooks.ts,src/plugin/setup.ts,test/runtime/hooks-unread-fail-closed.test.ts,SPEC.md",
       "branch": "wt/context-hook-failure-log-errors",
       "worktree": "worktree/wt-context-hook-failure-log-errors",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T04:46:50Z",
-      "activityAt": "2026-12-10T04:46:50Z",
-      "activity": "claimed context-hook-failure-log-errors — ready for work"
+      "activityAt": "2026-12-10T04:58:25Z",
+      "activity": "submitted context-hook-failure-log-errors — awaiting merge",
+      "submittedAt": "2026-12-10T04:58:25Z",
+      "mergedAt": "2026-12-10T05:09:20Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
