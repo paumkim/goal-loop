@@ -7728,6 +7728,33 @@
       "submittedAt": "2026-12-10T21:22:22Z",
       "mergedAt": "2026-12-10T21:25:38Z",
       "mergedInto": "dev"
+    },
+    "harness-providers-doc-accuracy": {
+      "agent": "muse-ember",
+      "paths": "docs/harness-providers.md,test/docs/harness-providers-doc-accuracy.test.ts",
+      "branch": "wt/harness-providers-doc-accuracy",
+      "worktree": "worktree/wt-harness-providers-doc-accuracy",
+      "status": "done",
+      "createdAt": "2026-12-10T21:32:09Z",
+      "activityAt": "2026-12-10T21:36:12Z",
+      "activity": "submitted harness-providers-doc-accuracy — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-10T21:32:09Z",
+      "submittedAt": "2026-12-10T21:36:12Z",
+      "mergedAt": "2026-12-10T21:39:21Z",
+      "mergedInto": "dev"
+    },
+    "loop-drop-terminal-guard": {
+      "agent": "build",
+      "paths": "packages/loop/src/queue.ts,packages/loop/src/cli.ts,packages/loop/test/queue.test.ts",
+      "branch": "wt/loop-drop-terminal-guard",
+      "worktree": "worktree/wt-loop-drop-terminal-guard",
+      "status": "claimed",
+      "createdAt": "2026-12-10T21:36:12Z",
+      "activityAt": "2026-12-10T21:36:12Z",
+      "activity": "claimed loop-drop-terminal-guard — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T21:36:12Z"
     }
   },
   "mergeLock": null,
