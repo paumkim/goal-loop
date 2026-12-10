@@ -115,6 +115,61 @@ describe("coordinator state initialization", () => {
     expect(existsSync(join(dir, ".goal-loop/coordinator/advancement.jsonl"))).toBe(true)
   })
 
+  test("status and queue on a fresh repo (no state file yet) write no state and take no lock", () => {
+    setup("true")
+    // setup() pre-creates state.json; a fresh repo has none — that first-init
+    // path is where ensure_state used to create state.json + .state.lock, so
+    // a routine status/queue poll in a fresh repo wrote coordinator state.
+    // Both are pure views (docs/parallel-work.md "Read-only command speed"):
+    // a proved-absent state reads as an empty registry instead.
+    const statePath = join(dir, ".goal-loop/coordinator/state.json")
+    const lockPath = join(dir, ".goal-loop/coordinator/.state.lock")
+    rmSync(statePath)
+
+    const freshStatus = run(dir, ["status", "--json"])
+    expect(freshStatus.status, freshStatus.stderr + freshStatus.stdout).toBe(0)
+    const parsedStatus = JSON.parse(freshStatus.stdout)
+    expect(parsedStatus.summary).toEqual({ submitted: 0, done: 0, active: 0, total: 0 })
+    expect(parsedStatus.leases).toEqual({})
+    expect(parsedStatus.mergeLock).toBeNull()
+    expect(existsSync(statePath)).toBe(false)
+    expect(existsSync(lockPath)).toBe(false)
+
+    const freshStatusAll = run(dir, ["status", "--json", "--all"])
+    expect(freshStatusAll.status, freshStatusAll.stderr + freshStatusAll.stdout).toBe(0)
+    expect(JSON.parse(freshStatusAll.stdout).summary).toEqual({ submitted: 0, done: 0, active: 0, total: 0 })
+    expect(existsSync(statePath)).toBe(false)
+    expect(existsSync(lockPath)).toBe(false)
+
+    const plainStatus = run(dir, ["status"])
+    expect(plainStatus.status, plainStatus.stderr + plainStatus.stdout).toBe(0)
+    expect(plainStatus.stdout).toContain("submitted: 0 done: 0")
+    expect(existsSync(statePath)).toBe(false)
+    expect(existsSync(lockPath)).toBe(false)
+
+    const freshQueue = run(dir, ["queue", "--json"])
+    expect(freshQueue.status, freshQueue.stderr + freshQueue.stdout).toBe(0)
+    expect(JSON.parse(freshQueue.stdout)).toEqual({ avgMergeSeconds: 120, queue: [] })
+    expect(existsSync(statePath)).toBe(false)
+    expect(existsSync(lockPath)).toBe(false)
+
+    const plainQueue = run(dir, ["queue"])
+    expect(plainQueue.status, plainQueue.stderr + plainQueue.stdout).toBe(0)
+    expect(plainQueue.stdout).toContain("(empty)")
+    expect(existsSync(statePath)).toBe(false)
+    expect(existsSync(lockPath)).toBe(false)
+
+    // A present-but-malformed state file still fails closed and is left untouched.
+    writeFileSync(statePath, "not json\n")
+    for (const args of [["status", "--json"], ["status"], ["queue", "--json"], ["queue"]] as const) {
+      const corrupt = run(dir, [...args])
+      expect(corrupt.status, args.join(" ")).not.toBe(0)
+      expect(corrupt.stderr).toContain("malformed")
+      expect(readFileSync(statePath, "utf8")).toBe("not json\n")
+      expect(existsSync(lockPath)).toBe(false)
+    }
+  })
+
   test("COORDINATOR_SKIP_TERM_MIGRATION defers the move and reads the legacy dir in place", () => {
     dir = mkdtempSync(join(tmpdir(), "coordinator-test-"))
     git(dir, ["init", "-q", "-b", "dev"])
