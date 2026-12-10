@@ -6664,13 +6664,15 @@
       "paths": "script/gate/build.ts,test/script/build-freshness.test.ts,SPEC.md",
       "branch": "wt/build-missing-dist-dir",
       "worktree": "worktree/wt-build-missing-dist-dir",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-10T06:16:17Z",
       "activityAt": "2026-12-10T06:23:14Z",
       "activity": "submitted build-missing-dist-dir — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
       "sessionAt": "2026-12-10T06:16:17Z",
-      "submittedAt": "2026-12-10T06:23:14Z"
+      "submittedAt": "2026-12-10T06:23:14Z",
+      "mergedAt": "2026-12-10T06:40:06Z",
+      "mergedInto": "dev"
     },
     "docs-watch-dead-relative-links": {
       "agent": "build",
