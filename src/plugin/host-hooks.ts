@@ -17,6 +17,32 @@ import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordina
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "../core/prompts.ts"
 import { trimCheckpointRecent } from "../core/prompts/shared.ts"
 
+/** Text a host message carries: a plain string content, text parts, or a flat `text` field. */
+const messageText = (message: unknown): string => {
+  if (typeof message === "string") return message
+  if (!message || typeof message !== "object") return ""
+  const record = message as { content?: unknown; text?: unknown }
+  if (typeof record.content === "string") return record.content
+  if (Array.isArray(record.content)) {
+    return record.content
+      .flatMap((part) => {
+        if (typeof part === "string") return [part]
+        const p = part as { type?: unknown; text?: unknown } | null
+        return p && typeof p === "object" && p.type === "text" && typeof p.text === "string" ? [p.text] : []
+      })
+      .join("")
+  }
+  return typeof record.text === "string" ? record.text : ""
+}
+
+/** Index of the last message whose text contains "Work loop wake:", or -1 when none does. */
+const lastWakeIndex = (messages: readonly unknown[]): number => {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messageText(messages[i]).includes("Work loop wake:")) return i
+  }
+  return -1
+}
+
 interface HookDeps {
   readonly ctx: Plugin.Context
   readonly config: GoalConfig
@@ -37,6 +63,8 @@ interface HookDeps {
   readonly resetPending: Map<string, string>
   /** Session IDs whose next context request is the first turn after a reset; trim checkpoint recent-context once. */
   readonly resetTrimSessions?: Set<string>
+  /** Sessions whose model-bound context keeps only the last "Work loop wake:" message onward; a genuine user prompt clears it. */
+  readonly workWakeTrim?: Set<string>
   readonly isInjectedPrompt: (event: { readonly prompt?: unknown; readonly metadata?: unknown }) => boolean
   readonly evaluatorChildren: Set<string>
   readonly seenBackgroundResults: Map<string, Set<string>>
@@ -54,6 +82,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
   const { ctx, config, controller, evaluator, messaging, background, agentIdFor, resetPending, isInjectedPrompt, evaluatorChildren, seenBackgroundResults, isPluginReport, coldReplay } = deps
   // Optional so harnesses constructing hooks directly need not wire a reset channel.
   const resetTrimSessions = deps.resetTrimSessions ?? new Set<string>()
+  const workWakeTrim = deps.workWakeTrim ?? new Set<string>()
     // ---- hooks
     // OpenCode's own compaction prompt always summarizes the conversation, so an instruction from the user to carry
     // nothing over cannot change its output. /reset-context marks the session; setting `result` here makes the host
@@ -87,6 +116,9 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // An injected wake is not a user decision: no arming, no resume, no check-in reset. Without this guard,
       // every child report injected while the parent session was moving flipped a paused goal back to active.
       if (isInjectedPrompt(event)) return
+      // A genuine user prompt (including bare `work`/`stop`, handled below) ends any watcher virtual
+      // trim. Injected/synthetic wakes returned above, so they never clear it.
+      workWakeTrim.delete(event.sessionID)
       // The judge is a harness-owned evaluator subagent child: its full rubric is built in `nativeVerdict`,
       // not here. No worker delegation prompt to enrich, so every other prompt is left untouched.
       // Raw /loop directive handling is owned by the loop command's own module (../../plugin/goal-loop/),
@@ -202,6 +234,12 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       function shapeMessagesForContext(): void {
         if (Array.isArray(event.messages)) {
           const original = event.messages
+          // Watcher virtual trim: keep only the last "Work loop wake:" message onward from the raw host
+          // messages. Fail open when no wake is present; keep the mark until a genuine user prompt clears it.
+          if (workWakeTrim.has(event.sessionID)) {
+            const wakeIndex = lastWakeIndex(original)
+            if (wakeIndex > 0) original.splice(0, original.length, ...original.slice(wakeIndex))
+          }
           // On the turn right after a context reset, a compaction checkpoint can quote earlier turns verbatim
           // in `<recent-context>`; drop that history for a lightweight next turn while keeping `<summary>` and
           // a valid checkpoint. Otherwise checkpoints stay untouched. Splice back in place; count is unchanged.

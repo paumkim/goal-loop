@@ -290,6 +290,10 @@ export default Plugin.define({
     const resetPending = new Map<string, string>()
     // First context request after a reset: trim checkpoint `<recent-context>` once. See registerHooks.
     const resetTrimSessions = new Set<string>()
+    // Sessions whose model-bound context is virtually trimmed (host-hooks keeps only the last
+    // "Work loop wake:" message onward) until a genuine user prompt clears it; the watcher's
+    // resetContext marks it instead of compacting the host.
+    const workWakeTrim = new Set<string>()
 
     // ---- ports onto the OpenCode context
     const session = createSessionPorts(ctx, resetPending)
@@ -470,16 +474,11 @@ export default Plugin.define({
       },
       notify: (sessionID, notice) => wiring.emitter.notice({ sessionID, kind: "loop", ...notice }),
       belt: workBelt,
-      // Same one-shot mark+compact+failure-cleanup contract as the goal_reset_context tool.
-      // Do NOT pass {cold:true}: that would overwrite the mark with "".
-      resetContext: async (sessionID, recap) => {
-        resetPending.set(sessionID, recap)
-        try {
-          await session.compact(sessionID)
-        } catch (error) {
-          resetPending.delete(sessionID)
-          throw error
-        }
+      // Deliberate NO host compaction here — a compact costs a divider/turn and its checkpoint replay
+      // does not bound later requests; the hook's virtual trim (deps.workWakeTrim in registerHooks)
+      // drops pre-wake history from every model-bound request until a genuine user prompt clears the mark.
+      resetContext: async (sessionID, _recap) => {
+        workWakeTrim.add(sessionID)
       },
       log,
     })
@@ -511,6 +510,7 @@ export default Plugin.define({
       stopQueueLoop,
       resetPending,
       resetTrimSessions,
+      workWakeTrim,
       isInjectedPrompt,
       evaluatorChildren,
       seenBackgroundResults,
@@ -562,6 +562,7 @@ export default Plugin.define({
         seenBackgroundResults.delete(sessionID)
         resetPending.delete(sessionID)
         resetTrimSessions.delete(sessionID)
+        workWakeTrim.delete(sessionID)
         idleProbe.forget(sessionID)
         for (const [address, pending] of pendingMessageWakes) {
           if (address === sessionID || pending.sessionID === sessionID) pendingMessageWakes.delete(address)
