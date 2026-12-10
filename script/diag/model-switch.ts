@@ -223,7 +223,9 @@ function main(): void {
     return;
   }
 
-  if (command !== "tabs" && command !== "set" && !command.includes("/")) {
+  // A bare name that resolves in the catalog is the documented `tabs` shorthand;
+  // an unresolvable bare token keeps today's help instead.
+  if (command !== "tabs" && command !== "set" && !command.includes("/") && !resolveModel(command, catalog)) {
     help();
     process.exitCode = 1;
     return;
