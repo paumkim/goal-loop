@@ -20,7 +20,7 @@
  * repair. This holds even when the artifact is missing.
  */
 import { createSolidTransformPlugin } from "@opentui/solid/bun-plugin"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, rmdirSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, rmdirSync, statSync } from "node:fs"
 import path from "node:path"
 const root = path.resolve(import.meta.dir, "..", "..")
 const args = process.argv.slice(2)
@@ -52,6 +52,22 @@ for (let index = 0; index < args.length; index += 1) {
 const artifact = path.join(root, "dist", "tui.js")
 // The comparison target: the artifact itself unless a test points somewhere else.
 const outFile = targetValue !== undefined ? path.resolve(targetValue) : artifact
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+const entrypoint = path.join(root, "src", "tui.tsx")
+// Probe the entry before any temp dir exists: an absent entry is a FAIL line, not a raw
+// Bun.build ENOENT stack, and a check leaves the tree exactly as found. A looped or
+// unreadable entry still throws here, failing loudly instead of reading as missing.
+try {
+  statSync(entrypoint)
+} catch (error) {
+  if (!provesAbsence(error)) throw error
+  console.error("FAIL: src/tui.tsx is missing; restore src/tui.tsx and rerun")
+  process.exit(1)
+}
 // Captured before the build: a comparison against what the build just wrote proves nothing.
 const compared = check ? await Bun.file(outFile).text().catch(() => undefined) : undefined
 // A check builds off to the side: dist is never a write target, so there is nothing to restore when the
@@ -84,7 +100,7 @@ const label = (file: string): string => {
   return relative.startsWith("..") ? file : relative
 }
 const result = await Bun.build({
-  entrypoints: [path.join(root, "src", "tui.tsx")],
+  entrypoints: [entrypoint],
   outdir,
   target: "bun",
   format: "esm",

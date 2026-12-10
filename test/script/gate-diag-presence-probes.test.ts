@@ -356,6 +356,109 @@ describe("gate CLIs under absent trees report instead of crashing", () => {
   });
 });
 
+describe("gate CLIs under absent src/package.json report instead of crashing", () => {
+  const copied = (dir: string, name: string): string => {
+    const target = join(dir, "script", "gate", name);
+    mkdirSync(join(target, ".."), { recursive: true });
+    writeFileSync(target, readFileSync(join(GATE_DIR, "gate", name), "utf8"));
+    return target;
+  };
+  const runCli = (script: string, dir: string, args: string[] = []) =>
+    spawnSync("bun", [script, ...args], { cwd: dir, encoding: "utf8" });
+
+  test("codequality reports a missing src/ instead of dying in the walk", () => {
+    const dir = scratch("codequality-absent-");
+    try {
+      const run = runCli(copied(dir, "codequality.ts"), dir, ["check"]);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("codequality:");
+      expect(run.stderr).toContain("src/");
+      expect(run.stdout).not.toContain("codequality (value / cap)");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("ENOENT");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("codequality still fails loudly on a looped src/", () => {
+    const dir = scratch("codequality-looped-");
+    try {
+      looped(join(dir, "src"));
+      const run = runCli(copied(dir, "codequality.ts"), dir, ["check"]);
+      expect(run.status).not.toBe(0);
+      expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
+      expect(run.stdout).not.toContain("codequality (value / cap)");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("version-pins reports a missing package.json instead of crashing on the read", () => {
+    const dir = scratch("version-pins-absent-");
+    try {
+      const run = runCli(copied(dir, "version-pins.ts"), dir);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("version-pins:");
+      expect(run.stderr).toContain("package.json");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("ENOENT");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("version-pins still fails loudly on a looped package.json", () => {
+    const dir = scratch("version-pins-looped-");
+    try {
+      looped(join(dir, "package.json"));
+      const run = runCli(copied(dir, "version-pins.ts"), dir);
+      expect(run.status).not.toBe(0);
+      expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("version-pins still fails loudly on a looped pin file instead of reporting it missing", () => {
+    const dir = scratch("version-pins-looped-pin-");
+    try {
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "1.2.3" }));
+      looped(join(dir, "README.md"));
+      const run = runCli(copied(dir, "version-pins.ts"), dir);
+      expect(run.status).not.toBe(0);
+      expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("build --check reports a missing TUI entry instead of crashing in Bun.build, leaving no dist/ behind", () => {
+    const dir = scratch("build-absent-src-");
+    try {
+      symlinkSync(join(GATE_DIR, "..", "..", "node_modules"), join(dir, "node_modules"));
+      const run = runCli(copied(dir, "build.ts"), dir, ["--check"]);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("src/tui.tsx is missing");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("ENOENT");
+      expect(existsSync(join(dir, "dist"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("build --check still fails loudly on a looped src/", () => {
+    const dir = scratch("build-looped-src-");
+    try {
+      symlinkSync(join(GATE_DIR, "..", "..", "node_modules"), join(dir, "node_modules"));
+      looped(join(dir, "src"));
+      const run = runCli(copied(dir, "build.ts"), dir, ["--check"]);
+      expect(run.status).not.toBe(0);
+      expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("boundary checks under a looped stack manifest", () => {
   // The repo checker is a real src/-graph check now, not the stack-detecting starter (the
   // scaffolded template below still is): with no src/ under cwd it fails closed, looped manifest

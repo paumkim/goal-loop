@@ -13,6 +13,12 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 const ROOT = join(import.meta.dir, "..", "..")
+
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
 const SPECIFIER = /github:paumkim\/goal-loop#v(\d+\.\d+\.\d+)/g
 const FALLBACK = /(FALLBACK_VERSION\s*=\s*")(\d+\.\d+\.\d+)(")/
 
@@ -77,7 +83,17 @@ function main(): void {
     console.error("usage: bun script/gate/version-pins.ts [--write]")
     process.exit(2)
   }
-  const parsed: unknown = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
+  let packageText: string
+  try {
+    packageText = readFileSync(join(ROOT, "package.json"), "utf8")
+  } catch (error) {
+    // A missing package.json is the FAIL line below, not a raw ENOENT stack; a looped
+    // one still throws, failing loudly instead of reading as missing.
+    if (!provesAbsence(error)) throw error
+    console.error("version-pins: package.json is missing; restore package.json and rerun")
+    process.exit(1)
+  }
+  const parsed: unknown = JSON.parse(packageText)
   const version =
     typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as { version?: unknown }).version : undefined
   if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) {
@@ -88,9 +104,11 @@ function main(): void {
   for (const path of PIN_PATHS) {
     try {
       files[path] = readFileSync(join(ROOT, path), "utf8")
-    } catch {
-      // Leave the path absent: reported as a missing file below (in both modes)
-      // instead of a raw ENOENT stack — a rewrite cannot invent a missing file.
+    } catch (error) {
+      // Absence leaves the path absent: reported as a missing file below (in both modes)
+      // instead of a raw ENOENT stack — a rewrite cannot invent a missing file. Any other
+      // failure (looped symlink, permission) still throws, failing loudly.
+      if (!provesAbsence(error)) throw error
     }
   }
   const missing = PIN_PATHS.filter((path) => files[path] === undefined)
