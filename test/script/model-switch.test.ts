@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -138,14 +138,33 @@ describe("formatRef", () => {
 
 describe("CLI extra positional arguments", () => {
   const SCRIPT = join(import.meta.dir, "..", "..", "script", "diag", "model-switch.ts")
-  const run = (args: string[]) => {
+  const run = (args: string[], modelCatalogJson?: string) => {
     const home = mkdtempSync(join(tmpdir(), "model-switch-home-"))
     try {
-      return spawnSync("bun", [SCRIPT, ...args], { cwd: home, encoding: "utf8", env: { ...process.env, HOME: home } })
+      if (modelCatalogJson !== undefined) {
+        const catalogDir = join(home, ".local", "state", "opencode")
+        mkdirSync(catalogDir, { recursive: true })
+        writeFileSync(join(catalogDir, "model.json"), modelCatalogJson)
+      }
+      // Stub `opencode` on PATH so the tabs probe (`session.list`) fails fast
+      // instead of calling the real binary (slow, host-dependent).
+      const stubBin = join(home, "bin")
+      mkdirSync(stubBin, { recursive: true })
+      writeFileSync(join(stubBin, "opencode"), "#!/bin/sh\nexit 1\n", { mode: 0o755 })
+      return spawnSync("bun", [SCRIPT, ...args], {
+        cwd: home,
+        encoding: "utf8",
+        env: { ...process.env, HOME: home, PATH: `${stubBin}:${process.env.PATH ?? ""}` },
+      })
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
   }
+
+  const catalogJson = JSON.stringify({
+    recent: [{ providerID: "9router-go", modelID: "TokenHarbor-Free" }],
+    variant: { "9router-go/TokenHarbor-Free": "high" },
+  })
 
   test("list, tabs, and shorthand reject extra positional arguments with exit 1", () => {
     for (const args of [
@@ -168,5 +187,26 @@ describe("CLI extra positional arguments", () => {
     expect(setDryRun.status).toBe(0)
     expect(setDryRun.stdout).toContain("[dry-run] ses_1")
     expect(setDryRun.stdout).toContain("[dry-run] ses_2")
+  })
+
+  test("bare-name shorthand resolves against the catalog instead of printing help", () => {
+    const result = run(["TokenHarbor-Free"], catalogJson)
+    // Resolution reaches the tabs probe, which fails on the stubbed binary.
+    expect(result.status).toBe(1)
+    expect(result.stdout).not.toContain("shorthand for 'tabs <model>'")
+    expect(result.stderr).toContain("session.list")
+  })
+
+  test("bare-name shorthand still rejects extra positional arguments", () => {
+    const result = run(["TokenHarbor-Free", "extra"], catalogJson)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("unexpected extra")
+  })
+
+  test("unresolvable bare name still prints help with exit 1", () => {
+    const result = run(["not-a-model"], catalogJson)
+    expect(result.status).toBe(1)
+    expect(result.stdout).toContain("shorthand for 'tabs <model>'")
+    expect(result.stderr).not.toContain("session.list")
   })
 })
