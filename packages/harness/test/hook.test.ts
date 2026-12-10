@@ -1,0 +1,130 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { handleStopHook } from "../src/hook.ts";
+import { providerById } from "../src/registry.ts";
+import { armState, loadState } from "../src/state.ts";
+import type { GenerateFn } from "../src/types.ts";
+
+let dir = "";
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "harness-hook-"));
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const fakeVerdict = (verdict: string, reason = "because"): GenerateFn => async () => JSON.stringify({ verdict, reason });
+const stdin = (text: string) => JSON.stringify({ hook_event_name: "Stop", last_assistant_message: text, session_id: "s1" });
+
+describe("stop hook handler", () => {
+  test("no armed state allows the stop and never generates", async () => {
+    let generated = false;
+    const result = await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: stdin("done"),
+      deps: { generate: async () => { generated = true; return ""; } },
+    });
+    expect(result.outcome).toBe("no-state");
+    expect(result.stdout).toBe("{}");
+    expect(generated).toBe(false);
+  });
+
+  test("not_met continues in the provider dialect and counts the continuation", async () => {
+    armState(dir, "claude-code", "tests pass", 8, () => 0);
+    const result = await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: stdin("I ran nothing yet"),
+      deps: { generate: fakeVerdict("not_met", "no test output in evidence") },
+    });
+    expect(result.outcome).toBe("continue");
+    const decision = JSON.parse(result.stdout) as Record<string, unknown>;
+    expect(decision.decision).toBe("block");
+    expect(String(decision.reason)).toContain("no test output in evidence");
+    expect(loadState(dir, "claude-code")?.continuations).toBe(1);
+  });
+
+  test("met clears state and allows", async () => {
+    armState(dir, "codex", "tests pass", 8, () => 0);
+    const result = await handleStopHook({
+      provider: providerById("codex"),
+      dir,
+      stdinText: stdin("bun test: 12 pass"),
+      deps: { generate: fakeVerdict("met", "12 pass shown") },
+    });
+    expect(result.outcome).toBe("allow-met");
+    expect(result.stdout).toBe("{}");
+    expect(loadState(dir, "codex")).toBeUndefined();
+  });
+
+  test("unreadable verdict pauses the goal and allows the stop", async () => {
+    armState(dir, "claude-code", "tests pass", 8, () => 0);
+    const result = await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: stdin("done"),
+      deps: { generate: async () => "looks good to me" },
+    });
+    expect(result.outcome).toBe("allow-unreadable");
+    expect(result.stdout).toBe("{}");
+    expect(loadState(dir, "claude-code")?.paused).toContain("unreadable");
+  });
+
+  test("evaluator generation failure pauses instead of looping", async () => {
+    armState(dir, "claude-code", "tests pass", 8, () => 0);
+    const result = await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: stdin("done"),
+      deps: { generate: async () => { throw new Error("binary missing"); } },
+    });
+    expect(result.outcome).toBe("allow-unreadable");
+    expect(loadState(dir, "claude-code")?.paused).toContain("binary missing");
+  });
+
+  test("continuation cap pauses and allows", async () => {
+    armState(dir, "claude-code", "tests pass", 1, () => 0);
+    const deps = { generate: fakeVerdict("not_met", "still no") };
+    const first = await handleStopHook({ provider: providerById("claude-code"), dir, stdinText: stdin("try 1"), deps });
+    expect(first.outcome).toBe("continue");
+    const second = await handleStopHook({ provider: providerById("claude-code"), dir, stdinText: stdin("try 2"), deps });
+    expect(second.outcome).toBe("allow-cap");
+    expect(loadState(dir, "claude-code")?.paused).toContain("cap");
+  });
+
+  test("paused state allows without generating again", async () => {
+    armState(dir, "claude-code", "tests pass", 8, () => 0);
+    await handleStopHook({ provider: providerById("claude-code"), dir, stdinText: stdin("x"), deps: { generate: async () => "junk" } });
+    let generated = false;
+    const result = await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: stdin("x again"),
+      deps: { generate: async () => { generated = true; return "{}"; } },
+    });
+    expect(result.outcome).toBe("allow-paused");
+    expect(generated).toBe(false);
+  });
+
+  test("evidence reaches the evaluator prompt", async () => {
+    armState(dir, "claude-code", "condition X", 8, () => 0);
+    let seenPrompt = "";
+    await handleStopHook({
+      provider: providerById("claude-code"),
+      dir,
+      stdinText: stdin("my final summary text"),
+      deps: {
+        generate: async (_p, req) => {
+          seenPrompt = req.prompt;
+          expect(req.noTools).toBe(true);
+          return JSON.stringify({ verdict: "met", reason: "ok" });
+        },
+      },
+    });
+    expect(seenPrompt).toContain("my final summary text");
+    expect(seenPrompt).toContain("condition X");
+  });
+});

@@ -1,0 +1,123 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { applyInstall, removeInstall, BLOCK_START } from "../src/install.ts";
+import { providerById } from "../src/registry.ts";
+import type { InstallRoots } from "../src/types.ts";
+
+let dir = "";
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "harness-install-"));
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function roots(): InstallRoots {
+  return { projectDir: dir, homeDir: dir, configDir: join(dir, ".config"), packageDir: join(dir, "pkg") };
+}
+
+describe("install application", () => {
+  test("claude project install: settings merged, CLAUDE.md block appended, wrapper written; reinstall is unchanged", () => {
+    const plan = providerById("claude-code").installPlan("project", roots());
+    const first = applyInstall(plan, { packageDir: roots().packageDir });
+    expect(first.map((r) => r.action)).toEqual(["created", "created", "created"]);
+
+    const settings = JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8")) as Record<string, unknown>;
+    const hooks = settings.hooks as Record<string, unknown[]>;
+    expect(hooks.Stop).toHaveLength(1);
+    expect(readFileSync(join(dir, "CLAUDE.md"), "utf8")).toContain(BLOCK_START);
+
+    const second = applyInstall(plan, { packageDir: roots().packageDir });
+    expect(second.map((r) => r.action)).toEqual(["unchanged", "unchanged", "unchanged"]);
+  });
+
+  test("json merge preserves unrelated user settings and settings survive uninstall without our handler", () => {
+    const settingsPath = join(dir, ".claude", "settings.json");
+    const { mkdirSync } = require("node:fs") as typeof import("node:fs");
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    writeFileSync(settingsPath, JSON.stringify({ model: "opus", hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "my-lint" }] }] }, "hooks.json.bak": 1 }, null, 2));
+    const plan = providerById("claude-code").installPlan("project", roots());
+    applyInstall(plan, { packageDir: roots().packageDir });
+    let settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
+    expect(settings.model).toBe("opus");
+    expect((settings.hooks as Record<string, unknown>).PreToolUse).toBeDefined();
+
+    removeInstall(plan, { packageDir: roots().packageDir });
+    settings = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>;
+    expect(settings.model).toBe("opus");
+    const hooks = settings.hooks as Record<string, unknown>;
+    expect(hooks.Stop).toBeUndefined();
+    expect(hooks.PreToolUse).toBeDefined();
+    expect(existsSync(join(dir, "CLAUDE.md"))).toBe(true);
+    expect(readFileSync(join(dir, "CLAUDE.md"), "utf8")).not.toContain(BLOCK_START);
+    expect(existsSync(join(dir, ".goal-loop", "harness", "hook-claude-code.mjs"))).toBe(false);
+  });
+
+  test("append-block preserves user content around the block", () => {
+    const agents = join(dir, "AGENTS.md");
+    writeFileSync(agents, "# Mine\n\nkeep this\n");
+    const plan = providerById("codex").installPlan("project", roots()).filter((f) => f.kind === "append-block");
+    applyInstall(plan, { packageDir: roots().packageDir });
+    let text = readFileSync(agents, "utf8");
+    expect(text).toContain("keep this");
+    expect(text).toContain("goal-loop goals");
+    removeInstall(plan, { packageDir: roots().packageDir });
+    text = readFileSync(agents, "utf8");
+    expect(text).toContain("keep this");
+    expect(text).not.toContain(BLOCK_START);
+  });
+
+  test("modified files are backed up before update, backups never overwritten", () => {
+    writeFileSync(join(dir, "CLAUDE.md"), "v1\n");
+    const plan = providerById("claude-code").installPlan("project", roots());
+    applyInstall(plan, { packageDir: roots().packageDir, now: () => 1_700_000_000_000 });
+    const afterFirst = readFileSync(join(dir, "CLAUDE.md"), "utf8");
+    expect(afterFirst).toContain("v1");
+    const bak = join(dir, "CLAUDE.md.bak-2023-11-14T22-13-20-000Z");
+    expect(existsSync(bak)).toBe(true);
+    expect(readFileSync(bak, "utf8")).toBe("v1\n");
+  });
+
+  test("uninstall keeps a user-modified written file and reports it", () => {
+    const plan = providerById("kiro").installPlan("project", roots());
+    applyInstall(plan, { packageDir: roots().packageDir });
+    const agentPath = join(dir, ".kiro", "agents", "goal-loop.json");
+    writeFileSync(agentPath, '{"name":"goal-loop","prompt":"my edits"}');
+    const results = removeInstall(plan, { packageDir: roots().packageDir });
+    expect(results[0]?.action).toBe("kept-modified");
+    expect(readFileSync(agentPath, "utf8")).toContain("my edits");
+  });
+
+  test("dry run reports actions without writing", () => {
+    const plan = providerById("claude-code").installPlan("project", roots());
+    const results = applyInstall(plan, { packageDir: roots().packageDir, dryRun: true });
+    expect(results.map((r) => r.action)).toEqual(["created", "created", "created"]);
+    expect(existsSync(join(dir, ".claude", "settings.json"))).toBe(false);
+  });
+
+  test("pi copy install lands the extension source itself", () => {
+    const pkg = join(dir, "pkg");
+    const sourceDir = join(pkg, "pi-extension");
+    const { mkdirSync } = require("node:fs") as typeof import("node:fs");
+    mkdirSync(sourceDir, { recursive: true });
+    writeFileSync(join(sourceDir, "goal-loop.ts"), "// extension v1\n");
+    const plan = providerById("pi").installPlan("project", roots());
+    applyInstall(plan, { packageDir: pkg });
+    expect(readFileSync(join(dir, ".pi", "extensions", "goal-loop.ts"), "utf8")).toBe("// extension v1\n");
+    const removed = removeInstall(plan, { packageDir: pkg });
+    expect(removed[0]?.action).toBe("removed");
+    expect(existsSync(join(dir, ".pi", "extensions", "goal-loop.ts"))).toBe(false);
+  });
+
+  test("merge into unparseable JSON refuses instead of overwriting", () => {
+    const settingsPath = join(dir, ".claude", "settings.json");
+    const { mkdirSync } = require("node:fs") as typeof import("node:fs");
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    writeFileSync(settingsPath, "{not json");
+    const plan = providerById("claude-code").installPlan("project", roots()).filter((f) => f.kind === "json-merge");
+    expect(() => applyInstall(plan, { packageDir: roots().packageDir })).toThrow(/unparseable/);
+    expect(readFileSync(settingsPath, "utf8")).toBe("{not json");
+  });
+});

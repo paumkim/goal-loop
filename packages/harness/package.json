@@ -1,0 +1,12 @@
+{
+  "name": "harness",
+  "private": true,
+  "type": "module",
+  "description": "Harness providers for goal-loop: detection, headless generation, hook dialects, and install plans for coding-agent harnesses beyond OpenCode v2",
+  "bin": {
+    "harness": "./bin/harness.mjs"
+  },
+  "scripts": {
+    "test": "bun test test"
+  }
+}

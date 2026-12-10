@@ -1,0 +1,74 @@
+/**
+ * Hook-mode goal state: one JSON file per harness under
+ * `<dir>/.goal-loop/harness/<id>.json`. Written atomically (temp + rename)
+ * because a hook process can be killed mid-write. State is project data,
+ * deliberately not a second registry: no daemon, no lock server.
+ */
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { HarnessId } from "./types.ts";
+
+export const DEFAULT_MAX_CONTINUATIONS = 8;
+
+export interface HarnessGoalState {
+  readonly condition: string;
+  readonly continuations: number;
+  readonly maxContinuations: number;
+  /** Set when the loop paused itself (cap or unreadable verdict); a paused goal allows stops. */
+  readonly paused?: string;
+  readonly lastReason?: string;
+  readonly updatedAt: string;
+}
+
+export function statePath(dir: string, id: HarnessId): string {
+  return join(dir, ".goal-loop", "harness", `${id}.json`);
+}
+
+/** Load state; a missing or malformed file reads as no state (allow-stop), never as a goal. */
+export function loadState(dir: string, id: HarnessId): HarnessGoalState | undefined {
+  const path = statePath(dir, id);
+  if (!existsSync(path)) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const record = parsed as Record<string, unknown>;
+    if (typeof record.condition !== "string" || !record.condition.trim()) return undefined;
+    return {
+      condition: record.condition,
+      continuations: typeof record.continuations === "number" ? record.continuations : 0,
+      maxContinuations: typeof record.maxContinuations === "number" && record.maxContinuations > 0 ? record.maxContinuations : DEFAULT_MAX_CONTINUATIONS,
+      ...(typeof record.paused === "string" ? { paused: record.paused } : {}),
+      ...(typeof record.lastReason === "string" ? { lastReason: record.lastReason } : {}),
+      updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : "",
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveState(dir: string, id: HarnessId, state: HarnessGoalState): void {
+  const path = statePath(dir, id);
+  mkdirSync(join(dir, ".goal-loop", "harness"), { recursive: true });
+  const tmp = `${path}.tmp-${process.pid}`;
+  writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+  renameSync(tmp, path);
+}
+
+export function clearState(dir: string, id: HarnessId): void {
+  try {
+    unlinkSync(statePath(dir, id));
+  } catch {
+    // Already gone: clearing is idempotent.
+  }
+}
+
+export function armState(dir: string, id: HarnessId, condition: string, maxContinuations: number, now: () => number): HarnessGoalState {
+  const state: HarnessGoalState = {
+    condition,
+    continuations: 0,
+    maxContinuations,
+    updatedAt: new Date(now()).toISOString(),
+  };
+  saveState(dir, id, state);
+  return state;
+}

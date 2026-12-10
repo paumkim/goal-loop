@@ -1,0 +1,200 @@
+import { describe, expect, test } from "bun:test";
+import { PROVIDERS, providerById } from "../src/registry.ts";
+import { parseOpencodeFamilyOutput } from "../src/providers/opencode.ts";
+import { parseClaudeOutput } from "../src/providers/claude-code.ts";
+import { parseCodexOutput } from "../src/providers/codex.ts";
+import { parsePiOutput } from "../src/providers/pi.ts";
+import { parseClineOutput } from "../src/providers/cline.ts";
+import { parseKiroOutput, kiroAgentConfig } from "../src/providers/kiro.ts";
+
+const CWD = "/tmp/harness-test";
+const req = (over: Partial<{ prompt: string; model: string; noTools: boolean }> = {}) => ({
+  prompt: "do the thing",
+  cwd: CWD,
+  ...over,
+});
+
+describe("registry shape", () => {
+  test("eight providers with unique ids, opencode first", () => {
+    expect(PROVIDERS.map((p) => p.id)).toEqual(["opencode", "claude-code", "codex", "pi", "kilo", "cline", "kiro", "img"]);
+    expect(new Set(PROVIDERS.map((p) => p.id)).size).toBe(8);
+  });
+
+  test("unknown id throws listing valid ids", () => {
+    expect(() => providerById("aider")).toThrow(/unknown harness "aider"; valid ids: opencode/);
+  });
+
+  test("img slot declares no capabilities and refuses generation", () => {
+    const img = providerById("img");
+    expect(img.capabilities).toEqual({ nativeExtension: false, stopHook: false, headless: false, evaluatorNoTools: false, sessionResume: false });
+    expect(() => img.generateCommand(req())).toThrow(/not identified/);
+    expect(img.installPlan("project", { projectDir: CWD, homeDir: CWD, configDir: CWD, packageDir: CWD })).toEqual([]);
+  });
+});
+
+describe("generate commands", () => {
+  test("opencode run --format json", () => {
+    expect(providerById("opencode").generateCommand(req())).toEqual({ file: "opencode", args: ["run", "--format", "json", "do the thing"] });
+  });
+
+  test("claude -p json, no-tools empties the tool list", () => {
+    const claude = providerById("claude-code");
+    expect(claude.generateCommand(req()).args).toEqual(["-p", "--output-format", "json", "do the thing"]);
+    expect(claude.generateCommand(req({ noTools: true })).args).toContain("--tools");
+    expect(claude.capabilities.evaluatorNoTools).toBe(true);
+  });
+
+  test("codex exec --json, evaluator is read-only sandbox", () => {
+    const codex = providerById("codex");
+    expect(codex.generateCommand(req()).args.slice(0, 2)).toEqual(["exec", "--json"]);
+    expect(codex.generateCommand(req({ noTools: true })).args).toContain("--sandbox");
+  });
+
+  test("pi -p --mode json with --no-tools for the evaluator", () => {
+    const pi = providerById("pi");
+    expect(pi.generateCommand(req({ noTools: true })).args).toContain("--no-tools");
+    expect(pi.capabilities.nativeExtension).toBe(true);
+  });
+
+  test("kilo run --format json --auto for worker, not for evaluator", () => {
+    const kilo = providerById("kilo");
+    expect(kilo.generateCommand(req()).args).toContain("--auto");
+    expect(kilo.generateCommand(req({ noTools: true })).args).not.toContain("--auto");
+  });
+
+  test("cline --json positional prompt", () => {
+    expect(providerById("cline").generateCommand(req()).args).toEqual(["--json", "do the thing"]);
+  });
+
+  test("kiro chat headless stream-json, trust-all only for worker", () => {
+    const kiro = providerById("kiro");
+    expect(kiro.generateCommand(req()).args).toContain("--trust-all-tools");
+    expect(kiro.generateCommand(req({ noTools: true })).args).not.toContain("--trust-all-tools");
+    expect(kiro.generateCommand(req()).args).toContain("stream-json");
+  });
+
+  test("model flag threads through where supported", () => {
+    expect(providerById("pi").generateCommand(req({ model: "openai/gpt-x" })).args).toContain("openai/gpt-x");
+    expect(providerById("codex").generateCommand(req({ model: "gpt-x" })).args).toContain("gpt-x");
+  });
+});
+
+describe("parsers", () => {
+  test("opencode family: last text message wins, parts join", () => {
+    const stdout = [
+      JSON.stringify({ type: "text", part: { type: "text", text: "working ", messageID: "m1" } }),
+      JSON.stringify({ type: "text", part: { type: "text", text: "step done", messageID: "m1" } }),
+      JSON.stringify({ type: "text", part: { type: "text", text: "final answer", messageID: "m2" } }),
+    ].join("\n");
+    expect(parseOpencodeFamilyOutput(stdout, "opencode")).toBe("final answer");
+  });
+
+  test("opencode family: transport error record throws its message (live-captured shape)", () => {
+    const stdout = JSON.stringify({ type: "error", timestamp: 1, sessionID: "s", error: { type: "provider.transport", message: "ECONNREFUSED: Unable to connect." } });
+    expect(() => parseOpencodeFamilyOutput(stdout, "opencode")).toThrow(/ECONNREFUSED/);
+  });
+
+  test("claude: success result object", () => {
+    expect(parseClaudeOutput(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "hello" }))).toBe("hello");
+  });
+
+  test("claude: error result throws", () => {
+    expect(() => parseClaudeOutput(JSON.stringify({ type: "result", subtype: "error", is_error: true, result: "bad auth" }))).toThrow(/bad auth/);
+  });
+
+  test("codex: last completed agent_message wins (vendor-docs sample shape)", () => {
+    const stdout = [
+      '{"type":"thread.started","thread_id":"t1"}',
+      '{"type":"turn.started"}',
+      '{"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"first draft"}}',
+      '{"type":"item.completed","item":{"id":"i2","type":"agent_message","text":"Repo contains docs, sdk, and examples directories."}}',
+      '{"type":"turn.completed","usage":{"input_tokens":10}}',
+    ].join("\n");
+    expect(parseCodexOutput(stdout)).toBe("Repo contains docs, sdk, and examples directories.");
+  });
+
+  test("pi: last message_end assistant text blocks (live-captured shape)", () => {
+    const stdout = [
+      JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "thinking", thinking: "hmm" }, { type: "text", text: "ok" }] } }),
+    ].join("\n");
+    expect(parsePiOutput(stdout)).toBe("ok");
+  });
+
+  test("pi: aborted run with no text throws", () => {
+    expect(() => parsePiOutput('{"type":"agent_settled","aborted":true}')).toThrow(/aborted/);
+  });
+
+  test("cline: reauthentication error record throws (live-captured shape)", () => {
+    const stdout = '{"ts":"2026-12-10T19:22:39.936Z","type":"error","message":"cline requires re-authentication."}';
+    expect(() => parseClineOutput(stdout)).toThrow(/re-authentication/);
+  });
+
+  test("cline: result record text", () => {
+    expect(parseClineOutput('{"type":"result","text":"done"}')).toBe("done");
+  });
+
+  test("kiro: runFinished finalText wins (live-captured shape)", () => {
+    const stdout = [
+      JSON.stringify({ type: "sessionUpdate", data: { sessionId: "s", update: { sessionUpdate: "agent_message_chunk" } } }),
+      JSON.stringify({ type: "runFinished", data: { sessionId: "s", status: "success", stopReason: "end_turn", finalText: "ok", finalTextTruncated: false } }),
+    ].join("\n");
+    expect(parseKiroOutput(stdout)).toBe("ok");
+  });
+
+  test("kiro: runError record throws its message", () => {
+    const stdout = JSON.stringify({ type: "runError", data: { sessionId: null, stage: "prompt", message: "model unavailable" } });
+    expect(() => parseKiroOutput(stdout)).toThrow(/model unavailable/);
+  });
+
+  test("malformed JSONL line throws instead of reading as empty", () => {
+    expect(() => parsePiOutput("not json")).toThrow(/not JSON/);
+  });
+});
+
+describe("hook dialects", () => {
+  test("claude and codex continue with decision block + reason, allow with {}", () => {
+    for (const id of ["claude-code", "codex"] as const) {
+      const provider = providerById(id);
+      expect(provider.renderStopDecision({ action: "allow" })).toBe("{}");
+      expect(JSON.parse(provider.renderStopDecision({ action: "continue", reason: "keep going" }))).toEqual({ decision: "block", reason: "keep going" });
+    }
+  });
+
+  test("non-hook providers render no decision text", () => {
+    expect(providerById("kilo").renderStopDecision({ action: "continue", reason: "x" })).toBe("");
+    expect(providerById("opencode").renderStopDecision({ action: "allow" })).toBe("");
+  });
+});
+
+describe("install plans", () => {
+  const roots = { projectDir: "/proj", homeDir: "/home/u", configDir: "/home/u/.config", packageDir: "/pkg/harness" };
+
+  test("claude project plan merges Stop hook, CLAUDE.md block, wrapper script", () => {
+    const plan = providerById("claude-code").installPlan("project", roots);
+    expect(plan.map((f) => f.kind)).toEqual(["json-merge", "append-block", "write"]);
+    expect(plan[0]?.path).toBe("/proj/.claude/settings.json");
+  });
+
+  test("codex project plan merges .codex/hooks.json and AGENTS.md", () => {
+    const plan = providerById("codex").installPlan("project", roots);
+    expect(plan[0]?.path).toBe("/proj/.codex/hooks.json");
+    expect(plan[1]?.path).toBe("/proj/AGENTS.md");
+  });
+
+  test("pi plan copies the extension file and merges AGENTS.md", () => {
+    const plan = providerById("pi").installPlan("project", roots);
+    expect(plan[0]).toMatchObject({ kind: "copy", from: "pi-extension/goal-loop.ts" });
+    expect(plan[0]?.path).toBe("/proj/.pi/extensions/goal-loop.ts");
+  });
+
+  test("kiro agent config carries the instruction prompt and validates by shape", () => {
+    const config = kiroAgentConfig();
+    expect(config.name).toBe("goal-loop");
+    expect(String(config.prompt)).toContain("goal-loop goals");
+    expect(config.hooks).toBeUndefined();
+  });
+
+  test("opencode plan is empty (plugin installer owns it)", () => {
+    expect(providerById("opencode").installPlan("project", roots)).toEqual([]);
+  });
+});

@@ -1,0 +1,43 @@
+# harness
+
+Harness providers for goal-loop: detection, headless generation, hook
+dialects, install plans, and an external goal driver for coding-agent
+harnesses beyond OpenCode v2. The full plan and capability record is
+[`docs/harness-providers.md`](../../docs/harness-providers.md); this README
+is the command reference.
+
+## Commands
+
+```bash
+bun packages/harness/bin/harness.mjs list
+bun packages/harness/bin/harness.mjs doctor [--harness <id>] [--json]
+bun packages/harness/bin/harness.mjs install --harness <id> [--scope project|global] [--dry-run]
+bun packages/harness/bin/harness.mjs uninstall --harness <id> [--scope project|global]
+bun packages/harness/bin/harness.mjs arm --harness <id> "<condition>"     # hook-mode harnesses
+bun packages/harness/bin/harness.mjs goal --harness <id> "<condition>"    # driver mode (any headless harness)
+bun packages/harness/bin/harness.mjs generate --harness <id> "<prompt>" [--no-tools]
+```
+
+`--harness` ids: `opencode`, `claude-code`, `codex`, `pi`, `kilo`,
+`cline`, `kiro`, `img`. Omit it to auto-detect the first harness found on
+PATH. Requires bun.
+
+## Tiers
+
+- **A (native)**: OpenCode plugin (existing), Pi extension
+  (`pi-extension/goal-loop.ts`, installed by `harness install --harness pi`).
+- **B (hook)**: Claude Code and Codex `Stop` hooks judge each finished turn
+  and continue it while the goal is not met (`harness arm`).
+- **C (driver)**: `harness goal` drives any headless harness from outside
+  the session, one worker generation plus one evaluator generation per turn.
+
+Per-harness capability flags and live-smoke status live in the evidence
+table in `docs/harness-providers.md` — including the honest gaps (Kilo
+live run hangs on the reference machine, Cline needs re-authentication,
+`img` is an unidentified target with detection only).
+
+## Tests
+
+```bash
+cd packages/harness && bun test test
+```

@@ -1,0 +1,121 @@
+/**
+ * The one process runner every provider generation goes through, plus the
+ * generate() composition (build command -> run -> parse). Keeping execution
+ * here means provider descriptors stay pure and their parsers own every
+ * harness-specific failure shape, including error records on stdout.
+ */
+import { spawn } from "node:child_process";
+import type { GenerateFn, GenerateRequest, HarnessProvider } from "./types.ts";
+
+const MAX_CAPTURE_CHARS = 4_000_000;
+const DEFAULT_TIMEOUT_MS = 300_000;
+
+export interface RunResult {
+  readonly code: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+export interface RunOptions {
+  readonly cwd: string;
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+  readonly stdin?: string;
+}
+
+function tail(text: string, max: number): string {
+  return text.length <= max ? text : text.slice(text.length - max);
+}
+
+/** Spawn one command, capture tail-bounded stdout/stderr, kill on timeout/abort. ENOENT names the binary. */
+export function runProcess(file: string, args: readonly string[], opts: RunOptions): Promise<RunResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, [...args], { cwd: opts.cwd, stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const finish = (result: RunResult) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+    const kill = () => {
+      try { child.kill("SIGKILL"); } catch { /* already gone */ }
+    };
+    const onAbort = () => kill();
+    const timer = setTimeout(() => {
+      kill();
+      fail(new Error(`${file} timed out after ${opts.timeoutMs ?? DEFAULT_TIMEOUT_MS}ms`));
+    }, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    (timer as { unref?: () => void }).unref?.();
+    const cleanup = () => {
+      clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", onAbort);
+    };
+    if (opts.signal) {
+      if (opts.signal.aborted) kill();
+      else opts.signal.addEventListener("abort", onAbort, { once: true });
+    }
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") fail(new Error(`harness binary not found on PATH: ${file}`));
+      else fail(error);
+    });
+    child.stdout?.on("data", (chunk: Buffer) => { stdout = tail(stdout + chunk.toString("utf8"), MAX_CAPTURE_CHARS); });
+    child.stderr?.on("data", (chunk: Buffer) => { stderr = tail(stderr + chunk.toString("utf8"), MAX_CAPTURE_CHARS); });
+    child.on("close", (code) => finish({ code, stdout, stderr }));
+    if (opts.stdin !== undefined) child.stdin?.end(opts.stdin);
+    else child.stdin?.end();
+  });
+}
+
+export interface GenerateDeps {
+  readonly run?: typeof runProcess;
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * One headless generation through a provider. The parser runs even on a
+ * non-zero exit first: several harnesses report their real failure as an
+ * error record on stdout with a failing exit code, and that message is the
+ * one worth surfacing.
+ */
+export async function generateWith(provider: HarnessProvider, req: GenerateRequest, deps: GenerateDeps = {}): Promise<string> {
+  const run = deps.run ?? runProcess;
+  const { file, args } = provider.generateCommand(req);
+  const result = await run(file, args, { cwd: req.cwd, timeoutMs: deps.timeoutMs, signal: deps.signal });
+  let text: string;
+  try {
+    text = provider.parseGenerateOutput(result.stdout);
+  } catch (error) {
+    const detail = tail(result.stderr.trim(), 300);
+    throw new Error(`${provider.id} generation failed: ${error instanceof Error ? error.message : String(error)}${detail ? ` (${detail})` : ""}`);
+  }
+  if (result.code !== 0) {
+    throw new Error(`${provider.id} generation exited ${result.code}: ${tail(result.stderr.trim() || text.trim(), 300)}`);
+  }
+  return text;
+}
+
+/** Bind generateWith into the GenerateFn shape the hook handler and driver consume. */
+export function bindGenerate(deps: GenerateDeps = {}): GenerateFn {
+  return (provider, req) => generateWith(provider, req, deps);
+}
+
+/** `doctor` version probe: first line of `<binary> --version` output, or the failure. Never throws. */
+export async function probeVersion(provider: HarnessProvider, cwd: string): Promise<string> {
+  try {
+    const result = await runProcess(provider.binaries[0] ?? provider.id, provider.versionArgs, { cwd, timeoutMs: 15_000 });
+    const line = (result.stdout || result.stderr).split("\n").map((s) => s.trim()).find(Boolean);
+    return line ? line.slice(0, 120) : `exit ${result.code} with no output`;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
