@@ -7578,6 +7578,34 @@
       "submittedAt": "2026-12-10T19:50:34Z",
       "mergedAt": "2026-12-10T19:53:36Z",
       "mergedInto": "dev"
+    },
+    "cli-empty-positionals": {
+      "agent": "muse-ember",
+      "paths": "packages/coordinator/bin/coordinator,packages/coordinator/bin/merge-next.sh,test/coordinator/coordinator-cli-args.test.ts",
+      "branch": "wt/cli-empty-positionals",
+      "worktree": "worktree/wt-cli-empty-positionals",
+      "status": "done",
+      "createdAt": "2026-12-10T20:13:29Z",
+      "activityAt": "2026-12-10T20:20:33Z",
+      "activity": "submitted cli-empty-positionals — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T20:13:29Z",
+      "submittedAt": "2026-12-10T20:20:33Z",
+      "mergedAt": "2026-12-10T20:24:46Z",
+      "mergedInto": "dev"
+    },
+    "harness-providers-oh-my-pi": {
+      "agent": "muse-ember",
+      "paths": "packages/harness,docs/harness-providers.md",
+      "branch": "wt/harness-providers-oh-my-pi",
+      "worktree": "worktree/wt-harness-providers-oh-my-pi",
+      "status": "submitted",
+      "createdAt": "2026-12-10T20:15:24Z",
+      "activityAt": "2026-12-10T20:20:48Z",
+      "activity": "submitted harness-providers-oh-my-pi — awaiting merge",
+      "session": "ses_d9e9ac29bffeWYS03UTjvVk41P",
+      "sessionAt": "2026-12-10T20:15:24Z",
+      "submittedAt": "2026-12-10T20:20:48Z"
     }
   },
   "mergeLock": null,
