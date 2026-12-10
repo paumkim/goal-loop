@@ -57,9 +57,9 @@ export const selectFiles = (input: SelectionInput): Selection => {
   let paths = ranked.map(([path]) => path)
   if (paths.length === 0) {
     paths = input.files
-      .slice(0, limit)
       .map((file) => file.path)
       .sort()
+      .slice(0, limit)
   }
 
   const selectedReasons = new Map<string, readonly string[]>()
