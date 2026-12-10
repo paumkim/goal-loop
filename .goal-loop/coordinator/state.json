@@ -7599,13 +7599,15 @@
       "paths": "packages/harness,docs/harness-providers.md",
       "branch": "wt/harness-providers-oh-my-pi",
       "worktree": "worktree/wt-harness-providers-oh-my-pi",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-10T20:15:24Z",
       "activityAt": "2026-12-10T20:20:48Z",
       "activity": "submitted harness-providers-oh-my-pi — awaiting merge",
       "session": "ses_d9e9ac29bffeWYS03UTjvVk41P",
       "sessionAt": "2026-12-10T20:15:24Z",
-      "submittedAt": "2026-12-10T20:20:48Z"
+      "submittedAt": "2026-12-10T20:20:48Z",
+      "mergedAt": "2026-12-10T20:28:12Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
