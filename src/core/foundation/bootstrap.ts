@@ -175,6 +175,8 @@ export function ensureStartupScaffold(options: StartupScaffoldOptions): Workflow
       existing: [...base.existing, ...migrated.moved],
       notes: [...base.notes, ...(migrated.moved.length > 0 ? [`migrated legacy .term/ layout to .goal-loop/: ${migrated.moved.join(", ")}`] : [])],
     }
+    // The loop config's recorded queue dir is operational state, not history: name the rewrite.
+    if (migrated.repaired.length > 0) result.notes.push(`repaired legacy .term/ path in ${migrated.repaired.join(", ")}`)
     seedSkills(projectRoot, pluginRoot, result.created as string[], result.existing as string[], result.notes as string[])
     return result
   } catch (error) {

@@ -1,9 +1,11 @@
 /**
  * One-time migration of the legacy `.term/` runtime root to `.goal-loop/`, split out of
- * `workflow.ts` so the scaffold file stays under the source-size ratchet cap.
+ * `workflow.ts` so the scaffold file stays under the source-size ratchet cap. Besides moving
+ * the entries it also repairs the loop config's recorded queue directory, which would
+ * otherwise keep pointing at the legacy root the move just removed.
  */
-import { lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync } from "node:fs"
-import { dirname, join, relative } from "node:path"
+import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, writeFileSync } from "node:fs"
+import { dirname, join, relative, resolve } from "node:path"
 
 /** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown, never safe-to-write. */
 const provesAbsence = (error: unknown): boolean => {
@@ -20,24 +22,36 @@ const pathPresence = (path: string): "present" | "absent" | "unknown" => {
   }
 }
 
+export interface LegacyTermMigration {
+  /** `.goal-loop/`-relative destinations that moved. */
+  readonly moved: string[]
+  /** `.goal-loop/`-relative files whose recorded legacy path was rewritten to the new root. */
+  readonly repaired: string[]
+}
+
 /**
- * Move the legacy layout to `.goal-loop/`: `.term/goal-loop/*` lands directly in `.goal-loop/`,
- * while `coordinator/`, `loop/`, and `changelog-pending/` keep their names under it. Never
- * overwrites: an entry whose destination already exists stays in the legacy tree (two real
- * directories merge entry-by-entry), so a collision is left for a human instead of silently
- * discarding either side's bytes. Symlinks move as links and are never followed. The legacy
- * root is removed only once fully emptied. Returns the `.goal-loop/`-relative destinations
- * that moved.
+ * Move the legacy layout to `.goal-loop/` and repair paths the move invalidated. Entry moves:
+ * `.term/goal-loop/*` lands directly in `.goal-loop/`, while `coordinator/`, `loop/`, and
+ * `changelog-pending/` keep their names under it. Never overwrites: an entry whose destination
+ * already exists stays in the legacy tree (two real directories merge entry-by-entry), so a
+ * collision is left for a human instead of silently discarding either side's bytes. Symlinks
+ * move as links and are never followed. The legacy root is removed only once fully emptied.
  */
-export function migrateLegacyTermDir(projectRoot: string): { moved: string[] } {
+export function migrateLegacyTermDir(projectRoot: string): LegacyTermMigration {
+  const moved = moveLegacyTermEntries(projectRoot)
+  return { moved, repaired: repairMigratedLoopDir(projectRoot) }
+}
+
+/** The entry moves of `migrateLegacyTermDir`: `.goal-loop/`-relative destinations that moved. */
+function moveLegacyTermEntries(projectRoot: string): string[] {
   const moved: string[] = []
   const legacyRoot = join(projectRoot, ".term")
   const destRoot = join(projectRoot, ".goal-loop")
-  if (pathPresence(legacyRoot) === "absent") return { moved }
+  if (pathPresence(legacyRoot) === "absent") return moved
   try {
-    if (lstatSync(legacyRoot).isSymbolicLink()) return { moved }
+    if (lstatSync(legacyRoot).isSymbolicLink()) return moved
   } catch {
-    return { moved }
+    return moved
   }
   const moveEntry = (src: string, dst: string): void => {
     let srcStat
@@ -85,5 +99,36 @@ export function migrateLegacyTermDir(projectRoot: string): { moved: string[] } {
   } catch {
     // Presence-unknown root: leave whatever is there untouched.
   }
-  return { moved }
+  return moved
+}
+
+/**
+ * The loop config records its own queue directory (`dir`, read by `Engine.queuePath` as
+ * `${dir}/queue.jsonl`). Moving `.term/loop` to `.goal-loop/loop` without rewriting it leaves
+ * the config pointing at the removed legacy path: the migrated queue is invisible and the
+ * loop may recreate `.term/loop` beside the new root. Rewrite exactly that legacy path
+ * (absolute or relative to the project root), also on trees migrated before this repair
+ * existed. Only when `.term/loop` is proved absent: a collision left the legacy dir for a
+ * human, so its queue must stay the one the config names. A missing or malformed config is
+ * left to its own loud reader, and any other recorded dir is a deliberate choice, untouched.
+ */
+function repairMigratedLoopDir(projectRoot: string): string[] {
+  if (pathPresence(join(projectRoot, ".term", "loop")) !== "absent") return []
+  const configPath = join(projectRoot, ".goal-loop", "loop", "config.json")
+  let raw: unknown
+  try {
+    raw = JSON.parse(readFileSync(configPath, "utf8"))
+  } catch {
+    return []
+  }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return []
+  const record = raw as Record<string, unknown>
+  if (typeof record.dir !== "string" || resolve(projectRoot, record.dir) !== resolve(projectRoot, ".term", "loop")) return []
+  record.dir = resolve(projectRoot, ".goal-loop", "loop")
+  try {
+    writeFileSync(configPath, JSON.stringify(record, null, 2) + "\n")
+  } catch {
+    return []
+  }
+  return [".goal-loop/loop/config.json"]
 }
