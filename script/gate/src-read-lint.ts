@@ -38,6 +38,7 @@ export const SRC_READ_ALLOWLIST: Readonly<Record<string, SrcReadEntry>> = {
   "test/docs/docs-line-refs.test.ts": { reason: "gate scan: SPEC/docs citations resolve into src/ files and must land on real lines", owner: "src-read-test-lint" },
   "test/docs/handwritten-readme-maps.test.ts": { reason: "data read: folder README maps that live under src/ are documentation content", owner: "src-read-test-lint" },
   "test/script/src-read-lint.test.ts": { reason: "the lint's own pinning test; its detector-shaped fixtures must not read as a new unlisted reader", owner: "src-read-test-lint" },
+  "test/script/gate-diag-presence-probes.test.ts": { reason: "copied-CLI fixture: materializes the diag scripts' src import closure (todo-candidates.ts) into the scratch tree so the CLI reaches its git read; never asserts on source text", owner: "gate-diag-non-git-reports" },
   // The last kept pin from the migration items: the import graph is structural by design, not a
   // substring pin. The judge and goal-trigger pin suites are behavioral/docs-only now; their
   // mechanical absence invariants moved to script/gate/wiring-audit.ts.
