@@ -7473,6 +7473,33 @@
       "submittedAt": "2026-12-10T18:41:23Z",
       "mergedAt": "2026-12-10T18:44:25Z",
       "mergedInto": "dev"
+    },
+    "learnings-recent-by-ts": {
+      "agent": "muse-ember",
+      "paths": "src/core/telemetry/learning-log.ts,test/runtime/learning-log.test.ts",
+      "branch": "wt/learnings-recent-by-ts",
+      "worktree": "worktree/wt-learnings-recent-by-ts",
+      "status": "done",
+      "createdAt": "2026-12-10T18:53:33Z",
+      "activityAt": "2026-12-10T19:00:32Z",
+      "activity": "submitted learnings-recent-by-ts — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T18:53:34Z",
+      "submittedAt": "2026-12-10T19:00:32Z",
+      "mergedAt": "2026-12-10T19:03:34Z",
+      "mergedInto": "dev"
+    },
+    "startup-scaffold-docs-truth": {
+      "agent": "build",
+      "paths": "docs/core.html,docs/index.html,docs/install.html,src/plugin/setup.ts,test/docs/startup-scaffold-doc-claims.test.ts,.goal-loop/changelog-pending/startup-scaffold-docs-truth.md",
+      "branch": "wt/startup-scaffold-docs-truth",
+      "worktree": "worktree/wt-startup-scaffold-docs-truth",
+      "status": "claimed",
+      "createdAt": "2026-12-10T19:02:05Z",
+      "activityAt": "2026-12-10T19:02:05Z",
+      "activity": "claimed startup-scaffold-docs-truth — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T19:02:05Z"
     }
   },
   "mergeLock": null,
