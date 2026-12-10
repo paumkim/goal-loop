@@ -87,6 +87,11 @@ export function parseApiSessions(value: unknown): ApiSession[] {
   return value.filter((entry): entry is ApiSession => isRecord(entry) && typeof entry.id === "string");
 }
 
+/** Newest-first roster order: the header promises it, and #N resolution indexes the same array. */
+export function sortTabsNewestFirst(tabs: CliSession[]): CliSession[] {
+  return [...tabs].sort((a, b) => b.updated - a.updated);
+}
+
 export function servicePassword(): string | undefined {
   if (process.env.OPENCODE_PASSWORD) return process.env.OPENCODE_PASSWORD;
   try {
@@ -175,7 +180,7 @@ function roster(): {
   if (rawTabs === undefined) {
     throw new Error("could not list sessions via `opencode session list --format json`");
   }
-  const tabs = parseCliSessions(rawTabs).filter((tab) => tab.directory === ROOT);
+  const tabs = sortTabsNewestFirst(parseCliSessions(rawTabs).filter((tab) => tab.directory === ROOT));
   // The API roster is supplementary: unavailable/invalid data degrades statuses to "?".
   const all = parseApiSessions(api<unknown>(["session.list", "--param", "limit=200"]));
   const byId = new Map(all.map((session) => [session.id, session]));

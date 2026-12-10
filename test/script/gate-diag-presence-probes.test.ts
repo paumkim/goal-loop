@@ -17,7 +17,7 @@ import { loadArtifacts } from "../../script/diag/diagnostics-summary.ts";
 import { readModelCatalog } from "../../script/diag/model-switch.ts";
 import { clearCaches, presentOrUnknown, type CacheFs } from "../../script/diag/clear-caches.ts";
 import { hygieneScriptOf, runSelfcleanup, touchedPaths } from "../../script/gate/selfcleanup.ts";
-import { parseApiSessions, parseCliSessions, statusOf } from "../../script/diag/tabs.ts";
+import { parseApiSessions, parseCliSessions, sortTabsNewestFirst, statusOf } from "../../script/diag/tabs.ts";
 import { ensureMaintenanceScaffold } from "../../src/core/foundation/bootstrap.ts";
 
 const GATE_DIR = join(import.meta.dir, "../..", "script");
@@ -778,6 +778,14 @@ describe("tabs shape guards", () => {
       valid,
       { id: "ses_5", title: "ok", directory: "/repo", updated: 2, projectId: "" },
     ]);
+  });
+
+  test("sortTabsNewestFirst orders by updated descending, ties keep input order, input untouched", () => {
+    const tab = (id: string, updated: number) => ({ id, title: id, directory: "/repo", updated, projectId: "" });
+    const input = [tab("ses_old", 100), tab("ses_new", 300), tab("ses_mid", 200), tab("ses_tie", 200)];
+    expect(sortTabsNewestFirst(input).map((session) => session.id)).toEqual(["ses_new", "ses_mid", "ses_tie", "ses_old"]);
+    expect(input.map((session) => session.id)).toEqual(["ses_old", "ses_new", "ses_mid", "ses_tie"]);
+    expect(sortTabsNewestFirst([])).toEqual([]);
   });
 
   test("ApiSession salvage and statusOf degrade malformed entries to ?", () => {
