@@ -6959,13 +6959,15 @@
       "paths": "script/gate/selfcleanup.ts,test/script/gate-diag-presence-probes.test.ts,.goal-loop/changelog-pending/selfcleanup-hygiene-looped-skip.md",
       "branch": "wt/selfcleanup-hygiene-looped-skip",
       "worktree": "worktree/wt-selfcleanup-hygiene-looped-skip",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-10T09:26:40Z",
       "activityAt": "2026-12-10T09:31:39Z",
       "activity": "submitted selfcleanup-hygiene-looped-skip — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
       "sessionAt": "2026-12-10T09:26:40Z",
-      "submittedAt": "2026-12-10T09:31:39Z"
+      "submittedAt": "2026-12-10T09:31:39Z",
+      "mergedAt": "2026-12-10T09:43:18Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
