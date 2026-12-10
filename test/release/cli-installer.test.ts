@@ -998,7 +998,7 @@ describe("goal-loop identity", () => {
     expect(r.stdout).toContain("goal-loop uninstall");
     expect(r.stdout).toContain("goal-loop status");
     expect(r.stdout).toContain("goal-loop update");
-    expect(r.stdout).toContain("goal-loop channel");
+    expect(r.stdout).toContain("goal-loop channel   <main|dev> [--check|--dry-run]");
     expect(r.stdout).toContain("goal-loop updates");
   });
   test("--version prints the goal-loop name and package.json's version", async () => {
