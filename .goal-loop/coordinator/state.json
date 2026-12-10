@@ -7013,6 +7013,21 @@
       "submittedAt": "2026-12-10T10:42:22Z",
       "mergedAt": "2026-12-10T10:45:44Z",
       "mergedInto": "dev"
+    },
+    "runtime-retry-citation-retarget": {
+      "agent": "build",
+      "paths": "docs/runtime.html,test/docs/docs-line-refs.test.ts",
+      "branch": "wt/runtime-retry-citation-retarget",
+      "worktree": "worktree/wt-runtime-retry-citation-retarget",
+      "status": "done",
+      "createdAt": "2026-12-10T11:01:57Z",
+      "activityAt": "2026-12-10T11:02:08Z",
+      "activity": "submitted runtime-retry-citation-retarget — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T11:01:57Z",
+      "submittedAt": "2026-12-10T11:02:08Z",
+      "mergedAt": "2026-12-10T11:05:05Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
