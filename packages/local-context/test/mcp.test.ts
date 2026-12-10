@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import { EVENTS_SCHEMA } from "../src/store.ts"
 import { callTool, handleMessage, TOOLS, MCP_SERVER_NAME, runMcpServer } from "../src/mcp.ts"
+import { CONTEXT_NOTICE } from "../src/retrieval.ts"
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts")
 
@@ -138,6 +139,8 @@ describe("MCP read-only server", () => {
   test("missing DB -> empty results, not crash", () => {
     const res = handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "recent_context", arguments: {} } }, "/nonexistent/x.db")!
     expect(JSON.parse(((res["result"] as { content: { text: string }[] }).content[0]!.text)).events).toEqual([])
+    expect(callTool("recent_context", {}, "/nonexistent/x.db")).toEqual({ context_notice: CONTEXT_NOTICE, count: 0, truncated: false, events: [] })
+    expect(callTool("search_context", { query: "foo" }, "/nonexistent/x.db")).toEqual({ context_notice: CONTEXT_NOTICE, count: 0, truncated: false, events: [] })
   })
 
   test("no automatic injection: silent until asked; garbage input -> parse error only", async () => {

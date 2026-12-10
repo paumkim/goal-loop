@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs"
 import { startDaemon } from "./daemon.ts"
 import { runMcpServer } from "./mcp.ts"
 import { withReadOnly } from "./store.ts"
-import { recentContext, searchContext, getEventDetail, parseSince } from "./retrieval.ts"
+import { CONTEXT_NOTICE, recentContext, searchContext, getEventDetail, parseSince } from "./retrieval.ts"
 import { normalizeShellEvent } from "./events.ts"
 import { dbPath as defaultDbPath, socketPath as defaultSocketPath } from "./paths.ts"
 import { loadConfig } from "./config.ts"
@@ -261,7 +261,7 @@ export async function main(argv: readonly string[]): Promise<number> {
               repo: flagString(args, "repo"),
               since: flagString(args, "since"),
             }),
-          { context_notice: "", count: 0, truncated: false, events: [] },
+          { context_notice: CONTEXT_NOTICE, count: 0, truncated: false, events: [] },
           reportStoreReadError,
         ),
       )
@@ -287,7 +287,7 @@ export async function main(argv: readonly string[]): Promise<number> {
               repo: flagString(args, "repo"),
               since: flagString(args, "since"),
             }),
-          { context_notice: "", count: 0, truncated: false, events: [] },
+          { context_notice: CONTEXT_NOTICE, count: 0, truncated: false, events: [] },
           reportStoreReadError,
         ),
       )
