@@ -6629,24 +6629,59 @@
       "paths": "test/plugin,test/coordinator,test/core,test/runtime,test/script,test/rubric,test/release,test/agents,test/tui,packages/loop/test,packages/coordinator/test,script/gate/selfcleanup.ts,GLOSSARY.md,AGENTS.md,script/README.md",
       "branch": "wt/tmp-test-leak-cleanup",
       "worktree": "worktree/wt-tmp-test-leak-cleanup",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-10T06:05:15Z",
-      "activityAt": "2026-12-10T06:05:15Z",
-      "activity": "claimed tmp-test-leak-cleanup — ready for work",
+      "activityAt": "2026-12-10T06:18:10Z",
+      "activity": "submitted tmp-test-leak-cleanup — awaiting merge",
       "session": "ses_da1731d17ffeIqQrfop4y2iTcZ",
-      "sessionAt": "2026-12-10T06:05:15Z"
+      "sessionAt": "2026-12-10T06:05:15Z",
+      "submittedAt": "2026-12-10T06:18:10Z"
     },
     "work-wake-recap-no-compact": {
       "agent": "muse-ember",
       "paths": "src/plugin/setup.ts,src/plugin/host-hooks.ts,src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/work-watcher.ts,test/plugin/work-loop.test.ts,GLOSSARY.md,SPEC.md,docs/changelog.html",
       "branch": "wt/work-wake-recap-no-compact",
       "worktree": "worktree/wt-work-wake-recap-no-compact",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T06:06:11Z",
-      "activityAt": "2026-12-10T06:06:11Z",
-      "activity": "claimed work-wake-recap-no-compact — ready for work",
+      "activityAt": "2026-12-10T06:16:23Z",
+      "activity": "submitted work-wake-recap-no-compact — awaiting merge",
       "session": "ses_da1717cd5ffevesDI4tihJ2al1",
-      "sessionAt": "2026-12-10T06:06:11Z"
+      "sessionAt": "2026-12-10T06:06:11Z",
+      "submittedAt": "2026-12-10T06:16:23Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-10T06:16:23Z",
+      "forcedScopeFiles": [
+        "src/core/prompts/shared.ts"
+      ],
+      "mergedAt": "2026-12-10T06:23:30Z",
+      "mergedInto": "dev"
+    },
+    "build-missing-dist-dir": {
+      "agent": "muse-ember",
+      "paths": "script/gate/build.ts,test/script/build-freshness.test.ts,SPEC.md",
+      "branch": "wt/build-missing-dist-dir",
+      "worktree": "worktree/wt-build-missing-dist-dir",
+      "status": "submitted",
+      "createdAt": "2026-12-10T06:16:17Z",
+      "activityAt": "2026-12-10T06:23:14Z",
+      "activity": "submitted build-missing-dist-dir — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T06:16:17Z",
+      "submittedAt": "2026-12-10T06:23:14Z"
+    },
+    "docs-watch-dead-relative-links": {
+      "agent": "build",
+      "paths": "script/gate/docs-watch.ts,test/docs/docs-watch.test.ts",
+      "branch": "wt/docs-watch-dead-relative-links",
+      "worktree": "worktree/wt-docs-watch-dead-relative-links",
+      "status": "submitted",
+      "createdAt": "2026-12-10T06:17:18Z",
+      "activityAt": "2026-12-10T06:20:47Z",
+      "activity": "submitted docs-watch-dead-relative-links — awaiting merge",
+      "session": "ses_da21c9186ffeaIdaQyBW58pfCQ",
+      "sessionAt": "2026-12-10T06:17:18Z",
+      "submittedAt": "2026-12-10T06:20:47Z"
     }
   },
   "mergeLock": null,
