@@ -123,6 +123,9 @@ ADVANCEMENT_BIN="$COORDINATOR_BIN_DIR/advancement-checklist"
 
 DEV_BRANCH="dev"
 WORKTREE_DIR="worktree"
+# The CHECK_COMMAND env alias must be captured before the internal variable
+# below (and read_config) resets it to the config checkCommand value.
+CHECK_COMMAND_ENV="${CHECK_COMMAND:-}"
 CHECK_COMMAND=""
 # The legacy .term/changelog-pending entry stays shared during the migration window so a
 # pre-migration branch's note still passes submit scope; merge-next folds both locations.
@@ -229,14 +232,18 @@ warn_legacy_lease_path() {
 }
 
 # Resolve the check command for the merged tree. Precedence: the explicit
-# COORDINATOR_CHECK_CMD env override, the repo's config.checkCommand, then the
-# target repo's own package.json scripts.check. An empty result means the repo
-# declares no check at all; callers skip the gate with a notice rather than
-# failing every merge on a missing `check` script.
+# COORDINATOR_CHECK_CMD env override, its CHECK_COMMAND env alias, the repo's
+# config.checkCommand, then the target repo's own package.json scripts.check.
+# An empty result means the repo declares no check at all; callers skip the
+# gate with a notice rather than failing every merge on a missing `check` script.
 resolve_check_cmd() {
   local repo="$1"
   if [ -n "${COORDINATOR_CHECK_CMD:-}" ]; then
     printf '%s\n' "$COORDINATOR_CHECK_CMD"
+    return 0
+  fi
+  if [ -n "${CHECK_COMMAND_ENV:-}" ]; then
+    printf '%s\n' "$CHECK_COMMAND_ENV"
     return 0
   fi
   if [ -n "${CHECK_COMMAND:-}" ]; then
