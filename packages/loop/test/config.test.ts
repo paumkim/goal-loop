@@ -1,12 +1,23 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULTS, initConfig, loadConfig, loadConfigFromDir, configPath } from "../src/config.ts";
 
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = [];
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true });
+});
+const scratch = (prefix: string): string => {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  scratchDirs.push(dir);
+  return dir;
+};
+
 describe("loop config", () => {
   test("maxLoops defaults to the bounded five", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+    const cwd = scratch("loop-c-");
     const cfg = initConfig({ parent: "ses_parent", cwd });
     expect(DEFAULTS.maxLoops).toBe(5);
     expect(cfg.maxLoops).toBe(5);
@@ -14,20 +25,20 @@ describe("loop config", () => {
   });
 
   test("init and load keep a per-run maxLoops override", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+    const cwd = scratch("loop-c-");
     initConfig({ parent: "ses_parent", cwd, maxLoops: 9 });
     expect(loadConfig(cwd).maxLoops).toBe(9);
   });
 
   test("older configs without maxLoops load at the default", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+    const cwd = scratch("loop-c-");
     mkdirSync(join(cwd, DEFAULTS.dir), { recursive: true });
     writeFileSync(configPath(cwd), JSON.stringify({ parent: "ses_parent", dir: join(cwd, DEFAULTS.dir) }));
     expect(loadConfig(cwd).maxLoops).toBe(5);
   });
 
   test("malformed numeric init options fall back to defaults so the hard cap cannot be disabled", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+    const cwd = scratch("loop-c-");
     // A CLI flag with no value parses to NaN; JSON.stringify then writes it as null.
     const cfg = initConfig({
       parent: "ses_parent",
@@ -46,7 +57,7 @@ describe("loop config", () => {
   });
 
   test("malformed numeric values in config.json load at defaults", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+    const cwd = scratch("loop-c-");
     mkdirSync(join(cwd, DEFAULTS.dir), { recursive: true });
     writeFileSync(configPath(cwd), JSON.stringify({
       parent: "ses_parent",
@@ -64,7 +75,7 @@ describe("loop config", () => {
   });
 
   test("wrong-shaped fields warn once per distinct value and fall back, absent fields stay silent", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+    const cwd = scratch("loop-c-");
     mkdirSync(join(cwd, DEFAULTS.dir), { recursive: true });
     // `dir: 42` previously became the queue path "42"; string caps/agents silently read as defaults.
     writeFileSync(configPath(cwd), JSON.stringify({
@@ -97,56 +108,56 @@ describe("loop config", () => {
 
   test("maxLoops=0 or negative is clamped to 1 so the loop cannot silently do no work", () => {
     for (const maxLoops of [0, -3]) {
-      const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+      const cwd = scratch("loop-c-");
       const cfg = initConfig({ parent: "ses_parent", cwd, maxLoops });
       expect(cfg.maxLoops).toBe(1);
       expect(loadConfig(cwd).maxLoops).toBe(1);
     }
     // And from a hand-written config.json, not only init().
-    const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+    const cwd = scratch("loop-c-");
     mkdirSync(join(cwd, DEFAULTS.dir), { recursive: true });
     writeFileSync(configPath(cwd), JSON.stringify({ parent: "ses_parent", maxLoops: 0 }));
     expect(loadConfig(cwd).maxLoops).toBe(1);
   });
 
   test("minQueue below 1 is clamped so the planner can always stock the queue", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+    const cwd = scratch("loop-c-");
     expect(initConfig({ parent: "ses_parent", cwd, minQueue: 0 }).minQueue).toBe(1);
   });
 
   test("a missing config still reports no config and the init hint", () => {
-    const dir = mkdtempSync(join(tmpdir(), "loop-cfg-"));
+    const dir = scratch("loop-cfg-");
     expect(() => loadConfigFromDir(dir)).toThrow(`loop: no config at ${join(dir, "config.json")}. Run: loop init --parent <session-id>`);
   });
 
   test("a config path under a regular file proves absence (ENOTDIR) and reports no config", () => {
-    const dir = mkdtempSync(join(tmpdir(), "loop-cfg-"));
+    const dir = scratch("loop-cfg-");
     const fileAsDir = join(dir, "not-a-dir");
     writeFileSync(fileAsDir, "");
     expect(() => loadConfigFromDir(fileAsDir)).toThrow(`loop: no config at ${join(fileAsDir, "config.json")}. Run: loop init --parent <session-id>`);
   });
 
   test("a malformed config reports the read failure, not a missing config", () => {
-    const dir = mkdtempSync(join(tmpdir(), "loop-cfg-"));
+    const dir = scratch("loop-cfg-");
     writeFileSync(join(dir, "config.json"), "{ not json");
     expect(() => loadConfigFromDir(dir)).toThrow(`loop: could not read config at ${join(dir, "config.json")}:`);
     expect(() => loadConfigFromDir(dir)).not.toThrow("no config at");
   });
 
   test("an unreadable config (a directory in its place) reports the read failure", () => {
-    const dir = mkdtempSync(join(tmpdir(), "loop-cfg-"));
+    const dir = scratch("loop-cfg-");
     mkdirSync(join(dir, "config.json"), { recursive: true });
     expect(() => loadConfigFromDir(dir)).toThrow(`loop: could not read config at ${join(dir, "config.json")}:`);
   });
 
   test("a null JSON config reports the missing parent, not a TypeError", () => {
-    const dir = mkdtempSync(join(tmpdir(), "loop-cfg-"));
+    const dir = scratch("loop-cfg-");
     writeFileSync(join(dir, "config.json"), "null");
     expect(() => loadConfigFromDir(dir)).toThrow(`loop: config at ${join(dir, "config.json")} has no parent session id`);
   });
 
   test("cliPath defaults to an absolute launcher that exists", () => {
-    const cwd = mkdtempSync(join(tmpdir(), "loop-c-"));
+    const cwd = scratch("loop-c-");
     const cfg = initConfig({ parent: "ses_parent", cwd });
     expect(cfg.cliPath).toBeDefined();
     expect(cfg.cliPath!.startsWith("/")).toBe(true);

@@ -2,7 +2,7 @@
  * Unit tests for the read-only diagnostics report. Importing the module has no side effects —
  * main() only runs under import.meta.main, so no filesystem scan happens on import.
  */
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -17,9 +17,14 @@ import {
   summarizeArtifacts,
 } from "../../script/diag/diagnostics-summary.ts"
 
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
 const scratch = () => {
   const dir = mkdtempSync(join(tmpdir(), "goal-diag-"))
-  process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
+  scratchDirs.push(dir)
   return dir
 }
 

@@ -1,12 +1,23 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { resolveConfig } from "../../src/core/foundation/config.ts"
 import type { CommitPolicy, Notice, UsageSnapshot } from "../../src/core/foundation/types.ts"
 import { GoalController } from "../../src/runtime/controller.ts"
 import type { BackgroundWork, Clock, EvaluationResult, StoragePort, VerifyRequest, VerifyResult } from "../../src/runtime/ports.ts"
 import { GoalStore } from "../../src/runtime/store.ts"
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
+function scratch(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  scratchDirs.push(dir)
+  return dir
+}
 
 const SID = "ses_1"
 const DIR = "C:/work/project"
@@ -304,7 +315,7 @@ describe("verification tail on the record (dashboard evidence)", () => {
 describe("commit sha on ledger entries (the verdict lands on a commit the reader can inspect)", () => {
   const SHA = "a3f5c8e91d4b6f7061728394a5b6c7d8e9f0a1b2"
   const repoDir = (() => {
-    const dir = mkdtempSync(join(tmpdir(), "goalv2-sha-repo-"))
+    const dir = scratch("goalv2-sha-repo-")
     const gitDir = join(dir, ".git")
     mkdirSync(join(gitDir, "refs", "heads"), { recursive: true })
     writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/main\n")
@@ -324,7 +335,7 @@ describe("commit sha on ledger entries (the verdict lands on a commit the reader
   test("outside a repository the sha is absent — never guessed, never fabricated", async () => {
     // A bare temp dir is outside any repository on every platform (the harness's C:/work/project
     // sentinel resolves inside this checkout on Linux and would trip findRepository's walk-up).
-    const h = harness({}, { directory: mkdtempSync(join(tmpdir(), "goalv2-sha-nonrepo-")) })
+    const h = harness({}, { directory: scratch("goalv2-sha-nonrepo-") })
     await h.set()
     h.verdicts.push(met())
     await h.turn(1)
@@ -339,7 +350,7 @@ describe("verification gate under an unknown HEAD", () => {
     symlinkSync(path, path)
   }
   const unknownHeadDir = (() => {
-    const dir = mkdtempSync(join(tmpdir(), "goalv2-head-unknown-"))
+    const dir = scratch("goalv2-head-unknown-")
     const gitDir = join(dir, ".git")
     mkdirSync(join(gitDir, "refs", "heads"), { recursive: true })
     writeFileSync(join(gitDir, "refs", "heads", "main"), "a".repeat(40) + "\n")
@@ -347,7 +358,7 @@ describe("verification gate under an unknown HEAD", () => {
     return dir
   })()
   const unbornDir = (() => {
-    const dir = mkdtempSync(join(tmpdir(), "goalv2-head-unborn-"))
+    const dir = scratch("goalv2-head-unborn-")
     const gitDir = join(dir, ".git")
     mkdirSync(join(gitDir, "refs", "heads"), { recursive: true })
     writeFileSync(join(gitDir, "HEAD"), "ref: refs/heads/main\n")

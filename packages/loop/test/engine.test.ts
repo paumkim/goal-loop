@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Engine, type Config, type OpenCode } from "../src/engine.ts";
@@ -31,8 +31,14 @@ class FakeAPI implements OpenCode {
   }
 }
 
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = [];
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true });
+});
 function setup(overrides: Partial<Config> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "loop-e-"));
+  scratchDirs.push(dir);
   const cfg: Config = {
     parent: "ses_parent", dir, minQueue: 3, staleMs: 60_000,
     plannerAgent: "general", planCooldownMs: 120_000, maxLoops: 5, ...overrides,

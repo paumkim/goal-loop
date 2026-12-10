@@ -1,13 +1,18 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { branchExists, coordinatorRoot, currentBranch, detectCoordinator, findRepository, headSha, headShaState, resolveCommitPolicy, resolveProjectRoot } from "../../src/core/coordinator/git.ts"
 
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
 /** A throwaway directory that is removed when the test ends. */
 function scratch(): string {
   const dir = mkdtempSync(join(tmpdir(), "goal-git-"))
-  process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
+  scratchDirs.push(dir)
   return dir
 }
 

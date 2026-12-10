@@ -13,10 +13,17 @@ import { join } from "node:path"
 export const isMessageWake = (prompt: { text?: unknown }): boolean =>
   String(prompt?.text ?? "").includes("— reply: goal_msg_send to")
 
+/** Repositories created by repository()/repositoryWithBranch(), removed by cleanupRepositories(). Test files register it via afterAll: `process.on("exit")` never fires under `bun test`, and a module-level afterAll here would only fire for the first importing file. */
+const repositoryDirs: string[] = []
+export function cleanupRepositories(): void {
+  for (const dir of repositoryDirs) rmSync(dir, { recursive: true, force: true })
+  repositoryDirs.length = 0
+}
+
 /** A throwaway git repository with a `dev` branch. */
 export function repository(): string {
   const dir = mkdtempSync(join(tmpdir(), "goal-loop-"))
-  process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
+  repositoryDirs.push(dir)
   const git = join(dir, ".git")
   mkdirSync(join(git, "refs", "heads"), { recursive: true })
   writeFileSync(join(git, "refs", "heads", "dev"), "0".repeat(40))
@@ -26,7 +33,7 @@ export function repository(): string {
 /** A throwaway git repository whose only branch is `branch` (HEAD points there). */
 export function repositoryWithBranch(branch: string): string {
   const dir = mkdtempSync(join(tmpdir(), "goal-loop-moved-"))
-  process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
+  repositoryDirs.push(dir)
   const git = join(dir, ".git")
   mkdirSync(join(git, "refs", "heads"), { recursive: true })
   writeFileSync(join(git, "refs", "heads", branch), "0".repeat(40))

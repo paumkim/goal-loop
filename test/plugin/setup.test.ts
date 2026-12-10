@@ -1,11 +1,17 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
 import { STANDBY_PREFIX, standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
 import { mergeTurnWakeText } from "../../src/core/prompts.ts"
-import { isMessageWake, repository, repositoryWithBranch, coordinatorRepository, coordinatorWorktree, standbyToolContext, captureStandbyTick, settle, context } from "./helpers"
+import { isMessageWake, repository, repositoryWithBranch, coordinatorRepository, coordinatorWorktree, standbyToolContext, captureStandbyTick, settle, context, cleanupRepositories } from "./helpers"
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
+afterAll(cleanupRepositories)
 import { createRpcWiring } from "../../src/plugin/host-adapters.ts"
 import { GoalRpc } from "../../src/runtime/rpc.ts"
 
@@ -481,7 +487,7 @@ describe("plugin setup", () => {
   })
   test("no commit rule outside a git repository", async () => {
     const directory = mkdtempSync(join(tmpdir(), "goal-plain-"))
-    process.on("exit", () => rmSync(directory, { recursive: true, force: true }))
+    scratchDirs.push(directory)
     const { ctx, calls } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {

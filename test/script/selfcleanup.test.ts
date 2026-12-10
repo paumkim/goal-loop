@@ -5,18 +5,20 @@
  * never the live .goal-loop.
  */
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseJsonStream } from "../../src/core/coordinator/advancement-ledger.ts"
 import {
   LEDGER_TAIL_MAX_BYTES,
+  TMP_PRUNE_MAX_AGE_MS,
   alignedTailStart,
   compactLedger,
   parseSelfcleanupArgs,
   planLedgerCompaction,
   planRuntimePrune,
   planTailTrim,
+  planTmpPrune,
   runSelfcleanup,
 } from "../../script/gate/selfcleanup.ts"
 
@@ -165,10 +167,108 @@ describe("planRuntimePrune", () => {
   })
 })
 
+describe("planTmpPrune", () => {
+  test("only stale dirs from this repo's mkdtemp families: never fresh dirs, other projects' dirs, wrong suffix shapes, files, or symlinks", () => {
+    const dir = tempDir("selfcleanup-tmp-")
+    try {
+      const now = Date.now()
+      const old = new Date(now - TMP_PRUNE_MAX_AGE_MS - 1000)
+      const fresh = new Date(now)
+      const staleDir = (name: string, when: Date): string => {
+        const path = join(dir, name)
+        mkdirSync(path)
+        writeFileSync(join(path, "marker.txt"), "x")
+        utimesSync(path, when, when)
+        return path
+      }
+      const planned: string[] = []
+      planned.push(staleDir("goal-git-AbC123", old))
+      planned.push(staleDir("loop-e-AbC123", old))
+      planned.push(staleDir("adv-check-AbC123", old))
+      planned.push(staleDir("coordinator-races-AbC123", old))
+      planned.push(staleDir("goalv2-sha-repo-AbC123", old))
+      staleDir("goal-bootstrap-AbC123", fresh)
+      staleDir("other-AbC123", old)
+      staleDir("goal-git-AbC12", old)
+      staleDir("goal-abcdef", old)
+      const target = staleDir("target-dir", old)
+      symlinkSync(target, join(dir, "goal-link-AbC123"))
+      const file = join(dir, "goal-file-AbC123")
+      writeFileSync(file, "x")
+      utimesSync(file, old, old)
+
+      expect(planTmpPrune(dir, now).sort()).toEqual(planned.sort())
+      expect(existsSync(target)).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a missing temp root plans nothing instead of failing", () => {
+    const dir = tempDir("selfcleanup-tmp-")
+    try {
+      expect(planTmpPrune(join(dir, "gone"), Date.now())).toEqual([])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("runSelfcleanup tmp step", () => {
+  test("dry run reports stale scratch dirs without removing them; apply removes them", () => {
+    const dir = tempDir("selfcleanup-tmp-run-")
+    try {
+      const tmpRoot = join(dir, "tmp")
+      mkdirSync(tmpRoot)
+      const stale = join(tmpRoot, "goal-git-AbC123")
+      mkdirSync(stale)
+      const old = new Date(Date.now() - TMP_PRUNE_MAX_AGE_MS - 1000)
+      utimesSync(stale, old, old)
+
+      const dry = runSelfcleanup({ root: dir, mainRoot: dir, apply: false, only: ["tmp"], tmpRoot })
+      expect(dry.failed).toBe(false)
+      expect(dry.lines).toEqual([expect.stringContaining("tmp: pending")])
+      expect(existsSync(stale)).toBe(true)
+
+      const applied = runSelfcleanup({ root: dir, mainRoot: dir, apply: true, only: ["tmp"], tmpRoot })
+      expect(applied.failed).toBe(false)
+      expect(applied.lines).toEqual([expect.stringContaining("tmp: fixed")])
+      expect(existsSync(stale)).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("test scratch cleanup regression pin", () => {
+  test("no test file registers an exit handler for cleanup (it never fires under bun test; tracked afterAll cleanup instead)", () => {
+    const repoRoot = join(import.meta.dir, "..", "..")
+    const roots = ["test", "packages/loop/test", "packages/coordinator/test", "packages/local-context/test", "packages/repo-map/test"]
+    // Built by concatenation so this file does not itself contain the needle.
+    const needle = 'process.on("ex' + 'it",'
+    const offenders: string[] = []
+    const walk = (path: string): void => {
+      for (const entry of readdirSync(path, { withFileTypes: true })) {
+        const child = join(path, entry.name)
+        if (entry.isDirectory()) {
+          if (entry.name !== "node_modules") walk(child)
+        } else if (entry.name.endsWith(".ts") && readFileSync(child, "utf8").includes(needle)) {
+          offenders.push(child.slice(repoRoot.length + 1))
+        }
+      }
+    }
+    for (const root of roots) {
+      const path = join(repoRoot, root)
+      if (existsSync(path)) walk(path)
+    }
+    expect(offenders).toEqual([])
+  })
+})
+
 describe("parseSelfcleanupArgs", () => {
   test("defaults to a dry run over every step; --apply and --only narrow it", () => {
     expect(parseSelfcleanupArgs([]).apply).toBe(false)
-    expect(parseSelfcleanupArgs([]).only.length).toBe(6)
+    expect(parseSelfcleanupArgs([]).only.length).toBe(7)
     expect(parseSelfcleanupArgs(["--apply", "--only", "ledger,backlog"])).toEqual({ apply: true, only: ["ledger", "backlog"] })
   })
 

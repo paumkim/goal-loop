@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
-import { repository, context, judgeVerdict, evidence, waitFor } from "./helpers"
+import { repository, context, judgeVerdict, evidence, waitFor, cleanupRepositories } from "./helpers"
+afterAll(cleanupRepositories)
 
 describe("injected wakes never resume a paused goal", () => {
   const pausedRecord = (directory: string) => ({

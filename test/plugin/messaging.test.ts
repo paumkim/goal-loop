@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { AGENT_MESSAGE_INTERPRETATION, PEER_PARENTS_HINT } from "../../src/core/prompts.ts"
 import { isMergeTurnWakeText, mergeObligationKey, mergeTurnWakeText, STANDBY_PREFIX, standbyKey } from "../../src/core/coordinator/coordinator-wait.ts"
-import { isMessageWake, repository, context } from "./helpers"
+import { isMessageWake, repository, context, cleanupRepositories } from "./helpers"
+afterAll(cleanupRepositories)
 import { setupMessaging } from "../../src/plugin/hooks/messaging.ts"
 
 describe("agent-to-agent messaging (enabled with the plugin)", () => {

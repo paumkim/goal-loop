@@ -3,7 +3,7 @@
  * recovers a stalled/queued goal, `/loop clear` really stopping the loop, and duplicate admission
  * collapsing. These exercise the real adapter against a temp queue dir and a fake OpenCode API.
  */
-import { beforeEach, describe, expect, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -35,7 +35,16 @@ class FakeAPI implements OpenCode {
   }
 }
 
-const tmp = () => mkdtempSync(join(tmpdir(), "loop-adapter-"))
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
+const tmp = () => {
+  const dir = mkdtempSync(join(tmpdir(), "loop-adapter-"))
+  scratchDirs.push(dir)
+  return dir
+}
 
 /** An OpenCode API whose parent prompt throws while `failing()` holds; child (planner) prompts always land. */
 const flagApi = (failing: () => boolean) => {

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -6,10 +6,15 @@ import { join } from "node:path"
 import { ensureMaintenanceScaffold, ensureStartupScaffold } from "../../src/core/foundation/bootstrap.ts"
 import { MAINTENANCE_END_MARKER, MAINTENANCE_START_MARKER } from "../../src/core/foundation/workflow.ts"
 
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
 /** A throwaway directory that is removed when the test ends. */
 function scratch(): string {
   const dir = mkdtempSync(join(tmpdir(), "goal-maintenance-"))
-  process.on("exit", () => rmSync(dir, { recursive: true }))
+  scratchDirs.push(dir)
   return dir
 }
 

@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { COLD_REPLAY, RECAP_MAX_CHARS, RECAP_MAX_LINES } from "../../src/index.ts"
 import { handoffPathForSession } from "../../src/plugin/goal-loop/work-directive.ts"
-import { repository, context } from "./helpers"
+import { repository, context, cleanupRepositories } from "./helpers"
+afterAll(cleanupRepositories)
 
 describe("/reset-context drops context in place", () => {
   test("the command compacts the same session and the hook installs an empty checkpoint", async () => {

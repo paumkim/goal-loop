@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import plugin from "../../index.ts"
 import { createHarness, evaluatorChildBySession } from "../../src/harness.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../../src/core/judging/evaluator-agent.ts"
-import { repository, context, judgeVerdict, evidence, waitFor } from "./helpers"
+import { repository, context, judgeVerdict, evidence, waitFor, cleanupRepositories } from "./helpers"
+afterAll(cleanupRepositories)
 
 describe("the generate hook makes evaluator replies text-only (empty-verdict root cause)", () => {
   test("tools are removed and output bounded only on the judge child, never on the working session", async () => {

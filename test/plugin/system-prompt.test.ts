@@ -1,11 +1,17 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
 import { EVALUATOR_AGENT_ID, EVALUATOR_SYSTEM_PROMPT } from "../../src/core/judging/evaluator-agent.ts"
 import { AGENT_MESSAGE_INTERPRETATION } from "../../src/core/prompts.ts"
-import { repository, coordinatorRepository, context } from "./helpers"
+import { repository, coordinatorRepository, context, cleanupRepositories } from "./helpers"
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
+afterAll(cleanupRepositories)
 
 describe("the judge child's system prefix (CXXXVIII, opencode free gate)", () => {
   const systemParts = () => [
@@ -134,7 +140,7 @@ describe("the standing coordinator activation rule", () => {
 
   test("a directory with no git repository gets no lease rule", async () => {
     const directory = mkdtempSync(join(tmpdir(), "goal-nogit-"))
-    process.on("exit", () => rmSync(directory, { recursive: true, force: true }))
+    scratchDirs.push(directory)
     const { ctx, hooks } = context(directory)
     const dispose = await (plugin as any).setup(ctx)
     try {

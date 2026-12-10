@@ -5,9 +5,10 @@
  * accumulate one per deleted session for the life of the plugin — and a stale reset mark would
  * still install a cold checkpoint if the compaction hook ever ran for that id again.
  */
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
-import { context, repository, settle } from "./helpers"
+import { context, repository, settle, cleanupRepositories } from "./helpers"
+afterAll(cleanupRepositories)
 
 type ScriptedEvent = { readonly id: string; readonly type: string; readonly data: { readonly sessionID: string } }
 

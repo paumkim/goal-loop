@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -53,10 +53,15 @@ interface FakeOptions {
 }
 
 /** Enough of a host context to load the plugin and deliver terminal events. */
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
 function fakeContext(reportText: string, eventTypes: readonly string[], options: FakeOptions = {}) {
   const { parentID, prompts, repeat = 1, eventID = "terminal", failFirstSet } = options
   const directory = mkdtempSync(join(tmpdir(), "goal-session-report-"))
-  process.on("exit", () => rmSync(directory, { recursive: true, force: true }))
+  scratchDirs.push(directory)
   const git = join(directory, ".git")
   mkdirSync(join(git, "refs", "heads"), { recursive: true })
   writeFileSync(join(git, "HEAD"), "ref: refs/heads/dev\n")
