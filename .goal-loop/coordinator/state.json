@@ -7683,6 +7683,21 @@
       "submittedAt": "2026-12-10T20:41:54Z",
       "mergedAt": "2026-12-10T20:44:58Z",
       "mergedInto": "dev"
+    },
+    "harness-run-process-coverage": {
+      "agent": "subq-savant",
+      "paths": "packages/harness/test/run.test.ts,packages/harness/src/run.ts,docs/changelog.html,SPEC.md",
+      "branch": "wt/harness-run-process-coverage",
+      "worktree": "worktree/wt-harness-run-process-coverage",
+      "status": "done",
+      "createdAt": "2026-12-10T20:50:52Z",
+      "activityAt": "2026-12-10T20:52:32Z",
+      "activity": "submitted harness-run-process-coverage — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T20:50:52Z",
+      "submittedAt": "2026-12-10T20:52:32Z",
+      "mergedAt": "2026-12-10T20:55:38Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
