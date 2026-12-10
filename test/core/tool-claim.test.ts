@@ -25,6 +25,16 @@ describe("toolAvailabilityNudge", () => {
     expect(toolAvailabilityNudge([{ role: "assistant", text: "goal_msg_read is not available here, so I skipped the inbox." }])).toContain("goal_msg_read")
   })
 
+  test("a claim that goal_handoff_path is unavailable yields the reminder too", () => {
+    const nudge = toolAvailabilityNudge([
+      assistant("goal_handoff_path isn't available in this session, so I guessed the handoff path manually."),
+    ])
+    expect(nudge).toBeDefined()
+    expect(nudge).toContain("goal_handoff_path")
+    expect(nudge).toContain('search("goal_handoff_path")')
+    expect(nudge).toContain("please use it")
+  })
+
   test("ordinary prose about a tool that worked is not a claim", () => {
     expect(toolAvailabilityNudge([assistant("goal_reset_context worked; context is trimmed to the recap.")])).toBeUndefined()
   })
