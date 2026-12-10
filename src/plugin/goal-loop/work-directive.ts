@@ -1,7 +1,7 @@
 /**
  * Raw `work` / `stop` directive handling for the prompt hook, modeled on the raw `/loop`
  * directive in `./raw-directive.ts`. Typing exactly `work` resets the session's context cold
- * (`goal_reset_context` with `WORK_RECAP`); the post-reset turn then runs one careful-agent
+ * (`goal_reset_context` with `workRecap()`); the post-reset turn then runs one careful-agent
  * cycle distilled into the recap. Typing `work` again runs another cycle — there is
  * deliberately no wake automation: the earlier 1-minute host automation fired while the
  * session was still active, and its idle gate depended on the agent knowing how long it had
@@ -63,9 +63,6 @@ export interface WorkDirectiveDeps {
 /** Name of the legacy wake automation (earlier design, now removed); `work`/`stop` delete leftovers by this name. */
 export const WORK_AUTOMATION_NAME = "Work Loop"
 
-/** Legacy shared path, retained for compatibility; session handoffs use `handoffPathForSession`. */
-export const HANDOFF_PATH = ".goal-loop/handoff.md"
-
 /** Session-specific handoff note, relative to the session's project directory. */
 export const handoffPathForSession = (sessionID: string): string => `.goal-loop/handoff-${encodeURIComponent(sessionID)}.md`
 
@@ -80,8 +77,8 @@ export const removeSessionHandoff = (projectDirectory: string, sessionID: string
  * text does not fit the cap, which is why no automation carried it anymore either).
  * Selection is batched per theme/subsystem, never the smallest slice: the watcher re-wakes
  * every idle minute, so one tiny item per wake turns a single audit into dozens of leases.
- * HANDOFF covers what the fixed recap cannot: the previous cycle's one-shot note at
- * `HANDOFF_PATH`, read+deleted first (verify-or-discard, never carried forward) and rewritten
+ * HANDOFF covers what the fixed recap cannot: the previous cycle's one-shot note
+ * (via `goal_handoff_path`), read+deleted first (verify-or-discard, never carried forward) and rewritten
  * before the report only when the next cycle needs facts no commit/backlog/spec already holds.
  *
  * The BELT line carries how many times this step has been offered since the loop was
@@ -118,9 +115,6 @@ export function workRecap(stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS)
     "WAKE: 1 min fully idle post-report re-triggers (none → retry).",
   ].join("\n")
 }
-
-/** The recap for a manual `work` start (belt step 1); watcher wakes pass their persisted step instead. */
-export const WORK_RECAP = workRecap()
 
 /**
  * The rewritten prompt for a `work` start: hand the session to autonomous mode, reset, stop there.

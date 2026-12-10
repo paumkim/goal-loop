@@ -29,7 +29,7 @@ const STEP_MAX_CHARS = 60
 
 /**
  * The six checks the goal-loop repository itself offers, in wake order: the default for
- * callers with no project directory (direct tests, `WORK_RECAP`). A live session resolves
+ * callers with no project directory (direct tests, `workRecap()`). A live session resolves
  * `beltStepsFor(directory)` instead.
  */
 export const BELT_STEPS: readonly BeltStep[] = [
