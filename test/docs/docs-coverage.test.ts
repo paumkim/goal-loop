@@ -2,11 +2,13 @@
  * Docs coverage gate — the narrow, named check the /loop armed for the docs workstream.
  *
  * docs/config.html is the page that documents every option `resolveConfig()` accepts. This suite
- * pins two mechanical presences there, no more:
+ * pins three mechanical presences there, no more:
  *   1. Every `DEFAULTS` key (src/core/foundation/config.ts), by its documented option name, appears as a row
  *      in the config.html options table.
  *   2. Every `GOAL_LOOP_*` env var referenced in src/core/foundation/config.ts — the module `resolveConfig`
  *      lives in, i.e. exactly the env surface resolveConfig reads — appears in docs/config.html.
+ *   3. docs/index.html's description of this gate names the live `GOAL_LOOP_*` prefix, not the retired
+ *      `OPENCODE_GOAL_*` one (config.ts reads only `GOAL_LOOP_*`; see name-fields.test.ts on the rename).
  *
  * The value-level pins (documented default === code default) live in config-defaults.test.ts; the
  * src-wide bidirectional token pin lives in env-vars.test.ts. This gate is the presence floor and is
@@ -21,6 +23,7 @@ import { DEFAULTS } from "../../src/core/foundation/config.ts"
 
 const ROOT = join(import.meta.dir, "..", "..")
 const configHtml = readFileSync(join(ROOT, "docs", "config.html"), "utf8")
+const indexHtml = readFileSync(join(ROOT, "docs", "index.html"), "utf8")
 const configSource = readFileSync(join(ROOT, "src", "core", "foundation", "config.ts"), "utf8")
 
 /** docs/config.html options table: `<tr><td><code>name</code></td><td>TYPE</td><td>default</td>…` rows. */
@@ -76,6 +79,12 @@ describe("docs coverage gate — docs/config.html covers the resolveConfig surfa
   test("every GOAL_LOOP_* env var resolveConfig reads appears in docs/config.html", () => {
     const missing = sorted(new Set([...configEnvVars()].filter((token) => !configHtml.includes(token))))
     expect(missing, `docs/config.html is missing env var(s) read by resolveConfig: ${missing.join(", ")}`).toEqual([])
+  })
+
+  test("docs/index.html names the live GOAL_LOOP_* env prefix, not the retired OPENCODE_GOAL_* one", () => {
+    // index.html describes this gate; the retired prefix (see name-fields.test.ts) must not be presented as the surface resolveConfig reads.
+    expect(indexHtml.includes("OPENCODE_GOAL_*"), "docs/index.html still presents the retired OPENCODE_GOAL_* prefix").toBe(false)
+    expect(indexHtml.includes("GOAL_LOOP_*"), "docs/index.html must describe the gate as pinning GOAL_LOOP_* vars").toBe(true)
   })
 
   test("the DEFAULTS key set and the documented-name map are in one-to-one correspondence (no key left unmapped)", () => {
