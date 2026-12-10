@@ -169,6 +169,19 @@ describe("queue event log", () => {
     expect(doneIds).toEqual([Q.goalId("first"), Q.goalId("third")].sort());
   });
 
+  test("compact keeps the most recent planner marker by at, not the last first-seen", () => {
+    const p = join(tmp(), "queue.jsonl");
+    // First-seen order is 300, 100, 200; most recent by `at` (what lastPlan reads) is 300.
+    Q.notePlan(p, 300);
+    Q.notePlan(p, 100);
+    Q.notePlan(p, 200);
+    expect(Q.lastPlan(p)).toBe(300);
+    const r = Q.compact(p, 20);
+    expect(r.removed).toBe(2);
+    expect(Q.lastPlan(p)).toBe(300);
+    expect(Q.load(p).filter((g) => g.state === "planner").map((g) => g.id)).toEqual(["plan-300"]);
+  });
+
   test("compact with a zero cap keeps no done goals, not all of them", () => {
     const p = join(tmp(), "queue.jsonl");
     for (let i = 0; i < 3; i++) {

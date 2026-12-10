@@ -303,7 +303,8 @@ export function compact(path: string, maxDone: number): { kept: number; removed:
     const keepDone = Number.isFinite(maxDone) ? Math.max(0, Math.floor(maxDone)) : doneGoals.length;
     // `load` returns first-seen order, so keep the most recently finished by `at`, not by position.
     const doneIds = new Set((keepDone === 0 ? [] : doneGoals.sort((a, b) => a.at - b.at).slice(-keepDone)).map((g) => g.id));
-    const planIds = new Set(goals.filter((g) => g.state === "planner").slice(-1).map((g) => g.id));
+    // Same by-`at` rule as done goals (and `lastPlan`): keep the most recent planner marker, not the last first-seen.
+    const planIds = new Set(goals.filter((g) => g.state === "planner").sort((a, b) => a.at - b.at).slice(-1).map((g) => g.id));
     const keep = goals.filter(
       (g) => (g.state !== "done" || doneIds.has(g.id)) && (g.state !== "planner" || planIds.has(g.id)),
     );
