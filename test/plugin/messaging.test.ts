@@ -370,6 +370,39 @@ describe("agent-to-agent messaging (enabled with the plugin)", () => {
     }
   })
 
+  test("a drain failure after a landed prompt does not re-steer a duplicate wake", async () => {
+    const { ctx, calls, storage, sessionParents } = context(repository())
+    sessionParents.set("ses_worker_B", "ses_parent_B")
+    // Fail only the drain write: the 1st set to the owner inbox is messaging.send, the 2nd is the
+    // drainDelivered write-back after the host already accepted the steer prompt.
+    const originalSet = ctx.storage.set
+    let inboxWrites = 0
+    ;(ctx as any).storage.set = async (key: string, value: unknown) => {
+      if (key === "goal/msg/v1/ses_parent_B") {
+        inboxWrites++
+        if (inboxWrites === 2) throw new Error("storage down")
+      }
+      return originalSet(key, value)
+    }
+    const dispose = await (plugin as any).setup(ctx)
+    try {
+      const send = calls.tools.find((tool: any) => tool.name === "goal_msg_send")
+      const first = await send.execute({ to: "ses_worker_B", text: "drain race body" }, toolContext("ses_worker_A"))
+      // The prompt landed, so the wake counts as delivered: no fallback re-steer to the owner, and
+      // the sender is not told the wake failed.
+      expect(first.content).not.toContain("wake failed")
+      const wakes = calls.prompts.filter((p: any) => String(p.text).includes("drain race body"))
+      expect(wakes).toHaveLength(1)
+      expect(wakes[0].sessionID).toBe("ses_worker_B")
+      // The undrained copy stays as the manual goal_msg_read fallback, matching the standby path.
+      const read = calls.tools.find((tool: any) => tool.name === "goal_msg_read")
+      expect((await read.execute({}, toolContext("ses_worker_B"))).content).toContain("drain race body")
+      expect(storage.has("goal/msg/v1/ses_parent_B")).toBe(true)
+    } finally {
+      await dispose()
+    }
+  })
+
   test("a refused wake falls back to the owner session and the next message retries", async () => {
     const { ctx, calls, sessionParents } = context(repository())
     sessionParents.set("ses_worker_B", "ses_parent_B")
