@@ -7833,6 +7833,21 @@
       "submittedAt": "2026-12-10T23:10:10Z",
       "mergedAt": "2026-12-10T23:20:44Z",
       "mergedInto": "dev"
+    },
+    "installer-dry-run-preview": {
+      "agent": "build",
+      "paths": "install.sh,test/release/cli-installer.test.ts",
+      "branch": "wt/installer-dry-run-preview",
+      "worktree": "worktree/wt-installer-dry-run-preview",
+      "status": "done",
+      "createdAt": "2026-12-10T23:27:28Z",
+      "activityAt": "2026-12-10T23:31:43Z",
+      "activity": "submitted installer-dry-run-preview — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T23:27:28Z",
+      "submittedAt": "2026-12-10T23:31:43Z",
+      "mergedAt": "2026-12-10T23:34:52Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
