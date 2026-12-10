@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, symlinkSync, chmodSync } from "node:fs"
+import { copyFileSync, mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, lstatSync, symlinkSync, chmodSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -591,6 +591,38 @@ describe("coordinator merge-next", () => {
     expect(after.leases["record-clean"].submittedAt).toBeTruthy()
     // No stash files leak into the coordinator directory.
     expect(readdirSync(join(dir, ".goal-loop", "coordinator")).filter((f: string) => f.startsWith(".state-stash."))).toEqual([])
+  })
+
+  test("a merge whose docs-auto rotates the changelog commits the archive write", () => {
+    setup("true")
+    // The real docs-auto with the modules it imports: merge-next only runs it when the
+    // merged tree carries it.
+    const repoRoot = join(import.meta.dir, "..", "..")
+    mkdirSync(join(dir, "script", "gate"), { recursive: true })
+    mkdirSync(join(dir, "script", "diag"), { recursive: true })
+    for (const rel of ["script/gate/docs-auto.ts", "script/gate/docs-watch.ts", "script/diag/spec-anchors.ts"]) {
+      copyFileSync(join(repoRoot, rel), join(dir, rel))
+    }
+    // Over the archival threshold: the merge's docs-auto step moves the oldest notes into
+    // specs/archive/changelog-behavior-changes.html, which does not exist yet. The archive
+    // write used to stay uncommitted in the merge worktree (committed paths were only the
+    // live pages), so the notes vanished from docs/changelog.html and never reached the archive.
+    mkdirSync(join(dir, "docs"), { recursive: true })
+    const notes = Array.from({ length: 81 }, (_, i) => `<!-- behavior-change: n${String(i).padStart(3, "0")} — body -->`)
+    writeFileSync(join(dir, "docs", "changelog.html"), `<!doctype html><html><body>\n${notes.join("\n")}\n</body></html>\n`)
+    writeFileSync(
+      join(dir, "SPEC.md"),
+      "# SPEC\n\n<!-- per-slug-workstreams:start -->\n<!-- per-slug-workstreams:end -->\n",
+    )
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "docs rotation fixture"], "2026-11-01T10:05:00+00:00")
+    const wt = claimCommitSubmit("docs-rotate", { FILE: "x\n" }, "2026-11-02T10:00:00+00:00")
+    const result = run(wt, ["merge-next"])
+    expect(result.status).toBe(0)
+    expect(fileOnDev("specs/archive/changelog-behavior-changes.html").stdout).toContain("behavior-change: n000 ")
+    expect(fileOnDev("docs/changelog.html").stdout).not.toContain("behavior-change: n000 ")
+    // Nothing was stranded as preserved scratch work either.
+    expect(git(dir, ["for-each-ref", "refs/coordinator/saved"]).trim()).toBe("")
   })
 
   test("merge-next auto-commits the state.json bookkeeping on dev", () => {
