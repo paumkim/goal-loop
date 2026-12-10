@@ -6401,13 +6401,30 @@
     },
     "work-loop-wake-virtual-trim": {
       "agent": "muse-ember",
-      "paths": "src/plugin/host-hooks.ts,src/plugin/setup.ts",
+      "paths": "src/plugin/host-hooks.ts,src/plugin/setup.ts,test/plugin/work-loop.test.ts,SPEC.md,docs/changelog.html,script/gate/bloat-budget.json,script/gate/codequality.ts",
       "branch": "wt/work-loop-wake-virtual-trim",
       "worktree": "worktree/wt-work-loop-wake-virtual-trim",
+      "status": "done",
+      "createdAt": "2026-12-10T01:33:04Z",
+      "activityAt": "2026-12-10T01:38:35Z",
+      "activity": "submitted work-loop-wake-virtual-trim — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T01:33:04Z",
+      "submittedAt": "2026-12-10T01:38:35Z",
+      "mergedAt": "2026-12-10T01:43:51Z",
+      "mergedInto": "dev"
+    },
+    "stale-evaluation-marker-pins-test-runtime-interrupted-evaluation-restart-test-ts": {
+      "agent": "build",
+      "paths": "test/runtime/controller-background-deferral.test.ts",
+      "branch": "wt/stale-evaluation-marker-pins-test-runtime-interrupted-evaluation-restart-test-ts",
+      "worktree": "worktree/wt-stale-evaluation-marker-pins-test-runtime-interrupted-evaluation-restart-test-ts",
       "status": "claimed",
-      "createdAt": "2026-12-10T01:16:44Z",
-      "activityAt": "2026-12-10T01:16:44Z",
-      "activity": "claimed work-loop-wake-virtual-trim — ready for work"
+      "createdAt": "2026-12-10T01:36:50Z",
+      "activityAt": "2026-12-10T01:36:50Z",
+      "activity": "claimed stale-evaluation-marker-pins-test-runtime-interrupted-evaluation-restart-test-ts — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T01:36:50Z"
     }
   },
   "mergeLock": null,
