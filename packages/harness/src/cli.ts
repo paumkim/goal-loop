@@ -40,6 +40,9 @@ interface Flags {
   readonly booleans: Set<string>;
 }
 
+const VALUE_FLAGS = new Set(["harness", "scope", "dir", "model", "max-turns", "max-continuations"]);
+const BOOLEAN_FLAGS = new Set(["dry-run", "json", "no-tools"]);
+
 function parseFlags(argv: string[]): Flags {
   const positionals: string[] = [];
   const values = new Map<string, string>();
@@ -48,9 +51,16 @@ function parseFlags(argv: string[]): Flags {
     const arg = argv[i] as string;
     if (arg.startsWith("--")) {
       const eq = arg.indexOf("=");
-      if (eq !== -1) values.set(arg.slice(2, eq), arg.slice(eq + 1));
-      else if (["dry-run", "json", "no-tools"].includes(arg.slice(2))) booleans.add(arg.slice(2));
-      else values.set(arg.slice(2), argv[++i] ?? "");
+      const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
+      // Unknown flags fail loud (like every sibling CLI) instead of silently
+      // consuming the next token — a typo'd `--max-turn` neither eats the
+      // condition's first word nor falls back to the default cap unnoticed.
+      if (!VALUE_FLAGS.has(name) && !BOOLEAN_FLAGS.has(name)) throw new Error(`unknown flag: --${name}`);
+      if (eq !== -1) {
+        if (BOOLEAN_FLAGS.has(name)) throw new Error(`--${name} does not take a value`);
+        values.set(name, arg.slice(eq + 1));
+      } else if (BOOLEAN_FLAGS.has(name)) booleans.add(name);
+      else values.set(name, argv[++i] ?? "");
     } else positionals.push(arg);
   }
   return { positionals, values, booleans };
@@ -91,10 +101,10 @@ const USAGE = `usage: harness <list|detect|doctor|install|uninstall|arm|goal|gen
 
 export async function main(argv: string[], io: CliIo = defaultIo): Promise<number> {
   const [command, ...rest] = argv;
-  const flags = parseFlags(rest);
-  const dir = flags.values.get("dir") ?? process.cwd();
-  const json = flags.booleans.has("json");
   try {
+    const flags = parseFlags(rest);
+    const dir = flags.values.get("dir") ?? process.cwd();
+    const json = flags.booleans.has("json");
     switch (command) {
       case "list": {
         const detections = detectAll(PROVIDERS);
