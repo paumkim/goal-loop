@@ -134,6 +134,21 @@ describe("search + filters", () => {
     db.close()
   })
 
+  test("recent and search order by ts DESC (id breaks ties), not insertion id", () => {
+    const db = memDb()
+    const insert = db.prepare("INSERT INTO events (ts, source, kind, repo, cwd, payload, summary) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    // Arrival order (id) deliberately disagrees with ts: a delayed shell event
+    // carrying an older timestamp must not outrank a newer event inserted before it.
+    insert.run(3000, "shell", "command", "/repo", "/repo", "{}", "cargo newest-by-ts")
+    insert.run(1000, "shell", "command", "/repo", "/repo", "{}", "cargo oldest-by-ts")
+    insert.run(2000, "shell", "command", "/repo", "/repo", "{}", "cargo middle-by-ts")
+    insert.run(2000, "shell", "command", "/repo", "/repo", "{}", "cargo middle-tie-later-id")
+    expect(recentEvents(db, { limit: 10 }).map((row) => row.id)).toEqual([1, 4, 3, 2])
+    expect(searchEvents(db, "cargo", { limit: 10 }).map((row) => row.id)).toEqual([1, 4, 3, 2])
+    expect(recentEvents(db, { limit: 2 }).map((row) => row.id)).toEqual([1, 4])
+    db.close()
+  })
+
   test("search filters combine with FTS", () => {
     const db = memDb()
     seed(db)
