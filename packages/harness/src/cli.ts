@@ -14,7 +14,7 @@ import { bindGenerate, probeVersion } from "./run.ts";
 import { applyInstall, removeInstall } from "./install.ts";
 import { armState, DEFAULT_MAX_CONTINUATIONS } from "./state.ts";
 import { handleStopHook } from "./hook.ts";
-import { runGoalLoop } from "./driver.ts";
+import { DEFAULT_MAX_TURNS, runGoalLoop } from "./driver.ts";
 import { kiroAgentConfig } from "./providers/kiro.ts";
 
 export interface CliIo {
@@ -83,7 +83,7 @@ const USAGE = `usage: harness <list|detect|doctor|install|uninstall|arm|goal|gen
   --scope <project|global>  install/uninstall scope (default project)
   --dir <path>            working directory (default cwd)
   --model <model>         model override for headless generations
-  --max-turns <n>         driver turn cap (default 8)
+  --max-turns <n>         driver turn cap (default ${DEFAULT_MAX_TURNS})
   --max-continuations <n> hook continuation cap (default ${DEFAULT_MAX_CONTINUATIONS})
   --dry-run               install/uninstall: report without writing
   --json                  machine-readable output (detect/doctor)
@@ -159,11 +159,15 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         const condition = flags.positionals.join(" ").trim();
         if (!condition) throw new Error("goal needs a condition: harness goal --harness <id> \"<condition>\"");
         if (!provider.capabilities.headless) throw new Error(provider.installNote ?? `${provider.id} has no headless tier`);
+        const turnsRaw = flags.values.get("max-turns");
+        const maxTurns = turnsRaw === undefined ? undefined : Number(turnsRaw);
+        // NaN would run zero turns and Infinity would run without a bound; the driver clamps too.
+        if (maxTurns !== undefined && (!Number.isFinite(maxTurns) || maxTurns < 1)) throw new Error(`--max-turns must be a positive number, got "${turnsRaw}"`);
         const outcome = await runGoalLoop({
           provider,
           cwd: resolve(dir),
           condition,
-          ...(flags.values.get("max-turns") ? { maxTurns: Number(flags.values.get("max-turns")) } : {}),
+          ...(maxTurns === undefined ? {} : { maxTurns }),
           ...(flags.values.get("model") ? { model: flags.values.get("model") } : {}),
           generate: bindGenerate(),
           onTurn: (turn, _text, reason) => io.line(`turn ${turn}: ${reason}`),
