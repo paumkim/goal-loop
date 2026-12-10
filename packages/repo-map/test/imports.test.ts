@@ -28,11 +28,34 @@ describe("extractImportSpecifiers", () => {
 })
 
 describe("resolveImport", () => {
-  const known = new Set(["src/a.ts", "src/b.ts", "src/lib/index.ts", "pkg/mod.py"])
+  const known = new Set([
+    "src/a.ts",
+    "src/b.ts",
+    "src/c.tsx",
+    "src/d.mts",
+    "src/e.cts",
+    "src/only.d.ts",
+    "src/lib/index.ts",
+    "pkg/mod.py",
+  ])
 
   test("resolves relative specifiers with extensions and index files", () => {
     expect(resolveImport("src/main.ts", "./a", known)).toBe("src/a.ts")
     expect(resolveImport("src/main.ts", "./lib", known)).toBe("src/lib/index.ts")
+    expect(resolveImport("src/main.ts", "./d", known)).toBe("src/d.mts")
+  })
+
+  test("resolves JS-family specifiers to their TypeScript sources", () => {
+    expect(resolveImport("src/main.ts", "./a.js", known)).toBe("src/a.ts")
+    expect(resolveImport("src/main.ts", "./c.jsx", known)).toBe("src/c.tsx")
+    expect(resolveImport("src/main.ts", "./d.mjs", known)).toBe("src/d.mts")
+    expect(resolveImport("src/main.ts", "./e.cjs", known)).toBe("src/e.cts")
+    expect(resolveImport("src/main.ts", "./only.js", known)).toBe("src/only.d.ts")
+  })
+
+  test("an exact JS file wins over its TypeScript counterpart", () => {
+    const both = new Set(["src/a.js", "src/a.ts"])
+    expect(resolveImport("src/main.ts", "./a.js", both)).toBe("src/a.js")
   })
 
   test("resolves dotted Python modules", () => {
@@ -79,6 +102,26 @@ describe("buildImportGraph", () => {
         { path: "src/main.ts", language: "typescript", bytes: 120 },
       ])
       expect(graph.get("src/main.ts")).toEqual(["src/app/feature.ts", "src/lib/index.ts"])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("maps JS-extension specifiers (relative and alias) to TypeScript sources", () => {
+    const fixture = makeDir({
+      "tsconfig.json":
+        '{ "compilerOptions": { "baseUrl": ".", "paths": { "@app/*": ["src/app/*"] } } }',
+      "src/app/feature.ts": "export const feature = 1\n",
+      "src/lib.ts": "export const lib = 1\n",
+      "src/main.ts": 'import { lib } from "./lib.js"\nimport { feature } from "@app/feature.js"\n',
+    })
+    try {
+      const graph = buildImportGraph(fixture.root, [
+        { path: "src/app/feature.ts", language: "typescript", bytes: 25 },
+        { path: "src/lib.ts", language: "typescript", bytes: 21 },
+        { path: "src/main.ts", language: "typescript", bytes: 80 },
+      ])
+      expect(graph.get("src/main.ts")).toEqual(["src/app/feature.ts", "src/lib.ts"])
     } finally {
       fixture.cleanup()
     }

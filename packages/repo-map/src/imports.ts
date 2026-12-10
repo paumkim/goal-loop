@@ -7,7 +7,16 @@ import type { LanguageId, RepoFile } from "./types.ts"
 /** Files above this size are usually generated or vendored; their imports rarely matter for selection. */
 const MAX_IMPORT_FILE_BYTES = 512 * 1024
 
-const RESOLVE_SUFFIXES = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".rs"] as const
+const RESOLVE_SUFFIXES = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".rs"] as const
+
+// TypeScript ESM code writes the emitted extension ("./a.js") for a source
+// file ("a.ts"); try the TypeScript counterpart when the exact file is absent.
+const JS_EXTENSION_SWAPS: ReadonlyMap<string, readonly string[]> = new Map([
+  [".js", [".ts", ".tsx", ".d.ts"]],
+  [".jsx", [".tsx", ".d.ts"]],
+  [".mjs", [".mts", ".d.mts"]],
+  [".cjs", [".cts", ".d.cts"]],
+])
 
 const JS_SPECIFIER_PATTERNS: readonly RegExp[] = [
   /^\s*import\s+(?:[^'"]*?\sfrom\s+)?["']([^"']+)["']/,
@@ -47,16 +56,28 @@ export const extractImportSpecifiers = (language: LanguageId, content: string): 
   return [...specifiers]
 }
 
+/** Candidates for one resolved base path, exact file first so a real `./a.js` wins over `a.ts`. */
+const resolveBase = (base: string, known: ReadonlySet<string>): string | null => {
+  const candidates = [base]
+  for (const [extension, swaps] of JS_EXTENSION_SWAPS) {
+    if (base.endsWith(extension)) {
+      const stem = base.slice(0, -extension.length)
+      candidates.push(...swaps.map((swap) => `${stem}${swap}`))
+      break
+    }
+  }
+  candidates.push(
+    ...RESOLVE_SUFFIXES.map((suffix) => `${base}${suffix}`),
+    ...RESOLVE_SUFFIXES.map((suffix) => `${base}/index${suffix}`),
+  )
+  return candidates.find((candidate) => known.has(candidate)) ?? null
+}
+
 /** Resolve a specifier to a repo-relative path when it points inside the repo; null for packages. */
 export const resolveImport = (fromPath: string, specifier: string, known: ReadonlySet<string>): string | null => {
   if (specifier.startsWith(".")) {
     const base = posix.normalize(posix.join(posix.dirname(fromPath), specifier))
-    const candidates = [
-      base,
-      ...RESOLVE_SUFFIXES.map((suffix) => `${base}${suffix}`),
-      ...RESOLVE_SUFFIXES.map((suffix) => `${base}/index${suffix}`),
-    ]
-    return candidates.find((candidate) => known.has(candidate)) ?? null
+    return resolveBase(base, known)
   }
   if (!specifier.includes("/") && !specifier.includes(".")) return null
   // Path-like or dotted specifier (a Python module, or an unresolved alias): try it from the repo root.
@@ -65,14 +86,7 @@ export const resolveImport = (fromPath: string, specifier: string, known: Readon
   return candidates.find((candidate) => known.has(candidate)) ?? null
 }
 
-const resolveAliasBase = (base: string, known: ReadonlySet<string>): string | null => {
-  const candidates = [
-    base,
-    ...RESOLVE_SUFFIXES.map((suffix) => `${base}${suffix}`),
-    ...RESOLVE_SUFFIXES.map((suffix) => `${base}/index${suffix}`),
-  ]
-  return candidates.find((candidate) => known.has(candidate)) ?? null
-}
+const resolveAliasBase = (base: string, known: ReadonlySet<string>): string | null => resolveBase(base, known)
 
 /** path -> sorted repo-relative dependencies. Reads only supported, non-huge files. */
 export const buildImportGraph = (root: string, files: readonly RepoFile[]): Map<string, readonly string[]> => {
