@@ -7824,13 +7824,15 @@
       "paths": "packages/repo-map/src/cli.ts,packages/repo-map/test/cli.test.ts",
       "branch": "wt/repo-map-command-flags",
       "worktree": "worktree/wt-repo-map-command-flags",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-10T22:59:22Z",
       "activityAt": "2026-12-10T23:10:10Z",
       "activity": "submitted repo-map-command-flags — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
       "sessionAt": "2026-12-10T22:59:22Z",
-      "submittedAt": "2026-12-10T23:10:10Z"
+      "submittedAt": "2026-12-10T23:10:10Z",
+      "mergedAt": "2026-12-10T23:20:44Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
