@@ -7228,6 +7228,21 @@
       "submittedAt": "2026-12-10T15:31:30Z",
       "mergedAt": "2026-12-10T15:34:36Z",
       "mergedInto": "dev"
+    },
+    "repo-map-js-extension": {
+      "agent": "build",
+      "paths": "packages/repo-map/src/imports.ts,packages/repo-map/src/languages.ts,packages/repo-map/test/imports.test.ts,packages/repo-map/test/languages.test.ts",
+      "branch": "wt/repo-map-js-extension",
+      "worktree": "worktree/wt-repo-map-js-extension",
+      "status": "done",
+      "createdAt": "2026-12-10T15:40:13Z",
+      "activityAt": "2026-12-10T15:40:49Z",
+      "activity": "submitted repo-map-js-extension — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T15:40:13Z",
+      "submittedAt": "2026-12-10T15:40:49Z",
+      "mergedAt": "2026-12-10T15:43:50Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
