@@ -6688,6 +6688,33 @@
       "submittedAt": "2026-12-10T06:20:47Z",
       "mergedAt": "2026-12-10T06:33:37Z",
       "mergedInto": "dev"
+    },
+    "spec-archive-missing-dir": {
+      "agent": "muse-ember",
+      "paths": "script/gate/docs-auto.ts,script/diag/spec-anchors.ts,test/coordinator/docs-auto.test.ts,test/script/gate-diag-presence-probes.test.ts,SPEC.md",
+      "branch": "wt/spec-archive-missing-dir",
+      "worktree": "worktree/wt-spec-archive-missing-dir",
+      "status": "done",
+      "createdAt": "2026-12-10T06:45:09Z",
+      "activityAt": "2026-12-10T06:48:33Z",
+      "activity": "submitted spec-archive-missing-dir — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T06:45:09Z",
+      "submittedAt": "2026-12-10T06:48:33Z",
+      "mergedAt": "2026-12-10T06:51:28Z",
+      "mergedInto": "dev"
+    },
+    "merge-check-scratch-prune-worktree": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/merge-next.sh,packages/coordinator/test",
+      "branch": "wt/merge-check-scratch-prune-worktree",
+      "worktree": "worktree/wt-merge-check-scratch-prune-worktree",
+      "status": "claimed",
+      "createdAt": "2026-12-10T06:50:42Z",
+      "activityAt": "2026-12-10T06:50:42Z",
+      "activity": "claimed merge-check-scratch-prune-worktree — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T06:50:42Z"
     }
   },
   "mergeLock": null,
