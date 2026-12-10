@@ -3,7 +3,7 @@
  * Everything lives under the user's home; nothing is synced anywhere.
  */
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { isAbsolute, join } from "node:path"
 
 export const APP_DIR_NAME = "local-context"
 
@@ -12,10 +12,20 @@ const env = (name: string): string | undefined => {
   return envValue && envValue.trim() !== "" ? envValue : undefined
 }
 
-export const xdgDataHome = (): string => env("XDG_DATA_HOME") ?? join(homedir(), ".local", "share")
-export const xdgConfigHome = (): string => env("XDG_CONFIG_HOME") ?? join(homedir(), ".config")
-export const xdgStateHome = (): string => env("XDG_STATE_HOME") ?? join(homedir(), ".local", "state")
-export const xdgRuntimeDir = (): string | undefined => env("XDG_RUNTIME_DIR")
+/**
+ * The XDG spec ignores relative entries (never resolves them against the CWD);
+ * this mirrors `bin/goal-loop.mjs`. Explicit `LOCAL_CONTEXT_*` overrides below
+ * stay verbatim — a deliberate operator choice, not an XDG entry.
+ */
+const xdgEnv = (name: string): string | undefined => {
+  const xdgValue = env(name)
+  return xdgValue && isAbsolute(xdgValue) ? xdgValue : undefined
+}
+
+export const xdgDataHome = (): string => xdgEnv("XDG_DATA_HOME") ?? join(homedir(), ".local", "share")
+export const xdgConfigHome = (): string => xdgEnv("XDG_CONFIG_HOME") ?? join(homedir(), ".config")
+export const xdgStateHome = (): string => xdgEnv("XDG_STATE_HOME") ?? join(homedir(), ".local", "state")
+export const xdgRuntimeDir = (): string | undefined => xdgEnv("XDG_RUNTIME_DIR")
 
 /** Application data directory; holds the SQLite database. */
 export const appDataDir = (): string => env("LOCAL_CONTEXT_DATA_DIR") ?? join(xdgDataHome(), APP_DIR_NAME)

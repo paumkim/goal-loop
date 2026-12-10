@@ -222,4 +222,40 @@ describe("paths: XDG resolution", () => {
       },
     )
   })
+
+  test("relative XDG values are ignored (XDG spec), never resolved against the CWD", () => {
+    const home = homedir()
+    withEnv(
+      {
+        XDG_DATA_HOME: "relative/data",
+        XDG_CONFIG_HOME: "relative/config",
+        XDG_STATE_HOME: "relative/state",
+        XDG_RUNTIME_DIR: "relative/run",
+      },
+      () => {
+        expect(xdgDataHome()).toBe(join(home, ".local", "share"))
+        expect(xdgConfigHome()).toBe(join(home, ".config"))
+        expect(xdgStateHome()).toBe(join(home, ".local", "state"))
+        expect(xdgRuntimeDir()).toBeUndefined()
+        expect(dbPath()).toBe(join(home, ".local", "share", APP_DIR_NAME, "context.db"))
+        // No (valid) runtime dir: the socket falls back to the data dir.
+        expect(socketDir()).toBe(join(home, ".local", "share", APP_DIR_NAME))
+      },
+    )
+  })
+
+  test("a relative XDG value falls back per-variable; absolute siblings and explicit overrides stay verbatim", () => {
+    withEnv(
+      {
+        XDG_DATA_HOME: "relative/data",
+        XDG_CONFIG_HOME: "/xdg/config",
+        LOCAL_CONTEXT_DB: "relative/db.sqlite",
+      },
+      () => {
+        expect(xdgDataHome()).toBe(join(homedir(), ".local", "share"))
+        expect(xdgConfigHome()).toBe("/xdg/config")
+        expect(dbPath()).toBe("relative/db.sqlite")
+      },
+    )
+  })
 })
