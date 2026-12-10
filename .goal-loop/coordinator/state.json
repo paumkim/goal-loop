@@ -6983,6 +6983,21 @@
       "submittedAt": "2026-12-10T09:53:05Z",
       "mergedAt": "2026-12-10T09:56:04Z",
       "mergedInto": "dev"
+    },
+    "docs-index-env-prefix-truth": {
+      "agent": "build",
+      "paths": "docs/index.html,test/docs/docs-coverage.test.ts",
+      "branch": "wt/docs-index-env-prefix-truth",
+      "worktree": "worktree/wt-docs-index-env-prefix-truth",
+      "status": "done",
+      "createdAt": "2026-12-10T10:05:30Z",
+      "activityAt": "2026-12-10T10:07:00Z",
+      "activity": "submitted docs-index-env-prefix-truth — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T10:05:30Z",
+      "submittedAt": "2026-12-10T10:07:00Z",
+      "mergedAt": "2026-12-10T10:09:58Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
