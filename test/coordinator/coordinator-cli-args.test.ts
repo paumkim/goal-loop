@@ -145,6 +145,28 @@ describe("coordinator claim/submit argument validation", () => {
     expect(leases()).toEqual({})
   })
 
+  test("claim -- ends option parsing so a dash-leading task word is claimable", () => {
+    setup()
+    const result = run(dir, ["claim", "--agent", "bob", "--paths", "src/x", "--", "-dash", "task"])
+    expect(result.status).toBe(0)
+    expect(Object.keys(leases())).toEqual(["dash-task"])
+  })
+
+  test("claim -- keeps a flag-looking word after it as task text", () => {
+    setup()
+    const result = run(dir, ["claim", "task", "--agent", "bob", "--paths", "src/x", "--", "--force"])
+    expect(result.status).toBe(0)
+    expect(Object.keys(leases())).toEqual(["task-force"])
+  })
+
+  test("claim -- still rejects an empty positional", () => {
+    setup()
+    const result = run(dir, ["claim", "task", "--agent", "bob", "--paths", "src/x", "--", ""])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("error: empty argument")
+    expect(leases()).toEqual({})
+  })
+
   test("submit --froce exits 1 on the unknown flag before the branch guard", () => {
     setup()
     const result = run(dir, ["submit", "--froce"])
