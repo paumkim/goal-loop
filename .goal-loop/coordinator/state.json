@@ -7536,15 +7536,30 @@
     },
     "harness-providers": {
       "agent": "muse-ember",
-      "paths": "packages/harness,GLOSSARY.md,STRUCTURE.md,README.md,package.json,SPEC.md,docs/harness-providers.md,docs/README.md",
+      "paths": "packages/harness,GLOSSARY.md,STRUCTURE.md,README.md,package.json,SPEC.md,docs/harness-providers.md,docs/README.md,script/gate/bloat-budget.json,packages/harness/README.md",
       "branch": "wt/harness-providers",
       "worktree": "worktree/wt-harness-providers",
       "status": "claimed",
-      "createdAt": "2026-12-10T19:22:09Z",
-      "activityAt": "2026-12-10T19:22:09Z",
+      "createdAt": "2026-12-10T19:29:55Z",
+      "activityAt": "2026-12-10T19:29:55Z",
       "activity": "claimed harness-providers — ready for work",
       "session": "ses_d9e9ac29bffeWYS03UTjvVk41P",
-      "sessionAt": "2026-12-10T19:22:09Z"
+      "sessionAt": "2026-12-10T19:29:55Z"
+    },
+    "claim-glob-overlap": {
+      "agent": "muse-ember",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,test/coordinator/coordinator-merge-safety.test.ts",
+      "branch": "wt/claim-glob-overlap",
+      "worktree": "worktree/wt-claim-glob-overlap",
+      "status": "done",
+      "createdAt": "2026-12-10T19:32:23Z",
+      "activityAt": "2026-12-10T19:34:26Z",
+      "activity": "submitted claim-glob-overlap — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T19:32:23Z",
+      "submittedAt": "2026-12-10T19:34:26Z",
+      "mergedAt": "2026-12-10T19:37:30Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
