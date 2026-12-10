@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
+import { symlinkSync } from "node:fs"
 import { join } from "node:path"
-import { makeRepo } from "./helpers.ts"
+import { makeDir, makeRepo } from "./helpers.ts"
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts")
 
@@ -106,6 +107,49 @@ describe("repo-map CLI argument validation", () => {
       const run = runCli(fixture.root, ["map", "--help"])
       expect(run.status).toBe(0)
       expect(run.stdout).toContain("usage: repo-map")
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("a non-git --root exits 2 with a clean repo-map error, not a git stack", () => {
+    const fixture = makeDir({ "a.ts": "export const alpha = 1\n" })
+    try {
+      const run = runCli(fixture.root, ["map", "--root", fixture.root])
+      expect(run.status).toBe(2)
+      expect(run.stdout).toBe("")
+      expect(run.stderr).toContain("repo-map:")
+      expect(run.stderr).toContain("not a git repository")
+      expect(run.stderr).not.toContain("fatal:")
+      expect(run.stderr).not.toContain("Command failed")
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("a looped --root is reported as unreadable (ELOOP), not as not a directory", () => {
+    const fixture = makeDir({ "a.ts": "export const alpha = 1\n" })
+    try {
+      const looped = join(fixture.root, "loop")
+      symlinkSync("loop", looped)
+      const run = runCli(fixture.root, ["map", "--root", looped])
+      expect(run.status).toBe(2)
+      expect(run.stdout).toBe("")
+      expect(run.stderr).toContain("ELOOP")
+      expect(run.stderr).not.toContain("not a directory")
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("a missing or file --root still exits 2 as not a directory", () => {
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      for (const root of [join(fixture.root, "nope"), join(fixture.root, "a.ts")]) {
+        const run = runCli(fixture.root, ["map", "--root", root])
+        expect(run.status).toBe(2)
+        expect(run.stderr).toContain(`not a directory: ${root}`)
+      }
     } finally {
       fixture.cleanup()
     }
