@@ -59,7 +59,9 @@
 <!-- behavior-change: merge-check-scratch-prune-worktree — automated merge-next note for merge-check-scratch-prune-worktree: 3 tracked files changed; commits: merge-next: remove a stale scratch worktree before pruning its branch; changed paths: SPEC.md, packages/coordinator/bin/merge-next.sh, test/coordinator/coordinator.test.ts; no manual docs editing required -->
 <!-- behavior-change: gate-missing-tree-reports — automated merge-next note for gate-missing-tree-reports: 6 tracked files changed; commits: gate-missing-tree-reports: absent trees report instead of crashing three gates; changed paths: SPEC.md, docs/changelog.html, script/gate/build.ts, script/gate/codequality.ts, script/gate/version-pins.ts, +1 more; no manual docs… -->
 <!-- behavior-change: gate-absent-root-reports — automated merge-next note for gate-absent-root-reports: 4 tracked files changed; commits: gate-absent-root-reports: non-git/absent-package gates report instead of leaking stacks; changed paths: script/gate/bloat-budget.ts, script/gate/secret-scan.ts, script/gate/spec-check.ts,… -->
+<!-- behavior-change: work-wake-reset-context — automated merge-next note for work-wake-reset-context: no tracked file change; no non-docs commit subject available; changed paths: none; no manual docs editing required -->
 <!-- changes:start -->
+<tr><td><code>2026-12-10 01:32 UTC</code></td><td>fix(work-loop): report wake resets cold plugin-side before sending</td><td>commit</td></tr>
 <tr><td><code>2026-12-10 01:26 UTC</code></td><td>gate-absent-root-reports: non-git/absent-package gates report instead of leaking stacks</td><td>commit</td></tr>
 <tr><td><code>2026-12-10 01:14 UTC</code></td><td>gate-missing-tree-reports: absent trees report instead of crashing three gates</td><td>commit</td></tr>
 <tr><td><code>2026-12-10 01:00 UTC</code></td><td>gate-diag-absent-paths: absent paths report instead of crashing gate/diag CLIs</td><td>commit</td></tr>
@@ -89,11 +91,10 @@
 <tr><td><code>2026-12-09 18:44 UTC</code></td><td>chore(gate): refresh caps and changelog for rebased wake reset</td><td>commit</td></tr>
 <tr><td><code>2026-12-09 18:37 UTC</code></td><td>feat(work-loop): reset context plugin-side before wake</td><td>commit</td></tr>
 <tr><td><code>2026-12-09 18:20 UTC</code></td><td>docs: fold changelog pending for busy-retry-bound</td><td>commit</td></tr>
-<tr><td><code>2026-12-09 18:20 UTC</code></td><td>busy-retry-bound: stop restarting the exhausted busy-check ladder</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
-</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-10 01:14 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
+</div><footer class="foot"><div class="foot-credits">goal-loop — <a href="https://github.com/paumkim/goal-loop">https://github.com/paumkim/goal-loop</a><br>Originally derived from <a href="https://github.com/EL4CTEO/opencode-goal">opencode-goal</a> by EL4CTEO, now an independent project<br>Maintained by paumkim · Released under the <a href="https://github.com/paumkim/goal-loop/blob/main/LICENSE">MIT License</a><br>© 2026 EL4CTEO (original work) · © 2026 paumkim (modifications and maintenance)</div>Last updated: <span class="stamp">2026-12-10 01:32 UTC</span> · reflects the last commit that touched this page, not necessarily the latest code change.</footer>
 
 <!-- The goal-loop repo now commits two scaffold outputs that startup re-created on every session:
 `scripts.check:boundaries` in `package.json` and the loop daemon's runtime directory in `.gitignore`.

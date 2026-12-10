@@ -9,9 +9,9 @@
  * *completely* idle for a full minute — no execution, no tool calls, no subagents — the
  * watcher wakes it exactly once, by whether the turn genuinely finished:
  *   - a completion report was captured since the last wake (a succeeded terminal turn whose own
- *     turn produced text): send the recap wake text (`workWakeText`) — the recap is the carried
- *     context, no host compaction or reset is triggered, and the context hook slices pre-wake
- *     history off model-bound requests at the wake message;
+ *     turn produced text): reset cold plugin-side (`resetContext`: one-shot mark + host compact,
+ *     the `/reset-context` contract) and send the post-reset wake text (`workWakeText`); when no
+ *     `resetContext` is wired, fall back to the agent-mediated `workStartText` cold reset;
  *   - no report (the turn stalled, failed, was interrupted, or re-captured only an older turn's
  *     text): a retry wake (`workRetryText`) that continues in the still-carried context without
  *     resetting, so a stalled turn is retried instead of silently ending the loop or wiping its
@@ -33,7 +33,7 @@ import { isNotFoundError } from "../../core/provider/classify.ts"
 import type { FailureInfo, ModelRef, WorkLoopSnapshot } from "../../core/foundation/types.ts"
 import { MARKER } from "../../core/prompts.ts"
 import { advanceScanCursor, type BackgroundWork, type StoragePort } from "../../runtime/ports.ts"
-import { workRetryText, workWakeText } from "./work-directive.ts"
+import { workRecap, workRetryText, workStartText, workWakeText } from "./work-directive.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "./work-exhausted.ts"
 import { BELT_STEPS, type BeltStep } from "./work-belt.ts"
 import {
@@ -131,6 +131,12 @@ export interface WorkLoopWatcherDeps {
   /** True only when the session has no execution, tool work, shell, or subagent in flight. */
   readonly isIdle: (sessionID: string) => Promise<boolean>
   readonly send: (sessionID: string, text: string) => Promise<void>
+  /**
+   * Plugin-side cold reset before a report (reset) wake: called with the recap before the
+   * post-reset wake text is sent, so the agent never has to call `goal_reset_context` itself.
+   * Absent keeps the agent-mediated `workStartText` fallback. Never called for retry wakes.
+   */
+  readonly resetContext?: (sessionID: string, recap: string) => Promise<void>
   /**
    * Durable armed-state store (plugin storage). Absent in tests and probe mode: the watcher then
    * keeps state in memory only, exactly as before persistence existed.
@@ -459,7 +465,9 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     const belt = deps.belt
     const hasReport = state.reportSeen
     const text = hasReport
-      ? workWakeText(sessionID, { stepIndex, ...(belt === undefined ? {} : { belt }) })
+      ? deps.resetContext
+        ? workWakeText(sessionID, { stepIndex, ...(belt === undefined ? {} : { belt }) })
+        : workStartText(sessionID, { legacyCleanup: false, stepIndex, ...(belt === undefined ? {} : { belt }) })
       : workRetryText(sessionID, stepIndex, belt)
     const claim: WakeClaim = { reportSeen: state.reportSeen, idleSince: state.idleSince, stepIndex }
     state.reportSeen = false
@@ -475,6 +483,13 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       log.warn("goal work-loop wake claim persist failed", { sessionID, error: String(error) })
     })
     try {
+      if (hasReport && deps.resetContext) {
+        // Plugin-side cold reset before the wake; if it throws, settleFailedWake rolls the
+        // debt/step back and nothing is sent — a later retry re-resets idempotently.
+        await bounded(deps.resetContext(sessionID, workRecap(stepIndex, belt ?? BELT_STEPS)))
+        // stop()/re-arm may have replaced the arm while the reset was in flight: abort the send.
+        if (sessions.get(sessionID) !== state) return
+      }
       await bounded(deps.send(sessionID, text))
     } catch (error) {
       settleFailedWake(sessionID, state, modelKey, claim, error)
@@ -576,6 +591,8 @@ export interface SetupWorkWatcherDeps {
   readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
   /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
   readonly belt?: readonly BeltStep[]
+  /** Plugin-side cold reset before a report wake; absent keeps the agent-mediated fallback. */
+  readonly resetContext?: (sessionID: string, recap: string) => Promise<void>
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
 }
 
@@ -598,6 +615,7 @@ export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatc
     ...(deps.models ? { models: deps.models } : {}),
     ...(deps.notify ? { notify: deps.notify } : {}),
     ...(deps.belt ? { belt: deps.belt } : {}),
+    ...(deps.resetContext ? { resetContext: deps.resetContext } : {}),
     log: deps.log,
   })
   // A fresh instance (reload/restart) starts with an empty cache: pull persisted arms in now so

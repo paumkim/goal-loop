@@ -233,10 +233,11 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       function shapeMessagesForContext(): void {
         if (Array.isArray(event.messages)) {
           const original = event.messages
-          // Work-loop wake = recap, not compaction: from the last genuine wake onward is the carried
-          // context, so pre-wake history drops out of every worker request. The anchor is the wake
-          // message itself (`sliceFromLastWorkWake`) — no armed mark for a plugin reload to lose or a
-          // prompt-hook pass to clear early. Evaluator children keep their full evidence digest.
+          // Secondary bound only: the watcher resets cold plugin-side before a report wake
+          // (mark + host compact, the `/reset-context` contract), so the post-reset checkpoint
+          // is the carried context. This slice additionally drops pre-wake history for fallback
+          // wakes whose text still anchors here (`sliceFromLastWorkWake`). Evaluator children
+          // keep their full evidence digest.
           if (workerRequest) {
             const wakeSlice = sliceFromLastWorkWake(original)
             if (wakeSlice.length !== original.length) original.splice(0, original.length, ...wakeSlice)
