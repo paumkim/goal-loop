@@ -7,7 +7,7 @@ import { parseWorkTrigger } from "../../src/core/parse.ts"
 import { MARKER } from "../../src/core/prompts.ts"
 import type { ModelRef } from "../../src/core/foundation/types.ts"
 import { RECAP_MAX_CHARS } from "../../src/index.ts"
-import { BELT_STEPS, beltStepFor, HANDOFF_PATH, WORK_RECAP, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workStartText, workStopText } from "../../src/plugin/goal-loop/work-directive.ts"
+import { BELT_STEPS, beltStepFor, HANDOFF_PATH, WORK_RECAP, handleWorkDirective, handoffPathForSession, removeSessionHandoff, workRecap, workRetryText, workStartText, workStopText, workWakeText } from "../../src/plugin/goal-loop/work-directive.ts"
 import { beltStepsFor, type BeltStep } from "../../src/plugin/goal-loop/work-belt.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-loop/work-exhausted.ts"
 import { createIdleProbe, createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type IdleProbeDeps, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
@@ -142,6 +142,15 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
       expect(recap.split("\n").length).toBeLessThanOrEqual(10)
       expect([...recap].length).toBeLessThanOrEqual(RECAP_MAX_CHARS)
     }
+  })
+
+  test("workWakeText is the post-reset prompt: it carries the BELT recap and handoff step, never a reset call", () => {
+    const wake = workWakeText("ses_1")
+    expect(wake).toContain("BELT 1/")
+    expect(wake).toContain("goal_handoff_path")
+    expect(wake).toContain("just reset cold")
+    expect(wake).not.toContain("Call goal_reset_context")
+    expect(wake).toContain(`---\n${workRecap()}\n---`)
   })
 
   const goalLoopRoot = join(import.meta.dir, "..", "..")
@@ -974,6 +983,95 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent[1]!.text).toContain("autonomous now")
     expect(h.sent[1]!.text).not.toContain("goal_reset_context")
   })
+
+  test("with resetContext, a report wake resets plugin-side before sending the post-reset wake text", async () => {
+    let now = 1_000_000
+    const order: string[] = []
+    const resets: Array<{ sessionID: string; recap: string }> = []
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      resetContext: async (sessionID, recap) => {
+        order.push("reset")
+        resets.push({ sessionID, recap })
+      },
+      send: async (sessionID, text) => {
+        order.push("send")
+        sent.push({ sessionID, text })
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(resets).toHaveLength(1)
+    expect(resets[0]!.sessionID).toBe("ses_1")
+    expect(resets[0]!.recap).toContain("BELT 1/")
+    expect(order).toEqual(["reset", "send"])
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.text).toBe(workWakeText("ses_1", { stepIndex: 0 }))
+    expect(sent[0]!.text).toContain("just reset cold")
+    expect(sent[0]!.text).not.toContain("Call goal_reset_context")
+  })
+
+  test("with resetContext, a retry wake (no report) never resets", async () => {
+    let now = 1_000_000
+    const resets: string[] = []
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      resetContext: async (sessionID) => {
+        resets.push(sessionID)
+      },
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(resets).toEqual([])
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain("retry wake")
+  })
+
+  test("a throwing resetContext sends nothing, rolls the wake debt back, and the retry re-offers BELT step 1", async () => {
+    let now = 1_000_000
+    let failReset = true
+    const resets: Array<{ sessionID: string; recap: string }> = []
+    const sent: string[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => now,
+      isIdle: async () => true,
+      resetContext: async (sessionID, recap) => {
+        resets.push({ sessionID, recap })
+        if (failReset) throw new Error("compact failed")
+      },
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick()
+    now += WORK_IDLE_MS
+    await watcher.tick() // reset throws: nothing sent, debt rolled back for the next tick
+    expect(sent).toHaveLength(0)
+    expect(watcher.snapshot("ses_1")?.reportSeen).toBe(true)
+    failReset = false
+    await watcher.tick()
+    expect(resets).toHaveLength(2)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain("BELT 1/")
+    expect(sent[0]).toContain("just reset cold")
+  })
 })
 
 describe("workIdleText (the jump-row idle timer text)", () => {
@@ -1031,6 +1129,7 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
   const harness = (probe: boolean, storage: ReturnType<typeof fakeStorage>) => {
     let now = 1_000_000
     const sent: SyntheticInput[] = []
+    const resets: Array<{ sessionID: string; recap: string }> = []
     const watcher = createSetupWorkWatcher({
       probe,
       storage,
@@ -1039,10 +1138,14 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
       synthetic: async (input) => {
         sent.push(input)
       },
+      resetContext: async (sessionID, recap) => {
+        resets.push({ sessionID, recap })
+      },
     })
     return {
       watcher,
       sent,
+      resets,
       advance: (ms: number) => {
         now += ms
       },
@@ -1078,7 +1181,8 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
     expect(h.sent[0]!.delivery).toBe("steer")
     expect(h.sent[0]!.resume).toBe(true)
     expect(h.sent[0]!.metadata?.source).toBe(MARKER)
-    expect(h.sent[0]!.text).toBe(workStartText("ses_1", { legacyCleanup: false }))
+    expect(h.resets).toEqual([{ sessionID: "ses_1", recap: workRecap(0) }])
+    expect(h.sent[0]!.text).toBe(workWakeText("ses_1", { stepIndex: 0 }))
   })
 })
 
