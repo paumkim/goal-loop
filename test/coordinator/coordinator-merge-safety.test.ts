@@ -1904,7 +1904,8 @@ describe("unreadable merge-lock slug and holder reads fail closed (coordinator-s
   test("merge-next lands with a warning, not definitive ok lines, when a peer's claimed paths cannot be read", () => {
     setup("true")
     const wtPeerTarget = claimCommitSubmit("peer-target", { "peer.txt": "t\n" }, "2026-11-02T10:00:00+00:00")
-    expect(run(dir, ["claim", "peer-other", "--agent", "other", "--paths", "peer.txt"]).status).toBe(0)
+    // peer-target claimed "." so peer.txt overlaps it; --force keeps the overlapping peer this test needs
+    expect(run(dir, ["claim", "peer-other", "--agent", "other", "--paths", "peer.txt", "--force"]).status).toBe(0)
     const shimDir = join(dir, "jq-shim-paths")
     mkdirSync(shimDir, { recursive: true })
     const realJq = spawnSync("sh", ["-c", "command -v jq"], { encoding: "utf8" }).stdout.trim()

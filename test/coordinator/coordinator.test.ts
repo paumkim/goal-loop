@@ -797,6 +797,37 @@ describe("coordinator scope parsing and scratch selection", () => {
     expect(blocked.stderr).toContain("path overlap with plain")
   })
 
+  test("a ** scope overlaps a file under it, whichever side claimed first", () => {
+    setup("true")
+    expect(run(dir, ["claim", "glob-owner", "--agent", "t", "--paths", "src/**"]).status).toBe(0)
+    const blocked = run(dir, ["claim", "under-glob", "--agent", "t", "--paths", "src/core/x.ts"])
+    expect(blocked.status).toBe(1)
+    expect(blocked.stderr).toContain("path overlap with glob-owner")
+    expect(lease("under-glob")).toBeUndefined()
+    expect(run(dir, ["release", "glob-owner"]).status).toBe(0)
+    expect(run(dir, ["claim", "file-owner", "--agent", "t", "--paths", "src/core/x.ts"]).status).toBe(0)
+    const blockedReverse = run(dir, ["claim", "over-file", "--agent", "t", "--paths", "src/**"])
+    expect(blockedReverse.status).toBe(1)
+    expect(blockedReverse.stderr).toContain("path overlap with file-owner")
+  })
+
+  test("a . scope overlaps any other scope", () => {
+    setup("true")
+    expect(run(dir, ["claim", "dot-owner", "--agent", "t", "--paths", "."]).status).toBe(0)
+    const blocked = run(dir, ["claim", "anywhere", "--agent", "t", "--paths", "src"])
+    expect(blocked.status).toBe(1)
+    expect(blocked.stderr).toContain("path overlap with dot-owner")
+  })
+
+  test("a mid-path glob scope overlaps matching files but not disjoint globs", () => {
+    setup("true")
+    expect(run(dir, ["claim", "glob-tests", "--agent", "t", "--paths", "test/coordinator-*.test.ts"]).status).toBe(0)
+    const blocked = run(dir, ["claim", "one-test", "--agent", "t", "--paths", "test/coordinator-foo.test.ts"])
+    expect(blocked.status).toBe(1)
+    expect(blocked.stderr).toContain("path overlap with glob-tests")
+    expect(run(dir, ["claim", "other-glob", "--agent", "t", "--paths", "test/other-*.test.ts"]).status).toBe(0)
+  })
+
   test("claim --force persists the overlap it overrode on the new lease only", () => {
     setup("true")
     expect(run(dir, ["claim", "plain", "--agent", "t", "--paths", "docs"]).status).toBe(0)

@@ -941,12 +941,12 @@ paths_overlap() {
   local aa bb
   aa=$(normalize_path "$1")
   bb=$(normalize_path "$2")
-  case "$aa" in
-    "$bb"|"$bb"/*) return 0 ;;
-  esac
-  case "$bb" in
-    "$aa"|"$aa"/*) return 0 ;;
-  esac
+  # Claim scopes match exactly as submit scopes do (path_in_scopes): a trailing
+  # "/**" covers the subtree, "." covers everything, and a "*" scope is a glob.
+  # Two scopes overlap when either one matches the other as a path, so a glob
+  # or "." claim blocks a claim underneath it in either claim order.
+  if path_in_scopes "$aa" "$2"; then return 0; fi
+  if path_in_scopes "$bb" "$1"; then return 0; fi
   return 1
 }
 
