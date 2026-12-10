@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { symlinkSync } from "node:fs"
 import { join } from "node:path"
 import { buildImportGraph, extractImportSpecifiers, resolveImport } from "../src/imports.ts"
+import { aliasCandidateBases, loadTsconfigAliases } from "../src/tsconfig-paths.ts"
 import { makeDir, makeRepo } from "./helpers.ts"
 
 describe("extractImportSpecifiers", () => {
@@ -63,6 +64,26 @@ describe("buildImportGraph", () => {
     }
   })
 
+  test("resolves tsconfig paths aliases against baseUrl, keeping the root-relative fallback", () => {
+    const fixture = makeDir({
+      "tsconfig.json":
+        '{\n  // alias root\n  "compilerOptions": {\n    "baseUrl": "src",\n    "paths": {\n      "@app/*": ["app/*"],\n      "@lib": ["lib/index.ts"],\n    },\n  },\n}\n',
+      "src/app/feature.ts": "export const feature = 1\n",
+      "src/lib/index.ts": "export const lib = 1\n",
+      "src/main.ts": 'import { feature } from "@app/feature"\nimport { lib } from "@lib"\nimport { plain } from "src/app/feature"\n',
+    })
+    try {
+      const graph = buildImportGraph(fixture.root, [
+        { path: "src/app/feature.ts", language: "typescript", bytes: 25 },
+        { path: "src/lib/index.ts", language: "typescript", bytes: 22 },
+        { path: "src/main.ts", language: "typescript", bytes: 120 },
+      ])
+      expect(graph.get("src/main.ts")).toEqual(["src/app/feature.ts", "src/lib/index.ts"])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   test("an unreadable supported file gets an explicit empty entry, not absence", () => {
     const fixture = makeDir({})
     try {
@@ -70,6 +91,32 @@ describe("buildImportGraph", () => {
       const graph = buildImportGraph(fixture.root, [{ path: "loop.ts", language: "typescript", bytes: 10 }])
       expect(graph.has("loop.ts")).toBe(true)
       expect(graph.get("loop.ts")).toEqual([])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+})
+
+describe("tsconfig paths", () => {
+  test("loads JSONC aliases under baseUrl, exact patterns first", () => {
+    const fixture = makeDir({
+      "tsconfig.json": '{ /* root */ "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["src/*"], "@app": ["src/app.ts"] } } }',
+    })
+    try {
+      const aliases = loadTsconfigAliases(fixture.root)
+      expect(aliases.map((alias) => alias.pattern)).toEqual(["@app", "@/*"])
+      expect(aliasCandidateBases("@app", aliases)).toEqual(["src/app.ts"])
+      expect(aliasCandidateBases("@/lib/util", aliases)).toEqual(["src/lib/util"])
+      expect(aliasCandidateBases("react", aliases)).toEqual([])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("returns no aliases without a readable tsconfig", () => {
+    const fixture = makeDir({})
+    try {
+      expect(loadTsconfigAliases(fixture.root)).toEqual([])
     } finally {
       fixture.cleanup()
     }

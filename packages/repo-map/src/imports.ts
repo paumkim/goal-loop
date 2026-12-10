@@ -1,6 +1,7 @@
 /** Import extraction and a repo-local import graph, used to expand the selection around a change. */
 import { readFileSync } from "node:fs"
 import { join, posix } from "node:path"
+import { aliasCandidateBases, loadTsconfigAliases } from "./tsconfig-paths.ts"
 import type { LanguageId, RepoFile } from "./types.ts"
 
 /** Files above this size are usually generated or vendored; their imports rarely matter for selection. */
@@ -58,15 +59,25 @@ export const resolveImport = (fromPath: string, specifier: string, known: Readon
     return candidates.find((candidate) => known.has(candidate)) ?? null
   }
   if (!specifier.includes("/") && !specifier.includes(".")) return null
-  // Path-like or dotted specifier (a tsconfig alias or a Python module): try it from the repo root.
+  // Path-like or dotted specifier (a Python module, or an unresolved alias): try it from the repo root.
   const base = specifier.replaceAll(".", "/")
   const candidates = [`${base}.py`, `${base}/__init__.py`, `${base}.ts`, `${base}.tsx`, `${base}/index.ts`]
+  return candidates.find((candidate) => known.has(candidate)) ?? null
+}
+
+const resolveAliasBase = (base: string, known: ReadonlySet<string>): string | null => {
+  const candidates = [
+    base,
+    ...RESOLVE_SUFFIXES.map((suffix) => `${base}${suffix}`),
+    ...RESOLVE_SUFFIXES.map((suffix) => `${base}/index${suffix}`),
+  ]
   return candidates.find((candidate) => known.has(candidate)) ?? null
 }
 
 /** path -> sorted repo-relative dependencies. Reads only supported, non-huge files. */
 export const buildImportGraph = (root: string, files: readonly RepoFile[]): Map<string, readonly string[]> => {
   const known = new Set(files.map((file) => file.path))
+  const aliases = loadTsconfigAliases(root)
   const graph = new Map<string, readonly string[]>()
   for (const file of files) {
     if (!file.language || file.bytes > MAX_IMPORT_FILE_BYTES) continue
@@ -81,7 +92,13 @@ export const buildImportGraph = (root: string, files: readonly RepoFile[]): Map<
     }
     const dependencies = new Set<string>()
     for (const specifier of extractImportSpecifiers(file.language, content)) {
-      const resolved = resolveImport(file.path, specifier, known)
+      // A tsconfig alias names a repo path directly, so it wins over the root-relative fallback.
+      const aliasResolved = specifier.startsWith(".")
+        ? null
+        : aliasCandidateBases(specifier, aliases)
+            .map((base) => resolveAliasBase(base, known))
+            .find((resolved) => resolved !== null) ?? null
+      const resolved = aliasResolved ?? resolveImport(file.path, specifier, known)
       if (resolved && resolved !== file.path) dependencies.add(resolved)
     }
     graph.set(file.path, [...dependencies].sort())
