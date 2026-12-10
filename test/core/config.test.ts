@@ -181,4 +181,25 @@ describe("config field shapes: present-but-invalid traces once per field, absent
     expect(nonArray.config.evaluator.verifyChecks).toEqual([])
     expect(nonArray.reported.join("\n")).toContain('"evaluator.verifyChecks"')
   })
+
+  test("argv verify commands are kept verbatim; malformed argv traces and drops", () => {
+    const { config, reported } = traced({
+      evaluator: {
+        verifyChecks: [
+          { id: "empty-arg", type: "tests", command: ["bun", "test", ""] },
+          { id: "argv", type: "tests", command: ["bun", "test", "a; b", "$HOME"] },
+          { id: "empty", type: "tests", command: [] },
+          { id: "mixed", type: "tests", command: ["bun", 42] },
+          { id: "blank-head", type: "tests", command: ["", "test"] },
+        ],
+      },
+    })
+    expect(config.evaluator.verifyChecks).toEqual([
+      expect.objectContaining({ id: "empty-arg", command: ["bun", "test", ""] }),
+      expect.objectContaining({ id: "argv", command: ["bun", "test", "a; b", "$HOME"] }),
+    ])
+    expect(reported.join("\n")).toContain("verifyChecks[2].command")
+    expect(reported.join("\n")).toContain("verifyChecks[3].command")
+    expect(reported.join("\n")).toContain("verifyChecks[4].command")
+  })
 })

@@ -17,6 +17,11 @@ describe("verification gate: the shell runner", () => {
     expect(run.timedOut).toBe(false)
     expect(run.output).toContain("verified")
   })
+  test("an argv command runs directly with no shell: metacharacters and $ stay literal", async () => {
+    const run = await verifier.verify({ command: ["echo", "a; echo hacked", "$HOME"], cwd: "/tmp", timeoutMs: 5_000, signal: live() })
+    expect(run.code).toBe(0)
+    expect(run.output.trim()).toBe("a; echo hacked $HOME")
+  })
   test("a failing command keeps its exit code and reads stderr too", async () => {
     const run = await verifier.verify({ command: "echo boom >&2; exit 3", cwd: "/tmp", timeoutMs: 5_000, signal: live() })
     expect(run.code).toBe(3)

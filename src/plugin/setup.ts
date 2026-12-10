@@ -113,16 +113,16 @@ function createLogger(): Logger {
   }
 }
 
-/** Runs a verification command via the user's shell, capturing combined output (tail kept). Never touches plugin storage. */
+/** Runs a verification command (shell string via `bash -c`, argv array directly), capturing combined output (tail kept). Never touches plugin storage. */
 export function createVerifier() {
   return {
-    async verify({ command, cwd, timeoutMs, signal }: { command: string; cwd: string; timeoutMs: number; signal: AbortSignal }) {
+    async verify({ command, cwd, timeoutMs, signal }: { command: string | readonly string[]; cwd: string; timeoutMs: number; signal: AbortSignal }) {
       const MAX = 16_000
       // Detached, so the command owns its process group and the budget can kill the whole tree, not just the
       // shell. Measured before this fix: `bash -c 'sleep 3; echo hi'` under a 200ms budget returned at 3003ms —
       // SIGKILL reached only the shell, and the surviving `sleep` still held stdout, so the drain waited for it.
       // A command that starts a server would have waited forever.
-      const child = Bun.spawn(["bash", "-c", command], {
+      const child = Bun.spawn(typeof command === "string" ? ["bash", "-c", command] : [...command], {
         cwd,
         stdout: "pipe",
         stderr: "pipe",

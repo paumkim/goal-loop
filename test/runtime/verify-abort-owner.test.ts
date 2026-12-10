@@ -131,7 +131,7 @@ function harness(options: HarnessOptions = {}) {
 describe("verification abort ownership and evaluating flag release", () => {
   test("one controller aborts every concurrent verification slot on invalidate", async () => {
     const signals: AbortSignal[] = []
-    const commands: string[] = []
+    const commands: Array<string | readonly string[]> = []
     const verifier = {
       verify: async (request: VerifyRequest): Promise<VerifyResult> => {
         commands.push(request.command)
