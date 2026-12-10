@@ -6888,6 +6888,33 @@
       "submittedAt": "2026-12-10T08:53:27Z",
       "mergedAt": "2026-12-10T08:56:25Z",
       "mergedInto": "dev"
+    },
+    "test-ambient-env-scrub": {
+      "agent": "build",
+      "paths": "test/preload-env-scrub.ts,test/bunfig.toml,bunfig.toml,test/coordinator/ambient-env-scrub.test.ts",
+      "branch": "wt/test-ambient-env-scrub",
+      "worktree": "worktree/wt-test-ambient-env-scrub",
+      "status": "done",
+      "createdAt": "2026-12-10T08:58:34Z",
+      "activityAt": "2026-12-10T09:00:44Z",
+      "activity": "submitted test-ambient-env-scrub — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T08:58:35Z",
+      "submittedAt": "2026-12-10T09:00:44Z",
+      "mergedAt": "2026-12-10T09:04:46Z",
+      "mergedInto": "dev"
+    },
+    "scratch-prune-ignored-stash": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,.goal-loop/changelog-pending/scratch-prune-ignored-stash.md",
+      "branch": "wt/scratch-prune-ignored-stash",
+      "worktree": "worktree/wt-scratch-prune-ignored-stash",
+      "status": "claimed",
+      "createdAt": "2026-12-10T09:04:03Z",
+      "activityAt": "2026-12-10T09:04:03Z",
+      "activity": "claimed scratch-prune-ignored-stash — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T09:04:03Z"
     }
   },
   "mergeLock": null,
