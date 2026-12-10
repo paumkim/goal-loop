@@ -111,6 +111,12 @@ function main(): void {
   if (args.cmd === "init") {
     if (!args.parent) throw new Error("loop init needs --parent <session-id>");
     const cfg = initConfig(initArgs(args));
+    // `init` starts a new loop: a stopped queue stays closed and a completed one stays
+    // `complete` until the next start/init, so either closed state resets to a fresh tally.
+    // A live queue is left untouched — repointing a dead parent with `init --parent`
+    // must not lose queued goals.
+    const queuePath = `${cfg.dir}/queue.jsonl`;
+    if (Q.isStopped(queuePath) || Q.count(queuePath, "done") >= cfg.maxLoops) Q.reset(queuePath);
     process.stdout.write(`loop: initialized ${cfg.dir} for parent ${cfg.parent}` + "\n");
     return;
   }

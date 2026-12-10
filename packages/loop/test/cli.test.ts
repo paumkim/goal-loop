@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -50,6 +50,51 @@ describe("loop CLI argument validation", () => {
       const run = runCli(dir, ["init", "--parent", "ses_x"]);
       expect(run.status).toBe(0);
       expect(existsSync(join(dir, ".goal-loop", "loop", "config.json"))).toBe(true);
+    });
+  });
+
+  test("init starts a new loop after stop", () => {
+    withTmpDir((dir) => {
+      expect(runCli(dir, ["init", "--parent", "ses_x"]).status).toBe(0);
+      expect(runCli(dir, ["add", "goal one"]).status).toBe(0);
+      expect(runCli(dir, ["stop"]).status).toBe(0);
+      expect(runCli(dir, ["status"]).stdout).toContain("(stopped)");
+      expect(runCli(dir, ["init", "--parent", "ses_x"]).status).toBe(0);
+      const status = runCli(dir, ["status"]);
+      expect(status.status).toBe(0);
+      expect(status.stdout).not.toContain("(stopped)");
+    });
+  });
+
+  test("init repointing to a new parent preserves a live queue", () => {
+    withTmpDir((dir) => {
+      expect(runCli(dir, ["init", "--parent", "ses_x"]).status).toBe(0);
+      expect(runCli(dir, ["add", "goal one"]).status).toBe(0);
+      expect(runCli(dir, ["init", "--parent", "ses_y"]).status).toBe(0);
+      const status = runCli(dir, ["status"]);
+      expect(status.status).toBe(0);
+      expect(status.stdout).toContain("queued=1");
+      expect(status.stdout).not.toContain("(stopped)");
+    });
+  });
+
+  test("init starts a new loop after the maxLoops cap is reached", () => {
+    withTmpDir((dir) => {
+      expect(runCli(dir, ["init", "--parent", "ses_x", "--max-loops", "1"]).status).toBe(0);
+      const queueDir = join(dir, ".goal-loop", "loop");
+      mkdirSync(queueDir, { recursive: true });
+      writeFileSync(
+        join(queueDir, "queue.jsonl"),
+        JSON.stringify({ id: "deadbeef", text: "old goal", state: "done", at: 1, summary: "finished" }) + "\n",
+      );
+      const before = runCli(dir, ["status"]);
+      expect(before.stdout).toContain("completed=1/1");
+      expect(before.stdout).toContain("(complete)");
+      expect(runCli(dir, ["init", "--parent", "ses_y", "--max-loops", "1"]).status).toBe(0);
+      const status = runCli(dir, ["status"]);
+      expect(status.status).toBe(0);
+      expect(status.stdout).toContain("completed=0/1");
+      expect(status.stdout).not.toContain("(complete)");
     });
   });
 
