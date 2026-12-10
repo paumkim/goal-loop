@@ -7848,6 +7848,33 @@
       "submittedAt": "2026-12-10T23:31:43Z",
       "mergedAt": "2026-12-10T23:34:52Z",
       "mergedInto": "dev"
+    },
+    "loop-command-flags": {
+      "agent": "muse-ember",
+      "paths": "packages/loop/src/cli.ts,packages/loop/test/cli.test.ts",
+      "branch": "wt/loop-command-flags",
+      "worktree": "worktree/wt-loop-command-flags",
+      "status": "done",
+      "createdAt": "2026-12-10T23:39:29Z",
+      "activityAt": "2026-12-10T23:49:54Z",
+      "activity": "submitted loop-command-flags — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-10T23:39:29Z",
+      "submittedAt": "2026-12-10T23:49:54Z",
+      "mergedAt": "2026-12-10T23:53:02Z",
+      "mergedInto": "dev"
+    },
+    "cli-help-version-usage": {
+      "agent": "muse-ember",
+      "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts",
+      "branch": "wt/cli-help-version-usage",
+      "worktree": "worktree/wt-cli-help-version-usage",
+      "status": "claimed",
+      "createdAt": "2026-12-10T23:51:29Z",
+      "activityAt": "2026-12-10T23:51:29Z",
+      "activity": "claimed cli-help-version-usage — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T23:51:29Z"
     }
   },
   "mergeLock": null,
