@@ -12,7 +12,7 @@ can tell where a change belongs.
 | Frozen verification contract | `SPEC.md` ("Verification notes", "Appendix A") |
 | Per-slug append-only workstream notes | `SPEC.md` (`per-slug-workstreams` region) |
 | Historical workstream log, verbatim | `specs/archive/workstreams.md` (formerly `SPEC-workstreams.md`) |
-| Decisions and their rationale | not yet created; interim owner is the `SPEC.md` workstream notes |
+| Decisions and their rationale | `docs/adr/` |
 | Current-state notes that are not acceptance criteria | not yet created; interim owner is `docs/` |
 | Install, quickstart, command and config reference | `README.md`, `docs/install.html`, `docs/config.html` |
 | Agent rules and coordinator protocol | `AGENTS.md`, `docs/parallel-work.md`, `docs/judge-flow.md` |

@@ -4526,8 +4526,8 @@ var cardRowPlan = (goal, contextOpen = false, maxRows = Number.POSITIVE_INFINITY
 };
 var hudCardRows = (goal, contextOpen = false, maxRows = Number.POSITIVE_INFINITY, width = 64) => cardRowPlan(goal, contextOpen, maxRows, width).rows;
 var pinBudget = (terminalWidth, pillText, reservedCells = 0) => Math.floor(terminalWidth) - cellWidth(pillText) - cellWidth(PIN_PREFIX) - 1 - 2 - (Number.isFinite(reservedCells) ? Math.max(0, Math.floor(reservedCells)) : 0);
-var DIALOG_FOOTER_FULL_HINT = "up/down scroll \xB7 pgup/pgdn \xB7 home/end \xB7 p pin \xB7 c copy \xB7 x older";
-var DIALOG_FOOTER_SHORT_HINT = "up/down scroll \xB7 p pin \xB7 c copy \xB7 x older";
+var DIALOG_FOOTER_FULL_HINT = "up/down scroll \xB7 pgup/pgdn \xB7 home/end \xB7 p pin \xB7 c copy";
+var DIALOG_FOOTER_SHORT_HINT = "up/down scroll \xB7 p pin \xB7 c copy";
 var footerCopyLabel = (copied, roomy, ascii = false) => copied ? ascii ? "+ copied" : "\u2713 copied" : roomy ? "copy condition" : "copy";
 var footerPinLabel = (pinned, roomy) => pinned ? roomy ? "unpin condition" : "unpin" : roomy ? "pin condition" : "pin";
 var footerButtonCells = (label) => cellWidth(label) + 4;
@@ -6205,20 +6205,6 @@ var dialogStatusCommands = (deps) => {
           return false;
         safeRun(() => {
           deps.togglePin(deps.session());
-        });
-      }
-    },
-    {
-      id: "goal.status.history",
-      title: "Goal status: show or fold older iterations",
-      group: "Goal",
-      bind: "x",
-      enabled: chordEnabled,
-      run: () => {
-        if (typing())
-          return false;
-        safeRun(() => {
-          deps.toggleExpanded();
         });
       }
     },
@@ -8012,7 +7998,6 @@ var app_default = Plugin.define({
         findOpen: statusFindOpen,
         session: statusDialogSession,
         togglePin: hud.togglePin,
-        toggleExpanded: () => {},
         condition: () => {
           const sessionID = statusDialogSession();
           return sessionID ? entries()[sessionID]?.goal?.condition : undefined;

@@ -15,10 +15,12 @@ describe("footerButtonCells / dialogFooterTier", () => {
     expect(footerButtonCells("✓ copied")).toBe(12)
   })
 
-  test("80 columns paints compact in every state — the floor always holds", () => {
-    for (const copied of [false, true]) for (const pinned of [false, true]) {
-      expect(dialogFooterTier(80, copied, pinned)).toEqual({ wide: false, roomy: false })
-    }
+  test("80 columns paints compact except the exact-fit copied state — the floor always holds", () => {
+    expect(dialogFooterTier(80, false, false)).toEqual({ wide: false, roomy: false })
+    expect(dialogFooterTier(80, false, true)).toEqual({ wide: false, roomy: false })
+    // copied is narrower than "copy condition": 31 + 47 == 80−2 exactly, so the noun labels fit at the floor in this one state
+    expect(dialogFooterTier(80, true, false)).toEqual({ wide: false, roomy: true })
+    expect(dialogFooterTier(80, true, true)).toEqual({ wide: false, roomy: false })
   })
 
   test("chrome glyphs demote to ASCII under reduced color (goal marker, copy ack)", () => {
@@ -45,23 +47,24 @@ describe("footerButtonCells / dialogFooterTier", () => {
   })
 
   test("the compact band prices in BOTH ClampedColumn paddings (width−2) — the audit's A1 frame-accounting fix", () => {
-    expect(dialogFooterTier(92, false, false)).toEqual({ wide: false, roomy: false })
-    expect(dialogFooterTier(92, false, true)).toEqual({ wide: false, roomy: false })
-    // the copied label is narrower than "copy condition", so a copied button already fits at 90
-    expect(dialogFooterTier(90, true, false).roomy).toBe(true)
-    expect(dialogFooterTier(95, false, false).roomy).toBe(false)
-    expect(dialogFooterTier(96, false, false).roomy).toBe(true)  // 41 + 53 == width−2
-    expect(dialogFooterTier(97, false, true).roomy).toBe(false)  // unpin condition costs two more cells
-    expect(dialogFooterTier(98, false, true).roomy).toBe(true)   // 41 + 55 == width−2
+    expect(dialogFooterTier(92, false, false)).toEqual({ wide: false, roomy: true })
+    expect(dialogFooterTier(92, false, true)).toEqual({ wide: false, roomy: true })
+    // the copied label is narrower than "copy condition", so a copied button already fits at the 80 floor
+    expect(dialogFooterTier(79, true, false).roomy).toBe(false)
+    expect(dialogFooterTier(80, true, false).roomy).toBe(true)   // 31 + 47 == width−2
+    expect(dialogFooterTier(85, false, false).roomy).toBe(false)
+    expect(dialogFooterTier(86, false, false).roomy).toBe(true)  // 31 + 53 == width−2
+    expect(dialogFooterTier(87, false, true).roomy).toBe(false)  // unpin condition costs two more cells
+    expect(dialogFooterTier(88, false, true).roomy).toBe(true)   // 31 + 55 == width−2
   })
 
   test("the full hint unlocks only when the whole row fits the budget (width−2)", () => {
-    expect(dialogFooterTier(112, true, false).wide).toBe(false)
-    expect(dialogFooterTier(113, true, false).wide).toBe(true)   // copied: 64 + 47 == width−2
-    expect(dialogFooterTier(118, false, false).wide).toBe(false)
-    expect(dialogFooterTier(119, false, false).wide).toBe(true)  // 64 + 53 == width−2
-    expect(dialogFooterTier(120, false, true).wide).toBe(false)  // unpin condition costs two more cells
-    expect(dialogFooterTier(121, false, true).wide).toBe(true)   // 64 + 55 == width−2
+    expect(dialogFooterTier(102, true, false).wide).toBe(false)
+    expect(dialogFooterTier(103, true, false).wide).toBe(true)   // copied: 54 + 47 == width−2
+    expect(dialogFooterTier(108, false, false).wide).toBe(false)
+    expect(dialogFooterTier(109, false, false).wide).toBe(true)  // 54 + 53 == width−2
+    expect(dialogFooterTier(110, false, true).wide).toBe(false)  // unpin condition costs two more cells
+    expect(dialogFooterTier(111, false, true).wide).toBe(true)   // 54 + 55 == width−2
     expect(dialogFooterTier(140, false, false)).toEqual({ wide: true, roomy: true })
   })
 })
@@ -85,6 +88,7 @@ describe("dialog footer hints", () => {
     for (const hint of [DIALOG_FOOTER_FULL_HINT, DIALOG_FOOTER_SHORT_HINT]) {
       expect(hint).toContain("p pin")
       expect(hint).toContain("c copy")
+      expect(hint).not.toContain("x older")
     }
     expect(DIALOG_FOOTER_FULL_HINT).toContain("pgup/pgdn")
     expect(DIALOG_FOOTER_SHORT_HINT).not.toContain("pgup")

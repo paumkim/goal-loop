@@ -183,7 +183,7 @@ describe("render script smoke tests", () => {
     expect(result.status).toBe(0)
     expect(result.stdout).toContain("[copy]")
     expect(result.stdout).not.toContain("[copy condition]")
-    expect(result.stdout).toContain("up/down scroll · p pin · c copy · x older")
+    expect(result.stdout).toContain("up/down scroll · p pin · c copy")
     expect(result.stdout).not.toContain("esc close")
   }, 30_000)
 

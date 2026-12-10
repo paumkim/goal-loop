@@ -60,7 +60,7 @@ const findIn = (frame: string, needle: string) => {
 }
 
 describe("the dossier find bar yields single-key chords to typing", () => {
-  test("host signal follows the bar; p/x/c/r and digit chords disarm, scroll keys stay armed", async () => {
+  test("host signal follows the bar; p/c/r and digit chords disarm, scroll keys stay armed", async () => {
     const findState = createFindOpenState()
     const [view, setView] = createSignal<"overview" | "ledger" | "dossier">("dossier")
     let pins = 0
@@ -70,7 +70,6 @@ describe("the dossier find bar yields single-key chords to typing", () => {
       findOpen: findState.findOpen,
       session: () => goal.sessionID,
       togglePin: () => { pins += 1 },
-      toggleExpanded: () => {},
       condition: () => goal.condition,
       reason: () => goal.reason,
       copy: () => true,
@@ -87,7 +86,7 @@ describe("the dossier find bar yields single-key chords to typing", () => {
     const setup = await testRender(() => <Harness />, { width: 112, height: 44 })
     await setup.renderOnce()
     expect(findState.findOpen()).toBe(false)
-    for (const bind of ["p", "x", "c", "r", "1"]) expect(byBind(bind).enabled()).toBe(true)
+    for (const bind of ["p", "c", "r", "1"]) expect(byBind(bind).enabled()).toBe(true)
     expect(byBind("down").enabled()).toBe(true)
 
     const open = findIn(setup.captureCharFrame(), "find in the record")
@@ -95,7 +94,7 @@ describe("the dossier find bar yields single-key chords to typing", () => {
     await setup.mockMouse.click(open!.x + 2, open!.y)
     await setup.renderOnce()
     expect(findState.findOpen()).toBe(true)
-    for (const bind of ["p", "x", "c", "r", "1"]) {
+    for (const bind of ["p", "c", "r", "1"]) {
       expect(byBind(bind).enabled()).toBe(false)
       expect(byBind(bind).run()).toBe(false) // the host keeps dispatching the keystroke to the input
     }

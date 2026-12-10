@@ -26,6 +26,9 @@ describe("hand-written README maps", () => {
 
   test("docs and specs maps exist", () => {
     expect(read("docs/README.md")).toContain("`parallel-work.md`")
-    expect(read("specs/README.md").length).toBeGreaterThan(200)
+    const specs = read("specs/README.md")
+    expect(specs.length).toBeGreaterThan(200)
+    expect(specs).toContain("| Decisions and their rationale | `docs/adr/` |")
+    expect(specs).not.toContain("not yet created; interim owner is the `SPEC.md` workstream notes")
   })
 })
