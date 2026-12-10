@@ -58,6 +58,16 @@ const ctxWith = (entries: unknown[] = []) => ({
   ui: { notify: () => {} },
 });
 
+const notifyCapture = () => {
+  const notes: string[] = [];
+  const ctx = {
+    cwd: "/proj",
+    sessionManager: { getEntries: () => [] },
+    ui: { notify: (text: string) => notes.push(text) },
+  };
+  return { ctx, notes };
+};
+
 const judgeStdout = (verdict: string, reason: string) =>
   [JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: JSON.stringify({ verdict, reason }) }] } })].join("\n");
 
@@ -133,6 +143,34 @@ describe("pi extension /goal flow", () => {
     const result = await handler(settleEvent(), ctxWith());
     expect(pi.execCalls[0]?.args.join(" ")).toContain("restored goal");
     expect(result.entries[0].content).toContain("condition met");
+  });
+
+  // SPEC: "/goal with no arguments shows status" — bare /goal must not disarm.
+  test("bare /goal shows status and keeps the armed goal judging", async () => {
+    const pi = fakePi(judgeStdout("not_met", "no test output in evidence"));
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    const { ctx, notes } = notifyCapture();
+    await command.handler("some goal", ctx);
+    await command.handler("", ctx);
+    expect(notes.join("\n")).toContain("some goal");
+    expect(pi.entries).toHaveLength(1);
+    expect(pi.entries[0]?.data).toMatchObject({ condition: "some goal" });
+    const handler = pi.handlers.get("agent_before_settle") as (e: any, c: any) => any;
+    const settleOutcome = await handler(settleEvent(), ctx);
+    expect(settleOutcome.continue).toBe(true);
+    expect(pi.execCalls).toHaveLength(1);
+  });
+
+  test("bare /goal with nothing armed says so and persists nothing", async () => {
+    const pi = fakePi();
+    goalLoopExtension(pi as any);
+    const command = pi.commands.get("goal") as { handler: (args: string, ctx: any) => any };
+    const { ctx, notes } = notifyCapture();
+    await command.handler("  ", ctx);
+    expect(notes.join("\n")).toContain("no goal armed");
+    expect(pi.entries).toHaveLength(0);
+    expect(pi.sent).toHaveLength(0);
   });
 
   test("/goal clear disarms; later settle is a no-op", async () => {
