@@ -2876,7 +2876,23 @@ do_identify() {
 
 do_peers() {
   need_jq
-  ensure_state
+  # Read-only promise (help text and README): no state is written and no lock is
+  # taken. ensure_state would break it on a fresh repo — it creates DATA_DIR,
+  # takes the state lock and installs an empty state.json — so when the state
+  # file is proved absent, skip it and read a synthesized empty registry
+  # instead. A present file keeps ensure_state's validation (corrupt state
+  # still fails closed), and the guessed-root refusal is preserved either way.
+  if [ "${MAIN_ROOT_GUESSED:-0}" -eq 1 ]; then
+    printf 'error: could not determine the main worktree (git worktree list gave no usable main worktree); refusing to guess a repository root for coordinator state — run from a git working tree\n' >&2
+    return 1
+  fi
+  local state_json
+  if present_or_unknown "$STATE_FILE"; then
+    ensure_state
+    state_json=$(cat "$STATE_FILE")
+  else
+    state_json='{"version":1,"leases":{},"mergeLock":null}'
+  fi
   read_config
   local json=0 _argc=$#
   while [ $# -gt 0 ]; do
@@ -2903,19 +2919,19 @@ do_peers() {
   esac
 
   local lock_slug turn_rows turns_json roster
-  if ! lock_slug=$(merge_lock_slug); then
+  if ! lock_slug=$(printf '%s' "$state_json" | jq -r 'if (.mergeLock|type) == "object" then .mergeLock.slug // "" elif .mergeLock then .mergeLock else "" end' 2>/dev/null); then
     printf 'error: could not read the merge lock slug from coordinator state (state read failed)\n' >&2
     return 1
   fi
-  turn_rows=$(jq -r '[.leases | to_entries[] | select(.value.status == "submitted")]
+  turn_rows=$(printf '%s' "$state_json" | jq -r '[.leases | to_entries[] | select(.value.status == "submitted")]
                      | sort_by(.value.submittedAt // .value.createdAt // "")
-                     | to_entries[] | [.value.key, (.key + 1)] | @tsv' "$STATE_FILE" 2>/dev/null || true)
+                     | to_entries[] | [.value.key, (.key + 1)] | @tsv' 2>/dev/null || true)
   turns_json=$(printf '%s\n' "$turn_rows" | jq -R -s \
     'split("\n") | map(select(length > 0) | split("\t")) | map({key: .[0], value: (.[1] | tonumber)}) | from_entries')
 
   # One jq pass builds the whole roster. Derived entirely from state.json + the merge
   # lock: a second registry would drift, and a mutable one would need its own races.
-  roster=$(jq -c --arg self "$self_slug" --arg lock "$lock_slug" --arg root "$MAIN_ROOT" \
+  roster=$(printf '%s' "$state_json" | jq -c --arg self "$self_slug" --arg lock "$lock_slug" --arg root "$MAIN_ROOT" \
     --argjson turns "$turns_json" '
       (.leases // {}) as $L
       | [ $L | to_entries[] | select(.value.status != "done") ] as $live
@@ -2950,7 +2966,7 @@ do_peers() {
                      idle: ([$live[] | select(.value.status == "submitted")] | length),
                      registered: ([$live[] | select(.value.session)] | length) }
         }
-    ' "$STATE_FILE") || return 1
+    ') || return 1
 
   # Live/idle session counts come from the already-running OpenCode server
   # service, never a second registry and never a new daemon. Unreachable =>

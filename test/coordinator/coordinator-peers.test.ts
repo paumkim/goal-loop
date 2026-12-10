@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -144,6 +144,29 @@ describe("coordinator room protocol", () => {
     expect(run(dir, ["peers", "--json"]).status).toBe(0)
 
     expect(readFileSync(join(dir, ".goal-loop", "coordinator/state.json"), "utf8")).toBe(before)
+  })
+
+  test("peers on a fresh repo (no state file yet) writes no state and takes no lock", () => {
+    setup()
+    // setup() pre-creates state.json; a fresh repo has none — that first-init
+    // path is where ensure_state used to create state.json + .state.lock,
+    // contradicting the read-only promise in the help text and README.
+    rmSync(join(dir, ".goal-loop", "coordinator", "state.json"))
+    const statePath = join(dir, ".goal-loop", "coordinator", "state.json")
+    const lockPath = join(dir, ".goal-loop", "coordinator", ".state.lock")
+
+    const fresh = peers(dir)
+    expect(fresh.self).toBe(null)
+    expect(fresh.peers).toEqual([])
+    expect(fresh.summary.live).toBe(0)
+    expect(existsSync(statePath)).toBe(false)
+    expect(existsSync(lockPath)).toBe(false)
+
+    const plain = run(dir, ["peers"])
+    expect(plain.status, plain.stderr + plain.stdout).toBe(0)
+    expect(plain.stdout).toContain("0 live agent(s)")
+    expect(existsSync(statePath)).toBe(false)
+    expect(existsSync(lockPath)).toBe(false)
   })
 
   test("identify rejects malformed ids, unknown leases and done leases", () => {
