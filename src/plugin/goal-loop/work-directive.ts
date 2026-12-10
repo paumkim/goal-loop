@@ -10,6 +10,8 @@
  * `work` arms the watcher in `./work-watcher.ts`, which knows real idleness (execution,
  * host busy stamps, live shells/subagents) and, after 1 minute completely idle, re-runs this
  * trigger when the cycle produced a summary report or sends a retry wake when it did not.
+ * Watcher report wakes now reset plugin-side before sending `workWakeText` (the POST-reset
+ * prompt); manual `work` stays agent-mediated via `workStartText`.
  * Typing exactly `stop` disarms the watcher and deletes any legacy "Work Loop" automation a
  * session may still carry from the earlier design. The hook never resets or touches
  * automations itself — the reset tool and the automation tools belong to the agent/host —
@@ -126,6 +128,21 @@ ${recap}
 ${recap}
 ---
 3. Stop there — do not start the cycle in this turn; the post-reset turn owns the next cycle end-to-end.`
+}
+
+/**
+ * The POST-reset wake prompt for a watcher report wake: the plugin has already reset the
+ * context cold (carrying the recap below), so this turn runs the cycle end-to-end instead of
+ * instructing another `goal_reset_context` call. Duplicating the checkpoint summary in the
+ * `---` block is deliberate: the belt step must be visible even if the host does not surface
+ * the summary.
+ */
+export function workWakeText(_sessionID: string, options?: { stepIndex?: number; belt?: readonly BeltStep[] }): string {
+  const recap = workRecap(options?.stepIndex ?? 0, options?.belt ?? BELT_STEPS)
+  return `Work loop wake: your context was just reset cold — the recap below is already your carried context; do not call goal_reset_context again. You are autonomous now — no check-ins, no permission-seeking. Run ONE full careful-agent cycle in this turn, end to end: first call goal_handoff_path, read that note, verify-or-discard vs tree/backlog, delete it (never carry forward); then backlog/specs/tests/tree, clean+green baseline, claim work per the recap; finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.
+---
+${recap}
+---`
 }
 
 /** The rewritten prompt for a `stop`: delete any legacy wake automation and any passing note, which leaves nothing armed. */
