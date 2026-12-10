@@ -6515,10 +6515,26 @@
       "paths": "src/core/foundation/constants.ts,test/core/constants.test.ts,src/core/prompts/mirror.ts,src/core/prompts/index.ts,src/core/prompts.ts,test/core/notes.test.ts,test/core/prompt-retired-exports.test.ts,docs/core.html,SPEC.md,docs/changelog.html",
       "branch": "wt/dead-export-leftovers-round2",
       "worktree": "worktree/wt-dead-export-leftovers-round2",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T03:40:23Z",
-      "activityAt": "2026-12-10T03:40:23Z",
-      "activity": "claimed dead-export-leftovers-round2 — ready for work"
+      "activityAt": "2026-12-10T03:54:58Z",
+      "activity": "submitted dead-export-leftovers-round2 — awaiting merge",
+      "submittedAt": "2026-12-10T03:54:58Z",
+      "mergedAt": "2026-12-10T04:34:04Z",
+      "mergedInto": "dev"
+    },
+    "docs-assistant-dock-clearance": {
+      "agent": "subq-savant",
+      "paths": "docs/assistant.js,docs/styles.css,test/docs/docs-search-unique-id.test.ts",
+      "branch": "wt/docs-assistant-dock-clearance",
+      "worktree": "worktree/wt-docs-assistant-dock-clearance",
+      "status": "submitted",
+      "createdAt": "2026-12-10T03:55:24Z",
+      "activityAt": "2026-12-10T04:03:03Z",
+      "activity": "submitted docs-assistant-dock-clearance — awaiting merge",
+      "session": "ses_da21c9186ffeaIdaQyBW58pfCQ",
+      "sessionAt": "2026-12-10T03:55:24Z",
+      "submittedAt": "2026-12-10T04:03:03Z"
     }
   },
   "mergeLock": null,
