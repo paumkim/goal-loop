@@ -29,7 +29,7 @@ export interface Overage {
 }
 
 const git = (root: string, args: readonly string[]): string =>
-  execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+  execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] })
 
 const lineCount = (text: string): number => {
   if (text.length === 0) return 0
@@ -65,7 +65,15 @@ const provesAbsence = (error: unknown): boolean => {
 }
 
 export const measure = (root: string): Caps => {
-  const files = git(root, ["ls-files", "-z"]).split("\0").filter((file) => file.length > 0)
+  // Outside a git checkout the listing dies with a raw fatal + stack; name the failed
+  // step instead (main renders it as the FAIL line). Coded reads below still throw raw.
+  let listing: string
+  try {
+    listing = git(root, ["ls-files", "-z"])
+  } catch {
+    throw new Error("git ls-files failed")
+  }
+  const files = listing.split("\0").filter((file) => file.length > 0)
   // A tracked-but-deleted file (still in the index, gone from the worktree) proves
   // absence and counts as zero lines; a presence-unknown read (looped symlink,
   // permission) still fails the gate instead of silently counting as zero.
@@ -134,7 +142,16 @@ function main(): void {
     console.error(`bloat-budget: caps file has invalid shape (${String(error)})`)
     process.exit(1)
   }
-  const current = measure(ROOT)
+  let current: Caps
+  try {
+    current = measure(ROOT)
+  } catch (error) {
+    // A failed listing is the FAIL line below; a coded presence-unknown read
+    // (ELOOP/EACCES) still throws, failing loudly instead of reading as a git failure.
+    if (typeof (error as { code?: unknown } | null)?.code === "string") throw error
+    console.error(`bloat-budget: ${error instanceof Error ? error.message : String(error)}; run inside a git checkout`)
+    process.exit(1)
+  }
   console.log(format(current, caps))
   if (command === "report") return
   const over = overages(current, caps)

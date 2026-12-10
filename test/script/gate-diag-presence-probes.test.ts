@@ -459,6 +459,93 @@ describe("gate CLIs under absent src/package.json report instead of crashing", (
   });
 });
 
+describe("gate CLIs outside a git checkout / without package.json report instead of leaking stacks", () => {
+  const copied = (dir: string, name: string): string => {
+    const target = join(dir, "script", "gate", name);
+    mkdirSync(join(target, ".."), { recursive: true });
+    writeFileSync(target, readFileSync(join(GATE_DIR, "gate", name), "utf8"));
+    return target;
+  };
+  const runCli = (script: string, dir: string, args: string[] = []) =>
+    spawnSync("bun", [script, ...args], { cwd: dir, encoding: "utf8" });
+
+  test("secret-scan reports a failed git ls-files instead of a raw fatal stack outside a repo", () => {
+    const dir = scratch("secret-scan-nongit-");
+    try {
+      const run = runCli(copied(dir, "secret-scan.ts"), dir);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("secret-scan:");
+      expect(run.stderr).toContain("git ls-files failed");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("fatal:");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("Command failed");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("ENOENT");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("bloat-budget reports a failed git ls-files instead of a raw fatal stack outside a repo", () => {
+    const dir = scratch("bloat-nongit-");
+    try {
+      const script = copied(dir, "bloat-budget.ts");
+      writeFileSync(join(dir, "script", "gate", "bloat-budget.json"), readFileSync(join(GATE_DIR, "gate", "bloat-budget.json"), "utf8"));
+      const run = runCli(script, dir, ["check"]);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("bloat-budget:");
+      expect(run.stderr).toContain("git ls-files failed");
+      expect(run.stdout).not.toContain("(value / cap)");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("fatal:");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("Command failed");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("ENOENT");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("bloat-budget still fails loudly on a looped changelog instead of reporting git failure", () => {
+    const dir = scratch("bloat-looped-changelog-");
+    try {
+      gitRepo(dir);
+      const script = copied(dir, "bloat-budget.ts");
+      writeFileSync(join(dir, "script", "gate", "bloat-budget.json"), readFileSync(join(GATE_DIR, "gate", "bloat-budget.json"), "utf8"));
+      looped(join(dir, "docs", "changelog.html"));
+      git(dir, ["add", "-A"]);
+      git(dir, ["commit", "-q", "-m", "initial"]);
+      const run = runCli(script, dir, ["check"]);
+      expect(run.status).not.toBe(0);
+      expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
+      expect(run.stdout).not.toContain("(value / cap)");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("spec-check reports a missing package.json instead of leaking raw npm errors", () => {
+    const dir = scratch("spec-check-absent-");
+    try {
+      const run = runCli(copied(dir, "spec-check.ts"), dir);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("spec-check: package.json is missing");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("npm error");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("ENOENT");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("spec-check still fails loudly on a looped package.json", () => {
+    const dir = scratch("spec-check-looped-");
+    try {
+      looped(join(dir, "package.json"));
+      const run = runCli(copied(dir, "spec-check.ts"), dir);
+      expect(run.status).not.toBe(0);
+      expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("boundary checks under a looped stack manifest", () => {
   // The repo checker is a real src/-graph check now, not the stack-detecting starter (the
   // scaffolded template below still is): with no src/ under cwd it fails closed, looped manifest

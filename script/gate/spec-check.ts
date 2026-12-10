@@ -29,9 +29,16 @@
  * shelling out; the I/O stays in `main()`, which only runs when the file is executed directly.
  */
 import { execFileSync, spawnSync } from "node:child_process";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..");
+
+/** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
+const provesAbsence = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+};
 
 /** Counts computed by the two probes at check time. */
 interface SpecCounts {
@@ -116,12 +123,23 @@ function main(): void {
     process.exit(2);
   }
   const legacyWrite = argv[0] === "--write";
+  // Probe package.json before either probe: an absent tree makes `npm pack` leak raw
+  // npm ENOENT noise (twice: inherited stderr, then inside the probe error) before the
+  // diagnosis. A looped or unreadable package.json still throws, failing loudly.
+  try {
+    statSync(join(ROOT, "package.json"));
+  } catch (error) {
+    if (!provesAbsence(error)) throw error;
+    console.error("spec-check: package.json is missing; restore package.json and rerun");
+    process.exit(1);
+  }
   const probeErrors: string[] = [];
 
   // files: npm pack --dry-run --json -> [{ files: [...] }]
   let files: number | undefined;
   try {
-    const out = execFileSync("npm", ["pack", "--dry-run", "--json"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    // stdio is piped so a failed pack cannot leak raw npm stderr ahead of the diagnosis.
+    const out = execFileSync("npm", ["pack", "--dry-run", "--json"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
     files = packFileCount(JSON.parse(out));
   } catch (error) {
     probeErrors.push(`npm pack --dry-run --json failed: ${error instanceof Error ? error.message : String(error)}`);
