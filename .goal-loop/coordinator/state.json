@@ -6433,6 +6433,31 @@
       ],
       "mergedAt": "2026-12-10T01:49:46Z",
       "mergedInto": "dev"
+    },
+    "work-wake-trim-survive-wake": {
+      "agent": "muse-ember",
+      "paths": "src/plugin/host-hooks.ts,test/plugin/work-loop.test.ts,SPEC.md,docs/changelog.html,script/gate/bloat-budget.json,script/gate/codequality.ts",
+      "branch": "wt/work-wake-trim-survive-wake",
+      "worktree": "worktree/wt-work-wake-trim-survive-wake",
+      "status": "done",
+      "createdAt": "2026-12-10T02:29:31Z",
+      "activityAt": "2026-12-10T02:35:55Z",
+      "activity": "submitted work-wake-trim-survive-wake — awaiting merge",
+      "submittedAt": "2026-12-10T02:35:55Z",
+      "mergedAt": "2026-12-10T02:39:04Z",
+      "mergedInto": "dev"
+    },
+    "host-platform-wiring": {
+      "agent": "build",
+      "paths": "src/core/coordinator/wire.ts,src/core/foundation/host-platform.ts,script/gate/wiring-audit.ts,test/runtime/store.test.ts,test/tui/wire.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/host-platform-wiring",
+      "worktree": "worktree/wt-host-platform-wiring",
+      "status": "claimed",
+      "createdAt": "2026-12-10T02:36:26Z",
+      "activityAt": "2026-12-10T02:36:26Z",
+      "activity": "claimed host-platform-wiring — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T02:36:26Z"
     }
   },
   "mergeLock": null,
