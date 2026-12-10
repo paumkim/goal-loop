@@ -7103,6 +7103,21 @@
       "submittedAt": "2026-12-10T12:42:40Z",
       "mergedAt": "2026-12-10T12:45:40Z",
       "mergedInto": "dev"
+    },
+    "script-readme-inventory": {
+      "agent": "build",
+      "paths": "script/README.md,test/script/script-readme-inventory.test.ts,docs/changelog.html,SPEC.md",
+      "branch": "wt/script-readme-inventory",
+      "worktree": "worktree/wt-script-readme-inventory",
+      "status": "done",
+      "createdAt": "2026-12-10T12:48:01Z",
+      "activityAt": "2026-12-10T12:48:54Z",
+      "activity": "submitted script-readme-inventory — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T12:48:01Z",
+      "submittedAt": "2026-12-10T12:48:54Z",
+      "mergedAt": "2026-12-10T12:53:51Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
