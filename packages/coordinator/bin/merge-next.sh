@@ -254,6 +254,14 @@ merge_next_preflight() {
       continue
     fi
     if [ $((_ts_now - _ts_branch)) -gt "$STALE_SECONDS" ] && git -C "$MAIN_ROOT" merge-base --is-ancestor "$_scratch" "$DEV_BRANCH" 2>/dev/null; then
+      # The branch may still be checked out in its merge worktree (an interrupted or
+      # failed landing): `git branch -D` refuses to delete a branch used by a linked
+      # worktree, silently leaking both. Remove the worktree first, saving any
+      # uncommitted work as a ref; a worktree that cannot be removed keeps its branch.
+      if ! safe_remove_worktree "$MAIN_ROOT/$WORKTREE_DIR/wt-${_scratch}" "$_scratch" "stale scratch"; then
+        printf 'warning: could not remove stale scratch worktree for %s; keeping its branch\n' "$_scratch" >&2
+        continue
+      fi
       git -C "$MAIN_ROOT" branch -D "$_scratch" >/dev/null 2>&1 || true
     fi
   done

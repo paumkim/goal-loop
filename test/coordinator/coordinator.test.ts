@@ -553,6 +553,25 @@ describe("coordinator merge-next", () => {
     expect(remaining).not.toContain("merge-check-stale-1")
   })
 
+  test("the merge-check prune removes a stale scratch worktree before deleting its branch", () => {
+    setup("true")
+    // An interrupted landing leaves the scratch branch checked out in its merge worktree.
+    // `git branch -D` refuses such a branch, so pruning the branch alone leaked both.
+    git(dir, ["branch", "merge-check-stale-1", "dev"])
+    const staleWt = join(dir, "worktree", "wt-merge-check-stale-1")
+    git(dir, ["worktree", "add", "-q", staleWt, "merge-check-stale-1"])
+    writeFileSync(join(staleWt, "scratch-note.txt"), "uncommitted scratch work\n")
+
+    const wtGreen = claimCommitSubmit("green", { FILE: "y\n" }, "2026-11-02T10:00:00+00:00")
+    const result = run(wtGreen, ["merge-next"])
+    expect(result.status, result.stderr).toBe(0)
+    expect(git(dir, ["branch", "--format=%(refname:short)", "--list", "merge-check-stale-1"]).trim()).toBe("")
+    expect(existsSync(staleWt)).toBe(false)
+    // The worktree's uncommitted file is saved as a ref, never destroyed.
+    const saved = git(dir, ["for-each-ref", "--format=%(refname)", "refs/coordinator/saved/"]).trim().split("\n").filter(Boolean)
+    expect(saved.some((ref) => ref.includes("merge-check-stale-1"))).toBe(true)
+  })
+
   test("a branch recording only .goal-loop/coordinator/state.json merges cleanly through the gate", () => {
     setup("true")
     // The bookkeeping branch carries a fabricated record for a PREVIOUS merge — never the lease
