@@ -748,18 +748,48 @@ preserve_dirt() {
   local wt="$1" slug="$2" include_ignored="${3:-0}" ts ref sha before after artifact
   ts=$(now_epoch)
   ref="refs/coordinator/saved/${slug}-${ts}"
-  local -a stash_flags=(-u) pathspec=(-- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json')
-  if [ "$include_ignored" = "1" ]; then
-    stash_flags=(-a)
-    pathspec+=( ':(exclude)node_modules' )
-  fi
+  local -a stash_flags=(-u) pathspec=(-- . ':(exclude).goal-loop/coordinator/state.json' ':(exclude).term/coordinator/state.json') artifacts=()
   # docs-watch's state cache and log are re-derived on the next run, not user work:
   # preserving them buried real saved work under noise (most saved refs held nothing
   # else). A project that tracks either file keeps it: an exclude pathspec would drop
   # a tracked modification from the saved ref.
   for artifact in .docs-watch-state.json .docs-watch.log; do
-    git -C "$wt" ls-files --error-unmatch -- "$artifact" >/dev/null 2>&1 || pathspec+=(":(exclude)$artifact")
+    git -C "$wt" ls-files --error-unmatch -- "$artifact" >/dev/null 2>&1 || artifacts+=("$artifact")
   done
+  if [ "$include_ignored" = "1" ]; then
+    stash_flags=(-a)
+    pathspec+=( ':(exclude)node_modules' )
+    for artifact in "${artifacts[@]}"; do pathspec+=(":(exclude)$artifact"); done
+  else
+    # `stash push -u` refuses when any ignored file lies under an include pathspec, even
+    # one an exclude pathspec covers ("The following paths are ignored ... hint: Use -f").
+    # Ignored files are reproducible in this mode by contract, so name the dirt to save
+    # explicitly: tracked changes plus untracked non-ignored files.
+    local tracked untracked p skip_artifact
+    tracked=$(git -C "$wt" diff --name-only --no-renames HEAD 2>/dev/null) || {
+      printf 'error: could not list tracked changes in %s; leaving the worktree in place\n' "$wt" >&2
+      return 1
+    }
+    untracked=$(git -C "$wt" ls-files --others --exclude-standard 2>/dev/null) || {
+      printf 'error: could not list untracked files in %s; leaving the worktree in place\n' "$wt" >&2
+      return 1
+    }
+    local -a targets=()
+    while IFS= read -r p; do
+      case "$p" in
+        ''|.goal-loop/coordinator/state.json|.term/coordinator/state.json) continue ;;
+      esac
+      skip_artifact=0
+      for artifact in "${artifacts[@]}"; do
+        if [ "$p" = "$artifact" ]; then skip_artifact=1; break; fi
+      done
+      [ "$skip_artifact" = 1 ] && continue
+      targets+=(":(literal)$p")
+    done <<< "$tracked
+$untracked"
+    if [ "${#targets[@]}" -eq 0 ]; then return 0; fi
+    pathspec=(-- "${targets[@]}")
+  fi
   before=$(git -C "$wt" rev-parse -q --verify refs/stash 2>/dev/null || true)
   (cd "$wt" && git stash push -q "${stash_flags[@]}" -m "coordinator: uncommitted work for lease ${slug} at ${ts}" "${pathspec[@]}") || {
     printf 'error: could not stash uncommitted work in %s; leaving the worktree in place\n' "$wt" >&2

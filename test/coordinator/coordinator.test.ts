@@ -572,6 +572,34 @@ describe("coordinator merge-next", () => {
     expect(saved.some((ref) => ref.includes("merge-check-stale-1"))).toBe(true)
   })
 
+  test("the merge-check prune saves real dirt beside ignored runner state", () => {
+    setup("true")
+    writeFileSync(join(dir, ".gitignore"), ".docs-watch-state.json\n*.log\n")
+    git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", "ignore runner state"], "2026-11-01T10:05:00+00:00")
+    git(dir, ["branch", "merge-check-stale-1", "dev"])
+    const staleWt = join(dir, "worktree", "wt-merge-check-stale-1")
+    git(dir, ["worktree", "add", "-q", staleWt, "merge-check-stale-1"])
+    // docs-watch leaves gitignored runner state in the scratch worktree. `stash push -u`
+    // refuses on it even when an exclude pathspec covers it, so the prune used to keep
+    // both the worktree and its branch on every run.
+    writeFileSync(join(staleWt, ".docs-watch-state.json"), "{}\n")
+    writeFileSync(join(staleWt, ".docs-watch.log"), "changed docs/changelog.html\n")
+    writeFileSync(join(staleWt, "scratch-note.txt"), "uncommitted scratch work\n")
+
+    const wtGreen = claimCommitSubmit("green", { FILE: "y\n" }, "2026-11-02T10:00:00+00:00")
+    const result = run(wtGreen, ["merge-next"])
+    expect(result.status, result.stderr).toBe(0)
+    expect(git(dir, ["branch", "--format=%(refname:short)", "--list", "merge-check-stale-1"]).trim()).toBe("")
+    expect(existsSync(staleWt)).toBe(false)
+    const saved = git(dir, ["for-each-ref", "--format=%(refname)", "refs/coordinator/saved/"]).trim().split("\n").filter(Boolean)
+    const ref = saved.find((r) => r.includes("merge-check-stale-1"))
+    expect(ref).toBeTruthy()
+    // The real bytes survive; the reproducible runner state does not bury them.
+    expect(git(dir, ["show", `${ref}^3:scratch-note.txt`])).toBe("uncommitted scratch work\n")
+    expect(spawnSync("git", ["-C", dir, "cat-file", "-e", `${ref}^3:.docs-watch-state.json`], { env: GIT_ENV }).status).not.toBe(0)
+  })
+
   test("a branch recording only .goal-loop/coordinator/state.json merges cleanly through the gate", () => {
     setup("true")
     // The bookkeeping branch carries a fabricated record for a PREVIOUS merge — never the lease
