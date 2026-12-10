@@ -6709,12 +6709,28 @@
       "paths": "packages/coordinator/bin/merge-next.sh,packages/coordinator/test",
       "branch": "wt/merge-check-scratch-prune-worktree",
       "worktree": "worktree/wt-merge-check-scratch-prune-worktree",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-10T06:50:42Z",
-      "activityAt": "2026-12-10T06:50:42Z",
-      "activity": "claimed merge-check-scratch-prune-worktree — ready for work",
+      "activityAt": "2026-12-10T07:03:46Z",
+      "activity": "submitted merge-check-scratch-prune-worktree — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-10T06:50:42Z"
+      "sessionAt": "2026-12-10T06:50:42Z",
+      "submittedAt": "2026-12-10T07:03:46Z"
+    },
+    "gate-diag-absent-paths": {
+      "agent": "build",
+      "paths": "script/gate/wiring-audit.ts,script/gate/src-read-lint.ts,script/gate/bloat-budget.ts,script/diag/backlog-harvest.ts,test/script/gate-diag-presence-probes.test.ts,test/script/bloat-budget.test.ts,SPEC.md",
+      "branch": "wt/gate-diag-absent-paths",
+      "worktree": "worktree/wt-gate-diag-absent-paths",
+      "status": "done",
+      "createdAt": "2026-12-10T06:56:41Z",
+      "activityAt": "2026-12-10T07:00:59Z",
+      "activity": "submitted gate-diag-absent-paths — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T06:56:41Z",
+      "submittedAt": "2026-12-10T07:00:59Z",
+      "mergedAt": "2026-12-10T07:03:53Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
