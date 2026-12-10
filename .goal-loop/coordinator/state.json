@@ -7869,12 +7869,15 @@
       "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts",
       "branch": "wt/cli-help-version-usage",
       "worktree": "worktree/wt-cli-help-version-usage",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T23:51:29Z",
-      "activityAt": "2026-12-10T23:51:29Z",
-      "activity": "claimed cli-help-version-usage — ready for work",
+      "activityAt": "2026-12-10T23:55:45Z",
+      "activity": "submitted cli-help-version-usage — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-10T23:51:29Z"
+      "sessionAt": "2026-12-10T23:51:29Z",
+      "submittedAt": "2026-12-10T23:55:45Z",
+      "mergedAt": "2026-12-10T23:59:36Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
