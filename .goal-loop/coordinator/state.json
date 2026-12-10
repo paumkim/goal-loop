@@ -6709,13 +6709,15 @@
       "paths": "packages/coordinator/bin/merge-next.sh,packages/coordinator/test",
       "branch": "wt/merge-check-scratch-prune-worktree",
       "worktree": "worktree/wt-merge-check-scratch-prune-worktree",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-10T06:50:42Z",
       "activityAt": "2026-12-10T07:03:46Z",
       "activity": "submitted merge-check-scratch-prune-worktree — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
       "sessionAt": "2026-12-10T06:50:42Z",
-      "submittedAt": "2026-12-10T07:03:46Z"
+      "submittedAt": "2026-12-10T07:03:46Z",
+      "mergedAt": "2026-12-10T07:10:39Z",
+      "mergedInto": "dev"
     },
     "gate-diag-absent-paths": {
       "agent": "build",
@@ -6731,6 +6733,18 @@
       "submittedAt": "2026-12-10T07:00:59Z",
       "mergedAt": "2026-12-10T07:03:53Z",
       "mergedInto": "dev"
+    },
+    "gate-missing-tree-reports": {
+      "agent": "muse-ember",
+      "paths": "script/gate/build.ts,script/gate/codequality.ts,script/gate/version-pins.ts,test/script/gate-diag-presence-probes.test.ts,SPEC.md",
+      "branch": "wt/gate-missing-tree-reports",
+      "worktree": "worktree/wt-gate-missing-tree-reports",
+      "status": "claimed",
+      "createdAt": "2026-12-10T07:09:18Z",
+      "activityAt": "2026-12-10T07:09:18Z",
+      "activity": "claimed gate-missing-tree-reports — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T07:09:19Z"
     }
   },
   "mergeLock": null,
