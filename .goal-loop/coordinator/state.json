@@ -7293,6 +7293,21 @@
       ],
       "mergedAt": "2026-12-10T16:13:59Z",
       "mergedInto": "dev"
+    },
+    "local-context-xdg-relative-ignore": {
+      "agent": "build",
+      "paths": "packages/local-context/src/paths.ts,packages/local-context/test/smoke.test.ts",
+      "branch": "wt/local-context-xdg-relative-ignore",
+      "worktree": "worktree/wt-local-context-xdg-relative-ignore",
+      "status": "done",
+      "createdAt": "2026-12-10T16:26:10Z",
+      "activityAt": "2026-12-10T16:27:43Z",
+      "activity": "submitted local-context-xdg-relative-ignore — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T16:26:11Z",
+      "submittedAt": "2026-12-10T16:27:43Z",
+      "mergedAt": "2026-12-10T16:30:45Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
