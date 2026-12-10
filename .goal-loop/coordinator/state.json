@@ -7398,6 +7398,21 @@
       "submittedAt": "2026-12-10T18:03:19Z",
       "mergedAt": "2026-12-10T18:06:21Z",
       "mergedInto": "dev"
+    },
+    "peers-self-fields": {
+      "agent": "build",
+      "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator-peers.test.ts,docs/changelog.html",
+      "branch": "wt/peers-self-fields",
+      "worktree": "worktree/wt-peers-self-fields",
+      "status": "done",
+      "createdAt": "2026-12-10T18:11:09Z",
+      "activityAt": "2026-12-10T18:12:22Z",
+      "activity": "submitted peers-self-fields — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T18:11:09Z",
+      "submittedAt": "2026-12-10T18:12:22Z",
+      "mergedAt": "2026-12-10T18:15:23Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
