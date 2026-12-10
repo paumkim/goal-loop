@@ -247,6 +247,32 @@ describe("GoalController", () => {
     expect(h.controller.get(SID)?.status).toBe("active")
   })
 
+  test("an exhausted busy-check ladder waits for the next event instead of restarting", async () => {
+    await h.set()
+    h.setWork({ subagents: 2, shells: 0 })
+    let checks = 0
+    h.setBusyFn(async () => {
+      checks++
+      throw new Error("busy check failed")
+    })
+    await h.turn()
+    // Walk the bounded ladder (15s, 60s, 240s, 300s, 300s) into the fallback evaluation.
+    for (const ms of [15_000, 60_000, 240_000, 300_000, 300_000]) await h.clock.advance(ms)
+    const afterFallback = checks
+    // The fallback's own busy check failed too: the ladder must not restart on a timer.
+    await h.clock.advance(15_000)
+    expect(checks).toBe(afterFallback)
+
+    // A real event re-probes, and the goal recovers once the busy port answers again.
+    h.setBusyFn(undefined)
+    h.setWork({ subagents: 0, shells: 0 })
+    h.verdicts.push(met("drained"))
+    await h.controller.onBackgroundDrained()
+    await flush()
+    expect(h.requests).toHaveLength(1)
+    expect(h.controller.get(SID)?.status).toBe("achieved")
+  })
+
   test("a busy retry whose goal is cleared mid-probe is dropped as stale, never dispatched", async () => {
     const warns: Array<{ message: string; extra?: unknown }> = []
     h = harness({ log: { info() {}, warn: (message: string, extra?: unknown) => void warns.push({ message, extra }), error() {} } })
