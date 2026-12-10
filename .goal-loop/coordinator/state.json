@@ -6543,12 +6543,15 @@
       "paths": "packages/coordinator/bin/coordinator,test/coordinator/coordinator.test.ts,docs/changelog.html",
       "branch": "wt/coordinator-help-per-command",
       "worktree": "worktree/wt-coordinator-help-per-command",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T04:40:53Z",
-      "activityAt": "2026-12-10T04:40:53Z",
-      "activity": "claimed coordinator-help-per-command — ready for work",
+      "activityAt": "2026-12-10T05:20:01Z",
+      "activity": "submitted coordinator-help-per-command — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-10T04:40:53Z"
+      "sessionAt": "2026-12-10T04:40:53Z",
+      "submittedAt": "2026-12-10T05:20:01Z",
+      "mergedAt": "2026-12-10T05:25:12Z",
+      "mergedInto": "dev"
     },
     "context-hook-failure-log-errors": {
       "agent": "muse-ember",
@@ -6562,6 +6565,17 @@
       "submittedAt": "2026-12-10T04:58:25Z",
       "mergedAt": "2026-12-10T05:09:20Z",
       "mergedInto": "dev"
+    },
+    "message-wake-drain-duplicate": {
+      "agent": "muse-ember",
+      "paths": "src/plugin/hooks/messaging.ts,test/plugin/messaging.test.ts,SPEC.md",
+      "branch": "wt/message-wake-drain-duplicate",
+      "worktree": "worktree/wt-message-wake-drain-duplicate",
+      "status": "submitted",
+      "createdAt": "2026-12-10T05:20:40Z",
+      "activityAt": "2026-12-10T05:24:18Z",
+      "activity": "submitted message-wake-drain-duplicate — awaiting merge",
+      "submittedAt": "2026-12-10T05:24:18Z"
     }
   },
   "mergeLock": null,
