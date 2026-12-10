@@ -61,6 +61,13 @@ describe("docs assistant wiring", () => {
   test("index.html loads assistant.js", () => {
     expect(index).toContain('<script src="assistant.js"></script>')
   })
+
+  test("a restored entry renders its saved source links", () => {
+    // Entries persist their sources; rendering them only for a fresh answer would lose
+    // every citation link after a reload.
+    const renderEntry = /const renderEntry = \(entry\) => \{([\s\S]*?)\n  \};/.exec(assistant)?.[1] ?? ""
+    expect(renderEntry).toContain("renderSources(message, entry.sources)")
+  })
 })
 
 // ---------- docs assistant retrieval core ----------
