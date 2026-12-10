@@ -7494,13 +7494,15 @@
       "paths": "docs/core.html,docs/index.html,docs/install.html,src/plugin/setup.ts,test/docs/startup-scaffold-doc-claims.test.ts,.goal-loop/changelog-pending/startup-scaffold-docs-truth.md",
       "branch": "wt/startup-scaffold-docs-truth",
       "worktree": "worktree/wt-startup-scaffold-docs-truth",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-10T19:02:05Z",
       "activityAt": "2026-12-10T19:09:18Z",
       "activity": "submitted startup-scaffold-docs-truth — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
       "sessionAt": "2026-12-10T19:02:05Z",
-      "submittedAt": "2026-12-10T19:09:18Z"
+      "submittedAt": "2026-12-10T19:09:18Z",
+      "mergedAt": "2026-12-10T19:22:27Z",
+      "mergedInto": "dev"
     },
     "tabs-roster-newest-first": {
       "agent": "muse-ember",
@@ -7516,6 +7518,31 @@
       "submittedAt": "2026-12-10T19:06:29Z",
       "mergedAt": "2026-12-10T19:09:30Z",
       "mergedInto": "dev"
+    },
+    "merge-next-fifo-head-error": {
+      "agent": "muse-ember",
+      "paths": "packages/coordinator/bin/merge-next.sh,test/coordinator/coordinator-merge-safety.test.ts",
+      "branch": "wt/merge-next-fifo-head-error",
+      "worktree": "worktree/wt-merge-next-fifo-head-error",
+      "status": "submitted",
+      "createdAt": "2026-12-10T19:12:59Z",
+      "activityAt": "2026-12-10T19:14:22Z",
+      "activity": "submitted merge-next-fifo-head-error — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T19:12:59Z",
+      "submittedAt": "2026-12-10T19:14:22Z"
+    },
+    "harness-providers": {
+      "agent": "muse-ember",
+      "paths": "packages/harness,GLOSSARY.md,STRUCTURE.md,README.md,package.json,SPEC.md,docs/harness-providers.md,docs/README.md",
+      "branch": "wt/harness-providers",
+      "worktree": "worktree/wt-harness-providers",
+      "status": "claimed",
+      "createdAt": "2026-12-10T19:22:09Z",
+      "activityAt": "2026-12-10T19:22:09Z",
+      "activity": "claimed harness-providers — ready for work",
+      "session": "ses_d9e9ac29bffeWYS03UTjvVk41P",
+      "sessionAt": "2026-12-10T19:22:09Z"
     }
   },
   "mergeLock": null,
