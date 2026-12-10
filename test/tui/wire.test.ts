@@ -3,6 +3,7 @@ import type { GoalSnapshot, Notice } from "../../src/core/foundation/types.ts"
 import {
   isGoalSnapshot,
   isRecord,
+  isWindowsDrivePathOnPosix,
   parseChangedEvent,
   parseGetGoalOutput,
   parseGoalSnapshot,
@@ -52,6 +53,20 @@ describe("isRecord", () => {
     expect(isRecord(undefined)).toBe(false)
     expect(isRecord("goal")).toBe(false)
     expect(isRecord(1)).toBe(false)
+  })
+})
+
+describe("isWindowsDrivePathOnPosix", () => {
+  test("a drive-letter path is foreign on every non-Windows family", () => {
+    expect(isWindowsDrivePathOnPosix("C:\\work\\project", "linux")).toBe(true)
+    expect(isWindowsDrivePathOnPosix("C:/work/project", "darwin")).toBe(true)
+    expect(isWindowsDrivePathOnPosix("d:\\", "freebsd")).toBe(true)
+  })
+
+  test("it is a posix guard: on Windows the path is native, and posix paths are never flagged", () => {
+    expect(isWindowsDrivePathOnPosix("C:\\work\\project", "win32")).toBe(false)
+    expect(isWindowsDrivePathOnPosix("/work/project", "linux")).toBe(false)
+    expect(isWindowsDrivePathOnPosix("relative/dir", "darwin")).toBe(false)
   })
 })
 

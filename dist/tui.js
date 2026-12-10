@@ -5321,12 +5321,25 @@ import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync as
 import { tmpdir } from "os";
 import { join as join2 } from "path";
 
+// src/core/foundation/host-platform.ts
+var OS_FAMILY = {
+  linux: "linux",
+  darwin: "macos",
+  win32: "windows"
+};
+function hostOsFamily(platform = process.platform) {
+  return OS_FAMILY[platform] ?? "other";
+}
+function isWindowsHost(platform = process.platform) {
+  return hostOsFamily(platform) === "windows";
+}
+
 // src/core/coordinator/wire.ts
-var sameDirectory = (a, b) => {
+var sameDirectory = (a, b, platform) => {
   const norm = (p) => p.replace(/[\\/]+/g, "/").replace(/\/$/, "");
   const left = norm(a);
   const right = norm(b);
-  return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
+  return isWindowsHost(platform) ? left.toLowerCase() === right.toLowerCase() : left === right;
 };
 var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var isString = (value) => typeof value === "string";

@@ -44,6 +44,16 @@ describe("sameDirectory", () => {
   test("distinguishes different directories", () => {
     expect(sameDirectory("/work/a", "/work/b")).toBe(false)
   })
+
+  test("the Windows branch compares case-insensitively (drive letter and path)", () => {
+    expect(sameDirectory("C:\\Work\\Project\\", "c:/work/project", "win32")).toBe(true)
+    expect(sameDirectory("C:\\work\\a", "C:\\work\\b", "win32")).toBe(false)
+  })
+
+  test("posix stays case-sensitive: two differently-cased paths are different directories", () => {
+    expect(sameDirectory("/Work/Project", "/work/project", "linux")).toBe(false)
+    expect(sameDirectory("/Work/Project", "/Work/Project/", "darwin")).toBe(true)
+  })
 })
 
 /**

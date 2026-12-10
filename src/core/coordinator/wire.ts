@@ -17,18 +17,19 @@ import type {
   VerdictEntry,
 } from "../foundation/types.ts"
 import { VERIFY_CHECK_TYPES, VERIFY_EVIDENCE_MODES, VERIFY_CHECK_SOURCES, VERIFY_RUN_STATES } from "../foundation/types.ts"
+import { isWindowsHost } from "../foundation/host-platform.ts"
 
-/** Normalizes paths for cross-platform equality (case-insensitive drive letters, separators). */
-export const sameDirectory = (a: string, b: string) => {
+/** Normalizes paths for cross-platform equality (case-insensitive drive letters, separators); `platform` is a test seam, defaulting to the running host. */
+export const sameDirectory = (a: string, b: string, platform?: string) => {
   const norm = (p: string) => p.replace(/[\\/]+/g, "/").replace(/\/$/, "")
   const left = norm(a)
   const right = norm(b)
-  return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right
+  return isWindowsHost(platform) ? left.toLowerCase() === right.toLowerCase() : left === right
 }
 
 /** True for Windows drive-letter paths when running on a non-Windows host (test-fixture/foreign path guard). */
-export const isWindowsDrivePathOnPosix = (path: string): boolean =>
-  process.platform !== "win32" && /^[A-Za-z]:[\\/]/.test(path)
+export const isWindowsDrivePathOnPosix = (path: string, platform?: string): boolean =>
+  !isWindowsHost(platform) && /^[A-Za-z]:[\\/]/.test(path)
 
 /** Plain (non-array) object check; the base narrow every other guard is built on. */
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
