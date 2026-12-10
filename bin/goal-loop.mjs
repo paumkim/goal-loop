@@ -1363,7 +1363,7 @@ function usage() {
     "  goal-loop uninstall [--global|--project] [--dry-run] [--restore|--self]",
     "  goal-loop status    [--global|--project]",
     "  goal-loop update    [--check|--dry-run] [--global|--project]",
-    "  goal-loop channel   <main|dev> [--dry-run] [--global|--project]",
+    "  goal-loop channel   <main|dev> [--check|--dry-run] [--global|--project]",
     "  goal-loop updates   <auto|off> [--dry-run] [--global|--project]",
     "",
     "  main   newest stable release tag from GitHub (default)",
