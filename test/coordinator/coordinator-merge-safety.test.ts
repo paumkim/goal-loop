@@ -992,6 +992,35 @@ describe("merge-status / await-merge / merge-next --wait (read-only merge lock v
     expect(status.recommendation).toContain("no merge in progress")
   })
 
+  test("merge-status on a fresh repo (no state file yet) writes no state and takes no lock", () => {
+    setup("true")
+    // setup() pre-creates state.json; a fresh repo has none — that first-init
+    // path is where ensure_state used to create state.json + .state.lock,
+    // contradicting the read-only promise in the help text.
+    const statePath = join(dir, ".goal-loop", "coordinator", "state.json")
+    const lockPath = join(dir, ".goal-loop", "coordinator", ".state.lock")
+    const mergeLockFile = join(dir, ".goal-loop", "coordinator", ".merge-lock-file")
+    rmSync(statePath)
+
+    const fresh = run(dir, ["merge-status"])
+    expect(fresh.status, fresh.stderr + fresh.stdout).toBe(0)
+    const parsed = JSON.parse(fresh.stdout)
+    expect(parsed.mergeInProgress).toBe(false)
+    expect(parsed.holder).toBeNull()
+    expect(parsed.recommendation).toContain("no merge in progress")
+    expect(existsSync(statePath)).toBe(false)
+    expect(existsSync(lockPath)).toBe(false)
+    expect(existsSync(mergeLockFile)).toBe(false)
+
+    // A present-but-malformed state file still fails closed and is left untouched.
+    writeFileSync(statePath, "not json\n")
+    const corrupt = run(dir, ["merge-status"])
+    expect(corrupt.status).not.toBe(0)
+    expect(corrupt.stderr).toContain("malformed")
+    expect(readFileSync(statePath, "utf8")).toBe("not json\n")
+    expect(existsSync(lockPath)).toBe(false)
+  })
+
   test("concurrent readers agree while a live holder holds the existing flock; await waits, then clears", async () => {
     setup("true")
     const holder = holdLock(2)

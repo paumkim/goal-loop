@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -55,6 +55,34 @@ describe("coordinator recover sweep (CLI)", () => {
     })
     expect(parsed.due[0].command).toBe(`coordinator ${MERGE_NEXT} older`)
     expect(readFileSync(path, "utf8")).toBe(before)
+  })
+
+  test("recover on a fresh repo (no state file yet) writes no state and takes no lock", () => {
+    const path = setup({})
+    // setup() pre-creates state.json; a fresh repo has none — that first-init
+    // path is where ensure_state used to create state.json + .state.lock,
+    // contradicting the read-only promise in the help text.
+    rmSync(path)
+    const lockPath = join(dir, ".goal-loop/coordinator/.state.lock")
+
+    const fresh = run(["recover", "--json"])
+    expect(fresh.status).toBe(0)
+    expect(JSON.parse(fresh.stdout).due).toEqual([])
+    expect(existsSync(path)).toBe(false)
+    expect(existsSync(lockPath)).toBe(false)
+
+    const plain = run(["recover"])
+    expect(plain.status).toBe(0)
+    expect(plain.stdout).toContain("(none)")
+    expect(existsSync(path)).toBe(false)
+    expect(existsSync(lockPath)).toBe(false)
+
+    // A present-but-malformed state file still fails closed and is left untouched.
+    writeFileSync(path, "not json\n")
+    const corrupt = run(["recover", "--json"])
+    expect(corrupt.status).not.toBe(0)
+    expect(corrupt.stderr).toContain("malformed")
+    expect(readFileSync(path, "utf8")).toBe("not json\n")
   })
 
   test("a live merge lock defers the sweep, and an empty queue reports none", () => {
