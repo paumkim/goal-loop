@@ -251,7 +251,8 @@ export function touchedPaths(root: string): string[] {
   return [...paths].filter((path) => {
     try {
       return statSync(join(root, path)).isFile()
-    } catch {
+    } catch (error) {
+      if (!provesAbsence(error)) throw error
       return false
     }
   })
@@ -264,8 +265,12 @@ export function hygieneScriptOf(root: string, mainRoot: string, env: string | un
     const config = JSON.parse(readFileSync(join(mainRoot, ".goal-loop", "coordinator", "config.json"), "utf8")) as { cleancode?: { hygieneScript?: unknown } }
     const configured = config.cleancode?.hygieneScript
     if (typeof configured === "string" && configured.length > 0) return join(root, configured)
-  } catch {
-    // No readable coordinator config: the shipped default below applies.
+  } catch (error) {
+    // Absent or unparseable config falls back to the shipped default below; a coded
+    // presence-unknown error (ELOOP/EACCES/...) fails loudly instead of silently
+    // running the wrong script or skipping hygiene.
+    const code = (error as { code?: unknown } | null)?.code
+    if (typeof code === "string" && !provesAbsence(error)) throw error
   }
   return join(root, ".agents", "skills", "clean-code-habits", "scripts", "code-hygiene.sh")
 }
