@@ -456,6 +456,7 @@
     body.className = "msg-text";
     body.textContent = entry.pending ? entry.text + " (interrupted)" : entry.text;
     message.appendChild(body);
+    // Saved entries carry their sources; render them here too, or a reload loses every citation.
     renderSources(message, entry.sources);
     log.appendChild(message);
     return { message, body };
