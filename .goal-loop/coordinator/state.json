@@ -6419,12 +6419,20 @@
       "paths": "test/runtime/controller-background-deferral.test.ts",
       "branch": "wt/stale-evaluation-marker-pins-test-runtime-interrupted-evaluation-restart-test-ts",
       "worktree": "worktree/wt-stale-evaluation-marker-pins-test-runtime-interrupted-evaluation-restart-test-ts",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T01:36:50Z",
-      "activityAt": "2026-12-10T01:36:50Z",
-      "activity": "claimed stale-evaluation-marker-pins-test-runtime-interrupted-evaluation-restart-test-ts — ready for work",
+      "activityAt": "2026-12-10T01:46:39Z",
+      "activity": "submitted stale-evaluation-marker-pins-test-runtime-interrupted-evaluation-restart-test-ts — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-10T01:36:50Z"
+      "sessionAt": "2026-12-10T01:36:50Z",
+      "submittedAt": "2026-12-10T01:46:39Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-10T01:46:39Z",
+      "forcedScopeFiles": [
+        "test/runtime/interrupted-evaluation-restart.test.ts"
+      ],
+      "mergedAt": "2026-12-10T01:49:46Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
