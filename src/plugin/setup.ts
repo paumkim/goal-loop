@@ -517,6 +517,7 @@ export default Plugin.define({
       isPluginReport,
       coldReplay: COLD_REPLAY,
       belt: workBelt,
+      log,
     })
 
     const standbyWatcher = startStandbyWatcher({

@@ -9,7 +9,7 @@ import { registerHooks } from "../../src/plugin/host-hooks.ts"
 import { AgentMessaging } from "../../src/runtime/messaging.ts"
 import type { Clock, StoragePort } from "../../src/runtime/ports.ts"
 
-async function contextHook(messaging: unknown, address: (id: string) => Promise<string> = async () => "ses_parent") {
+async function contextHook(messaging: unknown, address: (id: string) => Promise<string> = async () => "ses_parent", log?: unknown) {
   const handlers: Record<string, (event: any) => Promise<void> | void> = {}
   const ctx = {
     session: {
@@ -41,6 +41,7 @@ async function contextHook(messaging: unknown, address: (id: string) => Promise<
     seenBackgroundResults: new Map(),
     isPluginReport: () => false,
     coldReplay: { summary: "", metadata: { recent: "" } },
+    log,
   } as any)
   return handlers.context!
 }
@@ -119,6 +120,74 @@ describe("unread hint fails closed", () => {
     expect(texts).toContain("unread-message check failed")
     expect(texts).toContain("goal_msg_read")
     expect(texts).not.toContain("0 unread")
+  })
+
+  test("a persistent address-lookup failure warns once per distinct error, and re-warns after a success", async () => {
+    const warns: Array<{ message: string; extra?: Record<string, unknown> }> = []
+    const log = { info: () => {}, warn: (message: string, extra?: Record<string, unknown>) => void warns.push({ message, extra }), error: () => {} }
+    let failure: Error | null = new Error("host session lookup down")
+    const hook = await contextHook(
+      { count: async () => 0 },
+      async () => {
+        if (failure) throw failure
+        return "ses_parent"
+      },
+      log,
+    )
+    await hook(contextEvent())
+    await hook(contextEvent())
+    expect(warns).toHaveLength(1)
+    expect(warns[0]!.message).toContain("session address lookup failed")
+    expect(warns[0]!.extra).toEqual({ sessionID: "ses_worker", error: "Error: host session lookup down" })
+    // A different error is a new failure run and warns again.
+    failure = new Error("host session lookup down again")
+    await hook(contextEvent())
+    expect(warns).toHaveLength(2)
+    // A success clears the run: the same error after recovery warns once more.
+    failure = null
+    await hook(contextEvent())
+    failure = new Error("host session lookup down again")
+    await hook(contextEvent())
+    expect(warns).toHaveLength(3)
+  })
+
+  test("a persistent unread-count failure warns once, and a throwing logger never takes the request down", async () => {
+    const warns: Array<{ message: string; extra?: Record<string, unknown> }> = []
+    const log = { info: () => {}, warn: (message: string, extra?: Record<string, unknown>) => void warns.push({ message, extra }), error: () => {} }
+    const hook = await contextHook(
+      {
+        count: async () => {
+          throw new Error("storage down")
+        },
+      },
+      async () => "ses_parent",
+      log,
+    )
+    const first = contextEvent()
+    await hook(first)
+    await hook(contextEvent())
+    expect(warns).toHaveLength(1)
+    expect(warns[0]!.message).toContain("unread-message count failed")
+    expect(first.system.map((s) => s.text).join("\n")).toContain("unread-message check failed")
+
+    const throwing = await contextHook(
+      {
+        count: async () => {
+          throw new Error("storage down")
+        },
+      },
+      async () => "ses_parent",
+      {
+        info: () => {},
+        warn: () => {
+          throw new Error("logger broken")
+        },
+        error: () => {},
+      },
+    )
+    const event = contextEvent()
+    await throwing(event)
+    expect(event.system.map((s) => s.text).join("\n")).toContain("unread-message check failed")
   })
 
   test("a genuinely empty inbox stays silent", async () => {

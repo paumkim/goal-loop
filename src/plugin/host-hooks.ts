@@ -9,6 +9,7 @@ import type { GoalController } from "../runtime/controller.ts"
 import type { Evaluator } from "../runtime/evaluator.ts"
 import type { QueueStartInput, QueueStartResult } from "./goal-loop/queue-adapter.ts"
 import type { AgentMessaging } from "../runtime/messaging.ts"
+import type { Logger } from "../runtime/ports.ts"
 import { handleGoalLoopDirective } from "./goal-loop/raw-directive.ts"
 import { handleWorkDirective } from "./goal-loop/work-directive.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
@@ -48,12 +49,35 @@ interface HookDeps {
   readonly onWorkStop?: (sessionID: string) => void
   /** Empty-belt rotation resolved for the project; the `work` recap names this wake's step. */
   readonly belt?: readonly BeltStep[]
+  /** Host log sink for context-hook failure traces. Optional for direct-hook tests. */
+  readonly log?: Logger
 }
 
 export async function registerHooks(deps: HookDeps): Promise<void> {
   const { ctx, config, controller, evaluator, messaging, background, agentIdFor, resetPending, isInjectedPrompt, evaluatorChildren, seenBackgroundResults, isPluginReport, coldReplay } = deps
   // Optional so harnesses constructing hooks directly need not wire a reset channel.
   const resetTrimSessions = deps.resetTrimSessions ?? new Set<string>()
+  // Context-hook failures fail closed into a conservative system hint, but that hint is the only
+  // trace: once the turn ends, neither the address-lookup failure nor a persistent unread-count
+  // failure is visible in the host log. Report each once per distinct error per session (an
+  // identical repeat stays silent until that read succeeds again), mirroring the standby idle
+  // probe — a permanently failing lookup otherwise spams a warn on every worker request.
+  const contextFailureLog = deps.log
+  const lastContextError = new Map<string, string>()
+  const reportContextFailure = (kind: string, sessionID: string, error: unknown): void => {
+    const key = `${kind}:${sessionID}`
+    const fingerprint = String(error)
+    if (lastContextError.get(key) === fingerprint) return
+    lastContextError.set(key, fingerprint)
+    try {
+      contextFailureLog?.warn(`goal context hook: ${kind} failed`, { sessionID, error: fingerprint })
+    } catch {
+      // Reporting runs in a failure handler; a throwing logger must not take the request down.
+    }
+  }
+  const clearContextFailure = (kind: string, sessionID: string): void => {
+    lastContextError.delete(`${kind}:${sessionID}`)
+  }
     // ---- hooks
     // OpenCode's own compaction prompt always summarizes the conversation, so an instruction from the user to carry
     // nothing over cannot change its output. /reset-context marks the session; setting `result` here makes the host
@@ -132,10 +156,17 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       const [hadGoal, prefetchedAddress] = await Promise.all([
         controller.hasRecord(event.sessionID),
         workerRequest
-          ? agentIdFor(event.sessionID).catch(() => {
-              addressLookupFailed = true
-              return undefined
-            })
+          ? agentIdFor(event.sessionID).then(
+              (address) => {
+                clearContextFailure("session address lookup", event.sessionID)
+                return address
+              },
+              (error: unknown) => {
+                addressLookupFailed = true
+                reportContextFailure("session address lookup", event.sessionID, error)
+                return undefined
+              },
+            )
           : Promise.resolve(undefined),
       ])
       const standingPolicy = controller.commitForSession(event.sessionID)
@@ -294,13 +325,19 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
         // Fail closed on a transient storage read error: one bounded retry, then a conservative nudge instead
         // of silently reporting an empty inbox. A real empty inbox stays silent, so the hint remains a signal.
         let unread: number | undefined
+        let countError: unknown
         for (let attempt = 0; !addressLookupFailed && attempt < 2; attempt++) {
           try {
             unread = await messaging.count(address)
+            clearContextFailure("unread-message count", event.sessionID)
             break
-          } catch {
+          } catch (error) {
+            countError = error
             // Retry once; a second failure is surfaced as a hint rather than swallowed.
           }
+        }
+        if (unread === undefined && !addressLookupFailed) {
+          reportContextFailure("unread-message count", event.sessionID, countError)
         }
         if (unread === undefined) {
           event.system.push({
