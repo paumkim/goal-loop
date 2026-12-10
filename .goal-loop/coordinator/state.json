@@ -6828,6 +6828,33 @@
       "submittedAt": "2026-12-10T07:53:27Z",
       "mergedAt": "2026-12-10T07:58:20Z",
       "mergedInto": "dev"
+    },
+    "remove-dead-x-older-chord": {
+      "agent": "build",
+      "paths": "src/core/ui/dialog-keys.ts,src/tui/app.tsx,src/tui/hud/card.tsx,SPEC.md,specs/README.md,test/tui/dialog-keys.test.ts,test/tui/dialog-find-keys.test.ts,test/tui/tui-find-chords.test.tsx,test/tui/tui-render-footer.test.tsx,test/tui/tui-hud-footer.test.ts,test/tui/tui-snapshots.test.tsx,test/script/render-scripts.test.ts,test/docs/handwritten-readme-maps.test.ts,test/tui/__snapshots__/tui-snapshots.test.tsx.snap,dist/tui.js,dist/tui.d.ts,docs/changelog.html",
+      "branch": "wt/remove-dead-x-older-chord",
+      "worktree": "worktree/wt-remove-dead-x-older-chord",
+      "status": "done",
+      "createdAt": "2026-12-10T08:08:50Z",
+      "activityAt": "2026-12-10T08:09:18Z",
+      "activity": "submitted remove-dead-x-older-chord — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T08:08:50Z",
+      "submittedAt": "2026-12-10T08:09:18Z",
+      "mergedAt": "2026-12-10T08:31:19Z",
+      "mergedInto": "dev"
+    },
+    "legacy-loop-config-dir-repair": {
+      "agent": "build",
+      "paths": "src/core/foundation/legacy-term-migration.ts,src/core/foundation/bootstrap.ts,test/coordinator/bootstrap.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/legacy-loop-config-dir-repair",
+      "worktree": "worktree/wt-legacy-loop-config-dir-repair",
+      "status": "claimed",
+      "createdAt": "2026-12-10T08:20:36Z",
+      "activityAt": "2026-12-10T08:20:36Z",
+      "activity": "claimed legacy-loop-config-dir-repair — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T08:20:36Z"
     }
   },
   "mergeLock": null,
