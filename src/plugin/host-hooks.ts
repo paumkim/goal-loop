@@ -117,8 +117,13 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // every child report injected while the parent session was moving flipped a paused goal back to active.
       if (isInjectedPrompt(event)) return
       // A genuine user prompt (including bare `work`/`stop`, handled below) ends any watcher virtual
-      // trim. Injected/synthetic wakes returned above, so they never clear it.
-      workWakeTrim.delete(event.sessionID)
+      // trim. Injected/synthetic wakes returned above, so they never clear it — but the guard above
+      // keys on metadata shapes the host may not place on this event (top-level `metadata.source`
+      // lives on the SessionPrompt event, while isInjectedPrompt reads `prompt` fields), so a wake
+      // whose text itself names the loop must never clear the trim it just armed. The text check is
+      // the belt over the metadata suspenders.
+      const promptText = typeof event.prompt?.text === "string" ? event.prompt.text : ""
+      if (!promptText.startsWith("Work loop wake:") && !promptText.startsWith("Work loop retry wake:")) workWakeTrim.delete(event.sessionID)
       // The judge is a harness-owned evaluator subagent child: its full rubric is built in `nativeVerdict`,
       // not here. No worker delegation prompt to enrich, so every other prompt is left untouched.
       // Raw /loop directive handling is owned by the loop command's own module (../../plugin/goal-loop/),
