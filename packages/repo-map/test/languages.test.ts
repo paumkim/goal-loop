@@ -4,6 +4,8 @@ import { detectLanguage, extractSymbols } from "../src/languages.ts"
 describe("detectLanguage", () => {
   test("maps supported extensions", () => {
     expect(detectLanguage("src/a.ts")).toBe("typescript")
+    expect(detectLanguage("src/a.mts")).toBe("typescript")
+    expect(detectLanguage("src/a.cts")).toBe("typescript")
     expect(detectLanguage("pkg/b.py")).toBe("python")
     expect(detectLanguage("cmd/c.go")).toBe("go")
     expect(detectLanguage("lib/d.rs")).toBe("rust")

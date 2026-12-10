@@ -41,7 +41,7 @@ const RUST_RULES: readonly LineRule[] = [
 ]
 
 const LANGUAGES: ReadonlyMap<LanguageId, LanguageSupport> = new Map([
-  ["typescript", { extensions: [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"], rules: TS_RULES }],
+  ["typescript", { extensions: [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"], rules: TS_RULES }],
   ["python", { extensions: [".py"], rules: [] }],
   ["go", { extensions: [".go"], rules: GO_RULES }],
   ["rust", { extensions: [".rs"], rules: RUST_RULES }],
