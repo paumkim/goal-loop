@@ -40,7 +40,7 @@ Canonical: clean-code hygiene (the `clean-code-habits` skill by default; coordin
 Do NOT call it: hygine, style check, linting (the mechanical script is not a full style verdict; the five habits stay with the author)
 
 ### The `work` trigger loop
-Canonical: work loop (typing exactly `work` arms it: any legacy "Work Loop" wake automation is deleted, the context resets cold, and the post-reset turn runs one careful-agent cycle distilled in the reset recap; the plugin-side watcher then keeps the loop going — after 1 minute completely idle (no execution, tools, or subagents) with a summary report produced it re-runs the `work` trigger, with no report it sends a retry wake in the carried context; typing exactly `stop` disarms the watcher and deletes any legacy automation)
+Canonical: work loop (typing exactly `work` arms it: any legacy "Work Loop" wake automation is deleted, the context resets cold, and the post-reset turn runs one careful-agent cycle distilled in the reset recap; the plugin-side watcher then keeps the loop going — after 1 minute completely idle (no execution, tools, or subagents) with a summary report produced it sends a recap wake (the recap itself is the carried context: no host compaction or reset is triggered, and pre-wake history drops out of model-bound requests from the wake onward), with no report it sends a retry wake in the carried context; typing exactly `stop` disarms the watcher and deletes any legacy automation)
 Do NOT call it: care loop, improvement loop, wake automation (the removed host-automation design — it fired while the session was still active; the watcher is plugin-internal, not an automation)
 
 ### Passing note between work cycles

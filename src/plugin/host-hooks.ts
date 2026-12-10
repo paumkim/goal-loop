@@ -16,7 +16,7 @@ import type { BeltStep } from "./goal-loop/work-belt.ts"
 import { EVALUATOR_AGENT_ID } from "../core/judging/evaluator-agent.ts"
 import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER, toolAvailabilityNudge } from "../core/prompts.ts"
 import { compactGoalInstructions, stripGoalContext, stripGoalEvaluations, stripGoalNotes, isGoalEvaluationMessage } from "../core/prompts.ts"
-import { trimCheckpointRecent } from "../core/prompts/shared.ts"
+import { sliceFromLastWorkWake, trimCheckpointRecent } from "../core/prompts/shared.ts"
 
 interface HookDeps {
   readonly ctx: Plugin.Context
@@ -233,6 +233,14 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       function shapeMessagesForContext(): void {
         if (Array.isArray(event.messages)) {
           const original = event.messages
+          // Work-loop wake = recap, not compaction: from the last genuine wake onward is the carried
+          // context, so pre-wake history drops out of every worker request. The anchor is the wake
+          // message itself (`sliceFromLastWorkWake`) — no armed mark for a plugin reload to lose or a
+          // prompt-hook pass to clear early. Evaluator children keep their full evidence digest.
+          if (workerRequest) {
+            const wakeSlice = sliceFromLastWorkWake(original)
+            if (wakeSlice.length !== original.length) original.splice(0, original.length, ...wakeSlice)
+          }
           // On the turn right after a context reset, a compaction checkpoint can quote earlier turns verbatim
           // in `<recent-context>`; drop that history for a lightweight next turn while keeping `<summary>` and
           // a valid checkpoint. Otherwise checkpoints stay untouched. Splice back in place; count is unchanged.

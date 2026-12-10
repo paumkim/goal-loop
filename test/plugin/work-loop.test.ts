@@ -13,6 +13,7 @@ import { exhaustedWakeDue, isExhaustedWorkReport } from "../../src/plugin/goal-l
 import { createIdleProbe, createSetupWorkWatcher, createWorkLoopWatcher, WORK_IDLE_MS, type IdleProbeDeps, type SetupWorkWatcherDeps } from "../../src/plugin/goal-loop/work-watcher.ts"
 import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workIdleText } from "../../src/core/ui/hud.ts"
+import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
 import { repository, context } from "./helpers"
 
 describe("parseWorkTrigger (exact typed trigger)", () => {
@@ -165,11 +166,13 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
     }
   })
 
-  test("workWakeText is the post-reset prompt: it carries the BELT recap and handoff step, never a reset call", () => {
+  test("workWakeText is the recap wake: it carries the BELT recap and handoff step, never a reset or compaction call", () => {
     const wake = workWakeText("ses_1")
+    expect(wake.startsWith("Work loop wake:")).toBe(true)
     expect(wake).toContain("BELT 1/")
     expect(wake).toContain("goal_handoff_path")
-    expect(wake).toContain("just reset cold")
+    expect(wake).toContain("no compaction")
+    expect(wake).not.toContain("just reset cold")
     expect(wake).not.toContain("Call goal_reset_context")
     expect(wake).toContain(`---\n${workRecap()}\n---`)
   })
@@ -1008,21 +1011,14 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     expect(h.sent[1]!.text).not.toContain("goal_reset_context")
   })
 
-  test("with resetContext, a report wake resets plugin-side before sending the post-reset wake text", async () => {
+  test("a report wake sends the recap wake text directly — no reset or compaction step exists in the watcher", async () => {
     let now = 1_000_000
-    const order: string[] = []
-    const resets: Array<{ sessionID: string; recap: string }> = []
     const sent: Array<{ sessionID: string; text: string }> = []
     const watcher = createWorkLoopWatcher({
       enabled: true,
       now: () => now,
       isIdle: async () => true,
-      resetContext: async (sessionID, recap) => {
-        order.push("reset")
-        resets.push({ sessionID, recap })
-      },
       send: async (sessionID, text) => {
-        order.push("send")
         sent.push({ sessionID, text })
       },
     })
@@ -1031,27 +1027,21 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await watcher.tick()
     now += WORK_IDLE_MS
     await watcher.tick()
-    expect(resets).toHaveLength(1)
-    expect(resets[0]!.sessionID).toBe("ses_1")
-    expect(resets[0]!.recap).toContain("BELT 1/")
-    expect(order).toEqual(["reset", "send"])
     expect(sent).toHaveLength(1)
+    expect(sent[0]!.sessionID).toBe("ses_1")
     expect(sent[0]!.text).toBe(workWakeText("ses_1", { stepIndex: 0 }))
-    expect(sent[0]!.text).toContain("just reset cold")
+    expect(sent[0]!.text).toContain("BELT 1/")
+    expect(sent[0]!.text).toContain("no compaction")
     expect(sent[0]!.text).not.toContain("Call goal_reset_context")
   })
 
-  test("with resetContext, a retry wake (no report) never resets", async () => {
+  test("a retry wake (no report) sends the retry text in the carried context", async () => {
     let now = 1_000_000
-    const resets: string[] = []
     const sent: string[] = []
     const watcher = createWorkLoopWatcher({
       enabled: true,
       now: () => now,
       isIdle: async () => true,
-      resetContext: async (sessionID) => {
-        resets.push(sessionID)
-      },
       send: async (_sessionID, text) => {
         sent.push(text)
       },
@@ -1060,25 +1050,20 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     await watcher.tick()
     now += WORK_IDLE_MS
     await watcher.tick()
-    expect(resets).toEqual([])
     expect(sent).toHaveLength(1)
     expect(sent[0]).toContain("retry wake")
   })
 
-  test("a throwing resetContext sends nothing, rolls the wake debt back, and the retry re-offers BELT step 1", async () => {
+  test("a failing wake send rolls the wake debt back, and the retry re-offers BELT step 1", async () => {
     let now = 1_000_000
-    let failReset = true
-    const resets: Array<{ sessionID: string; recap: string }> = []
+    let failSend = true
     const sent: string[] = []
     const watcher = createWorkLoopWatcher({
       enabled: true,
       now: () => now,
       isIdle: async () => true,
-      resetContext: async (sessionID, recap) => {
-        resets.push({ sessionID, recap })
-        if (failReset) throw new Error("compact failed")
-      },
       send: async (_sessionID, text) => {
+        if (failSend) throw new Error("send failed")
         sent.push(text)
       },
     })
@@ -1086,15 +1071,14 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     watcher.noteReport("ses_1")
     await watcher.tick()
     now += WORK_IDLE_MS
-    await watcher.tick() // reset throws: nothing sent, debt rolled back for the next tick
+    await watcher.tick() // send throws: nothing landed, debt rolled back for the next tick
     expect(sent).toHaveLength(0)
     expect(watcher.snapshot("ses_1")?.reportSeen).toBe(true)
-    failReset = false
+    failSend = false
     await watcher.tick()
-    expect(resets).toHaveLength(2)
     expect(sent).toHaveLength(1)
     expect(sent[0]).toContain("BELT 1/")
-    expect(sent[0]).toContain("just reset cold")
+    expect(sent[0]).toContain("no compaction")
   })
 })
 
@@ -1153,7 +1137,6 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
   const harness = (probe: boolean, storage: ReturnType<typeof fakeStorage>) => {
     let now = 1_000_000
     const sent: SyntheticInput[] = []
-    const resets: Array<{ sessionID: string; recap: string }> = []
     const watcher = createSetupWorkWatcher({
       probe,
       storage,
@@ -1162,14 +1145,10 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
       synthetic: async (input) => {
         sent.push(input)
       },
-      resetContext: async (sessionID, recap) => {
-        resets.push({ sessionID, recap })
-      },
     })
     return {
       watcher,
       sent,
-      resets,
       advance: (ms: number) => {
         now += ms
       },
@@ -1205,7 +1184,6 @@ describe("createSetupWorkWatcher (setup composition: probe gating, durable stora
     expect(h.sent[0]!.delivery).toBe("steer")
     expect(h.sent[0]!.resume).toBe(true)
     expect(h.sent[0]!.metadata?.source).toBe(MARKER)
-    expect(h.resets).toEqual([{ sessionID: "ses_1", recap: workRecap(0) }])
     expect(h.sent[0]!.text).toBe(workWakeText("ses_1", { stepIndex: 0 }))
   })
 })
@@ -1254,6 +1232,90 @@ describe("the prompt hook triggers on bare `work`", () => {
     })
   })
 
+})
+
+describe("the context hook trims pre-wake history at the recap wake (no compaction)", () => {
+  // The watcher wake sends the recap only; the hook slices model-bound history at the wake message
+  // itself, so no armed mark can be lost on reload or cleared by the wake's own prompt pass.
+  const withContextHook = async (fn: (hooks: Record<string, (event: any) => any>) => Promise<void>) => {
+    const { registerHooks } = await import("../../src/plugin/host-hooks.ts")
+    const hooks: Record<string, (event: any) => any> = {}
+    const hookCtx = { session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) } }
+    await registerHooks({
+      ctx: hookCtx as any,
+      config: { systemReminder: false, evaluator: {} } as any,
+      controller: {
+        hasRecord: async () => false,
+        live: () => undefined,
+        commitForSession: () => ({ required: false }),
+        activeCondition: () => undefined,
+        consumeFinalReport: () => undefined,
+        hasTerminalRecord: () => false,
+        onUserPrompt: async () => undefined,
+      } as any,
+      evaluator: { isEvaluating: () => false } as any,
+      nestedHeadless: false,
+      messaging: { count: async () => 0 } as any,
+      background: { otherParentAddresses: () => [] } as any,
+      agentIdFor: async () => "build",
+      handleBareLoop: async () => "status",
+      startQueueLoop: (() => ({})) as any,
+      stopQueueLoop: () => false,
+      resetPending: new Map<string, string>(),
+      isInjectedPrompt: () => false,
+      evaluatorChildren: new Set<string>(),
+      seenBackgroundResults: new Map<string, Set<string>>(),
+      isPluginReport: () => false,
+      coldReplay: { summary: "", metadata: { recent: "" } },
+    } as any)
+    await fn(hooks)
+  }
+
+  const userText = (text: string) => ({ role: "user", content: [{ type: "text", text }] })
+  const assistantText = (text: string) => ({ role: "assistant", content: [{ type: "text", text }] })
+  const request = (messages: any[], agent = "build") => ({ sessionID: "ses_1", agent, model: {}, system: [], messages, tools: {}, options: {} })
+
+  test("only the wake message onward rides, on every request, even after later user turns", async () => {
+    await withContextHook(async (hooks) => {
+      const wake = workWakeText("ses_1")
+      const history = () => [userText("earlier ask"), assistantText("earlier answer"), userText(wake), assistantText("cycle work"), userText("hello again")]
+      const first: any = request(history())
+      await hooks.context!(first)
+      expect(first.messages).toHaveLength(3)
+      expect(first.messages[0].content[0].text).toBe(wake)
+      // A second request re-derives the slice from the messages: nothing armed can lapse.
+      const second: any = request(history())
+      await hooks.context!(second)
+      expect(second.messages).toHaveLength(3)
+    })
+  })
+
+  test("retry wakes, wake-less history, and checkpoint quotes never anchor the slice", async () => {
+    await withContextHook(async (hooks) => {
+      const retryWake = `Work loop retry wake: continue.\n---\n${workRecap()}\n---`
+      const retryHistory: any = request([userText("earlier"), userText(retryWake)])
+      await hooks.context!(retryHistory)
+      expect(retryHistory.messages).toHaveLength(2)
+
+      const plainHistory: any = request([userText("earlier ask"), assistantText("earlier answer")])
+      await hooks.context!(plainHistory)
+      expect(plainHistory.messages).toHaveLength(2)
+
+      const checkpoint = `<conversation-checkpoint>\n<recent-context>${workWakeText("ses_1")}</recent-context>\n</conversation-checkpoint>`
+      const checkpointHistory: any = request([userText(checkpoint), assistantText("after")])
+      await hooks.context!(checkpointHistory)
+      expect(checkpointHistory.messages).toHaveLength(2)
+    })
+  })
+
+  test("evaluator-child requests keep their full history", async () => {
+    await withContextHook(async (hooks) => {
+      const history = [userText("earlier ask"), assistantText("earlier answer"), userText(workWakeText("ses_1"))]
+      const event: any = request(history, EVALUATOR_AGENT_ID)
+      await hooks.context!(event)
+      expect(event.messages).toHaveLength(3)
+    })
+  })
 })
 
 describe("createWorkLoopWatcher (adaptive wake model)", () => {

@@ -149,3 +149,49 @@ export const trimCheckpointRecent = <T>(messages: ReadonlyArray<T>): T[] =>
     })
     return { ...(message as object), content: trimmed } as T
   })
+
+/** Opening line of the watcher report wake (`workWakeText` in the plugin layer); the anchor itself carries no layer info. */
+export const WORK_WAKE_PREFIX = "Work loop wake:"
+/** The recap state line every genuine wake carries; a quoted wake without it is not an anchor. */
+const WORK_WAKE_RECAP_MARKER = "STATE: work loop armed"
+
+/**
+ * True when a message part is a genuine work-loop wake: it opens with the wake prefix and carries the
+ * recap state line. The prefix alone would anchor on a user's paste; the recap marker alone would
+ * anchor on a compaction checkpoint quoting the wake — checkpoint parts never anchor. A flat `text`
+ * field (the injected-message shape) counts like a text part.
+ */
+const isWorkWakeText = (text: unknown): text is string =>
+  typeof text === "string" && text.startsWith(WORK_WAKE_PREFIX) && text.includes(WORK_WAKE_RECAP_MARKER)
+
+/** The last message that is a genuine work-loop wake, or undefined when the history holds none. */
+const isWorkWakeMessage = (message: unknown): boolean => {
+  if (typeof message !== "object" || message === null) return false
+  const record = message as { role?: unknown; content?: unknown; text?: unknown }
+  if (record.role !== undefined && record.role !== "user") return false
+  if (isWorkWakeText(record.text)) return true
+  const content = record.content
+  if (!Array.isArray(content) || isCompactionCheckpoint(content)) return false
+  return content.some((part) => {
+    if (typeof part !== "object" || part === null) return false
+    return isWorkWakeText((part as { text?: unknown }).text)
+  })
+}
+
+/**
+ * Drop every message before the last genuine work-loop wake. The wake replaces host compaction: its
+ * recap is the carried context from that message onward, so earlier history stops riding the request
+ * while the on-disk transcript is untouched. The anchor is derived from the messages themselves —
+ * no armed mark to lose on a plugin reload or clear in a prompt-hook race. Pure: returns a new
+ * array; unknown shapes and wake-less histories pass through untouched.
+ */
+export const sliceFromLastWorkWake = <T>(messages: ReadonlyArray<T>): T[] => {
+  let wakeIndex = -1
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (isWorkWakeMessage(messages[index])) {
+      wakeIndex = index
+      break
+    }
+  }
+  return wakeIndex > 0 ? messages.slice(wakeIndex) : messages.slice()
+}

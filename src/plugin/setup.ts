@@ -470,17 +470,6 @@ export default Plugin.define({
       },
       notify: (sessionID, notice) => wiring.emitter.notice({ sessionID, kind: "loop", ...notice }),
       belt: workBelt,
-      // Same one-shot mark+compact+failure-cleanup contract as the goal_reset_context tool.
-      // Do NOT pass {cold:true}: that would overwrite the mark with "".
-      resetContext: async (sessionID, recap) => {
-        resetPending.set(sessionID, recap)
-        try {
-          await session.compact(sessionID)
-        } catch (error) {
-          resetPending.delete(sessionID)
-          throw error
-        }
-      },
       log,
     })
     // The TUI idle timer reads this over RPC: watcher state plus the probe's current blocker.
