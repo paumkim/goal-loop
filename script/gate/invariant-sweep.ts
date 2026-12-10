@@ -82,7 +82,18 @@ export function resolveInvariantBase(envValue: string | undefined): string | und
 
 export function collectChangedPaths(cwd = process.cwd(), base?: string): string[] {
   const resolvedBase = resolveInvariantBase(base);
-  return collectChangedPathsCore(cwd, resolvedBase ? { base: resolvedBase } : {});
+  // The core collector folds a failed git read (not a repository, missing binary) to
+  // "no changes", which would silently disarm this gate outside a checkout — the
+  // exact outcome main()'s "failed to evaluate" line exists for. Trace the
+  // substantive reads via onError and fail on any of them; merge-base probing of
+  // absent refs stays silent in the core, so a healthy repo is unaffected.
+  let readFailed = false;
+  const paths = collectChangedPathsCore(cwd, {
+    ...(resolvedBase ? { base: resolvedBase } : {}),
+    onError: () => { readFailed = true; },
+  });
+  if (readFailed) throw new Error("git change-set read failed; run inside a git checkout");
+  return paths;
 }
 
 function main(): void {

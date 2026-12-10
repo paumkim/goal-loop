@@ -233,7 +233,7 @@ if (import.meta.main) {
       console.log(apply ? `wrote ${path}` : `dry run — re-run with --apply to write ${path}`)
     }
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error))
+    console.error(`backlog-harvest: ${error instanceof Error ? error.message : String(error)}`)
     process.exit(1)
   }
 }
