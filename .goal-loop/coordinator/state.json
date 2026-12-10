@@ -7773,6 +7773,46 @@
       "submittedAt": "2026-12-10T22:04:49Z",
       "mergedAt": "2026-12-10T22:07:54Z",
       "mergedInto": "dev"
+    },
+    "harness-cli-unknown-flags": {
+      "agent": "muse-ember",
+      "paths": "packages/harness/src/cli.ts,packages/harness/test/cli.test.ts",
+      "branch": "wt/harness-cli-unknown-flags",
+      "worktree": "worktree/wt-harness-cli-unknown-flags",
+      "status": "done",
+      "createdAt": "2026-12-10T22:28:32Z",
+      "activityAt": "2026-12-10T22:39:15Z",
+      "activity": "submitted harness-cli-unknown-flags — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T22:28:32Z",
+      "submittedAt": "2026-12-10T22:39:15Z",
+      "mergedAt": "2026-12-10T22:49:38Z",
+      "mergedInto": "dev"
+    },
+    "hud-copy-ack": {
+      "agent": "orchestrator",
+      "paths": "src/tui/hud/card.tsx,test/tui/tui-render-card-rows.test.tsx",
+      "branch": "wt/hud-copy-ack",
+      "worktree": "worktree/wt-hud-copy-ack",
+      "status": "submitted",
+      "createdAt": "2026-12-10T22:36:25Z",
+      "activityAt": "2026-12-10T22:43:10Z",
+      "activity": "rebuilt dist/tui.js after the merged-tree check:dist failure (TUI source changed)",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-10T22:36:25Z",
+      "submittedAt": "2026-12-10T22:39:13Z"
+    },
+    "channel-check-usage": {
+      "agent": "muse-ember",
+      "paths": "bin/goal-loop.mjs,test/release/cli-installer.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/channel-check-usage",
+      "worktree": "worktree/wt-channel-check-usage",
+      "status": "claimed",
+      "createdAt": "2026-12-10T22:47:24Z",
+      "activityAt": "2026-12-10T22:47:24Z",
+      "activity": "claimed channel-check-usage — ready for work",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-10T22:47:24Z"
     }
   },
   "mergeLock": null,
