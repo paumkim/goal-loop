@@ -7413,6 +7413,21 @@
       "submittedAt": "2026-12-10T18:12:22Z",
       "mergedAt": "2026-12-10T18:15:23Z",
       "mergedInto": "dev"
+    },
+    "compact-done-by-at": {
+      "agent": "build",
+      "paths": "packages/loop/src/queue.ts,packages/loop/test/queue.test.ts",
+      "branch": "wt/compact-done-by-at",
+      "worktree": "worktree/wt-compact-done-by-at",
+      "status": "done",
+      "createdAt": "2026-12-10T18:18:29Z",
+      "activityAt": "2026-12-10T18:19:26Z",
+      "activity": "submitted compact-done-by-at — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-10T18:18:29Z",
+      "submittedAt": "2026-12-10T18:19:26Z",
+      "mergedAt": "2026-12-10T18:22:28Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
