@@ -12,6 +12,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadLedger, saveLedger } from "../../script/diag/backlog-harvest.ts";
+import { collectTrackedTextFiles } from "../../src/core/telemetry/todo-candidates.ts";
 import { loadArtifacts } from "../../script/diag/diagnostics-summary.ts";
 import { readModelCatalog } from "../../script/diag/model-switch.ts";
 import { clearCaches, presentOrUnknown, type CacheFs } from "../../script/diag/clear-caches.ts";
@@ -540,6 +541,81 @@ describe("gate CLIs outside a git checkout / without package.json report instead
       const run = runCli(copied(dir, "spec-check.ts"), dir);
       expect(run.status).not.toBe(0);
       expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("gate/diag CLIs outside a git checkout report instead of leaking or silently passing", () => {
+  // The tracked-file diag scripts import src/core/telemetry/todo-candidates.ts, so a
+  // copied CLI needs that one closure file at its relative path to reach its git read.
+  const copiedDiag = (dir: string, name: string): string => {
+    const target = join(dir, "script", "diag", name);
+    mkdirSync(join(target, ".."), { recursive: true });
+    writeFileSync(target, readFileSync(join(GATE_DIR, "diag", name), "utf8"));
+    const closure = join(dir, "src", "core", "telemetry", "todo-candidates.ts");
+    mkdirSync(join(closure, ".."), { recursive: true });
+    writeFileSync(closure, readFileSync(join(GATE_DIR, "..", "src", "core", "telemetry", "todo-candidates.ts"), "utf8"));
+    return target;
+  };
+  const runCli = (script: string, dir: string, args: string[] = []) =>
+    spawnSync("bun", [script, ...args], { cwd: dir, encoding: "utf8" });
+
+  test("invariant-sweep fails in a non-git cwd instead of silently reporting ok", () => {
+    const dir = scratch("invariant-nongit-");
+    try {
+      const run = runCli(join(GATE_DIR, "gate", "invariant-sweep.ts"), dir);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("invariant-sweep: failed to evaluate:");
+      expect(run.stderr).toContain("git change-set");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("invariant-sweep: ok");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("fatal:");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("Command failed");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("collectTrackedTextFiles names a failed git ls-files instead of leaking the raw git error", () => {
+    const dir = scratch("collect-nongit-");
+    try {
+      expect(() => collectTrackedTextFiles(dir)).toThrow("git ls-files failed");
+      try {
+        collectTrackedTextFiles(dir);
+      } catch (error) {
+        expect(String(error)).not.toContain("fatal:");
+        expect(String(error)).not.toContain("Command failed");
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("todo-triage-audit reports a failed git ls-files instead of a raw fatal stack outside a repo", () => {
+    const dir = scratch("todo-triage-nongit-");
+    try {
+      const run = runCli(copiedDiag(dir, "todo-triage-audit.ts"), dir);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("todo-triage-audit:");
+      expect(run.stderr).toContain("git ls-files failed");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("fatal:");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("Command failed");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("Bun v1");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("backlog-harvest reports a failed git ls-files instead of leaking raw git errors outside a repo", () => {
+    const dir = scratch("backlog-harvest-nongit-");
+    try {
+      const run = runCli(copiedDiag(dir, "backlog-harvest.ts"), dir);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("backlog-harvest:");
+      expect(run.stderr).toContain("git ls-files failed");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("fatal:");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("Command failed");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

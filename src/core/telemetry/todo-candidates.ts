@@ -382,11 +382,20 @@ export function collectTrackedTextFiles(
   root: string,
   onError?: (error: unknown) => void,
 ): readonly ScannedTextFile[] {
-  const raw = execFileSync("git", ["ls-files", "-z"], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  })
+  // Outside a git checkout the listing dies with a raw fatal (inherited stderr, then
+  // again inside the thrown message); name the failed step instead. stdio is piped
+  // so the child's stderr cannot leak either — callers render this as one line.
+  let raw: string
+  try {
+    raw = execFileSync("git", ["ls-files", "-z"], {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+  } catch {
+    throw new Error("git ls-files failed")
+  }
   const files: ScannedTextFile[] = []
   for (const tracked of raw.split("\0")) {
     if (!tracked) continue

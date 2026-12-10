@@ -26,23 +26,30 @@ if (import.meta.main) {
 }
 
 const root = join(import.meta.dir, "..", "..");
-let skippedUnreadable = 0;
-const result = triageTrackedFiles(root, (error) => {
-  skippedUnreadable++;
-  console.error(`warning: skipped unreadable tracked file: ${String(error)}`);
-});
+// Outside a git checkout the tracked scan fails before printing anything; report
+// the failed step as one line instead of dying with a raw fatal + stack.
+try {
+  let skippedUnreadable = 0;
+  const result = triageTrackedFiles(root, (error) => {
+    skippedUnreadable++;
+    console.error(`warning: skipped unreadable tracked file: ${String(error)}`);
+  });
 
-console.log(`TODO/FIXME/HACK/XXX triage (tracked text files, read-only)`);
-console.log(`marker matches before classification: ${result.beforeCount}`);
-console.log(`actionable candidates after classification: ${result.afterCount}`);
-if (skippedUnreadable) console.log(`warning: ${skippedUnreadable} tracked file(s) skipped as unreadable (see stderr)`);
-const reasons = new Map<string, number>();
-for (const item of result.rejected) reasons.set(item.reason, (reasons.get(item.reason) ?? 0) + 1);
-for (const reason of [...reasons.keys()].sort()) console.log(`  rejected ${reason}: ${reasons.get(reason)}`);
-if (result.candidates.length) {
-  console.log("candidates:");
-  for (const candidate of result.candidates) {
-    console.log(`  - ${candidate.id} (${candidate.marker}) ${candidate.path}:${candidate.line} — ${candidate.payload}`);
+  console.log(`TODO/FIXME/HACK/XXX triage (tracked text files, read-only)`);
+  console.log(`marker matches before classification: ${result.beforeCount}`);
+  console.log(`actionable candidates after classification: ${result.afterCount}`);
+  if (skippedUnreadable) console.log(`warning: ${skippedUnreadable} tracked file(s) skipped as unreadable (see stderr)`);
+  const reasons = new Map<string, number>();
+  for (const item of result.rejected) reasons.set(item.reason, (reasons.get(item.reason) ?? 0) + 1);
+  for (const reason of [...reasons.keys()].sort()) console.log(`  rejected ${reason}: ${reasons.get(reason)}`);
+  if (result.candidates.length) {
+    console.log("candidates:");
+    for (const candidate of result.candidates) {
+      console.log(`  - ${candidate.id} (${candidate.marker}) ${candidate.path}:${candidate.line} — ${candidate.payload}`);
+    }
   }
+  console.log(`candidates JSON: ${JSON.stringify(result.candidates)}`);
+} catch (error) {
+  console.error(`todo-triage-audit: ${error instanceof Error ? error.message : String(error)}; run inside a git checkout`);
+  process.exit(1);
 }
-console.log(`candidates JSON: ${JSON.stringify(result.candidates)}`);
