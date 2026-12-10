@@ -433,6 +433,13 @@ path_mtime_epoch() {
 
 # Normalize .mergeLock, which may be a legacy string slug or the current object.
 merge_lock_slug() {
+  # Proved absent is a proved empty answer, not an unreadable one: a repo whose
+  # state file was never created has no recorded merge slug. A present file
+  # (looped/dangling link included) still goes through jq below, so malformed
+  # state fails the read and callers refuse instead of reporting clear.
+  if ! present_or_unknown "$STATE_FILE"; then
+    return 0
+  fi
   jq -r 'if (.mergeLock|type) == "object" then .mergeLock.slug // "" elif .mergeLock then .mergeLock else "" end' "$STATE_FILE" 2>/dev/null
 }
 
@@ -610,7 +617,20 @@ report_merge_status() {
 
 do_merge_status() {
   need_jq
-  ensure_state
+  # Read-only promise (help text below): no state is written and no lock is
+  # taken. ensure_state would break it on a fresh repo — it creates DATA_DIR,
+  # takes the state lock and installs an empty state.json — so when the state
+  # file is proved absent, skip it: merge_status_json reads a proved-absent
+  # state as no recorded slug (see merge_lock_slug) and reports clear. A
+  # present file keeps ensure_state's validation (corrupt state still fails
+  # closed), and the guessed-root refusal is preserved either way.
+  if [ "${MAIN_ROOT_GUESSED:-0}" -eq 1 ]; then
+    printf 'error: could not determine the main worktree (git worktree list gave no usable main worktree); refusing to guess a repository root for coordinator state — run from a git working tree\n' >&2
+    return 1
+  fi
+  if present_or_unknown "$STATE_FILE"; then
+    ensure_state
+  fi
   read_config
   local _argc=$#
   while [ $# -gt 0 ]; do
@@ -2359,7 +2379,24 @@ do_queue() {
 # Report that lease with the exact command that lands it; never touch dev or a worktree here.
 do_recover() {
   need_jq
-  ensure_state
+  # Read-only promise (help text below): this never touches dev, a worktree or
+  # state. ensure_state would break it on a fresh repo — it creates DATA_DIR,
+  # takes the state lock and installs an empty state.json — so when the state
+  # file is proved absent, skip it and read a synthesized empty registry
+  # instead (no leases, so nothing can be due). A present file keeps
+  # ensure_state's validation (corrupt state still fails closed), and the
+  # guessed-root refusal is preserved either way.
+  if [ "${MAIN_ROOT_GUESSED:-0}" -eq 1 ]; then
+    printf 'error: could not determine the main worktree (git worktree list gave no usable main worktree); refusing to guess a repository root for coordinator state — run from a git working tree\n' >&2
+    return 1
+  fi
+  local state_json
+  if present_or_unknown "$STATE_FILE"; then
+    ensure_state
+    state_json=$(cat "$STATE_FILE")
+  else
+    state_json='{"version":1,"leases":{},"mergeLock":null}'
+  fi
   read_config
   local json=0 _argc=$#
   while [ $# -gt 0 ]; do
@@ -2388,14 +2425,14 @@ do_recover() {
   if [ "$locked" = "true" ]; then
     rows='[]'
   else
-    if ! rows=$(jq -c --arg bin "$bin" '[ [ .leases | to_entries[] | select(.value.status == "submitted") ]
+    if ! rows=$(printf '%s' "$state_json" | jq -c --arg bin "$bin" '[ [ .leases | to_entries[] | select(.value.status == "submitted") ]
         | sort_by(.value.submittedAt // .value.createdAt // "")
         | .[0] | select(. != null)
         | { slug: .key,
             branch: (.value.branch // ("wt/" + .key)),
             agent: (.value.agent // ""),
             submittedAt: (.value.submittedAt // .value.createdAt // ""),
-            command: ($bin + " merge-next --wait --target " + .key) } ]' "$STATE_FILE" 2>/dev/null); then
+            command: ($bin + " merge-next --wait --target " + .key) } ]' 2>/dev/null); then
       printf 'error: could not read submitted leases from coordinator state; refusing to report no due lease on unread state\n' >&2
       return 1
     fi
