@@ -151,6 +151,24 @@ describe("queue event log", () => {
     expect(Q.count(p, "planner")).toBe(1);
   });
 
+  test("compact keeps the most recently finished done goals, not the last first-seen", () => {
+    const p = join(tmp(), "queue.jsonl");
+    // First-seen order is first, second, third; finish order (by `at`) is second, third, first.
+    Q.addGoal(p, "first", 0);
+    Q.addGoal(p, "second", 1);
+    Q.addGoal(p, "third", 2);
+    Q.markActive(p, Q.goalId("first"), 10, "w");
+    Q.markActive(p, Q.goalId("second"), 11, "w");
+    Q.markActive(p, Q.goalId("third"), 12, "w");
+    Q.markDone(p, Q.goalId("first"), 300, "ok");
+    Q.markDone(p, Q.goalId("second"), 100, "ok");
+    Q.markDone(p, Q.goalId("third"), 200, "ok");
+    const r = Q.compact(p, 2);
+    expect(r.removed).toBe(1);
+    const doneIds = Q.load(p).filter((g) => g.state === "done").map((g) => g.id).sort();
+    expect(doneIds).toEqual([Q.goalId("first"), Q.goalId("third")].sort());
+  });
+
   test("compact with a zero cap keeps no done goals, not all of them", () => {
     const p = join(tmp(), "queue.jsonl");
     for (let i = 0; i < 3; i++) {

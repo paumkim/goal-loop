@@ -301,7 +301,8 @@ export function compact(path: string, maxDone: number): { kept: number; removed:
     // and 0 means keep no completed goals. A negative cap clamps to 0 instead of keeping all but N;
     // a non-finite cap stays unbounded, as before, so a malformed value cannot wipe the history.
     const keepDone = Number.isFinite(maxDone) ? Math.max(0, Math.floor(maxDone)) : doneGoals.length;
-    const doneIds = new Set((keepDone === 0 ? [] : doneGoals.slice(-keepDone)).map((g) => g.id));
+    // `load` returns first-seen order, so keep the most recently finished by `at`, not by position.
+    const doneIds = new Set((keepDone === 0 ? [] : doneGoals.sort((a, b) => a.at - b.at).slice(-keepDone)).map((g) => g.id));
     const planIds = new Set(goals.filter((g) => g.state === "planner").slice(-1).map((g) => g.id));
     const keep = goals.filter(
       (g) => (g.state !== "done" || doneIds.has(g.id)) && (g.state !== "planner" || planIds.has(g.id)),
