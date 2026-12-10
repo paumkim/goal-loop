@@ -350,6 +350,19 @@ describe("docs inline-citation contract", () => {
     }
     expect(offenders).toEqual([])
   })
+
+  test("runtime retry rows cite loop.ts symbols inline, not the bare controller facade", () => {
+    // Bare file citations are skipped by the contract above, so a regression to
+    // `src/runtime/controller.ts` (a 2-line facade with no retry values) would pass silently.
+    const runtime = readFileSync(join(ROOT, "docs/runtime.html"), "utf8")
+    const retrySection = runtime.split('<section id="retry">')[1]?.split("</section>")[0] ?? ""
+    expect(retrySection).toContain("src/runtime/controller/loop.ts · RETRY_BASE_MS/backoffMs")
+    expect(retrySection).toContain("src/runtime/controller/loop.ts · PAUSE_RETRY_MS")
+    expect(retrySection).toContain("src/runtime/controller/loop.ts · REEVALUATE_BASE_MS/backoffMs")
+    expect(retrySection).toContain("src/core/foundation/config.ts · DEFAULTS")
+    expect(retrySection).toContain("src/runtime/controller/evaluation.ts · handleFailure")
+    expect(retrySection).not.toContain("<code>src/runtime/controller.ts</code>")
+  })
 })
 
 /**
