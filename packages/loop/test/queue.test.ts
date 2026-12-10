@@ -1,10 +1,19 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Q } from "../src/queue.ts";
 
-const tmp = () => mkdtempSync(join(tmpdir(), "loop-q-"));
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = [];
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true });
+});
+const tmp = () => {
+  const dir = mkdtempSync(join(tmpdir(), "loop-q-"));
+  scratchDirs.push(dir);
+  return dir;
+};
 
 describe("queue event log", () => {
   test("add then nextQueued; id is stable and dedupes", () => {

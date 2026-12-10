@@ -6,7 +6,7 @@
  * The real ~/.config/opencode is never touched: scope resolution and home
  * detection are driven by an injected env, never by process.env.
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, rmSync, chmodSync, statSync, symlinkSync, lstatSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync, execFileSync } from "node:child_process";
@@ -22,8 +22,15 @@ import {
   readUpdatePrefs,
 } from "../../bin/goal-loop.mjs";
 
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = [];
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true });
+});
 function fakeHome(): string {
-  return mkdtempSync(join(tmpdir(), "goal-loop-test-home-"));
+  const dir = mkdtempSync(join(tmpdir(), "goal-loop-test-home-"));
+  scratchDirs.push(dir);
+  return dir;
 }
 
 function envFor(home: string, xdg?: string): NodeJS.ProcessEnv {
@@ -1176,6 +1183,7 @@ describe("install.sh (the GitHub one-liner)", () => {
   });
   test("an interrupt during the bun shebang rewrite removes both temp files", () => {
     const dir = mkdtempSync(join(tmpdir(), "goal-loop-installer-signal-"));
+    scratchDirs.push(dir);
     const tools = join(dir, "tools");
     const bin = join(dir, "bin");
     mkdirSync(tools);

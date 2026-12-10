@@ -24,9 +24,11 @@ const run = (dir: string, args: string[], extraEnv?: Record<string, string>) =>
   spawnSync(SCRIPT, args, { cwd: dir, encoding: "utf8", env: { ...GIT_ENV, ...(extraEnv ?? {}) } })
 
 let dir: string
+const extraDirs: string[] = []
 
 const setup = (checkScript = "true") => {
   dir = mkdtempSync(join(tmpdir(), "coordinator-races-"))
+  extraDirs.push(dir)
   git(dir, ["init", "-q", "-b", "dev"])
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "fixture", scripts: { check: checkScript } }) + "\n")
   mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
@@ -38,6 +40,8 @@ const setup = (checkScript = "true") => {
 
 afterEach(() => {
   if (dir) rmSync(dir, { recursive: true, force: true })
+  for (const extra of extraDirs) rmSync(extra, { recursive: true, force: true })
+  extraDirs.length = 0
 })
 
 const claimCommitSubmit = (slug: string, files: Record<string, string>, date: string, paths = ".") => {
@@ -500,6 +504,7 @@ describe("coordinator lease race fixes", () => {
     setup("true")
     expect(run(dir, ["claim", "alpha", "--agent", "t", "--paths", "alpha.txt"]).status).toBe(0)
     const victim = mkdtempSync(join(tmpdir(), "coordinator-victim-"))
+    extraDirs.push(victim)
     git(victim, ["init", "-q", "-b", "main"])
     writeFileSync(join(victim, "keep.txt"), "base\n")
     git(victim, ["add", "-A"])
@@ -550,6 +555,7 @@ describe("coordinator lease race fixes", () => {
     git(dir, ["commit", "-q", "-m", "changelog page"])
 
     const secretDir = mkdtempSync(join(tmpdir(), "coordinator-secret-"))
+    extraDirs.push(secretDir)
     const secret = "TOP-SECRET-DO-NOT-PUBLISH"
     writeFileSync(join(secretDir, "secret.md"), `${secret}\n`)
     const wt = join(dir, "worktree", "wt-symlink-note")

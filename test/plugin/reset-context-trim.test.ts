@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
-import { repository, context } from "./helpers"
+import { repository, context, cleanupRepositories } from "./helpers"
+afterAll(cleanupRepositories)
 
 const recent = "[User]: earlier question\n\n[Assistant]: earlier answer"
 const checkpointMessage = (): any => ({

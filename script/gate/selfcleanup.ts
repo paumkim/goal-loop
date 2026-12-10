@@ -23,6 +23,11 @@
  * - runtime:  remove diagnostics artifacts and handoff notes older than 30 days from
  *             the main checkout's .goal-loop. learnings.jsonl is never pruned here:
  *             its terminal lines are load-bearing for the store's prune-IDs rule.
+ * - tmp:      remove stale test scratch dirs from the OS temp dir past 24 hours.
+ *             Tests remove their own scratch dirs at file end, but a killed test
+ *             process (timeout, SIGKILL) cannot, and each full run leaked ~1k
+ *             dirs before the per-file cleanup landed. Only this repo's
+ *             mkdtemp name families, directories, never symlinks.
  *
  * Deliberately NOT automated (unsafe to guess): releasing stale claimed leases (a
  * live-but-quiet session looks identical), deleting preserved-work refs or scratch
@@ -34,7 +39,8 @@
  * failure never stops the others; every step reports its own line.
  */
 import { execFileSync, spawnSync } from "node:child_process"
-import { appendFileSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { coordinatorRoot, findRepository } from "../../src/core/coordinator/git.ts"
 import { harvest, ledgerPath } from "../diag/backlog-harvest.ts"
@@ -45,8 +51,19 @@ export const LEDGER_TAIL_MAX_BYTES = 256 * 1024
 export const ADVANCEMENT_ARCHIVE_MAX_BYTES = 1024 * 1024
 /** Diagnostics artifacts and handoff notes are regenerable/leads-only; 30 days is past any live use. */
 export const RUNTIME_PRUNE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
+/** Test scratch dirs live only for their test process; a day past last touch is past any live use. */
+export const TMP_PRUNE_MAX_AGE_MS = 24 * 60 * 60 * 1000
+/**
+ * mkdtemp name families this repo's tests create in the OS temp dir. Backstop
+ * only (tests remove their own scratch dirs at file end): a killed test
+ * process cannot. Families stay narrow and distinctive so a shared /tmp
+ * keeps other projects' dirs untouched.
+ */
+export const TMP_SCRATCH_FAMILIES = ["goal", "goalv2", "loop", "adv", "coordinator"] as const
+/** A family name carrying an mkdtemp suffix: `<family>-<name>-<6 alphanumerics>`. */
+const TMP_SCRATCH_NAME = new RegExp(`^(?:${TMP_SCRATCH_FAMILIES.join("|")})-.+-[A-Za-z0-9]{6}$`)
 
-export const SELF_CLEANUP_STEPS = ["ledger", "backlog", "docs", "compile", "hygiene", "runtime"] as const
+export const SELF_CLEANUP_STEPS = ["ledger", "backlog", "docs", "compile", "hygiene", "runtime", "tmp"] as const
 export type SelfCleanupStep = (typeof SELF_CLEANUP_STEPS)[number]
 
 /** Only ENOENT/ENOTDIR prove absence; ELOOP/EACCES leave presence unknown. */
@@ -178,6 +195,39 @@ export function planRuntimePrune(runtimeRoot: string, nowMs: number): string[] {
   ]
 }
 
+// --- OS-temp scratch prune (stale test dirs a killed test process left behind) ---
+
+/**
+ * Stale scratch dirs in the OS temp dir: this repo's mkdtemp families only,
+ * directories only (lstat, never symlinks), owned by this user, untouched past
+ * the retention age.
+ */
+export function planTmpPrune(tmpRoot: string, nowMs: number, maxAgeMs: number = TMP_PRUNE_MAX_AGE_MS): string[] {
+  const cutoff = nowMs - maxAgeMs
+  let names: string[]
+  try {
+    names = readdirSync(tmpRoot)
+  } catch (error) {
+    if (provesAbsence(error)) return []
+    throw error
+  }
+  const uid = typeof process.getuid === "function" ? process.getuid() : undefined
+  const stale: string[] = []
+  for (const name of names) {
+    if (!TMP_SCRATCH_NAME.test(name)) continue
+    const path = join(tmpRoot, name)
+    try {
+      const stat = lstatSync(path)
+      if (stat.isSymbolicLink() || !stat.isDirectory()) continue
+      if (uid !== undefined && stat.uid !== uid) continue
+      if (stat.mtimeMs < cutoff) stale.push(path)
+    } catch (error) {
+      if (!provesAbsence(error)) throw error
+    }
+  }
+  return stale.sort()
+}
+
 // --- touched paths, hygiene, spawns ---
 
 /** Repo-relative paths with working-tree changes (staged, unstaged, untracked); [] outside a repo. */
@@ -242,6 +292,8 @@ export interface SelfCleanupOptions {
   readonly only: readonly SelfCleanupStep[]
   readonly env?: string
   readonly nowMs?: number
+  /** OS temp dir the tmp step scans; defaults to the real tmpdir() (tests inject a temp root). */
+  readonly tmpRoot?: string
 }
 
 export interface SelfCleanupReport {
@@ -325,6 +377,15 @@ export function runSelfcleanup(options: SelfCleanupOptions): SelfCleanupReport {
     return `runtime: fixed — removed ${stale.length} stale file(s) past 30 days`
   })
 
+  step("tmp", () => {
+    const stale = planTmpPrune(options.tmpRoot ?? tmpdir(), nowMs)
+    const age = `${TMP_PRUNE_MAX_AGE_MS / 3600000} hours`
+    if (stale.length === 0) return `tmp: ok — no stale scratch dirs past ${age}`
+    if (!apply) return `tmp: pending — ${stale.length} stale scratch dir(s) past ${age} would be removed`
+    for (const path of stale) rmSync(path, { recursive: true, force: true })
+    return `tmp: fixed — removed ${stale.length} stale scratch dir(s) past ${age}`
+  })
+
   return { lines, failed }
 }
 
@@ -355,7 +416,7 @@ export function parseSelfcleanupArgs(argv: readonly string[]): SelfCleanupArgs {
   return { apply, only }
 }
 
-const USAGE = "usage: bun script/gate/selfcleanup.ts [--apply] [--only ledger,backlog,docs,compile,hygiene,runtime]"
+const USAGE = "usage: bun script/gate/selfcleanup.ts [--apply] [--only ledger,backlog,docs,compile,hygiene,runtime,tmp]"
 
 function main(): void {
   const argv = process.argv.slice(2)

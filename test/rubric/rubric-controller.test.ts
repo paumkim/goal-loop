@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -145,9 +145,14 @@ const toolContext = (sessionID: string) => ({
   sessionID, agent: "goal-loop", messageID: "msg", id: "call", signal: new AbortController().signal, progress: async () => {},
 })
 
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
 function tempGitRepo(): string {
   const dir = mkdtempSync(join(tmpdir(), "goal-rubric-"))
-  process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
+  scratchDirs.push(dir)
   const git = join(dir, ".git")
   mkdirSync(join(git, "refs", "heads"), { recursive: true })
   writeFileSync(join(git, "refs", "heads", "dev"), "0".repeat(40))
@@ -165,7 +170,9 @@ describe("rubric plugin fixes", () => {
       { id: "turn-2", type: "session.execution.succeeded", data: { sessionID: SID } },
       { id: "turn-2", type: "session.execution.succeeded", data: { sessionID: SID } }, // replay of turn 2
     ]
-    const { ctx, reportSaves } = pluginContext(mkdtempSync(join(tmpdir(), "goal-rubric-reports-")), events)
+    const reportsDir = mkdtempSync(join(tmpdir(), "goal-rubric-reports-"))
+    scratchDirs.push(reportsDir)
+    const { ctx, reportSaves } = pluginContext(reportsDir, events)
     const dispose = await (plugin as any).setup(ctx)
     try {
       await flush(50)

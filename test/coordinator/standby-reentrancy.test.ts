@@ -1,14 +1,19 @@
 /** Two 2s standby ticks overlapping on slow storage must produce exactly one merge-turn wake. */
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import plugin from "../../index.ts"
 import { MERGE_OBLIGATION_PREFIX, mergeObligationKey, standbyKey, STANDBY_PREFIX } from "../../src/core/coordinator/coordinator-wait.ts"
 
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
 function repository(): string {
   const dir = mkdtempSync(join(tmpdir(), "goal-standby-reentry-"))
-  process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
+  scratchDirs.push(dir)
   const git = join(dir, ".git")
   mkdirSync(join(git, "refs", "heads"), { recursive: true })
   writeFileSync(join(git, "refs", "heads", "dev"), "0".repeat(40))

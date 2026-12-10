@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
 import { PLAN_COMPLETION_KIND } from "../../src/core/judging/planner.ts"
 import { spawnHostChild } from "../../src/plugin/host-child.ts"
 import { createHarness } from "../../src/harness.ts"
-import { repository, context, judgeVerdict, evidence, waitFor } from "./helpers"
+import { repository, context, judgeVerdict, evidence, waitFor, cleanupRepositories } from "./helpers"
+afterAll(cleanupRepositories)
 
 describe("judge and planner child prompts must wake their own execution (CXLII P0)", () => {
   test("the judge child is prompted with { sessionID, text } and no resume opt-out before its verdict lands", async () => {

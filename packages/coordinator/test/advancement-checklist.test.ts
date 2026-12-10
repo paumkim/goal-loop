@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -18,9 +18,14 @@ const env = {
 const git = (dir: string, ...args: string[]) =>
   execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", env }).trim()
 
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
 const fixture = () => {
   const dir = mkdtempSync(join(tmpdir(), "adv-check-"))
-  process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
+  scratchDirs.push(dir)
   git(dir, "init", "-q")
   mkdirSync(join(dir, "docs"), { recursive: true })
   mkdirSync(join(dir, "script", "gate"), { recursive: true })
@@ -79,7 +84,7 @@ const runCoord = (cwd: string, args: string[], extra: Record<string, string> = {
 
 const mergeFixture = () => {
   const dir = mkdtempSync(join(tmpdir(), "adv-merge-"))
-  process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
+  scratchDirs.push(dir)
   git(dir, "init", "-q", "-b", "dev")
   writeFileSync(join(dir, "package.json"), '{"name":"fixture","scripts":{"check":"true"}}\n')
   for (const p of ["docs", "test", "script/gate", ".goal-loop/coordinator"]) {

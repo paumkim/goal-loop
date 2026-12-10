@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -14,7 +14,8 @@ import { createIdleProbe, createSetupWorkWatcher, createWorkLoopWatcher, WORK_ID
 import { PARK_RECHECK_MS, SWITCH_FAIL_COOLDOWN_MS, type WorkModelInfo } from "../../src/plugin/goal-loop/work-model.ts"
 import { workIdleText } from "../../src/core/ui/hud.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
-import { repository, context } from "./helpers"
+import { repository, context, cleanupRepositories } from "./helpers"
+afterAll(cleanupRepositories)
 
 describe("parseWorkTrigger (exact typed trigger)", () => {
   test("bare work starts and bare stop stops, forgiving trim and case", () => {

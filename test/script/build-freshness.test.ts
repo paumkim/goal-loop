@@ -4,7 +4,7 @@
  * behind `src/tui.tsx`) passed every check and shipped. These tests pin both directions: fresh passes,
  * stale and missing fail, and a failing check never repairs the file it is complaining about.
  */
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -13,9 +13,14 @@ const run = (args: string[]) => {
   const result = Bun.spawnSync(["bun", "script/gate/build.ts", ...args], { cwd: root })
   return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() }
 }
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
 const scratch = () => {
   const dir = mkdtempSync(join(tmpdir(), "goal-dist-"))
-  process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
+  scratchDirs.push(dir)
   return dir
 }
 describe("dist/tui.js freshness gate", () => {

@@ -1,9 +1,10 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { EVALUATOR_AGENT_ID } from "../../src/core/judging/evaluator-agent.ts"
 import { PLAN_COMPLETION_KIND } from "../../src/agents/planner.ts"
 import { AGENT_MESSAGE_INTERPRETATION } from "../../src/core/prompts.ts"
-import { repository, coordinatorRepository, context, evidence, waitFor } from "./helpers"
+import { repository, coordinatorRepository, context, evidence, waitFor, cleanupRepositories } from "./helpers"
+afterAll(cleanupRepositories)
 
 describe("the context hook strips end-of-record notes", () => {
   const noteMessage = (text: string) => ({ role: "user", content: [{ type: "text", text }] })

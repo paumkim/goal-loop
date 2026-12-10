@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import plugin from "../../index.ts"
 import { registerTools } from "../../src/plugin/hooks/tools.ts"
-import { repository, context } from "./helpers"
+import { repository, context, cleanupRepositories } from "./helpers"
+afterAll(cleanupRepositories)
 
 describe("tab_new (instant in-process tab)", () => {
   const toolContext = (sessionID: string) => ({

@@ -3,7 +3,7 @@
  * Dry-run and dedupe are the safety contract: existing items are never reopened or
  * overwritten, and a marker that only moved lines must not duplicate.
  */
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -17,9 +17,14 @@ import {
 } from "../../script/diag/backlog-harvest.ts"
 import { classifyTodoCandidates, type TodoCandidate } from "../../src/core/telemetry/todo-candidates.ts"
 
+/** Scratch dirs this file created, removed when the file ends. (`process.on("exit")` never fires under `bun test`.) */
+const scratchDirs: string[] = []
+afterAll(() => {
+  for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
+})
 const scratch = (): string => {
   const dir = mkdtempSync(join(tmpdir(), "goal-backlog-"))
-  process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
+  scratchDirs.push(dir)
   return dir
 }
 
