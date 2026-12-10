@@ -639,6 +639,7 @@ do_merge_status() {
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
         printf 'usage: coordinator merge-status\n\n  Read-only view of the existing merge lock as JSON: mergeInProgress, holder, ageSeconds, recommendation.\n'
         return 0 ;;
+      '') printf 'error: empty argument\n' >&2; return 1 ;;
       *) printf 'unknown merge-status option: %s\n' "$1" >&2; return 1 ;;
     esac
   done
@@ -682,6 +683,7 @@ do_await_merge() {
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; exit 1; fi
         printf 'usage: coordinator await-merge [--timeout SECONDS]\n\n  Poll the existing merge lock until it is free, then print merge-status JSON. Exit 1 on timeout.\n'
         return 0 ;;
+      '') printf 'error: empty argument\n' >&2; return 1 ;;
       *) printf 'unknown await-merge option: %s\n' "$1" >&2; return 1 ;;
     esac
   done
@@ -1120,6 +1122,7 @@ do_claim() {
       -*)
         printf 'error: unknown flag %s\n' "$1" >&2; exit 1 ;;
       *)
+        [ -n "$1" ] || { printf 'error: empty argument\n' >&2; exit 1; }
         if [ -z "$task" ]; then task="$1"; else task="$task $1"; fi; shift ;;
     esac
   done
@@ -1287,6 +1290,7 @@ do_pickup() {
       --*)
         printf 'error: unknown flag %s\n' "$1" >&2; return 2 ;;
       *)
+        [ -n "$1" ] || { printf 'error: empty argument\n' >&2; return 2; }
         if [ -n "$slug" ]; then printf 'error: unexpected argument %s\n' "$1" >&2; return 2; fi
         slug="$1"; shift ;;
     esac
@@ -1356,6 +1360,8 @@ do_heartbeat() {
         return 0 ;;
       -*)
         printf 'error: unknown heartbeat option: %s\n' "$1" >&2; return 2 ;;
+      '')
+        printf 'error: empty argument\n' >&2; return 2 ;;
       *)
         printf 'error: unexpected argument %s\n' "$1" >&2; return 2 ;;
     esac
@@ -1433,6 +1439,8 @@ do_submit() {
         force=1; shift ;;
       -*)
         printf 'error: unknown flag %s\n' "$1" >&2; exit 1 ;;
+      '')
+        printf 'error: empty argument\n' >&2; exit 1 ;;
       *)
         printf 'error: unexpected argument %s\n' "$1" >&2; exit 1 ;;
     esac
@@ -1724,6 +1732,7 @@ do_release() {
       -*)
         printf 'error: unknown flag %s\n' "$1" >&2; exit 1 ;;
       *)
+        [ -n "$1" ] || { printf 'error: empty argument\n' >&2; exit 1; }
         if [ -z "$slug" ]; then slug="$1"; else
           printf 'error: unexpected argument %s\n' "$1" >&2; exit 1
         fi
@@ -2154,6 +2163,9 @@ do_checklist() {
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
         printf 'usage: coordinator checklist [--slug <slug>] [--json]\n'
         return 0 ;;
+      '')
+        printf 'error: empty argument\n' >&2
+        return 1 ;;
       *)
         printf 'error: unknown option %s\n' "$1" >&2
         return 1 ;;
@@ -2233,6 +2245,7 @@ do_status() {
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
         printf 'usage: coordinator status [--json] [--all]\n'
         return 0 ;;
+      '') printf 'error: empty argument\n' >&2; return 1 ;;
       *) printf 'unknown status option: %s\n' "$1" >&2; return 1 ;;
     esac
     shift
@@ -2355,6 +2368,7 @@ do_queue() {
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
         printf 'usage: coordinator queue [--json]\n'
         return 0 ;;
+      '') printf 'error: empty argument\n' >&2; return 1 ;;
       *) printf 'unknown queue option: %s\n' "$1" >&2; return 1 ;;
     esac
   done
@@ -2463,6 +2477,9 @@ do_recover() {
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
         printf 'usage: coordinator recover [--json]\n\n  Report the submitted lease waiting for its merge turn (FIFO head, no live merge lock), with the exact `merge-next` command that lands it. Merge now, no pre-checks: run that command from the main repo as the first and only action of the wake. Read-only: this never touches dev or a worktree. The plugin watcher runs the same sweep mechanically and re-wakes a lease whose wake was lost.\n'
         return 0 ;;
+      '')
+        printf 'error: empty argument\n' >&2
+        return 1 ;;
       *)
         printf 'unknown recover option: %s\n' "$1" >&2
         return 1 ;;
@@ -2531,6 +2548,8 @@ do_doctor() {
         quick=1; shift ;;
       -*)
         printf 'error: unknown flag %s\n' "$1" >&2; return 2 ;;
+      '')
+        printf 'error: empty argument\n' >&2; return 2 ;;
       *)
         printf 'error: unexpected argument %s\n' "$1" >&2; return 2 ;;
     esac
@@ -2757,6 +2776,7 @@ do_migrate_worktree_dir() {
         if [ "$_argc" -ne 1 ]; then printf 'error: -h/--help must be the only argument\n' >&2; return 1; fi
         printf 'usage: coordinator migrate-worktree-dir [--dry-run] [--with-live-leases]\n\n  Move the legacy worktrees/ directory to the configured worktree dir (default worktree/), repair git worktree records, and rewrite config/lease paths. By default it refuses while a live lease still uses the legacy dir. --with-live-leases moves the directory anyway and leaves a worktrees -> worktree compatibility symlink so those leases keep resolving at their old paths (their lease records are left untouched).\n'
         return 0 ;;
+      '') printf 'error: empty argument\n' >&2; return 1 ;;
       *) printf 'unknown migrate-worktree-dir option: %s\n' "$1" >&2; return 1 ;;
     esac
   done
@@ -2890,6 +2910,7 @@ do_identify() {
       -*)
         printf 'error: unknown identify flag %s\n' "$1" >&2; return 2 ;;
       *)
+        [ -n "$1" ] || { printf 'error: empty argument\n' >&2; return 2; }
         if [ -z "$session" ]; then session="$1"; else
           printf 'error: unexpected argument %s\n' "$1" >&2; return 2
         fi
@@ -3000,6 +3021,8 @@ do_peers() {
         printf '  Always prints OpenCode session liveness read from the running OpenCode server service:\n'
         printf '  live session count, active vs idle, and which idle sessions; no new daemon is created.\n'
         return 0 ;;
+      '')
+        printf 'error: empty argument\n' >&2; return 2 ;;
       *)
         printf 'error: unknown peers option: %s\n' "$1" >&2; return 2 ;;
     esac

@@ -1119,6 +1119,7 @@ do_merge_done() {
       -*)
         printf 'error: unknown flag %s\n' "$1" >&2; exit 1 ;;
       *)
+        [ -n "$1" ] || { printf 'error: empty argument\n' >&2; exit 1; }
         if [ -n "$slug" ]; then printf 'error: unexpected argument %s\n' "$1" >&2; exit 1; fi
         slug="$1"; shift ;;
     esac
@@ -1191,6 +1192,7 @@ do_merge_abort() {
       -*)
         printf 'error: unknown flag %s\n' "$1" >&2; exit 1 ;;
       *)
+        [ -n "$1" ] || { printf 'error: empty argument\n' >&2; exit 1; }
         if [ -n "$slug" ]; then printf 'error: unexpected argument %s\n' "$1" >&2; exit 1; fi
         slug="$1"; shift ;;
     esac

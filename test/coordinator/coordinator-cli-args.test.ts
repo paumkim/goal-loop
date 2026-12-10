@@ -558,3 +558,71 @@ describe("coordinator sole-help validation", () => {
     expect(result.stdout).toContain("usage: coordinator")
   })
 })
+
+describe("coordinator empty positional validation", () => {
+  // Like merge-next's empty positional: an empty word must be rejected, not
+  // swallowed as "no argument yet" so the following word silently takes its
+  // place and the command runs anyway.
+  test("an empty first positional exits instead of letting the next word take its place", () => {
+    setup()
+    expect(run(dir, ["claim", "s1", "--agent", "orig", "--paths", "src/x"]).status).toBe(0)
+
+    const pickup = run(dir, ["pickup", "", "s1", "--agent", "new"])
+    expect(pickup.status).toBe(2)
+    expect(pickup.stderr).toContain("error: empty argument")
+    expect(leases().s1.agent).toBe("orig")
+
+    const release = run(dir, ["release", "", "s1"])
+    expect(release.status).toBe(1)
+    expect(release.stderr).toContain("error: empty argument")
+    expect(leases().s1.status).toBe("claimed")
+
+    const done = run(dir, ["merge-done", "", "s1"])
+    expect(done.status).toBe(1)
+    expect(done.stderr).toContain("error: empty argument")
+
+    const abort = run(dir, ["merge-abort", "", "s1"])
+    expect(abort.status).toBe(1)
+    expect(abort.stderr).toContain("error: empty argument")
+
+    const identify = run(dir, ["identify", "", "ses_1", "--slug", "s1"])
+    expect(identify.status).toBe(2)
+    expect(identify.stderr).toContain("error: empty argument")
+    expect(leases().s1.session ?? "").toBe("")
+
+    const claim = run(dir, ["claim", "", "my-task", "--agent", "bob", "--paths", "src/y"])
+    expect(claim.status).toBe(1)
+    expect(claim.stderr).toContain("error: empty argument")
+    expect(leases()["my-task"]).toBeUndefined()
+  })
+
+  test("an empty word in the middle of claim's task exits 1 and claims nothing", () => {
+    setup()
+    const result = run(dir, ["claim", "my", "", "task", "--agent", "bob", "--paths", "src/y"])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("error: empty argument")
+    expect(leases()).toEqual({})
+  })
+
+  test("commands with no positional name an empty argument instead of a blank option", () => {
+    setup()
+    const cases: Array<[string[], number]> = [
+      [["status", ""], 1],
+      [["queue", ""], 1],
+      [["checklist", ""], 1],
+      [["doctor", ""], 2],
+      [["peers", ""], 2],
+      [["recover", ""], 1],
+      [["merge-status", ""], 1],
+      [["await-merge", "", "--timeout", "1"], 1],
+      [["migrate-worktree-dir", ""], 1],
+      [["heartbeat", ""], 2],
+      [["submit", ""], 1],
+    ]
+    for (const [args, status] of cases) {
+      const result = run(dir, args)
+      expect(result.status).toBe(status)
+      expect(result.stderr).toContain("error: empty argument")
+    }
+  })
+})
