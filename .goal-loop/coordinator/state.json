@@ -7539,12 +7539,15 @@
       "paths": "packages/harness,GLOSSARY.md,STRUCTURE.md,README.md,package.json,SPEC.md,docs/harness-providers.md,docs/README.md,script/gate/bloat-budget.json,packages/harness/README.md",
       "branch": "wt/harness-providers",
       "worktree": "worktree/wt-harness-providers",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-10T19:29:55Z",
-      "activityAt": "2026-12-10T19:29:55Z",
-      "activity": "claimed harness-providers — ready for work",
+      "activityAt": "2026-12-10T20:08:19Z",
+      "activity": "submitted harness-providers — awaiting merge",
       "session": "ses_d9e9ac29bffeWYS03UTjvVk41P",
-      "sessionAt": "2026-12-10T19:29:55Z"
+      "sessionAt": "2026-12-10T19:29:55Z",
+      "submittedAt": "2026-12-10T20:08:19Z",
+      "mergedAt": "2026-12-10T20:11:44Z",
+      "mergedInto": "dev"
     },
     "claim-glob-overlap": {
       "agent": "muse-ember",
