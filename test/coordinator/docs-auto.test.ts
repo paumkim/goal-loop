@@ -310,6 +310,34 @@ describe("docs-auto CLI on a temp repo", () => {
     }
   })
 
+  test("archives the oldest SPEC blocks when specs/archive/ does not exist yet", () => {
+    const dir = mkdtempSync(join(tmpdir(), "docs-auto-"))
+    try {
+      git(dir, ["init", "-q", "-b", "dev"])
+      mkdirSync(join(dir, "docs"), { recursive: true })
+      // No specs/archive/ directory and no archive file: the first rotation creates its home,
+      // exactly like the changelog archive below it (the write used to die with a raw ENOENT
+      // before the SPEC write, so the promised automatic archiving never landed).
+      writeFileSync(join(dir, "docs", "changelog.html"), PAGE)
+      const overCap =
+        `# SPEC\n${"filler\n".repeat(2065)}${REGION_START}\n` +
+        `<!-- workstream:old:start -->\n${"old prose\n".repeat(10)}<!-- workstream:old:end -->\n${REGION_END}\n`
+      writeFileSync(join(dir, "SPEC.md"), overCap)
+      git(dir, ["add", "-A"])
+      git(dir, ["commit", "-q", "-m", "initial"])
+      const base = git(dir, ["rev-parse", "HEAD"])
+      execFileSync("bun", [SCRIPT, "cli-slug", base], { cwd: dir, env: GIT_ENV, encoding: "utf8" })
+      const spec = readFileSync(join(dir, "SPEC.md"), "utf8")
+      const archive = readFileSync(join(dir, "specs", "archive", "workstreams.md"), "utf8")
+      expect(spec.split("\n").length).toBeLessThanOrEqual(2070)
+      expect(spec).not.toContain("old prose")
+      expect(archive).toContain("<!-- workstream:old:start -->")
+      expect(archive).toContain("old prose")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("rotates the live changelog into its archive when over the threshold", () => {
     const dir = mkdtempSync(join(tmpdir(), "docs-auto-"))
     try {
