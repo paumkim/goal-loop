@@ -39,7 +39,7 @@
  * failure never stops the others; every step reports its own line.
  */
 import { execFileSync, spawnSync } from "node:child_process"
-import { appendFileSync, existsSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { appendFileSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { coordinatorRoot, findRepository } from "../../src/core/coordinator/git.ts"
@@ -361,7 +361,12 @@ export function runSelfcleanup(options: SelfCleanupOptions): SelfCleanupReport {
     const script = hygieneScriptOf(root, mainRoot, options.env ?? process.env.GOAL_LOOP_HYGIENE_SCRIPT)
     const touched = touchedPaths(root)
     if (touched.length === 0) return "hygiene: skipped — no touched files"
-    if (!existsSync(script)) return `hygiene: skipped — no hygiene script at ${script}`
+    try {
+      statSync(script)
+    } catch (error) {
+      if (!provesAbsence(error)) throw error
+      return `hygiene: skipped — no hygiene script at ${script}`
+    }
     const outcome = runCommand(root, ["bash", script, "--", ...touched])
     if (outcome.ok) return `hygiene: ok — ${touched.length} touched path(s) clean (error class)`
     failed = true
