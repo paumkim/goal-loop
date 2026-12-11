@@ -59,6 +59,15 @@ describe("loop CLI argument validation", () => {
     });
   });
 
+  test("init --parent followed by an unknown flag fails instead of swallowing it", () => {
+    withTmpDir((dir) => {
+      const run = runCli(dir, ["init", "--parent", "--bogus"]);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("--parent needs a value");
+      expect(existsSync(join(dir, ".goal-loop", "loop", "config.json"))).toBe(false);
+    });
+  });
+
   test("init --parent ses_x succeeds and writes config", () => {
     withTmpDir((dir) => {
       const run = runCli(dir, ["init", "--parent", "ses_x"]);
