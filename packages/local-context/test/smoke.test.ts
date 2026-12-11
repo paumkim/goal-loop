@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { connect } from "node:net"
@@ -257,5 +257,13 @@ describe("paths: XDG resolution", () => {
         expect(dbPath()).toBe("relative/db.sqlite")
       },
     )
+  })
+})
+
+describe("systemd unit", () => {
+  test("ExecStart uses the README-documented ~/.local/bin install path, not /usr/local/bin", () => {
+    const unit = readFileSync(join(import.meta.dir, "..", "systemd", "local-context.service"), "utf8")
+    expect(unit).toContain("ExecStart=%h/.local/bin/local-context daemon --watch %h/Projects")
+    expect(unit).not.toContain("/usr/local/bin")
   })
 })
