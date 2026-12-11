@@ -212,7 +212,7 @@ describe("parseWorkTrigger (exact typed trigger)", () => {
 
   test("the belt rotates through the project's remaining tree-reading gate checks", () => {
     const ids = goalLoopBelt.map((step) => step.id)
-    for (const name of ["boundaries", "wiring", "secrets", "src-reads", "bloat", "codequality", "version", "dist", "tui", "shell"]) {
+    for (const name of ["boundaries", "wiring", "secrets", "src-reads", "bloat", "codequality", "version", "dist", "tui", "shell", "prompt"]) {
       expect(ids).toContain(name)
     }
     // They sit after goal-loop's own steps and before the generic package scripts.
