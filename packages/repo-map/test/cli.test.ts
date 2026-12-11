@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { symlinkSync } from "node:fs"
+import { readFileSync, symlinkSync } from "node:fs"
 import { join } from "node:path"
 import { makeDir, makeRepo } from "./helpers.ts"
 
@@ -131,6 +131,38 @@ describe("repo-map CLI argument validation", () => {
       const run = runCli(fixture.root, ["map", "--help"])
       expect(run.status).toBe(0)
       expect(run.stdout).toContain("usage: repo-map")
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("bare help prints usage and exits 0; help with extra arguments exits 2", () => {
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      const run = runCli(fixture.root, ["help"])
+      expect(run.status).toBe(0)
+      expect(run.stdout).toContain("usage: repo-map")
+      expect(run.stdout).toContain("-h, --help, help")
+      const extra = runCli(fixture.root, ["help", "extra"])
+      expect(extra.status).toBe(2)
+      expect(extra.stderr).toContain("-h/--help must be the only argument")
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("--version and version print the package version; extra arguments exit 2", () => {
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      const pkg = JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")) as { version: string }
+      for (const args of [["--version"], ["version"]]) {
+        const run = runCli(fixture.root, args)
+        expect(run.status).toBe(0)
+        expect(run.stdout).toContain(`repo-map ${pkg.version}`)
+      }
+      const extra = runCli(fixture.root, ["--version", "extra"])
+      expect(extra.status).toBe(2)
+      expect(extra.stderr).toContain("--version must be the only argument")
     } finally {
       fixture.cleanup()
     }
