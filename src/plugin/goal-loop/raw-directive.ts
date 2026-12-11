@@ -26,7 +26,7 @@ export interface RawDirectiveDeps {
  *  for nested headless children). False means "not a directive" and the caller runs its normal prompt path. */
 export async function handleGoalLoopDirective(event: GoalLoopPromptEvent, deps: RawDirectiveDeps): Promise<boolean> {
   const { nestedHeadless, config, controller, handleBareLoop, startQueueLoop, stopQueueLoop, ctx } = deps
-  const text = typeof event.prompt?.text === "string" ? event.prompt.text : ""
+  const text = event.prompt?.text ?? ""
   const goalLoop = parseGoalLoopDirective(text)
   if (!goalLoop) return false
 

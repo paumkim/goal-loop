@@ -47,6 +47,10 @@ Do NOT call it: hygine, style check, linting (the mechanical script is not a ful
 Canonical: work loop (typing exactly `work` arms it: any legacy "Work Loop" wake automation is deleted, the context resets cold, and the post-reset turn runs one careful-agent cycle distilled in the reset recap; the plugin-side watcher then keeps the loop going — after 1 minute completely idle (no execution, tools, or subagents) it resets the context cold plugin-side (one-shot mark + host compact, the `/reset-context` contract, carrying only the recap) before every wake and sends the post-reset wake, after a summary report or as a retry wake that re-derives the cycle from the recap, the handoff note and the tree (only a watcher with no wired reset falls back to a retry in the carried context); typing exactly `stop` disarms the watcher and deletes any legacy automation)
 Do NOT call it: care loop, improvement loop, wake automation (the removed host-automation design — it fired while the session was still active; the watcher is plugin-internal, not an automation)
 
+### One-shot read-only research trigger
+Canonical: research-only mode (typing exactly `research` rewrites one turn with evidence requirements; only read/grep/glob/websearch/webfetch tools remain; no edits, claims, commits, external messages, or implementation; at most one verified candidate; does not arm `work`; the next ordinary prompt restores tools)
+Do NOT call it: research loop, researcher mode, scout mode
+
 ### Passing note between work cycles
 Canonical: handoff note (`.goal-loop/handoff-<sessionID>.md` in the project directory: a per-session, ≤15-line plain-text note one work cycle leaves for the next — `goal_handoff_path` returns the exact path; overwritten, never appended, read and deleted first thing after a reset, deleted on `stop` and `session.deleted`; leads only, verify-or-discard against tree/backlog)
 Do NOT call it: passing note (user word), handoff file, inbox, queue

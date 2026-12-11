@@ -258,7 +258,7 @@ export async function registerTools(deps: ToolDeps): Promise<void> {
         const rawPrompt = (input as { prompt?: unknown }).prompt
         if (rawPrompt !== undefined && typeof rawPrompt !== "string")
           return { content: "tab_new `prompt` must be a string when given; no tab was created." }
-        const prompt = typeof rawPrompt === "string" ? rawPrompt : ""
+        const prompt = rawPrompt ?? ""
         // Root cause of a new tab landing on a fixed default model: session.create was called without `model`,
         // so the host applied its global default instead of the calling session's current model. Inherit it.
         const model = await inheritedSessionModel(ctx, toolContext?.sessionID, log)
