@@ -8478,13 +8478,15 @@
       "paths": "src/plugin/setup.ts,src/runtime/controller/state.ts,src/runtime/controller/learning.ts,test/plugin/setup.test.ts,test/runtime/learning-log.test.ts",
       "branch": "wt/probe-no-writes",
       "worktree": "worktree/wt-probe-no-writes",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T08:52:16Z",
       "activityAt": "2026-12-11T09:14:03Z",
       "activity": "submitted probe-no-writes — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
       "sessionAt": "2026-12-11T08:52:16Z",
-      "submittedAt": "2026-12-11T09:14:03Z"
+      "submittedAt": "2026-12-11T09:14:03Z",
+      "mergedAt": "2026-12-11T09:54:31Z",
+      "mergedInto": "dev"
     },
     "verify-argv-spec-truth": {
       "agent": "muse-ember",
@@ -8500,6 +8502,18 @@
       "submittedAt": "2026-12-11T09:12:57Z",
       "mergedAt": "2026-12-11T09:16:13Z",
       "mergedInto": "dev"
+    },
+    "script-argv-empty-help": {
+      "agent": "muse-ember",
+      "paths": "script/check-boundaries.mjs,script/diag/model-switch.ts,test/script/check-boundaries.test.ts,test/script/script-argv-last-mile.test.ts,.goal-loop/changelog-pending/script-argv-empty-help.md",
+      "branch": "wt/script-argv-empty-help",
+      "worktree": "worktree/wt-script-argv-empty-help",
+      "status": "claimed",
+      "createdAt": "2026-12-11T09:53:26Z",
+      "activityAt": "2026-12-11T09:53:26Z",
+      "activity": "claimed script-argv-empty-help — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T09:53:26Z"
     }
   },
   "mergeLock": null,
