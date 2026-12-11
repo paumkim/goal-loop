@@ -60,7 +60,9 @@
 <!-- behavior-change: protected-root-bool-spellings — automated merge-next note for protected-root-bool-spellings: 2 tracked files changed; commits: fix(foundation): protected-root override accepts canonical bool spellings; changed paths: src/core/foundation/protected-root.ts, test/core/protected-root.test.ts; no manual docs editing required -->
 <!-- behavior-change: malformed-only-verify-trace — automated merge-next note for malformed-only-verify-trace: 2 tracked files changed; commits: fix(runtime): warn on malformed-only verify directives instead of dropping them silently; changed paths: src/runtime/controller/verify.ts, test/runtime/verify-met.test.ts; no manual docs editing required -->
 <!-- behavior-change: whitespace-argv-values — automated merge-next note for whitespace-argv-values: 6 tracked files changed; commits: fix(cli): reject whitespace-only argv values in diagnostics-summary, repo-map, and e2e; changed paths: docs/changelog.html, packages/repo-map/src/cli.ts, packages/repo-map/test/cli.test.ts, script/diag/diagnostics-summary.ts,… -->
+<!-- behavior-change: runtime-state-gitignore — startup scaffolding now ignores the /loop queue directory (`.goal-loop/loop/`: parent session id, goal text, summaries) and one-shot work-loop handoff notes (`.goal-loop/handoff-*.md`, read and deleted by the next context) in every project's .gitignore. Both are runtime state like the learnings journal and diagnostics; this repo already ignored the queue by hand, so newly scaffolded projects did not. Pinned by test/coordinator/bootstrap.test.ts (red pre-fix). -->
 <!-- changes:start -->
+<tr><td><code>2026-12-11 10:03 UTC</code></td><td>fix(scaffold): ignore the loop queue and one-shot handoff notes</td><td>commit</td></tr>
 <tr><td><code>2026-12-11 09:32 UTC</code></td><td>fix(cli): reject whitespace-only argv values in diagnostics-summary, repo-map, and e2e</td><td>commit</td></tr>
 <tr><td><code>2026-12-11 09:18 UTC</code></td><td>fix(runtime): warn on malformed-only verify directives instead of dropping them silently</td><td>commit</td></tr>
 <tr><td><code>2026-12-11 09:06 UTC</code></td><td>fix(foundation): protected-root override accepts canonical bool spellings</td><td>commit</td></tr>
@@ -90,7 +92,6 @@
 <tr><td><code>2026-12-10 23:49 UTC</code></td><td>docs: fold changelog pending for restore-counters-spec-truth</td><td>commit</td></tr>
 <tr><td><code>2026-12-10 23:08 UTC</code></td><td>feat(work): add read-only research-only trigger</td><td>commit</td></tr>
 <tr><td><code>2026-12-10 22:44 UTC</code></td><td>docs: SPEC anchor and changelog note for coordinator-bin-entry-guards</td><td>commit</td></tr>
-<tr><td><code>2026-12-10 22:08 UTC</code></td><td>feat(scaffold): seed the coordinator workplace outside git; drop home paths from shipped material</td><td>commit</td></tr>
 <!-- changes:end -->
 </tbody></table></div></section>
 </main><aside class="toc"><strong>On this page</strong><ul><li><a href="#main">Recent changes</a></li></ul></aside>
