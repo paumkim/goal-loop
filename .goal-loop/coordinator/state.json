@@ -9020,6 +9020,21 @@
       "submittedAt": "2026-12-11T23:01:28Z",
       "mergedAt": "2026-12-11T23:06:05Z",
       "mergedInto": "dev"
+    },
+    "repo-map-object-type-annotations": {
+      "agent": "build",
+      "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
+      "branch": "wt/repo-map-object-type-annotations",
+      "worktree": "worktree/wt-repo-map-object-type-annotations",
+      "status": "done",
+      "createdAt": "2026-12-11T23:16:44Z",
+      "activityAt": "2026-12-11T23:22:56Z",
+      "activity": "submitted repo-map-object-type-annotations — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T23:16:44Z",
+      "submittedAt": "2026-12-11T23:22:56Z",
+      "mergedAt": "2026-12-11T23:26:13Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
