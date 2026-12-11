@@ -21,6 +21,7 @@ describe("bin/goal-loop.d.mts", () => {
       "install",
       "uninstall",
       "probeOpencodeVersion",
+      "opencodeVersionTooOld",
       "status",
       "readUpdatePrefs",
       "writeUpdatePrefs",
