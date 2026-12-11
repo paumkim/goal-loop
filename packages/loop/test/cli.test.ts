@@ -196,6 +196,45 @@ describe("loop CLI argument validation", () => {
     });
   });
 
+  test("init accepts --flag=value for --parent and numeric flags, keeping later = in the value", () => {
+    withTmpDir((dir) => {
+      const run = runCli(dir, ["init", "--parent=ses_x", "--min=2", "--max-loops=7", "--agent=planner=fast"]);
+      expect(run.status).toBe(0);
+      const cfg = JSON.parse(readFileSync(join(dir, ".goal-loop", "loop", "config.json"), "utf8")) as {
+        parent: string;
+        minQueue: number;
+        maxLoops: number;
+        plannerAgent: string;
+      };
+      expect(cfg.parent).toBe("ses_x");
+      expect(cfg.minQueue).toBe(2);
+      expect(cfg.maxLoops).toBe(7);
+      expect(cfg.plannerAgent).toBe("planner=fast");
+      expect(runCli(dir, ["compact", "--keep=1"]).status).toBe(0);
+      const added = runCli(dir, ["add", "hello", "--bogus=x", "world"]);
+      expect(added.status).toBe(0);
+      expect(added.stdout).toContain("hello --bogus=x world");
+    });
+  });
+
+  test("--flag=value gets the same refusals as the space form", () => {
+    withTmpDir((dir) => {
+      for (const [args, message] of [
+        [["init", "--parent="], "--parent needs a value"],
+        [["init", "--parent", "ses_x", "--min="], "--min needs a value"],
+        [["init", "--parent", "ses_x", "--min=--bogus"], "--min needs a number"],
+        [["init", "--parent", "ses_a", "--parent=ses_b"], "--parent given twice"],
+        [["init", "--parent=ses_x", "--keep=5"], "--keep only applies to compact"],
+        [["status", "--parent=ses_x"], "--parent only applies to init and start"],
+      ] as const) {
+        const run = runCli(dir, [...args]);
+        expect(run.status).toBe(1);
+        expect(run.stderr).toContain(message);
+      }
+      expect(existsSync(join(dir, ".goal-loop", "loop", "config.json"))).toBe(false);
+    });
+  });
+
   test("help with extra arguments fails instead of printing usage", () => {
     withTmpDir((dir) => {
       for (const args of [["--help", "extra"], ["help", "extra"], ["-h", "--bogus"]]) {
