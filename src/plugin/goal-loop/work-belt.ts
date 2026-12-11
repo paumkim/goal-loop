@@ -87,7 +87,7 @@ function packageManagerOf(root: string): PackageManager {
 }
 
 /** Gate checks that read the whole tree; suite runners stay out because the `test` step covers them. */
-const PROJECT_CHECKS = ["boundaries", "wiring", "secrets", "src-reads", "bloat", "codequality", "version", "dist", "tui", "shell"] as const
+const PROJECT_CHECKS = ["boundaries", "wiring", "secrets", "src-reads", "bloat", "codequality", "version", "dist", "tui", "shell", "prompt"] as const
 
 /**
  * The belt for one project: every check that exists there, most specific first. `projectRoot`
