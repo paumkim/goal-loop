@@ -339,6 +339,8 @@ describe("exhausted-hunt detection", () => {
   test("recognizes the canonical line and the agent's natural exhausted-hunt wording", () => {
     expect(isExhaustedWorkReport("`6949bfd3` exhausted: 1 short line, hash+why; no lease claimed.")).toBe(true)
     expect(isExhaustedWorkReport("`6949bfd3` hunt exhausted at this HEAD — nothing evidenced to fix.")).toBe(true)
+    // The recap's own one-line format, which carries no "exhausted" word at all.
+    expect(isExhaustedWorkReport("Nothing safe at e8c002d8: docs-watch clean (×3), backlog empty (23/23 done).")).toBe(true)
     expect(isExhaustedWorkReport("BELT 4/18 ... hit→claim, clean→hunt")).toBe(false)
     expect(isExhaustedWorkReport("claimed lease fix-1 and landed it")).toBe(false)
     expect(isExhaustedWorkReport(undefined)).toBe(false)
@@ -844,6 +846,70 @@ describe("createWorkLoopWatcher (1-minute complete-idle gate)", () => {
     clock.now += WORK_IDLE_MS
     await second.tick()
     expect(sentAfterReload[0]!.text).toContain("BELT 2/2 beta ×2")
+  })
+
+  test("a session's belt follows its own project, not the waking instance's", async () => {
+    const clock = { now: 1_000_000 }
+    const sent: Array<{ sessionID: string; text: string }> = []
+    const own: readonly BeltStep[] = [
+      { id: "alpha", run: "echo alpha" },
+      { id: "beta", run: "echo beta" },
+    ]
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => clock.now,
+      isIdle: async () => true,
+      // The instance's static belt belongs to another project; the session's own must win.
+      belt: [{ id: "foreign", run: "echo foreign" }],
+      beltFor: async (sessionID) => (sessionID === "ses_1" ? own : undefined),
+      send: async (sessionID, text) => {
+        sent.push({ sessionID, text })
+      },
+    })
+    watcher.arm("ses_1")
+    watcher.arm("ses_2")
+    watcher.noteReport("ses_1")
+    watcher.noteReport("ses_2")
+    await watcher.tick()
+    clock.now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent[0]!.text).toContain("BELT 1/2 alpha")
+    expect(sent[1]!.text).toContain("BELT 1/1 foreign")
+
+    // Each session rotates its own index against its own belt.
+    watcher.noteReport("ses_1")
+    watcher.noteReport("ses_2")
+    await watcher.tick()
+    clock.now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent[2]!.text).toContain("BELT 2/2 beta")
+    expect(sent[3]!.text).toContain("BELT 1/1 foreign ×2")
+  })
+
+  test("a failed per-session belt resolve keeps the static belt and still wakes", async () => {
+    const clock = { now: 1_000_000 }
+    const sent: string[] = []
+    const warnings: Warn[] = []
+    const watcher = createWorkLoopWatcher({
+      enabled: true,
+      now: () => clock.now,
+      isIdle: async () => true,
+      belt: [{ id: "static", run: "echo static" }],
+      beltFor: async () => {
+        throw new Error("session read failed")
+      },
+      send: async (_sessionID, text) => {
+        sent.push(text)
+      },
+      log: { warn: (message, fields) => warnings.push({ message, fields }) },
+    })
+    watcher.arm("ses_1")
+    watcher.noteReport("ses_1")
+    await watcher.tick()
+    clock.now += WORK_IDLE_MS
+    await watcher.tick()
+    expect(sent[0]).toContain("BELT 1/1 static")
+    expect(warnings.some((w) => w.message === "goal work-loop belt resolve failed")).toBe(true)
   })
 
   test("the project's belt reaches every wake text", async () => {

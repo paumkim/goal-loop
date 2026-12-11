@@ -149,6 +149,12 @@ export interface WorkLoopWatcherDeps {
   readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
   /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
   readonly belt?: readonly BeltStep[]
+  /**
+   * Resolve the belt for one session at wake time. Armed state is one store shared by every
+   * plugin instance, so an instance running in another project can wake this session; `belt`
+   * alone would then name checks this session's project does not have. Absent keeps `belt`.
+   */
+  readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[] | undefined>
   /** Per-probe/send bound; defaults to `WORK_PROBE_TIMEOUT_MS`. Tests pass a small value. */
   readonly probeTimeoutMs?: number
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
@@ -460,10 +466,26 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     void saveState(sessionID, current)
     log.warn("goal work-loop wake failed", { sessionID, error: String(error) })
   }
+  /**
+   * The belt this session's wake must use. The armed record is shared across plugin instances,
+   * so the instance that happens to tick may run in another project; resolving from the
+   * session's own directory keeps the BELT line to checks that project actually has. A failed
+   * or timed-out resolve keeps the instance's static belt, which is what every older record had.
+   */
+  const resolveBelt = async (sessionID: string): Promise<readonly BeltStep[]> => {
+    const fallback = deps.belt ?? BELT_STEPS
+    if (!deps.beltFor) return fallback
+    try {
+      return (await bounded(deps.beltFor(sessionID))) ?? fallback
+    } catch (error) {
+      log.warn("goal work-loop belt resolve failed", { sessionID, error: String(error) })
+      return fallback
+    }
+  }
   /** Claim the owed wake, send it, and settle a failure without dropping the debt. */
   const dispatchWake = async (sessionID: string, state: WorkWatchState, modelKey: string | undefined): Promise<void> => {
     const stepIndex = state.stepIndex
-    const belt = deps.belt
+    const belt = await resolveBelt(sessionID)
     const hasReport = state.reportSeen
     // Every wake drops the previous turn's context when the host reset is wired: the recap, the
     // handoff note and the tree are the carried state, never the transcript. Retry wakes used to
@@ -495,7 +517,7 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       if (reset) {
         // Plugin-side cold reset before every wake; if it throws, settleFailedWake rolls the
         // debt/step back and nothing is sent — a later retry re-resets idempotently.
-        await bounded(reset(sessionID, workRecap(stepIndex, belt ?? BELT_STEPS)))
+        await bounded(reset(sessionID, workRecap(stepIndex, belt)))
         // stop()/re-arm may have replaced the arm while the reset was in flight: abort the send.
         if (sessions.get(sessionID) !== state) return
       }
@@ -600,6 +622,8 @@ export interface SetupWorkWatcherDeps {
   readonly notify?: (sessionID: string, notice: WorkModelNotice) => void
   /** Belt resolved for the session's project; absent keeps the goal-loop default rotation. */
   readonly belt?: readonly BeltStep[]
+  /** Per-session belt at wake time (see `WorkLoopWatcherDeps.beltFor`); absent keeps `belt`. */
+  readonly beltFor?: (sessionID: string) => Promise<readonly BeltStep[] | undefined>
   /** Plugin-side cold reset before a report wake; absent keeps the agent-mediated fallback. */
   readonly resetContext?: (sessionID: string, recap: string) => Promise<void>
   readonly log?: { warn: (message: string, fields?: Record<string, unknown>) => void }
@@ -624,6 +648,7 @@ export function createSetupWorkWatcher(deps: SetupWorkWatcherDeps): WorkLoopWatc
     ...(deps.models ? { models: deps.models } : {}),
     ...(deps.notify ? { notify: deps.notify } : {}),
     ...(deps.belt ? { belt: deps.belt } : {}),
+    ...(deps.beltFor ? { beltFor: deps.beltFor } : {}),
     ...(deps.resetContext ? { resetContext: deps.resetContext } : {}),
     log: deps.log,
   })
