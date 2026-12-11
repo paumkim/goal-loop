@@ -155,6 +155,23 @@ describe("preserveCarriedFields", () => {
     expect(preserveCarriedFields(withCtx(Number.NaN), snap("active"))?.contextSize).toBeUndefined()
     expect(preserveCarriedFields(withCtx(-10), snap("active"))?.contextSize).toBeUndefined()
   })
+
+  test("carries the cached context limit forward so the context bar keeps its scale", () => {
+    const previous = { ...snap("active"), contextSize: 95_000, contextLimit: 150_000 } as unknown as GoalSnapshot
+    const merged = preserveCarriedFields(previous, snap("active"))
+    expect(merged?.contextSize).toBe(95_000)
+    expect(merged?.contextLimit).toBe(150_000)
+  })
+
+  test("a cached limit that is not a finite positive number is ignored", () => {
+    expect(preserveCarriedFields({ ...snap("active"), contextLimit: Number.NaN } as unknown as GoalSnapshot, snap("active"))?.contextLimit).toBeUndefined()
+    expect(preserveCarriedFields({ ...snap("active"), contextLimit: 0 } as unknown as GoalSnapshot, snap("active"))?.contextLimit).toBeUndefined()
+  })
+
+  test("the cached limit never crosses records", () => {
+    const previous = { ...snap("active"), id: "other", contextLimit: 150_000 } as unknown as GoalSnapshot
+    expect(preserveCarriedFields(previous, snap("active"))?.contextLimit).toBeUndefined()
+  })
 })
 
 describe("preserveCarriedFields spend carry-forward", () => {
