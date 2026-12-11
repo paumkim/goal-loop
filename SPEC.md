@@ -20,7 +20,7 @@ and an old environment variable is no longer read. `test/name-fields.test.ts` pi
 `evaluator`, display name `Evaluator`, class `Evaluator`). `judge` appears only as a prose verb — never as a noun
 or identifier. `checking` is the literal TUI label only; the state flag is `evaluating` and the process is
 `evaluation`, whose result is a `verdict` (`met` / `not_met` / `impossible`). Internal identifiers follow the
-agent: `evaluatorChildren`, `pluginEvaluatorIDs`, `spawnEvaluator`, `evaluatorGenerate`, `asEvaluatorError`; the
+agent: `evaluatorChildren`, `spawnEvaluator`, `evaluatorGenerate`, `asEvaluatorError`; the
 arm-time planner's replayed scope field is `armPlanScope`; the arm-time plan is a generation kind tagged `PLAN_COMPLETION_KIND`, not a second agent, and only `evaluator` is registered. A worker-delegated report is a "native evaluator
 report" and a plugin-spawned child is an "evaluator child"; the opt-in `consensus: 2` second vote is the
 "second evaluator child". `subagent` is the delegation mechanism, `delegate` the verb, `task` only the host

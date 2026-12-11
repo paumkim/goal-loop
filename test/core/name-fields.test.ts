@@ -146,6 +146,11 @@ describe("SPEC naming declaration", () => {
     expect(namingBlock).toContain("prose verb")
     expect(namingBlock).toContain("`checking` is the literal TUI label")
     expect(namingBlock).toContain("armPlanScope")
+    // Every identifier the declaration lists as live exists in the sources: pluginEvaluatorIDs
+    // belonged to the removed legacy fresh-session routing (0c2c18e0) and was stale here.
+    const internalClause = /Internal identifiers follow the\s+agent:([^;]+);/.exec(namingBlock)?.[1] ?? ""
+    const internalIDs = [...internalClause.matchAll(/`([^`]+)`/g)].map((match) => match[1])
+    expect(internalIDs).toEqual(["evaluatorChildren", "spawnEvaluator", "evaluatorGenerate", "asEvaluatorError"])
     // Identifier absence/presence in the sources is mechanical and pinned in the wiring-audit gate
     // (retired-identifier-vocabulary-absent, evaluator-wiring-present).
   })
