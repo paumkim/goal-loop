@@ -41,7 +41,7 @@
 import { execFileSync, spawnSync } from "node:child_process"
 import { appendFileSync, lstatSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { isAbsolute, join } from "node:path"
 import { coordinatorRoot, findRepository } from "../../src/core/coordinator/git.ts"
 import { harvest, ledgerPath } from "../diag/backlog-harvest.ts"
 
@@ -258,13 +258,24 @@ export function touchedPaths(root: string): string[] {
   })
 }
 
-/** Hygiene script resolution: env override, then the coordinator cleancode config, then the shipped default. */
+/**
+ * Hygiene script resolution: env override, then the coordinator cleancode config
+ * (`cleancode.skill` + `cleancode.hygieneScript`, the same contract the checklist
+ * resolves), then the shipped default. Relative paths resolve against the repo root
+ * like the checklist's `$repo/.agents/skills/$skill/$script`.
+ */
 export function hygieneScriptOf(root: string, mainRoot: string, env: string | undefined): string {
-  if (env) return env
+  const resolve = (path: string, base: string): string => (isAbsolute(path) ? path : join(base, path))
+  if (env) return resolve(env, root)
   try {
-    const config = JSON.parse(readFileSync(join(mainRoot, ".goal-loop", "coordinator", "config.json"), "utf8")) as { cleancode?: { hygieneScript?: unknown } }
+    const config = JSON.parse(readFileSync(join(mainRoot, ".goal-loop", "coordinator", "config.json"), "utf8")) as {
+      cleancode?: { skill?: unknown; hygieneScript?: unknown }
+    }
+    const skill = typeof config.cleancode?.skill === "string" && config.cleancode.skill.length > 0 ? config.cleancode.skill : "clean-code-habits"
+    const skillRoot = join(root, ".agents", "skills", skill)
     const configured = config.cleancode?.hygieneScript
-    if (typeof configured === "string" && configured.length > 0) return join(root, configured)
+    if (typeof configured === "string" && configured.length > 0) return resolve(configured, skillRoot)
+    return join(skillRoot, "scripts", "code-hygiene.sh")
   } catch (error) {
     // Absent or unparseable config falls back to the shipped default below; a coded
     // presence-unknown error (ELOOP/EACCES/...) fails loudly instead of silently
