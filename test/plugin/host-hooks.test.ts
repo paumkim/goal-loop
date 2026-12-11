@@ -190,3 +190,38 @@ describe("context hook step order", () => {
     expect(system.map((entry) => entry.text)).toEqual(["host prefix", `${identity} with the rubric`])
   })
 })
+
+describe("research-only tool sandbox", () => {
+  test("research keeps read-only tools until the next ordinary prompt", async () => {
+    const hooks: Record<string, (event: any) => any> = {}
+    const ctx = { session: { hook: async (name: string, cb: (event: any) => any) => void (hooks[name] = cb) } }
+    await registerHooks({
+      ctx,
+      config: { systemReminder: false, evaluator: {} },
+      controller: { onUserPrompt: async () => {} },
+      evaluator: {},
+      nestedHeadless: false,
+      messaging: {},
+      background: { otherParentAddresses: () => [] },
+      agentIdFor: async () => "build",
+      handleBareLoop: async () => "status",
+      startQueueLoop: () => ({}),
+      stopQueueLoop: () => false,
+      resetPending: new Map<string, string>(),
+      isInjectedPrompt: () => false,
+      evaluatorChildren: new Set<string>(),
+      seenBackgroundResults: new Map<string, Set<string>>(),
+      isPluginReport: () => false,
+      coldReplay: { summary: "", metadata: { recent: "" } },
+    } as any)
+    await hooks.prompt!({ sessionID: "ses_research", prompt: { text: "research" } })
+    const tools = Object.fromEntries(["read", "grep", "glob", "websearch", "webfetch", "edit", "write", "shell", "bash", "execute", "subagent", "claim"].map((name) => [name, {}]))
+    await hooks.generate!({ sessionID: "ses_research", options: {}, tools })
+    expect(Object.keys(tools).sort()).toEqual(["glob", "grep", "read", "webfetch", "websearch"])
+
+    await hooks.prompt!({ sessionID: "ses_research", prompt: { text: "ordinary prompt" } })
+    const nextTools = { edit: {}, shell: {}, read: {} }
+    await hooks.generate!({ sessionID: "ses_research", options: {}, tools: nextTools })
+    expect(Object.keys(nextTools).sort()).toEqual(["edit", "read", "shell"])
+  })
+})

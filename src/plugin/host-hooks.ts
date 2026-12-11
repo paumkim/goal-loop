@@ -11,7 +11,7 @@ import type { QueueStartInput, QueueStartResult } from "./goal-loop/queue-adapte
 import type { AgentMessaging } from "../runtime/messaging.ts"
 import type { Logger } from "../runtime/ports.ts"
 import { handleGoalLoopDirective } from "./goal-loop/raw-directive.ts"
-import { handleWorkDirective } from "./goal-loop/work-directive.ts"
+import { handleWorkDirective, researchOnlyText } from "./goal-loop/work-directive.ts"
 import type { BeltStep } from "./goal-loop/work-belt.ts"
 import { EVALUATOR_AGENT_ID } from "../core/judging/evaluator-agent.ts"
 import { backgroundReportKeys, backgroundResultIDs, carriesGoalGrammar, coordinatorFlow, finalReportDirective, PEER_PARENTS_HINT, AGENT_MESSAGE_INTERPRETATION, systemReminder, TERMINAL_REMINDER, toolAvailabilityNudge } from "../core/prompts.ts"
@@ -79,6 +79,8 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
     lastContextError.delete(`${kind}:${sessionID}`)
   }
     // ---- hooks
+    const researchOnlySessions = new Set<string>()
+    const researchOnlyTools = new Set(["read", "grep", "glob", "websearch", "webfetch"])
     // OpenCode's own compaction prompt always summarizes the conversation, so an instruction from the user to carry
     // nothing over cannot change its output. /reset-context marks the session; setting `result` here makes the host
     // skip the summary model and store COLD_REPLAY instead. Its empty checkpoint replays with no conversation, which
@@ -115,26 +117,27 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
       // not here. No worker delegation prompt to enrich, so every other prompt is left untouched.
       // Raw /loop directive handling is owned by the loop command's own module (../../plugin/goal-loop/),
       // not by this shared hook file. A plain prompt falls through to the normal onUserPrompt path below.
+      researchOnlySessions.delete(event.sessionID)
       if (await handleGoalLoopDirective(event, deps)) return
       // The bare `work` trigger (and its `stop`) is handled the same way, in its own module:
       // exact-match only, so ordinary prompts still fall through.
-      if (await handleWorkDirective(event, { nestedHeadless: deps.nestedHeadless, onWorkStart: deps.onWorkStart, onWorkStop: deps.onWorkStop, ...(deps.belt ? { belt: deps.belt } : {}) })) return
+      if (await handleWorkDirective(event, { nestedHeadless: deps.nestedHeadless, onWorkStart: deps.onWorkStart, onWorkStop: deps.onWorkStop, ...(deps.belt ? { belt: deps.belt } : {}) })) {
+        if (event.prompt.text === researchOnlyText()) researchOnlySessions.add(event.sessionID)
+        return
+      }
       await controller.onUserPrompt(event.sessionID)
     })
-    // Evaluator-only shaping of harness-child generations. The child already runs on the plugin's deny-all
-    // `evaluator` agent (verdicts and arm-time plans share it), but belt-and-braces: a small child that answers
-    // with a tool call yields no text, so all three repair attempts come back empty and the goal stalls on
-    // `unreadable verdict after 3 attempts: ""`. STRICT_REPAIR's "do not call tools" is only prose; the tools must
-    // actually be removed for the request. Deleting in place (the documented SDK mutation pattern) is safe: the
-    // surrounding context hook already edits system/messages for these requests. Workers keep their tools.
+    // Research-only sessions keep read-only tools; evaluator children lose every tool. Belt-and-braces
+    // evaluator shaping covers a tool call in a verdict. In-place deletion follows the SDK mutation pattern.
     await ctx.session.hook("generate", (event) => {
-      // Only harness children are toolless. A user prompt admitted while an evaluation is in flight must keep its
-      // own tools — the parent is no longer the generation surface, so its inflight flag is irrelevant here.
-      if (!evaluatorChildren.has(event.sessionID)) return
-      // Delete in place (the documented SDK mutation pattern). There is one agent identity; the arm-time plan
-      // rides the same child, so it inherits the same output cap and toolless shape as a verdict generation.
-      event.options.maxTokens = config.evaluator.maxOutputTokens
-      for (const name of Object.keys(event.tools)) delete event.tools[name]
+      if (evaluatorChildren.has(event.sessionID)) {
+        event.options.maxTokens = config.evaluator.maxOutputTokens
+        for (const name of Object.keys(event.tools)) delete event.tools[name]
+        return
+      }
+      if (researchOnlySessions.has(event.sessionID)) {
+        for (const name of Object.keys(event.tools)) if (!researchOnlyTools.has(name)) delete event.tools[name]
+      }
     })
     // One context hook, up to three injections: the standing system reminder (config-gated), the
     // one-shot post-compaction re-anchor (never gated — the ground truth must reach the model even
@@ -144,7 +147,7 @@ export async function registerHooks(deps: HookDeps): Promise<void> {
     // `<goal>` kickoff. The first two are no-ops while no goal work is armed; the third is gated on the
     // request still carrying goal text, so it never becomes a session-long stale system line.
     await ctx.session.hook("context", async (event) => {
-      const agentID = typeof event.agent === "string" ? event.agent : ""
+      const agentID = event.agent ?? ""
       trimEvaluatorPrefix()
       // One round-trip instead of two serial awaits: the durable goal-record check and the session address
       // lookup are independent and both are needed on every worker request. The harness child has no mailbox, so

@@ -75,11 +75,10 @@ export interface StandbyWatcherDeps {
  * `DateTime.Utc`-style object (`epochMilliseconds`/`epochMillis`); anything else is "no stamp".
  */
 function stamp(value: unknown): number | undefined {
-  if (value === null || value === undefined) return undefined
+  if (value == null) return undefined
   if (typeof value === "number") return Number.isFinite(value) ? value : undefined
   if (value instanceof Date) { const timeMs = value.getTime(); return Number.isFinite(timeMs) ? timeMs : undefined }
   if (typeof value === "string") {
-    if (value === "") return undefined
     const parsed = Date.parse(value)
     return Number.isFinite(parsed) ? parsed : undefined
   }
