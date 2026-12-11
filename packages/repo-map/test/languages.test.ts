@@ -50,6 +50,32 @@ describe("extractSymbols", () => {
     ])
   })
 
+  test("extracts uninitialized TypeScript let/var declarations, not consts", () => {
+    const content = [
+      "export let pending;",
+      "let scheduled: number;",
+      "var cache",
+      "export var ready: boolean",
+      "let scores: Map<string, number>;",
+      "let first, second;",
+      "let noted // still pending",
+      "let assigned = 1;",
+      "const fixed = 1",
+      "const unfinished;",
+    ].join("\n")
+    expect(extractSymbols("typescript", "a.ts", content).map((symbol) => symbol.name)).toEqual([
+      "pending",
+      "scheduled",
+      "cache",
+      "ready",
+      "scores",
+      "first",
+      "noted",
+      "assigned",
+      "fixed",
+    ])
+  })
+
   test("distinguishes Python module functions from methods by indentation", () => {
     const content = ["def top():", "    pass", "class Widget:", "    def render(self):", "        pass"].join("\n")
     expect(extractSymbols("python", "w.py", content).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
