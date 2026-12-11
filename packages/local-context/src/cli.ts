@@ -87,9 +87,9 @@ const RETRIEVAL_FLAGS: readonly string[] = ["limit", "source", "repo", "since", 
 /**
  * Flag-shape validation shared by the retrieval/daemon/status commands, mirroring the MCP
  * inner-arg checks: an unknown or valueless flag must fail loud instead of silently
- * defaulting. `source`/`since` are exempt from the empty-string rule (absent/empty = unset,
- * as before); every other allowed flag is a value flag, so `--flag` with no following value
- * (parsed as boolean `true`) or `--flag=` is a missing-value error.
+ * defaulting. `source`/`since` are exempt from the empty/whitespace-only rule (absent/empty
+ * = unset, as before); every other allowed flag is a value flag, so `--flag` with no following
+ * value (parsed as boolean `true`), `--flag=`, or a whitespace-only value is a missing-value error.
  */
 const flagShapeError = (args: ParsedArgs, allowedFlags: readonly string[], numericFlags: readonly string[]): string | undefined => {
   for (const name of args.flags.keys()) {
@@ -103,7 +103,7 @@ const flagShapeError = (args: ParsedArgs, allowedFlags: readonly string[], numer
     const flagValue = args.flags.get(name)
     if (flagValue === undefined) continue
     if (flagValue === true) return `--${name} needs a value`
-    if (flagValue === "" && name !== "source" && name !== "since") return `--${name} needs a value`
+    if (flagValue.trim() === "" && name !== "source" && name !== "since") return `--${name} needs a value`
     if (numericFlags.includes(name) && !Number.isFinite(Number(flagValue))) return `--${name} needs a number`
   }
   return undefined

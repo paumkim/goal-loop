@@ -61,6 +61,20 @@ describe("local-context CLI argument validation", () => {
     expect(run.stdout).toContain("--limit needs a value")
   })
 
+  test("recent rejects whitespace-only flag values instead of silently defaulting", () => {
+    for (const [flag, value] of [["--limit", " "], ["--limit", "\t"], ["--repo", " "]] as const) {
+      const run = runCli(["recent", flag, value])
+      expect(run.status).toBe(2)
+      expect(run.stdout).toContain(`${flag} needs a value`)
+    }
+  })
+
+  test("recent --since with a whitespace-only value reads as unset, like the empty string", () => {
+    const run = runCli(["recent", "--since", " "])
+    expect(run.status).toBe(0)
+    expect(run.stdout).not.toContain("needs a value")
+  })
+
   test("recent --limit abc exits 2 instead of silently defaulting", () => {
     const run = runCli(["recent", "--limit", "abc"])
     expect(run.status).toBe(2)
