@@ -8592,6 +8592,33 @@
       "submittedAt": "2026-12-11T13:12:39Z",
       "mergedAt": "2026-12-11T13:30:04Z",
       "mergedInto": "dev"
+    },
+    "selfcleanup-cleancode-skill": {
+      "agent": "build",
+      "paths": "script/gate/selfcleanup.ts,test/script/selfcleanup.test.ts",
+      "branch": "wt/selfcleanup-cleancode-skill",
+      "worktree": "worktree/wt-selfcleanup-cleancode-skill",
+      "status": "done",
+      "createdAt": "2026-12-11T13:47:37Z",
+      "activityAt": "2026-12-11T13:48:41Z",
+      "activity": "submitted selfcleanup-cleancode-skill — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T13:47:37Z",
+      "submittedAt": "2026-12-11T13:48:41Z",
+      "mergedAt": "2026-12-11T13:51:57Z",
+      "mergedInto": "dev"
+    },
+    "registered-loop-nested-headless": {
+      "agent": "muse-ember",
+      "paths": "src/plugin/goal-loop/command.ts,test/plugin/loop-admission-contract.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/registered-loop-nested-headless",
+      "worktree": "worktree/wt-registered-loop-nested-headless",
+      "status": "claimed",
+      "createdAt": "2026-12-11T13:50:47Z",
+      "activityAt": "2026-12-11T13:50:47Z",
+      "activity": "claimed registered-loop-nested-headless — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T13:50:47Z"
     }
   },
   "mergeLock": null,
