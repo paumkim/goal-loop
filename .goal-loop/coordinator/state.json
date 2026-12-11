@@ -8990,6 +8990,34 @@
       "submittedAt": "2026-12-11T22:27:46Z",
       "mergedAt": "2026-12-11T22:45:00Z",
       "mergedInto": "dev"
+    },
+    "spec-naming-declaration-truth": {
+      "agent": "build",
+      "paths": "SPEC.md",
+      "branch": "wt/spec-naming-declaration-truth",
+      "worktree": "worktree/wt-spec-naming-declaration-truth",
+      "status": "done",
+      "createdAt": "2026-12-11T22:51:59Z",
+      "activityAt": "2026-12-11T22:52:36Z",
+      "activity": "submitted spec-naming-declaration-truth — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T22:51:59Z",
+      "submittedAt": "2026-12-11T22:52:36Z",
+      "mergedAt": "2026-12-11T23:02:39Z",
+      "mergedInto": "dev"
+    },
+    "repo-map-ts-declare-declarations": {
+      "agent": "muse-ember",
+      "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
+      "branch": "wt/repo-map-ts-declare-declarations",
+      "worktree": "worktree/wt-repo-map-ts-declare-declarations",
+      "status": "submitted",
+      "createdAt": "2026-12-11T22:57:59Z",
+      "activityAt": "2026-12-11T23:01:28Z",
+      "activity": "submitted repo-map-ts-declare-declarations — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T22:57:59Z",
+      "submittedAt": "2026-12-11T23:01:28Z"
     }
   },
   "mergeLock": null,
