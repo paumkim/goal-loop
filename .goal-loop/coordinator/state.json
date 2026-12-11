@@ -8355,15 +8355,15 @@
     },
     "rpc-pump-drop-log": {
       "agent": "build",
-      "paths": "src/tui/rpc-pump-setup.ts,test/tui/rpc-pump-setup.test.ts,dist/tui.js,script/gate/bloat-budget.json,script/gate/codequality.ts,SPEC.md,docs/changelog.html",
+      "paths": "src/tui/rpc-pump-setup.ts,test/tui/rpc-pump-setup.test.ts,dist/tui.js,script/gate/bloat-budget.json,script/gate/codequality.ts,script/gate/wiring-audit.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/rpc-pump-drop-log",
       "worktree": "worktree/wt-rpc-pump-drop-log",
       "status": "claimed",
-      "createdAt": "2026-12-11T07:22:36Z",
-      "activityAt": "2026-12-11T07:22:36Z",
+      "createdAt": "2026-12-11T07:44:14Z",
+      "activityAt": "2026-12-11T07:44:14Z",
       "activity": "claimed rpc-pump-drop-log — ready for work",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-11T07:22:36Z"
+      "sessionAt": "2026-12-11T07:44:14Z"
     },
     "harness-hook-autodetect": {
       "agent": "muse-ember",
@@ -8408,6 +8408,21 @@
       "sessionAt": "2026-12-11T07:24:12Z",
       "submittedAt": "2026-12-11T07:29:51Z",
       "mergedAt": "2026-12-11T07:33:09Z",
+      "mergedInto": "dev"
+    },
+    "repo-map-empty-space-value": {
+      "agent": "build",
+      "paths": "packages/repo-map/src/cli.ts,packages/repo-map/test/cli.test.ts",
+      "branch": "wt/repo-map-empty-space-value",
+      "worktree": "worktree/wt-repo-map-empty-space-value",
+      "status": "done",
+      "createdAt": "2026-12-11T07:45:14Z",
+      "activityAt": "2026-12-11T07:49:28Z",
+      "activity": "submitted repo-map-empty-space-value — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T07:45:14Z",
+      "submittedAt": "2026-12-11T07:49:28Z",
+      "mergedAt": "2026-12-11T07:52:43Z",
       "mergedInto": "dev"
     }
   },
