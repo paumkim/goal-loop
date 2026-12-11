@@ -104,6 +104,28 @@ describe("extractSymbols", () => {
     ])
   })
 
+  test("extracts TypeScript variables annotated with object types containing semicolons", () => {
+    const content = [
+      "export const headings: { readonly line: number; readonly title: string }[] = []",
+      "let candidates: { name: string; mtimeMs: number }[]",
+      "const config: { host: string; port: number } = { host: \"h\", port: 1 }",
+      "declare const limits: { reads: number; writes: number };",
+      "export var cacheEntry: { key: string; value: number };",
+      "let best: { name: string; stamp: string } | undefined",
+      "let pair: { pair: [string, number]; flag: boolean }",
+      "const broken: { a: string; b: number }",
+    ].join("\n")
+    expect(extractSymbols("typescript", "a.ts", content).map((symbol) => `${symbol.kind}:${symbol.name}@${symbol.line}`)).toEqual([
+      "const:headings@1",
+      "const:candidates@2",
+      "const:config@3",
+      "const:limits@4",
+      "const:cacheEntry@5",
+      "const:best@6",
+      "const:pair@7",
+    ])
+  })
+
   test("distinguishes Python module functions from methods by indentation", () => {
     const content = ["def top():", "    pass", "class Widget:", "    def render(self):", "        pass"].join("\n")
     expect(extractSymbols("python", "w.py", content).map((symbol) => `${symbol.kind}:${symbol.name}`)).toEqual([
