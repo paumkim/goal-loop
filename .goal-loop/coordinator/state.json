@@ -8307,6 +8307,34 @@
       "submittedAt": "2026-12-11T06:18:02Z",
       "mergedAt": "2026-12-11T06:21:19Z",
       "mergedInto": "dev"
+    },
+    "loop-flag-value-accept": {
+      "agent": "muse-ember",
+      "paths": "packages/loop/src/cli.ts,packages/loop/test/cli.test.ts",
+      "branch": "wt/loop-flag-value-accept",
+      "worktree": "worktree/wt-loop-flag-value-accept",
+      "status": "submitted",
+      "createdAt": "2026-12-11T06:47:31Z",
+      "activityAt": "2026-12-11T06:53:41Z",
+      "activity": "submitted loop-flag-value-accept — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T06:47:31Z",
+      "submittedAt": "2026-12-11T06:53:41Z"
+    },
+    "harness-positional-reject": {
+      "agent": "muse-ember",
+      "paths": "packages/harness/src/cli.ts,packages/harness/test/cli.test.ts",
+      "branch": "wt/harness-positional-reject",
+      "worktree": "worktree/wt-harness-positional-reject",
+      "status": "done",
+      "createdAt": "2026-12-11T06:49:27Z",
+      "activityAt": "2026-12-11T06:51:28Z",
+      "activity": "submitted harness-positional-reject — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T06:49:27Z",
+      "submittedAt": "2026-12-11T06:51:28Z",
+      "mergedAt": "2026-12-11T06:55:07Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
