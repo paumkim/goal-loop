@@ -8724,6 +8724,21 @@
       "activity": "claimed runtime-state-gitignore — ready for work",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
       "sessionAt": "2026-12-11T15:03:15Z"
+    },
+    "malformed-only-verify-trace": {
+      "agent": "muse-ember",
+      "paths": "src/runtime/controller/verify.ts,test/runtime/verify-met.test.ts",
+      "branch": "wt/malformed-only-verify-trace",
+      "worktree": "worktree/wt-malformed-only-verify-trace",
+      "status": "done",
+      "createdAt": "2026-12-11T15:13:42Z",
+      "activityAt": "2026-12-11T15:18:35Z",
+      "activity": "submitted malformed-only-verify-trace — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T15:13:42Z",
+      "submittedAt": "2026-12-11T15:18:35Z",
+      "mergedAt": "2026-12-11T15:21:50Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
