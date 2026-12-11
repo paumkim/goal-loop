@@ -8134,12 +8134,13 @@
       "paths": ".agents/skills/clean-code-habits/CREATION-LOG.md,src/core/foundation/workflow.ts,test/coordinator/bootstrap.test.ts,test/core/maintenance-scaffold.test.ts,test/script/model-switch.test.ts,test/tui/dialog-crash-records.test.tsx,test/release/package-integrity.test.ts,docs/install.html,docs/index.html,docs/core.html,docs/changelog.html,SPEC.md",
       "branch": "wt/workplace-everywhere-path-privacy",
       "worktree": "worktree/wt-workplace-everywhere-path-privacy",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-11T03:35:49Z",
-      "activityAt": "2026-12-11T03:35:49Z",
-      "activity": "claimed workplace-everywhere-path-privacy — ready for work",
+      "activityAt": "2026-12-11T04:01:33Z",
+      "activity": "submitted workplace-everywhere-path-privacy — awaiting merge",
       "session": "ses_d9d29bd7affeY2HOTXmvcQhkLr",
-      "sessionAt": "2026-12-11T03:35:49Z"
+      "sessionAt": "2026-12-11T03:35:49Z",
+      "submittedAt": "2026-12-11T04:01:33Z"
     },
     "coordinator-bin-entry-contracts": {
       "agent": "muse-ember",
@@ -8169,6 +8170,45 @@
       "submittedAt": "2026-12-11T03:51:10Z",
       "mergedAt": "2026-12-11T03:54:30Z",
       "mergedInto": "dev"
+    },
+    "research-only-directive": {
+      "agent": "ses_d9cccf0caffehe7l8g3480IEol",
+      "paths": "src/plugin/goal-loop/work-research.ts,src/plugin/host-hooks.ts,test/plugin/work-research.test.ts,test/plugin/host-hooks.test.ts,GLOSSARY.md",
+      "branch": "wt/research-only-directive",
+      "worktree": "worktree/wt-research-only-directive",
+      "status": "claimed",
+      "createdAt": "2026-12-11T03:55:28Z",
+      "activityAt": "2026-12-11T03:55:28Z",
+      "activity": "claimed research-only-directive — ready for work",
+      "session": "ses_d9cccf0caffehe7l8g3480IEol",
+      "sessionAt": "2026-12-11T03:55:28Z"
+    },
+    "harness-flag-value-reject": {
+      "agent": "muse-ember",
+      "paths": "packages/harness/src/cli.ts,packages/harness/test/cli.test.ts",
+      "branch": "wt/harness-flag-value-reject",
+      "worktree": "worktree/wt-harness-flag-value-reject",
+      "status": "done",
+      "createdAt": "2026-12-11T03:59:16Z",
+      "activityAt": "2026-12-11T04:00:48Z",
+      "activity": "submitted harness-flag-value-reject — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T03:59:23Z",
+      "submittedAt": "2026-12-11T04:00:48Z",
+      "mergedAt": "2026-12-11T04:04:14Z",
+      "mergedInto": "dev"
+    },
+    "coordinator-bin-entry-guards": {
+      "agent": "muse-ember",
+      "paths": "packages/coordinator/bin/advancement-checklist,packages/coordinator/bin/merge-next.sh,packages/coordinator/bin/opencode-sessions.sh,packages/coordinator/test/bin-entry-contracts.test.ts",
+      "branch": "wt/coordinator-bin-entry-guards",
+      "worktree": "worktree/wt-coordinator-bin-entry-guards",
+      "status": "claimed",
+      "createdAt": "2026-12-11T03:59:23Z",
+      "activityAt": "2026-12-11T03:59:23Z",
+      "activity": "claimed coordinator-bin-entry-guards — ready for work",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T03:59:23Z"
     }
   },
   "mergeLock": null,
