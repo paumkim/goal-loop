@@ -24,8 +24,7 @@ export async function executeGoalLoopCommand(args: CommandExecuteArgs, deps: Com
   const objective = (args.prompt.text ?? "").trim()
   // Clear is a control word, never a loop objective — the registered command must agree with the raw path.
   if (CLEAR_ALIASES.has(objective.toLowerCase())) {
-    // Stop the queue loop too: controller.clear only clears the /goal evaluator state, so before this an
-    // acknowledged "loop cleared" left the queue still dispatching goals.
+    // Stop the queue loop too: controller.clear only clears /goal state, so an acknowledged clear left it dispatching.
     const stopped = deps.stopQueueLoop(args.sessionID, deps.ctx.location.directory)
     deps.controller.clear(args.sessionID)
     deps.emit.notice({
@@ -33,12 +32,13 @@ export async function executeGoalLoopCommand(args: CommandExecuteArgs, deps: Com
       kind: "cleared",
       level: "info",
       title: "goal-loop",
-      message: stopped
-        ? "Loop cleared — pending goals dropped and the queue loop is stopped."
-        : "Loop cleared — no queue loop was running.",
+      message: stopped ? "Loop cleared — pending goals dropped and the queue loop is stopped." : "Loop cleared — no queue loop was running.",
     })
     return
   }
+  // Enforce maxConditionChars like the raw path (it bypasses parseGoalCommand): code points, finite limits only.
+  const objectiveChars = objective && Number.isFinite(deps.config.maxConditionChars) && deps.config.maxConditionChars < Number.MAX_SAFE_INTEGER ? [...objective].length : 0
+  if (objectiveChars > deps.config.maxConditionChars) return deps.controller.noteConditionTooLong(args.sessionID, objectiveChars, deps.config.maxConditionChars)
   try {
     const { decision } = deps.startQueueLoop({
       sessionID: args.sessionID,
