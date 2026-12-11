@@ -68,6 +68,21 @@ describe("loop CLI argument validation", () => {
     });
   });
 
+  test("numeric and string valued flags followed by an unknown flag fail instead of swallowing it", () => {
+    withTmpDir((dir) => {
+      for (const [args, message] of [
+        [["init", "--parent", "ses_x", "--min", "--bogus"], "--min needs a value"],
+        [["init", "--parent", "ses_x", "--agent", "--bogus"], "--agent needs a value"],
+        [["status", "--dir", "--bogus"], "--dir needs a value"],
+      ] as const) {
+        const run = runCli(dir, [...args]);
+        expect(run.status).toBe(1);
+        expect(run.stderr).toContain(message);
+      }
+      expect(existsSync(join(dir, ".goal-loop", "loop", "config.json"))).toBe(false);
+    });
+  });
+
   test("init --parent ses_x succeeds and writes config", () => {
     withTmpDir((dir) => {
       const run = runCli(dir, ["init", "--parent", "ses_x"]);
