@@ -47,6 +47,7 @@ export async function verifyMet(
   })
   if (resolvedChecks.length === 0) {
     // Malformed goal-declared directives alone create no matrix: there are no checks to gate.
+    if (malformed.length) log.warn("goal verification: malformed goal-declared verify directive(s) ignored (never executed); no checks remain to gate on", { sessionID, malformed: malformed.map((m) => `${m.raw} (${m.reason})`).join("; ") })
     return { result }
   }
 
