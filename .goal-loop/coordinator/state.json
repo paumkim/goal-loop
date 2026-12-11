@@ -8236,13 +8236,15 @@
       "paths": "packages/loop/src/cli.ts,packages/loop/test/cli.test.ts",
       "branch": "wt/loop-flag-value-reject",
       "worktree": "worktree/wt-loop-flag-value-reject",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T04:17:12Z",
       "activityAt": "2026-12-11T04:22:12Z",
       "activity": "submitted loop-flag-value-reject — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
       "sessionAt": "2026-12-11T04:17:12Z",
-      "submittedAt": "2026-12-11T04:22:12Z"
+      "submittedAt": "2026-12-11T04:22:12Z",
+      "mergedAt": "2026-12-11T05:06:22Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
