@@ -18,7 +18,7 @@ The caller prompts that one child with one of two shapes. Both use the same `spa
 1. **Verdict shape** — `<goal-evaluation>` rubric with the armed condition and the turn digest. The judge answers with the verdict template.
 2. **Message shape** — `<goal-message from="...">body</goal-message>` followed by a text-only contract: answer in plain text, call no tools, emit no `Verdict:`/`met` line. The judge answers with the reply text.
 
-There is no `MESSAGE_WAKE_TEXT` tool-calling hint. The judge is never told to call `goal_msg_read` or `goal_msg_send`; it cannot use either.
+There is no message-wake tool-calling hint. The judge is never told to call `goal_msg_read` or `goal_msg_send`; it cannot use either.
 
 ## One dispatch point
 
@@ -60,7 +60,7 @@ No synthetic wake is injected for a message reply: the message is delivered by p
 ## What changed, and what is deliberately kept
 
 - Gone: top-level / parentless judge sessions, second-level judges, container sessions, the worker-delegation prompt, and the native-report routing helpers. The primary verdict has no direct `parseVerdict` fallback.
-- Kept: `MESSAGE_WAKE_TEXT` and its "call goal_msg_read / goal_msg_send" instruction — this is the **worker-to-worker** messaging wake, not a judge path. The judge child is never given it and cannot act on it.
+- Kept: the **worker-to-worker** messaging wake, `formatMessageWake` (`src/core/prompts/mirror.ts`), with its reply instruction `goal_msg_send` to the From id — this is not a judge path. The judge child is never given it and cannot act on it.
 - Kept: generate-hook tool stripping for judge children as belt-and-braces alongside the deny-all `evaluator` agent. A small model that answers the rubric with a tool call yields no text; removing tools prevents the stall without relying on prose.
 - Kept: one judge trigger per turn — the router's stream-idle window (`STREAM_IDLE_MS`) — so a folded child completion cannot become a second verdict.
 - Kept: the `observe`-based event-stream read in each `spawnHostChild` caller, rather than a read inside `spawnHostChild` itself.
