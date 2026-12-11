@@ -449,3 +449,45 @@ describe("advancement-checklist", () => {
     expect(decl.fix).toContain("behavior-change: my-lease")
   })
 })
+
+describe("coordinator bin entry contracts", () => {
+  const binDir = join(import.meta.dir, "..", "bin")
+  const coordinator = join(binDir, "coordinator")
+
+  for (const flag of ["-h", "--help"]) {
+    test(`advancement-checklist sole ${flag} exits 0 with usage on stdout`, () => {
+      const r = spawnSync("bash", [helper, flag], { encoding: "utf8" })
+      expect(r.status).toBe(0)
+      expect(r.stdout).toContain("usage: advancement-checklist <repo> <old-ref> <new-ref> <slug> <green:yes|no>")
+      expect(r.stderr).toBe("")
+    })
+  }
+
+  test("advancement-checklist --help with an extra argument stays exit 2 with usage on stderr", () => {
+    const r = spawnSync("bash", [helper, "--help", "extra"], { encoding: "utf8" })
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain("usage: advancement-checklist")
+    expect(r.stdout).toBe("")
+  })
+
+  for (const name of ["merge-next.sh", "opencode-sessions.sh"]) {
+    test(`${name} executed directly exits 2 with a sourced-by error and no stdout`, () => {
+      const r = spawnSync("bash", [join(binDir, name)], { encoding: "utf8" })
+      expect(r.status).toBe(2)
+      expect(r.stderr).toContain(`${name} is sourced by`)
+      expect(r.stdout).toBe("")
+    })
+
+    test(`${name} still sources cleanly`, () => {
+      const r = spawnSync("bash", ["-c", 'source "$1"', "bash", join(binDir, name)], { encoding: "utf8" })
+      expect(r.status).toBe(0)
+      expect(r.stderr).toBe("")
+    })
+  }
+
+  test("coordinator itself still runs (it sources both libraries)", () => {
+    const r = spawnSync(coordinator, ["--help"], { encoding: "utf8" })
+    expect(r.status).toBe(0)
+    expect(r.stdout).toContain("usage: coordinator")
+  })
+})
