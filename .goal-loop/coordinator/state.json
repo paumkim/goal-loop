@@ -8433,24 +8433,28 @@
       "paths": "src/core/foundation/config.ts,src/core/evidence/verify-matrix.ts,src/core/judging/verdict.ts,test/core/config.test.ts,test/core/verify-matrix-goal-declared.test.ts",
       "branch": "wt/verify-argv-json-string",
       "worktree": "worktree/wt-verify-argv-json-string",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-11T07:58:06Z",
-      "activityAt": "2026-12-11T07:58:06Z",
-      "activity": "claimed verify-argv-json-string — ready for work",
+      "activityAt": "2026-12-11T08:25:57Z",
+      "activity": "submitted verify-argv-json-string — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-11T07:58:06Z"
+      "sessionAt": "2026-12-11T07:58:06Z",
+      "submittedAt": "2026-12-11T08:25:57Z"
     },
     "empty-arg-positionals": {
       "agent": "muse-ember",
       "paths": "packages/repo-map/src/cli.ts,packages/repo-map/test/cli.test.ts,script/release/e2e.ts,script/gate/tui-load-check.ts,test/script/script-argv-residual.test.ts",
       "branch": "wt/empty-arg-positionals",
       "worktree": "worktree/wt-empty-arg-positionals",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-11T08:00:49Z",
-      "activityAt": "2026-12-11T08:00:49Z",
-      "activity": "claimed empty-arg-positionals — ready for work",
+      "activityAt": "2026-12-11T08:23:39Z",
+      "activity": "submitted empty-arg-positionals — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
-      "sessionAt": "2026-12-11T08:00:49Z"
+      "sessionAt": "2026-12-11T08:00:49Z",
+      "submittedAt": "2026-12-11T08:23:39Z",
+      "mergedAt": "2026-12-11T08:27:00Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
