@@ -48,6 +48,22 @@ const presentOrUnknown = (path: string): boolean => {
   }
 };
 
+/** EISDIR proves a directory sits where a file belongs; presence is known, the type is wrong. */
+const isDirectoryPath = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === "EISDIR";
+
+/** Read a repo text file; a directory at the path is the one-line "not a file" exit below, anything else still throws. */
+const readTextFile = (path: string, label: string): string => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    if (isDirectoryPath(error)) {
+      console.error(`docs-auto: ${label} is not a file; nothing to update`);
+      process.exit(1);
+    }
+    throw error;
+  }
+};
+
 export const CHANGELOG_PATH = "docs/changelog.html";
 export const CHANGELOG_ARCHIVE_PATH = "specs/archive/changelog-behavior-changes.html";
 export const SPEC_PATH = "SPEC.md";
@@ -323,13 +339,13 @@ const main = (): void => {
   }
 
   const note = deriveNote(slug, subjects, changedPaths, changedPaths.filter((path) => presentOrUnknown(join(root, path))));
-  const changelog = readFileSync(changelogPath, "utf8");
-  const spec = readFileSync(specPath, "utf8");
+  const changelog = readTextFile(changelogPath, CHANGELOG_PATH);
+  const spec = readTextFile(specPath, SPEC_PATH);
   const archivePath = join(root, WORKSTREAM_ARCHIVE_PATH);
-  const archive = presentOrUnknown(archivePath) ? readFileSync(archivePath, "utf8") : "";
+  const archive = presentOrUnknown(archivePath) ? readTextFile(archivePath, WORKSTREAM_ARCHIVE_PATH) : "";
   const next = applyAutoDocs(changelog, spec, slug, note, archive);
   const changelogArchivePath = join(root, CHANGELOG_ARCHIVE_PATH);
-  const changelogArchive = presentOrUnknown(changelogArchivePath) ? readFileSync(changelogArchivePath, "utf8") : "";
+  const changelogArchive = presentOrUnknown(changelogArchivePath) ? readTextFile(changelogArchivePath, CHANGELOG_ARCHIVE_PATH) : "";
   const rotation = rotateChangelogNotes(next.changelog, changelogArchive);
   // Archives first: a looped/unwritable archive must fail before a live page loses the moved
   // notes, leaving them in neither file on disk.

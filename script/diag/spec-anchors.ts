@@ -39,6 +39,9 @@ const provesAbsence = (error: unknown): boolean => {
   return code === "ENOENT" || code === "ENOTDIR";
 };
 
+/** EISDIR proves a directory sits where a file belongs; presence is known, the type is wrong. */
+const isDirectoryPath = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === "EISDIR";
+
 /** Detection probe: true when present or presence-unknown; the following read then fails loudly. */
 const presentOrUnknown = (path: string): boolean => {
   try {
@@ -258,6 +261,10 @@ function main(): void {
   } catch (error) {
     // A missing SPEC.md is the one-line report below, not a raw ENOENT stack; a
     // looped one still throws, failing loudly instead of reading as missing.
+    if (isDirectoryPath(error)) {
+      console.error("spec-anchors: SPEC.md is not a file; restore SPEC.md and rerun");
+      process.exit(1);
+    }
     if (!provesAbsence(error)) throw error;
     console.error("spec-anchors: SPEC.md is missing; nothing to update");
     process.exit(1);
@@ -281,6 +288,10 @@ function main(): void {
       } catch (error) {
         // Same split as the SPEC read above: proved absence is a one-line
         // report, anything else (looped, unreadable) still throws loudly.
+        if (isDirectoryPath(error)) {
+          console.error(`spec-anchors: ${file} is not a file; nothing to update`);
+          process.exit(1);
+        }
         if (!provesAbsence(error)) throw error;
         console.error(`spec-anchors: ${file} is missing; nothing to update`);
         process.exit(1);

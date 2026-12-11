@@ -63,6 +63,8 @@ const provesAbsence = (error: unknown): boolean => {
   const code = (error as { code?: unknown } | null)?.code
   return code === "ENOENT" || code === "ENOTDIR"
 }
+/** EISDIR proves a directory sits where a file belongs; presence is known, the type is wrong. */
+const isDirectoryPath = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === "EISDIR"
 
 export const measure = (root: string): Caps => {
   // Outside a git checkout the listing dies with a raw fatal + stack; name the failed
@@ -135,9 +137,23 @@ function main(): void {
     console.error("usage: bun script/gate/bloat-budget.ts [check|report]")
     process.exit(2)
   }
+  let capsText: string
+  try {
+    capsText = readFileSync(CAPS_FILE, "utf8")
+  } catch (error) {
+    // Absence or a directory at the caps path is named plainly, not folded into
+    // "invalid shape" with a raw EISDIR/ENOENT code; anything else still throws.
+    if (isDirectoryPath(error)) {
+      console.error("bloat-budget: caps file is not a file; restore script/gate/bloat-budget.json and rerun")
+      process.exit(1)
+    }
+    if (!provesAbsence(error)) throw error
+    console.error("bloat-budget: caps file is missing; restore script/gate/bloat-budget.json and rerun")
+    process.exit(1)
+  }
   let caps: Caps
   try {
-    caps = parseCaps(readFileSync(CAPS_FILE, "utf8"))
+    caps = parseCaps(capsText)
   } catch (error) {
     console.error(`bloat-budget: caps file has invalid shape (${String(error)})`)
     process.exit(1)
