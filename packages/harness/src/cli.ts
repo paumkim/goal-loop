@@ -93,9 +93,20 @@ function parseFlags(argv: string[], command: string | undefined): Flags {
       }
       if (eq !== -1) {
         if (BOOLEAN_FLAGS.has(name)) throw new Error(`--${name} does not take a value`);
-        values.set(name, arg.slice(eq + 1));
+        const value = arg.slice(eq + 1);
+        if (value === "") throw new Error(`--${name} needs a value`);
+        values.set(name, value);
       } else if (BOOLEAN_FLAGS.has(name)) booleans.add(name);
-      else values.set(name, argv[++i] ?? "");
+      else {
+        // Absent, empty, or flag-shaped value: consuming the next flag as this
+        // flag's value would silently drop it (`--model --no-tools` ran generate
+        // with tools, a trailing `--dir` resolved "" to the cwd); fail like the
+        // sibling CLIs (loop, repo-map, local-context). Single-dash values
+        // (negative numbers) still pass and numeric validation rejects them.
+        const value = argv[++i];
+        if (value === undefined || value === "" || value.startsWith("--")) throw new Error(`--${name} needs a value`);
+        values.set(name, value);
+      }
     } else positionals.push(arg);
   }
   return { positionals, values, booleans };
@@ -202,8 +213,11 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         if (!provider.capabilities.stopHook) throw new Error(`${provider.id} has no stop-hook tier; use \`harness goal --harness ${provider.id}\` (driver)${provider.id === "pi" ? " or the /goal extension command" : ""}`);
         const condition = flags.positionals.join(" ").trim();
         if (!condition) throw new Error("arm needs a condition: harness arm --harness <id> \"<condition>\"");
-        const max = Number(flags.values.get("max-continuations") ?? DEFAULT_MAX_CONTINUATIONS);
-        armState(resolve(dir), provider.id, condition, Number.isFinite(max) && max > 0 ? Math.floor(max) : DEFAULT_MAX_CONTINUATIONS, Date.now);
+        const maxRaw = flags.values.get("max-continuations");
+        const max = maxRaw === undefined ? DEFAULT_MAX_CONTINUATIONS : Number(maxRaw);
+        // Like --max-turns below: a bad cap fails loud instead of silently arming the default.
+        if (!Number.isFinite(max) || max < 1) throw new Error(`--max-continuations must be a positive number, got "${maxRaw}"`);
+        armState(resolve(dir), provider.id, condition, Math.floor(max), Date.now);
         io.line(`armed ${provider.id} goal: ${condition}`);
         return 0;
       }
