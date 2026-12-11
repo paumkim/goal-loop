@@ -7959,7 +7959,7 @@
       "paths": "src/plugin/goal-loop/work-watcher.ts,src/plugin/goal-loop/work-directive.ts,test/plugin/work-loop.test.ts,GLOSSARY.md,script/gate/bloat-budget.json,.goal-loop/changelog-pending/work-wake-retry-cold-reset.md",
       "branch": "wt/work-wake-retry-cold-reset",
       "worktree": "worktree/wt-work-wake-retry-cold-reset",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T00:45:08Z",
       "activityAt": "2026-12-11T01:12:46Z",
       "activity": "submitted work-wake-retry-cold-reset — awaiting merge",
@@ -7970,7 +7970,9 @@
       "forcedScopeAt": "2026-12-11T01:12:46Z",
       "forcedScopeFiles": [
         "SPEC.md"
-      ]
+      ],
+      "mergedAt": "2026-12-11T01:21:54Z",
+      "mergedInto": "dev"
     },
     "spec-anchors-absent-report": {
       "agent": "muse-ember",
