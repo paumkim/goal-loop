@@ -87,6 +87,36 @@ describe("EventStore", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  test("a corrupt store is recreated on writer open", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "lc-corrupt-store-"))
+    try {
+      const path = join(dir, "context.db")
+      writeFileSync(path, "not a database")
+      writeFileSync(`${path}-wal`, "stale wal")
+      const store = new EventStore(path)
+      expect(await store.enqueue(event())).toBe(1)
+      await store.close()
+      // Reopened cleanly: the corrupt bytes and stale sidecar are gone.
+      const db = new Database(path)
+      expect((db.query("SELECT count(*) AS n FROM events").get() as { n: number }).n).toBe(1)
+      db.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a non-corruption open failure is not recreated", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lc-store-dir-"))
+    try {
+      // A directory at the database path fails with SQLITE_CANTOPEN, not corruption:
+      // deleting it would destroy bytes that were never shown to be unusable.
+      expect(() => new EventStore(dir)).toThrow()
+      expect(existsSync(dir)).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe("search + filters", () => {

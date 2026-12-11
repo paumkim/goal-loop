@@ -160,8 +160,7 @@ export class EventStore {
   private pending = 0
 
   constructor(dbPath: string, private readonly extraPatterns: readonly RegExp[] = []) {
-    this.db = openDatabase(dbPath)
-    this.db.exec(EVENTS_SCHEMA)
+    this.db = openWriterDatabase(dbPath)
   }
 
   enqueue(event: ContextEvent): Promise<number> {
@@ -242,4 +241,37 @@ export function recreateDatabase(path: string): void {
   rmSync(path, { force: true })
   rmSync(`${path}-wal`, { force: true })
   rmSync(`${path}-shm`, { force: true })
+}
+
+/** SQLite codes that prove the bytes are not a usable database (unlike permissions or a directory at the path). */
+const CORRUPT_STORE_CODES: ReadonlySet<string> = new Set(["SQLITE_NOTADB", "SQLITE_CORRUPT"])
+
+const isCorruptStoreError = (error: unknown): boolean => {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === "string" && CORRUPT_STORE_CODES.has(code)
+}
+
+/**
+ * Open the writer store, recreating it once when an explicit corruption error proves
+ * the file unusable. Any other failure (permissions, a directory at the path) throws
+ * unchanged: recreating there would delete bytes that were never shown to be corrupt.
+ */
+const openWriterDatabase = (path: string): Database => {
+  let db: Database | undefined
+  try {
+    db = openDatabase(path)
+    db.exec(EVENTS_SCHEMA)
+    return db
+  } catch (error) {
+    try {
+      db?.close()
+    } catch {
+      // A handle too broken to close is left to the process; the file is removed next.
+    }
+    if (!isCorruptStoreError(error)) throw error
+    recreateDatabase(path)
+    const retried = openDatabase(path)
+    retried.exec(EVENTS_SCHEMA)
+    return retried
+  }
 }
