@@ -94,3 +94,21 @@ describe("retired startup-scaffold claims absent from current docs", () => {
     expect(SCAFFOLD_DOCS["docs/install.html"]).toContain("same docs blueprint")
   })
 })
+
+// SPEC's historical workstream follow-up list presented env `GOAL_LOOP_VERIFY_COMMAND` and
+// goal-declared `verify:` commands as bash-c-only strings after the JSON argv form shipped for
+// both (`parseVerifyCommand` in src/core/foundation/config.ts; pinned in test/core/config.test.ts
+// and test/core/verify-matrix-goal-declared.test.ts). The whole-SPEC scan stays deliberately
+// narrow — one exact retired clause — unlike the current-region cut above.
+const RETIRED_VERIFY_ARGV_CLAIM = "remain `bash -c` strings"
+
+describe("retired verify-argv claim absent from SPEC.md", () => {
+  test("SPEC does not present env/goal-declared verify commands as bash-c-only", () => {
+    expect(spec.length).toBeGreaterThan(200)
+    expect(spec.includes(RETIRED_VERIFY_ARGV_CLAIM), "SPEC still presents shipped verify argv as future work").toBe(false)
+  })
+
+  test("the shipped JSON argv form is still described", () => {
+    expect(spec).toContain("JSON string-array argv")
+  })
+})
