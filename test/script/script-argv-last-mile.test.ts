@@ -8,6 +8,9 @@
  * sole -h/--help exit-0 path, docs-qa-sync validated no argv at all (any arg
  * silently started a network sync), and model-switch read the model catalog
  * before its help check, so a malformed catalog crashed --help with a stack.
+ * The last holes: model-switch accepted empty/whitespace session ids as phantom
+ * dry-run switches and silently ignored --dry-run on list, and render-card
+ * accepted a duplicate --mono.
  */
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
@@ -64,6 +67,31 @@ describe("model-switch argv last mile", () => {
       expect(spawned.status, args.join(" ")).toBe(1)
       expect(spawned.stderr).toContain('invalid session id "--bogus"')
       expect(spawned.stdout).not.toContain("[dry-run]")
+    }
+  })
+
+  test("set rejects empty/whitespace session ids before any dry-run output", () => {
+    for (const args of [
+      ["--dry-run", "set", "opencode/hy4-flash-free", ""],
+      ["--dry-run", "set", "opencode/hy4-flash-free", "ses_1", ""],
+      ["--dry-run", "set", "opencode/hy4-flash-free", "   "],
+    ]) {
+      const spawned = runModelSwitch(args)
+      expect(spawned.status, args.join(" ")).toBe(1)
+      expect(spawned.stderr).toContain("invalid session id")
+      expect(spawned.stdout).not.toContain("[dry-run]")
+    }
+  })
+
+  test("list rejects --dry-run instead of silently ignoring it", () => {
+    for (const args of [
+      ["--dry-run", "list"],
+      ["list", "--dry-run"],
+    ]) {
+      const spawned = runModelSwitch(args)
+      expect(spawned.status, args.join(" ")).toBe(1)
+      expect(spawned.stderr).toContain("--dry-run does not apply to list")
+      expect(spawned.stdout).not.toContain("no recent models")
     }
   })
 
@@ -206,6 +234,11 @@ describe("render script argv last mile", () => {
     expect(spawned.status).toBe(2)
     expect(spawned.stderr).toContain("usage: bun --preload @opentui/solid/preload script/render/render-card.tsx [--mono]")
     expect(spawned.stdout).not.toContain("=== card")
+
+    const duplicate = runRender("script/render/render-card.tsx", ["--mono", "--mono"])
+    expect(duplicate.status).toBe(2)
+    expect(duplicate.stderr).toContain("usage: bun --preload @opentui/solid/preload script/render/render-card.tsx [--mono]")
+    expect(duplicate.stdout).not.toContain("=== card")
   }, 30_000)
 
   test("render-pill rejects unknown flags and malformed explicit --width values", () => {

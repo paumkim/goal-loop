@@ -147,6 +147,12 @@ describe("e2e argv residual", () => {
       expect(bogusProject.status).toBe(2)
       expect(bogusProject.stderr).toContain("usage: bun script/release/e2e.ts")
 
+      // A flag-like model arg is a mistyped flag: usage exit 2 before parseModelArg throws.
+      const bogusModel = runScript("script/release/e2e.ts", [projectDir, "--bogus"])
+      expect(bogusModel.status).toBe(2)
+      expect(bogusModel.stderr).toContain("usage: bun script/release/e2e.ts")
+      expect(bogusModel.stdout).toBe("")
+
       const extra = runScript("script/release/e2e.ts", [projectDir, "opencode/model", "condition", "extra"])
       expect(extra.status).toBe(2)
       expect(extra.stderr).toContain("usage: bun script/release/e2e.ts")
