@@ -164,6 +164,9 @@ describe("spec-anchors argv (tmp copy)", () => {
         ["check", "extra"],
         ["archive", "extra"],
         ["append", "only-slug"],
+        ["append", "ok-slug", "--bogus"],
+        ["append", "ok-slug", ""],
+        ["append", "ok-slug", "   "],
       ]
       for (const args of bad) {
         const run = spawnSync("bun", [script, ...args], { cwd: dir, encoding: "utf8" })
