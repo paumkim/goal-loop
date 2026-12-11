@@ -51,6 +51,25 @@ describe("repo-map CLI argument validation", () => {
     }
   })
 
+  test("a valued flag with an empty space-form value exits 2 like the inline form", () => {
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      const cases: ReadonlyArray<readonly [args: string[], message: string]> = [
+        [["map", "--root", ""], "--root needs a value"],
+        [["files", "--query", ""], "--query needs a value"],
+        [["pack", "--budget", ""], "--budget needs a value"],
+        [["files", "--max-files", ""], "--max-files needs a value"],
+      ]
+      for (const [args, message] of cases) {
+        const run = runCli(fixture.root, args)
+        expect(run.status).toBe(2)
+        expect(run.stderr).toContain(message)
+      }
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   test("--budget with a non-positive-integer value exits 2", () => {
     const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
     try {
