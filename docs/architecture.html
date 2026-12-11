@@ -18,7 +18,7 @@
 <tr><td><span class="chip w">paused</span></td><td>Paused; a user message resumes it. Interrupt (user), an explicit maxTurns cap, or the stall guard pauses it</td><td><code>src/runtime/controller.ts</code></td></tr>
 <tr><td><span class="chip ok">achieved</span></td><td>Verdict <code>met</code></td><td><code>src/runtime/controller/core.ts · evaluate()/finish()</code></td></tr>
 <tr><td><span class="chip e">impossible</span></td><td>Verdict <code>impossible</code></td><td><code>src/runtime/controller/core.ts · evaluate()/finish()</code></td></tr>
-<tr><td><span class="chip">cleared</span></td><td>User cleared or replaced</td><td><code>src/runtime/controller/core.ts · clear()</code>, <code>src/runtime/controller/core.ts · arm()</code></td></tr>
+<tr><td><span class="chip">cleared</span></td><td>User cleared or replaced</td><td><code>src/runtime/controller/core.ts · clear()</code>, <code>src/runtime/controller/commands.ts · arm()</code></td></tr>
 <tr><td><span class="chip e">failed</span></td><td>Fatal error, must fix first (terminal, distinct from cleared)</td><td><code>src/runtime/controller/core.ts · handleFailure()</code></td></tr></tbody></table></div>
 <p>Live states: <code>active</code>, <code>paused</code> (<code>src/core/foundation/types.ts · LIVE_STATUSES</code>).</p></section>
 <section id="ports"><h2>Ports</h2><p>Controller depends only on narrow ports, so core stays host-agnostic (<code>src/runtime/ports.ts</code>). <code>SessionPort</code>, <code>EvaluatorPort</code>, <code>VerifierPort</code>, <code>BackgroundPort</code>, <code>StoragePort</code>, <code>EmitterPort</code>, <code>Clock</code>, <code>Logger</code> (<code>src/runtime/ports.ts · SessionPort</code>).</p></section>
