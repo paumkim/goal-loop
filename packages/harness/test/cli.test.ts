@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main, type CliIo } from "../src/cli.ts";
@@ -71,6 +71,45 @@ describe("cli", () => {
     const { io, out } = capture();
     expect(await main(["arm", "--harness", "kilo", "some goal"], io)).toBe(2);
     expect(out.join("")).toContain("no stop-hook tier");
+  });
+
+  test("arm without --harness auto-detects the first harness on PATH (README promise)", async () => {
+    const binDir = join(dir, "bin");
+    mkdirSync(binDir, { recursive: true });
+    writeFileSync(join(binDir, "claude"), "#!/bin/sh\n");
+    chmodSync(join(binDir, "claude"), 0o755);
+    const savedPath = process.env.PATH;
+    process.env.PATH = binDir;
+    try {
+      const cap = capture();
+      expect(await main(["arm", "tests pass"], cap.io)).toBe(0);
+      expect(cap.out.join("")).toContain("armed claude-code goal: tests pass");
+      const state = JSON.parse(readFileSync(join(dir, ".goal-loop", "harness", "claude-code-state.json"), "utf8")) as Record<string, unknown>;
+      expect(state.condition).toBe("tests pass");
+    } finally {
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+    }
+  });
+
+  test("arm without --harness refuses a detected harness with no stop-hook tier instead of unknown harness \"\"", async () => {
+    const binDir = join(dir, "bin");
+    mkdirSync(binDir, { recursive: true });
+    writeFileSync(join(binDir, "opencode"), "#!/bin/sh\n");
+    chmodSync(join(binDir, "opencode"), 0o755);
+    const savedPath = process.env.PATH;
+    process.env.PATH = binDir;
+    try {
+      const cap = capture();
+      expect(await main(["arm", "tests pass"], cap.io)).toBe(2);
+      const text = cap.out.join("");
+      expect(text).toContain("opencode has no stop-hook tier");
+      expect(text).not.toContain('unknown harness ""');
+      expect(existsSync(join(dir, ".goal-loop"))).toBe(false);
+    } finally {
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+    }
   });
 
   test("arm + hook round-trip through the CLI io", async () => {
