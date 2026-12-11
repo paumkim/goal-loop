@@ -8553,12 +8553,15 @@
       "paths": "script/render/render-pill.tsx,script/render/render-dialog.tsx,script/render/render-history.tsx,script/render/render-slot.tsx,test/script/render-scripts.test.ts",
       "branch": "wt/render-duplicate-flags",
       "worktree": "worktree/wt-render-duplicate-flags",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-11T11:11:31Z",
-      "activityAt": "2026-12-11T11:11:31Z",
-      "activity": "claimed render-duplicate-flags — ready for work",
+      "activityAt": "2026-12-11T11:25:59Z",
+      "activity": "submitted render-duplicate-flags — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
-      "sessionAt": "2026-12-11T11:11:32Z"
+      "sessionAt": "2026-12-11T11:11:32Z",
+      "submittedAt": "2026-12-11T11:25:59Z",
+      "mergedAt": "2026-12-11T11:29:19Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
