@@ -30,6 +30,8 @@ const GO_RULES: readonly LineRule[] = [
   { re: /^func\s+(?:\([^)]*\)\s+)?([A-Za-z_]\w*)/, kind: "function" },
   { re: /^type\s+([A-Za-z_]\w*)\s+struct\b/, kind: "struct" },
   { re: /^type\s+([A-Za-z_]\w*)\s+interface\b/, kind: "interface" },
+  { re: /^type\s+([A-Za-z_]\w*)/, kind: "type" },
+  { re: /^(?:const|var)\s+([A-Za-z_]\w*)/, kind: "const" },
 ]
 
 const RUST_RULES: readonly LineRule[] = [
@@ -38,6 +40,7 @@ const RUST_RULES: readonly LineRule[] = [
   { re: /^\s*(?:pub\s+)?enum\s+([A-Za-z_]\w*)/, kind: "enum" },
   { re: /^\s*(?:pub\s+)?trait\s+([A-Za-z_]\w*)/, kind: "trait" },
   { re: /^\s*(?:pub\s+)?type\s+([A-Za-z_]\w*)/, kind: "type" },
+  { re: /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const|static(?:\s+mut)?)\s+([A-Za-z_]\w*)/, kind: "const" },
 ]
 
 const LANGUAGES: ReadonlyMap<LanguageId, LanguageSupport> = new Map([
@@ -78,14 +81,20 @@ const pythonSymbols = (path: string, content: string): FileSymbol[] => {
   const symbols: FileSymbol[] = []
   const lines = content.split("\n")
   for (let index = 0; index < lines.length; index += 1) {
-    const match = (lines[index] ?? "").match(/^(\s*)(?:async\s+)?(def|class)\s+([A-Za-z_]\w*)/)
-    if (!match) continue
-    const indent = match[1] ?? ""
-    const keyword = match[2]
-    const name = match[3]
-    if (!name) continue
-    const kind: SymbolKind = keyword === "class" ? "class" : indent.length === 0 ? "function" : "method"
-    symbols.push({ path, name, kind, line: index + 1 })
+    const line = lines[index] ?? ""
+    const match = line.match(/^(\s*)(?:async\s+)?(def|class)\s+([A-Za-z_]\w*)/)
+    if (match) {
+      const indent = match[1] ?? ""
+      const keyword = match[2]
+      const name = match[3]
+      if (!name) continue
+      const kind: SymbolKind = keyword === "class" ? "class" : indent.length === 0 ? "function" : "method"
+      symbols.push({ path, name, kind, line: index + 1 })
+      continue
+    }
+    // A module-level assignment is a value declaration, like TS const/let/var; indented ones are locals.
+    const assigned = line.match(/^([A-Za-z_]\w*)(?:\s*:\s*[^=]+)?\s*=(?!=)/)?.[1]
+    if (assigned) symbols.push({ path, name: assigned, kind: "const", line: index + 1 })
   }
   return symbols
 }
