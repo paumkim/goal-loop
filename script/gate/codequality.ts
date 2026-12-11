@@ -330,10 +330,13 @@ function main(): void {
     console.error("usage: bun script/gate/codequality.ts [check|report]")
     process.exit(2)
   }
-  // Probe src/ before the walk: an absent tree is a FAIL line, not a raw scandir ENOENT
-  // stack (and never a vacuous all-zero report). A looped src/ still throws, loudly.
+  // Probe src/ before the walk: an absent (or non-directory) tree is a FAIL line, not a raw
+  // scandir ENOENT/ENOTDIR stack (and never a vacuous all-zero report). A looped src/ still throws, loudly.
   try {
-    statSync(join(ROOT, "src"))
+    if (!statSync(join(ROOT, "src")).isDirectory()) {
+      console.error("codequality: src/ is not a directory; restore src/ and rerun")
+      process.exit(1)
+    }
   } catch (error) {
     if (!provesAbsence(error)) throw error
     console.error("codequality: src/ is missing; restore src/ and rerun")

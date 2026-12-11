@@ -58,7 +58,7 @@ const provesAbsence = (error: unknown): boolean => {
   return code === "ENOENT" || code === "ENOTDIR"
 }
 
-/** Empty for a missing directory. Unparseable files are skipped: one bad artifact must not hide the rest. */
+/** Empty for a missing directory (or a regular file in its place). Unparseable files are skipped: one bad artifact must not hide the rest. */
 export function loadArtifacts(dir: string, onSkipped?: (file: string, error: unknown) => void): DiagnosticArtifact[] {
   try {
     statSync(dir)
@@ -66,8 +66,17 @@ export function loadArtifacts(dir: string, onSkipped?: (file: string, error: unk
     if (provesAbsence(error)) return []
     throw error
   }
+  let names: string[]
+  try {
+    names = readdirSync(dir)
+  } catch (error) {
+    // A regular file at dir stats fine but cannot be scandir'd (ENOTDIR proves
+    // the same absence as a missing directory); anything else still throws.
+    if (provesAbsence(error)) return []
+    throw error
+  }
   const out: DiagnosticArtifact[] = []
-  for (const name of readdirSync(dir)) {
+  for (const name of names) {
     if (!name.endsWith(".json")) continue
     const file = join(dir, name)
     let parsedArtifact: unknown

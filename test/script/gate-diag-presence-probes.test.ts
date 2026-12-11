@@ -5,6 +5,8 @@
  * paths, backlog-harvest rename-replaced a looped ledger, clear-caches reported a
  * looped cache "already absent"/verified-clean, and the read-only tools reported
  * empty/missing instead of failing loudly. Only ENOENT/ENOTDIR prove absence.
+ * The same probes once stat-checked a path then scandir'd it unguarded, so a
+ * regular file used as a directory leaked a raw ENOTDIR stack.
  */
 import { describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -15,7 +17,7 @@ import { loadLedger, saveLedger } from "../../script/diag/backlog-harvest.ts";
 import { collectTrackedTextFiles } from "../../src/core/telemetry/todo-candidates.ts";
 import { loadArtifacts } from "../../script/diag/diagnostics-summary.ts";
 import { readModelCatalog } from "../../script/diag/model-switch.ts";
-import { clearCaches, presentOrUnknown, type CacheFs } from "../../script/diag/clear-caches.ts";
+import { clearCaches, listWorktreeDirs, presentOrUnknown, type CacheFs } from "../../script/diag/clear-caches.ts";
 import { hygieneScriptOf, runSelfcleanup, touchedPaths } from "../../script/gate/selfcleanup.ts";
 import { parseApiSessions, parseCliSessions, sortTabsNewestFirst, statusOf } from "../../script/diag/tabs.ts";
 import { ensureMaintenanceScaffold } from "../../src/core/foundation/bootstrap.ts";
@@ -103,6 +105,17 @@ describe("read-only diag probes fail loudly on looped paths", () => {
     }
   });
 
+  test("loadArtifacts returns [] for a regular file used as the diagnostics dir", () => {
+    const dir = scratch();
+    try {
+      const file = join(dir, "diagnostics");
+      writeFileSync(file, "{}");
+      expect(loadArtifacts(file)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("readModelCatalog throws on a looped model.json; absent still returns empty", () => {
     const dir = scratch();
     try {
@@ -162,6 +175,23 @@ describe("clear-caches looped cache", () => {
       expect(outcome.plan.map((p) => p.path)).toEqual([cachePath]);
       expect(removed).toEqual([cachePath]);
       expect(() => lstatSync(cachePath)).toThrow(/ENOENT/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("listWorktreeDirs returns [] for absent and regular-file parents; looped still throws", () => {
+    const dir = scratch("clear-caches-worktree-dirs-");
+    try {
+      const parent = join(dir, "worktree");
+      expect(listWorktreeDirs(parent)).toEqual([]);
+      const fileParent = join(dir, "worktree-file");
+      writeFileSync(fileParent, "not a directory");
+      expect(listWorktreeDirs(fileParent)).toEqual([]);
+      mkdirSync(join(parent, "wt-a"), { recursive: true });
+      writeFileSync(join(parent, "notes.txt"), "x");
+      expect(listWorktreeDirs(parent)).toEqual(["wt-a"]);
+      expect(() => listWorktreeDirs(looped(join(dir, "looped-worktree")))).toThrow(/ELOOP/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -515,6 +545,22 @@ describe("gate CLIs under absent src/package.json report instead of crashing", (
       expect(run.status).not.toBe(0);
       expect(`${run.stdout}${run.stderr}`).toContain("ELOOP");
       expect(run.stdout).not.toContain("codequality (value / cap)");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("codequality reports a regular file at src/ instead of dying in the walk", () => {
+    const dir = scratch("codequality-src-file-");
+    try {
+      writeFileSync(join(dir, "src"), "not a directory");
+      const run = runCli(copied(dir, "codequality.ts"), dir, ["check"]);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("codequality:");
+      expect(run.stderr).toContain("src/");
+      expect(run.stderr).toContain("is not a directory");
+      expect(run.stdout).not.toContain("codequality (value / cap)");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("ENOTDIR");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
