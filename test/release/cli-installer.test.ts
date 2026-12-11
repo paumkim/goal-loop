@@ -347,6 +347,19 @@ describe("runCli (exit codes and messages)", () => {
     expect(r.stdout).toMatch(/\d+\.\d+\.\d+/);
   });
 
+  test("bare help and version print usage and the version like their flag forms", async () => {
+    const help = await runCli(["help"], { env: envFor(fakeHome()), cwd: tmpdir() });
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain("goal-loop status");
+    const ver = await runCli(["version"], { env: envFor(fakeHome()), cwd: tmpdir() });
+    expect(ver.code).toBe(0);
+    expect(ver.stdout).toMatch(/^goal-loop \d+\.\d+\.\d+/);
+    for (const argv of [["help", "--global"], ["version", "--global"]]) {
+      const r = await runCli(argv, { env: envFor(fakeHome()), cwd: tmpdir() });
+      expect(r.code).toBe(2);
+    }
+  });
+
   test("status --dry-run exits 2 instead of silently ignoring the flag", async () => {
     const home = fakeHome();
     const r = await runCli(["status", "--dry-run"], { env: envFor(home), cwd: home });

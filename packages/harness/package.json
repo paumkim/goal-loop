@@ -1,5 +1,6 @@
 {
   "name": "harness",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Harness providers for goal-loop: detection, headless generation, hook dialects, and install plans for coding-agent harnesses beyond OpenCode v2",
