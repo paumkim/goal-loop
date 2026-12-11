@@ -19,15 +19,15 @@ import { executeGoalLoopCommand } from "../../src/plugin/goal-loop/command.ts"
 import { handleGoalLoopDirective } from "../../src/plugin/goal-loop/raw-directive.ts"
 import { createHarness } from "../../src/harness.ts"
 
-const commandDeps = (capture: { starts: unknown[]; notices: unknown[]; cleared: string[] }) =>
+const commandDeps = (capture: { starts: unknown[]; notices: unknown[]; cleared: string[]; tooLong?: Array<[string, number, number]> }, maxConditionChars?: number) =>
   ({
     ctx: { location: { directory: "/tmp/proj" } },
-    config: { maxLoops: 7 },
+    config: { maxLoops: 7, ...(maxConditionChars === undefined ? {} : { maxConditionChars }) },
     loopDescription: undefined,
     handleBareLoop: async () => "status",
     queueStatus: undefined,
     stopQueueLoop: () => true,
-    controller: { clear: (sessionID: string) => { capture.cleared.push(sessionID) } },
+    controller: { clear: (sessionID: string) => { capture.cleared.push(sessionID) }, noteConditionTooLong: (sessionID: string, length: number, limit: number) => { capture.tooLong?.push([sessionID, length, limit]) } },
     emit: { notice: (notice: unknown) => { capture.notices.push(notice) } },
     startQueueLoop: (input: unknown) => {
       capture.starts.push(input)
@@ -57,6 +57,28 @@ describe("/loop admission wiring", () => {
     )
     expect(capture.starts).toEqual([])
     expect(capture.cleared).toEqual(["ses_1"])
+  })
+
+  test("the registered command refuses an over-limit objective with its exact count and never starts", async () => {
+    const capture = { starts: [] as unknown[], notices: [] as unknown[], cleared: [] as string[], tooLong: [] as Array<[string, number, number]> }
+    await executeGoalLoopCommand(
+      { sessionID: "ses_1", prompt: { text: "ship it" }, delivery: "steer" } as never,
+      commandDeps(capture, 3),
+    )
+    expect(capture.starts).toEqual([])
+    expect(capture.tooLong).toEqual([["ses_1", 7, 3]])
+    expect(capture.notices).toEqual([])
+  })
+
+  test("the registered command counts code points, not UTF-16 units, against the limit", async () => {
+    // Four astral characters: four code points, eight UTF-16 units — admitted at a limit of five.
+    const capture = { starts: [] as unknown[], notices: [] as unknown[], cleared: [] as string[], tooLong: [] as Array<[string, number, number]> }
+    await executeGoalLoopCommand(
+      { sessionID: "ses_1", prompt: { text: "😀😀😀😀" }, delivery: "steer" } as never,
+      commandDeps(capture, 5),
+    )
+    expect(capture.tooLong).toEqual([])
+    expect(capture.starts).toHaveLength(1)
   })
 
   test("the raw prompt directive bridges to the same startQueueLoop with the configured maxLoops", async () => {
