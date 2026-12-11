@@ -7977,6 +7977,33 @@
       "activity": "claimed spec-anchors-absent-report — ready for work",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
       "sessionAt": "2026-12-11T00:52:54Z"
+    },
+    "judge-flow-wake-symbol": {
+      "agent": "subq-savant",
+      "paths": "docs/judge-flow.md",
+      "branch": "wt/judge-flow-wake-symbol",
+      "worktree": "worktree/wt-judge-flow-wake-symbol",
+      "status": "done",
+      "createdAt": "2026-12-11T00:58:38Z",
+      "activityAt": "2026-12-11T00:59:47Z",
+      "activity": "submitted judge-flow-wake-symbol — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T00:58:39Z",
+      "submittedAt": "2026-12-11T00:59:47Z",
+      "mergedAt": "2026-12-11T01:09:09Z",
+      "mergedInto": "dev"
+    },
+    "cli-help-version-surface": {
+      "agent": "muse-ember",
+      "paths": "packages/repo-map/src/cli.ts,packages/repo-map/test/cli.test.ts,packages/loop/src/cli.ts,packages/loop/test/cli.test.ts,packages/harness/src/cli.ts,packages/harness/test/cli.test.ts",
+      "branch": "wt/cli-help-version-surface",
+      "worktree": "worktree/wt-cli-help-version-surface",
+      "status": "claimed",
+      "createdAt": "2026-12-11T01:01:40Z",
+      "activityAt": "2026-12-11T01:01:40Z",
+      "activity": "claimed cli-help-version-surface — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T01:01:40Z"
     }
   },
   "mergeLock": null,
