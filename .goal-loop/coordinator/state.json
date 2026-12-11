@@ -8885,6 +8885,33 @@
       "submittedAt": "2026-12-11T20:54:38Z",
       "mergedAt": "2026-12-11T20:58:08Z",
       "mergedInto": "dev"
+    },
+    "local-context-whitespace-values": {
+      "agent": "build",
+      "paths": "packages/local-context/src/cli.ts,packages/local-context/test/cli-args.test.ts",
+      "branch": "wt/local-context-whitespace-values",
+      "worktree": "worktree/wt-local-context-whitespace-values",
+      "status": "done",
+      "createdAt": "2026-12-11T21:07:53Z",
+      "activityAt": "2026-12-11T21:16:32Z",
+      "activity": "submitted local-context-whitespace-values — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T21:07:54Z",
+      "submittedAt": "2026-12-11T21:16:32Z",
+      "mergedAt": "2026-12-11T21:19:55Z",
+      "mergedInto": "dev"
+    },
+    "repo-map-rust-imports": {
+      "agent": "muse-ember",
+      "paths": "packages/repo-map/src/imports.ts,packages/repo-map/test/imports.test.ts,packages/repo-map/README.md",
+      "branch": "wt/repo-map-rust-imports",
+      "worktree": "worktree/wt-repo-map-rust-imports",
+      "status": "claimed",
+      "createdAt": "2026-12-11T21:18:29Z",
+      "activityAt": "2026-12-11T21:18:29Z",
+      "activity": "claimed repo-map-rust-imports — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T21:18:29Z"
     }
   },
   "mergeLock": null,
