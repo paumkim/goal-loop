@@ -109,8 +109,18 @@ const main = async () => {
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((error) => {
-    console.warn(`docs-qa-sync: skipped (${error.message}); keeping the committed qa.json`);
-    process.exit(0);
-  });
+  const argv = process.argv.slice(2);
+  if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
+    console.log("usage: node script/docs-qa-sync.mjs");
+  } else if (argv.length > 0) {
+    // Argv shape errors fail loud before any network sync; the exit-0 warn-and-keep
+    // below stays reserved for runtime fetch failures, per the header contract.
+    console.error("usage: node script/docs-qa-sync.mjs");
+    process.exitCode = 2;
+  } else {
+    main().catch((error) => {
+      console.warn(`docs-qa-sync: skipped (${error.message}); keeping the committed qa.json`);
+      process.exit(0);
+    });
+  }
 }

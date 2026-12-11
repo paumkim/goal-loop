@@ -193,7 +193,6 @@ function main(): void {
   const dryRun = argv.includes("--dry-run");
   const args = argv.filter((arg) => arg !== "--dry-run");
   const command = args[0] ?? "help";
-  const catalog = readModelCatalog(process.env.HOME ?? "");
 
   if (command === "help" || command === "--help" || command === "-h") {
     if (args.length > 1) {
@@ -204,6 +203,8 @@ function main(): void {
     help();
     return;
   }
+
+  const catalog = readModelCatalog(process.env.HOME ?? "");
 
   if (command === "list") {
     if (args.length > 1) {

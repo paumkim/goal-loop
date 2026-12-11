@@ -27,6 +27,10 @@ import { positiveFinite } from "./positive-finite.ts"
 
 const usage = "usage: bun --preload @opentui/solid/preload script/render/render-slot.tsx [--width=N]"
 const renderArgv = process.argv.slice(2)
+if (renderArgv.length === 1 && (renderArgv[0] === "--help" || renderArgv[0] === "-h")) {
+  console.log(usage)
+  process.exit(0)
+}
 for (const arg of renderArgv) {
   if (!arg.startsWith("--width=")) {
     console.error(usage)

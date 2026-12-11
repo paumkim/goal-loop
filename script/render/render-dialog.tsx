@@ -30,6 +30,10 @@ import type { HistoryTheme } from "../../src/tui-history.tsx"
 import type { GoalSnapshot } from "../../src/core/foundation/types.ts"
 
 const usage = "usage: bun --preload @opentui/solid/preload script/render/render-dialog.tsx [--buggy] [--pileup] [--pinned] [--copied] [--achieved] [--mono] [--width=N] [--height=N] [--bench=N]"
+if (process.argv.length === 3 && (process.argv[2] === "--help" || process.argv[2] === "-h")) {
+  console.log(usage)
+  process.exit(0)
+}
 const boolFlags = new Set(["--buggy", "--pileup", "--pinned", "--copied", "--achieved", "--mono"])
 for (const arg of process.argv.slice(2)) {
   if (!boolFlags.has(arg) && !arg.startsWith("--width=") && !arg.startsWith("--height=") && !arg.startsWith("--bench=")) {
