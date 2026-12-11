@@ -19,6 +19,9 @@ const fakeProvider = (over: Partial<HarnessProvider> = {}): HarnessProvider => (
 
 const req: GenerateRequest = { prompt: "do the thing", cwd: CWD };
 
+/** One assistant message in Pi's message_end JSONL shape, which oh-my-pi parses. */
+const PI_TEXT = JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } });
+
 describe("runProcess", () => {
   test("captures stdout, stderr and the exit code", async () => {
     const captured = await nodeRun('process.stdout.write("out"); process.stderr.write("err"); process.exitCode = 3');
@@ -76,6 +79,37 @@ describe("generateWith", () => {
     };
     expect(await generateWith(fakeProvider(), { ...req, cwd: "/somewhere" }, { run, timeoutMs: 1234 })).toBe("ok");
     expect(seen).toMatchObject({ file: "fake-bin", args: ["--flag"], opts: { cwd: "/somewhere", timeoutMs: 1234 } });
+  });
+
+  test("spawns the installed alias when the declared binary is absent", async () => {
+    const seen: string[] = [];
+    const run = async (file: string) => {
+      seen.push(file);
+      return { code: 0, stdout: PI_TEXT, stderr: "" };
+    };
+    const ohMyPi = providerById("oh-my-pi");
+    await generateWith(ohMyPi, req, { run, findBinary: (name) => (name === "oh-my-pi" ? "/bin/oh-my-pi" : undefined) });
+    expect(seen).toEqual(["oh-my-pi"]);
+  });
+
+  test("keeps the declared binary when it is installed", async () => {
+    const seen: string[] = [];
+    const run = async (file: string) => {
+      seen.push(file);
+      return { code: 0, stdout: PI_TEXT, stderr: "" };
+    };
+    await generateWith(providerById("oh-my-pi"), req, { run, findBinary: (name) => `/bin/${name}` });
+    expect(seen).toEqual(["omp"]);
+  });
+
+  test("keeps the declared binary when no alias is installed", async () => {
+    const seen: string[] = [];
+    const run = async (file: string) => {
+      seen.push(file);
+      return { code: 0, stdout: PI_TEXT, stderr: "" };
+    };
+    await generateWith(providerById("oh-my-pi"), req, { run, findBinary: () => undefined });
+    expect(seen).toEqual(["omp"]);
   });
 
   test("a parser failure carries the stderr detail", async () => {

@@ -5,6 +5,7 @@
  * harness-specific failure shape, including error records on stdout.
  */
 import { spawn } from "node:child_process";
+import { findOnPath } from "./detect.ts";
 import type { GenerateFn, GenerateRequest, HarnessProvider } from "./types.ts";
 
 const MAX_CAPTURE_CHARS = 4_000_000;
@@ -79,6 +80,19 @@ export interface GenerateDeps {
   readonly run?: typeof runProcess;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
+  /** PATH probe used to pick the installed alias of a provider binary; defaults to findOnPath. */
+  readonly findBinary?: (name: string) => string | undefined;
+}
+
+/**
+ * The command binary to spawn. A provider may declare several names for the
+ * same CLI (detection takes the first hit), so generation uses the declared
+ * name when it is installed and otherwise the first alias that is, instead of
+ * always the first declared name.
+ */
+function commandBinary(provider: HarnessProvider, file: string, findBinary: (name: string) => string | undefined): string {
+  if (!provider.binaries.includes(file) || findBinary(file) !== undefined) return file;
+  return provider.binaries.find((name) => findBinary(name) !== undefined) ?? file;
 }
 
 /**
@@ -90,7 +104,7 @@ export interface GenerateDeps {
 export async function generateWith(provider: HarnessProvider, req: GenerateRequest, deps: GenerateDeps = {}): Promise<string> {
   const run = deps.run ?? runProcess;
   const { file, args } = provider.generateCommand(req);
-  const result = await run(file, args, { cwd: req.cwd, timeoutMs: deps.timeoutMs, signal: deps.signal });
+  const result = await run(commandBinary(provider, file, deps.findBinary ?? findOnPath), args, { cwd: req.cwd, timeoutMs: deps.timeoutMs, signal: deps.signal });
   let text: string;
   try {
     text = provider.parseGenerateOutput(result.stdout);
