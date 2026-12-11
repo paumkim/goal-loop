@@ -253,6 +253,10 @@ describe("cli", () => {
       [["doctor", "--harness", "pi", "--dir"], "--dir needs a value"],
       [["doctor", "--harness="], "--harness needs a value"],
       [["doctor", "--harness", ""], "--harness needs a value"],
+      [["doctor", "--harness", " "], "--harness needs a value"],
+      [["doctor", "--harness=  "], "--harness needs a value"],
+      [["generate", "--harness", "kilo", "--model", " ", "prompt"], "--model needs a value"],
+      [["doctor", "--harness", "pi", "--dir", " "], "--dir needs a value"],
       [["install", "--harness", "oh-my-pi", "--scope="], "--scope needs a value"],
     ];
     for (const [args, message] of cases) {

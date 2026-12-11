@@ -97,6 +97,9 @@ describe("tabs argv residual", () => {
     const cases: Array<{ args: string[]; usage: string }> = [
       { args: ["new"], usage: "usage: tabs new" },
       { args: ["open"], usage: "usage: tabs open" },
+      { args: ["new", "   "], usage: "usage: tabs new" },
+      { args: ["open", " "], usage: "usage: tabs open" },
+      { args: ["new", " ", "prompt"], usage: "usage: tabs new" },
       { args: ["new", "--bogus"], usage: "usage: tabs new" },
       { args: ["new", "Title", "-prompt"], usage: "usage: tabs new" },
       { args: ["open", "#1", "--bogus"], usage: "usage: tabs open" },

@@ -235,6 +235,23 @@ describe("loop CLI argument validation", () => {
     });
   });
 
+  test("whitespace-only flag values fail instead of being taken as parent, min, or dir", () => {
+    withTmpDir((dir) => {
+      for (const [args, message] of [
+        [["init", "--parent", "   "], "--parent needs a value"],
+        [["init", "--parent=   "], "--parent needs a value"],
+        [["init", "--parent", "ses_x", "--min", "   "], "--min needs a value"],
+        [["init", "--parent", "ses_x", "--min= "], "--min needs a value"],
+        [["status", "--dir", " "], "--dir needs a value"],
+      ] as const) {
+        const run = runCli(dir, [...args]);
+        expect(run.status, args.join(" ")).toBe(1);
+        expect(run.stderr).toContain(message);
+      }
+      expect(existsSync(join(dir, ".goal-loop", "loop", "config.json"))).toBe(false);
+    });
+  });
+
   test("help with extra arguments fails instead of printing usage", () => {
     withTmpDir((dir) => {
       for (const args of [["--help", "extra"], ["help", "extra"], ["-h", "--bogus"]]) {
