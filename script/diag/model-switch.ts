@@ -199,7 +199,19 @@ function main(): void {
   const args = argv.filter((arg) => arg !== "--dry-run");
   const command = args[0] ?? "help";
 
+  // --dry-run only modifies a command; filtered away it must not leave a phantom help.
+  if (args.length === 0 && dryRun) {
+    console.error("model-switch: --dry-run requires a command");
+    process.exitCode = 1;
+    return;
+  }
+
   if (command === "help" || command === "--help" || command === "-h") {
+    if (dryRun) {
+      console.error("model-switch: -h/--help must be the only argument");
+      process.exitCode = 1;
+      return;
+    }
     if (args.length > 1) {
       console.error(`model-switch: unexpected extra argument(s) for help: ${args.slice(1).join(" ")}`);
       process.exitCode = 1;
