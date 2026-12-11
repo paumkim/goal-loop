@@ -38,6 +38,13 @@ describe("duplicateLines", () => {
     expect(duplicateLines(files)).toEqual([{ line, paths: ["a.md", "b.md"] }])
   })
 
+  test("orders duplicate lines by code unit, not locale", () => {
+    const zebra = "Zebra needs six distinct words here today"
+    const apple = "apple needs six distinct words here today"
+    const files = [surface("a.md", `${apple}\n${zebra}\n`), surface("b.md", `${zebra}\n${apple}\n`)]
+    expect(duplicateLines(files).map((entry) => entry.line)).toEqual([zebra, apple])
+  })
+
   test("ignores shared code lines", () => {
     const code = "if (typeof part !== \"object\" || part === null) return false"
     expect(duplicateLines([surface("a.ts", code), surface("b.ts", code)])).toEqual([])
@@ -109,6 +116,18 @@ describe("collectFiles and groupMeasures", () => {
         { name: "agents", lines: 1, cap: 10 },
       ])
       expect(() => collectFiles(root, [{ name: "gone", paths: ["missing"], extensions: [], lines: 1 }])).toThrow()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("orders collected files by code unit, not locale", () => {
+    const root = mkdtempSync(join(tmpdir(), "prompt-budget-"))
+    try {
+      writeFileSync(join(root, "a.md"), "apple\n")
+      writeFileSync(join(root, "Z.md"), "zebra\n")
+      const files = collectFiles(root, [{ name: "docs", paths: ["a.md", "Z.md"], extensions: [".md"], lines: 10 }])
+      expect(files.map((file) => file.path)).toEqual(["Z.md", "a.md"])
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
