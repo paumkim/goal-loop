@@ -74,6 +74,35 @@ describe("repo-map CLI argument validation", () => {
     }
   })
 
+  test("--flag=value forms work like the sibling CLIs, with the same guards", () => {
+    const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
+    try {
+      const rootRun = runCli(fixture.root, ["map", `--root=${fixture.root}`, "--json"])
+      expect(rootRun.status).toBe(0)
+      expect((JSON.parse(rootRun.stdout) as { files: string[] }).files).toEqual(["a.ts"])
+      const queryRun = runCli(fixture.root, ["files", "--query=alpha", "--no-diff"])
+      expect(queryRun.status).toBe(0)
+      expect(queryRun.stdout).toContain("a.ts")
+      const packRun = runCli(fixture.root, ["pack", "--query=alpha", "--budget=100000", "--json"])
+      expect(packRun.status).toBe(0)
+      expect((JSON.parse(packRun.stdout) as { included: string[] }).included).toContain("a.ts")
+      const cases: ReadonlyArray<readonly [args: string[], message: string]> = [
+        [["files", "--query="], "--query needs a value"],
+        [["map", "--json=true"], "--json does not take a value"],
+        [["map", "--query=alpha"], "--query only applies to files and pack"],
+        [["map", `--root=${fixture.root}`, `--root=${fixture.root}`], "given twice"],
+        [["map", "--bogus=1"], "unknown option: --bogus"],
+      ]
+      for (const [args, message] of cases) {
+        const run = runCli(fixture.root, args)
+        expect(run.status).toBe(2)
+        expect(run.stderr).toContain(message)
+      }
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
   test("duplicate valued flags exit 2 instead of silently last-winning", () => {
     const fixture = makeRepo({ "a.ts": "export const alpha = 1\n" })
     try {
