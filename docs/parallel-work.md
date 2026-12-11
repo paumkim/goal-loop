@@ -54,7 +54,9 @@ The rules below are enforced by the binary, not by trust.
    - then regenerates page stamps (`bun script/gate/docs-watch.ts once`),
      committing the result on the scratch branch — parallel agents never edit the shared page,
    - with `--wait`, drains the merge lock, then auto-rebases a stale target onto the current
-     dev in a throwaway worktree, advances the branch ref and lands it — the merged-tree gate
+     dev in a throwaway worktree, advances the branch ref and lands it; if a peer merge takes
+     the lock after the drain (typically during the FIFO wait), `--wait` waits it out and
+     retries the acquisition instead of failing to a manual re-run — the merged-tree gate
      below is the only check run (no separate gate on the rebased tree); a conflict or red
      gate aborts with `dev` untouched,
    - lands leases FIFO: a non-head lease is refused unless `--force`, or `--wait-for-turn`

@@ -1957,8 +1957,12 @@ require_main_clean() {
 
 # Acquire the serial merge lock. Every input is an explicit argument; the fd and holder stay
 # owned by merge-next for the whole merge. epoch/started_iso are recorded by the caller.
+# Contention returns 1 (holder evidence printed) so `merge-next --wait` can wait and retry;
+# every other failure still exits. $7=1 selects the waiting wording for the contention line.
 acquire_merge_lock() {
-  local lock_dir="$1" lock_file="$2" slug="$3" branch="$4" epoch="$5" started_iso="$6"
+  local lock_dir="$1" lock_file="$2" slug="$3" branch="$4" epoch="$5" started_iso="$6" waiting="${7:-0}"
+  local held_label="error: merge lock held"
+  [ "$waiting" -eq 1 ] && held_label="merge-next: merge lock held (waiting under --wait)"
   mkdir -p "$DATA_DIR"
   exec 9<>"$lock_file" || { printf 'error: cannot open merge lock file\n' >&2; exit 1; }
   # never overwrite the recorded holder before we own the lock; on contention we only read it
@@ -1966,9 +1970,9 @@ acquire_merge_lock() {
     if ! flock -n 9; then
       local holder
       holder=$(cat "$lock_dir/holder" 2>/dev/null || cat "$lock_file" 2>/dev/null || printf 'unknown')
-      printf 'error: merge lock held (%s)\n' "${holder%$'\n'}" >&2
+      printf '%s (%s)\n' "$held_label" "${holder%$'\n'}" >&2
       { exec 9>&-; } 2>/dev/null || true
-      exit 1
+      return 1
     fi
   fi
   if ! mkdir "$lock_dir" 2>/dev/null; then
@@ -1989,9 +1993,9 @@ acquire_merge_lock() {
       if mv "$lock_dir" "${lock_dir}.stale.$$" 2>/dev/null; then
         rm -rf "${lock_dir}.stale.$$"
       else
-        printf 'error: merge lock held\n' >&2
+        printf '%s\n' "$held_label" >&2
         { exec 9>&-; } 2>/dev/null || true
-        exit 1
+        return 1
       fi
       # The stale holder died without releasing: clear its mergeLock under the same state flock used
       # by every other write, so `doctor` does not keep failing on a lock nobody holds.
@@ -1999,16 +2003,16 @@ acquire_merge_lock() {
       state_write_filter '.mergeLock = null'
       state_unlock
       if ! mkdir "$lock_dir" 2>/dev/null; then
-        printf 'error: merge lock held\n' >&2
+        printf '%s\n' "$held_label" >&2
         { exec 9>&-; } 2>/dev/null || true
-        exit 1
+        return 1
       fi
     else
       local holder
       holder=$(cat "$lock_dir/holder" 2>/dev/null || cat "$lock_file" 2>/dev/null || printf 'unknown')
-      printf 'error: merge lock held (%s)\n' "${holder%$'\n'}" >&2
+      printf '%s (%s)\n' "$held_label" "${holder%$'\n'}" >&2
       { exec 9>&-; } 2>/dev/null || true
-      exit 1
+      return 1
     fi
   fi
   # we own the lock now: record the holder inside the lock file and the lock dir

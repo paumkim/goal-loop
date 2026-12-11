@@ -907,13 +907,23 @@ do_merge_next() {
   # gate then validates what lands. The lock is still acquired below under the
   # same flock.)
 
-  # acquire serial lock: flock (when available) plus a mkdir lock dir for visibility
+  # acquire serial lock: flock (when available) plus a mkdir lock dir for visibility.
+  # A peer merge can take the lock after the drain above -- especially during the FIFO
+  # wait -- so --wait waits it out and retries instead of failing the landing to a
+  # manual re-run. Without --wait the first refusal stays final.
   local lock_dir="$DATA_DIR/.merge-lock"
   local lock_file="$DATA_DIR/.merge-lock-file"
   local epoch started_iso
-  epoch=$(now_epoch)
-  started_iso=$(now_iso)
-  acquire_merge_lock "$lock_dir" "$lock_file" "$slug" "$branch" "$epoch" "$started_iso" || exit 1
+  while :; do
+    epoch=$(now_epoch)
+    started_iso=$(now_iso)
+    if acquire_merge_lock "$lock_dir" "$lock_file" "$slug" "$branch" "$epoch" "$started_iso" "$wait"; then break; fi
+    [ "$wait" -eq 1 ] || exit 1
+    # Pacing: a holder is invisible to merge-status between flock and its holder record,
+    # so a bare retry could spin; one second matches await-merge's poll interval.
+    sleep 1
+    do_await_merge >/dev/null || exit 1
+  done
 
   # A wt branch that records only .goal-loop/coordinator/state.json lease bookkeeping must merge cleanly
   # through the gate. The state file is exempt from the cleanliness check below (claim/submit leave it
