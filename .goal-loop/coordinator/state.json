@@ -8718,12 +8718,20 @@
       "paths": "src/core/foundation/workflow.ts,.gitignore,test/coordinator/bootstrap.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/runtime-state-gitignore",
       "worktree": "worktree/wt-runtime-state-gitignore",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-11T15:03:15Z",
-      "activityAt": "2026-12-11T15:03:15Z",
-      "activity": "claimed runtime-state-gitignore — ready for work",
+      "activityAt": "2026-12-11T16:08:41Z",
+      "activity": "submitted runtime-state-gitignore — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
-      "sessionAt": "2026-12-11T15:03:15Z"
+      "sessionAt": "2026-12-11T15:03:15Z",
+      "submittedAt": "2026-12-11T16:08:41Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-11T16:08:41Z",
+      "forcedScopeFiles": [
+        "script/gate/bloat-budget.json"
+      ],
+      "mergedAt": "2026-12-11T16:12:14Z",
+      "mergedInto": "dev"
     },
     "malformed-only-verify-trace": {
       "agent": "muse-ember",
