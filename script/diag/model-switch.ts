@@ -229,6 +229,11 @@ function main(): void {
       process.exitCode = 1;
       return;
     }
+    if (dryRun) {
+      console.error("model-switch: --dry-run does not apply to list");
+      process.exitCode = 1;
+      return;
+    }
     if (catalog.recent.length === 0) {
       console.log("no recent models in ~/.local/state/opencode/model.json");
       return;
@@ -281,7 +286,7 @@ function main(): void {
       process.exitCode = 1;
       return;
     }
-    const invalidSessionId = ids.find((id) => id.startsWith("-"));
+    const invalidSessionId = ids.find((id) => id.trim() === "" || id.startsWith("-"));
     if (invalidSessionId !== undefined) {
       console.error(`model-switch: invalid session id "${invalidSessionId}"`);
       process.exitCode = 1;

@@ -25,6 +25,10 @@ if (process.argv.length === 3 && (process.argv[2] === "--help" || process.argv[2
   console.log(usage)
   process.exit(0)
 }
+if (process.argv.slice(2).filter((arg) => arg === "--mono").length > 1) {
+  console.error(usage)
+  process.exit(2)
+}
 for (const arg of process.argv.slice(2)) {
   if (arg !== "--mono") {
     console.error(usage)
