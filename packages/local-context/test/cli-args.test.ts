@@ -143,6 +143,13 @@ describe("local-context CLI argument validation", () => {
     expect(run.stdout).toBe("")
   })
 
+  test("help lists the accepted --help and --version forms", () => {
+    const helpRun = rawRun(["--help"])
+    expect(helpRun.status).toBe(0)
+    expect(helpRun.stdout).toMatch(/^ {2}local-context --help\b/m)
+    expect(helpRun.stdout).toMatch(/^ {2}local-context --version\b/m)
+  })
+
   test("sole --help and --version still exit 0", () => {
     const helpRun = rawRun(["--help"])
     expect(helpRun.status).toBe(0)
