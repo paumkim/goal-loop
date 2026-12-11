@@ -176,14 +176,22 @@ export function readWorktreeDir(mainRoot: string, fallbackRoot: string = repoRoo
   return "worktree"
 }
 
+/** Immediate subdirectory names of parent; [] when parent is absent or a regular file, loud on presence-unknown (looped/unreadable). */
+export function listWorktreeDirs(parent: string): string[] {
+  if (!presentOrUnknown(parent)) return []
+  try {
+    return readdirSync(parent, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+  } catch (error) {
+    if (provesAbsence(error)) return []
+    throw error
+  }
+}
+
 const realFs: CacheFs = {
   presentOrUnknown,
-  worktreeDirs: (parent) =>
-    presentOrUnknown(parent)
-      ? readdirSync(parent, { withFileTypes: true })
-          .filter((entry) => entry.isDirectory())
-          .map((entry) => entry.name)
-      : [],
+  worktreeDirs: listWorktreeDirs,
   rmSync: (path) => rmSync(path, { recursive: true, force: true }),
 }
 
