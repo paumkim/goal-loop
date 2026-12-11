@@ -143,6 +143,19 @@ describe("package integrity", () => {
     expect(new Set(paths).size, "tarball lists a file twice").toBe(paths.length)
   })
 
+  test("packed files carry no absolute home-directory paths", () => {
+    // A shipped template or source file must never hardcode a machine's home directory: it names
+    // the author's account and leaks it into every user's project. Placeholders (`~/`, `<project>`)
+    // stay fine. Report only the file, never the matched path, so the guard itself does not leak it.
+    const homePath = /(?:\/(?:home|Users|root)\/[^/\s"'`]+\/|[A-Za-z]:\\Users\\[^\\\s"'`]+\\)/
+    const { paths } = packPaths(["--dry-run"])
+    const leaks = paths.filter((path) => {
+      const text = readFileSync(join(ROOT, path), "utf8")
+      return !text.includes("\u0000") && homePath.test(text) // binary artifacts are outside a text guard
+    })
+    expect(leaks).toEqual([])
+  })
+
   test("a real npm pack produces the identical file list as the dry-run", () => {
     const dry = packPaths(["--dry-run"]).paths.sort()
     const dir = mkdtempSync(join(ROOT, ".package-integrity-test-"))

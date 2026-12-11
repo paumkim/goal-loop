@@ -375,11 +375,11 @@ describe("ensureStartupScaffold", () => {
     ensureStartupScaffold({ projectRoot: root })
     expect(existsSync(join(root, ".git", "refs", "heads", "dev"))).toBe(false)
   })
-  test("outside a git repo, seeds the docs blueprint plus runtime dirs (no git/coordinator pieces)", () => {
+  test("outside a git repo, seeds the coordinator workplace, docs blueprint and runtime dirs (no dev branch)", () => {
     const root = scratch()
     const result = ensureStartupScaffold({ projectRoot: root })
-    expect(result.notes.join(" ")).toContain("runtime-only")
-    expect(result.created).toContain(".goal-loop")
+    expect(result.notes.join(" ")).toContain("not a git repository")
+    expect(result.created).toContain(".goal-loop/coordinator")
     // A brand-new project directory gets its paperwork immediately, not just runtime dirs.
     expect(result.created).toContain("SPEC.md")
     expect(result.created).toContain("docs/README.md")
@@ -388,18 +388,20 @@ describe("ensureStartupScaffold", () => {
     expect(result.created).toContain("CONVENTIONS.md")
     expect(result.created).toContain(".gitignore")
     expect(readFileSync(join(root, ".gitignore"), "utf8")).toContain(".goal-loop/")
-    // Git/coordinator pieces still wait for a real repository.
-    expect(() => readFileSync(join(root, ".goal-loop/coordinator/config.json"), "utf8")).toThrow()
-    expect(existsSync(join(root, "worktree"))).toBe(false)
+    // The workplace layout is seeded too, so the project is ready the moment it becomes a repo.
+    expect(result.created).toContain("worktree")
+    expect(JSON.parse(readFileSync(join(root, ".goal-loop/coordinator/config.json"), "utf8"))).toEqual({ devBranch: "dev", worktreeDir: "worktree" })
+    expect(JSON.parse(readFileSync(join(root, ".goal-loop/coordinator/state.json"), "utf8"))).toEqual({ version: 1, leases: {}, mergeLock: null })
+    // Only the dev branch waits for git: a branch needs a commit to point at.
+    expect(existsSync(join(root, ".git"))).toBe(false)
   })
-  test("a presence-unknown .git still gets the git scaffold instead of runtime-only setup", () => {
+  test("a presence-unknown .git still gets the git scaffold instead of non-git setup", () => {
     const root = scratch()
     loopSymlink(join(root, ".git"))
     const result = ensureStartupScaffold({ projectRoot: root })
-    // existsSync(.git) is false for a loop, which silently degraded to runtime-only and
+    // existsSync(.git) is false for a loop, which silently degraded to the non-git path and
     // skipped every workflow doc the git scaffold exists to seed.
     expect(result.created).toContain("SPEC.md")
-    expect(result.notes.join(" ")).not.toContain("runtime-only")
     expect(result.notes.join(" ")).not.toContain("not a git repository")
   })
   test("fills gaps in an existing setup without overwriting", () => {

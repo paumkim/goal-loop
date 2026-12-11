@@ -44,27 +44,19 @@ clean-code-habits/
 
 ## Locations
 
-The tracked copy is the source of truth:
+The tracked copy in this repository (`.agents/skills/clean-code-habits/`) is the source of truth.
 
-    /home/pauk/Projects/term/packages/term-skills/quality/clean-code-habits/
-
-The runtime copy sits in the personal corpus, where the skill indexer finds it:
-
-    /home/pauk/Projects/term-skills/clean-code-habits/
-
-Keep the two byte-identical. After editing the tracked copy:
+A runtime copy may also sit in a personal skill corpus, where the skill indexer finds it. Keep the two byte-identical. After editing the tracked copy, sync it to your corpus:
 
 ```bash
-cp -a /home/pauk/Projects/term/packages/term-skills/quality/clean-code-habits/. \
-      /home/pauk/Projects/term-skills/clean-code-habits/
+cp -a .agents/skills/clean-code-habits/. <your-skill-corpus>/clean-code-habits/
 ```
 
 ## Review State
 
-Validated with the package tooling on the tracked copy:
+Validated with the skill package's own audit tooling from the skills checkout:
 
 ```bash
-cd /home/pauk/Projects/term/packages/term-skills
 python3 -B tools/audit_skills.py --base . --root quality --summary
 ```
 
