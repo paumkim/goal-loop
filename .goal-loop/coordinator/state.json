@@ -8797,12 +8797,34 @@
       "paths": "src/runtime/evaluator.ts,test/runtime/evaluator.test.ts",
       "branch": "wt/evaluator-timeout-ceiling",
       "worktree": "worktree/wt-evaluator-timeout-ceiling",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-11T17:52:57Z",
       "activityAt": "2026-12-11T17:52:57Z",
       "activity": "claimed evaluator-timeout-ceiling — ready for work",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-11T17:52:57Z"
+      "sessionAt": "2026-12-11T17:52:57Z",
+      "releasedAt": "2026-12-11T17:55:40Z",
+      "releaseReason": "released"
+    },
+    "install-opencode-version-warn": {
+      "agent": "muse-ember",
+      "paths": "bin/goal-loop.mjs,bin/goal-loop.d.mts,test/release/cli-installer.test.ts,test/release/bin-types.test.ts",
+      "branch": "wt/install-opencode-version-warn",
+      "worktree": "worktree/wt-install-opencode-version-warn",
+      "status": "done",
+      "createdAt": "2026-12-11T18:59:10Z",
+      "activityAt": "2026-12-11T19:13:52Z",
+      "activity": "submitted install-opencode-version-warn — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T18:59:11Z",
+      "submittedAt": "2026-12-11T19:13:52Z",
+      "forcedScope": true,
+      "forcedScopeAt": "2026-12-11T19:13:52Z",
+      "forcedScopeFiles": [
+        "SPEC.md"
+      ],
+      "mergedAt": "2026-12-11T19:17:10Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
