@@ -1,8 +1,12 @@
 /**
  * Hook-mode goal state: one JSON file per harness under
- * `<dir>/.goal-loop/harness/<id>.json`. Written atomically (temp + rename)
+ * `<dir>/.goal-loop/harness/<id>-state.json` (the documented layout in
+ * docs/harness-providers.md). Written atomically (temp + rename)
  * because a hook process can be killed mid-write. State is project data,
- * deliberately not a second registry: no daemon, no lock server.
+ * deliberately not a second registry: no daemon, no lock server. Reads
+ * fall back to the pre-rename `<id>.json` name when the canonical file is
+ * absent, so a goal armed before the rename still loads; writes and
+ * clears always use the canonical name (clear removes both).
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,12 +25,18 @@ export interface HarnessGoalState {
 }
 
 export function statePath(dir: string, id: HarnessId): string {
+  return join(dir, ".goal-loop", "harness", `${id}-state.json`);
+}
+
+/** Pre-rename state name; read-only fallback so armed goals survive the canonical rename. */
+function legacyStatePath(dir: string, id: HarnessId): string {
   return join(dir, ".goal-loop", "harness", `${id}.json`);
 }
 
 /** Load state; a missing or malformed file reads as no state (allow-stop), never as a goal. */
 export function loadState(dir: string, id: HarnessId): HarnessGoalState | undefined {
-  const path = statePath(dir, id);
+  const canonical = statePath(dir, id);
+  const path = existsSync(canonical) || !existsSync(legacyStatePath(dir, id)) ? canonical : legacyStatePath(dir, id);
   if (!existsSync(path)) return undefined;
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
@@ -55,10 +65,12 @@ export function saveState(dir: string, id: HarnessId, state: HarnessGoalState): 
 }
 
 export function clearState(dir: string, id: HarnessId): void {
-  try {
-    unlinkSync(statePath(dir, id));
-  } catch {
-    // Already gone: clearing is idempotent.
+  for (const path of [statePath(dir, id), legacyStatePath(dir, id)]) {
+    try {
+      unlinkSync(path);
+    } catch {
+      // Already gone: clearing is idempotent.
+    }
   }
 }
 

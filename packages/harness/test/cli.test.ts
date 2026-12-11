@@ -76,9 +76,9 @@ describe("cli", () => {
   test("arm + hook round-trip through the CLI io", async () => {
     const armCap = capture();
     expect(await main(["arm", "--harness", "claude-code", "tests pass"], armCap.io)).toBe(0);
-    const state = JSON.parse(readFileSync(join(dir, ".goal-loop", "harness", "claude-code.json"), "utf8")) as Record<string, unknown>;
+    const state = JSON.parse(readFileSync(join(dir, ".goal-loop", "harness", "claude-code-state.json"), "utf8")) as Record<string, unknown>;
     expect(state.condition).toBe("tests pass");
-    expect(existsSync(join(dir, ".goal-loop", "harness", "claude-code.json"))).toBe(true);
+    expect(existsSync(join(dir, ".goal-loop", "harness", "claude-code-state.json"))).toBe(true);
   });
 
   test("unknown flag exits 2 naming the flag instead of silently defaulting", async () => {
