@@ -9011,13 +9011,15 @@
       "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
       "branch": "wt/repo-map-ts-declare-declarations",
       "worktree": "worktree/wt-repo-map-ts-declare-declarations",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T22:57:59Z",
       "activityAt": "2026-12-11T23:01:28Z",
       "activity": "submitted repo-map-ts-declare-declarations — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
       "sessionAt": "2026-12-11T22:57:59Z",
-      "submittedAt": "2026-12-11T23:01:28Z"
+      "submittedAt": "2026-12-11T23:01:28Z",
+      "mergedAt": "2026-12-11T23:06:05Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
