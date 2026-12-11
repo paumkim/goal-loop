@@ -36,6 +36,18 @@ describe("cli", () => {
     expect(text).toContain("tier A");
   });
 
+  test("--version and version print the package version; extra arguments exit 2", async () => {
+    const pkg = JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")) as { version: string };
+    for (const argv of [["--version"], ["version"]]) {
+      const { io, out } = capture();
+      expect(await main(argv, io)).toBe(0);
+      expect(out.join("")).toContain(`harness ${pkg.version}`);
+    }
+    const extra = capture();
+    expect(await main(["--version", "extra"], extra.io)).toBe(2);
+    expect(extra.out.join("")).toContain("--version must be the only argument");
+  });
+
   test("unknown harness id exits 2 naming valid ids", async () => {
     const { io, out } = capture();
     expect(await main(["install", "--harness", "aider"], io)).toBe(2);

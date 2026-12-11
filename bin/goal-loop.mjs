@@ -1302,6 +1302,14 @@ export async function runCli(argv, opts = {}) {
   if (positional.length > (wantsArg ? 2 : 1)) {
     return { code: 2, stdout: "", stderr: `goal-loop: unexpected argument ${positional[wantsArg ? 2 : 1]} (try: goal-loop --help)\n` };
   }
+  if (cmd === "help") {
+    if (args.length === 1) return { code: 0, stdout: usage(), stderr: "" };
+    return { code: 2, stdout: "", stderr: `goal-loop: help only applies on its own\n` };
+  }
+  if (cmd === "version") {
+    if (args.length === 1) return { code: 0, stdout: `goal-loop ${VERSION}\n`, stderr: "" };
+    return { code: 2, stdout: "", stderr: `goal-loop: version only applies on its own\n` };
+  }
   if (!["install", "uninstall", "status", "update", "channel", "updates"].includes(cmd)) {
     return { code: 2, stdout: "", stderr: `goal-loop: unknown command '${cmd}' (try: goal-loop --help)\n` };
   }
@@ -1375,8 +1383,8 @@ function usage() {
     "  --dry-run   print what would change; write nothing",
     "  --restore   uninstall only: copy the pre-install .bak back over the config",
     "  --self      uninstall only: also delete the goal-loop CLI script itself",
-    "  --help      print this usage and exit; write nothing",
-    "  --version   print the goal-loop version and exit; write nothing",
+    "  --help, help        print this usage and exit; write nothing",
+    "  --version, version  print the goal-loop version and exit; write nothing",
     "",
   ].join("\n");
 }

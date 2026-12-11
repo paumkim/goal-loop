@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -27,6 +27,20 @@ function withTmpDir(run: (dir: string) => void): void {
 }
 
 describe("loop CLI argument validation", () => {
+  test("--version and version print the package version; extra arguments exit 1", () => {
+    withTmpDir((dir) => {
+      const pkg = JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")) as { version: string };
+      for (const args of [["--version"], ["version"]]) {
+        const run = runCli(dir, args);
+        expect(run.status).toBe(0);
+        expect(run.stdout).toContain(`loop ${pkg.version}`);
+      }
+      const extra = runCli(dir, ["--version", "extra"]);
+      expect(extra.status).toBe(1);
+      expect(extra.stderr).toContain("--version must be the only argument");
+    });
+  });
+
   test("init --min abc fails before writing any config", () => {
     withTmpDir((dir) => {
       const run = runCli(dir, ["init", "--parent", "ses_x", "--min", "abc"]);

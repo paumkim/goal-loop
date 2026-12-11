@@ -3,6 +3,9 @@ import { LiveOpenCode } from "./opencode.ts";
 import { loadConfig, loadConfigFromDir, initConfig } from "./config.ts";
 import { Q } from "./queue.ts";
 
+// Mirrors packages/repo-map: --version prints this constant; keep it in sync with package.json (test pins both).
+const VERSION = "0.1.0";
+
 interface Args {
   cmd: string;
   rest: string[];
@@ -44,6 +47,7 @@ function numericFlagValue(tail: string[], index: number, flag: string): number {
 function parse(argv: string[]): Args {
   const [cmd, ...tail] = argv;
   if ((cmd === "help" || cmd === "--help" || cmd === "-h") && tail.length > 0) throw new Error("-h/--help must be the only argument");
+  if ((cmd === "--version" || cmd === "version") && tail.length > 0) throw new Error("--version must be the only argument");
   const out: Args = { cmd: cmd ?? "status", rest: [] };
   const seenValueFlags = new Set<string>();
   for (let i = 0; i < tail.length; i++) {
@@ -99,6 +103,7 @@ Commands:
   stop (alias clear)      Stop the loop: drop pending goals and close it until the next start.
   compact [--keep 20]     Trim old done goals and planner markers.
   help (-h/--help)      Show this help.
+  --version, version    Print the version (must be the only argument).
 
 All commands accept --dir <loop-dir> to point at a queue other than <cwd>/${".goal-loop/loop"}.
 Run from the repo that has .goal-loop/loop/config.json.` + "\n");
@@ -108,6 +113,11 @@ function main(): void {
   const args = parse(process.argv.slice(2));
   if (args.cmd === "help" || args.cmd === "--help" || args.cmd === "-h") {
     usage();
+    return;
+  }
+
+  if (args.cmd === "--version" || args.cmd === "version") {
+    process.stdout.write(`loop ${VERSION}\n`);
     return;
   }
 
