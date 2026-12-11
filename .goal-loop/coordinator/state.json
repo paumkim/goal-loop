@@ -8840,6 +8840,34 @@
       "submittedAt": "2026-12-11T20:14:09Z",
       "mergedAt": "2026-12-11T20:17:30Z",
       "mergedInto": "dev"
+    },
+    "pi-goal-clear-aliases": {
+      "agent": "muse-ember",
+      "paths": "packages/harness/pi-extension/goal-loop.ts,packages/harness/test/pi-extension.test.ts",
+      "branch": "wt/pi-goal-clear-aliases",
+      "worktree": "worktree/wt-pi-goal-clear-aliases",
+      "status": "done",
+      "createdAt": "2026-12-11T20:33:16Z",
+      "activityAt": "2026-12-11T20:36:25Z",
+      "activity": "submitted pi-goal-clear-aliases — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T20:33:16Z",
+      "submittedAt": "2026-12-11T20:36:25Z",
+      "mergedAt": "2026-12-11T20:39:43Z",
+      "mergedInto": "dev"
+    },
+    "work-belt-prompt-check": {
+      "agent": "build",
+      "paths": "src/plugin/goal-loop/work-belt.ts,test/plugin/work-loop.test.ts",
+      "branch": "wt/work-belt-prompt-check",
+      "worktree": "worktree/wt-work-belt-prompt-check",
+      "status": "submitted",
+      "createdAt": "2026-12-11T20:36:41Z",
+      "activityAt": "2026-12-11T20:37:20Z",
+      "activity": "submitted work-belt-prompt-check — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T20:36:41Z",
+      "submittedAt": "2026-12-11T20:37:20Z"
     }
   },
   "mergeLock": null,
