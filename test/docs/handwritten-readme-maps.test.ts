@@ -4,7 +4,7 @@
  * mandate and each kept map still describes its area.
  */
 import { describe, expect, test } from "bun:test"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
 const ROOT = join(import.meta.dir, "..", "..")
@@ -30,5 +30,25 @@ describe("hand-written README maps", () => {
     expect(specs.length).toBeGreaterThan(200)
     expect(specs).toContain("| Decisions and their rationale | `docs/adr/` |")
     expect(specs).not.toContain("not yet created; interim owner is the `SPEC.md` workstream notes")
+  })
+
+  test("docs map lists every audit record, the live backlog, and both asset kinds", () => {
+    const docsMap = read("docs/README.md")
+    const audits = readdirSync(join(ROOT, "docs/audits"))
+      .filter((name) => name.endsWith(".md"))
+      .sort()
+    expect(audits.length).toBeGreaterThan(0)
+    for (const audit of audits) expect(docsMap).toContain(`audits/${audit}`)
+    expect(docsMap).toContain("`improvement-backlog.json`")
+    expect(docsMap).toContain("`assets/*.svg`")
+  })
+
+  test("single-suite commands name the folder pattern the tree actually uses", () => {
+    // Suites live in folders named after the part they check; no test file sits at test/ root.
+    for (const path of ["AGENTS.md", "CONTRIBUTING.md"]) {
+      const text = read(path)
+      expect(text).toContain("bun test test/<folder>/<name>.test.ts")
+      expect(text).not.toContain("bun test test/<name>.test.ts")
+    }
   })
 })

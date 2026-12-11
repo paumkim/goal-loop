@@ -17,7 +17,7 @@ bun install --frozen-lockfile
 bun run check        # typecheck, shell syntax, tests, dist, TUI, docs, invariant, version, spec, wiring
 ```
 
-`bun test test/<name>.test.ts` runs one suite. `bun run e2e <empty-dir> [provider/model]` is a live
+`bun test test/<folder>/<name>.test.ts` runs one suite. `bun run e2e <empty-dir> [provider/model]` is a live
 server + model smoke run (~10 min), not part of `check`. To wire the plugin into OpenCode, run
 `install.sh` (see `README.md`) or copy `opencode.json.example`.
 
