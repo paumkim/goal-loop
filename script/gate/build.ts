@@ -35,6 +35,10 @@ let targetValue: string | undefined
 for (let index = 0; index < args.length; index += 1) {
   const arg = args[index]!
   if (arg === "--check") {
+    if (check) {
+      console.error("usage: bun script/gate/build.ts [--check] [--target <file>] (duplicate --check)")
+      process.exit(1)
+    }
     check = true
   } else if (arg === "--target") {
     if (targetValue !== undefined) {
@@ -42,7 +46,7 @@ for (let index = 0; index < args.length; index += 1) {
       process.exit(1)
     }
     const targetArgValue = args[index + 1]
-    if (targetArgValue === undefined || targetArgValue.startsWith("-")) {
+    if (targetArgValue === undefined || targetArgValue.trim() === "" || targetArgValue.startsWith("-")) {
       console.error("usage: bun script/gate/build.ts [--check] [--target <file>] (--target requires a value)")
       process.exit(1)
     }

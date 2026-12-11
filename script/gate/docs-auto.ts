@@ -283,7 +283,8 @@ const main = (): void => {
   const args = process.argv.slice(2);
   const usage = "usage: bun script/gate/docs-auto.ts <slug> [base-ref]";
   // `-h`/`--help` as the sole argument prints usage and exits 0 (the rearm precedent); any other
-  // extra, flag-like, or invalid slug is usage on stderr with exit 2, before any read or write —
+  // extra, flag-like, or invalid slug (and any empty or flag-like base-ref) is usage on stderr
+  // with exit 2, before any read or write —
   // a flag typo must never become a slug that writes a SPEC anchor and changelog entry.
   if (args.length === 1 && (args[0] === "-h" || args[0] === "--help")) {
     console.log(usage);
@@ -291,7 +292,7 @@ const main = (): void => {
   }
   const [slug, baseArg] = args;
   const base = baseArg ?? "dev";
-  if (!slug || args.length > 2 || slug.startsWith("-") || !validSlug(slug)) {
+  if (!slug || args.length > 2 || slug.startsWith("-") || !validSlug(slug) || (baseArg !== undefined && (baseArg.trim() === "" || baseArg.startsWith("-")))) {
     console.error(usage);
     process.exit(2);
   }

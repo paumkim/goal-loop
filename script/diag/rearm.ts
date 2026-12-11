@@ -71,6 +71,7 @@ const parseArgs = (): boolean => {
   let withCheck = false
   for (const arg of argv) {
     if (arg === "--check") {
+      if (withCheck) fail("duplicate --check")
       withCheck = true
       continue
     }
