@@ -152,6 +152,39 @@ describe("cli", () => {
     expect(await main(["detect", "--json", "--json"], repeated.io)).toBe(0);
   });
 
+  test("a valued flag with a missing, empty, or flag-shaped value fails instead of consuming the next flag", async () => {
+    const cases: Array<[string[], string]> = [
+      // --no-tools must not be swallowed as the model (generate would silently run with tools).
+      [["generate", "--harness", "kilo", "--model", "--no-tools", "prompt"], "--model needs a value"],
+      [["generate", "--harness", "kilo", "--model", "--bogus", "prompt"], "--model needs a value"],
+      [["doctor", "--harness", "pi", "--dir"], "--dir needs a value"],
+      [["doctor", "--harness="], "--harness needs a value"],
+      [["doctor", "--harness", ""], "--harness needs a value"],
+      [["install", "--harness", "oh-my-pi", "--scope="], "--scope needs a value"],
+    ];
+    for (const [args, message] of cases) {
+      const { io, out } = capture();
+      expect(await main(args, io)).toBe(2);
+      expect(out.join("")).toContain(message);
+    }
+    // Rejected at parse time: no command body ran, so nothing was armed or installed.
+    expect(existsSync(join(dir, ".goal-loop"))).toBe(false);
+    expect(existsSync(join(dir, "AGENTS.md"))).toBe(false);
+  });
+
+  test("arm rejects an unusable --max-continuations instead of silently defaulting", async () => {
+    for (const bad of ["abc", "0", "-1"]) {
+      const { io, out } = capture();
+      expect(await main(["arm", "--harness", "claude-code", "tests pass", "--max-continuations", bad], io)).toBe(2);
+      expect(out.join("")).toContain(`--max-continuations must be a positive number, got "${bad}"`);
+    }
+    expect(existsSync(join(dir, ".goal-loop"))).toBe(false);
+    const ok = capture();
+    expect(await main(["arm", "--harness", "claude-code", "tests pass", "--max-continuations", "3"], ok.io)).toBe(0);
+    const state = JSON.parse(readFileSync(join(dir, ".goal-loop", "harness", "claude-code-state.json"), "utf8")) as Record<string, unknown>;
+    expect(state.maxContinuations).toBe(3);
+  });
+
   test("help scopes each flag to the commands that read it", async () => {
     const { io, out } = capture();
     expect(await main(["--help"], io)).toBe(0);
