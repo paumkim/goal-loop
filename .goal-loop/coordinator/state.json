@@ -8906,12 +8906,15 @@
       "paths": "packages/repo-map/src/imports.ts,packages/repo-map/test/imports.test.ts,packages/repo-map/README.md",
       "branch": "wt/repo-map-rust-imports",
       "worktree": "worktree/wt-repo-map-rust-imports",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-11T21:18:29Z",
-      "activityAt": "2026-12-11T21:18:29Z",
-      "activity": "claimed repo-map-rust-imports — ready for work",
+      "activityAt": "2026-12-11T21:22:02Z",
+      "activity": "submitted repo-map-rust-imports — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-11T21:18:29Z"
+      "sessionAt": "2026-12-11T21:18:29Z",
+      "submittedAt": "2026-12-11T21:22:02Z",
+      "mergedAt": "2026-12-11T21:25:31Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
