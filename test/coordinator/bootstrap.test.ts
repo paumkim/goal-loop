@@ -242,6 +242,16 @@ describe("ensureStartupScaffold", () => {
     const third = ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
     expect(third.created).toEqual([])
   })
+  test("runtime gitignore rules keep the loop queue and one-shot handoff notes untracked", () => {
+    // `.goal-loop/loop/` holds the durable queue and config (parent session id, goal text,
+    // summaries) and `handoff-<session>.md` is a one-shot note the next context reads and
+    // deletes: both are runtime state, never committed. This repo ignores the queue by hand.
+    const root = plainRepo()
+    ensureStartupScaffold({ projectRoot: root, learningPath: ".goal-loop/learnings.jsonl" })
+    const content = readFileSync(join(root, ".gitignore"), "utf8")
+    expect(content).toContain(".goal-loop/loop/")
+    expect(content).toContain(".goal-loop/handoff-*.md")
+  })
   test("creates a dev branch at HEAD when missing, never touching the checked-out branch or main", () => {
     const root = plainRepo()
     const mainSha = "a".repeat(40)

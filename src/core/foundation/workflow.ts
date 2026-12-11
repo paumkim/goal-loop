@@ -324,13 +324,15 @@ export function appendGitignoreRules(projectRoot: string, wanted: readonly strin
   return { created: !existed, added: missing, existed }
 }
 
-/** Runtime/state gitignore rules that must stay untracked. Tracked workflow docs are never added here. */
+/** Runtime/state gitignore rules that must stay untracked (the /loop queue, one-shot handoff notes, journals). Tracked workflow docs are never added here. */
 export const RUNTIME_GITIGNORE_RULES: readonly string[] = [
   "worktree/",
   // Legacy: worktrees left by pre-migration leases stay ignored until migrate-worktree-dir moves them.
   "worktrees/",
   ".goal-loop/learnings.jsonl",
   ".goal-loop/diagnostics/",
+  ".goal-loop/loop/",
+  ".goal-loop/handoff-*.md",
   ".goal-loop/coordinator/*.lock",
   ".goal-loop/coordinator/.claim-lock-file",
   ".goal-loop/coordinator/.merge-lock-file",

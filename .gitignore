@@ -24,5 +24,7 @@ opencode.json
 .agents/tasks/
 # runtime loop session data written by the loop daemon
 .goal-loop/loop/
+# one-shot work-loop handoff notes (session-private, read and deleted by the next context)
+.goal-loop/handoff-*.md
 # Legacy pre-migration runtime root (migrateLegacyTermDir moves it to .goal-loop/); nothing new lands here.
 .term/
