@@ -190,6 +190,11 @@ Add --dry-run to print the plan without calling the API.`);
 
 function main(): void {
   const argv = process.argv.slice(2);
+  if (argv.filter((arg) => arg === "--dry-run").length > 1) {
+    console.error("model-switch: duplicate --dry-run");
+    process.exitCode = 1;
+    return;
+  }
   const dryRun = argv.includes("--dry-run");
   const args = argv.filter((arg) => arg !== "--dry-run");
   const command = args[0] ?? "help";

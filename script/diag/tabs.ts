@@ -318,6 +318,7 @@ function rejectBadOptions(rest: string[], usage: string): void {
   const sep = rest.indexOf("--");
   const options = sep === -1 ? rest : rest.slice(0, sep);
   if (options.some((token) => token.startsWith("-") && token !== "--no-tui")) usageExit(usage);
+  if (options.filter((token) => token === "--no-tui").length > 1) usageExit(usage);
 }
 
 function main(): void {

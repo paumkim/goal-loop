@@ -179,6 +179,18 @@ describe("CLI extra positional arguments", () => {
     }
   })
 
+  test("a duplicate --dry-run exits 1 before any catalog or API work", () => {
+    for (const args of [
+      ["--dry-run", "--dry-run", "list"],
+      ["list", "--dry-run", "--dry-run"],
+    ]) {
+      const result = run(args)
+      expect(result.status, args.join(" ")).toBe(1)
+      expect(result.stderr).toContain("duplicate --dry-run")
+      expect(result.stdout).not.toContain("no recent models")
+    }
+  })
+
   test("set still accepts multiple session ids (missing-model and unknown-id paths unchanged)", () => {
     const setNoIds = run(["set", "opencode/hy4-flash-free"])
     expect(setNoIds.status).toBe(1)
