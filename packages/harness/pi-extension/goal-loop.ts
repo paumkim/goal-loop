@@ -52,6 +52,9 @@ export const STATE_CUSTOM_TYPE = "goal-loop-goal";
 export const CONTINUATION_CUSTOM_TYPE = "goal-loop-continuation";
 const MAX_CONTINUATIONS = 8;
 const JUDGE_TIMEOUT_MS = 180_000;
+/** Same `/goal clear` aliases as the main parser (src/core/parse/goal.ts); duplicated because
+ *  this file must stay self-contained for Pi's single-file extension loading. */
+const CLEAR_ALIASES: ReadonlySet<string> = new Set(["clear", "stop", "off", "reset", "none", "cancel"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -216,7 +219,7 @@ export default function goalLoopExtension(pi: PiLike): void {
         notify(ctx, active ? `goal-loop: goal armed — ${active.condition} (${active.continuations}/${active.maxContinuations} continuations)` : "goal-loop: no goal armed");
         return;
       }
-      if (condition === "clear") {
+      if (CLEAR_ALIASES.has(condition.toLowerCase())) {
         active = undefined;
         persist();
         return;
