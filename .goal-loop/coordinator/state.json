@@ -8084,12 +8084,27 @@
       "paths": "script/gate/build.ts,script/docs-qa-sync.mjs,script/diag/model-switch.ts,script/render/render-card.tsx,script/render/render-pill.tsx,script/render/render-slot.tsx,script/render/render-dialog.tsx,script/render/render-history.tsx,test/script/script-argv-last-mile.test.ts,test/script/script-argv-residual.test.ts",
       "branch": "wt/script-help-parity",
       "worktree": "worktree/wt-script-help-parity",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-11T03:01:11Z",
-      "activityAt": "2026-12-11T03:01:11Z",
-      "activity": "claimed script-help-parity — ready for work",
+      "activityAt": "2026-12-11T03:15:20Z",
+      "activity": "submitted script-help-parity — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
-      "sessionAt": "2026-12-11T03:01:12Z"
+      "sessionAt": "2026-12-11T03:01:12Z",
+      "submittedAt": "2026-12-11T03:15:20Z",
+      "mergedAt": "2026-12-11T03:18:45Z",
+      "mergedInto": "dev"
+    },
+    "prompt-budget-gate": {
+      "agent": "opencode",
+      "paths": "script/gate/prompt-budget.ts,script/gate/prompt-budget.json,test/script/prompt-budget.test.ts,package.json,script/README.md",
+      "branch": "wt/prompt-budget-gate",
+      "worktree": "worktree/wt-prompt-budget-gate",
+      "status": "claimed",
+      "createdAt": "2026-12-11T03:18:20Z",
+      "activityAt": "2026-12-11T03:18:20Z",
+      "activity": "claimed prompt-budget-gate — ready for work",
+      "session": "ses_d9d1495c9ffepz53pBG1E3LaLe",
+      "sessionAt": "2026-12-11T03:18:20Z"
     }
   },
   "mergeLock": null,
