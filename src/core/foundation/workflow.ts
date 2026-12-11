@@ -383,17 +383,14 @@ export function ensureGoalRuntimeLayout(projectRoot: string, learningPath?: stri
   return { created, existing }
 }
 
-/** Ensure coordinator/workplace layout in a git repo (create-if-missing, never overwrite). */
-function ensureCoordinatorWorkplaceLayout(projectRoot: string): { created: string[]; existing: string[] } {
-  const created: string[] = []
-  const existing: string[] = []
+/** Ensure coordinator/workplace layout (create-if-missing, never overwrite). */
+function ensureCoordinatorWorkplaceLayout(projectRoot: string, created: string[], existing: string[]): void {
   const coordDir = join(projectRoot, ".goal-loop", "coordinator")
   const worktreeDir = join(projectRoot, "worktree")
   ensureDir(coordDir, ".goal-loop/coordinator", created, existing)
   ensureDir(worktreeDir, "worktree", created, existing)
   ensureFile(join(coordDir, "config.json"), ".goal-loop/coordinator/config.json", JSON.stringify({ devBranch: "dev", worktreeDir: "worktree" }), created, existing)
   ensureFile(join(coordDir, "state.json"), ".goal-loop/coordinator/state.json", JSON.stringify({ version: 1, leases: {}, mergeLock: null }), created, existing)
-  return { created, existing }
 }
 
 /** `devBranch` from `.goal-loop/coordinator/config.json`: `dev` when absent or unnamed, `undefined`
@@ -657,9 +654,7 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
     }
     // Seed the coordinator workplace layout in every git repo (the safety backbone:
     // leases, worktrees, merge gate). Create-if-missing only.
-    const coord = ensureCoordinatorWorkplaceLayout(projectRoot)
-    created.push(...coord.created)
-    existing.push(...coord.existing)
+    ensureCoordinatorWorkplaceLayout(projectRoot, created, existing)
 
     // Create the `dev` integration branch at HEAD when missing; never switch/rename/move refs. No commits yet -> nothing to point at.
     const devBranch = coordinatorDevBranch(projectRoot, notes)
@@ -680,15 +675,18 @@ export function ensureGitRepoStartup(options: StartupOptions): WorkflowLayoutRes
 }
 
 /**
- * Provision startup outside a git repo: goal runtime dirs plus the full docs blueprint.
- * Git-only pieces (coordinator layout, `dev` branch) wait for a real repository.
+ * Provision startup outside a git repo: the coordinator workplace layout (config, state and
+ * `worktree/`, so the project is ready the moment it becomes a repository), goal runtime dirs
+ * plus the full docs blueprint. Only the `dev` branch waits for a real repository: a branch
+ * needs a commit to point at.
  */
 export function ensureRuntimeOnlyStartup(options: Pick<StartupOptions, "projectRoot" | "learningPath" | "pluginRoot">): WorkflowLayoutResult {
   const { projectRoot, learningPath } = options
   const created: string[] = []
   const existing: string[] = []
-  const notes: string[] = ["runtime-only (not a git repository)"]
+  const notes: string[] = ["not a git repository: seeded the coordinator workplace, runtime dirs and docs blueprint; the dev branch waits for git"]
   try {
+    ensureCoordinatorWorkplaceLayout(projectRoot, created, existing)
     const runtime = ensureGoalRuntimeLayout(projectRoot, learningPath)
     created.push(...runtime.created)
     existing.push(...runtime.existing)

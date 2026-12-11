@@ -108,7 +108,7 @@ describe("switchBody", () => {
 })
 
 describe("topLevelTabs", () => {
-  const cwd = "/home/pauk/Projects/goal-loop"
+  const cwd = "/repo/goal-loop"
   const sessions: SessionRef[] = [
     { id: "tab-1", location: { directory: cwd } },
     { id: "child-1", parentID: "tab-1", location: { directory: cwd } },
