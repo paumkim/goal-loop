@@ -1625,9 +1625,6 @@ by hand. Counts are not stored here —
 `script/gate/spec-check.ts` derives them at gate time.
 
 <!-- per-slug-workstreams:start -->
-<!-- workstream:fix-over-engineering-findings:start -->
-### Follow-up (fix-over-engineering-findings) — all audit findings fixed: shared host-child lifecycle, slim server setup, split dossier/controller/TUI hot spots, factored coordinator merge phases. Rendered dossier output is byte-identical; full `bun run check` green.
-<!-- workstream:fix-over-engineering-findings:end -->
 <!-- workstream:remove-nested-headless-evaluator:start -->
 ### remove-nested-headless-evaluator — one judge, owned by the live terminal (2026-11-25)
 
