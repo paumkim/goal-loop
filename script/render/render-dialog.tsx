@@ -34,6 +34,12 @@ if (process.argv.length === 3 && (process.argv[2] === "--help" || process.argv[2
   console.log(usage)
   process.exit(0)
 }
+// A repeated flag is a mistyped argv, not two settings: usage exit 2, as render-card rejects duplicate --mono.
+const flagNames = process.argv.slice(2).map((arg) => arg.split("=")[0])
+if (new Set(flagNames).size !== flagNames.length) {
+  console.error(usage)
+  process.exit(2)
+}
 const boolFlags = new Set(["--buggy", "--pileup", "--pinned", "--copied", "--achieved", "--mono"])
 for (const arg of process.argv.slice(2)) {
   if (!boolFlags.has(arg) && !arg.startsWith("--width=") && !arg.startsWith("--height=") && !arg.startsWith("--bench=")) {

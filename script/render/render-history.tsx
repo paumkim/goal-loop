@@ -29,7 +29,8 @@ if (rawArgv.length === 1 && (rawArgv[0] === "--help" || rawArgv[0] === "-h")) {
 }
 const positional = rawArgv.filter(a => !a.startsWith("--"))
 const flagArgs = rawArgv.filter(a => a.startsWith("--"))
-if (positional.length > 2 || flagArgs.some(arg => arg !== "--empty" && arg !== "--mono")) {
+// A repeated flag is a mistyped argv, not two settings: usage exit 2, as render-card rejects duplicate --mono.
+if (positional.length > 2 || new Set(flagArgs).size !== flagArgs.length || flagArgs.some(arg => arg !== "--empty" && arg !== "--mono")) {
   console.error(usage)
   process.exit(2)
 }
