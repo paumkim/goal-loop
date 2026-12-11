@@ -30,10 +30,10 @@ if (userArgs.length === 1 && (userArgs[0] === "-h" || userArgs[0] === "--help"))
   console.log(E2E_USAGE)
   process.exit(0)
 }
-// An empty arg is a mistyped value, not "absent" (absent is fewer args): "" as the
-// project would silently resolve to the cwd and write its config/server there.
+// A blank arg (empty or whitespace-only) is a mistyped value, not "absent" (absent is
+// fewer args): "" as the project would silently resolve to the cwd and write there.
 // A flag-like model ("--bogus") is a mistyped flag, not a model: usage exit 2, not a parseModelArg stack.
-if (userArgs.length === 0 || userArgs.length > 3 || userArgs[0]!.startsWith("-") || userArgs[1]?.startsWith("-") || userArgs.some((arg) => arg === "")) {
+if (userArgs.length === 0 || userArgs.length > 3 || userArgs[0]!.startsWith("-") || userArgs[1]?.startsWith("-") || userArgs.some((arg) => arg.trim() === "")) {
   console.error(E2E_USAGE)
   process.exit(2)
 }
