@@ -10,12 +10,13 @@
  * `work` arms the watcher in `./work-watcher.ts`, which knows real idleness (execution,
  * host busy stamps, live shells/subagents) and, after 1 minute completely idle, re-runs this
  * trigger when the cycle produced a summary report or sends a retry wake when it did not.
- * Watcher report wakes reset plugin-side before sending `workWakeText` (the POST-reset prompt):
- * the watcher dep `resetContext` sets the one-shot `resetPending` mark with the recap and calls
- * `session.compact` — the same mark+compact contract as `/reset-context` and the
- * `goal_reset_context` tool — so the post-reset wake turn starts cold and no stale pre-report
- * history rides it. The context hook's wake slice (`sliceFromLastWorkWake`) stays only as a
- * secondary bound for fallback wakes. Manual `work` stays agent-mediated via `workStartText`.
+ * Watcher wakes reset plugin-side before sending the wake text (`workWakeText` after a report,
+ * `workRetryWakeText` after a turn that produced none): the watcher dep `resetContext` sets the
+ * one-shot `resetPending` mark with the recap and calls `session.compact` — the same
+ * mark+compact contract as `/reset-context` and the `goal_reset_context` tool — so the
+ * post-reset wake turn starts cold and no stale pre-wake history rides it. The context hook's
+ * wake slice (`sliceFromLastWorkWake`) stays only as a secondary bound for fallback wakes.
+ * Manual `work` stays agent-mediated via `workStartText`.
  * Typing exactly `stop` disarms the watcher and deletes any legacy "Work Loop" automation a
  * session may still carry from the earlier design. The hook never resets or touches
  * automations itself — the reset tool and the automation tools belong to the agent/host —
@@ -145,18 +146,23 @@ ${recap}
 }
 
 /**
- * The POST-reset wake prompt for a watcher report wake: the plugin has already reset the
- * context cold (carrying the recap below), so this turn runs the cycle end-to-end instead of
- * instructing another `goal_reset_context` call. Duplicating the checkpoint summary in the
- * `---` block is deliberate: the belt step must be visible even if the host does not surface
- * the summary.
+ * The shared body of the post-reset wake texts: the plugin has already reset the context cold
+ * (carrying the recap below), so this turn runs the cycle end-to-end instead of instructing
+ * another `goal_reset_context` call. Duplicating the checkpoint summary in the `---` block is
+ * deliberate: the belt step must be visible even if the host does not surface the summary.
  */
-export function workWakeText(_sessionID: string, options?: { stepIndex?: number; belt?: readonly BeltStep[] }): string {
-  const recap = workRecap(options?.stepIndex ?? 0, options?.belt ?? BELT_STEPS)
-  return `${WORK_WAKE_PREFIX} your context was just reset cold — the recap below is already your carried context; do not call goal_reset_context again. You are autonomous now — no check-ins, no permission-seeking. Run ONE full careful-agent cycle in this turn, end to end: first call goal_handoff_path, read that note, verify-or-discard vs tree/backlog, delete it (never carry forward); then backlog/specs/tests/tree, clean+green baseline, claim work per the recap; finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.
+const postResetWakeText = (opening: string, recap: string): string =>
+  `${opening} You are autonomous now — no check-ins, no permission-seeking. Run ONE full careful-agent cycle in this turn, end to end: first call goal_handoff_path, read that note, verify-or-discard vs tree/backlog, delete it (never carry forward); then backlog/specs/tests/tree, clean+green baseline, claim work per the recap; finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.
 ---
 ${recap}
 ---`
+
+/** The POST-reset wake prompt for a watcher report wake. */
+export function workWakeText(_sessionID: string, options?: { stepIndex?: number; belt?: readonly BeltStep[] }): string {
+  return postResetWakeText(
+    `${WORK_WAKE_PREFIX} your context was just reset cold — the recap below is already your carried context; do not call goal_reset_context again.`,
+    workRecap(options?.stepIndex ?? 0, options?.belt ?? BELT_STEPS),
+  )
 }
 
 /** The rewritten prompt for a `stop`: delete any legacy wake automation and any passing note, which leaves nothing armed. */
@@ -166,9 +172,9 @@ export function workStopText(sessionID: string): string {
 
 /**
  * The retry wake for an armed session that went completely idle for 1 minute WITHOUT a genuine
- * completion report: the cycle turn was lost, stalled or ended empty, so the loop must not
- * silently stop. Runs the cycle in the still-carried context — deliberately no reset, the
- * context is the cycle's own working memory.
+ * completion report AND without a wired reset: the cycle turn was lost, stalled or ended empty,
+ * so the loop must not silently stop and there is nothing to reset with. Runs the cycle in the
+ * still-carried context — the only option left, the context is the cycle's own working memory.
  */
 export function workRetryText(_sessionID: string, stepIndex = 0, belt: readonly BeltStep[] = BELT_STEPS): string {
   return `Work loop retry wake: the last turn went idle without a genuine completion report. You are autonomous now — continue the current cycle in this turn, no reset (this context is your working memory), no check-ins:
@@ -176,6 +182,19 @@ export function workRetryText(_sessionID: string, stepIndex = 0, belt: readonly 
 ${workRecap(stepIndex, belt).split("\n").slice(1).join("\n")}
 ---
 Finish with a summary report (what changed, why, files, verification, risks); nothing safe left → 1 short line, hash+why; never manufacture churn.`
+}
+
+/**
+ * The retry wake when the plugin could reset the context: the last turn went idle without a
+ * completion report, so nothing from its transcript is trustworthy memory. The recap, the
+ * handoff note and the tree are the carried state, exactly as in a report wake; the opening
+ * tells the agent to re-derive the cycle instead of assuming mid-cycle memory.
+ */
+export function workRetryWakeText(_sessionID: string, options?: { stepIndex?: number; belt?: readonly BeltStep[] }): string {
+  return postResetWakeText(
+    `${WORK_WAKE_PREFIX} retry: the last turn went idle without a completion report and your context was just reset cold. The recap below, the handoff note and the tree are your carried state; re-derive the cycle from them, never from memory.`,
+    workRecap(options?.stepIndex ?? 0, options?.belt ?? BELT_STEPS),
+  )
 }
 
 /** Returns true when the prompt was a work trigger and has been fully rewritten. */

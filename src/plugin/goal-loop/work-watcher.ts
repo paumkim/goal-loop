@@ -13,9 +13,10 @@
  *     the `/reset-context` contract) and send the post-reset wake text (`workWakeText`); when no
  *     `resetContext` is wired, fall back to the agent-mediated `workStartText` cold reset;
  *   - no report (the turn stalled, failed, was interrupted, or re-captured only an older turn's
- *     text): a retry wake (`workRetryText`) that continues in the still-carried context without
- *     resetting, so a stalled turn is retried instead of silently ending the loop or wiping its
- *     working memory.
+ *     text): the same cold reset with `workRetryWakeText`, which tells the next turn to re-derive
+ *     the cycle from the recap, the handoff note and the tree; only without a wired
+ *     `resetContext` does it continue in the carried context (`workRetryText`), because then
+ *     there is nothing to reset with. A stalled turn is retried, never silently ended.
  * `stop` disarms. Each wake also advances the persisted empty-belt step index (see
  * `BELT_STEPS` in work-directive.ts): the wake cadence never changes, but when the belt is
  * empty each wake runs the next machine check instead of re-inspecting the same tree.
@@ -33,7 +34,7 @@ import { isNotFoundError } from "../../core/provider/classify.ts"
 import type { FailureInfo, ModelRef, WorkLoopSnapshot } from "../../core/foundation/types.ts"
 import { MARKER } from "../../core/prompts.ts"
 import { advanceScanCursor, type BackgroundWork, type StoragePort } from "../../runtime/ports.ts"
-import { workRecap, workRetryText, workStartText, workWakeText } from "./work-directive.ts"
+import { workRecap, workRetryText, workRetryWakeText, workStartText, workWakeText } from "./work-directive.ts"
 import { exhaustedWakeDue, isExhaustedWorkReport } from "./work-exhausted.ts"
 import { BELT_STEPS, type BeltStep } from "./work-belt.ts"
 import {
@@ -464,11 +465,19 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
     const stepIndex = state.stepIndex
     const belt = deps.belt
     const hasReport = state.reportSeen
+    // Every wake drops the previous turn's context when the host reset is wired: the recap, the
+    // handoff note and the tree are the carried state, never the transcript. Retry wakes used to
+    // continue in the carried context, but a stalled cycle's history then rode every later
+    // request and the host's slow summary compaction ran once it crossed its threshold -- the
+    // opposite of the bounded, cold wake a report gets.
+    const reset = deps.resetContext
     const text = hasReport
-      ? deps.resetContext
-        ? workWakeText(sessionID, { stepIndex, ...(belt === undefined ? {} : { belt }) })
-        : workStartText(sessionID, { legacyCleanup: false, stepIndex, ...(belt === undefined ? {} : { belt }) })
-      : workRetryText(sessionID, stepIndex, belt)
+      ? reset
+        ? workWakeText(sessionID, { stepIndex, belt })
+        : workStartText(sessionID, { legacyCleanup: false, stepIndex, belt })
+      : reset
+        ? workRetryWakeText(sessionID, { stepIndex, belt })
+        : workRetryText(sessionID, stepIndex, belt)
     const claim: WakeClaim = { reportSeen: state.reportSeen, idleSince: state.idleSince, stepIndex }
     state.reportSeen = false
     state.idleSince = undefined
@@ -483,10 +492,10 @@ export function createWorkLoopWatcher(deps: WorkLoopWatcherDeps): WorkLoopWatche
       log.warn("goal work-loop wake claim persist failed", { sessionID, error: String(error) })
     })
     try {
-      if (hasReport && deps.resetContext) {
-        // Plugin-side cold reset before the wake; if it throws, settleFailedWake rolls the
+      if (reset) {
+        // Plugin-side cold reset before every wake; if it throws, settleFailedWake rolls the
         // debt/step back and nothing is sent — a later retry re-resets idempotently.
-        await bounded(deps.resetContext(sessionID, workRecap(stepIndex, belt ?? BELT_STEPS)))
+        await bounded(reset(sessionID, workRecap(stepIndex, belt ?? BELT_STEPS)))
         // stop()/re-arm may have replaced the arm while the reset was in flight: abort the send.
         if (sessions.get(sessionID) !== state) return
       }
