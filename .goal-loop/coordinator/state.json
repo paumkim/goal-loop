@@ -8673,12 +8673,15 @@
       "paths": "src/core/foundation/config.ts,test/core/config.test.ts",
       "branch": "wt/verify-profile-choice",
       "worktree": "worktree/wt-verify-profile-choice",
-      "status": "claimed",
+      "status": "done",
       "createdAt": "2026-12-11T14:31:33Z",
-      "activityAt": "2026-12-11T14:31:33Z",
-      "activity": "claimed verify-profile-choice — ready for work",
+      "activityAt": "2026-12-11T14:35:25Z",
+      "activity": "submitted verify-profile-choice — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-11T14:31:33Z"
+      "sessionAt": "2026-12-11T14:31:33Z",
+      "submittedAt": "2026-12-11T14:35:25Z",
+      "mergedAt": "2026-12-11T14:38:40Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
