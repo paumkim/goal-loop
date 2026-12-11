@@ -8134,13 +8134,15 @@
       "paths": ".agents/skills/clean-code-habits/CREATION-LOG.md,src/core/foundation/workflow.ts,test/coordinator/bootstrap.test.ts,test/core/maintenance-scaffold.test.ts,test/script/model-switch.test.ts,test/tui/dialog-crash-records.test.tsx,test/release/package-integrity.test.ts,docs/install.html,docs/index.html,docs/core.html,docs/changelog.html,SPEC.md",
       "branch": "wt/workplace-everywhere-path-privacy",
       "worktree": "worktree/wt-workplace-everywhere-path-privacy",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T03:35:49Z",
       "activityAt": "2026-12-11T04:01:33Z",
       "activity": "submitted workplace-everywhere-path-privacy — awaiting merge",
       "session": "ses_d9d29bd7affeY2HOTXmvcQhkLr",
       "sessionAt": "2026-12-11T03:35:49Z",
-      "submittedAt": "2026-12-11T04:01:33Z"
+      "submittedAt": "2026-12-11T04:01:33Z",
+      "mergedAt": "2026-12-11T04:18:17Z",
+      "mergedInto": "dev"
     },
     "coordinator-bin-entry-contracts": {
       "agent": "muse-ember",
@@ -8173,15 +8175,15 @@
     },
     "research-only-directive": {
       "agent": "ses_d9cccf0caffehe7l8g3480IEol",
-      "paths": "src/plugin/goal-loop/work-research.ts,src/plugin/host-hooks.ts,test/plugin/work-research.test.ts,test/plugin/host-hooks.test.ts,GLOSSARY.md",
+      "paths": "src/plugin/goal-loop/work-research.ts,src/plugin/goal-loop/work-directive.ts,src/plugin/goal-loop/raw-directive.ts,src/plugin/host-hooks.ts,src/plugin/hooks/standby.ts,src/plugin/hooks/tools.ts,test/plugin/work-research.test.ts,test/plugin/work-loop.test.ts,test/plugin/host-hooks.test.ts,GLOSSARY.md",
       "branch": "wt/research-only-directive",
       "worktree": "worktree/wt-research-only-directive",
       "status": "claimed",
-      "createdAt": "2026-12-11T03:55:28Z",
-      "activityAt": "2026-12-11T03:55:28Z",
+      "createdAt": "2026-12-11T04:17:05Z",
+      "activityAt": "2026-12-11T04:17:05Z",
       "activity": "claimed research-only-directive — ready for work",
       "session": "ses_d9cccf0caffehe7l8g3480IEol",
-      "sessionAt": "2026-12-11T03:55:28Z"
+      "sessionAt": "2026-12-11T04:17:12Z"
     },
     "harness-flag-value-reject": {
       "agent": "muse-ember",
@@ -8203,12 +8205,38 @@
       "paths": "packages/coordinator/bin/advancement-checklist,packages/coordinator/bin/merge-next.sh,packages/coordinator/bin/opencode-sessions.sh,packages/coordinator/test/bin-entry-contracts.test.ts",
       "branch": "wt/coordinator-bin-entry-guards",
       "worktree": "worktree/wt-coordinator-bin-entry-guards",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-11T03:59:23Z",
-      "activityAt": "2026-12-11T03:59:23Z",
-      "activity": "claimed coordinator-bin-entry-guards — ready for work",
+      "activityAt": "2026-12-11T04:04:47Z",
+      "activity": "submitted coordinator-bin-entry-guards — awaiting merge",
       "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
-      "sessionAt": "2026-12-11T03:59:23Z"
+      "sessionAt": "2026-12-11T03:59:23Z",
+      "submittedAt": "2026-12-11T04:04:47Z"
+    },
+    "loop-flag-value-shape": {
+      "agent": "savant",
+      "paths": "packages/loop/src/cli.ts,packages/loop/test/cli.test.ts",
+      "branch": "wt/loop-flag-value-shape",
+      "worktree": "worktree/wt-loop-flag-value-shape",
+      "status": "submitted",
+      "createdAt": "2026-12-11T04:13:02Z",
+      "activityAt": "2026-12-11T04:13:53Z",
+      "activity": "submitted loop-flag-value-shape — awaiting merge",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T04:13:02Z",
+      "submittedAt": "2026-12-11T04:13:53Z"
+    },
+    "loop-flag-value-reject": {
+      "agent": "muse-ember",
+      "paths": "packages/loop/src/cli.ts,packages/loop/test/cli.test.ts",
+      "branch": "wt/loop-flag-value-reject",
+      "worktree": "worktree/wt-loop-flag-value-reject",
+      "status": "claimed",
+      "createdAt": "2026-12-11T04:17:12Z",
+      "activityAt": "2026-12-11T04:17:12Z",
+      "activity": "claimed loop-flag-value-reject — ready for work",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T04:17:12Z"
     }
   },
   "mergeLock": null,
