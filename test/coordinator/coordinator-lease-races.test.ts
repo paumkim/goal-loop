@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, mkdirSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 
@@ -485,6 +485,65 @@ describe("coordinator lease race fixes", () => {
     expect(result.status).toBe(1)
     expect(lease("target").status).toBe("submitted")
   })
+
+  test("merge-next --wait waits out a merge lock taken during the FIFO wait instead of failing to a manual re-run", async () => {
+    setup("true")
+    claimCommitSubmit("old", { "old.txt": "o\n" }, "2026-11-02T10:00:00+00:00", "old.txt")
+    claimCommitSubmit("target", { "target.txt": "t\n" }, "2026-11-02T10:01:00+00:00", "target.txt")
+
+    const queued = Bun.spawn([SCRIPT, "merge-next", "--wait", "--target", "target"], {
+      cwd: dir,
+      env: { ...GIT_ENV, COORDINATOR_WAIT_FOR_TURN_TIMEOUT: "30" },
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    // Wait until the initial lock drain is done and the FIFO wait has begun: that is the
+    // window in which a peer merge can take the lock after the drain.
+    const decoder = new TextDecoder()
+    let stderrText = ""
+    const reader = queued.stderr.getReader()
+    while (!stderrText.includes("waiting up to")) {
+      const chunk = await reader.read()
+      if (chunk.done) break
+      stderrText += decoder.decode(chunk.value)
+    }
+    expect(stderrText).toContain("waiting up to")
+
+    // Peer merge: hold the real merge flock with a live holder for a few seconds.
+    const lockFile = join(dir, ".goal-loop", "coordinator", ".merge-lock-file")
+    const lockDir = join(dir, ".goal-loop", "coordinator", ".merge-lock")
+    const holderFile = join(lockDir, "holder")
+    const holder = Bun.spawn(["bash", "-c",
+      `exec 9<>${JSON.stringify(lockFile)}; flock 9; mkdir -p ${JSON.stringify(lockDir)}; ` +
+        `printf 'slug=peer branch=wt/peer pid=%s started=%s\\n' "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ${JSON.stringify(holderFile)}; ` +
+        `sleep 4; rm -f ${JSON.stringify(holderFile)}; rmdir ${JSON.stringify(lockDir)}`,
+    ], { stdout: "ignore", stderr: "ignore" })
+    const holderDeadline = Date.now() + 4000
+    while (!existsSync(holderFile) && Date.now() < holderDeadline) await new Promise((resolve) => setTimeout(resolve, 25))
+    expect(existsSync(holderFile)).toBe(true)
+
+    // The head lease finishes elsewhere: target becomes the FIFO head while the peer
+    // still holds the lock, so the landing must wait for it instead of refusing.
+    const statePath = join(dir, ".goal-loop", "coordinator", "state.json")
+    const state = JSON.parse(readFileSync(statePath, "utf8"))
+    state.leases.old.status = "done"
+    writeFileSync(`${statePath}.test-tmp`, JSON.stringify(state) + "\n")
+    renameSync(`${statePath}.test-tmp`, statePath)
+
+    let rest = ""
+    for (;;) {
+      const chunk = await reader.read()
+      if (chunk.done) break
+      rest += decoder.decode(chunk.value)
+    }
+    const stdoutText = await new Response(queued.stdout).text()
+    await holder.exited
+    const status = await queued.exited
+    const out = `${stdoutText}${stderrText}${rest}`
+    expect(out).not.toContain("error: merge lock held")
+    expect(status, out).toBe(0)
+    expect(lease("target").status).toBe("done")
+  }, 20000)
 
   test("release refuses when the ahead count cannot be read instead of reading it as a clean 0", () => {
     setup("true")
