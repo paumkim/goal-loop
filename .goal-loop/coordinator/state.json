@@ -8861,13 +8861,15 @@
       "paths": "src/plugin/goal-loop/work-belt.ts,test/plugin/work-loop.test.ts",
       "branch": "wt/work-belt-prompt-check",
       "worktree": "worktree/wt-work-belt-prompt-check",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T20:36:41Z",
       "activityAt": "2026-12-11T20:37:20Z",
       "activity": "submitted work-belt-prompt-check — awaiting merge",
       "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
       "sessionAt": "2026-12-11T20:36:41Z",
-      "submittedAt": "2026-12-11T20:37:20Z"
+      "submittedAt": "2026-12-11T20:37:20Z",
+      "mergedAt": "2026-12-11T20:43:08Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
