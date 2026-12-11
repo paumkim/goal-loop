@@ -8613,12 +8613,28 @@
       "paths": "src/plugin/goal-loop/command.ts,test/plugin/loop-admission-contract.test.ts,SPEC.md,docs/changelog.html",
       "branch": "wt/registered-loop-nested-headless",
       "worktree": "worktree/wt-registered-loop-nested-headless",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-11T13:50:47Z",
-      "activityAt": "2026-12-11T13:50:47Z",
-      "activity": "claimed registered-loop-nested-headless — ready for work",
+      "activityAt": "2026-12-11T14:06:56Z",
+      "activity": "submitted registered-loop-nested-headless — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-11T13:50:47Z"
+      "sessionAt": "2026-12-11T13:50:47Z",
+      "submittedAt": "2026-12-11T14:06:56Z"
+    },
+    "harness-codex-home": {
+      "agent": "muse-ember",
+      "paths": "packages/harness/src/types.ts,packages/harness/src/cli.ts,packages/harness/src/providers/codex.ts,packages/harness/test/providers.test.ts",
+      "branch": "wt/harness-codex-home",
+      "worktree": "worktree/wt-harness-codex-home",
+      "status": "done",
+      "createdAt": "2026-12-11T13:54:14Z",
+      "activityAt": "2026-12-11T14:04:45Z",
+      "activity": "submitted harness-codex-home — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T13:54:14Z",
+      "submittedAt": "2026-12-11T14:04:45Z",
+      "mergedAt": "2026-12-11T14:08:51Z",
+      "mergedInto": "dev"
     }
   },
   "mergeLock": null,
