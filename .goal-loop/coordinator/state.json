@@ -8966,25 +8966,28 @@
       "paths": "src/plugin/goal-loop/work-watcher.ts,src/plugin/goal-loop/work-exhausted.ts,src/plugin/setup.ts,test/plugin/work-loop.test.ts,GLOSSARY.md,script/gate/bloat-budget.json,script/gate/codequality.ts,.goal-loop/changelog-pending/work-belt-per-session.md",
       "branch": "wt/work-belt-per-session",
       "worktree": "worktree/wt-work-belt-per-session",
-      "status": "submitted",
+      "status": "done",
       "createdAt": "2026-12-11T22:08:00Z",
       "activityAt": "2026-12-11T22:11:28Z",
       "activity": "submitted work-belt-per-session — awaiting merge",
       "session": "ses_d9935a764ffeSfutWPERVSd25K",
       "sessionAt": "2026-12-11T22:08:00Z",
-      "submittedAt": "2026-12-11T22:11:28Z"
+      "submittedAt": "2026-12-11T22:11:28Z",
+      "mergedAt": "2026-12-11T22:40:45Z",
+      "mergedInto": "dev"
     },
     "repo-map-let-var-declarations": {
       "agent": "muse-ember",
       "paths": "packages/repo-map/src/languages.ts,packages/repo-map/test/languages.test.ts",
       "branch": "wt/repo-map-let-var-declarations",
       "worktree": "worktree/wt-repo-map-let-var-declarations",
-      "status": "claimed",
+      "status": "submitted",
       "createdAt": "2026-12-11T22:19:09Z",
-      "activityAt": "2026-12-11T22:19:09Z",
-      "activity": "claimed repo-map-let-var-declarations — ready for work",
+      "activityAt": "2026-12-11T22:27:46Z",
+      "activity": "submitted repo-map-let-var-declarations — awaiting merge",
       "session": "ses_da2aef87cffeA9nM929abQUbFm",
-      "sessionAt": "2026-12-11T22:19:09Z"
+      "sessionAt": "2026-12-11T22:19:09Z",
+      "submittedAt": "2026-12-11T22:27:46Z"
     }
   },
   "mergeLock": null,
