@@ -265,7 +265,8 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         return 0;
       }
       case "hook": {
-        const provider = providerById(flags.values.get("harness") ?? "");
+        const explicit = flags.values.get("harness");
+        const provider = explicit ? providerById(explicit) : resolveProvider(undefined).provider;
         const stdinText = await io.readStdin();
         const result = await handleStopHook({ provider, dir: resolve(dir), stdinText, deps: { generate: bindGenerate() } });
         io.write(result.stdout);
