@@ -145,6 +145,27 @@ describe("config field shapes: present-but-invalid traces once per field, absent
     expect(() => resolveConfig({ evaluator: "x" }, {}, () => { throw new Error("hook exploded") })).not.toThrow()
   })
 
+  test("unrecognized verifyProfile values trace and resolve to default; default/broad (trimmed) stay silent", () => {
+    for (const bad of ["broda", "Broad", "wide"]) {
+      const fromOption = traced({ evaluator: { verifyProfile: bad } })
+      expect(fromOption.config.evaluator.verifyProfile).toBe("default")
+      expect(fromOption.reported).toHaveLength(1)
+      expect(fromOption.reported[0]).toContain('"evaluator.verifyProfile"')
+      const fromEnv = traced({ evaluator: { verifyProfile: "broad" } }, { GOAL_LOOP_VERIFY_PROFILE: bad })
+      expect(fromEnv.config.evaluator.verifyProfile).toBe("default")
+      expect(fromEnv.reported).toHaveLength(1)
+    }
+    const nonString = traced({ evaluator: { verifyProfile: 42 } })
+    expect(nonString.config.evaluator.verifyProfile).toBe("default")
+    expect(nonString.reported).toHaveLength(1)
+    const good = traced({ evaluator: { verifyProfile: " broad " } }, { GOAL_LOOP_VERIFY_PROFILE: "broad" })
+    expect(good.config.evaluator.verifyProfile).toBe("broad")
+    expect(good.reported).toEqual([])
+    const blankEnv = traced({ evaluator: { verifyProfile: "broad" } }, { GOAL_LOOP_VERIFY_PROFILE: "  " })
+    expect(blankEnv.config.evaluator.verifyProfile).toBe("broad")
+    expect(blankEnv.reported).toEqual([])
+  })
+
   test("an invalid env int traces and falls through to the valid configured value instead of shadowing it with the default", () => {
     const { config, reported } = traced({ maxLoops: 9 }, { GOAL_LOOP_MAX_LOOPS: "abc", GOAL_LOOP_MAX_TURNS: "" })
     expect(config.maxLoops).toBe(9)
