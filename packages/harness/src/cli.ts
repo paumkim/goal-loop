@@ -209,7 +209,8 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         return 0;
       }
       case "arm": {
-        const provider = providerById(flags.values.get("harness") ?? "");
+        const explicit = flags.values.get("harness");
+        const provider = explicit ? providerById(explicit) : resolveProvider(undefined).provider;
         if (!provider.capabilities.stopHook) throw new Error(`${provider.id} has no stop-hook tier; use \`harness goal --harness ${provider.id}\` (driver)${provider.id === "pi" ? " or the /goal extension command" : ""}`);
         const condition = flags.positionals.join(" ").trim();
         if (!condition) throw new Error("arm needs a condition: harness arm --harness <id> \"<condition>\"");
