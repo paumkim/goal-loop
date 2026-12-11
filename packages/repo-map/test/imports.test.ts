@@ -33,6 +33,23 @@ describe("extractImportSpecifiers", () => {
     expect(extractImportSpecifiers("python", content).sort()).toEqual([".", "..", ".pkg", "..pkg.sub", "os"].sort())
   })
 
+  test("collects Go single, aliased and grouped imports, skipping string literals", () => {
+    const content = [
+      "package main",
+      'import "fmt"',
+      'import alias "example.com/mymod/pkg"',
+      "import (",
+      '\t"os"',
+      '\tdot "example.com/mymod/dotpkg"',
+      '\t_ "example.com/mymod/unused"',
+      ")",
+      'var s = "not/an/import"',
+    ].join("\n")
+    expect(extractImportSpecifiers("go", content).sort()).toEqual(
+      ["example.com/mymod/dotpkg", "example.com/mymod/pkg", "example.com/mymod/unused", "fmt", "os"].sort(),
+    )
+  })
+
   test("returns nothing for unsupported languages", () => {
     expect(extractImportSpecifiers("rust", "use crate::x;")).toEqual([])
   })
@@ -202,6 +219,28 @@ describe("buildImportGraph", () => {
         { path: "main.py", language: "python", bytes: 34 },
       ])
       expect(graph.get("main.py")).toEqual(["mymodule.py"])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("maps Go module imports to every .go file in the named package directory", () => {
+    const fixture = makeRepo({
+      "go.mod": "module example.com/mymod\n\ngo 1.22\n",
+      "main.go": 'package main\n\nimport (\n\t"fmt"\n\t"example.com/mymod/pkg"\n)\n',
+      "pkg/a.go": "package pkg\n",
+      "pkg/b.go": "package pkg\n",
+      "other/c.go": "package other\n",
+    })
+    try {
+      const graph = buildImportGraph(fixture.root, [
+        { path: "main.go", language: "go", bytes: 60 },
+        { path: "pkg/a.go", language: "go", bytes: 13 },
+        { path: "pkg/b.go", language: "go", bytes: 13 },
+        { path: "other/c.go", language: "go", bytes: 15 },
+      ])
+      // The stdlib "fmt" names no repo directory; the module package expands to all its files.
+      expect(graph.get("main.go")).toEqual(["pkg/a.go", "pkg/b.go"])
     } finally {
       fixture.cleanup()
     }

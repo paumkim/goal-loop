@@ -43,8 +43,52 @@ const pythonSpecifiers = (content: string): string[] => {
   return [...specifiers]
 }
 
+// Go imports name packages, not files: a single `import [alias] "path"` line, or a grouped
+// `import ( ... )` block whose lines carry the same shape (alias, `.` or `_` included).
+const goSpecifiers = (content: string): string[] => {
+  const specifiers = new Set<string>()
+  let grouped = false
+  for (const line of content.split("\n")) {
+    if (grouped) {
+      if (/^\s*\)/.test(line)) grouped = false
+      else {
+        const quoted = line.match(/["']([^"']+)["']/)
+        if (quoted?.[1]) specifiers.add(quoted[1])
+      }
+      continue
+    }
+    if (/^\s*import\s*\(\s*(?:\/\/.*)?$/.test(line)) {
+      grouped = true
+      continue
+    }
+    const single = line.match(/^\s*import\s+(?:[A-Za-z_][\w.]*|\.|_)?\s*["']([^"']+)["']/)
+    if (single?.[1]) specifiers.add(single[1])
+  }
+  return [...specifiers]
+}
+
+/** The module path from the root go.mod, when one is readable; Go packages resolve under it. */
+const goModuleOf = (root: string): string | undefined => {
+  try {
+    return readFileSync(join(root, "go.mod"), "utf8").match(/^\s*module\s+(\S+)/m)?.[1]
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The repo directory a Go specifier names: the specifier under the root module prefix, or a
+ * dot-free local path as-is. External packages (stdlib, third-party domains) name no directory.
+ */
+const goDirectoryOf = (specifier: string, module: string | undefined): string | null => {
+  if (module && (specifier === module || specifier.startsWith(`${module}/`))) return specifier.slice(module.length + 1)
+  if (!specifier.includes(".")) return specifier
+  return null
+}
+
 export const extractImportSpecifiers = (language: LanguageId, content: string): string[] => {
   if (language === "python") return pythonSpecifiers(content)
+  if (language === "go") return goSpecifiers(content)
   if (language !== "typescript") return []
   const specifiers = new Set<string>()
   for (const line of content.split("\n")) {
@@ -112,6 +156,7 @@ const resolveAliasBase = (base: string, known: ReadonlySet<string>): string | nu
 export const buildImportGraph = (root: string, files: readonly RepoFile[]): Map<string, readonly string[]> => {
   const known = new Set(files.map((file) => file.path))
   const aliases = loadTsconfigAliases(root)
+  const goModule = goModuleOf(root)
   const graph = new Map<string, readonly string[]>()
   for (const file of files) {
     if (!file.language || file.bytes > MAX_IMPORT_FILE_BYTES) continue
@@ -134,6 +179,16 @@ export const buildImportGraph = (root: string, files: readonly RepoFile[]): Map<
             .find((resolved) => resolved !== null) ?? null
       const resolved = aliasResolved ?? resolveImport(file.path, specifier, known)
       if (resolved && resolved !== file.path) dependencies.add(resolved)
+      // A Go package is a directory: every known .go file in it is a neighbour, never one file.
+      if (file.language === "go") {
+        const directory = goDirectoryOf(specifier, goModule)
+        if (directory !== null) {
+          const wanted = directory === "" ? "." : directory
+          for (const candidate of known) {
+            if (candidate !== file.path && candidate.endsWith(".go") && posix.dirname(candidate) === wanted) dependencies.add(candidate)
+          }
+        }
+      }
     }
     graph.set(file.path, [...dependencies].sort())
   }

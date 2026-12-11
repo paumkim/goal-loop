@@ -61,7 +61,8 @@ import { packFiles } from "./src/pack.ts"
   TypeScript/JavaScript, Python, Go and Rust. Unknown languages still appear in the map as
   paths, and the packer still sends their whole files.
 - Import resolution covers relative TypeScript paths, tsconfig-style aliases resolved from the
-  repo root, and dotted Python modules. External packages are ignored.
+  repo root, dotted Python modules, and Go packages named under the root `go.mod` module path
+  (expanded to every `.go` file in the package directory). External packages are ignored.
 - Token counts use a 4-characters-per-token estimate, deliberately conservative for budgeting.
 - A file that does not fit the remaining budget is skipped whole, never split; `--json` lists
   what was skipped.
