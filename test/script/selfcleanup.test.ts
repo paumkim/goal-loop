@@ -14,6 +14,7 @@ import {
   TMP_PRUNE_MAX_AGE_MS,
   alignedTailStart,
   compactLedger,
+  hygieneScriptOf,
   parseSelfcleanupArgs,
   planLedgerCompaction,
   planRuntimePrune,
@@ -280,6 +281,59 @@ describe("parseSelfcleanupArgs", () => {
 
   test("a duplicate --only throws instead of silently last-winning", () => {
     expect(() => parseSelfcleanupArgs(["--only", "ledger", "--only", "tmp"])).toThrow("duplicate --only")
+  })
+})
+
+describe("hygieneScriptOf", () => {
+  const withConfig = (config: unknown, run: (dir: string) => void): void => {
+    const dir = tempDir("selfcleanup-hygiene-")
+    try {
+      mkdirSync(join(dir, ".goal-loop", "coordinator"), { recursive: true })
+      writeFileSync(join(dir, ".goal-loop", "coordinator", "config.json"), JSON.stringify(config))
+      run(dir)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  test("the env override wins, relative paths resolving against the repo root", () => {
+    const dir = tempDir("selfcleanup-hygiene-")
+    try {
+      expect(hygieneScriptOf(dir, dir, "/opt/hygiene.sh")).toBe("/opt/hygiene.sh")
+      expect(hygieneScriptOf(dir, dir, "tools/hygiene.sh")).toBe(join(dir, "tools", "hygiene.sh"))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("no config resolves the shipped default skill and script", () => {
+    const dir = tempDir("selfcleanup-hygiene-")
+    try {
+      expect(hygieneScriptOf(dir, dir, undefined)).toBe(join(dir, ".agents", "skills", "clean-code-habits", "scripts", "code-hygiene.sh"))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("a rotated cleancode.skill moves the default script under that skill", () => {
+    withConfig({ cleancode: { skill: "house-style" } }, (dir) => {
+      expect(hygieneScriptOf(dir, dir, undefined)).toBe(join(dir, ".agents", "skills", "house-style", "scripts", "code-hygiene.sh"))
+    })
+  })
+
+  test("a configured script resolves inside the rotated skill; an absolute one stays absolute", () => {
+    withConfig({ cleancode: { skill: "house-style", hygieneScript: "scripts/check.sh" } }, (dir) => {
+      expect(hygieneScriptOf(dir, dir, undefined)).toBe(join(dir, ".agents", "skills", "house-style", "scripts", "check.sh"))
+    })
+    withConfig({ cleancode: { hygieneScript: "/opt/hygiene.sh" } }, (dir) => {
+      expect(hygieneScriptOf(dir, dir, undefined)).toBe("/opt/hygiene.sh")
+    })
+  })
+
+  test("a malformed config falls back to the shipped default", () => {
+    withConfig({ cleancode: { skill: 7, hygieneScript: [] } }, (dir) => {
+      expect(hygieneScriptOf(dir, dir, undefined)).toBe(join(dir, ".agents", "skills", "clean-code-habits", "scripts", "code-hygiene.sh"))
+    })
   })
 })
 
