@@ -10,6 +10,8 @@ export interface BareLoopDeps {
   readonly ctx: Plugin.Context
   readonly config: GoalConfig
   readonly probe: boolean
+  /** Nested headless workers share the owner's storage but do not own the install: bare `/loop` is status-only there, never an update check. */
+  readonly nestedHeadless: boolean
   readonly lifetime: AbortController
   readonly emit: EmitterPort
   readonly controller: GoalController
@@ -19,14 +21,16 @@ export interface BareLoopDeps {
 
 /** Bare `/loop` = deferred update check; the timer set is returned so setup teardown can clear it. */
 export function createBareLoopHandler(deps: BareLoopDeps) {
-  const { ctx, config, probe, lifetime, emit, controller } = deps
+  const { ctx, config, probe, nestedHeadless, lifetime, emit, controller } = deps
   const runUpdate = deps.runUpdate ?? cliUpdate
   // `plugins[].options.update` is the one source of truth, already parsed into `config.update` alongside
   // every other option. The check never blocks prompt admission: it is deferred to the next macrotask,
   // so a fast plugin disposal aborts it before any network request leaves the machine. An immediate
-  // toast tells the user the check started; a second toast carries the result. `mode: off` (and probe
-  // mode) keep the old status-only behavior.
+  // toast tells the user the check started; a second toast carries the result. `mode: off`, probe mode
+  // and nested headless workers keep the old status-only behavior: an auto-update can rewrite the
+  // owner's installed plugin config, and a nested worker does not own the install.
   const updateTimers = new Set<ReturnType<typeof setTimeout>>()
+  // Only called from handleBareLoop after the status-only guards, so no guard repeats here.
   const scheduleUpdateCheck = (sessionID: string) => {
     if (probe || config.update.mode !== "auto") return
     emit.notice({
@@ -64,7 +68,7 @@ export function createBareLoopHandler(deps: BareLoopDeps) {
     updateTimers.add(timer)
   }
   const handleBareLoop = async (sessionID: string): Promise<"update" | "status"> => {
-    if (probe || config.update.mode !== "auto") {
+    if (probe || nestedHeadless || config.update.mode !== "auto") {
       await controller.status(sessionID)
       return "status"
     }

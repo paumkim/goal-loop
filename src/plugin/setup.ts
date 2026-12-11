@@ -413,7 +413,7 @@ export default Plugin.define({
     // ---- RPC for clients (status line, dialogs, palette actions)
     await wiring.register(controller)
 
-    const { handleBareLoop, updateTimers } = createBareLoopHandler({ ctx, config, probe, lifetime, emit: wiring.emitter, controller })
+    const { handleBareLoop, updateTimers } = createBareLoopHandler({ ctx, config, probe, nestedHeadless, lifetime, emit: wiring.emitter, controller })
 
     // Tick failures used to vanish inside the adapter: a persistently broken heartbeat tick stalled
     // the queue loop with no trace in the plugin log. Both admission paths start through this
