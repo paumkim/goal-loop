@@ -110,9 +110,9 @@ export function bindGenerate(deps: GenerateDeps = {}): GenerateFn {
 }
 
 /** `doctor` version probe: first line of `<binary> --version` output, or the failure. Never throws. */
-export async function probeVersion(provider: HarnessProvider, cwd: string): Promise<string> {
+export async function probeVersion(provider: HarnessProvider, cwd: string, binary: string = provider.binaries[0] ?? provider.id): Promise<string> {
   try {
-    const result = await runProcess(provider.binaries[0] ?? provider.id, provider.versionArgs, { cwd, timeoutMs: 15_000 });
+    const result = await runProcess(binary, provider.versionArgs, { cwd, timeoutMs: 15_000 });
     const line = (result.stdout || result.stderr).split("\n").map((s) => s.trim()).find(Boolean);
     return line ? line.slice(0, 120) : `exit ${result.code} with no output`;
   } catch (error) {

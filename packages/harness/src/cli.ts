@@ -189,7 +189,7 @@ export async function main(argv: string[], io: CliIo = defaultIo): Promise<numbe
         const report: Array<Record<string, unknown>> = [];
         for (const provider of providers) {
           const [detection] = detectAll([provider]);
-          const version = detection?.found ? await probeVersion(provider, dir) : undefined;
+          const version = detection?.found ? await probeVersion(provider, dir, detection.binary) : undefined;
           report.push({ id: provider.id, found: detection?.found ?? false, ...(detection?.binary ? { binary: detection.binary } : {}), ...(version ? { version } : {}), tiers: tierLabel(provider) });
           if (!json) io.line(`${provider.id}: ${detection?.found ? `ok (${version})` : "not on PATH"}${provider.installNote ? ` — ${provider.installNote}` : ""}`);
         }

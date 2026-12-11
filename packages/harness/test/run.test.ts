@@ -138,6 +138,10 @@ describe("probeVersion", () => {
     expect(await probe({ binaries: ["definitely-not-a-real-binary-xyz"] })).toContain("harness binary not found on PATH");
   });
 
+  test("probes the binary the caller resolved instead of the first declared one", async () => {
+    expect(await probeVersion({ ...providerById("oh-my-pi"), binaries: ["definitely-not-a-real-binary-xyz"] }, CWD, process.execPath)).toMatch(/^v?\d+\.\d+/);
+  });
+
   test("truncates a long version line", async () => {
     expect(await probe({ versionArgs: ["-e", 'process.stdout.write("x".repeat(200))'] })).toHaveLength(120);
   });

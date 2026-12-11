@@ -327,4 +327,23 @@ describe("cli", () => {
     expect(await main(["doctor", "--harness", "oh-my-pi"], io)).toBe(1);
     expect(out.join("")).toContain("oh-my-pi: not on PATH");
   });
+
+  test("doctor probes the detected binary when only the second declared name is on PATH", async () => {
+    const binDir = mkdtempSync(join(tmpdir(), "harness-doctor-bin-"));
+    const savedPath = process.env.PATH;
+    try {
+      const installed = join(binDir, "oh-my-pi");
+      writeFileSync(installed, "#!/bin/sh\necho 'oh-my-pi 9.9.9'\n");
+      chmodSync(installed, 0o755);
+      process.env.PATH = binDir;
+      const { io, out } = capture();
+      expect(await main(["doctor", "--harness", "oh-my-pi", "--json"], io)).toBe(0);
+      const report = JSON.parse(out.join("")) as Array<Record<string, unknown>>;
+      expect(report[0]).toMatchObject({ id: "oh-my-pi", found: true, binary: installed, version: "oh-my-pi 9.9.9" });
+    } finally {
+      if (savedPath === undefined) delete process.env.PATH;
+      else process.env.PATH = savedPath;
+      rmSync(binDir, { recursive: true, force: true });
+    }
+  });
 });
