@@ -120,11 +120,13 @@ const USAGE = `usage: harness <list|detect|doctor|install|uninstall|arm|goal|gen
   --max-continuations <n> hook continuation cap (arm only, default ${DEFAULT_MAX_CONTINUATIONS})
   --dry-run               install/uninstall: report without writing
   --json                  machine-readable output (detect/doctor)
-  --no-tools              generate: request the harness no-tools mode`;
+  --no-tools              generate: request the harness no-tools mode
+  -h, --help              print this usage and exit (must be the only argument)`;
 
 export async function main(argv: string[], io: CliIo = defaultIo): Promise<number> {
   const [command, ...rest] = argv;
   try {
+    if ((command === "-h" || command === "--help") && rest.length > 0) throw new Error("-h/--help must be the only argument");
     // Unknown/help commands keep the usage path; only a known command scopes flags.
     const flags = parseFlags(rest, command !== undefined && KNOWN_COMMANDS.has(command) ? command : undefined);
     const dir = flags.values.get("dir") ?? process.cwd();

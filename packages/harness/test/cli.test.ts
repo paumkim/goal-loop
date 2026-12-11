@@ -126,6 +126,18 @@ describe("cli", () => {
     expect(text).toContain("--dir <path>            working directory (default cwd; not list or detect)");
   });
 
+  test("--help and -h must be the only argument", async () => {
+    for (const args of [["--help", "extra"], ["-h", "extra"], ["--help", "--json"]]) {
+      const { io, out } = capture();
+      expect(await main(args, io)).toBe(2);
+      expect(out.join("")).toContain("-h/--help must be the only argument");
+    }
+    const { io, out } = capture();
+    expect(await main(["-h"], io)).toBe(0);
+    expect(out.join("")).toContain("-h, --help");
+    expect(out.join("")).toContain("must be the only argument");
+  });
+
   test("goal rejects an unusable --max-turns before generating", async () => {
     for (const bad of ["abc", "0"]) {
       const { io, out } = capture();
