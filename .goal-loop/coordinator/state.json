@@ -8682,6 +8682,46 @@
       "submittedAt": "2026-12-11T14:35:25Z",
       "mergedAt": "2026-12-11T14:38:40Z",
       "mergedInto": "dev"
+    },
+    "nested-bare-loop-status-only": {
+      "agent": "muse-ember",
+      "paths": "src/plugin/goal-loop/bare.ts,src/plugin/setup.ts,test/core/index-error-surface.test.ts,SPEC.md",
+      "branch": "wt/nested-bare-loop-status-only",
+      "worktree": "worktree/wt-nested-bare-loop-status-only",
+      "status": "done",
+      "createdAt": "2026-12-11T14:56:12Z",
+      "activityAt": "2026-12-11T14:57:14Z",
+      "activity": "submitted nested-bare-loop-status-only — awaiting merge",
+      "session": "ses_d9e35e547ffeS4Oarh8IR3CZKQ",
+      "sessionAt": "2026-12-11T14:56:13Z",
+      "submittedAt": "2026-12-11T14:57:14Z",
+      "mergedAt": "2026-12-11T15:06:20Z",
+      "mergedInto": "dev"
+    },
+    "protected-root-bool-spellings": {
+      "agent": "muse-ember",
+      "paths": "src/core/foundation/protected-root.ts,test/core/protected-root.test.ts",
+      "branch": "wt/protected-root-bool-spellings",
+      "worktree": "worktree/wt-protected-root-bool-spellings",
+      "status": "submitted",
+      "createdAt": "2026-12-11T14:58:30Z",
+      "activityAt": "2026-12-11T15:02:39Z",
+      "activity": "submitted protected-root-bool-spellings — awaiting merge",
+      "session": "ses_da2aef87cffeA9nM929abQUbFm",
+      "sessionAt": "2026-12-11T14:58:30Z",
+      "submittedAt": "2026-12-11T15:02:39Z"
+    },
+    "runtime-state-gitignore": {
+      "agent": "build",
+      "paths": "src/core/foundation/workflow.ts,.gitignore,test/coordinator/bootstrap.test.ts,SPEC.md,docs/changelog.html",
+      "branch": "wt/runtime-state-gitignore",
+      "worktree": "worktree/wt-runtime-state-gitignore",
+      "status": "claimed",
+      "createdAt": "2026-12-11T15:03:15Z",
+      "activityAt": "2026-12-11T15:03:15Z",
+      "activity": "claimed runtime-state-gitignore — ready for work",
+      "session": "ses_dad5c2cd2ffeJNjaDWQgsoRNAs",
+      "sessionAt": "2026-12-11T15:03:15Z"
     }
   },
   "mergeLock": null,
