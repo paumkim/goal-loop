@@ -63,14 +63,14 @@ process.stdout.on("error", (error: NodeJS.ErrnoException) => {
   throw error
 })
 
-// A flag value may not be absent, empty, or another `--flag`: consuming
-// `--json` as the query would silently drop the intended flag, and an empty
-// value would silently mean "default" (as `--root ""` resolving to the cwd
+// A flag value may not be absent, empty or whitespace-only, or another `--flag`:
+// consuming `--json` as the query would silently drop the intended flag, and an
+// empty value would silently mean "default" (as `--root ""` resolving to the cwd
 // did) even though the inline `--root=` form already refused it. Single-dash
 // values (negative numbers) are still values; positiveOf rejects them where
 // that matters.
 const valueOf = (flag: string, value: string | undefined): string => {
-  if (value === undefined || value === "" || value.startsWith("--")) return fail(`${flag} needs a value`)
+  if (value === undefined || value.trim() === "" || value.startsWith("--")) return fail(`${flag} needs a value`)
   return value
 }
 
@@ -136,10 +136,10 @@ const parseFlags = (args: readonly string[], command: string): Flags => {
     }
     if (inline !== undefined && (name === "--no-diff" || name === "--map" || name === "--json" || name === "--help")) fail(`${name} does not take a value`)
     // The raw value of a valued flag: inline after `=`, else the next token (which
-    // valueOf still refuses when absent or flag-shaped). An empty inline is missing.
+    // valueOf still refuses when absent or flag-shaped). A blank inline is missing.
     const takeValue = (): string => {
       if (inline !== undefined) {
-        if (inline === "") fail(`${name} needs a value`)
+        if (inline.trim() === "") fail(`${name} needs a value`)
         return inline
       }
       const raw = args[index + 1]

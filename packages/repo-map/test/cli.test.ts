@@ -59,6 +59,10 @@ describe("repo-map CLI argument validation", () => {
         [["files", "--query", ""], "--query needs a value"],
         [["pack", "--budget", ""], "--budget needs a value"],
         [["files", "--max-files", ""], "--max-files needs a value"],
+        [["map", "--root", " "], "--root needs a value"],
+        [["files", "--query", " "], "--query needs a value"],
+        [["pack", "--budget", " "], "--budget needs a value"],
+        [["files", "--max-files", " "], "--max-files needs a value"],
       ]
       for (const [args, message] of cases) {
         const run = runCli(fixture.root, args)
@@ -129,6 +133,8 @@ describe("repo-map CLI argument validation", () => {
       expect((JSON.parse(packRun.stdout) as { included: string[] }).included).toContain("a.ts")
       const cases: ReadonlyArray<readonly [args: string[], message: string]> = [
         [["files", "--query="], "--query needs a value"],
+        [["files", "--query= "], "--query needs a value"],
+        [["map", "--root=  "], "--root needs a value"],
         [["map", "--json=true"], "--json does not take a value"],
         [["map", "--query=alpha"], "--query only applies to files and pack"],
         [["map", `--root=${fixture.root}`, `--root=${fixture.root}`], "given twice"],

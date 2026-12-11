@@ -161,9 +161,10 @@ describe("e2e argv residual", () => {
       expect(extra.stderr).toContain("usage: bun script/release/e2e.ts")
       expect(existsSync(join(projectDir, ".opencode"))).toBe(false)
 
-      // An empty arg is not "absent": "" as the project used to resolve to the
-      // cwd and start a server there; as model/condition it failed much later.
-      for (const args of [[""], [projectDir, ""], [projectDir, "opencode/model", ""]] as const) {
+      // A blank arg (empty or whitespace-only) is not "absent": "" as the project
+      // used to resolve to the cwd and start a server there; as model/condition
+      // it failed much later (or, whitespace-only, slipped through to a stack).
+      for (const args of [[""], [projectDir, ""], [projectDir, "opencode/model", ""], ["   "], [projectDir, "   "], [projectDir, "opencode/model", "   "]] as const) {
         const empty = runScript("script/release/e2e.ts", args)
         expect(empty.status).toBe(2)
         expect(empty.stderr).toContain("usage: bun script/release/e2e.ts")
@@ -213,11 +214,13 @@ describe("diagnostics-summary argv residual", () => {
     }
   })
 
-  test("an empty-string directory arg exits 2 with usage instead of an empty report", () => {
-    const run = runScript("script/diag/diagnostics-summary.ts", [""])
-    expect(run.status).toBe(2)
-    expect(run.stderr).toContain("usage: bun script/diag/diagnostics-summary.ts [directory]")
-    expect(run.stdout).toBe("")
+  test("an empty or whitespace-only directory arg exits 2 with usage instead of an empty report", () => {
+    for (const blankArg of ["", "   "]) {
+      const blankRun = runScript("script/diag/diagnostics-summary.ts", [blankArg])
+      expect(blankRun.status).toBe(2)
+      expect(blankRun.stderr).toContain("usage: bun script/diag/diagnostics-summary.ts [directory]")
+      expect(blankRun.stdout).toBe("")
+    }
   })
 })
 
