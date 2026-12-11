@@ -255,6 +255,10 @@ function main(): void {
     console.error(USAGE);
     process.exit(2);
   }
+  if (command === "append" && (rest[1]!.trim() === "" || rest[1]!.startsWith("-"))) {
+    console.error(USAGE);
+    process.exit(2);
+  }
   let spec: string;
   try {
     spec = readFileSync(SPEC, "utf8");
