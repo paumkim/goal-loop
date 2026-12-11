@@ -37,7 +37,7 @@ export async function executeGoalLoopCommand(args: CommandExecuteArgs, deps: Com
     return
   }
   // Enforce maxConditionChars like the raw path (it bypasses parseGoalCommand): code points, finite limits only.
-  const objectiveChars = objective && Number.isFinite(deps.config.maxConditionChars) && deps.config.maxConditionChars < Number.MAX_SAFE_INTEGER ? [...objective].length : 0
+  const objectiveChars = Number.isFinite(deps.config.maxConditionChars) && deps.config.maxConditionChars < Number.MAX_SAFE_INTEGER ? [...objective].length : 0
   if (objectiveChars > deps.config.maxConditionChars) return deps.controller.noteConditionTooLong(args.sessionID, objectiveChars, deps.config.maxConditionChars)
   try {
     const { decision } = deps.startQueueLoop({
