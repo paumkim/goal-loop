@@ -17,6 +17,27 @@ describe("extractImportSpecifiers", () => {
     expect(extractImportSpecifiers("typescript", content).sort()).toEqual(["./a", "./c", "./d", "../b", "side-effect.css"].sort())
   })
 
+  test("collects wrapped multi-line import, re-export and type-import specifiers", () => {
+    const content = [
+      "import {",
+      "  a,",
+      "  b,",
+      '} from "./a"',
+      "export {",
+      "  c,",
+      '} from "../b"',
+      "import type {",
+      "  T,",
+      '} from "./types"',
+    ].join("\n")
+    expect(extractImportSpecifiers("typescript", content).sort()).toEqual(["./a", "./types", "../b"].sort())
+  })
+
+  test("does not swallow a later string after a quote-less import", () => {
+    const content = ["import {", "  a,", "}", 'const s = "./not-a-module"'].join("\n")
+    expect(extractImportSpecifiers("typescript", content)).toEqual([])
+  })
+
   test("collects Python from/import modules", () => {
     const content = ["from pkg.mod import thing", "import os, json as j"].join("\n")
     expect(extractImportSpecifiers("python", content).sort()).toEqual(["json", "os", "pkg.mod"])
@@ -207,6 +228,22 @@ describe("buildImportGraph", () => {
       ])
       expect(graph.get("src/b.ts")).toEqual(["src/a.ts"])
       expect(graph.get("src/c.ts")).toEqual(["src/b.ts"])
+    } finally {
+      fixture.cleanup()
+    }
+  })
+
+  test("maps wrapped multi-line imports to their resolved dependencies", () => {
+    const fixture = makeRepo({
+      "src/a.ts": "export const a = 1\n",
+      "src/b.ts": 'import {\n  a,\n} from "./a"\nexport const b = a\n',
+    })
+    try {
+      const graph = buildImportGraph(fixture.root, [
+        { path: "src/a.ts", language: "typescript", bytes: 18 },
+        { path: "src/b.ts", language: "typescript", bytes: 44 },
+      ])
+      expect(graph.get("src/b.ts")).toEqual(["src/a.ts"])
     } finally {
       fixture.cleanup()
     }
