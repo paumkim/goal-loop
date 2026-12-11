@@ -19,6 +19,8 @@ const provesAbsence = (error: unknown): boolean => {
   const code = (error as { code?: unknown } | null)?.code
   return code === "ENOENT" || code === "ENOTDIR"
 }
+/** EISDIR proves a directory sits where a file belongs; presence is known, the type is wrong. */
+const isDirectoryPath = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === "EISDIR"
 const SPECIFIER = /github:paumkim\/goal-loop#v(\d+\.\d+\.\d+)/g
 const FALLBACK = /(FALLBACK_VERSION\s*=\s*")(\d+\.\d+\.\d+)(")/
 
@@ -89,6 +91,10 @@ function main(): void {
   } catch (error) {
     // A missing package.json is the FAIL line below, not a raw ENOENT stack; a looped
     // one still throws, failing loudly instead of reading as missing.
+    if (isDirectoryPath(error)) {
+      console.error("version-pins: package.json is not a file; restore package.json and rerun")
+      process.exit(1)
+    }
     if (!provesAbsence(error)) throw error
     console.error("version-pins: package.json is missing; restore package.json and rerun")
     process.exit(1)
@@ -108,7 +114,9 @@ function main(): void {
       // Absence leaves the path absent: reported as a missing file below (in both modes)
       // instead of a raw ENOENT stack — a rewrite cannot invent a missing file. Any other
       // failure (looped symlink, permission) still throws, failing loudly.
-      if (!provesAbsence(error)) throw error
+      // A directory at a pin path likewise reads as missing (the FAIL line names it)
+      // instead of dying with a raw EISDIR stack.
+      if (!provesAbsence(error) && !isDirectoryPath(error)) throw error
     }
   }
   const missing = PIN_PATHS.filter((path) => files[path] === undefined)

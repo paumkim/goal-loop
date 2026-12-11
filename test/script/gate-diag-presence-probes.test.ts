@@ -6,7 +6,9 @@
  * looped cache "already absent"/verified-clean, and the read-only tools reported
  * empty/missing instead of failing loudly. Only ENOENT/ENOTDIR prove absence.
  * The same probes once stat-checked a path then scandir'd it unguarded, so a
- * regular file used as a directory leaked a raw ENOTDIR stack.
+ * regular file used as a directory leaked a raw ENOTDIR stack. The mirror case
+ * — a directory where a file belongs — leaked a raw EISDIR stack in
+ * spec-anchors, docs-auto, version-pins and bloat-budget's caps read.
  */
 import { describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -274,6 +276,30 @@ describe("selfcleanup presence-unknown probes", () => {
 });
 
 describe("gate CLI looped paths fail before side effects", () => {
+  test("docs-auto reports a directory at SPEC.md instead of a raw EISDIR stack, before any write", () => {
+    const dir = scratch("docs-auto-spec-dir-");
+    try {
+      gitRepo(dir);
+      mkdirSync(join(dir, "docs"), { recursive: true });
+      const changelog = "<html><body><!-- changes:start --><!-- changes:end --></body></html>\n";
+      writeFileSync(join(dir, "docs", "changelog.html"), changelog);
+      mkdirSync(join(dir, "SPEC.md"));
+      git(dir, ["add", "-A"]);
+      git(dir, ["commit", "-q", "-m", "initial"]);
+      const run = spawnSync("bun", [join(GATE_DIR, "gate", "docs-auto.ts"), "cli-slug"], {
+        cwd: dir,
+        env: GIT_ENV,
+        encoding: "utf8",
+      });
+      expect(run.status).toBe(1);
+      expect(`${run.stdout}${run.stderr}`).toContain("docs-auto: SPEC.md is not a file");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("EISDIR");
+      expect(readFileSync(join(dir, "docs", "changelog.html"), "utf8")).toBe(changelog);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("docs-auto leaves SPEC byte-identical when the archive is looped", () => {
     const dir = scratch("docs-auto-presence-");
     try {
@@ -365,6 +391,42 @@ describe("gate CLI looped paths fail before side effects", () => {
       expect(archive).toContain("<!-- workstream:old:start -->");
       expect(archive).toContain("old prose");
       expect(readFileSync(join(dir, "SPEC.md"), "utf8")).not.toContain("old prose");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("spec-anchors reports a directory at SPEC.md instead of a raw EISDIR stack", () => {
+    const dir = scratch("spec-anchors-spec-dir-");
+    try {
+      const copied = join(dir, "script", "diag", "spec-anchors.ts");
+      mkdirSync(join(copied, ".."), { recursive: true });
+      writeFileSync(copied, readFileSync(join(GATE_DIR, "diag", "spec-anchors.ts"), "utf8"));
+      mkdirSync(join(dir, "SPEC.md"));
+      const run = spawnSync("bun", [copied, "check"], { cwd: dir, encoding: "utf8" });
+      expect(run.status).toBe(1);
+      expect(`${run.stdout}${run.stderr}`).toContain("spec-anchors: SPEC.md is not a file");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("EISDIR");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("    at ");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("spec-anchors reports a directory as the append content file and leaves SPEC.md unchanged", () => {
+    const dir = scratch("spec-anchors-content-dir-");
+    try {
+      const copied = join(dir, "script", "diag", "spec-anchors.ts");
+      mkdirSync(join(copied, ".."), { recursive: true });
+      writeFileSync(copied, readFileSync(join(GATE_DIR, "diag", "spec-anchors.ts"), "utf8"));
+      const spec = "# SPEC\n<!-- per-slug-workstreams:start -->\n<!-- workstream:demo:start -->\n<!-- workstream:demo:end -->\n<!-- per-slug-workstreams:end -->\n";
+      writeFileSync(join(dir, "SPEC.md"), spec);
+      mkdirSync(join(dir, "content-dir"));
+      const run = spawnSync("bun", [copied, "append", "demo", join(dir, "content-dir")], { cwd: dir, encoding: "utf8" });
+      expect(run.status).toBe(1);
+      expect(`${run.stdout}${run.stderr}`).toContain("content-dir is not a file");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("EISDIR");
+      expect(readFileSync(join(dir, "SPEC.md"), "utf8")).toBe(spec);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -561,6 +623,49 @@ describe("gate CLIs under absent src/package.json report instead of crashing", (
       expect(run.stderr).toContain("is not a directory");
       expect(run.stdout).not.toContain("codequality (value / cap)");
       expect(`${run.stdout}${run.stderr}`).not.toContain("ENOTDIR");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("version-pins reports a directory at package.json instead of a raw EISDIR stack", () => {
+    const dir = scratch("version-pins-dir-package-");
+    try {
+      mkdirSync(join(dir, "package.json"));
+      const run = runCli(copied(dir, "version-pins.ts"), dir);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("version-pins: package.json is not a file");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("EISDIR");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("    at ");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("version-pins reports a directory at a pin path as that pin missing", () => {
+    const dir = scratch("version-pins-dir-pin-");
+    try {
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "1.2.3" }));
+      mkdirSync(join(dir, "README.md"));
+      const run = runCli(copied(dir, "version-pins.ts"), dir);
+      expect(run.status).toBe(1);
+      expect(`${run.stdout}${run.stderr}`).toContain("README.md: missing file");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("EISDIR");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("bloat-budget reports a directory at the caps path instead of an invalid-shape EISDIR line", () => {
+    const dir = scratch("bloat-dir-caps-");
+    try {
+      const script = copied(dir, "bloat-budget.ts");
+      mkdirSync(join(dir, "script", "gate", "bloat-budget.json"));
+      const run = runCli(script, dir, ["check"]);
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain("bloat-budget: caps file is not a file");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("EISDIR");
+      expect(`${run.stdout}${run.stderr}`).not.toContain("invalid shape");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
